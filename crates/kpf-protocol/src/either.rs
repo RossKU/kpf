@@ -458,14 +458,33 @@ pub fn leave(rs: &Reserve, side: i64, l: &XLeg) -> Result<(Reserve, usize)> {
     Ok((s, r))
 }
 
-/// `KpfResWithdrawBilateral`: the owner of a reserve of this form takes `amount` of what it holds, at once, while it
-/// backs no leg and owes nothing. A reserve of this form takes no statement (its dispute period is nothing).
+/// What a reserve of this form keeps while it backs legs (`KpfResWithdrawBilateral`, review T39): what every unit it
+/// backs is worth at its market's limit, row by row. No price is entered or stated above that limit, so no side facing
+/// it gains more; no gain of the reserve is counted. `None` where it is beyond what is counted (the script refuses).
+pub fn kept(rs: &Reserve) -> Option<i64> {
+    rs.rows.iter().take(RESERVE_ROWS).try_fold(0i64, |k, r| {
+        if r.gross < 0 || (r.gross > 0 && r.scale <= 0) {
+            return None;
+        }
+        if r.gross == 0 {
+            return Some(k);
+        }
+        let (q, m) = (r.gross / r.scale, r.gross % r.scale);
+        let w = q.checked_mul(r.price_max)?.checked_add(m.checked_mul(r.price_max / r.scale)?)?.checked_add(m.checked_mul(r.price_max % r.scale)? / r.scale)?;
+        k.checked_add(w)
+    })
+}
+
+/// `KpfResWithdrawBilateral`: the owner of a reserve of this form takes `amount` of what it holds, at once and by no
+/// statement, while it owes nothing; while it backs legs it keeps what `kept` says. A reserve of this form takes no
+/// statement (its dispute period is nothing).
 pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
-    if rs.dispute_period != 0 || rs.gross_sum() != 0 || rs.owed != 0 || rs.called != 0 {
-        return no("a reserve of a bilateral registry is withdrawn from while it backs no leg and owes nothing (close its legs, and apply their notes and claims, first)");
+    if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
+        return no("a reserve of a bilateral registry is withdrawn from while it owes nothing (apply its claims first)");
     }
-    if amount <= 0 || amount > rs.held {
-        return no("the amount is above nothing and no more than the reserve holds");
+    let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
+    if amount <= 0 || amount > rs.held || rs.held - amount < keep {
+        return no(format!("the amount is above nothing, and the reserve keeps after it what every unit it backs is worth at its market's limit ({keep} sompi): no gain of its own is counted (review T39)"));
     }
     Ok(Reserve { held: rs.held - amount, ..*rs })
 }
@@ -784,9 +803,6 @@ pub enum EitherObj {
     Statement { on: Either, st: Statement, said: Vec<u8>, note: EitherNote },
     Pointed { on: Either, q: Pointed, said: Vec<u8>, note: EitherNote },
     Note { n: EitherNote, leg: Option<XLeg> },
-    /// A withdrawal stated on a reserve of this form while it backs legs (`KpfResStateBilateral`): the reserve as it
-    /// stood, its seed, the statement and what it says; disputed where `point` gives the disputer and the point.
-    Stated { r: Reserve, seed: [u8; 32], st: Statement, said: Vec<u8>, point: Option<([u8; 32], i64)> },
 }
 
 fn note_bytes(n: &EitherNote) -> Vec<u8> {
@@ -810,7 +826,6 @@ impl EitherObj {
             EitherObj::Statement { st, .. } => st.hash(),
             EitherObj::Pointed { q, .. } => q.hash(),
             EitherObj::Note { n, .. } => n.hash(),
-            EitherObj::Stated { st, point, .. } => point.map(|(d, k)| Pointed { st: *st, disputer: d, point: k }.hash()).unwrap_or_else(|| st.hash()),
         }
     }
 
@@ -823,7 +838,6 @@ impl EitherObj {
             EitherObj::Statement { .. } => "statement",
             EitherObj::Pointed { .. } => "pointed",
             EitherObj::Note { .. } => "note",
-            EitherObj::Stated { .. } => "stated",
         }
     }
 
@@ -835,7 +849,6 @@ impl EitherObj {
             EitherObj::Statement { .. } => "either statement",
             EitherObj::Pointed { .. } => "either pointed",
             EitherObj::Note { .. } => "either note",
-            EitherObj::Stated { .. } => "either stated",
         }
     }
 
@@ -856,7 +869,6 @@ impl EitherObj {
             EitherObj::Statement { st, .. } => st.held + st.bond,
             EitherObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
             EitherObj::Note { .. } => NOTE_MIN,
-            EitherObj::Stated { st, point, .. } => st.held + st.bond * (1 + point.is_some() as i64),
         }
     }
 
@@ -875,11 +887,6 @@ impl EitherObj {
             EitherObj::Statement { on, st, said, note } => [vec![4], on.file_bytes(), crate::bilateral::stated_bytes(st), note_bytes(note), said.clone()].concat(),
             EitherObj::Pointed { on, q, said, note } => [vec![5], on.file_bytes(), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), note_bytes(note), said.clone()].concat(),
             EitherObj::Note { n, leg } => [vec![6], note_bytes(n), leg.map(|l| leg_bytes(&l)).unwrap_or_default()].concat(),
-            EitherObj::Stated { r, seed, st, said, point } => {
-                let b = crate::posobj::PosObj::Reserve(*r).encode();
-                let q = point.map(|(d, k)| [vec![1], d.to_vec(), sm8(k).to_vec()].concat()).unwrap_or_else(|| vec![0]);
-                [vec![7], (b.len() as u16).to_le_bytes().to_vec(), b, seed.to_vec(), crate::bilateral::stated_bytes(st), q, said.clone()].concat()
-            }
         };
         [vec![EITHER_OBJ_TAG], body].concat()
     }
@@ -946,30 +953,6 @@ impl EitherObj {
                 }
                 Ok(EitherObj::Note { n, leg })
             }
-            7 => {
-                let n = rest.get(..2).map(|b| u16::from_le_bytes([b[0], b[1]]) as usize).ok_or_else(|| bad("a statement on a reserve"))?;
-                let crate::posobj::PosObj::Reserve(r) = crate::posobj::PosObj::decode(rest.get(2..2 + n).ok_or_else(|| bad("a reserve"))?)? else { return Err(bad("not a reserve")) };
-                let seed: [u8; 32] = rest.get(2 + n..34 + n).ok_or_else(|| bad("a seed"))?.try_into().expect("32");
-                let (st, m) = crate::bilateral::stated_read(&rest[34 + n..]).ok_or_else(|| bad("a statement"))?;
-                let mut at = 34 + n + m;
-                let point = match rest.get(at) {
-                    Some(0) => {
-                        at += 1;
-                        None
-                    }
-                    Some(1) if rest.len() >= at + 41 => {
-                        let q = (k(at + 1), crate::state::int8(&rest[at + 33..at + 41]));
-                        at += 41;
-                        Some(q)
-                    }
-                    _ => return Err(bad("a disputed point")),
-                };
-                let said = rest[at..].to_vec();
-                if st.position != r.hash() || st.arg != blake2b(&said) || crate::reserve::Draw::read(&said).is_none() {
-                    return Err(bad("the withdrawal is not of the reserve and the words its file gives"));
-                }
-                Ok(EitherObj::Stated { r, seed, st, said, point })
-            }
             _ => Err(bad("unknown kind")),
         }
     }
@@ -1012,22 +995,4 @@ impl Either {
         let rows = self.x.trace_without_at(&[a], 1, t0);
         self.bound(KIND_POSITION_CLOSE, ns, t0).ended(KIND_POSITION_CLOSE, ns, 1, &rows, &key, held).ok_or_else(|| Error::Invalid("the end at that price is not one the rule writes".into()))
     }
-}
-
-// ---------------------------------------------------------------- a part withdrawn while legs are open
-
-/// The dispute period of a withdrawal stated on a reserve of this form (`KpfResStateBilateral`): the reserve's own is
-/// nothing, so that it takes no other statement.
-pub const WITHDRAW_PERIOD: i64 = 600;
-
-/// `KpfResStateBilateral`: the owner of a reserve of this form states that it withdraws `amount` at the prices `p` (one
-/// a row) of `t0`, the reserve's output holding `held`. The statement as `Reserve::draw` writes it (its rule, its
-/// outputs, its bond), its dispute period `WITHDRAW_PERIOD`; refused where the reserve is not of this form or called,
-/// or the rule refuses it at those prices.
-pub fn withdraw_stated(rs: &Reserve, amount: i64, p: [i64; 4], t0: i64, held: i64) -> Result<(Statement, crate::reserve::Draw)> {
-    if rs.dispute_period != 0 || rs.called != 0 {
-        return no("a withdrawal stated while legs are open is of a reserve of a bilateral registry, not called");
-    }
-    let (st, d) = rs.draw(amount, p, t0, held)?;
-    Ok((Statement { dispute_period: WITHDRAW_PERIOD, ..st }, d))
 }

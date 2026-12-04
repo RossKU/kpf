@@ -307,8 +307,8 @@ pub fn apply_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<Ei
     d.finish()
 }
 
-/// `KpfResWithdrawBilateral.withdraw`: the owner takes `amount` of its reserve (input 0), which backs no leg and owes
-/// nothing; output 0 the reserve, 1 the copy; the amount to the owner is the last output.
+/// `KpfResWithdrawBilateral.withdraw`: the owner takes `amount` of its reserve (input 0), which owes nothing and keeps
+/// what `either::kept` says; output 0 the reserve, 1 the copy; the amount to the owner is the last output.
 pub fn withdraw_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, amount: i64, p: Payer) -> Result<(OBuilt, Reserve)> {
     let next = withdrawn(&reserve.s, amount)?;
     Ok((withdraw_behind_as(lib, reserve, script, amount, &next, p)?, next))
@@ -390,102 +390,4 @@ pub fn close_both_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
         d.payout(to_b, &a.x.b_key, "side b");
     }
     Ok((d.finish()?, note))
-}
-
-/// `KpfResStateBilateral.state`: the owner of a reserve of this form (input 0) states that it withdraws `amount` at the
-/// prices `prices` (one a row) of `t0` while its legs are open (`either::withdraw_stated`). Disputed, answered and
-/// applied as any withdrawal (`KpfStmtDisputePoint`, `reserve_answer_withdraw`, `KpfStmtApply`). Output 0 the statement,
-/// 1 the copy.
-pub fn withdraw_stated_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, amount: i64, prices: [i64; 4], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::reserve::Draw)> {
-    let s = &reserve.s;
-    let (st, d) = withdraw_stated(s, amount, prices, t0, reserve.value as i64)?;
-    let said = s.traced(&d, false).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted".into()))?.said();
-    Ok((withdraw_stated_as(lib, reserve, script, &st, &said, p)?, st, d))
-}
-
-/// The same, the statement and what it says as given (a test's forgeries).
-pub fn withdraw_stated_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
-    let s = &reserve.s;
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
-    let mut args = head(0);
-    args.extend([bv(s.fixed_hash().to_vec()), bv(s.moving()), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), Arg::Sig(s.owner)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfResStateBilateral", "state", args)?;
-    d.lock(st.t0 as u64);
-    d.out(reserve.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
-    keep_out(&mut d, script, 1, lid)?;
-    d.fund(p.funds, &p.change_to);
-    d.finish()
-}
-
-// ---------------------------------------------------------------- a withdrawal voided by what waits for its reserve
-
-/// What a void of a withdrawal stated on a reserve of this form shows beside it: a note of kind 33 of that reserve, or
-/// an order of tag 32 of its owner behind it.
-pub enum VoidShown<'a> {
-    Note(&'a OLive<EitherNote>),
-    Order(&'a OLive<EitherOrder>),
-}
-
-/// `KpfResVoidWithdrawBilateral.void`: the withdrawal stated on `reserve` (input 0, `stated`; disputed where `point`
-/// gives the disputer and the point) ended by what is shown (input 2), as `rkey`. Output 0 the reserve again, 1 the
-/// copy, 2 what is shown as it is; at the end the disputer's bond, then the stater's bond (half of it to `rkey` where
-/// what is shown landed before the withdrawal's time, the other half kept in the copy).
-#[allow(clippy::too_many_arguments)]
-pub fn void_withdraw_behind(lib: &[u8; 32], stated: &OLive<Statement>, point: Option<([u8; 32], i64)>, reserve: &Reserve, shown: VoidShown, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
-    let st = &stated.s;
-    if st.position != reserve.hash() || st.kind != crate::thin::KIND_RESERVE_WITHDRAW {
-        return invalid("the statement is not a withdrawal of this reserve");
-    }
-    let h = point.map(|(d, k)| Pointed { st: *st, disputer: d, point: k }.hash()).unwrap_or_else(|| st.hash());
-    let (kind, bytes, sh, sv, sd) = match &shown {
-        VoidShown::Note(n) => {
-            if n.s.sid != reserve.sid {
-                return invalid("the note is of another reserve");
-            }
-            let b = [p33v(&n.s.root), i9v(n.s.side), p33v(&n.s.payee), p33v(&n.s.key), i9v(n.s.asked)].concat();
-            (NOTE_BEHIND, b, n.s.hash(), n.value, n.daa)
-        }
-        VoidShown::Order(o) => {
-            if o.s.owner != reserve.owner || o.s.sid != reserve.sid {
-                return invalid("the order is not of the reserve's owner behind it");
-            }
-            (ORDER_BEHIND_TAG, [p33v(&o.s.tpl), o.s.numbers()].concat(), o.s.hash(), o.value, o.daa)
-        }
-    };
-    let disputed = point.is_some() as i64;
-    let lost = (sd as i64) < st.t0;
-    let (paid, keep) = if lost { (st.bond / 2, st.bond - st.bond / 2) } else { (st.bond, 0) };
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, stated, &h, 1, 0, "withdrawal", 0)?;
-    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let (dkey, pt) = point.unwrap_or(([0; 32], 0));
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.fixed_hash().to_vec()), bv(reserve.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(crate::committee::blake2b(&st.outs.bytes()).to_vec()), iv(st.bond), iv(st.dispute_period), iv(st.max_delay), iv(st.held), iv(disputed), bv(dkey.to_vec()), iv(pt), iv(kind), bv(bytes), bv(rkey.to_vec())];
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfResVoidWithdrawBilateral", "void", args)?;
-    match &shown {
-        VoidShown::Note(n) => slot_in(&mut d, lib, *n, &sh, 1, 1, "note", 0)?,
-        VoidShown::Order(o) => slot_in(&mut d, lib, *o, &sh, 1, 1, "order", 0)?,
-    };
-    d.out(stated.value - ((1 + disputed) * st.bond) as u64, hash_spk(lib, &reserve.hash()), Some((0, id)), "reserve", None);
-    crate::bilateral_build::keep_with(&mut d, script, lid, keep)?;
-    d.out(sv, hash_spk(lib, &sh), Some((0, id)), "what was shown", None);
-    d.fund(p.funds, &p.change_to);
-    let to = if lost { rkey } else { reserve.owner };
-    if disputed == 1 {
-        d.last(st.bond, &dkey, "the disputer's bond", &p.change_to);
-        if paid > 0 {
-            d.payout(paid, &to, "the stater's bond");
-        }
-    } else if paid > 0 {
-        d.last(paid, &to, "the stater's bond", &p.change_to);
-    }
-    d.finish()
-}
-
-fn p33v(h: &[u8; 32]) -> Vec<u8> {
-    [&[0x20u8][..], h].concat()
-}
-
-fn i9v(v: i64) -> Vec<u8> {
-    [&[0x08u8][..], &sm8(v)].concat()
 }

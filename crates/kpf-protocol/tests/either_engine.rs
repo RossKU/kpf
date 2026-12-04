@@ -662,7 +662,8 @@ fn payee_rule() {
 
 /// A reserve of this form takes no statement: `KpfStmtState` refuses a call on it and a withdrawal stated on it (its
 /// dispute period is nothing), so nobody writes it an output of any state. Its owner withdraws by
-/// `KpfResWithdrawBilateral`, refused while it backs a leg, made once its legs left.
+/// `KpfResWithdrawBilateral`: while it backs a leg it keeps what every unit is worth at the market's limit (here the
+/// price cap, beyond all it holds: refused), and all once its legs left.
 #[test]
 fn reserve_takes_no_statement() {
     let w = world();
@@ -681,7 +682,7 @@ fn reserve_takes_no_statement() {
     let sg = ok("the owner's withdrawal", &b, &w.keys);
     w.note_stack("KpfResWithdrawBilateral", &sg, 1);
     assert_eq!(next.held, 200 * KAS);
-    // While it backs a leg: refused at the script.
+    // While it backs a leg it keeps ten units at the price cap: refused at the script.
     let ra = find(&w, &sg, &next.hash(), next, 6_000);
     let oa2 = Opened { r: ra, seed: oa.seed };
     let long = place(&w, &order(&w, &w.a, Some(&oa2), 1, n, P10, 0, true), 903);
@@ -798,7 +799,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 723), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfResStateBilateral", 1_071), ("KpfResVoidWithdrawBilateral", 1_134)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 1_290), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -901,139 +902,37 @@ fn a_close_by_both_writes_the_note() {
 
 // ---------------------------------------------------------------- a part withdrawn while legs are open
 
-/// A part withdrawn by a reserve's owner while it backs a leg (`KpfResStateBilateral`): stated with its outputs held,
-/// its dispute period 600 DAA where the reserve's is nothing; applied after it by `KpfStmtApply`, the reserve again
-/// holding the amount less and its leg still in its row, the amount to the owner. A withdrawal beyond the rule at its
-/// own prices, stated with the outputs the rule would write, is disputed at point 0 and answered WRONG by the built
-/// `KpfResAnswerWithdraw`: the reserve again, whole. Refused at the script: outputs other than the rule's, and a reserve
-/// of another form (a dispute period of its own: `KpfStmtState`'s).
+/// A part withdrawn by a reserve's owner while it backs a leg, at once by `KpfResWithdrawBilateral` (review T39): it
+/// keeps what every unit it backs is worth at its market's limit, no gain of its own counted, for no side facing it can
+/// gain more. On a market whose limit is 20 KAS a unit, A's reserve of 300 KAS backs A long 10 at 10: it keeps 200 KAS;
+/// one sompi more than the rest is refused at the script, the rest taken, its leg still in its row; then B's close at
+/// 1 KAS is paid in full from what it kept.
 #[test]
 fn a_part_withdrawn_while_legs_are_open() {
-    let w = world();
+    let mut w = world();
+    w.market.p.price_max = 2 * P10;
     let n = 10 * SC;
-    let oa = open(&w, &w.a, 300 * KAS, 1_100);
-    let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, BEHIND_LEAST, true), 1_102);
-    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 1_103);
+    let oa = open(&w, &w.a, 300 * KAS, 950);
+    let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0, true), 951);
+    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 952);
     let e = enter(&w, &long, &short, Some(&oa), None, n, P10);
     let r = e.ra.clone().expect("A's reserve");
-    assert!(withdrawn(&r.s, KAS).is_err(), "the owner's withdrawal at once is refused while it backs a leg");
-    let prices = [P10, 0, 0, 0];
-    let s = w.script("KpfResStateBilateral");
-    let f = coin(&w.a, 1_104);
-    let (b, st, d) = eb::withdraw_stated_behind(&w.lib, &r, &s, 100 * KAS, prices, T0, w.payer(&w.a, &f)).expect("a withdrawal stated");
-    assert_eq!(st.dispute_period, WITHDRAW_PERIOD);
-    let sg = ok("a withdrawal stated while a leg is open", &b, &w.keys);
-    w.note_stack("KpfResStateBilateral", &sg, 1);
-    let live = nth(&sg, 0, st, LANDED);
-    // Applied after its period: the reserve again, the amount less, the leg in its row; the amount to the owner.
-    let fa = coin(&w.f, 1_105);
-    let sa = ok("the withdrawal applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).expect("applied"), &w.keys);
-    let next = r.s.drawn(d.amount, T0);
-    let after = find(&w, &sa, &next.hash(), next, 7_200);
-    assert_eq!((after.s.held, after.s.rows[0].gross), (r.s.held - 100 * KAS, r.s.rows[0].gross), "the amount less, the leg still backed");
-    assert!(sa.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.a)) && o.value == 100 * KAS as u64), "the amount to the owner");
-    // Beyond the rule at its own prices: all but 1 KAS of what it holds, the leg at 10 KAS asking more.
-    let much = r.s.held - KAS;
-    let (bad_st, bad_d) = (|| {
-        let d = kpf_protocol::reserve::Draw { amount: much, prices: prices.into() };
-        let outs = Outs::of(&[Out { key: false, to: r.s.drawn(much, T0).hash(), value: r.value as i64 - much }, Out { key: true, to: r.s.owner, value: much }]).unwrap();
-        let said = r.s.traced(&d, false).unwrap().said();
-        let st = Statement { position: r.s.hash(), dispute_period: WITHDRAW_PERIOD, max_delay: r.s.t.late_daa, kind: 5, t0: T0, arg: blake2b(&said), outs, bond: r.s.bond(), stater_key: r.s.owner, held: r.value as i64 };
-        (st, d)
-    })();
-    assert!(!r.s.draw_end_right(&bad_d, &r.s.owner, &bad_st.outs, bad_st.held, T0), "the rule refuses it");
-    let said = r.s.traced(&bad_d, false).unwrap().said();
-    let f2 = coin(&w.a, 1_106);
-    let bb = eb::withdraw_stated_as(&w.lib, &r, &s, &bad_st, &said, w.payer(&w.a, &f2)).expect("built");
-    let bs = ok("a withdrawal beyond the rule, its outputs the rule's", &bb, &w.keys);
-    let blive = nth(&bs, 0, bad_st, LANDED);
-    let fd = coin(&w.f, 1_107);
-    let (db, q) = tb::bilateral_point(&w.lib, &blive, &w.script("KpfStmtDisputePoint"), xk(&w.f), 0, w.payer(&w.f, &fd)).expect("a dispute");
-    let ds = ok("its dispute at point 0", &db, &w.keys);
-    let qlive = nth(&ds, 0, q, DISPUTED);
-    let fq = coin(&w.f, 1_108);
-    let (ab, right) = thb::reserve_answer_withdraw(&w.lib, &qlive, &r.s, &bad_d, &w.script("KpfResAnswerWithdraw"), xk(&w.f), w.payer(&w.f, &fq), None).expect("an answer");
-    assert!(!right, "answered WRONG");
-    let asg = ok("the built KpfResAnswerWithdraw answers it", &ab, &w.keys);
-    assert!(asg.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&w.lib, &r.s.hash())), "the reserve again, whole");
-    // Refused at the script: outputs other than the rule's; another's key; a reserve of another form.
-    let mut other = st;
-    other.outs = Outs::of(&[Out { key: false, to: next.hash(), value: r.value as i64 - 100 * KAS }, Out { key: true, to: xk(&w.b), value: 100 * KAS }]).unwrap();
-    let said_ok = r.s.traced(&d, false).unwrap().said();
-    let f3 = coin(&w.a, 1_109);
-    refused_at("the amount to another key", &eb::withdraw_stated_as(&w.lib, &r, &s, &other, &said_ok, w.payer(&w.a, &f3)).unwrap(), &w.keys, 1);
-    // A reserve of another form (a dispute period of its own) is KpfStmtState's: this script refuses it.
-    let shown = OLive { s: Reserve { dispute_period: 600, ..r.s }, ..r.clone() };
-    let f4 = coin(&w.a, 1_110);
-    let forged = set_object(&w, &eb::withdraw_stated_as(&w.lib, &shown, &s, &Statement { position: shown.s.hash(), ..st }, &said_ok, w.payer(&w.a, &f4)).unwrap(), 0, &shown.s.hash());
-    refused_at("a reserve with a dispute period of its own", &forged, &w.keys, 1);
-    println!("KpfResStateBilateral: {} bytes", code_of("KpfResStateBilateral").unwrap().len());
-}
-
-// ---------------------------------------------------------------- a withdrawal voided by what waits for its reserve
-
-/// A withdrawal that holds a reserve is ended by what waits for it (`KpfResVoidWithdrawBilateral`), so that it never
-/// stops the reserve applying a note or taking a leg: B's end wrote a note of A's reserve; A states a withdrawal after
-/// it; the note voids it (it landed before the withdrawal's time: half the bond to who showed it, half to the copy), the
-/// reserve again and the note as it is, which is then applied. A second withdrawal, disputed, is voided by A's own order
-/// behind the reserve placed after it (the owner has its bond back, the disputer its own). Refused at the script: an
-/// order of another key; and the reserve written other than as it stood.
-#[test]
-fn a_withdrawal_is_voided_by_what_waits_for_its_reserve() {
-    let w = world();
-    let n = 10 * SC;
-    let oa = open(&w, &w.a, 300 * KAS, 1_200);
-    let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, BEHIND_LEAST, true), 1_202);
-    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 1_203);
-    let e = enter(&w, &long, &short, Some(&oa), None, n, P10);
-    let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_B, P10 * 11 / 10, 1_204);
-    let r = e.ra.clone().expect("A's reserve");
-    let s = w.script("KpfResVoidWithdrawBilateral");
-    // A's withdrawal, stated after the note landed (6,600): t0 6,700.
-    let f = coin(&w.a, 1_206);
-    let (b, st, _) = eb::withdraw_stated_behind(&w.lib, &r, &w.script("KpfResStateBilateral"), 50 * KAS, [P10 * 11 / 10, 0, 0, 0], 6_700, w.payer(&w.a, &f)).expect("a withdrawal");
-    let sg = ok("a withdrawal stated", &b, &w.keys);
-    let stated = nth(&sg, 0, st, 6_710);
-    let fv = coin(&w.f, 1_207);
-    let vb = eb::void_withdraw_behind(&w.lib, &stated, None, &r.s, eb::VoidShown::Note(&note), &s, xk(&w.f), w.payer(&w.f, &fv)).expect("a void");
-    let vs = ok("a withdrawal voided by the note", &vb, &w.keys);
-    w.note_stack("KpfResVoidWithdrawBilateral", &vs, 1);
-    let again = find(&w, &vs, &r.s.hash(), r.s, 6_720);
-    assert_eq!(again.value, r.value, "the reserve again, as it stood");
-    let to_f = vs.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.f))).map(|o| o.value).max().unwrap_or(0);
-    assert!(to_f >= (st.bond / 2) as u64, "half the bond to who showed the note");
-    let note2 = find(&w, &vs, &note.s.hash(), note.s, 6_600);
-    let leg = w.tpl().leg(n, P10);
-    let (_, a) = apply(&w, &again, &note2, Some(&leg), 1_208);
-    empty(&a.reserve);
-    // Refused: the reserve written other than as it stood.
-    let mut bad = vb.clone();
-    bad.tx.outputs[0].script_public_key = hash_spk(&w.lib, &Reserve { held: r.s.held + 1, ..r.s }.hash());
-    refused_at("the reserve written otherwise", &bad, &w.keys, 1);
-    // A second withdrawal on a reserve that still backs a leg, disputed, voided by A's own order placed after its time.
-    let oa2 = open(&w, &w.a, 300 * KAS, 1_220);
-    let long = place(&w, &order(&w, &w.a, Some(&oa2), 1, n, P10, BEHIND_LEAST, true), 1_222);
-    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 1_223);
-    let e2 = enter(&w, &long, &short, Some(&oa2), None, n, P10);
-    let r2 = e2.ra.clone().expect("A's reserve");
-    let f = coin(&w.a, 1_224);
-    let (b, st2, _) = eb::withdraw_stated_behind(&w.lib, &r2, &w.script("KpfResStateBilateral"), 50 * KAS, [P10, 0, 0, 0], T0, w.payer(&w.a, &f)).expect("a withdrawal");
-    let sg = ok("a second withdrawal stated", &b, &w.keys);
-    let fd = coin(&w.b, 1_225);
-    let (db, q) = tb::bilateral_point(&w.lib, &nth(&sg, 0, st2, LANDED), &w.script("KpfStmtDisputePoint"), xk(&w.b), 1, w.payer(&w.b, &fd)).expect("a dispute");
-    let ds = ok("its price disputed", &db, &w.keys);
-    let pointed = nth(&ds, 0, st2, DISPUTED);
-    let later = place(&w, &order(&w, &w.a, Some(&oa2), 1, n, P10, BEHIND_LEAST, true), 1_226);
-    let later = OLive { daa: (T0 + 50) as u64, ..later };
-    let fv = coin(&w.f, 1_227);
-    let vb = eb::void_withdraw_behind(&w.lib, &pointed, Some((q.disputer, q.point)), &r2.s, eb::VoidShown::Order(&later), &s, xk(&w.f), w.payer(&w.f, &fv)).expect("a void");
-    let vs = ok("a disputed withdrawal voided by the owner's order", &vb, &w.keys);
-    w.note_stack("KpfResVoidWithdrawBilateral", &vs, 1);
-    assert!(vs.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.a)) && o.value >= st2.bond as u64), "the owner has its bond back");
-    assert!(vs.tx.outputs.iter().any(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.b)) && o.value >= st2.bond as u64), "the disputer its own");
-    // Refused: an order of another key shown in its place.
-    let other = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 1_228);
-    let forged = set_object(&w, &vb, 2, &other.s.hash());
-    refused_at("an order of another key", &forged, &w.keys, 1);
-    println!("KpfResVoidWithdrawBilateral: {} bytes", code_of("KpfResVoidWithdrawBilateral").unwrap().len());
+    let keep = kept(&r.s).expect("counted");
+    assert_eq!(keep, 200 * KAS, "ten units at the limit of 20 KAS");
+    let most = r.s.held - keep;
+    assert!(withdrawn(&r.s, most + 1).is_err());
+    let f = coin(&w.a, 953);
+    let over = eb::withdraw_behind_as(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), most + 1, &Reserve { held: keep - 1, ..r.s }, w.payer(&w.a, &f)).expect("built");
+    refused_at("one sompi beyond what it keeps", &over, &w.keys, 1);
+    let (b, next) = eb::withdraw_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), most, w.payer(&w.a, &f)).expect("built");
+    let sg = ok("all above what it keeps, its leg open", &b, &w.keys);
+    w.note_stack("KpfResWithdrawBilateral", &sg, 1);
+    assert_eq!((next.held, next.rows[0].gross), (keep, n));
+    let rn = find(&w, &sg, &next.hash(), next, 6_000);
+    // B closes at 1 KAS: A's reserve pays B's whole gain, 90 KAS, from what it kept.
+    let (note, en, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_B, P10 / 10, 954);
+    assert_eq!(en.note.asked, 90 * KAS);
+    let (_, a) = apply(&w, &rn, &note, Some(&w.tpl().leg(n, P10)), 956);
+    assert_eq!((a.to_key, a.claim), (90 * KAS, None), "paid in full");
+    println!("KpfResWithdrawBilateral: {} bytes, stack at its deepest {:?} of 244", code_of("KpfResWithdrawBilateral").unwrap().len(), w.most.borrow().get("KpfResWithdrawBilateral"));
 }

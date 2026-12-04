@@ -1318,7 +1318,10 @@ them.
 - **A side in the position is paid later and less surely than it pays** (RE-2's table): its gain is a note applied in
   turn on one output; its counter margin is met by a gate of one row at the entry price.
 - **One default calls the next** (5.1) where a winner behind is hedged elsewhere; nothing on chain bounds it.
-- **The loop, the watch and the Indexer do not follow this form**: a lie on it is disputed by hand.
+- **A side in the position that brings only the counter margin asked** (the maintenance, 5 %) is liquidatable after an
+  adverse move of 0.52 % (a long entered at 10 first at 9.9476 KAS a unit, a short at 10.0478), for 0.5 % of the
+  notional into the other side's reserve: the 183 form's rule, stated by a reserve's owner whose order chose the counter
+  margin (T39-8).
 
 ### Next, and how
 
@@ -1419,81 +1422,24 @@ resting order at 12 KAS at once, and with no crossing order matches nothing and 
 **The library**: 106 names, 108 outputs at one copy; still 10 KAS a copy (9.69 KAS at the tool's rule), a
 genesis at 9 KAS one a block takes and at 8 KAS not; every pin of the count moved.
 
-### A part withdrawn by the owner while legs are open
+### A part withdrawn by the owner while legs are open, and the loop's liquidation
 
-**What works.** A reserve of this form keeps its dispute period of nothing, so `KpfStmtState` still takes no statement
-on it and nothing it would write is ever applied (RE-6, X15 stay closed). A twin states the one statement such a
-reserve needs, a withdrawal, with its outputs held when it is stated:
+**Retired by review T39** (see "Corrections of review T39" at the end). A withdrawal stated at prices while legs are
+open (`KpfResStateBilateral`, 1,071 bytes) and its void by a note or an order that waits for the reserve
+(`KpfResVoidWithdrawBilateral`, 1,134 bytes) were built here, and are out of the library: the rule they served counted
+a gain that a side in the position could not pay (T39-3), read nothing of the claims a reserve owes (T39-1), was
+disputed by the watch at points the liar answers right (T39-2), and let withdrawals back to back hold every note
+(T39-4). Their sources are in `contracts/legacy/`. The owner's withdrawal while legs are open is now at once, by
+`KpfResWithdrawBilateral`, keeping the worst case of every unit (the corrections).
 
-- **`KpfResStateBilateral`** (1,071 bytes, deepest stack 110 of 244): the owner signs; the reserve has no second key, a
-  dispute period of nothing, and no call; its time has come (the pause a withdrawal writes); what it says is a
-  withdrawal's (an amount and a price a row, no option rows); and its outputs are exactly what the rule writes, the
-  reserve again holding the amount less with its time written, then the amount to the owner. The statement's dispute
-  period is 600 DAA (`WITHDRAW_PERIOD`) and its bond a withdrawal's, as `KpfStmtState` writes them, so that the built
-  scripts read it: `KpfStmtDisputePoint` disputes it, the built `KpfResAnswerWithdraw` answers its end (the rule at its
-  prices: what the reserve holds after it, with what its net units are worth, covers its requirement), `KpfResAnswerRow`
-  and `KpfResAnswerPrice` its rows and prices, `KpfStmtApply` applies it. No answer twin was needed: the rule and the
-  outputs the built answer computes are the ones the twin holds.
-- **The model and the builder**: `either::withdraw_stated` (`Reserve::draw` with the period of 600 DAA),
-  `either_build::withdraw_stated_behind`. **The objects**: a withdrawal stated, and the same disputed, are objects of
-  this form (`EitherObj::Stated`), read from the chain (a reserve spent by the twin; the statement applied, the reserve
-  with the amount less; disputed; answered, lapsed or dismissed).
-- **The watch**: the watched keys whose positions or notes name the reserve are its counterparties; their watch judges a
-  withdrawal stated on it (its end at its own prices by the rule, `Reserve::draw_end_right`; a row's price against the
-  feed), disputes one it judges wrong and answers the end at once; a dispute past its time is dismissed, an unanswered
-  point lapses (the reserve again); the owner's loop applies it once it stood, never one judged wrong.
-- **The tool**: `reserve withdraw --reserve R --amount KAS` of a reserve that backs a leg asks `--t0 T --price P[,P...]`
-  (one a row), refuses a withdrawal beyond the rule at those prices, and states it; `statement apply`, `dispute` and
-  `answer` (its end) serve it; `show` says it.
+**What stays: the loop liquidates on this form** (job `liquidate`, the participant's own loop) as on a bilateral
+position: the other side, in the position, at the newest grid reading of its market where it stands below its
+maintenance less the tolerance with its whole gain counted (`Either::ends_by`), the watched side's time passed, its
+bond within `--bond-max`. A side behind is never liquidated in the position. Tested:
+`either_watch_cli::the_loop_liquidates_a_side_in_the_position` (nothing at 10 KAS; at 13 KAS A's loop states B's
+liquidation).
 
-**Tested.** `either_engine::a_part_withdrawn_while_legs_are_open`: stated while A's reserve backs a leg, taken by the
-engine; applied after its period, the reserve holding 100 KAS less with its leg still in its row, the owner paid; a
-withdrawal beyond the rule at its own prices, its outputs the rule's, taken by the twin, disputed at its end and
-answered WRONG by the built `KpfResAnswerWithdraw` (the reserve again, whole); outputs other than the rule's, and a
-reserve with a dispute period of its own, refused at the script. `bwatch_either::tests::a_withdrawal_beyond_the_rule_is_read_and_judged_wrong`:
-read from its transaction as a withdrawal stated, judged WRONG at point 0 by the counterparty's watch.
-`either_cli::a_part_withdrawn_while_a_leg_is_open`: refused with no prices and beyond the rule; stated, shown, applied.
-
-**Unsafe as built, and next.** While a withdrawal is stated the reserve is the statement: no leg is taken and no note
-applied on it until it is applied, answered or lapsed (600 DAA and the time to apply). An owner who states one after
-another keeps it so but for the pause between them (twice the max delay): its counterparties' notes wait, and nothing
-is taken. Next: a note's applier voids a withdrawal stated on its reserve, as `KpfResVoidWithdrawByNote` does in the
-171 family (a twin of it for this registry), so that no owner holds its counterparties' notes.
-
-**The library**: 107 names, 109 outputs at one copy; 10 KAS a copy (9.78 KAS at the tool's rule).
-
-### A withdrawal voided by what waits for its reserve, and the loop's liquidation
-
-**What works.**
-
-- **`KpfResVoidWithdrawBilateral`** (1,134 bytes, deepest stack 73 of 244), the twin of `KpfResVoidWithdrawByNote`: a
-  withdrawal stated on a reserve of this form, disputed or not, is ended by a note of kind 33 of that reserve or by an
-  order of tag 32 of its owner behind it. Anyone sends it and nobody signs. The reserve is written again as it stood,
-  and the note or the order goes on as it is, to be applied or matched in the next transaction. So a withdrawal never
-  stops a reserve applying a note or taking a leg for its period: it is two transactions, said plainly, and between
-  them the owner may state again only by losing its bond again.
-- **The bond** follows the 171 family's rule: where what is shown landed before the withdrawal's time, its owner saw it
-  coming, and the bond is lost, half to whoever showed it and half to the copy; where it landed after, the owner has its
-  bond back. A disputer has its own back.
-- **The loop**: a note that pays a watched key waits for a reserve held by a withdrawal; the loop voids the withdrawal by
-  that note (job `keep`), and applies the note at the next round. The watch and the Indexer read the void: the reserve
-  again, the note or the order as it is. The tool: `reserve void-withdrawal --statement S --note N | --order O`.
-- **The loop liquidates on this form** (job `liquidate`, the participant's own loop) as on a bilateral position: the
-  other side, in the position, at the newest grid reading of its market where it stands below its maintenance less the
-  tolerance with its whole gain counted (`Either::ends_by`), the watched side's time passed, its bond within
-  `--bond-max`. A side behind is never liquidated in the position.
-
-**Tested.** `either_engine::a_withdrawal_is_voided_by_what_waits_for_its_reserve` (B's end wrote a note of A's reserve; A
-states a withdrawal after it; the note voids it, half the bond to who showed it; the note then applied, the rows empty;
-a second withdrawal, disputed, voided by A's order placed after it, the owner's bond and the disputer's back; the reserve
-written otherwise and an order of another key refused at the script). `either_cli::a_part_withdrawn_while_a_leg_is_open`
-(the void by A's order at the command line). `either_watch_cli::the_loop_liquidates_a_side_in_the_position` (nothing
-at 10 KAS; at 13 KAS A's loop states B's liquidation).
-
-**The library**: 108 names, 110 outputs at one copy, 10 KAS a copy (9.87 at the tool's rule); a genesis at 9 KAS is
-still one a block takes and at 8 KAS is not.
-
-### Next, and how (after the void and the liquidation)
+### Next, and how (after the liquidation)
 
 Each of these is a step of its own, the watch, the Indexer and the tool following it in the same step.
 
@@ -1524,9 +1470,9 @@ Each of these is a step of its own, the watch, the Indexer and the tool followin
   owner's order).
 - **A reserve below its requirement**: in place of a call, a statement of a shortfall by any counterparty (a twin of
   `KpfResStateBilateral` for kind 11 whose outputs are held: the reserve again, called, and the call's object),
-  answered by `KpfResAnswerCall`; under it a winner's legs leave at the payer's note (RE-4), a claim owed to the
-  reserve voids its withdrawals (the void above, by a claim), and what it holds is shared by the call's rule
-  (`KpfResCallPay`'s pro rata of the 171 family) rather than first come.
+  answered by `KpfResAnswerCall`; under it a winner's legs leave at the payer's note (RE-4), and what it holds is shared
+  by the call's rule (`KpfResCallPay`'s pro rata of the 171 family) rather than first come. (No withdrawal holds a
+  reserve of this form since review T39: there is none for a claim to void.)
 
 ## Read at the engine (review T39; 4 December 2026; one reviewer; the position with a switch a side at `7b85453`; `auditT39_either.rs` of eight tests, `auditT39_cli.rs` of one)
 
@@ -1763,3 +1709,41 @@ not of all it holds.
 - Registered in `crates/kpf-protocol/Cargo.toml` and `crates/kpf-cli/Cargo.toml`.
 - The whole suite with them (`cargo test --workspace --jobs 2`): **1,341 passed**, 0 failed, 0 ignored (134 suites;
   1,332 before and these 9). Nothing committed.
+
+## Corrections of review T39 (as built, 4 December 2026)
+
+**The answer in one line.** No withdrawal is stated on a reserve of this form any more: its owner withdraws at once,
+while it owes nothing, and keeps what every unit it backs is worth at its market's limit. No gain of the reserve is
+counted, so nothing it would collect from a side that cannot pay lets a coin out; and since nothing is stated, nothing
+is held, judged or disputed.
+
+**Why not the rule of a gain capped at the margin.** A reserve's ledger keeps, a row, the net and the gross units and,
+for the reserve, one sum of what its legs were entered at. What a counterparty can truly pay is each leg's other side's
+margin, which no row holds; two legs of one direction at two entries already hide one's loss behind the other's gain.
+No statement can show every leg a reserve backs and prove it is every one (nothing is read without being spent). So a
+gain cannot be counted "as far as that side's margin" from what the ledger holds. What can be counted without any
+price is the worst: no price is entered or stated above the market's limit (`KpfOrderMatchBehind`, `KpfStmtAnswerRow`),
+so a side facing the reserve gains at most what its units are worth there, a long the units at its entry, a short the
+units at the limit. The rule keeps that, and counts no gain. What it costs: on a market whose limit is the price cap
+(the testnet market's, 1,000,000 KAS a unit), a reserve with any leg open withdraws nothing in practice; its owner
+closes its legs (at will) and withdraws. A market with a limit near its prices lets the owner take what is above it.
+
+| # | What was done | Shown by |
+|---|---|---|
+| T39-1 | No withdrawal is stated on this form (`KpfResStateBilateral` out of the library); `KpfResWithdrawBilateral` refuses one while the reserve owes, as before | `auditT39_either::t39_1_...` turned: refused while B is owed; the twin out of the library; B's claim paid in full from C's coins |
+| T39-2 | No withdrawal is stated, so the watch has none to judge: `judged_withdrawal`, the void job and the reading of a withdrawal stated are gone from the watch and the Indexer; `KpfStmtState` refuses a statement on such a reserve (its dispute period is nothing), as before | `auditT39_either::t39_2_no_withdrawal_is_stated_on_this_form`; `auditT39_cli::t39_2_no_withdrawal_is_stated_for_a_watch_to_judge` (`--t0 --price` unknown, the withdrawal refused, the watch finds nothing) |
+| T39-3 | `KpfResWithdrawBilateral` takes a part while legs are open, keeping `sum over rows of worth(gross, the row's limit)`; no gain counted; its ledger's gross sum is its rows' (no unit counted elsewhere). `either::kept`, `either::withdrawn` | `auditT39_either::t39_3_...` turned: the reviewer's 137.48 KAS refused (the model and the script), C paid its 100 KAS in full; `either_engine::a_part_withdrawn_while_legs_are_open` (limit 20 KAS a unit: 100 of 300 KAS taken with a leg open, one sompi more refused, B's gain then paid in full) |
+| T39-4 | Nothing is stated, so nothing holds a note: two withdrawals at once back to back, a note applied right after | `auditT39_either::t39_4_withdrawals_hold_no_note` |
+| T39-5 | The chain's readers rebuild the reserve after `KpfBackedDeposit`; `reserve deposit --reserve R --amount KAS` serves it (the owner's key) | `bwatch_either::tests::the_owners_addition_is_read`; `either_cli::a_part_withdrawn_while_a_leg_is_open` (B's addition refused, A's made) |
+| T39-6 | The book shows an order behind a reserve of another key as not takeable; `buy`/`sell --dir` passes over it (and one whose reserve is not in `--dir`), and goes on to the next order after a failed match | by reading; `either_cli` unchanged where the book is honest |
+| T39-7 | Moot: no withdrawal is stated, so no withdrawal's bond | |
+| T39-8 | The lists brought to what is built: "Departures" 6 holds again; "Unsafe as built" says the liquidation of a side that brings only the counter margin asked, in place of a line that "As built, the next steps" had overtaken; "A part withdrawn" retired, its section rewritten | this section |
+
+**Sizes.** `KpfResWithdrawBilateral` 723 to 1,290 bytes, its deepest stack 50 of 244 (a loop over the four rows);
+no other built script's bytes changed. **The library**: 106 names, 108 outputs at one copy (`KpfResStateBilateral` and
+`KpfResVoidWithdrawBilateral` out), 10 KAS a copy (9.69 KAS at the tool's rule); a genesis at 9 KAS is one a block takes
+and at 8 KAS is not; every pin of the count moved.
+
+**Unsafe as built, still.** A lie nobody disputes on a position its owner entered; an owner paying whom it chooses from
+its gains (an off-market order, a close by both); notes and claims first come; a chain of defaults. The owner's
+withdrawal keeps the worst case of the market's limit, which is only as near as the market's limit is.

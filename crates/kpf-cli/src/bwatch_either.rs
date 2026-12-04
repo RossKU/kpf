@@ -151,17 +151,6 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
 pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str, args: Option<&Vec<Vec<u8>>>, others: &[&Loaded]) -> Vec<BilateralObj> {
     let args_of = |want: &str| args.filter(|_| name == want);
     let mut v = vec![];
-    // (A withdrawal voided by what waits for its reserve: the reserve again, and the note or the order as it is.)
-    if name == "KpfResVoidWithdrawBilateral" {
-        for x in std::iter::once(l).chain(others.iter().copied()) {
-            match &x.obj {
-                BilateralObj::Either(EitherObj::Stated { r, seed, .. }) => v.push(either(EitherObj::Reserve { r: *r, seed: *seed })),
-                BilateralObj::Either(o @ (EitherObj::Note { .. } | EitherObj::Order(_))) => v.push(either(o.clone())),
-                _ => {}
-            }
-        }
-        return v;
-    }
     if name == "KpfOrderMatchBehind" || name == "KpfResTakeLeg" {
         let mut items = vec![l];
         items.extend(others.iter().copied());
@@ -210,8 +199,9 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfResApplyLeftBilateral") {
                 v.extend(applied(p, l, others));
             }
-            if let Some(p) = args_of("KpfResStateBilateral") {
-                v.extend(stated_withdrawal(r, *seed, p, l.f.amount as i64).map(either));
+            // (The owner's addition, by the 171 family's KpfBackedDeposit: review T39-5.)
+            if let Some(delta) = args_of("KpfBackedDeposit").and_then(|p| num(p.get(6)?)) {
+                v.push(either(EitherObj::Reserve { r: Reserve { held: r.held + delta, ..*r }, seed: *seed }));
             }
             for n in ["KpfResTakeLeg", "KpfResWithdrawBilateral"] {
                 if let Some(p) = args_of(n) {
@@ -220,23 +210,6 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
                     v.extend(from_args(n, p, &l.f.op, &items));
                 }
             }
-        }
-        // (A withdrawal stated: applied, the reserve with the amount less; answered wrong or lapsed, the reserve again;
-        // disputed; answered right or dismissed, the statement again.)
-        EitherObj::Stated { r, seed, st, said, point: None } => {
-            v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
-            if let Some(d) = kpf_protocol::reserve::Draw::read(said) {
-                v.push(either(EitherObj::Reserve { r: r.drawn(d.amount, st.t0), seed: *seed }));
-            }
-            if let Some(p) = args_of("KpfStmtDisputePoint").filter(|p| p.len() >= 2) {
-                if let (Some(disputer), Some(point)) = (b32(&p[p.len() - 2]), num(&p[p.len() - 1])) {
-                    v.push(either(EitherObj::Stated { r: *r, seed: *seed, st: *st, said: said.clone(), point: Some((disputer, point)) }));
-                }
-            }
-        }
-        EitherObj::Stated { r, seed, st, said, point: Some(_) } => {
-            v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
-            v.push(either(EitherObj::Stated { r: *r, seed: *seed, st: st.again(), said: said.clone(), point: None }));
         }
         EitherObj::Order(_) => {
             if let Some(p) = args_of("KpfOrderMatchBehind") {
@@ -251,7 +224,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
 /// a note that pays one of them; a note into a reserve of theirs is learnt with that reserve's.
 pub(super) fn watched(w: &Watch, o: &EitherObj) -> bool {
     match o {
-        EitherObj::Reserve { r, .. } | EitherObj::Stated { r, .. } => w.me.contains(&r.owner) || NAMED.with(|n| n.borrow().contains(&r.sid)),
+        EitherObj::Reserve { r, .. } => w.me.contains(&r.owner) || NAMED.with(|n| n.borrow().contains(&r.sid)),
         EitherObj::Note { n, .. } => w.me.contains(&n.key),
         EitherObj::Order(o) => w.me.contains(&o.owner),
         o => o.position().is_some_and(|p| ours(w, &p.x)),
@@ -511,11 +484,6 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     unfinished.push(format!("the note {}", en.path));
                 }
             }
-            EitherObj::Stated { .. } => {
-                if !void_by_note(w, node, pool, all, en, alarms, unfinished) {
-                    stated_duties(w, node, state, pool, en, now, alarms, unfinished, wrong);
-                }
-            }
             EitherObj::Position(p) if w.jobs.contains(&"liquidate") && ours(w, &p.x) => {
                 if let Err(x) = liquidate(w, en, p, now) {
                     alarms.push(format!("the liquidation of {} was not sent: {x}", en.path));
@@ -526,211 +494,12 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     }
 }
 
-// ---------------------------------------------------------------- a part withdrawn while legs are open
+// ---------------------------------------------------------------- the reserves named, and a liquidation
 
 thread_local! {
-    /// The reserves this round's watched positions and notes of this form name: a withdrawal stated on one of them is
-    /// judged by the watched keys, who are its counterparties (`duties` sets it, `watched` reads it).
+    /// The reserves this round's watched positions and notes of this form name: they are watched and learnt with them
+    /// (`duties` sets it, `watched` reads it).
     static NAMED: std::cell::RefCell<HashSet<[u8; 32]>> = std::cell::RefCell::new(HashSet::new());
-}
-
-/// What `KpfResStateBilateral` stated on the reserve `r` (its arguments `p`, the reserve holding `held`): the
-/// withdrawal, its dispute period `WITHDRAW_PERIOD`.
-fn stated_withdrawal(r: &Reserve, seed: [u8; 32], p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
-    if p.len() < 8 {
-        return None;
-    }
-    let said = p[6].clone();
-    kpf_protocol::reserve::Draw::read(&said)?;
-    let st = Statement { position: r.hash(), dispute_period: ei::WITHDRAW_PERIOD, max_delay: r.t.late_daa, kind: kpf_protocol::thin::KIND_RESERVE_WITHDRAW, t0: num(&p[5])?, arg: blake2b(&said), outs: Outs::read(&p[7])?, bond: r.bond(), stater_key: r.owner, held };
-    Some(EitherObj::Stated { r: *r, seed, st, said, point: None })
-}
-
-/// The first point of a withdrawal stated on a reserve of this form that the loop judges wrong: its end at its own
-/// prices (point 0, `Reserve::draw_end_right`), or a row's price (point 1 to 4) beyond the tolerance and the margin from
-/// every line of the loop's feed of its market at its time.
-fn judged_withdrawal(w: &Watch, r: &Reserve, st: &Statement, said: &[u8]) -> Result<Option<(i64, String)>, String> {
-    let d = kpf_protocol::reserve::Draw::read(said).ok_or("what it says is not a withdrawal's")?;
-    if !r.draw_end_right(&d, &st.stater_key, &st.outs, st.held, st.t0) {
-        return Ok(Some((0, "its end is not the rule's at its own prices: the reserve would hold less than it backs".into())));
-    }
-    let g = r.t.g_bps + w.margin_bps;
-    for (i, (row, a)) in r.rows.iter().zip(d.prices.iter()).enumerate() {
-        if row.key.market == [0; 32] || row.gross == 0 {
-            continue;
-        }
-        if log_of(w, &row.key.market).is_none() {
-            return Err(format!("the market {} has no log of its own: its row is not judged (no blind dispute)", &to_hex(&row.key.market)[..16]));
-        }
-        let Some(ls) = lines(w, &row.key.market, row.price_max, st.t0) else {
-            return Err(format!("the feed of the market {} has no reading at the grid time {}: judged again later (no blind dispute)", &to_hex(&row.key.market)[..16], st.t0));
-        };
-        if ls.iter().all(|l| (*a as i128 - *l as i128).abs() * 10_000 > *l as i128 * g as i128) {
-            return Ok(Some((i as i64 + 1, format!("its price {} KAS of row {} is beyond the tolerance and the margin ({g} basis points) from the feed at its time {}", fmt_kas(*a as i128), i + 1, st.t0))));
-        }
-    }
-    Ok(None)
-}
-
-/// The loop's duties on a withdrawal stated on a reserve of this form (`en`), after a position's: the counterparties'
-/// watch disputes one it judges wrong (its end answered at once on the dispute's change); a dispute past its time is
-/// dismissed, a point nobody answered lapses (the reserve again); a disputed end is answered (the owner's right one,
-/// another's wrong one); one that stood is applied, never one judged wrong.
-#[allow(clippy::too_many_arguments)]
-fn stated_duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &Entry, now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, wrong: &mut HashMap<String, (String, String)>) {
-    let BilateralObj::Either(EitherObj::Stated { r, seed, st, said, point }) = &en.l.obj else { return };
-    let (watch, keep) = (w.jobs.contains(&"watch"), w.jobs.contains(&"keep"));
-    let named = NAMED.with(|n| n.borrow().contains(&r.sid));
-    let owner = w.me.contains(&r.owner);
-    if !named && !owner {
-        return;
-    }
-    let Some(landed) = en.l.f.daa else { return };
-    let lib = en.l.lib;
-    let d = kpf_protocol::reserve::Draw::read(said);
-    let key = to_hex(&st.hash());
-    let r_ = |x: R<()>, what: &str, alarms: &mut Vec<String>, unfinished: &mut Vec<String>| {
-        if let Err(x) = x {
-            alarms.push(format!("the {what} of {} was not sent: {x}", en.path));
-            unfinished.push(format!("the {what} of {}", en.path));
-        }
-    };
-    match point {
-        None => {
-            // ---- 1, 3: the owner's withdrawal judged by its counterparties.
-            if watch && named && !owner && st.in_time(landed) && now < st.last_dispute() {
-                match judged_withdrawal(w, r, st, said) {
-                    Ok(Some((pt, why))) => {
-                        println!("WRONG: a withdrawal of {} KAS stated on the reserve {} of DAA {}: {why} (point {pt})", fmt_kas(d.as_ref().map_or(0, |d| d.amount) as i128), &to_hex(&r.sid)[..16], st.t0);
-                        if !state.wrong.iter().any(|(s, _)| *s == key) {
-                            state.wrong.push((key.clone(), format!("{why} (point {pt})")));
-                        }
-                        let res = (|| -> R<()> {
-                            if st.bond > w.bond_max {
-                                return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(st.bond as i128)));
-                            }
-                            let coin = one_coin(pool)?;
-                            let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
-                            let (b, q) = tb::bilateral_point(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, w.funder, pt, payer(w, &coin)).map_err(e)?;
-                            println!("dispute: the point {pt}, a bond of {} KAS, by DAA {}", fmt_kas(st.bond as i128), st.last_dispute());
-                            let made = EitherObj::Stated { r: *r, seed: *seed, st: *st, said: said.clone(), point: Some((q.disputer, q.point)) };
-                            let sg = send(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), &lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, "KpfStmtDisputePoint")])?;
-                            kept_dispute(w, node, state, &sg, &lib, &q, (en.l.f.redeem.as_slice(), en.l.f.op), &coin, st.last_dispute());
-                            if pt != 0 {
-                                println!("its price is answered by the owner with the committee's citation (KpfResAnswerPrice), or it lapses");
-                                return Ok(());
-                            }
-                            let o = &sg.tx.outputs[0];
-                            let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: now.max(0) as u64 };
-                            answer_withdrawal(w, node, &mut change_of(w, &sg), &lib, obj, r, *seed, said)
-                        })();
-                        let done = match &res {
-                            Ok(()) => "disputed this round".to_string(),
-                            Err(x) => format!("not disputed ({x})"),
-                        };
-                        r_(res, "dispute", alarms, unfinished);
-                        wrong.insert(key.clone(), (format!("{why} (point {pt})"), done));
-                    }
-                    Ok(None) => {}
-                    Err(x) => alarms.push(format!("a withdrawal stated on the reserve {} ({}): {x}", &to_hex(&r.sid)[..16], en.path)),
-                }
-            }
-            // ---- 5: applied once it stood, never one judged wrong.
-            if keep && (now >= landed as i64 + st.dispute_period || landed as i64 >= st.last_dispute()) {
-                if let Some((j, _)) = wrong.get(&key).cloned().or_else(|| state.wrong.iter().find(|(s, _)| *s == key).map(|(_, j)| (j.clone(), String::new()))) {
-                    alarms.push(format!("not applied: {} was judged WRONG: {j}", en.path));
-                    return;
-                }
-                let Some(d) = d else { return };
-                let res = one_coin(pool).and_then(|c| {
-                    let s = script(w, &lib, "KpfStmtApply", node)?;
-                    let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, payer(w, &c)).map_err(e)?;
-                    println!("apply: the withdrawal of {} KAS from the reserve {} stood its dispute period", fmt_kas(d.amount as i128), &to_hex(&r.sid)[..16]);
-                    send(w, node, "statement apply", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: r.drawn(d.amount, st.t0), seed: *seed }), None), Made2::Script(1, "KpfStmtApply")]).map(|_| ())
-                });
-                r_(res, "application", alarms, unfinished);
-            }
-        }
-        Some((disputer, pt)) => {
-            let q = Pointed { st: *st, disputer: *disputer, point: *pt };
-            let late = landed as i64 > st.last_dispute();
-            if late || landed as i64 + st.dispute_period <= now {
-                if keep {
-                    let res = one_coin(pool).and_then(|c| {
-                        let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
-                        let obj = OLive { daa: landed, ..live(&en.l, q) };
-                        if late {
-                            let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &c)).map_err(e)?;
-                            send(w, node, "statement dismiss", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Stated { r: *r, seed: *seed, st: st.again(), said: said.clone(), point: None }), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
-                        } else {
-                            let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &c)).map_err(e)?;
-                            println!("lapse: nobody answered the point {pt} of the withdrawal from the reserve {}: the reserve again, both bonds back", &to_hex(&r.sid)[..16]);
-                            send(w, node, "statement lapse", b, Some(Bound::Race), &lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: *r, seed: *seed }), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
-                        }
-                    });
-                    r_(res, if late { "dismiss" } else { "lapse" }, alarms, unfinished);
-                }
-                return;
-            }
-            if *pt != 0 {
-                if owner {
-                    alarms.push(format!("a price of your withdrawal from the reserve {} is disputed ({}): answer it with the committee's price note of DAA {} by DAA {}, or it lapses", &to_hex(&r.sid)[..16], en.path, st.t0, landed as i64 + st.dispute_period));
-                }
-                return;
-            }
-            let right = d.as_ref().is_some_and(|d| r.draw_end_right(d, &st.stater_key, &st.outs, st.held, st.t0));
-            if watch && ((!right && !owner) || (right && owner && *disputer != st.stater_key)) {
-                let res = answer_withdrawal(w, node, pool, &lib, live(&en.l, q), r, *seed, said);
-                r_(res, "answer", alarms, unfinished);
-            }
-        }
-    }
-}
-
-/// The answer of the end (point 0) of a disputed withdrawal on a reserve of this form, by the built
-/// `KpfResAnswerWithdraw`, on a coin of the pool.
-#[allow(clippy::too_many_arguments)]
-fn answer_withdrawal(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj: OLive<Pointed>, r: &Reserve, seed: [u8; 32], said: &[u8]) -> R<()> {
-    let coin = one_coin(pool)?;
-    let d = kpf_protocol::reserve::Draw::read(said).ok_or("what it says is not a withdrawal's")?;
-    let s = script(w, lib, "KpfResAnswerWithdraw", node)?;
-    let (b, right) = kpf_protocol::thin_build::reserve_answer_withdraw(lib, &obj, r, &d, &s, w.funder, payer(w, &coin), None).map_err(e)?;
-    let st = obj.s.st;
-    println!("answer: the withdrawal from the reserve {} is {}", &to_hex(&r.sid)[..16], if right { "RIGHT: it stands again" } else { "WRONG: the reserve again; half the owner's bond to the funder" });
-    let made = if right { EitherObj::Stated { r: *r, seed, st: st.again(), said: said.to_vec(), point: None } } else { EitherObj::Reserve { r: *r, seed } };
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + st.dispute_period)), lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, "KpfResAnswerWithdraw")]).map(|_| ())
-}
-
-// ---------------------------------------------------------------- a withdrawal voided, and a liquidation
-
-/// A withdrawal stated on a reserve (`en`) that a note of the watched keys waits for is voided by that note
-/// (`KpfResVoidWithdrawBilateral`): the reserve again, the note as it is, applied at the next round. Whether it was
-/// tried.
-#[allow(clippy::too_many_arguments)]
-fn void_by_note(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], en: &Entry, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) -> bool {
-    let BilateralObj::Either(EitherObj::Stated { r, seed, st, point, .. }) = &en.l.obj else { return false };
-    if !w.jobs.contains(&"keep") {
-        return false;
-    }
-    let Some((nen, n, leg)) = all.iter().find_map(|x| match &x.l.obj {
-        BilateralObj::Either(EitherObj::Note { n, leg }) if n.sid == r.sid && w.me.contains(&n.key) => Some((x, *n, *leg)),
-        _ => None,
-    }) else {
-        return false;
-    };
-    let lib = en.l.lib;
-    let res = one_coin(pool).and_then(|c| {
-        let s = script(w, &lib, "KpfResVoidWithdrawBilateral", node)?;
-        let stated = live(&en.l, *st);
-        let b = eb::void_withdraw_behind(&lib, &stated, *point, r, eb::VoidShown::Note(&live(&nen.l, n)), &s, w.funder, payer(w, &c)).map_err(e)?;
-        println!("void: the withdrawal stated on the reserve {} holds it while your note {} waits: voided by the note, applied next", &to_hex(&r.sid)[..16], nen.path);
-        send(w, node, "reserve void-withdrawal", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: *r, seed: *seed }), None), Made2::Script(1, "KpfResVoidWithdrawBilateral"), Made2::Obj(2, either(EitherObj::Note { n, leg }), None)]).map(|_| ())
-    });
-    if let Err(x) = res {
-        alarms.push(format!("the withdrawal on the reserve {} was not voided by your note: {x}", &to_hex(&r.sid)[..16]));
-        unfinished.push(format!("the void of {}", en.path));
-    }
-    true
 }
 
 /// Duty 6 on a position of this form: the other side, in the position, liquidated where it stands below its
@@ -863,45 +632,28 @@ mod tests {
         assert!(asg.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&lib, &on.hash())), "the position again");
     }
 
-    /// A withdrawal beyond the rule at its own prices, stated on A's reserve while it backs a leg, its outputs the rule's
-    /// (`KpfResStateBilateral` takes it: it holds the outputs, not the rule): read from its transaction as a withdrawal
-    /// stated, judged WRONG at point 0 by B's watch (its counterparty).
+    /// The owner's addition to a reserve of this form, by the 171 family's KpfBackedDeposit (review T39-5): taken by the
+    /// engine, and read from its transaction as the reserve holding the amount more.
     #[test]
-    fn a_withdrawal_beyond_the_rule_is_read_and_judged_wrong() {
-        let (a, b, f) = (kp(1), kp(2), kp(9));
+    fn the_owners_addition_is_read() {
+        let (a, f) = (kp(1), kp(9));
         let mut keys = KeySet::new();
-        for k in [&a, &b, &f] {
+        for k in [&a, &f] {
             keys.add_keypair(*k);
         }
-        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 10 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 11)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 10 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
         let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
-        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
-        let r0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
-        let r = ei::take(&r0, SIDE_A, &tpl.leg(10 * 100_000_000, P10), 0).expect("a leg taken");
-        let id = Hash::from_bytes([0x85; 32]);
+        let r = ei::reserve_opened(terms, xk(&a), 50 * KAS, 1_000).seeded(&[0x31; 32], &[0x53; 32]);
+        let id = Hash::from_bytes([0x84; 32]);
         let r_on = OLive { value: r.held as u64, s: r, id: Some(id), op: op(700), daa: 6_000 };
-        let much = r.held - KAS;
-        let d = kpf_protocol::reserve::Draw { amount: much, prices: [P10, 0, 0, 0].into() };
-        let outs = Outs::of(&[Out { key: false, to: r.drawn(much, T0).hash(), value: r_on.value as i64 - much }, Out { key: true, to: r.owner, value: much }]).expect("entries");
-        assert!(!r.draw_end_right(&d, &r.owner, &outs, r_on.value as i64, T0), "beyond the rule");
-        let said = r.traced(&d, false).expect("a trace").said();
-        let st = Statement { position: r.hash(), dispute_period: ei::WITHDRAW_PERIOD, max_delay: r.t.late_daa, kind: kpf_protocol::thin::KIND_RESERVE_WITHDRAW, t0: T0, arg: blake2b(&said), outs, bond: r.bond(), stater_key: r.owner, held: r_on.value as i64 };
-        let bt = eb::withdraw_stated_as(&lib, &r_on, &script("KpfResStateBilateral"), &st, &said, payer(xk(&a), &[coin(xk(&a), 12)])).expect("built");
-        let sg = bt.sign(&keys).expect("signed");
-        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfResStateBilateral takes it: its outputs are the rule's");
-        let l = Loaded { f: crate::files::ObjFile { op: r_on.op, amount: r_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &r.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [0x32; 32] }), v: serde_json::json!({}) };
+        let (b, next) = kpf_protocol::thin_build::reserve_deposit(&lib, &r_on, &script("KpfBackedDeposit"), 5 * KAS, payer(xk(&a), &[coin(xk(&a), 2)])).expect("an addition");
+        let sg = b.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfBackedDeposit takes the owner's addition");
+        let l = Loaded { f: crate::files::ObjFile { op: r_on.op, amount: r_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &r.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [0x31; 32] }), v: serde_json::json!({}) };
         let made = made_of(&sg.tx, &l, &[], &[]).expect("its spender is read");
-        let (read, said_read) = match &made[..] {
-            [(0, BilateralObj::Either(EitherObj::Stated { st, said, point: None, .. }))] => (*st, said.clone()),
-            o => panic!("the withdrawal stated at output 0, not {o:?}"),
-        };
-        assert_eq!(read, st, "the withdrawal, read");
-        let w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, Path::new("."), true);
-        let (pt, why) = judged_withdrawal(&w, &r, &read, &said_read).expect("judged").expect("WRONG");
-        assert_eq!(pt, 0, "{why}");
+        assert!(matches!(&made[..], [(0, BilateralObj::Either(EitherObj::Reserve { r: x, .. }))] if *x == next && x.held == 55 * KAS), "the reserve with 5 KAS more: {made:?}");
     }
 }

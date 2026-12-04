@@ -1,5 +1,5 @@
-//! Review T39 at the command line: the watch's judgment of a withdrawal stated on a reserve of a bilateral registry
-//! while it backs a leg (docs/DESIGN-RESERVE-EITHER-SIDE.md, "As built, the next steps"). The chain is built at the
+//! Review T39 at the command line: a withdrawal of a reserve of a bilateral registry while it backs a leg, which is
+//! stated no more (docs/DESIGN-RESERVE-EITHER-SIDE.md, review T39 and its corrections). The chain is built at the
 //! command line (dry runs), as `either_watch_cli.rs` builds it; the watch runs on the files, with no node.
 //!
 //! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected".
@@ -11,15 +11,13 @@ use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
 
-/// T39-2 (high): A's reserve (30 KAS) backs A long 10 at 10 against B short in the position. The market is at 10. A
-/// states a withdrawal of all 30 KAS at a price of 13 (`reserve withdraw --t0 --price 13`): within the rule at 13, beyond
-/// it at 10. B's watch, its feed at 10, judges it WRONG and disputes the point 1, which is the row's point of a
-/// withdrawal's trace (points 1 to 4 are its rows, `KpfResAnswerRow`; 5 and up the prices of its list,
-/// `KpfResAnswerPrice`). The stater answers the row RIGHT (at the engine: `auditT39_either`,
-/// `t39_2_a_false_price_disputed_at_a_row_point_stands`), the watch's bond is lost, and the withdrawal stands. To turn
-/// when corrected: the dispute is of the point 5.
+/// T39-2 (high), turned: no withdrawal is stated on a reserve of this form, so a watch has none to judge at a wrong
+/// point. A's reserve (30 KAS) backs A long 10 at 10 against B short in the position. `reserve withdraw --t0 --price 13`
+/// is no command (`KpfResStateBilateral` is out of the library), and the 30 KAS withdrawn at once are refused: the
+/// reserve keeps what its ten units are worth at the market's limit (`KpfResWithdrawBilateral`). B's watch over the
+/// position, its feed at 10, finds nothing wrong and disputes nothing.
 #[test]
-fn t39_2_the_watch_disputes_a_false_price_at_a_row_point() {
+fn t39_2_no_withdrawal_is_stated_for_a_watch_to_judge() {
     let mut h = H::new("t39");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market();
@@ -38,25 +36,21 @@ fn t39_2_the_watch_disputes_a_false_price_at_a_row_point() {
     let pos = h.obj(&d, "either-position", 31_000);
     let ra2 = h.obj(&d, "either-reserve", 31_000);
     // A states the withdrawal of all it holds at 13 KAS a unit.
-    let (d, out) = h.build(&a, &["reserve", "withdraw", "--reserve", &ra2, "--amount", "30", "--t0", "31000", "--price", "13", "--script", &s(&h, "KpfResStateBilateral")]);
-    assert!(out.contains("a withdrawal of 30 KAS stated"), "{out}");
-    let stated = h.obj(&d, "either-stated", 31_010);
-    // B's watch: its position and the withdrawal in its folder, its feed at 10.
+    let fund = h.funding_at(100_000, 0);
+    let (ok, _, err) = h.run(&["reserve", "withdraw", "--reserve", &ra2, "--amount", "30", "--t0", "31000", "--price", "13", "--script", &s(&h, "KpfResWithdrawBilateral"), "--funder", &a, "--funding", &fund]);
+    assert!(!ok && err.contains("unknown option --"), "{err}");
+    let (ok, _, err) = h.run(&["reserve", "withdraw", "--reserve", &ra2, "--amount", "30", "--script", &s(&h, "KpfResWithdrawBilateral"), "--funder", &a, "--funding", &fund]);
+    assert!(!ok && err.contains("market's limit"), "{err}");
+    // B's watch: its position in its folder, its feed at 10.
     let w = h.p("watch");
     std::fs::create_dir_all(&w).unwrap();
-    for f in [&pos, &stated] {
-        std::fs::copy(f, format!("{w}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
-    }
+    std::fs::copy(&pos, format!("{w}/{}", PathBuf::from(&pos).file_name().unwrap().to_string_lossy())).unwrap();
     let feed = h.p("feed.log");
     std::fs::write(&feed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
     let feed_arg = format!("{market}={feed}");
     let coins = h.funding_at(1_000, 30_000);
     let out = h.ok(&["executor", "run", "--dir", &w, "--watch-for", &b, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31020", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg]);
-    assert!(out.contains("WRONG: a withdrawal of 30 KAS stated on the reserve"), "{out}");
-    // The point disputed is 1: a row's point, not the price's (5).
-    assert!(out.contains("(point 1)") && out.contains("dispute: the point 1,"), "{out}");
-    assert!(!out.contains("dispute: the point 5,"), "{out}");
-    println!("{}", out.lines().filter(|l| l.contains("WRONG") || l.contains("dispute:") || l.contains("answered")).collect::<Vec<_>>().join("\n"));
+    assert!(!out.contains("WRONG") && !out.contains("dispute:"), "{out}");
 }
 
 struct H {

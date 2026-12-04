@@ -64,13 +64,13 @@ kept is a party whose role is to clear for others.
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (or a
   `buy` with a reserve that meets a resting order at once), added to by a side in the position, and ended by a close,
   a liquidation or a close by both, in all three cells (A behind, B behind, both). A reserve of this form takes no
-  statement but its owner's withdrawal, stated with its outputs held (`KpfResStateBilateral`): nothing calls it; its
-  owner withdraws at once while nothing faces it, and by that statement while legs are open (meanwhile the reserve
-  takes no leg and applies no note until a note or an order that waits for it voids it). Not built on it: a call,
-  hand-overs, offers, merges, nets, a holding fee, a withdrawal from the position, marks; at the command line, a
-  refund, a void, a lapse and the answers of a row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in. The
-  loop, the watch and the Indexer follow it (a lie disputed, a statement that stood applied, its note applied to its
-  reserve, a withdrawal stated judged by the reserve's counterparties and voided by a note that waits; a liquidation).
+  statement: nothing calls it; its owner adds to it, and withdraws at once while it owes nothing, keeping what every
+  unit it backs is worth at its market's limit, no gain of its own counted (review T39: a withdrawal stated at prices
+  counted gains a side in the position could not pay; on a market whose limit is the price cap, the owner closes its
+  legs first). Not built on it: a call, hand-overs, offers, merges, nets, a holding fee, a withdrawal from the
+  position, marks; at the command line, a refund, a void, a lapse and the answers of a row or a price. A claim owed to
+  a reserve is paid to its owner's key, a stand-in. The loop, the watch and the Indexer follow it (a lie disputed, a
+  statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.

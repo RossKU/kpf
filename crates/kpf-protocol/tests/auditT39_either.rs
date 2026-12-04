@@ -259,34 +259,16 @@ fn apply(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, leg: Option<&kpf_p
     (sg, a, after)
 }
 
-/// A withdrawal stated by `KpfResStateBilateral` on `r` at the prices `p`, run at the engine: the statement as it
-/// landed, what it says, and the transaction.
-fn withdraw_stated(w: &W, r: &OLive<Reserve>, amount: i64, p: [i64; 4], t0: i64, n: u32) -> (OLive<Statement>, kpf_protocol::reserve::Draw, OSigned) {
-    let owner = w.who_of(&r.s.owner);
-    let f = coin(owner, n);
-    let (b, st, d) = eb::withdraw_stated_behind(&w.lib, r, &w.script("KpfResStateBilateral"), amount, p, t0, w.payer(owner, &f)).expect("a withdrawal stated");
-    let sg = ok("a withdrawal stated", &b, &w.keys);
-    (nth(&sg, 0, st, (t0 + 10) as u64), d, sg)
-}
-
-/// The point `pt` of the withdrawal `live` disputed by W's key: the dispute as it landed.
-fn disputed(w: &W, live: &OLive<Statement>, pt: i64, n: u32) -> OLive<Pointed> {
-    let f = coin(&w.w, n);
-    let (bp, q) = tb::bilateral_point(&w.lib, live, &w.script("KpfStmtDisputePoint"), xk(&w.w), pt, w.payer(&w.w, &f)).expect("a dispute");
-    nth(&ok("a dispute", &bp, &w.keys), 0, q, live.daa + 10)
-}
-
 // ---------------------------------------------------------------- T39-1
 
-/// T39-1 (high): a reserve's owner withdraws, by a statement, coins its claims are owed. `KpfResWithdrawBilateral`
-/// refuses a withdrawal while the reserve owes a claim, but `KpfResStateBilateral` and the built `KpfResAnswerWithdraw`
-/// read nothing of what it owes (moving 76..84): the rule is `has + sn - basis >= need`.
+/// T39-1 (high), turned: a reserve's owner withdrew, by a statement, coins its claims were owed (`KpfResStateBilateral`
+/// and the built `KpfResAnswerWithdraw` read nothing of what it owes). Corrected: no withdrawal is stated on this form,
+/// and `KpfResWithdrawBilateral` refuses one while the reserve owes.
 ///
 /// A's reserve (12 KAS) backs A short 10 at 10 against B long in the position, and A long 10 at 10 against C short in
 /// the position (20 KAS). At 13 KAS B closes: its note asks 30 KAS; applied, A's reserve pays what it holds and owes B
-/// a claim of the rest. C closes: its note brings C's 20 KAS into A's reserve. A states a withdrawal of all of it
-/// (its rows are empty): taken, judged RIGHT at point 0, applied. B's claim waits on a reserve that holds nothing.
-/// To turn when corrected (`KpfResStateBilateral` refuses a reserve that owes, or the answer counts what it owes).
+/// a claim of the rest. C closes: its note brings C's 20 KAS into A's reserve. A's withdrawal is refused while it owes,
+/// the statement's twin is out of the library, and B's claim is paid from C's coins.
 #[test]
 fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
     let w = world();
@@ -308,7 +290,7 @@ fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
     // B closes at 13 (side A of P1, in the position): its note asks 30 KAS of A's reserve.
     let (note1, en1, _) = end(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, p13, 3_910);
     assert_eq!(en1.note.asked, 30 * KAS);
-    let (_, a1, r1) = apply(&w, &r, &note1, Some(&leg), 3_912);
+    let (sg1, a1, r1) = apply(&w, &r, &note1, Some(&leg), 3_912);
     let (claim, _) = a1.claim.expect("a claim of the rest");
     assert_eq!(claim.key, xk(&w.b));
     let owed = claim.asked;
@@ -324,131 +306,43 @@ fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
     let f = coin(&w.a, 3_918);
     let forced = eb::withdraw_behind_as(&w.lib, &r2, &w.script("KpfResWithdrawBilateral"), r2.s.held, &Reserve { held: 0, ..r2.s }, w.payer(&w.a, &f)).expect("built");
     refused_at("KpfResWithdrawBilateral of a reserve that owes", &forced, &w.keys, 1);
-    // The same, stated: taken by KpfResStateBilateral.
-    let all = r2.s.held;
-    let (live, d, _) = withdraw_stated(&w, &r2, all, [p13, 0, 0, 0], T0, 3_920);
-    // Disputed at its end: the built KpfResAnswerWithdraw answers RIGHT, and a WRONG verdict is refused.
-    let q = disputed(&w, &live, 0, 3_922);
-    let f = coin(&w.c, 3_924);
-    let (ab, right) = thb::reserve_answer_withdraw(&w.lib, &q, &r2.s, &d, &w.script("KpfResAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &f), None).expect("an answer");
-    assert!(right, "the rule reads nothing of the claims owed");
-    ok("the withdrawal of a reserve that owes, answered RIGHT", &ab, &w.keys);
-    let (abw, _) = thb::reserve_answer_withdraw(&w.lib, &q, &r2.s, &d, &w.script("KpfResAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &f), Some(false)).expect("an answer");
-    refused_at("the same answered WRONG", &abw, &w.keys, 1);
-    // Applied (undisputed): the owner is paid all, the reserve holds nothing and still owes B.
-    let fa = coin(&w.f, 3_926);
-    let sa = ok("the withdrawal applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).expect("applied"), &w.keys);
-    assert_eq!(paid_to(&sa, &xk(&w.a)), all as u64 + live.s.bond as u64, "the owner: all the reserve held, and its bond back");
-    let after = r2.s.drawn(all, T0);
-    find(&w, &sa, &after.hash(), after, 7_200);
-    assert_eq!((after.held, after.owed), (0, owed));
-    // B's claim: nothing to pay it from.
-    assert!(kpf_protocol::either::apply(&after, &claim, None, NOTE_MIN).is_err(), "B's claim waits on a reserve its owner emptied");
-    println!("T39-1: the owner withdrew {} KAS while owing B a claim of {} KAS; B is paid nothing more", all as f64 / KAS as f64, owed as f64 / KAS as f64);
+    // No withdrawal is stated on this form: its twin of the statement is out of the library.
+    assert!(!tb::bilateral_lib_names().contains(&"KpfResStateBilateral") && w.scripts.iter().all(|s| s.s != "KpfResStateBilateral"));
+    // B's claim is paid from C's coins, in full.
+    let claim_live = find(&w, &sg1, &claim.hash(), claim, 6_000);
+    let (_, a3, r3) = apply(&w, &r2, &claim_live, None, 3_920);
+    assert_eq!((a3.to_key, r3.s.owed), (owed, 0), "B is paid its claim");
 }
 
 // ---------------------------------------------------------------- T39-2
 
-/// T39-2 (high, the engine's half): a withdrawal stated at a false price is answered by the point of its price in the
-/// list (5 and up, `KpfResAnswerPrice`), not by the point of the row (1 to 4, `KpfResAnswerRow`). The watch disputes a
-/// false price of row i at point i + 1 (`bwatch_either.rs` 549, `judged_withdrawal`): a row point. Here A's reserve
-/// (30 KAS) backs a long 10 at 10; the price is 10; A states a withdrawal of all 30 KAS at 13 (within the rule at 13,
-/// beyond it at 10). Disputed at point 1, as the watch does: `KpfResAnswerRow` answers RIGHT (the row is right at the
-/// price stated), the disputer's bond is lost and the statement stands again; a WRONG verdict at point 1 is refused.
-/// Disputed at point 5: `KpfResAnswerPrice` with the committee's 10 answers WRONG. To turn when corrected (the watch
-/// disputes the price's own point, 4 + its place in the list): this test then still passes; the watch's line is read.
+/// T39-2 (high), turned: the watch disputed a lying withdrawal at the wrong point (a false price at a row's point, false
+/// sums at the end). Corrected: no withdrawal is stated on a reserve of this form, so there is no such lie to dispute.
+/// `KpfStmtState` refuses a withdrawal stated on it (its dispute period is nothing: the same statement on the same
+/// reserve with a period of 600 is taken), and its twin is out of the library. (The second half, false sums, goes with
+/// it: `t39_2b` is gone.)
 #[test]
-fn t39_2_a_false_price_disputed_at_a_row_point_stands() {
+fn t39_2_no_withdrawal_is_stated_on_this_form() {
     let w = world();
-    let n = 10 * SC;
-    let p13 = P10 * 13 / 10;
     let oa = open(&w, &w.a, 30 * KAS, 3_930);
-    let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0), 3_931);
-    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS), 3_932);
-    let e = enter(&w, &long, &short, Some(&oa), None, n, P10, 3_933);
-    let r = e.ra.clone().expect("A's reserve");
-    assert!(r.s.draw_max([P10, 0, 0, 0]) < 30 * KAS, "at the true price A may not take all");
-    assert_eq!(r.s.draw_max([p13, 0, 0, 0]), 30 * KAS, "at 13 it may");
-    let (live, d, _) = withdraw_stated(&w, &r, 30 * KAS, [p13, 0, 0, 0], T0, 3_934);
-    // Point 1, as the watch disputes it: the row answered RIGHT.
-    let q1 = disputed(&w, &live, 1, 3_936);
-    let f = coin(&w.a, 3_938);
-    let (ab, right) = thb::reserve_answer_row(&w.lib, &q1, &r.s, &d, 1, &w.script("KpfResAnswerRow"), xk(&w.a), w.payer(&w.a, &f), None).expect("a row answered");
-    assert!(right, "the row is right at the price stated");
-    let sa = ok("the row of a false price answered RIGHT by its stater", &ab, &w.keys);
-    assert!(paid_to(&sa, &xk(&w.w)) == 0, "the disputer's bond is not given back");
-    let (abw, _) = thb::reserve_answer_row(&w.lib, &q1, &r.s, &d, 1, &w.script("KpfResAnswerRow"), xk(&w.a), w.payer(&w.a, &f), Some(false)).expect("built");
-    refused_at("the row point answered WRONG", &abw, &w.keys, 1);
-    // Point 5, the price's own: answered WRONG with the committee's 10.
-    let q5 = disputed(&w, &live, 5, 3_940);
-    let cited = w.cited(P10);
-    let f = coin(&w.c, 3_942);
-    let (ap, right) = thb::reserve_answer_price(&w.lib, &q5, &r.s, oa.seed, &d, 5, &w.script("KpfResAnswerPrice"), Some((&w.script("KpfPriceCite"), &cited)), xk(&w.c), w.payer(&w.c, &f), None).expect("a price answered");
-    assert!(!right, "13 is not the committee's 10");
-    ok("the price of the list answered WRONG", &ap, &w.keys);
-}
-
-/// T39-2 (high, its second half): a withdrawal whose trace lies in its last row's sums (what the net and the gross are
-/// worth), at the true price. `KpfResAnswerWithdraw` reads the sums from what was said ("No row is read, because the sums
-/// are the last row's"), so its end (point 0) is answered RIGHT; the lie is the row's (point 4, `KpfResAnswerRow`:
-/// WRONG). The watch judges a withdrawal's end by the model's own trace of the amount and prices it reads
-/// (`bwatch_either.rs` 533-535, `Reserve::draw_end_right`): it finds it WRONG at point 0 and disputes point 0, and its own
-/// answer is built of the honest trace, whose hash is not the statement's. To turn when corrected (the watch takes the
-/// first wrong point of the trace as said: `Reserve::trace_wrong_point`).
-#[test]
-fn t39_2b_a_false_sum_disputed_at_the_end_stands() {
-    let w = world();
-    let n = 10 * SC;
-    let oa = open(&w, &w.a, 30 * KAS, 3_944);
-    let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0), 3_945);
-    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS), 3_946);
-    let e = enter(&w, &long, &short, Some(&oa), None, n, P10, 3_947);
-    let r = e.ra.clone().expect("A's reserve");
-    let all = r.s.held;
-    let d = kpf_protocol::reserve::Draw { amount: all, prices: [P10, 0, 0, 0].into() };
-    let honest = r.s.traced(&d, false).expect("a trace");
-    let mut lie = honest.clone();
-    let last = lie.rows.len() - 1;
-    lie.rows[last].wn = 0;
-    lie.rows[last].wg = 0;
-    let said = lie.said();
-    assert_ne!(said, honest.said());
-    let read = kpf_protocol::reserve::Draw::read(&said).expect("the watch reads it");
-    assert_eq!((read.amount, read.prices[0]), (d.amount, d.prices[0]), "the watch reads the same amount and price");
-    assert!(!r.s.draw_end_right(&read, &r.s.owner, &Outs::of(&[Out { key: false, to: r.s.drawn(all, T0).hash(), value: r.value as i64 - all }, Out { key: true, to: r.s.owner, value: all }]).unwrap(), r.value as i64, T0), "the watch's judgment: WRONG at point 0");
-    let outs = Outs::of(&[Out { key: false, to: r.s.drawn(all, T0).hash(), value: r.value as i64 - all }, Out { key: true, to: r.s.owner, value: all }]).unwrap();
-    let st = Statement { position: r.s.hash(), dispute_period: WITHDRAW_PERIOD, max_delay: r.s.t.late_daa, kind: 5, t0: T0, arg: blake2b(&said), outs, bond: r.s.bond(), stater_key: r.s.owner, held: r.value as i64 };
-    let f = coin(&w.a, 3_948);
-    let sg = ok("a withdrawal of all, its last row's sums nothing", &eb::withdraw_stated_as(&w.lib, &r, &w.script("KpfResStateBilateral"), &st, &said, w.payer(&w.a, &f)).expect("built"), &w.keys);
-    let live = nth(&sg, 0, st, LANDED);
-    // Point 0, as the watch disputes it: the stater answers RIGHT with what it said.
-    let q0 = disputed(&w, &live, 0, 3_950);
-    let f = coin(&w.a, 3_952);
-    let (ab, right) = thb::reserve_answer_withdraw_t(&w.lib, &q0, &r.s, &lie, &w.script("KpfResAnswerWithdraw"), xk(&w.a), w.payer(&w.a, &f), None).expect("answered");
-    assert!(right);
-    ok("the end of a withdrawal with false sums answered RIGHT", &ab, &w.keys);
-    // The watch's own answer, of the honest trace: refused (its trace is not what was said).
-    let f = coin(&w.c, 3_954);
-    match thb::reserve_answer_withdraw(&w.lib, &q0, &r.s, &d, &w.script("KpfResAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &f), None) {
-        Ok((b, _)) => assert!(run(&b, &w.keys).is_err(), "the honest trace's answer is not of this statement"),
-        Err(_) => {}
+    let f = coin(&w.a, 3_931);
+    let shown = OLive { s: Reserve { dispute_period: 600, ..oa.r.s }, ..oa.r.clone() };
+    let (b, _, _) = thb::reserve_withdraw(&w.lib, &shown, &w.script("KpfStmtState"), 10 * KAS, [P10, 0, 0, 0], T0, w.payer(&w.a, &f)).expect("a withdrawal stated of a reserve of 600 DAA");
+    ok("the same statement on a reserve with a dispute period of 600", &b, &w.keys);
+    refused_at("a withdrawal stated on a reserve of this form", &set_object(&w, &b, 0, &oa.r.s.hash()), &w.keys, 1);
+    for n in ["KpfResStateBilateral", "KpfResVoidWithdrawBilateral"] {
+        assert!(!tb::bilateral_lib_names().contains(&n) && w.scripts.iter().all(|s| s.s != n), "{n} is out of the library");
     }
-    // Point 4, the row with the sums: WRONG.
-    let q4 = disputed(&w, &live, 4, 3_956);
-    let f = coin(&w.c, 3_958);
-    let (ar, right) = thb::reserve_answer_row_t(&w.lib, &q4, &r.s, &lie, 4, &w.script("KpfResAnswerRow"), xk(&w.c), w.payer(&w.c, &f), None).expect("a row answered");
-    assert!(!right);
-    ok("the row of the false sums answered WRONG", &ar, &w.keys);
 }
 
 // ---------------------------------------------------------------- T39-3
 
-/// T39-3 (high): the withdrawal rule counts a gain against a side in the position at the market, beyond what that side
+/// T39-3 (high), turned: the withdrawal rule counted a gain against a side in the position at the market, beyond what that side
 /// can pay (its margin). A's reserve (150 KAS) backs A long 10 at 10 against B short in the position with the least it
 /// may bring (5 KAS, 5 %), and A short 10 at 10 against C long in the position. At 20 KAS (B's loss 100, of which 5 can
 /// be paid; nobody but A's key liquidates B) the row nets to nothing and the rule asks only the gross part: A withdraws
-/// all but 12.5 KAS at the TRUE price, answered RIGHT. C's gain of 100 KAS is then paid about 13 KAS and a claim; B's 5
-/// KAS come in later. No lie, no off-market price. To turn when corrected.
+/// all but 12.5 KAS at the TRUE price, answered RIGHT, and C's gain of 100 KAS was paid about 13 KAS. Turned: the owner's
+/// withdrawal keeps what every unit is worth at the market's limit, and counts no gain; C is paid in full.
 #[test]
 fn t39_3_a_withdrawal_against_a_gain_the_other_side_cannot_pay() {
     let w = world();
@@ -467,68 +361,48 @@ fn t39_3_a_withdrawal_against_a_gain_the_other_side_cannot_pay() {
     let s2 = place(&w, &order(&w, &w.a, Some(&ra1), 2, n, P10, 0), 3_955);
     let e2 = enter(&w, &l2, &s2, None, Some(&ra1), n, P10, 3_956);
     let r = e2.rb.clone().expect("A's reserve after both");
-    // At 20 the rule lets A take all but the gross part.
+    // At 20 the rule of the 171 family would let A take all but the gross part. Refused: the reserve keeps what its
+    // twenty units are worth at the market's limit, no gain counted (the model and the script).
     let most = r.s.draw_max([p20, 0, 0, 0]);
-    let need = r.s.requirement([p20, 0, 0, 0]).unwrap();
-    assert_eq!(most, r.s.held - need);
     assert!(most > 135 * KAS, "{most}");
-    let (live, d, _) = withdraw_stated(&w, &r, most, [p20, 0, 0, 0], T0, 3_958);
-    let q = disputed(&w, &live, 0, 3_960);
-    let f = coin(&w.c, 3_962);
-    let (ab, right) = thb::reserve_answer_withdraw(&w.lib, &q, &r.s, &d, &w.script("KpfResAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &f), None).expect("answered");
-    assert!(right, "the rule at the true price lets it");
-    ok("C's dispute answered RIGHT", &ab, &w.keys);
-    let fa = coin(&w.f, 3_964);
-    let sa = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).expect("applied"), &w.keys);
-    let drained = r.s.drawn(most, T0);
-    let rd = find(&w, &sa, &drained.hash(), drained, 7_200);
-    // C closes at 20: its note asks 100 KAS; A's reserve pays what it holds, the rest a claim.
+    assert!(withdrawn(&r.s, most).is_err());
+    let f = coin(&w.a, 3_958);
+    let forged = eb::withdraw_behind_as(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), most, &Reserve { held: r.s.held - most, ..r.s }, w.payer(&w.a, &f)).expect("built");
+    refused_at("the reviewer's withdrawal of 137.48 KAS at the true price", &forged, &w.keys, 1);
+    // C closes at 20: its note asks 100 KAS, and A's reserve pays it in full.
     let (note2, en2, _) = end(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_A, p20, 3_966);
     assert_eq!(en2.note.asked, 100 * KAS);
-    let (sg, a2, r3) = apply(&w, &rd, &note2, Some(&leg), 3_968);
-    assert_eq!(paid_to(&sg, &xk(&w.c)), a2.to_key as u64);
-    let (claim, _) = a2.claim.expect("a claim");
-    // B's position ends (B closes): its 5 KAS come into A's reserve, which pays C's claim with them.
-    let (note1, en1, _) = end(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_B, p20, 3_970);
-    assert_eq!(en1.note.asked, 0);
-    let (_, _, r4) = apply(&w, &r3, &note1, Some(&leg), 3_972);
-    assert_eq!(r4.s.gross_sum(), 0);
-    let claim_live = find(&w, &sg, &claim.hash(), claim, 6_000);
-    let (_, a3, _) = apply(&w, &r4, &claim_live, None, 3_974);
-    let c_paid = a2.to_key + a3.to_key;
-    println!("T39-3: A withdrew {} KAS at the true price; C's gain of 100 KAS was paid {} KAS, {} KAS still owed", most as f64 / KAS as f64, c_paid as f64 / KAS as f64, (100 * KAS - c_paid) as f64 / KAS as f64);
-    assert!(c_paid < 20 * KAS, "C is paid less than a fifth of its gain, where the reserve held 150 KAS: {c_paid}");
+    let (sg, a2, _) = apply(&w, &r, &note2, Some(&leg), 3_968);
+    assert_eq!((paid_to(&sg, &xk(&w.c)), a2.claim), (100 * KAS as u64, None), "C is paid its whole gain");
 }
 
 // ---------------------------------------------------------------- T39-4
 
-/// T39-4 (medium): withdrawals stated back to back. The time a withdrawal writes is `t0 + 2 x max delay` (200 DAA), and
-/// a statement is applied after its dispute period (600 DAA): so at its application the time has passed, and the owner
-/// states the next at once. The reserve is a statement all the time but the instant between two transactions; no note
-/// and no claim of its counterparties is applied meanwhile. The paper's "pause between them (twice the max delay)" is
-/// spent inside the dispute period. To turn when corrected (a pause from the application, or a note voids it).
+/// T39-4 (medium), turned: withdrawals stated back to back held every note of a reserve. Corrected: a withdrawal is
+/// never stated on this form; the owner's at once holds nothing. On a market whose limit is 20 KAS a unit, A's reserve
+/// of 300 KAS backs A long 10 at 10 (it keeps 200 KAS): two withdrawals of 10 KAS back to back, and B's note is applied
+/// at once after them.
 #[test]
-fn t39_4_withdrawals_back_to_back_hold_every_note() {
-    let w = world();
+fn t39_4_withdrawals_hold_no_note() {
+    let mut w = world();
+    w.market.p.price_max = 2 * P10;
     let n = 10 * SC;
-    let oa = open(&w, &w.a, 100 * KAS, 3_980);
+    let oa = open(&w, &w.a, 300 * KAS, 3_980);
     let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0), 3_981);
     let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS), 3_982);
     let e = enter(&w, &long, &short, Some(&oa), None, n, P10, 3_983);
     let mut r = e.ra.clone().unwrap();
-    let mut t0 = T0;
-    for k in 0..3u32 {
-        let (live, _, _) = withdraw_stated(&w, &r, KAS / 2, [P10, 0, 0, 0], t0, 3_984 + 4 * k);
-        let fa = coin(&w.f, 3_986 + 4 * k);
-        let sa = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).expect("applied"), &w.keys);
-        let next = r.s.drawn(KAS / 2, t0);
-        // Applied at the earliest, t0 + 600 and its landing; the next stated at that grid time is taken.
-        let applied_at = (live.daa as i64 + WITHDRAW_PERIOD) as u64;
-        assert!(next.cooldown <= t0 + WITHDRAW_PERIOD, "the time it writes ({}) is past when it is applied ({applied_at})", next.cooldown);
-        r = find(&w, &sa, &next.hash(), next, applied_at);
-        t0 += WITHDRAW_PERIOD;
+    assert_eq!(kept(&r.s), Some(200 * KAS));
+    for k in 0..2u32 {
+        let f = coin(&w.a, 3_984 + k);
+        let (b, next) = eb::withdraw_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), 10 * KAS, w.payer(&w.a, &f)).expect("a withdrawal at once");
+        let sg = ok("a withdrawal at once, its leg open", &b, &w.keys);
+        r = find(&w, &sg, &next.hash(), next, 6_000);
     }
-    println!("T39-4: three withdrawals of 0.5 KAS stated back to back, each at the grid time of the last one's application");
+    let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_B, P10, 3_990);
+    let (_, _, after) = apply(&w, &r, &note, Some(&w.tpl().leg(n, P10)), 3_992);
+    assert_eq!(after.s.gross_sum(), 0, "B's note applied at once: no leg left");
+    assert!(after.s.held >= 280 * KAS, "{}", after.s.held);
 }
 
 // ---------------------------------------------------------------- RE-2 boundaries
@@ -626,20 +500,20 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library of 107 (and 109 outputs at one copy) at 9 and 10 KAS a copy, with and without the
-/// fee pool of a committee, and with one script more (a third copy of `KpfResTakeLeg` standing for a 108th): its bytes
-/// and storage mass, against a block's 500,000.
+/// Item 6: the genesis of the library (106 names since the corrections of T39, 108 outputs at one copy) at 9 and 10 KAS
+/// a copy, with and without the fee pool of a committee, and with one script more (a third copy of `KpfResTakeLeg`
+/// standing for a 107th): its bytes and storage mass, against a block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 107);
+    assert_eq!(names.len(), 106);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("107", &names, None), ("107 and a fee pool", &names, cmt), ("108 and a fee pool", &more, cmt), ("108", &more, None)] {
+    for (what, list, committee) in [("106", &names, None), ("106 and a fee pool", &names, cmt), ("107 and a fee pool", &more, cmt), ("107", &more, None)] {
         for value in [9i64, 10] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));

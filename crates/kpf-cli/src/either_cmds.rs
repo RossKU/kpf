@@ -52,13 +52,11 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
   position close --both --position P --price X --key OTHER   the two sides sign; the note an end at X writes
   statement apply|dispute|answer --statement S   its application, its dispute, the answer of its point 0
   reserve apply-note --note N --reserve R   the note an end wrote, applied to its reserve
-  reserve withdraw --reserve R [--amount KAS]   its owner takes what it holds while it backs no leg and owes nothing;
-                   while it backs legs, --t0 T --price P[,P...] states a part withdrawn at those prices, one a row
-                   (KpfResStateBilateral): it stands 600 DAA, its counterparties dispute it where it is not the rule's,
-                   and `statement apply|dispute|answer` serve it. Nobody else states anything on such a reserve
-  reserve void-withdrawal --statement S --note N | --order O   a withdrawal that holds a reserve ended by a note of
-                   it or its owner's order behind it, which then is applied or matched (KpfResVoidWithdrawBilateral)
-  Not built, refused: a call on such a reserve, a deposit to a reserve at the command line, a hand-over, an offer, a
+  reserve deposit --reserve R --amount KAS   its owner adds to what it holds (KpfBackedDeposit, its signature)
+  reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond what every unit it
+                   backs is worth at its market's limit, while it owes nothing (no gain of its own is counted).
+                   Nobody states anything on such a reserve
+  Not built, refused: a call on such a reserve, a hand-over, an offer, a
   merge, a net, a holding fee, a withdrawal from the position, a mark, a refund of such an order.
 ";
 
@@ -87,7 +85,6 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "position liquidate" if k("position").is_some() => state(a, KIND_POSITION_LIQUIDATE),
         "position deposit" if k("position").is_some() => deposit(a),
         "position withdraw" | "position hand-over" | "position merge" | "leg net" | "offer place" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
-        "statement apply" | "statement dispute" | "statement answer" if k("statement").as_deref() == Some("stated") => stated_cmd(a, cmd.trim_start_matches("statement ")),
         "statement apply" if k("statement").is_some() => apply(a),
         "statement dispute" if k("statement").is_some() => dispute(a),
         "statement answer" if k("statement").is_some() => answer(a),
@@ -95,8 +92,7 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "reserve apply-note" if k("note").is_some() => note_apply(a),
         "reserve call" | "reserve call-close" if k("reserve").is_some() => Err(not_built("a call on a reserve of a bilateral registry (it takes no statement: KpfStmtState refuses it)")),
         "reserve withdraw" if k("reserve").is_some() => withdraw(a),
-        "reserve void-withdrawal" if k("statement").as_deref() == Some("stated") => void_withdrawal(a),
-        "reserve deposit" if k("reserve").is_some() => Err(not_built("`reserve deposit` of a reserve of a bilateral registry at the command line")),
+        "reserve deposit" if k("reserve").is_some() => deposit_reserve(a),
         "show" if k("object").is_some() => show(a),
         _ => return None,
     };
@@ -197,10 +193,6 @@ pub(crate) fn file_fields(o: &EitherObj, v: &mut Value) {
             set("held", Value::from(r.held));
             set("seed", Value::from(to_hex(seed)));
         }
-        EitherObj::Stated { r, .. } => {
-            set("sid", Value::from(to_hex(&r.sid)));
-            set("owner", Value::from(to_hex(&r.owner)));
-        }
         EitherObj::Order(o) => {
             set("sid", Value::from(to_hex(&o.sid)));
             set("owner", Value::from(to_hex(&o.owner)));
@@ -228,7 +220,6 @@ enum Made {
     Statement(usize, Statement, Vec<u8>, Either, EitherNote),
     Pointed(usize, Pointed, Vec<u8>, Either, EitherNote),
     Note(usize, EitherNote, Option<XLeg>),
-    Stated(usize, Reserve, [u8; 32], Statement, Vec<u8>, Option<([u8; 32], i64)>),
 }
 
 /// The files of what `tx` made, written as every bilateral object's are (`bilateral_cmds::write_bilateral`).
@@ -243,7 +234,6 @@ fn write_made(tx: &Transaction, made: &[Made], lib: &[u8; 32], net: Network, dir
             Made::Statement(i, st, said, on, n) => Made2::Obj(*i, x(EitherObj::Statement { on: on.clone(), st: *st, said: said.clone(), note: *n }), None),
             Made::Pointed(i, q, said, on, n) => Made2::Obj(*i, x(EitherObj::Pointed { on: on.clone(), q: *q, said: said.clone(), note: *n }), None),
             Made::Note(i, n, leg) => Made2::Obj(*i, x(EitherObj::Note { n: *n, leg: *leg }), None),
-            Made::Stated(i, r, seed, st, said, point) => Made2::Obj(*i, x(EitherObj::Stated { r: *r, seed: *seed, st: *st, said: said.clone(), point: *point }), None),
         })
         .collect();
     bc::write_bilateral(tx, &m2, lib, net, dir)
@@ -367,16 +357,16 @@ fn tpl_periods(t: &BilateralTerms) -> Vec<u8> {
     [t.t.late_daa, 0, t.bond_bps].iter().flat_map(|v| [&[0x08u8][..], &kpf_protocol::state::sm8(*v)].concat()).collect()
 }
 
-/// `reserve withdraw` of a reserve of this form: its owner takes `--amount` (all it holds by default) while it backs no
-/// leg and owes nothing (`KpfResWithdrawBilateral`).
+/// `reserve withdraw` of a reserve of this form: its owner takes `--amount` (by default all it holds beyond what every
+/// unit it backs is worth at its market's limit) while it owes nothing (`KpfResWithdrawBilateral`, review T39).
 fn withdraw(a: &Args) -> R<()> {
-    let net = net_of(a, &["reserve", "amount", "script", "t0", "price"])?;
+    let net = net_of(a, &["reserve", "amount", "script"])?;
     let mut node = connect(a)?;
     let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
-    let amount = if a.has("amount") { price(a, "amount")? } else { r.held };
-    // (While it backs a leg, a part is withdrawn by a statement: KpfResStateBilateral.)
-    if r.gross_sum() != 0 {
-        return withdraw_by_statement(a, g, r, seed, amount, net, &mut node);
+    let keep = kpf_protocol::either::kept(&r).ok_or("REFUSED: the reserve's rows are beyond what is counted")?;
+    let amount = if a.has("amount") { price(a, "amount")? } else { r.held - keep };
+    if keep > 0 {
+        println!("the reserve backs legs: it keeps {} KAS, what every unit it backs is worth at its market's limit (no gain of its own is counted)", fmt_kas(keep as i128));
     }
     kpf_protocol::either::withdrawn(&r, amount).map_err(|x| format!("REFUSED: {x}"))?;
     let s = bc::script_in(a, &g.lib, "KpfResWithdrawBilateral", &mut node, net)?;
@@ -388,6 +378,27 @@ fn withdraw(a: &Args) -> R<()> {
     println!("the owner takes {} KAS; the reserve holds {} KAS", fmt_kas(amount as i128), fmt_kas(next.held as i128));
     let sg = b.sign(&keys).map_err(e)?;
     done(a, "reserve withdraw (KpfResWithdrawBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
+}
+
+/// `reserve deposit` of a reserve of this form: its owner adds `--amount` to what it holds, by the 171 family's
+/// `KpfBackedDeposit`, which asks its signature (review T39-5).
+fn deposit_reserve(a: &Args) -> R<()> {
+    let net = net_of(a, &["reserve", "amount", "script"])?;
+    let mut node = connect(a)?;
+    let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
+    let delta = price(a, "amount")?;
+    if delta <= 0 {
+        return Err("REFUSED: --amount is above nothing".into());
+    }
+    let s = bc::script_in(a, &g.lib, "KpfBackedDeposit", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if !keys.has(&r.owner) {
+        return Err("REFUSED: a reserve is added to by its owner alone (KpfBackedDeposit asks its signature): its key was not given (--key, or --funder)".into());
+    }
+    let (b, next) = kpf_protocol::thin_build::reserve_deposit(&g.lib, &g.live(r), &s, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the owner adds {} KAS; the reserve holds {} KAS", fmt_kas(delta as i128), fmt_kas(next.held as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "reserve deposit (KpfBackedDeposit)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfBackedDeposit")]).map(|_| ())
 }
 
 fn cancel(a: &Args) -> R<()> {
@@ -607,11 +618,6 @@ fn show(a: &Args) -> R<()> {
             let (_, n, _) = note_at(path, &mut node, net)?;
             println!("a note of reserve {}: {}; asks {} KAS {}", &to_hex(&n.sid)[..16], if n.is_claim() { "a claim (no leg)" } else { "its leg leaves" }, fmt_kas(n.asked as i128), if n.payee == NONE { "for a key" } else { "into a reserve" });
         }
-        "stated" => {
-            let (_, r, _, st, said, point) = stated_at(path, &mut node, net)?;
-            let amount = kpf_protocol::reserve::Draw::read(&said).map_or(0, |d| d.amount);
-            println!("a withdrawal of {} KAS stated on the reserve {} at DAA {}, a bond of {} KAS, standing {} DAA{}", fmt_kas(amount as i128), &to_hex(&r.sid)[..16], st.t0, fmt_kas(st.bond as i128), st.dispute_period, point.map(|(_, k)| format!("; DISPUTED at the point {k}")).unwrap_or_default());
-        }
         _ => println!("a statement on a position with a side behind ({kind})"),
     }
     Ok(())
@@ -628,11 +634,14 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
             continue;
         }
         match order_at(&p, &mut node, Network::Testnet10) {
+            // (An order behind a reserve of another key is placed by anyone and matched by nobody: the take refuses it.
+            // Review T39-6.)
+            Ok((_, o, _)) if o.behind() && reserve_owner(dir, &o.sid, &mut node).is_some_and(|k| k != o.owner) => aside.push(format!("{p}: an order of tag 32 behind a reserve of another key: not takeable (KpfResTakeLeg refuses it)")),
             Ok((g, o, t)) => rows.push(crate::entrance::BookRow {
                 ask: o.side_way() == SHORT,
                 unit: o.price as i128,
                 units: o.left,
-                reserve: o.behind().then(|| format!("behind {}", &to_hex(&o.sid)[..8])),
+                reserve: o.behind().then(|| format!("behind {}{}", &to_hex(&o.sid)[..8], if reserve_owner(dir, &o.sid, &mut None).is_none() { " (its reserve not in the folder)" } else { "" })),
                 fee: None,
                 what: format!("an order of tag 32 (scale {}): its side {}; the other side {}", t.scale, if o.behind() { "behind a reserve" } else { "in the position" }, if o.takes_behind() { "in the position or behind a reserve" } else { "in the position only" }),
                 landed: g.f.daa,
@@ -704,7 +713,7 @@ fn trade(a: &Args, buy: bool) -> R<()> {
     let (other, word) = if buy { (SHORT, "bought") } else { (LONG, "sold") };
     let crosses = |p: i64| if buy { p <= limit } else { p >= limit };
     // The book: orders of tag 32 of the other side, of these terms, that cross and take a side behind, best first.
-    let mut found: Vec<(String, EitherOrder)> = vec![];
+    let mut found: Vec<(String, EitherOrder, Option<String>)> = vec![];
     let mut passed: Vec<String> = vec![];
     for f in std::fs::read_dir(dir).map_err(|x| format!("--dir {dir}: {x}"))?.flatten() {
         let path = f.path().display().to_string();
@@ -722,16 +731,23 @@ fn trade(a: &Args, buy: bool) -> R<()> {
             passed.push(format!("{at}: it takes no side behind (coins only)"));
         } else if o.owner == mine.owner || o.sid == mine.sid {
             passed.push(format!("{at}: your own"));
+        } else if !o.behind() {
+            found.push((path, o, None));
         } else {
-            found.push((path, o));
+            // (Its reserve is in --dir and its owner placed it, or the take refuses it: review T39-6.)
+            match reserve_file(dir, &o.sid, &mut node, net).and_then(|f| reserve_at(&f, &mut node, net).ok().map(|(_, r, _)| (f, r))) {
+                Some((f, r)) if r.owner == o.owner => found.push((path, o, Some(f))),
+                Some(_) => passed.push(format!("{at}: behind a reserve of another key (KpfResTakeLeg refuses it)")),
+                None => passed.push(format!("{at}: its reserve {} is not in --dir", &to_hex(&o.sid)[..16])),
+            }
         }
     }
-    found.sort_by_key(|(_, o)| if buy { o.price } else { -o.price });
+    found.sort_by_key(|(_, o, _)| if buy { o.price } else { -o.price });
     for p in &passed {
         println!("passed over: {p}");
     }
     let mut met = 0;
-    for (path, o) in found {
+    for (path, o, theirs) in found {
         if want <= 0 {
             break;
         }
@@ -769,14 +785,8 @@ fn trade(a: &Args, buy: bool) -> R<()> {
         m.set("units", &fmt_units(n as i128, scale as i128));
         m.set("price", &fmt_kas(o.price as i128));
         m.add("reserve", a.need("reserve")?);
-        if o.behind() {
-            match reserve_file(dir, &o.sid, &mut node, net) {
-                Some(f) => m.add("reserve", &f),
-                None => {
-                    println!("the reserve {} behind the resting order is not in --dir: your order rests at {} KAS ({mine_order}) until you match or cancel it", &to_hex(&o.sid)[..16], fmt_kas(o.price as i128));
-                    break;
-                }
-            }
+        if let Some(f) = &theirs {
+            m.add("reserve", f);
         }
         for t in a.all("take") {
             m.add("take", t);
@@ -792,8 +802,8 @@ fn trade(a: &Args, buy: bool) -> R<()> {
             }
             Err(x) => {
                 println!("the match was not sent: {x}");
-                println!("YOUR ORDER RESTS at {} KAS ({mine_order}): `order cancel --order {mine_order}` takes it off", fmt_kas(o.price as i128));
-                break;
+                println!("YOUR ORDER RESTS at {} KAS ({mine_order}): `order cancel --order {mine_order}` takes it off; the next crossing order is met", fmt_kas(o.price as i128));
+                continue;
             }
         }
         if !(a.has("submit") && node.is_some()) {
@@ -827,109 +837,14 @@ fn script_from(a: &Args, name: &str) -> Option<String> {
     std::fs::read_dir(dir).ok()?.flatten().map(|en| en.path().display().to_string()).filter(|f| f.ends_with(&want)).max()
 }
 
+/// The owner of the reserve `sid` whose file is in `dir`.
+fn reserve_owner(dir: &str, sid: &[u8; 32], node: &mut N) -> Option<[u8; 32]> {
+    let f = reserve_file(dir, sid, node, Network::Testnet10)?;
+    reserve_at(&f, node, Network::Testnet10).ok().map(|(_, r, _)| r.owner)
+}
+
 /// The file in `dir` of the reserve `sid`.
 fn reserve_file(dir: &str, sid: &[u8; 32], node: &mut N, net: Network) -> Option<String> {
     std::fs::read_dir(dir).ok()?.flatten().map(|en| en.path().display().to_string()).find(|p| kind_of(p).as_deref() == Some("reserve") && reserve_at(p, node, net).is_ok_and(|(_, r, _)| r.sid == *sid))
 }
 
-/// `reserve withdraw --reserve R --amount KAS --t0 T --price P[,P...]` of a reserve of this form that backs legs: its
-/// owner states the withdrawal at those prices (one a row, in its rows' order), its outputs held when stated
-/// (`KpfResStateBilateral`); it stands 600 DAA, and any of its counterparties' watches disputes it where it is not the
-/// rule's. `statement apply` applies it after.
-fn withdraw_by_statement(a: &Args, g: Got, r: Reserve, seed: [u8; 32], amount: i64, net: Network, node: &mut N) -> R<()> {
-    let t0 = int_or(a, "t0", -1)?;
-    let Some(list) = a.get("price") else {
-        return Err("REFUSED: the reserve backs a leg: a part is withdrawn by a statement at the prices of a time (--t0 T --price P, one a row), which stands 600 DAA and is applied after (`statement apply`)".into());
-    };
-    let mut prices = [0i64; 4];
-    for (i, p) in list.split(',').enumerate() {
-        let i = if i < 4 { i } else { return Err("--price: one a row, four at the most".into()) };
-        prices[i] = crate::args::parse_amount(p.trim(), 100_000_000).map(|v| v as i64)?;
-    }
-    let s = bc::script_in(a, &g.lib, "KpfResStateBilateral", node, net)?;
-    let (fk, keys, fu) = funding(a, net, node)?;
-    if !keys.has(&r.owner) {
-        return Err("REFUSED: a reserve's withdrawal is stated by its owner alone: its key was not given (--key, or --funder)".into());
-    }
-    let (b, st, d) = eb::withdraw_stated_behind(&g.lib, &g.live(r), &s, amount, prices, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
-    println!("a withdrawal of {} KAS stated on the reserve {} at DAA {t0}, a bond of {} KAS: it stands {} DAA, and anyone of its counterparties disputes it where it is not the rule's (KpfResAnswerWithdraw answers its end); `statement apply` after DAA {}", fmt_kas(d.amount as i128), &to_hex(&r.sid)[..16], fmt_kas(st.bond as i128), st.dispute_period, st.t0.max(g.f.daa.unwrap_or(0) as i64) + st.dispute_period);
-    let sg = b.sign(&keys).map_err(e)?;
-    let said = r.traced(&d, false).ok_or("the rows at these prices")?.said();
-    done(a, "reserve withdraw (KpfResStateBilateral)", &sg, net, node, &g.lib, &[Made::Stated(0, r, seed, st, said, None)], &[Made2::Script(1, "KpfResStateBilateral")]).map(|_| ())
-}
-
-/// A withdrawal stated on a reserve of this form (or its dispute) of the file at `path`.
-fn stated_at(path: &str, node: &mut N, net: Network) -> R<(Got, Reserve, [u8; 32], Statement, Vec<u8>, Option<([u8; 32], i64)>)> {
-    match got(path, node, net)? {
-        (g, EitherObj::Stated { r, seed, st, said, point }) => Ok((g, r, seed, st, said, point)),
-        _ => Err(format!("{path} is not the file of a withdrawal stated on a reserve of this form")),
-    }
-}
-
-/// `statement apply`, `dispute` and `answer` (its point 0) of a withdrawal stated on a reserve of this form.
-fn stated_cmd(a: &Args, what: &str) -> R<()> {
-    let net = net_of(a, &["statement", "point", "script"])?;
-    let mut node = connect(a)?;
-    let (g, r, seed, st, said, point) = stated_at(a.need("statement")?, &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    match (what, point) {
-        ("apply", None) => {
-            let d = kpf_protocol::reserve::Draw::read(&said).ok_or("what it says")?;
-            let s = bc::script_in(a, &g.lib, "KpfStmtApply", &mut node, net)?;
-            let b = tb::bilateral_apply(&g.lib, &g.live(st), &s, p).map_err(e)?;
-            let next = r.drawn(d.amount, st.t0);
-            println!("applied: the reserve holds {} KAS, the owner is paid {} KAS", fmt_kas(next.held as i128), fmt_kas(d.amount as i128));
-            let sg = b.sign(&keys).map_err(e)?;
-            done(a, "statement apply (KpfStmtApply)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfStmtApply")]).map(|_| ())
-        }
-        ("dispute", None) => {
-            let s = bc::script_in(a, &g.lib, "KpfStmtDisputePoint", &mut node, net)?;
-            let (b, q) = tb::bilateral_point(&g.lib, &g.live(st), &s, fk, int_or(a, "point", 0)?, p).map_err(e)?;
-            let sg = b.sign(&keys).map_err(e)?;
-            done(a, "statement dispute (KpfStmtDisputePoint)", &sg, net, &mut node, &g.lib, &[Made::Stated(0, r, seed, st, said, Some((q.disputer, q.point)))], &[Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
-        }
-        ("answer", Some((disputer, 0))) => {
-            let d = kpf_protocol::reserve::Draw::read(&said).ok_or("what it says")?;
-            let s = bc::script_in(a, &g.lib, "KpfResAnswerWithdraw", &mut node, net)?;
-            let q = Pointed { st, disputer, point: 0 };
-            let (b, right) = kpf_protocol::thin_build::reserve_answer_withdraw(&g.lib, &g.live(q), &r, &d, &s, fk, p, None).map_err(e)?;
-            println!("the withdrawal is {}", if right { "RIGHT: it stands again" } else { "WRONG: the reserve again, whole" });
-            let sg = b.sign(&keys).map_err(e)?;
-            let made = if right { Made::Stated(0, r, seed, st.again(), said, None) } else { Made::Reserve(0, r, seed) };
-            done(a, "statement answer (KpfResAnswerWithdraw)", &sg, net, &mut node, &g.lib, &[made], &[Made2::Script(1, "KpfResAnswerWithdraw")]).map(|_| ())
-        }
-        ("answer", Some(_)) => Err(not_built("the answer of a row or a price of a withdrawal at the command line (KpfResAnswerRow and KpfResAnswerPrice serve it)")),
-        ("answer", None) => Err("an answer is of a disputed statement".into()),
-        _ => Err("a disputed statement is answered, not applied or disputed again".into()),
-    }
-}
-
-/// `reserve void-withdrawal --statement S (--note N | --order O)`: a withdrawal stated on a reserve of this form, which
-/// holds it, ended by a note of kind 33 of that reserve or an order of tag 32 of its owner behind it
-/// (`KpfResVoidWithdrawBilateral`); the reserve again, and the note or the order as it is, applied or matched next.
-pub(crate) fn void_withdrawal(a: &Args) -> R<()> {
-    let net = net_of(a, &["statement", "note", "order", "script"])?;
-    let mut node = connect(a)?;
-    let (g, r, seed, st, _, point) = stated_at(a.need("statement")?, &mut node, net)?;
-    let s = bc::script_in(a, &g.lib, "KpfResVoidWithdrawBilateral", &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
-    let stated = g.live(st);
-    let (b, made, landed) = match (a.get("note"), a.get("order")) {
-        (Some(f), None) => {
-            let (gn, n, leg) = note_at(f, &mut node, net)?;
-            let live = gn.live(n);
-            (eb::void_withdraw_behind(&g.lib, &stated, point, &r, eb::VoidShown::Note(&live), &s, fk, p).map_err(e)?, Made::Note(2, n, leg), live.daa)
-        }
-        (None, Some(f)) => {
-            let (go, o, t) = order_at(f, &mut node, net)?;
-            let live = go.live(o);
-            (eb::void_withdraw_behind(&g.lib, &stated, point, &r, eb::VoidShown::Order(&live), &s, fk, p).map_err(e)?, Made::Order(2, o, t), live.daa)
-        }
-        _ => return Err("give --note FILE (a note of kind 33 of the reserve) or --order FILE (an order of its owner behind it)".into()),
-    };
-    println!("the withdrawal is voided: the reserve again; {}", if (landed as i64) < st.t0 { "what you showed landed before its time: half the owner's bond to you, half to the copy" } else { "what you showed landed after its time: the owner has its bond back" });
-    let sg = b.sign(&keys).map_err(e)?;
-    done(a, "reserve void-withdrawal (KpfResVoidWithdrawBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, r, seed), made], &[Made2::Script(1, "KpfResVoidWithdrawBilateral")]).map(|_| ())
-}
