@@ -127,7 +127,7 @@ fn cycle(behind_a: bool, behind_b: bool, n: i64, x: i64, p: i64, kind: i64, side
     }
     for r in [&r_note, &r_other] {
         assert!(r.rows.iter().all(|x| x.net == 0 && x.gross == 0), "every row is empty after the end");
-        assert_eq!(r.basis, 0, "what the legs were entered at is nothing after the end");
+        assert_eq!(r.basis, r.owed - r.claims.paid1, "what the legs were entered at is nothing after the end: the basis holds what is still owed on claims");
         assert_eq!(r.gross_sum(), 0);
     }
     let after = coins.keys + coins.appliers + coins.claims + r_note.held + r_other.held;
@@ -259,12 +259,16 @@ fn payee_rule() {
             assert!(a.claim.is_none());
         } else {
             let (c, cv) = a.claim.expect("a claim");
-            assert_eq!((c.key, c.asked, cv), (ra.owner, g - a.paid, NOTE_MIN), "the rest to A's key, a stand-in");
-            assert_eq!(a.reserve.owed, c.asked);
-            // Later B's reserve has coins: the claim is paid to A's key, and what it owes falls.
+            assert_eq!((c.payee, c.key, c.asked, cv), (ra.sid, ra.owner, g - a.paid, NOTE_MIN), "the rest, a claim owed to A's reserve");
+            assert_eq!((a.reserve.owed, a.reserve.basis), (c.asked, c.asked));
+            assert_eq!(owed_to(&b.reserve), c.asked, "counted in what A's reserve is owed");
+            // Later B's reserve has coins: the claim is paid into A's reserve by a note of coins, and what it owes falls.
             let rich = Reserve { held: a.reserve.held + 100 * KAS, ..a.reserve };
             let k = apply(&rich, &c, &[], cv).expect("the claim applied");
-            assert_eq!((k.to_key, k.reserve.owed), (c.asked, 0));
+            assert_eq!((k.to_key, k.paid, k.reserve.owed, k.reserve.basis), (0, c.asked, 0, 0));
+            let (coins, v) = k.payee_note.expect("a note of coins");
+            let m = apply(&b.reserve, &coins, &[], v).expect("the coins applied");
+            assert_eq!((owed_to(&m.reserve), m.reserve.held), (0, b.reserve.held + c.asked));
         }
     }
 }
@@ -277,12 +281,15 @@ fn called_reserve() {
     let rb1 = take(&rb, SIDE_B, &leg, 0).expect("the take");
     rb.called = 6_400;
     assert!(take(&rb, SIDE_B, &leg, 0).is_err(), "the take refuses a called reserve");
-    // The payer applies a called reserve's note as it does one not called (9.6).
+    // Under the call a note that asks the reserve pays nothing first: its whole ask is a claim, paid one share later.
     let rb2 = Reserve { called: 6_400, ..rb1 };
     let note = EitherNote { sid: rb.sid, root: root_of(&leg), side: SIDE_B, payee: NONE, key: key(1), asked: 5 * KAS };
     let a = apply(&rb2, &note, std::slice::from_ref(&leg), BEHIND_LEAST).expect("applied under the call");
-    assert_eq!(a.to_key, 5 * KAS);
+    assert_eq!((a.to_key, a.claim.map(|(c, _)| c.asked), a.reserve.owed, a.reserve.basis), (0, Some(5 * KAS), 5 * KAS, 5 * KAS));
     assert!(a.reserve.rows.iter().all(|r| r.gross == 0));
+    // A claim of a called reserve is not applied first come.
+    let (c, cv) = a.claim.unwrap();
+    assert!(apply(&a.reserve, &c, &[], cv).is_err());
 }
 
 /// A reserve of this form takes no statement (its dispute period is nothing); its owner withdraws while it backs no

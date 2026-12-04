@@ -2095,6 +2095,9 @@ rather than half-built. What it worked out, read against the built scripts, for 
 
 **A reserve of this form that cannot pay in full** (RE-4: claims at one share, never first come). Six scripts and two
 numbers; the statement holds its outputs (review T39 removed one whose outputs the stater chose; that is not reopened).
+*Built, items 1 to 6, as "A reserve that cannot pay in full (as built)" below says, with three changes: no twin of
+`KpfResAnswerCall` (the basis holds what is owed on claims instead), one payer a form with a called branch in place of
+called twins, and the built `KpfResCallPay.end` for the end; item 7 is the next step.*
 
 1. **`KpfResStateShortBilateral`**, the statement of a shortfall: `KpfStmtState`'s kind 11 for a reserve of a bilateral
    registry, by anyone, with a bond. The reserve's dispute period is nothing (that is what keeps `KpfStmtState` off it),
@@ -2151,3 +2154,136 @@ markets; the requirement is a sum by market, with no netting across them.
 
 **What only a node can show**: whether a node relays the 7,553 and 8,152-byte transactions of a hand-over and a taking
 with a newcomer behind, and how the take of a hand-over's one copy queues under load beside the two copies of the take.
+
+## A reserve that cannot pay in full (as built, 4 December 2026)
+
+**What works.** A reserve of this form whose equity is below the lower level of its rows is called by anyone, with a
+bond; once the call stood its dispute period, a note that asks the reserve pays nothing and its whole ask is a claim;
+every position of the reserve is closed by anyone at the call's price; once no row has a unit, every claim is paid the
+same share of all the reserve held for its claims, never first come. A winner's legs leave at the payer's note under a
+call of either (RE-4), and what is owed to a reserve is paid into it and counted there. Built in the order "what ends a
+state before what makes it": the payers' called branch, the call's close and its pay were written before the statement.
+
+- **The statement, its outputs the script's** (`KpfResStateShortBilateral`). It is kind 11, as any call. Its outputs
+  are written by the script itself, never chosen by the stater (review T39 is not reopened): the reserve again, called
+  at the statement's time and holding the terms' least fee of a keeper less; the call, under the reserve's id, holding
+  the list of its prices; that fee to the stater where the reserve holds it. Its dispute period is a constant of the
+  script (600 DAA), the reserve's own being nothing; its bond is `KpfStmtState`'s of a call. A reserve called already,
+  or of the other form (a dispute period not nothing), is refused at the script.
+- **Its answers are the built ones.** The outputs are exactly what `KpfResAnswerCall` computes, so point 0 is answered
+  by `KpfResAnswerCall`, the rows by `KpfResAnswerRow` and the prices by `KpfResAnswerPrice`; the application, the
+  dispute, the lapse and the void are the built ones. **CHOSEN HERE: no twin of the answer of a call.** Any script that
+  answers a kind-11 statement on a 171-byte object can answer this one, and `KpfResAnswerCall` takes a verdict of
+  "wrong" whenever its own rule says so; a twin with another rule would let whoever answers pick the verdict. So the
+  rule is the built one, and what the notes asked of a twin (that what the reserve owes on claims be counted) is put in
+  the one number that rule reads: **a reserve of this form holds in its basis what it still owes on claims** (what it
+  owes less what a call has paid them). The payers add a claim to the basis as they write it and take a payment off;
+  the call's pay takes its part off; the built end of a call (`KpfResCallPay.end`, which serves as it is) then leaves a
+  basis of nothing. The withdrawal is unchanged: it refuses while anything is owed.
+- **Under the call** (`KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral`, `KpfResApplyLeftFeeBilateral`,
+  changed): a note that asks the called reserve pays nothing and writes its whole ask as a claim; one that brings coins
+  into it comes in as always (the winner's side of a called reserve raises its share). A claim of a called reserve is not
+  applied by the payer at all: its share is the call's pay's.
+- **A claim owed to a reserve** (RE-4, and the end of the stand-in "a claim to the winner's key"): where the payee is a
+  reserve, the payer's note to it carries no key and asks what is still owed it, so the payee's own payer takes the
+  winner's legs out at once and counts what it is owed; the rest is a claim of the payer naming that payee. When a claim
+  to a reserve is paid (by the payer while the reserve is not called, or by the call's share), it is paid into the payee
+  by a note of coins with no key and no leg, whose ask the payee's payer takes off what it is owed. Outside a call it is
+  the same: the winner's legs leave with the first payment, and the rest is owed to its reserve, not to its key.
+- **What claims owe a reserve keeps its owner from withdrawing.** The number is kept where a reserve of this form keeps
+  its time (84..93). Read against the code: nothing of this form reads that field otherwise (the takes, the take of a
+  hand-over, the payers and the withdrawal copied it untouched; `KpfResOpenBilateral` writes nothing there;
+  `KpfBackedDeposit` keeps it for a reserve; `KpfResAnswerCall` copies it into the called reserve). The payers count it
+  up by a note with no key and legs and down by a note of coins; `KpfResWithdrawBilateral` refuses a withdrawal while it
+  is not nothing. **CHOSEN HERE: the owner may write it off** (`KpfResWithdrawBilateral.forgo`, its signature): a reserve
+  owed by a reserve that never pays in full would otherwise keep its owner from its coins for good. What a reserve is
+  owed is counted as nothing by the withdrawal either way (no gain is counted, review T39), so neither the block nor its
+  write-off holds or frees a coin of anyone else; a share paid after a write-off still comes in.
+- **The call's close** (`KpfResCallCloseBehind`): any position of this form a side of which is behind the called
+  reserve, at rest, of one leg or several (the mark of several in its fixed part), with or without a holding fee
+  (counted to the call's time, as an end's row counts it), with the other side in the position or behind a reserve of
+  its own. Anyone closes it, by no statement and in one transaction with the call, which is written again as it is. It
+  writes what an end at the call's price writes, with no fee: the note of the side behind, or of the side that loses
+  where both are behind, and the due of a side in the position to its key. Nobody is paid for closing it (principle 5).
+- **The call's pay** (`KpfResCallPayBilateral`): once no row of the called reserve has a unit (no note can ask it more),
+  a claim of this form is paid `asked x W / owed` rounded down, W what the reserve holds and has paid its claims (with the
+  171 family's scaling above 3,000,000,000 sompi owed), less what it was paid. A claim's side's place, nothing for a
+  claim, holds what a call has paid of it, so a share paid again after more came in pays the difference, and a claim
+  paid is due nothing more while nothing comes in. To a key at its output; to a reserve by a note of coins.
+- **The model** (`either.rs`): `short_stated` (the rule), `short_said` (what the script takes), `SHORT_DISPUTE`,
+  `Either::call_closed`, `Either::end_of_gain`, `share_paid`, `SharePaid`, `claim_of`, `owed_to`, `forgone`,
+  `called_of`, `apply_fees` of a called reserve and of notes with no key; the objects `EitherObj::Call`,
+  `CallPointed` and `Called`. **The builders** (`either_build.rs`): `state_short`, `call_close_behind`,
+  `call_pay_behind`, `forgo_behind` (and their `_as` forgeries); the dispute, the answers, the application and the end
+  of a call are the built builders of the 171 family (`thin_build::point_dispute`, `answer_call_t`, `stated_apply`,
+  `end_call`).
+
+**Tested.** `either_engine::a_called_reserve_pays_by_share` (a book of three, R short against B and C in the position
+and W behind its reserve, called at 140 %: closed by anyone, every note applied, every claim paid its exact share or a
+rounding below it, every sompi R held for its claims gone to them but rounding, a second payment of a claim refused at
+the script, a side in the position that won paid its whole margin at the close, what R owes W's reserve counted there,
+W's owner refused its withdrawal until it writes it off; then four random books of two to four legs, mixed directions,
+counterparties of each kind, what R holds 9 % to 16 % of the gross, called at 100 % to 150 % of the entry or where a
+call is first due if that is higher:
+where R held enough, every claim whole and the call ended by the built end); `a_call_closes_every_form` (two legs
+merged, a leg with a holding fee R pays counted to the call's time, both sides behind: each close the model's end at the
+call's price, a sompi more refused, a close naming the reserve that is not called refused); `a_call_answered` (a
+reserve wrongly said short answered wrong at point 0, the reserve again; the same reserve owing a claim of 296 KAS, short
+by it alone, answered right; a call on a called reserve and on a reserve of the other form refused at the script);
+`called_reserve` and `payee_rule` (the called payer pays nothing first; a claim of a called reserve refused by the payer;
+a claim owed to the winner's reserve, counted there, the withdrawal refused, paid in, the withdrawal made).
+
+| Script | Bytes | Deepest stack of 244 (m) |
+|---|---|---|
+| `KpfResStateShortBilateral` (new) | 1,264 | 105 |
+| `KpfResCallCloseBehind` (new) | 4,952 | 112 |
+| `KpfResCallPayBilateral` (new) | 1,591 | 115 |
+| `KpfResApplyLeftBilateral` (changed) | 2,218 to 2,642 | 116 |
+| `KpfResApplyLeftManyBilateral` (changed) | 3,354 to 3,485 | 136 |
+| `KpfResApplyLeftFeeBilateral` (changed) | 4,797 to 4,927 | 123 (in these runs) |
+| `KpfResWithdrawBilateral` (changed: the block and `forgo`) | 1,454 to 1,855 | 50 (`forgo` 29) |
+
+A call close: 6,663 to 6,826 bytes, compute mass 9,333 to 9,956, storage mass 86,080 to 123,356 (`a_call_closes_every_form`,
+printed). No other built script's bytes changed. **The library**: 125 names, 128 outputs at one copy (the three new scripts
+run once a transaction: one copy each). The tool's rule asks 11.47 KAS, so 12 KAS a copy, as before; a genesis of one copy
+each is still one transaction a block takes at 11 KAS and not at 10 (the pins `fee_library_of_94`, `two3_library`,
+`offer_library`, `library_genesis_masses` moved to 125). A library of 122 written before the three still reads: of the
+three, all or none. A library written before this step holds the payers and the withdrawal as they were, whose bytes
+differ: the tool does not read it as this library (none was sent to a node).
+
+**Unsafe as built, of a call.**
+- **A note applied before the call lands is paid first come**, as far as the reserve holds: the share begins at the
+  call's application. A reserve whose counterparties' watches state the call late pays its first notes in full.
+- **The call counts the reserve's gains at the market** (the built rule): a gain a side in the position cannot pay
+  delays a call (T39-3's class: the side that delays it, not a theft).
+- **A close by both and a hand-over of a side behind are not refused under a call** (RE-5): no script that writes them
+  reads the reserve. Under a call a close by both sets what the note asks or brings, and the reserve's owner can give
+  its winning legs away from its claimants. Next: the called payer refuses a note written after the call by any script
+  but an end and the call's close (a mark in the note), or the two scripts show the reserve.
+- **Both called**: whoever closes first chooses which call's price a position of two called reserves closes at (RE-13's
+  "the earlier call" is not enforced: the close cannot see that the other reserve is not called).
+- **No band for legs entered just before the call** (the 171 family's young legs): the owner's own order chose their
+  price.
+- **The keeper's fee to the caller** is the built rule of `KpfResAnswerCall` (a role paid, against principle 5); a
+  statement without it would be answered wrong by that script.
+- **A chain of defaults** (5.1) is unbounded; under the call a reserve owed by a called reserve waits on its share, and
+  its owner on a write-off.
+
+### Next, and how (after a reserve that cannot pay in full)
+
+This step was split where nothing is left that no script can end: every called reserve has its close, its notes'
+payers and its pay. What is not yet built, in the order to build it:
+
+- **The call at the command line, in the watch and in the Indexer.** The commands: `reserve call --reserve R --price X`
+  (`eb::state_short`, refused where no call is due), `statement dispute`/`answer`/`apply` of a call's file (the built
+  builders of the 171 family), `reserve call-close --position P --call C`, `reserve call-pay --reserve R --claim C`,
+  `reserve call-end --reserve R --call C` (`thin_build::end_call`), `reserve forgo --reserve R`. The readers (the
+  `candidates` of `bwatch_either.rs`, which the Indexer uses): a reserve spent by the statement (`EitherObj::Call` from
+  its arguments: `short_said` of the prices its trace says), the call disputed (`CallPointed`), applied (the reserve
+  called and `Called`, from `Reserve::called_at`), answered or voided (the reserve again), a position and the call spent
+  by a close (the note and the call again, from `call_closed`), a reserve and a claim spent by the pay (`share_paid`),
+  the end, the write-off. The loop's duties: a wrong call on a watched reserve disputed at the right point (T39-2: judge
+  what was said, `Reserve::trace_wrong_point`, point 0 the end, 1 to 4 the rows, 5 on the prices); a call that stood
+  applied; every position of a called reserve the folder holds closed; every claim of a watched key or reserve paid its
+  share once the rows are empty; the call ended where it can be.
+- **Legs of several markets in one position of this form**: as written in "Next, and how (after the hand-over)".

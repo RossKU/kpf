@@ -1848,18 +1848,18 @@ fn legs_match_mark() {
 #[test]
 fn two3_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 122);
+    assert_eq!(bilateral_lib_names().len(), 125);
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
     let (g8, _) = bilateral_lib_genesis(1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 11 KAS a copy");
     let s8 = ok("a library at 11 KAS a copy", &g8, &w.keys);
-    println!("a library of 122 at 11 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
+    println!("a library of 125 at 11 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
     assert!(s8.mass.storage <= 500_000);
     let r7 = bilateral_lib_genesis(1, 10 * KAS as u64, None, w.payer(&w.f, &funds));
     let at7 = r7.map(|(g, _)| run(&g, &w.keys).map(|s| s.mass.storage));
     println!("at 10 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
-    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 10 KAS a copy the genesis of 122 is more storage mass than a block takes");
+    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 10 KAS a copy the genesis of 125 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843, 1_789, 1_196], "the compiled sizes of the fourteen, as they were");
     let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];

@@ -1,0 +1,264 @@
+pragma silverscript ^0.1.0;
+
+// KpfResCallCloseBehind closes a position of 249 bytes a side of which is
+// behind a called reserve. Anyone closes it, in one transaction and by no
+// statement, at the call's price of its market: one price for every position
+// of that reserve. It writes what an end of the position at that price
+// writes, with no fee: the note of the side behind, or of the side that loses
+// where both are behind, and the due of a side in the position to its key.
+// A holding fee is counted to the call's time. Under the call the note is a
+// claim where it asks the called reserve, and comes in where it pays it.
+//
+// Entries:
+//   close(who, ageb, slotLen, form, moving, legs, mask, s, ctime, body, r)
+//       Nobody signs. The position is at place 0 and the call at places 1
+//       and 2. `form` is the position's terms and the root of its legs.
+//       `legs` are its legs, of 129 bytes where bit i of `mask` is set, else
+//       of 111. `s` is the side behind the called reserve. The call shows its
+//       time and its list of prices; `r` is the entry of the legs' market.
+//       The call is written again as it is.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a position of this form and the call of a reserve behind it.
+// Layouts: docs/spec/forms.md. Design: docs/DESIGN-RESERVE-EITHER-SIDE.md,
+// 3.7 and "A reserve that cannot pay in full".
+contract KpfResCallCloseBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    int constant CALL = 11;
+    // The kind of a note of this form, and the mark of a position of several
+    // legs.
+    int constant NOTE_BEHIND = 33;
+    int constant LEGS_TAG = 34;
+    int constant DIR_LONG = 1;
+    int constant DIR_SHORT = 2;
+    // What the position holds for each side behind, the least of its note.
+    int constant BEHIND_LEAST = 100000000;
+    // A due below this is no output of its own: it goes to the note.
+    int constant PAY_MIN = 10000000;
+    // A tick of a holding fee, and the most ticks it counts.
+    int constant TICK = 864;
+    int constant TICKS_MAX = 1000000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // What `sz` units are worth at `p`, of the scale `sc`, rounded down.
+    function worth(int sz, int p, int sc) : int {
+        int w = (sz / sc) * p + (sz % sc) * (p / sc) + ((sz % sc) * (p % sc)) / sc;
+        return w;
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry close(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, byte[] legs, int mask, int s, int ctime, byte[] body, int r) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The position is at place 0, and the call at places 1
+        // and 2. They are different inputs of one id, and the only ones.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+
+        // The position. Its fixed part closes the terms and the root of its
+        // legs, and the mark where it has several. Its state is the one the
+        // object carries: it is at rest.
+        byte[] fm = byte[](form);
+        byte[] mv = byte[](moving);
+        int nl = iAt(mv, 157) % 1000;
+        require(nl >= 1);
+        require(nl <= 6);
+        byte[] fx = fm.slice(0, 90) + p33(byte[32](fm.slice(90, 122)));
+        if (nl >= 2) { fx = fx + i9(LEGS_TAG); }
+        require(blake2b(p33(blake2b(fx)) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The call. Side s is behind a reserve, and the call is that
+        // reserve's, of the time ctime and the list `body`, 56 bytes a price
+        // and four at the most.
+        require(s == 1 || s == 2);
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        byte[] sid = mv.slice(151 + 33 * s, 183 + 33 * s);
+        require(sid != z32);
+        byte[] cb = byte[](body);
+        require(cb.length % 56 == 0);
+        require(cb.length <= 224);
+        require(blake2b(i9(NOTE_TAG) + p33(byte[32](sid)) + i9(CALL) + i9(ctime) + p33(blake2b(cb))) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+        require(r >= 0);
+        require(56 * r + 56 <= cb.length);
+        byte[] en = cb.slice(56 * r, 56 * r + 56);
+        require(en.slice(40, 48) == z8);
+        int p = iAt(en, 48);
+        require(p > 0);
+
+        // The legs. Their chain is the root. Each is of the entry's market
+        // and limit. Side A's gain at the call's price is what a long leg's
+        // units are worth at it less at its entry, the reverse for a short.
+        // A leg's holding fee is counted to the call's time: a day's fee by
+        // the whole ticks from its clock, a million at the most, over a
+        // thousand, rounded up; less to side A where it pays, more where it
+        // is paid.
+        byte[] lg = byte[](legs);
+        byte[32] root = byte[32](z32);
+        int g = 0;
+        int o = 0;
+        int k = 0;
+        int bit = 1;
+        for (i, 0, 6, 6) {
+            if (o < lg.length) {
+                int ln = 111 + 18 * ((mask / bit) % 2);
+                byte[] l1 = lg.slice(o, o + ln);
+                require(l1.slice(1, 33) == en.slice(0, 32));
+                require(l1.slice(76, 84) == en.slice(32, 40));
+                root = blake2b(byte[](root) + l1);
+                int sc = iAt(l1, 67);
+                int sz = iAt(l1, 85);
+                int dir = iAt(l1, 94);
+                require(dir == DIR_LONG || dir == DIR_SHORT);
+                require(sc > 0);
+                require(sz > 0);
+                int d = worth(sz, p, sc) - worth(sz, iAt(l1, 103), sc);
+                if (dir == DIR_SHORT) { d = 0 - d; }
+                g = g + d;
+                if (ln == 129) {
+                    int f = iAt(l1, 112);
+                    int af = f;
+                    if (af < 0) { af = 0 - af; }
+                    int day = worth(sz, af, sc);
+                    int ticks = 0;
+                    int from = iAt(l1, 121);
+                    if (ctime > from) { ticks = (ctime - from) / TICK; }
+                    if (ticks > TICKS_MAX) { ticks = TICKS_MAX; }
+                    int due = (day / 1000) * ticks + ((day % 1000) * ticks + 999) / 1000;
+                    if ((dir == DIR_LONG) == (f > 0)) { g = g - due; } else { g = g + due; }
+                }
+                o = o + ln;
+                k = k + 1;
+                bit = bit + bit;
+            }
+        }
+        require(o == lg.length);
+        require(mask < bit);
+        require(k == nl);
+        require(root == byte[32](fm.slice(90, 122)));
+
+        // The end. With both sides behind, the note is the losing side's, its
+        // payee the other's reserve and key, asking the gain, holding both
+        // leasts; side B's where A's gain is nothing or more. With one, the
+        // note is of side s, to the key of side q in the position, asking its
+        // gain. It holds q's loss as far as q's margin goes, and q's due goes
+        // to its key. A due below PAY_MIN goes to the note.
+        byte[] nt = z32;
+        int nv = 0;
+        int due2 = 0;
+        int q = 3 - s;
+        byte[] kq = mv.slice(33 * q - 32, 33 * q);
+        if (mv.slice(151 + 33 * q, 183 + 33 * q) != z32) {
+            int lo = 2;
+            int asked = g;
+            if (g < 0) {
+                lo = 1;
+                asked = 0 - g;
+            }
+            int wi = 3 - lo;
+            nt = byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * lo, 183 + 33 * lo) + i9(NOTE_BEHIND) + p33(root) + i9(lo) + mv.slice(150 + 33 * wi, 183 + 33 * wi) + mv.slice(33 * wi - 33, 33 * wi) + i9(asked)));
+            nv = 2 * BEHIND_LEAST;
+        } else {
+            int gq = g;
+            if (q == 2) { gq = 0 - g; }
+            int mq = iAt(mv, 58 + 9 * q);
+            int asked2 = 0;
+            int c2 = 0;
+            if (gq > 0) { asked2 = gq; } else { c2 = 0 - gq; }
+            if (c2 > mq) { c2 = mq; }
+            due2 = mq - c2;
+            if (due2 < PAY_MIN) {
+                c2 = mq;
+                due2 = 0;
+            }
+            nt = byte[](blake2b(i9(NOTE_TAG) + p33(byte[32](sid)) + i9(NOTE_BEHIND) + p33(root) + i9(s) + p33(byte[32](z32)) + mv.slice(33 * q - 33, 33 * q) + i9(asked2)));
+            nv = BEHIND_LEAST + c2;
+        }
+
+        // The outputs of the id: the note, then the call again as it is. The
+        // due is paid at an output past the places of the inputs, counted from
+        // the last.
+        require(OpCovOutputCount(id) == 2);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + nt + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= nv);
+        int c1 = OpCovOutputIdx(id, 1);
+        require(tx.outputs[c1].scriptPubKey == tx.inputs[n].scriptPubKey);
+        require(tx.outputs[c1].value >= tx.inputs[n].value);
+        if (due2 > 0) {
+            int m = tx.outputs.length - 1 - 4 * j;
+            require(m >= tx.inputs.length);
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](kq)))));
+            require(tx.outputs[m].value >= due2);
+        }
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

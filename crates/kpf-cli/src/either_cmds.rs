@@ -289,13 +289,13 @@ pub(crate) fn told(behind: bool, faces_behind: bool) -> Vec<String> {
     let mut v = vec![format!("THE CELL: your side {}; the other side {} (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9: the shape's entry and end, uncalled, with part payments to a key; testnet only)", if behind { "behind your reserve" } else { "in the position" }, if faces_behind { "may be behind its own reserve" } else { "in the position" })];
     if behind {
         v.push("  what backs your side: your reserve, over every leg it backs, whoever each faces; your reserve takes the leg only beside this order of yours, at its price and units, and only where its gate passes (KpfResTakeLeg)".into());
-        v.push("  what you are paid: where you win against a side in the position, its margin pays your gain into your reserve as far as it goes, and your reserve bears the rest; against a side behind, the other reserve pays your gain into yours where it holds it all, and where it holds less what it holds goes into yours and the rest is a claim to your key (a stand-in)".into());
+        v.push("  what you are paid: where you win against a side in the position, its margin pays your gain into your reserve as far as it goes, and your reserve bears the rest; against a side behind, the other reserve pays your gain into yours as far as it holds, and the rest is a claim owed to your reserve, counted there (your withdrawal waits on it until it is paid or you write it off)".into());
         v.push("  you are never liquidated in the position; your line is your reserve's requirement; you close by your own key at any time".into());
     } else {
-        v.push("  what backs your gain: the other side's reserve, as far as it holds when its note is applied on that reserve's one output, first come; the rest is a claim to your key, paid as far as the reserve holds later. Your counter margin is met by that reserve's gate at the entry, not by coins".into());
+        v.push("  what backs your gain: the other side's reserve, as far as it holds when its note is applied on that reserve's one output; the rest is a claim to your key. Where that reserve is called (anyone calls a reserve below its lower level), every claim on it is paid one share of all it holds, never first come. Your counter margin is met by that reserve's gate at the entry, not by coins".into());
         v.push("  your measure: your margin and your whole gain; you are not liquidated while you win, and you close by your own key at any time, for the liquidation fee into the other side's reserve below your maintenance and the tolerance more. No margin is added to this position in the first piece".into());
     }
-    v.push("  unsafe as built (section 5): a lie nobody disputes within the dispute period takes all a reserve holds; a reserve's owner can pay itself from its reserve's gains; a call on such a reserve shares nothing (first come). Nothing of worth".into());
+    v.push("  unsafe as built (section 5): a lie nobody disputes within the dispute period takes all a reserve holds; a reserve's owner can pay itself from its reserve's gains; a note applied before a call lands is paid first come. Nothing of worth".into());
     v
 }
 
@@ -644,7 +644,7 @@ fn note_apply(a: &Args) -> R<()> {
     if r.basis != ap.reserve.basis && fees.iter().any(|f| f.is_some()) {
         println!("the legs leave with the bound of every fee the reserve pays on them: its basis {} sompi, from {}", ap.reserve.basis, r.basis);
     }
-    println!("applied{}: the reserve pays {} KAS{} and takes in {} KAS{}{}", if r.called != 0 { " to a called reserve (it shares nothing in the first piece)" } else { "" }, fmt_kas(ap.paid as i128), if n.payee == NONE { " to the note's key" } else { " into the payee's reserve, by its note with the leg" }, fmt_kas(ap.came as i128), ap.claim.map(|(c, _)| format!("; the rest, {} KAS, is a claim to the key (a stand-in for a claim owed to a reserve)", fmt_kas(c.asked as i128))).unwrap_or_default(), if ap.reserve.rows.iter().all(|x| x.gross == 0) { "; its rows are empty" } else { "" });
+    println!("applied{}: the reserve pays {} KAS{} and takes in {} KAS{}{}", if r.called != 0 { " to a called reserve (what the note asks is a claim, paid one share once no row of it has a unit)" } else { "" }, fmt_kas(ap.paid as i128), if n.payee == NONE { " to the note's key" } else { " into the payee's reserve, by its note with the leg" }, fmt_kas(ap.came as i128), ap.claim.map(|(c, _)| format!("; the rest, {} KAS, is a claim {}", fmt_kas(c.asked as i128), if c.payee == NONE { "to the key" } else { "owed to the payee's reserve, counted there" })).unwrap_or_default(), if ap.reserve.rows.iter().all(|x| x.gross == 0) { "; its rows are empty" } else { "" });
     let sg = b.sign(&keys).map_err(e)?;
     let mut made = vec![Made::Reserve(0, ap.reserve, seed)];
     let at = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&gr.lib, h));

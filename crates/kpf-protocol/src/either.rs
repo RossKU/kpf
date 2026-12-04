@@ -622,7 +622,10 @@ pub fn kept(rs: &Reserve) -> Option<i64> {
 /// statement (its dispute period is nothing).
 pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
-        return no("a reserve of a bilateral registry is withdrawn from while it owes nothing (apply its claims first)");
+        return no("a reserve of a bilateral registry is withdrawn from while it owes nothing and is not called (apply its claims first)");
+    }
+    if rs.cooldown != 0 {
+        return no("claims owe the reserve: its owner withdraws once they are paid, or writes them off first (`reserve forgo`)");
     }
     let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
     if amount <= 0 || amount > rs.held || rs.held - amount < keep {
@@ -715,8 +718,8 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         return no("a note has six legs at the most");
     }
     let (mut s, row) = if legs.is_empty() {
-        if !n.is_claim() || n.side != 0 || n.payee != NONE {
-            return no("a note with no leg is a claim: no side, no payee");
+        if !n.is_claim() || n.side != 0 {
+            return no("a note with no leg is a claim, or coins brought to a reserve: no side");
         }
         (*rs, None)
     } else {
@@ -732,32 +735,234 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         (s, Some(r))
     };
     let to_reserve = n.payee != NONE;
-    if to_reserve && legs.is_empty() {
-        return no("a payee reserve is paid with the legs");
-    }
-    let came = value - NOTE_MIN - if to_reserve { BEHIND_LEAST } else { 0 };
+    let with_leg = !legs.is_empty();
+    let came = value - NOTE_MIN - if to_reserve && with_leg { BEHIND_LEAST } else { 0 };
     if came < 0 {
         return no("the note holds less than its least");
     }
     s.held += came;
-    if n.is_claim() && n.asked > s.owed {
-        // (A claim never counted: spent, and nothing paid.)
-        return Ok(Applied { reserve: s, row, paid: 0, to_key: 0, payee_note: None, claim: None, to_applier: NOTE_MIN, came });
+    let nothing = |s: Reserve| Applied { reserve: s, row, paid: 0, to_key: 0, payee_note: None, claim: None, to_applier: NOTE_MIN, came };
+    // (A note with no key is of another reserve's payer: with legs, what it asks is owed to this reserve; with none,
+    // it brings coins towards what is owed. Both are counted where a reserve of this form keeps its time, which nothing
+    // of this form reads: `owed_to`.)
+    if n.key == NONE {
+        if to_reserve {
+            return no("a note with no key names no payee");
+        }
+        if with_leg {
+            s.cooldown = s.cooldown.checked_add(n.asked).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+        } else {
+            s.cooldown -= n.asked.min(s.cooldown);
+        }
+        return Ok(nothing(s));
     }
-    let paid = n.asked.min(s.held);
-    if n.is_claim() && paid <= 0 {
-        return no("a claim is applied where the reserve pays something of it");
-    }
+    let paid = if !with_leg {
+        if rs.called != 0 {
+            return no("a claim on a called reserve is paid its share by KpfResCallPayBilateral, once no row of it has a unit");
+        }
+        if n.asked > s.owed {
+            // (A claim never counted: spent, and nothing paid.)
+            return Ok(nothing(s));
+        }
+        let paid = n.asked.min(s.held);
+        if paid <= 0 {
+            return no("a claim is applied where the reserve pays something of it");
+        }
+        s.owed -= paid;
+        s.basis -= paid;
+        paid
+    } else if rs.called != 0 {
+        0
+    } else {
+        n.asked.min(s.held)
+    };
     s.held -= paid;
     let rest = n.asked - paid;
-    if n.is_claim() {
-        s.owed -= paid;
-    } else {
-        s.owed += rest;
+    if with_leg {
+        // (The rest a claim, counted in what the reserve owes and in its basis, so that a call counts it.)
+        s.owed = s.owed.checked_add(rest).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+        s.basis = s.basis.checked_add(rest).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
     }
-    let payee_note = to_reserve.then(|| (EitherNote { sid: n.payee, root: n.root, side: 3 - n.side, payee: NONE, key: NONE, asked: 0 }, paid + BEHIND_LEAST));
-    let claim = (rest > 0).then(|| (EitherNote { sid: rs.sid, root: NONE, side: 0, payee: NONE, key: n.key, asked: rest }, NOTE_MIN));
-    Ok(Applied { reserve: s, row, paid, to_key: if to_reserve { 0 } else { paid }, payee_note, claim, to_applier: if rest > 0 { 0 } else { NOTE_MIN }, came })
+    let payee_note = to_reserve.then(|| {
+        if with_leg {
+            (EitherNote { sid: n.payee, root: n.root, side: 3 - n.side, payee: NONE, key: NONE, asked: rest }, paid + BEHIND_LEAST)
+        } else {
+            (EitherNote { sid: n.payee, root: NONE, side: 0, payee: NONE, key: NONE, asked: paid }, paid + NOTE_MIN)
+        }
+    });
+    let claim = (rest > 0).then(|| (EitherNote { sid: rs.sid, root: NONE, side: 0, payee: n.payee, key: n.key, asked: rest }, NOTE_MIN));
+    Ok(Applied { reserve: s, row, paid, to_key: if to_reserve { 0 } else { paid }, payee_note, claim, to_applier: if rest > 0 || (to_reserve && !with_leg) { 0 } else { NOTE_MIN }, came })
+}
+
+/// What claims owe a reserve of this form (`KpfResApplyLeftBilateral` and its twins count it where such a reserve keeps
+/// its time, 84..93, which nothing of this form reads otherwise). Its owner withdraws nothing while it is not nothing,
+/// unless it writes it off (`forgone`).
+pub fn owed_to(rs: &Reserve) -> i64 {
+    rs.cooldown
+}
+
+/// `KpfResWithdrawBilateral.forgo`: the owner writes off what claims owe its reserve. A share paid later still comes in.
+pub fn forgone(rs: &Reserve) -> Result<Reserve> {
+    if rs.dispute_period != 0 {
+        return no("a reserve of a bilateral registry only");
+    }
+    Ok(Reserve { cooldown: 0, ..*rs })
+}
+
+// ---------------------------------------------------------------- a reserve that cannot pay in full
+
+/// The dispute period of a call on a reserve of this form (`KpfResStateShortBilateral`'s `DISPUTE_MIN`): the reserve's
+/// own is nothing, so the statement carries one of its own.
+pub const SHORT_DISPUTE: i64 = 600;
+
+/// `KpfResStateShortBilateral`: the call of a reserve of this form at the prices `p` of `t0`, by `stater_key` (anyone),
+/// the reserve's output holding `held`. Its outputs are what `KpfResAnswerCall` computes (`Reserve::call_outs`), which
+/// the script writes itself; its dispute period `SHORT_DISPUTE`. Refused where the script refuses it, or where the call
+/// is not the rule's (the built answer would void it). The basis holds what the reserve owes on claims, so the rule
+/// counts them.
+pub fn short_stated(rs: &Reserve, p: impl Into<crate::reserve::Places<i64>>, t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, crate::reserve::Draw, crate::reserve::Traced)> {
+    let (st, d, t) = short_said(rs, p, t0, held, stater_key)?;
+    if !rs.call_end_judged(&d, t0, held).is_some_and(|(ok, _)| ok) {
+        return no("no call is due at these prices: the reserve's equity, what it owes on claims counted and each price moved the tolerance in its favour, is at its lower level or above");
+    }
+    Ok((st, d, t))
+}
+
+/// What `KpfResStateShortBilateral` takes of a call at the prices `p`, whatever the rule (the script computes the
+/// outputs and does not judge the call): refused only where the script refuses it.
+pub fn short_said(rs: &Reserve, p: impl Into<crate::reserve::Places<i64>>, t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, crate::reserve::Draw, crate::reserve::Traced)> {
+    use crate::reserve::{Draw, CALL_HOLD, KIND_CALL};
+    if rs.dispute_period != 0 || rs.called != 0 || rs.dgross != 0 || rs.root != Reserve::root_opened() {
+        return no("a call of this form is of a reserve of a bilateral registry that is not called and has no option row");
+    }
+    if t0 <= 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
+        return no("a call's time is above nothing and of the price grid");
+    }
+    let d = Draw { amount: 0, prices: p.into() };
+    let t = rs.traced(&d, true).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted".into()))?;
+    let fee = rs.t.keeper_fee_min.max(0);
+    let pay = if rs.held < fee { 0 } else { fee };
+    if held - pay - CALL_HOLD < CALL_HOLD {
+        return no("the reserve's output holds too little beside the call");
+    }
+    let (next, call) = rs.called_at(d.prices, t0, pay);
+    let mut v = vec![(Out { key: false, to: next.hash(), value: held - pay - CALL_HOLD }, false), (Out { key: false, to: call.hash(), value: CALL_HOLD }, true)];
+    if pay > 0 {
+        v.push((Out { key: true, to: stater_key, value: pay }, false));
+    }
+    let outs = Outs::with_notes(&v).ok_or_else(|| Error::Invalid("the call's outputs".into()))?;
+    let st = Statement { position: rs.hash(), dispute_period: SHORT_DISPUTE, max_delay: rs.t.late_daa, kind: KIND_CALL, t0, arg: t.arg(), outs, bond: rs.call_bond(), stater_key, held };
+    Ok((st, d, t))
+}
+
+impl Either {
+    /// `KpfResCallCloseBehind`: this position closed at the price of the call `call` of the reserve behind `side`, by
+    /// anyone and by no statement. Each leg leaves at that price (one market a position); a holding fee is counted to
+    /// the call's time. What it writes is what an end at that price writes (9.5), with no fee. Also the entry of the
+    /// call's list it is priced by, and the price.
+    pub fn call_closed(&self, call: &crate::reserve::Called, side: i64) -> Result<(EitherEnd, usize, i64)> {
+        self.check()?;
+        if (side != SIDE_A && side != SIDE_B) || !self.behind(side) || self.sid_of(side) != call.sid {
+            return no("a call closes a position a side of which is behind the called reserve");
+        }
+        let l0 = &self.x.legs[0];
+        let market = RowHead::of(l0).key.market;
+        let list = call.list();
+        let Some(e) = list.iter().position(|p| p.market == market && p.limit == l0.price_max && p.day == 0) else {
+            return no("the call has no price of the position's market");
+        };
+        let price = list[e].price;
+        if price <= 0 || self.x.legs.iter().any(|l| RowHead::of(l).key.market != market || l.price_max != l0.price_max) {
+            return no("one price of the position's one market, above nothing");
+        }
+        let a = vec![price; self.x.legs.len()];
+        let rows = self.x.trace_without_at(&a, 0, call.time);
+        let g = rows.last().map(|r| r.gain).ok_or_else(|| Error::Invalid("no leg".into()))?;
+        Ok((self.end_of_gain(g, 0)?, e, price))
+    }
+
+    /// What an end writes where side A gains `g` and the fee is `fee` (9.5): with both sides behind the loser's note
+    /// (side B's where `g` is nothing or more); with one, the note of the side behind and the due of the side in the
+    /// position.
+    pub fn end_of_gain(&self, g: i64, fee: i64) -> Result<EitherEnd> {
+        let root = self.x.legs_root();
+        let key = |s: i64| self.x.key_of(s).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()));
+        if self.nb() == 2 {
+            let (q, p) = if g >= 0 { (SIDE_B, SIDE_A) } else { (SIDE_A, SIDE_B) };
+            let note = EitherNote { sid: self.sid_of(q), root, side: q, payee: self.sid_of(p), key: key(p)?, asked: g.abs() };
+            return Ok(EitherEnd { note, note_value: 2 * BEHIND_LEAST, due: None, fee });
+        }
+        let p = if self.behind(SIDE_A) { SIDE_B } else { SIDE_A };
+        let q = 3 - p;
+        let mp = self.margin_of(p);
+        let gp = if p == SIDE_A { g } else { -g };
+        let mut c = (-gp).max(0).min(mp) + fee;
+        let mut due = mp - c;
+        if due < PAY_MIN {
+            c += due;
+            due = 0;
+        }
+        let kp = key(p)?;
+        let note = EitherNote { sid: self.sid_of(q), root, side: q, payee: NONE, key: kp, asked: gp.max(0) };
+        Ok(EitherEnd { note, note_value: BEHIND_LEAST + c, due: (due >= PAY_MIN).then_some((kp, due)), fee })
+    }
+}
+
+/// What `KpfResCallPayBilateral.pay` writes: the reserve after; what is paid; where it is paid (a key, or a reserve's
+/// note of coins and what it holds); the claim again where it is not whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SharePaid {
+    pub reserve: Reserve,
+    pub paid: i64,
+    pub to_key: i64,
+    pub coins: Option<(EitherNote, i64)>,
+    pub again: Option<EitherNote>,
+}
+
+/// A claim of this form as `KpfResCallPayBilateral` reads it: a note with no leg, its side's place what a call has paid
+/// of it.
+pub fn claim_of(sid: [u8; 32], paid: i64, payee: [u8; 32], key: [u8; 32], amount: i64) -> EitherNote {
+    EitherNote { sid, root: NONE, side: paid, payee, key, asked: amount }
+}
+
+/// `KpfResCallPayBilateral.pay`: the claim `c` (holding `value`) of the called reserve `rs`, once no row of it has a
+/// unit, is paid its share of all the reserve has held for its claims (what it holds and has paid them), over what it
+/// owes, rounded down (above 3,000,000,000 sompi owed both counted in a larger unit, what is owed rounded up and what
+/// is held down), less what it has been paid; no more than the reserve holds or its claims are still owed. A part below
+/// a note's least waits, unless it makes the claim whole. Never first come: every claim's share is of the same sum.
+pub fn share_paid(rs: &Reserve, c: &EitherNote, value: i64) -> Result<SharePaid> {
+    let no = |why: &str| Err(Error::Invalid(format!("the claim is not paid: {why}")));
+    if rs.dispute_period != 0 || rs.called == 0 || rs.gross_sum() != 0 || c.sid != rs.sid || !c.is_claim() || c.key == NONE {
+        return no("a claim is paid its share by its reserve of this form, called, once no row of it has a unit");
+    }
+    let (paid, amount, owed, d1, held) = (c.side, c.asked, rs.owed, rs.claims.paid1, rs.held);
+    if paid < 0 || paid >= amount || amount > owed || held < 0 {
+        return no("it asks more than it was paid and no more than the reserve owes");
+    }
+    let w = held.checked_add(d1).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+    let e = if w >= owed {
+        amount
+    } else {
+        let u = [(3_000_000_000_000_000_000i64, 1_000_000_000_000i64), (3_000_000_000_000_000, 1_000_000_000), (3_000_000_000_000, 1_000_000), (3_000_000_000, 1_000)].iter().find(|(at, _)| owed >= *at).map(|(_, u)| *u).unwrap_or(1);
+        let (h, o) = (w / u, (owed - 1) / u + 1);
+        (amount / o) * h + (amount % o) * h / o
+    };
+    let p = (e - paid).min(held).min(owed - d1);
+    if p <= 0 {
+        return no("nothing is due to it now");
+    }
+    let whole = paid + p == amount;
+    if !whole && p < NOTE_MIN {
+        return no("its part is below a note's least: it waits");
+    }
+    let mut s = *rs;
+    s.held -= p;
+    s.claims.paid1 += p;
+    s.basis -= p;
+    let to_reserve = c.payee != NONE;
+    let coins = to_reserve.then(|| (EitherNote { sid: c.payee, root: NONE, side: 0, payee: NONE, key: NONE, asked: p }, p + NOTE_MIN));
+    let to_key = if to_reserve { 0 } else if whole { p + value } else { p };
+    Ok(SharePaid { reserve: s, paid: p, to_key, coins, again: (!whole).then(|| EitherNote { side: paid + p, ..*c }) })
 }
 
 // ---------------------------------------------------------------- the end
@@ -987,6 +1192,30 @@ pub enum EitherObj {
     /// Its legs: none for a claim, one, or two to six (`KpfResApplyLeftManyBilateral`); their fees, one a leg or none
     /// (`KpfResApplyLeftFeeBilateral` where a leg carries one).
     Note { n: EitherNote, legs: Vec<XLeg>, fees: Vec<Option<HoldingFee>> },
+    /// A call stated on a reserve of this form (`KpfResStateShortBilateral`): the reserve as it binds it, with the seed of
+    /// its id, and what it says (a trace).
+    Call { r: Reserve, seed: [u8; 32], st: Statement, said: Vec<u8> },
+    /// The same disputed at a point.
+    CallPointed { r: Reserve, seed: [u8; 32], q: Pointed, said: Vec<u8> },
+    /// The call of a reserve of this form, written where its statement is applied: every call close shows it.
+    Called(crate::reserve::Called),
+}
+
+/// The call of the reserve `sid` at `time` of the list `body` (56 bytes a price, four at the most), as a call close
+/// shows it: the heads of the list's markets and their prices. `None` where the list is not one.
+pub fn called_of(sid: [u8; 32], time: i64, body: &[u8]) -> Option<crate::reserve::Called> {
+    if body.len() % 56 != 0 || body.len() > 224 {
+        return None;
+    }
+    let mut heads = [RowHead::EMPTY; crate::reserve::PLACES];
+    let mut prices = [0i64; crate::reserve::PLACES];
+    for (i, e) in body.chunks(56).enumerate() {
+        let n = |at: usize| crate::state::int8(&e[at..at + 8]);
+        heads[i] = RowHead { key: crate::ledger::Key::futures(e[0..32].try_into().ok()?), scale: 1, price_max: n(32) };
+        prices[i] = n(48);
+    }
+    let c = crate::reserve::Called { sid, time, heads: crate::reserve::Places(heads), prices: crate::reserve::Places(prices) };
+    (c.body() == body).then_some(c)
 }
 
 fn note_bytes(n: &EitherNote) -> Vec<u8> {
@@ -1010,6 +1239,9 @@ impl EitherObj {
             EitherObj::Statement { st, .. } => st.hash(),
             EitherObj::Pointed { q, .. } => q.hash(),
             EitherObj::Note { n, .. } => n.hash(),
+            EitherObj::Call { st, .. } => st.hash(),
+            EitherObj::CallPointed { q, .. } => q.hash(),
+            EitherObj::Called(c) => c.hash(),
         }
     }
 
@@ -1022,6 +1254,9 @@ impl EitherObj {
             EitherObj::Statement { .. } => "statement",
             EitherObj::Pointed { .. } => "pointed",
             EitherObj::Note { .. } => "note",
+            EitherObj::Call { .. } => "call",
+            EitherObj::CallPointed { .. } => "call-pointed",
+            EitherObj::Called(_) => "called",
         }
     }
 
@@ -1033,6 +1268,9 @@ impl EitherObj {
             EitherObj::Statement { .. } => "either statement",
             EitherObj::Pointed { .. } => "either pointed",
             EitherObj::Note { .. } => "either note",
+            EitherObj::Call { .. } => "either call",
+            EitherObj::CallPointed { .. } => "either call pointed",
+            EitherObj::Called(_) => "either called",
         }
     }
 
@@ -1053,6 +1291,9 @@ impl EitherObj {
             EitherObj::Statement { st, .. } => st.held + st.bond,
             EitherObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
             EitherObj::Note { .. } => NOTE_MIN,
+            EitherObj::Call { st, .. } => st.held + st.bond,
+            EitherObj::CallPointed { q, .. } => q.st.held + 2 * q.st.bond,
+            EitherObj::Called(_) => crate::reserve::CALL_HOLD,
         }
     }
 
@@ -1071,6 +1312,15 @@ impl EitherObj {
             EitherObj::Statement { on, st, said, note } => [vec![4], on.file_bytes(), crate::bilateral::stated_bytes(st), note_bytes(note), said.clone()].concat(),
             EitherObj::Pointed { on, q, said, note } => [vec![5], on.file_bytes(), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), note_bytes(note), said.clone()].concat(),
             EitherObj::Note { n, legs, fees } => [vec![6], note_bytes(n), legs_bytes(legs, fees)].concat(),
+            EitherObj::Call { r, seed, st, said } => {
+                let b = crate::posobj::PosObj::Reserve(*r).encode();
+                [vec![7], (b.len() as u16).to_le_bytes().to_vec(), b, seed.to_vec(), crate::bilateral::stated_bytes(st), said.clone()].concat()
+            }
+            EitherObj::CallPointed { r, seed, q, said } => {
+                let b = crate::posobj::PosObj::Reserve(*r).encode();
+                [vec![8], (b.len() as u16).to_le_bytes().to_vec(), b, seed.to_vec(), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat()
+            }
+            EitherObj::Called(c) => [vec![9], c.sid.to_vec(), sm8(c.time).to_vec(), c.body()].concat(),
         };
         [vec![EITHER_OBJ_TAG], body].concat()
     }
@@ -1138,6 +1388,44 @@ impl EitherObj {
                     return Err(bad("a note's legs are its root's, and a note with no leg a claim"));
                 }
                 Ok(EitherObj::Note { n, legs, fees })
+            }
+            7 | 8 => {
+                if rest.len() < 2 {
+                    return Err(bad("a reserve's length"));
+                }
+                let n = u16::from_le_bytes([rest[0], rest[1]]) as usize;
+                if rest.len() < 2 + n + 32 {
+                    return Err(bad("a reserve's length"));
+                }
+                let crate::posobj::PosObj::Reserve(r) = crate::posobj::PosObj::decode(&rest[2..2 + n])? else { return Err(bad("not a reserve")) };
+                let seed = k(2 + n);
+                let at0 = 2 + n + 32;
+                let (st, m) = crate::bilateral::stated_read(&rest[at0..]).ok_or_else(|| bad("a statement"))?;
+                let mut at = at0 + m;
+                let q = if *sub == 8 {
+                    if rest.len() < at + 40 {
+                        return Err(bad("a disputed point"));
+                    }
+                    let q = Pointed { st, disputer: k(at), point: crate::state::int8(&rest[at + 32..at + 40]) };
+                    at += 40;
+                    Some(q)
+                } else {
+                    None
+                };
+                let said = rest[at..].to_vec();
+                if st.position != r.hash() || st.arg != blake2b(&said) || st.kind != crate::reserve::KIND_CALL || crate::reserve::Traced::read(&said).is_none() {
+                    return Err(bad("the call is not of the reserve and the words its file gives"));
+                }
+                Ok(match q {
+                    Some(q) => EitherObj::CallPointed { r, seed, q, said },
+                    None => EitherObj::Call { r, seed, st, said },
+                })
+            }
+            9 => {
+                if rest.len() < 40 {
+                    return Err(bad("a call's length"));
+                }
+                Ok(EitherObj::Called(called_of(k(0), crate::state::int8(&rest[32..40]), &rest[40..]).ok_or_else(|| bad("a call's list"))?))
             }
             _ => Err(bad("unknown kind")),
         }

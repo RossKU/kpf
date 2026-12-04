@@ -378,6 +378,9 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
                 v.extend(match_made_fee(p, from).map(|(_, x)| x).unwrap_or_default());
             }
         }
+        // (A call and its call: not yet read here: docs/DESIGN-RESERVE-EITHER-SIDE.md, "A reserve that cannot pay in
+        // full", "Next, and how".)
+        EitherObj::Call { .. } | EitherObj::CallPointed { .. } | EitherObj::Called(_) => {}
     }
     v
 }

@@ -6,8 +6,9 @@ pragma silverscript ^0.1.0;
 // fee of 129 bytes, one at the least: the legs leave the reserve's row from
 // the side the reserve backs, and where that side pays a leg's fee, the
 // fee's thirty days held leave the basis with what the leg was entered at.
-// What it asks is paid as far as the reserve holds, to its key or into the
-// payee's reserve by a note with the same legs, the rest a claim.
+// What it asks is paid as far as the reserve holds, nothing while it is
+// called, to its key or into the payee's reserve by a note with the same
+// legs, the rest a claim. A note with no key is owed to the reserve.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, mask, r,
@@ -208,26 +209,40 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
         held = held + came;
         v = v + came;
 
-        // What is paid. What is asked is paid as far as the reserve holds,
-        // and the rest is a claim, counted in what it owes.
+        // What is paid. A note with no key is of another reserve's payer: it
+        // pays nobody, and what it asks is owed to this reserve, counted apart
+        // at 85. Another asks this reserve. It is paid as far as the reserve
+        // holds, and nothing while the reserve is called. The rest is a claim,
+        // counted in what the reserve owes and in its basis.
+        int owedTo = iAt(mv, 85);
         int pay = asked;
-        if (pay > held) { pay = held; }
-        int rest = asked - pay;
+        int rest = 0;
+        if (byte[](key) == z32) {
+            require(pr == 0);
+            owedTo = owedTo + asked;
+            pay = 0;
+        } else {
+            if (iAt(mv, 130) != 0) { pay = 0; }
+            if (pay > held) { pay = held; }
+            rest = asked - pay;
+        }
         owed = owed + rest;
+        basis = basis + rest;
         held = held - pay;
         v = v - pay;
 
         // The reserve goes on. Its first output of the id carries the new rows
-        // and ledger, and what it holds, owes and was entered at.
+        // and ledger, and what it holds, owes, is owed and was entered at.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 85) + byte[](owedTo as byte[8]) + mv.slice(93, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= v);
 
         // The payee. A key is paid at an output past the places of the inputs,
         // counted from the last output, four for each place of the reserve. A
-        // reserve is paid by its note with the legs, of the other side, that
-        // asks nothing and holds what is paid and a least. It is the second
-        // output of the id.
+        // reserve is paid by its note with the legs, of the other side and no
+        // key, that asks what is still owed it, so that its legs leave at once.
+        // It holds what is paid and a least, and it is the second output of
+        // the id.
         if (pr == 0) {
             if (pay > 0) {
                 int m = tx.outputs.length - 1 - 4 * j;
@@ -237,16 +252,16 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
             }
         } else {
             int c1 = OpCovOutputIdx(id, 1);
-            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(root) + i9(3 - side) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(0))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(root) + i9(3 - side) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(rest))) + ns.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c1].value >= pay + BEHIND_LEAST);
         }
 
-        // The rest. A claim to the key, a note with no leg, is the next output
-        // of the id, and it holds a ledger note's least. The id has those
-        // outputs and no other.
+        // The rest. A claim, a note with no leg, to the key or to the payee
+        // reserve, is the next output of the id, and it holds a ledger note's
+        // least. The id has those outputs and no other.
         if (rest > 0) {
             int c2 = OpCovOutputIdx(id, 1 + pr);
-            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(key) + i9(rest))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(payee) + p33(key) + i9(rest))) + ns.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c2].value >= NOTE_MIN);
             require(OpCovOutputCount(id) == 2 + pr);
         } else {

@@ -71,10 +71,14 @@ kept is a party whose role is to clear for others.
   pieces leaving each reserve by a note), with a holding fee or without (thirty days of a fee a reserve pays held in
   it; beyond them a fee is paid as far as that reserve holds). A side is handed over or offered and taken in the four
   cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
-  position of one leg; a leaver behind paid into its reserve). Not built on it: a call (a reserve that cannot pay in
-  full pays first come), a withdrawal from the position, marks, legs of several markets; at the command line, a refund, a void, a lapse and the answers of a row or a price. A claim owed to
-  a reserve is paid to its owner's key, a stand-in. The loop, the watch and the Indexer follow it (a lie disputed, a
-  statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation).
+  position of one leg; a leaver behind paid into its reserve). A reserve that cannot pay in full is called by anyone
+  (the statement's outputs written by its script, answered by the built answers of a call, what the reserve owes on
+  claims counted), its positions closed by anyone at the call's price, and every claim paid one share of all it held,
+  never first come; a claim owed to a reserve is paid into it and counted there, and keeps its owner from withdrawing
+  until it is paid or written off. Not built on it: a withdrawal from the position, marks, legs of several markets; at
+  the command line, a refund, a void, a lapse, the answers of a row or a price, and the call's commands; the call is
+  not yet followed by the loop, the watch and the Indexer. The loop, the watch and the Indexer follow the rest (a lie
+  disputed, a statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.

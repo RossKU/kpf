@@ -30,7 +30,7 @@ A number is 8 bytes after `0x08`.
 | 33..66 | `push(B key)`: side B, the reserve's owner | 32 zero bytes |
 | 66..75 | A's margin: the coins | what the reserve holds |
 | 75..84 | B's margin: what the position owes (negative: is owed) | |
-| 84..93 | the position cooldown: the time an action at will is next allowed | |
+| 84..93 | the position cooldown: the time an action at will is next allowed | of a reserve of a bilateral registry: what claims owe it (its time otherwise, which nothing of that form reads) |
 | 93..102 | the max delay | the max delay |
 | 102..111 | the dispute period | the dispute period |
 | 111..120 | the bond rate | |
@@ -257,7 +257,10 @@ A row of a reserve is 105 bytes: `push(market)`, `push(committee)`, the scale, t
 the reserve owner's net units (side B's, over the positions it backs), the sum of the legs' sizes, and a last number: what the legs were entered at in an
 option row; in a futures row the count of its market's dated rows (docs/ARCHITECTURE.md, 17.8j, 2). A
 reserve's moving part says at 121..129 what its legs were entered at, signed as its side's, and the bound of each
-leg whose holding fee its side pays: that fee from the leg's clock to its end (docs/DESIGN-SWITCHES.md, B.5).
+leg whose holding fee its side pays: that fee from the leg's clock to its end (docs/DESIGN-SWITCHES.md, B.5). A
+reserve of a bilateral registry holds there as well what it still owes on claims (what it owes less what a call has
+paid them), so that the built answer of a call counts it (docs/DESIGN-RESERVE-EITHER-SIDE.md, "A reserve that cannot
+pay in full").
 
 ## A ledger note
 

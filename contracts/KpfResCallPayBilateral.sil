@@ -1,0 +1,210 @@
+pragma silverscript ^0.1.0;
+
+// KpfResCallPayBilateral pays a claim of a called reserve of a bilateral
+// registry its share. While such a reserve is called, a note that asks it pays
+// nothing and the whole ask is a claim (KpfResApplyLeftBilateral and its
+// twins). Once no row of it has a unit, no note can ask it more, and every
+// claim is paid the same share of all it has held for them: never first come.
+// What comes into it later raises the share, and a claim is paid again.
+//
+// Entries:
+//   pay(who, ageb, slotLen, terms, rows, gbook, moving, paid, payee, key,
+//       amount)
+//       Anyone pays, and nobody signs. The reserve is at place 0 and the
+//       claim at places 1 and 2. The claim asks `amount` and has been paid
+//       `paid`, which its side's place holds. Its share is the amount times
+//       what the reserve has held for its claims over what it owes, rounded
+//       down. A key is paid at its output; a reserve, by a note of it with no
+//       key and no leg that brings what is paid. The claim is spent where it
+//       is whole, and written again with what it has been paid otherwise.
+//       KpfResCallPay.end ends the call once every claim is whole.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// A script's numbers are of 64 bits. Above 3,000,000,000 sompi owed, both
+// numbers are counted in a unit of a thousand, a million and so on, so that no
+// product is beyond them. What is owed is rounded up and what is held down.
+//
+// Reads: a called reserve of a bilateral registry and a claim of it.
+// Layouts: docs/spec/forms.md. Design: docs/DESIGN-RESERVE-EITHER-SIDE.md,
+// "A reserve that cannot pay in full".
+contract KpfResCallPayBilateral(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The kind of a note of this form.
+    int constant NOTE_BEHIND = 33;
+    // The least a ledger note holds. A part below it waits.
+    int constant NOTE_MIN = 20000000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, int paid, byte[32] payee, byte[32] key, int amount) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The reserve is at place 0, and the claim at places 1
+        // and 2. They are different inputs.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+
+        // The reserve. Its state is the one the object carries. It has no
+        // second key and its dispute period is nothing. It is called, and no
+        // row has a unit, which is that the sum of the gross units is nothing.
+        require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        require(mv.slice(34, 66) == z32);
+        require(mv.slice(103, 111) == z8);
+        require(iAt(mv, 130) != 0);
+        require(iAt(gb, 1) == 0);
+
+        // One id. The claim is under the reserve's id, and the two are the
+        // only inputs of it.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+
+        // The claim. A note of this form with no leg, its side's place what
+        // it has been paid. It asks no more than the reserve owes, and more
+        // than it has been paid. Its key is a key.
+        require(paid >= 0);
+        require(paid < amount);
+        int owed = iAt(mv, 76);
+        require(amount <= owed);
+        require(byte[](key) != z32);
+        require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(paid) + p33(payee) + p33(key) + i9(amount)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // The share. What the reserve has held for its claims is what it holds
+        // and what it has paid them. A claim's share is its part of that over
+        // what is owed, rounded down, and no more than its amount. The part to
+        // pay is the share less what it has been paid, within what the reserve
+        // holds and what its claims are still owed.
+        int held = iAt(mv, 67);
+        int d1 = iAt(gb, 10);
+        int w = held + d1;
+        int e = amount;
+        if (w < owed) {
+            int u = 1;
+            if (owed >= 3000000000) { u = 1000; }
+            if (owed >= 3000000000000) { u = 1000000; }
+            if (owed >= 3000000000000000) { u = 1000000000; }
+            if (owed >= 3000000000000000000) { u = 1000000000000; }
+            int h = w / u;
+            int o = (owed - 1) / u + 1;
+            e = (amount / o) * h + ((amount % o) * h) / o;
+        }
+        int p = e - paid;
+        if (p > held) { p = held; }
+        if (p > owed - d1) { p = owed - d1; }
+        require(p > 0);
+        int whole = 0;
+        if (paid + p == amount) { whole = 1; }
+        if (whole == 0) { require(p >= NOTE_MIN); }
+
+        // The reserve again. It holds the part less, it has paid its claims
+        // the part more, and its basis, which holds what it still owes them,
+        // the part less. What it owes is as it is.
+        gb = gb.slice(0, 9) + i9(d1 + p) + gb.slice(18, 69);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[]((held - p) as byte[8]) + mv.slice(75, 121) + byte[]((iAt(mv, 121) - p) as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value - p);
+
+        // The payment. A key is paid at an output past the places of the
+        // inputs, counted from the last, with what the claim held where it is
+        // whole. A reserve is paid by a note of it with no key and no leg,
+        // the second output of the id, holding the part and a ledger note's
+        // least.
+        int pr = 0;
+        if (byte[](payee) == z32) {
+            int due = p;
+            if (whole == 1) { due = p + tx.inputs[n].value; }
+            int m = tx.outputs.length - 1 - 4 * j;
+            require(m >= tx.inputs.length);
+            require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(key))));
+            require(tx.outputs[m].value >= due);
+        } else {
+            pr = 1;
+            int c1 = OpCovOutputIdx(id, 1);
+            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(p))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c1].value >= p + NOTE_MIN);
+        }
+
+        // The claim again. Where it is whole it is spent. Otherwise it is
+        // written again with what it has been paid, holding what it held.
+        if (whole == 1) {
+            require(OpCovOutputCount(id) == 1 + pr);
+        } else {
+            require(OpCovOutputCount(id) == 2 + pr);
+            int c2 = OpCovOutputIdx(id, 1 + pr);
+            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(paid + p) + p33(payee) + p33(key) + i9(amount))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c2].value >= tx.inputs[n].value);
+        }
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

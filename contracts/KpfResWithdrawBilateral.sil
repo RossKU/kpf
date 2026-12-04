@@ -15,7 +15,9 @@ pragma silverscript ^0.1.0;
 //   withdraw(who, ageb, slotLen, terms, rows, gbook, moving, amount, s)
 //       The owner signs (s). `amount` is paid to its key, at the output past
 //       the places of the inputs counted from the last. The reserve goes on
-//       holding the rest.
+//       holding the rest. It is owed nothing by claims.
+//   forgo(who, ageb, slotLen, fixed, moving, s)
+//       The owner signs (s). What claims owe the reserve is written off.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -87,8 +89,10 @@ contract KpfResWithdrawBilateral(int init_version) {
         require(sb[64] == SIGHASH_ALL);
         require(checkSig(s, pubkey(byte[32](mv.slice(1, 33)))));
 
-        // It owes nothing, and it is not called.
+        // It owes nothing, it is owed nothing, and it is not called. What a
+        // claim owes it is written off by `forgo` alone.
         require(mv.slice(76, 84) == z8);
+        require(mv.slice(85, 93) == z8);
         require(mv.slice(130, 138) == z8);
 
         // What it keeps. The basis is what its legs were entered at, a long
@@ -139,6 +143,41 @@ contract KpfResWithdrawBilateral(int init_version) {
         require(tx.outputs[m].value >= amount);
 
         // The copy goes on.
+        goesOn();
+    }
+
+    entry forgo(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[171] moving, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the reserve. Its state is the one
+        // the object carries. It has no second key, and its dispute period is
+        // nothing.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z8 = byte[](0 as byte[8]);
+        require(mv.slice(34, 66) == z8 + z8 + z8 + z8);
+        require(mv.slice(103, 111) == z8);
+
+        // Who signs. The owner signs the whole transaction (s).
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](mv.slice(1, 33)))));
+
+        // What claims owe the reserve is written off. A share paid to it later
+        // still comes in. The reserve is the one output of its id and holds
+        // what it held.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(fixed) + mv.slice(0, 85) + z8 + mv.slice(93, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value);
         goesOn();
     }
 
