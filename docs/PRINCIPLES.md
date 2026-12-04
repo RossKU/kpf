@@ -67,16 +67,19 @@ kept is a party whose role is to clear for others.
   statement: nothing calls it; its owner adds to it, and withdraws at once while it owes nothing, keeping what every
   unit it backs is worth at its market's limit, no gain of its own counted (review T39: a withdrawal stated at prices
   counted gains a side in the position could not pay; on a market whose limit is the price cap, the owner closes its
-  legs first). Not built on it: a call, hand-overs, offers, merges, nets, a holding fee, a withdrawal from the
-  position, marks; at the command line, a refund, a void, a lapse and the answers of a row or a price. A claim owed to
+  legs first). Its positions hold one to six legs of one market, merged and netted (two opposite legs set off, the
+  pieces leaving each reserve by a note), with a holding fee or without (thirty days of a fee a reserve pays held in
+  it; beyond them a fee is paid as far as that reserve holds). Not built on it: a call, hand-overs, offers, a
+  withdrawal from the position, marks, legs of several markets; at the command line, a refund, a void, a lapse and the answers of a row or a price. A claim owed to
   a reserve is paid to its owner's key, a stand-in. The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.
 - A holding fee is built in both older forms, paid by either side (`--fee-bps N`: what this side pays a day, below zero
-  what it is paid), and merged and netted in both. Not built: a net of two fees of two ends where one side is behind a
-  reserve; a fee on the 249 form. With both margins in the position, a merge of positions with a fee asks both
+  what it is paid), and merged and netted in both, and on the 249 form (`--fee-bps` of an order of tag 32). Not built: a
+  net of two fees of two ends where one side is behind a reserve of the 171 family. A fee leg of the 171 family has an
+  end of thirty days; one of the 249 form has none (thirty days of it are held where a reserve pays it). With both margins in the position, a merge of positions with a fee asks both
   signatures, and a position keeps the flag of a fee once it had one.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.

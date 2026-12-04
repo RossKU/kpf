@@ -1443,26 +1443,10 @@ liquidation).
 
 Each of these is a step of its own, the watch, the Indexer and the tool following it in the same step.
 
-- **Several legs in one position of this form** (merge, net, the many-leg end and payer). The model first: `Either`
-  takes one to four legs (a reserve has four rows), its count `k + K_A kA + K_B kB`; `Either::ended` already sums the
-  gain and the asked worth over the trace's rows, and asks `rows.len() == legs.len()` in place of one. Then four twins:
-  `KpfBiStateBehind` and `KpfBiAnswerCloseBehind` of `k` rows (the end's arithmetic over the trace, as
-  `KpfBiAnswerClose` does for 183 bytes; measure the stack and split the answer per row where it passes 244, as the
-  row's answers are split in the 183 form); `KpfBiMergeBehind` (two positions of the same two keys, the same two ids and
-  terms: the legs joined, the margins added, the reserves untouched, since each leg is already in its reserve's row;
-  by nobody's signature where both are of one way, by both otherwise, as `KpfBiMerge`); `KpfBiNetBehind` (two
-  opposite legs of one market in one position set off: where a side is behind, its reserve's row loses twice the
-  units set off in its gross, so the net spends that reserve beside the position, by the rules of `KpfBiNet`: who
-  signs, the hold and the turn; a lower gross only lowers what the reserve is asked, and the reserve's owner signs
-  the net or it is the turn's); and `KpfResApplyLeftManyBilateral` (a note of `k` legs, its root their chain, each leg
-  leaving its row). A merged position is never made before its end can be answered: the four go in one step.
-- **The holding fee on this form**: the 129-byte fee leg in a 249 position (`Either::file_bytes` with the fee's two
-  pushes, as `position_bytes` writes them), the fee books' match twin `KpfOrderMatchBehindFee` (the clock the later of
-  the two orders' landings), the end's gain with the fee owed to the stated time; where the payer is behind, the fee
-  is counted in its reserve as a bound in its basis (B.5); with either side free to close its own legs at any time,
-  the bound is the fee to the payer's next possible end, a stated close's dispute period and the max delay from now,
-  re-written at each entry and leaving with the leg, so no end of 30 days is needed. `--fee-bps` through the one
-  reader.
+- **Several legs in one position of this form**: built ("Several legs", below).
+- **The holding fee on this form**: built ("The holding fee", below). What a reserve that pays holds is thirty days of
+  the fee from the leg's clock, not the fee to the payer's next possible end: the owner's withdrawal reads no time, and
+  that end is about 70 seconds away.
 - **A hand-over and an offered side** under RE-3 and RE-5: twins of `KpfBiHandOver`, `KpfOfferPlaceBilateral` and
   `KpfOfferTakeBilateral` typed for 249 bytes; the incoming side's switch only as the staying side's order bit allows
   (a side that took tag 26 faces only a side in the position); the leaver behind paid into its reserve by a note
@@ -1472,7 +1456,25 @@ Each of these is a step of its own, the watch, the Indexer and the tool followin
   `KpfResStateBilateral` for kind 11 whose outputs are held: the reserve again, called, and the call's object),
   answered by `KpfResAnswerCall`; under it a winner's legs leave at the payer's note (RE-4), and what it holds is shared
   by the call's rule (`KpfResCallPay`'s pro rata of the 171 family) rather than first come. (No withdrawal holds a
-  reserve of this form since review T39: there is none for a claim to void.)
+  reserve of this form since review T39: there is none for a claim to void. `KpfResStateBilateral` is retired, in
+  `contracts/legacy/`: the shortfall's statement is a twin of it for kind 11 only, its outputs held, and its call's
+  bond sized to the stater's stake.)
+
+What the builder of several legs leaves for whoever follows:
+
+- **Every new rule gets its own fixed part, or its own moving length.** An answer whose verdict 0 writes the position
+  again, shown a statement of another rule it can rebuild, voids every true statement of it. A position with a fee leg
+  is such another rule: give it a mark of its own in its fixed part (as several legs have 34; for example 35 for a
+  position with a holding fee, one leg or several), so that neither the no-fee twins nor the fee twins rebuild the
+  other's, and twin the statement, the end's and the price's answers, the close by both, the merge, the net and the
+  payers for it, or build the fee scripts to take both marks and compute each rule exactly.
+- **The fee's bound where the payer is behind** is what `either::kept` counts: built (thirty days of it, in the basis
+  the withdrawal now reads).
+- **A hand-over of a merged position** moves one row's several legs at once: the incoming reserve takes them by a take
+  of several legs (a twin of `KpfResTakeLeg`), or the paper's "a merged position is handed over by a newcomer in the
+  position, or split by closing" holds.
+- **The library**: 113 names at 11 KAS a copy. The tool's rule asks 12 KAS from 121 names (123 outputs); a genesis at
+  11 KAS stays within a block to about 136 outputs.
 
 ## Read at the engine (review T39; 4 December 2026; one reviewer; the position with a switch a side at `7b85453`; `auditT39_either.rs` of eight tests, `auditT39_cli.rs` of one)
 
@@ -1747,3 +1749,255 @@ and at 8 KAS is not; every pin of the count moved.
 **Unsafe as built, still.** A lie nobody disputes on a position its owner entered; an owner paying whom it chooses from
 its gains (an off-market order, a close by both); notes and claims first come; a chain of defaults. The owner's
 withdrawal keeps the worst case of the market's limit, which is only as near as the market's limit is.
+
+## Several legs (as built, 4 December 2026)
+
+**What works.** A position of this form holds one to six legs of one market, merged from positions of the same two
+keys and the same two reserves, set off two legs at a time, and ended over every leg; each side behind keeps every leg
+in its reserve's row, leg by leg, from the entry that took it to the note that takes it out.
+
+- **The fixed part of several legs.** A position of two legs or more is closed by its terms, the root of its legs and a
+  mark: `blake2b(terms + push(root) + i9(34))` (`Either::fixed`, `LEGS_TAG`). A position of one leg keeps the bilateral
+  form's. Why: the one-leg answer (`KpfBiAnswerCloseBehind`) rebuilds any position whose fixed part is `blake2b(terms
+  + push(root))` and calls an end of several rows wrong; shown an end of a merged position, it would void every true
+  close of it (the stater's bond lost, the disputer's back), and nobody could end the position. With the mark, no
+  script of one leg rebuilds a position of several, and none of several rebuilds one of one. So each has its own
+  twins: **`KpfBiStateLegsBehind`** (the statement), **`KpfBiAnswerCloseLegsBehind`** (the end over a trace of n rows,
+  two or more, its last row summing every leg; no leg named), **`KpfBiAnswerPriceLegsBehind`** (the price of row i, the
+  point 2i), **`KpfBiCloseBothLegsBehind`**; each the one-leg script with the mark in its fixed part. The rows' answer
+  (`KpfStmtAnswerRow`), the dispute, the application, the lapse, the void and the addition take the position's hash or
+  fixed part as given, and serve both.
+- **`KpfBiMergeBehind`**: `KpfBiMerge` of this form. Two positions of the same two keys and the same two reserves (the
+  second read turned where its keys stand the other way round: sides, reserves and legs turned), of one market, no
+  more than six legs together. The legs stand side by side, the margins (a side behind has none) and the counter
+  margins sum, nothing is promised; a side takes a side behind in the one position where it did in both. Who signs,
+  and when, as `KpfBiMerge`: nobody where neither side stated, one side's key alone, or both; unless both sign, two
+  max delays after a position that carries a position cooldown. No reserve is shown: each leg is already in its
+  reserve's row. Each side behind had a least in each position; the one keeps one and the other goes back to that
+  side's key (it came from that side's order, not from its reserve).
+- **`KpfBiNetBehind`**: two legs of opposite directions set off by the smaller's size `u`, at their own entries. A
+  gains what the `u` units owe between the two entries. The units leave each reserve behind a side by a note of kind 33
+  whose root is the chain of the two pieces (each leg's `u` units at its entry), as an end's note: of the side behind,
+  or of the side that loses where both are behind (paid into the winner's reserve). A side in the position that loses
+  pays from its margin into that note (refused where its margin would fall below nothing); one that gains is asked of
+  the reserve. Who signs and when as `KpfBiNet`; whoever sends it pays the note's least. One leg or more is left (two
+  that cancel whole where they are all: the two close); one left, the position has the fixed part of one leg again.
+  Legs of one direction are not joined: their entries' rounding would stay in a reserve's basis. The counter margins
+  are kept (the bond stays as it was).
+- **`KpfResApplyLeftManyBilateral`**: `KpfResApplyLeftBilateral` of two to six legs of one market: shown the legs,
+  their chain the note's root, each leaves the reserve's one row of that market from the side it backs; paid as far
+  as the reserve holds, into the payee's reserve by a note with the same legs, the rest a claim (applied by the one-leg
+  payer). The many-leg payer at an end and at a net.
+- **The model** (`either.rs`): `Either` of one to six legs (`check`, `fixed`, `file_bytes` of every leg, `read_prefix`),
+  `ended` over a trace of a row a leg, `ends_by` and `both_at` at one price a leg, `merged`, `netted`, `net_pieces`,
+  `turned`, `named` (the twin of a script for a position of several legs), `apply` of a note's legs, `chain_of`. A note
+  of this form keeps its legs (`EitherObj::Note { legs }`). **The builders** (`either_build.rs`): `merge_behind`,
+  `net_behind`, and the end, the answers, the close by both and the payer choosing the twin by the legs.
+- **The watch, the Indexer and the tool.** The chain's readers rebuild a merge (the one position of any two the folder
+  holds), a net (the position after and the note of the pieces), the twins' statements and the payer of several legs;
+  the loop answers an end of several legs by the twin and applies a note of several legs by its payer. `position merge
+  --position P --with Q [--alone | --both]`, `leg net --position P --legs I,J [--alone | --both]`; `position close`,
+  `statement answer`, `position close --both` and `reserve apply-note` choose the twin; `show` lists the legs.
+
+**Tested.** `either_engine::several_legs_merged_netted_and_ended`: three positions of A behind and B in the position
+(the third with A's key as side B), merged by nobody's signature into two legs and then three (turned), A's second
+least back, a forged merge refused; legs 0 and 2 set off by 8 units, A gains 16 KAS from B's margin, two long legs
+refused; the note of the two pieces applied by the payer of several legs (A's row 7 units net and gross, 316 KAS held);
+B's close at 10 asking 30 KAS stated by the twin, its end answered WRONG by the twin (a RIGHT verdict refused), its
+second row's price answered RIGHT by the price's twin; B's true close applied and its note applied: B paid 5 KAS, A's
+rows empty; a close by both of the two-leg position by its twin. `bwatch_either::tests::a_merge_and_a_net_are_read`
+(taken by the engine, each read from its transaction). `either_cli::several_legs_merged_netted_and_closed` (the
+commands, from files: merges, the second refused before the cooldown, the net, the notes applied, the close).
+
+| Script | Bytes | Deepest stack of 244 (m) |
+|---|---|---|
+| `KpfBiStateLegsBehind` | 1,701 | 121 |
+| `KpfBiAnswerCloseLegsBehind` | 2,961 | 121 |
+| `KpfBiAnswerPriceLegsBehind` | 1,612 | 113 |
+| `KpfBiCloseBothLegsBehind` | 790 | 51 |
+| `KpfBiMergeBehind` | 2,902 | 187 |
+| `KpfBiNetBehind` | 2,869 | 143 |
+| `KpfResApplyLeftManyBilateral` | 3,354 | 117 |
+
+No built script's bytes changed. **The library**: 113 names, 115 outputs at one copy. The tool's rule asks 10.31 KAS,
+so **11 KAS a copy**: the rule raises what a copy holds by itself (`bilateral_lib_copy_least`). A genesis at 10 KAS is
+still one transaction a block takes (storage mass 460,002) and at 9 KAS is not (511,062); every pin moved. About 1,276
+KAS locked at 11 KAS a copy with a fee pool.
+
+**Unsafe as built, of several legs.** Between a net and its note's application the reserve's row still counts the two
+pieces (its requirement over-counted, never under). A position's legs are of one market (a merge across markets is not
+built here). The rounding of a net's pieces leaves at most a sompi a piece in a reserve's basis. The liquidation fee of
+an end of several legs is the rate of the greater notional of all of them (the 183 form's lower fee of the largest leg
+alone is not built).
+
+## The holding fee (as built, 4 December 2026)
+
+**What works.** A position of this form carries a holding fee under the one rule of the bilateral form: one signed
+number, a unit a day, agreed at the entry by both orders of a fee book (the 201 bytes of the terms and `k`, 210 bytes:
+`--fee-bps` through the tool's one reader `fee_bps_signed`); above nothing the long pays the short. Whoever keeps a
+reserve, and whichever side pays, the fee is counted the same way: in the row of every end, to the statement's time,
+whole ticks of 864 DAA, the sum rounded up (`HoldingFee::paid_to`, `KpfBiAnswerRowHoldingFee`, built and serving this
+form unchanged since it takes the position's hash). It is paid where the leg leaves: in what the end's note asks or
+holds, or out of the margin of a side in the position.
+
+- **A leg with a fee is 129 bytes** in a 249-byte position, as in the bilateral form: the 111 bytes, the fee a unit a
+  day, its clock. The count carries the bilateral form's flag (`2 MARK`): `n + 2000 + 10000 kA + 20000 kB`. No new
+  fixed part: the end of a position with a fee is the end of one without, the fee being in the row's gain, so the
+  statement, the end's two answers, the close by both, the addition, the dispute, the application, the lapse and the
+  void serve both as built (each takes the root or the position's hash). The scripts that open a leg tell the two
+  apart by its length (the price's answer, the payers, the merge, the net); the merge and the net of no fee refuse a
+  position under the flag (`KpfBiMergeBehind` asks a count with no flag; `KpfBiNetBehind` reads legs of 111 bytes).
+- **The entry**: `KpfOrderMatchBehindFee` (`KpfOrderMatchBehind` of a fee book) writes the leg's fee, the price's
+  split product by `k` rounded down and never nothing, and its clock, the later of the two orders' landings, as
+  `KpfOrderMatchHoldingFee` does; the leg is an eighth of a leg's bound. For each side behind a copy of
+  `KpfResTakeLegFee` takes the leg, with the owner's leave as `KpfResTakeLeg` asks it (two copies in the library: a match
+  of two sides behind runs both).
+- **What a reserve holds for a fee it pays. CHOSEN HERE: thirty days of the fee from the leg's clock**, held in the
+  reserve's basis (what its legs were entered at) from the take to the leaving, as the form with one side behind holds a
+  fee leg's bound to its end of thirty days. The take adds it and its gate asks it beside the row's requirement (`has -
+  owed >= gneed + bound`, or the leg asks no more of the row with its bound than without); each payer takes it off with
+  the leg. A fee the reserve is paid is not counted. Why thirty days and not "the fee to the payer's next possible end"
+  (the notes' suggestion): the owner's withdrawal is at once and reads no time (no script can bound the present from
+  above: a transaction can always be sent later than its inputs landed), so a bound counted from the present would be
+  counted from a landing the owner chooses, as old as it likes; and the next possible end is a dispute period and a
+  max delay away, about 70 seconds at the defaults, a thousandth of a day's fee, which would hold nothing. The most a
+  fee counts at any end (a million ticks, a thousand days) would be sound and is ten per cent of the notional at 1 bp a
+  day and five times it at 50: no reserve would enter. Thirty days is the number the other form holds; it is said to
+  both sides before they sign, and it is not an end: the fee counts on after it.
+- **The owner's withdrawal counts it** (`KpfResWithdrawBilateral`, changed, and `either::kept`): the reserve keeps its
+  basis (each leg's entry, a long leg's above nothing and a short's below, and every bound) and each row's short units
+  worth at its market's limit (half its gross less its net). That is, each leg alone at its other side's most: a leg
+  the reserve is long, its entry (its other side gains most at a price of nothing); a leg it is short, its worth at the
+  limit less its entry; and thirty days of every fee it pays. No gain of the reserve is counted and no leg's loss is set
+  against another's gain (review T39). The rule it replaces kept every unit at the limit, so it is never above it: a
+  reserve long 10 units at 10 KAS on a market of a limit of 10^6 KAS a unit now keeps 100 KAS where it kept 10^7.
+- **The merge** (`KpfBiMergeHoldingFeeBehind`, `KpfBiMergeBehind` of positions of which one carries the flag): each leg
+  keeps its fee and its clock (the turn flips a leg's direction and keeps its fee, so the same key pays), both keys sign
+  always (the flag says that a fee is there, not who pays it), no reserve is shown (each leg and its bound are already
+  in its reserve).
+- **The net** (`KpfBiNetHoldingFeeBehind`, `KpfBiNetBehind` under the flag): two legs of opposite directions set off by
+  the smaller's size, the fees of the units that cancel paid at the net by `KpfBiNetHoldingFee`'s rules: where both legs
+  carry a fee the earlier clock's units pay to the later clock; what the cancelled units still owe each other a day on
+  balance is paid from the later clock to `t`, an argument only the side it is paid to signs; each sum rounded against
+  its payer unless its payee signs. What A gains so moves as `KpfBiNetBehind` moves its price part, into or out of the
+  note of the two pieces, which carry their fees and clocks so that each reserve's payer takes their bounds out.
+- **The payer** (`KpfResApplyLeftFeeBilateral`): one to six legs of one market, a leg of 129 bytes where its bit of a
+  mask says so, one at the least: `KpfResApplyLeftManyBilateral` with each fee's bound leaving the basis where the side
+  the reserve backs pays it. A claim it writes (a note with no leg) is applied by the payer of one leg, as any claim.
+- **The price's answer** (`KpfBiAnswerPriceHoldingFeeBehind`): `KpfBiAnswerPriceBehind` with a leg of 129 bytes, of one
+  leg or several (the mark in its fixed part chosen by the count).
+- **The watch, the Indexer and the tool.** The chain's readers rebuild a fee match (its clock read from the takes beside
+  it, which show it as an argument), each fee take, the fee payer's reserve and notes, a fee merge (the one position of
+  any two the folder holds) and a fee net (who signed and `t` read from its arguments); the loop judges a fee row at the
+  statement's time (`Either::wrong_point_at`) and applies a note of fee legs by the fee's payer. `order place`, `buy`
+  and `sell` take `--fee-bps` on this form (a book the market names, unless `--force`), each side told what it pays or
+  is paid and, behind a reserve that pays, the thirty days held; `order match` of a fee book uses the twins (it asks each
+  order's landing); `show` says each fee leg and what a reserve keeps; `book` says each line's fee; `position merge` and
+  `leg net` choose the twins of a position under the flag; `reserve apply-note` chooses the payer by the note's legs.
+
+**Tested.** `either_engine::fee_cells_entered_and_ended` (every cell, either payer, ended by either side: the clock the
+later landing, the basis holding the entry and the bound exactly, the fee counted to the end's time and paid in its
+note, every reserve empty after its notes); `fee_gate_and_withdrawal` (a reserve that pays refused at the take by a
+sompi below the requirement and the bound, taken at it; a reserve that is paid asked the requirement alone; what the
+withdrawal keeps, to the sompi, a sompi more refused at the script); `fee_forms_apart` (each match's model refuses the
+other book's orders, the no-fee payer cannot open a fee leg, the no-fee merge refuses the flag, the fee merge merges by
+both keys); `fee_net_rows_and_prices` (two fee positions merged, the second turned; netted by nobody's signature, the
+earlier clock paying to the later; the pieces' note applied with their bounds; a lie in a fee row answered WRONG by the
+row's twin and a right verdict refused; a price answered RIGHT through the fee's price twin; the end of the leg left
+applied, the reserve empty). `either_cli::a_holding_fee_from_files` (the commands, from files: both orders of a fee book,
+the match by the twins, `show`, B's close, the note refused by the no-fee payer and applied by the fee's, the reserve
+empty, its basis back to nothing).
+
+| Script | Bytes | Deepest stack of 244 (m) |
+|---|---|---|
+| `KpfResTakeLegFee` (new) | 2,575 | 154 |
+| `KpfOrderMatchBehindFee` (new) | 3,298 | 139 |
+| `KpfBiAnswerPriceHoldingFeeBehind` (new) | 1,636 | 112 |
+| `KpfResApplyLeftFeeBilateral` (new) | 4,797 | 135 |
+| `KpfBiMergeHoldingFeeBehind` (new) | 3,061 | 196 |
+| `KpfBiNetHoldingFeeBehind` (new) | 4,545 | 153 |
+| `KpfResWithdrawBilateral` (changed) | 1,290 to 1,454 | 50 |
+
+No other built script's bytes changed. **The library**: 119 names, 122 outputs at one copy (second copies of
+`KpfPriceCite`, `KpfResTakeLeg` and `KpfResTakeLegFee`); the tool's rule asks 10.93 KAS, so 11 KAS a copy. A genesis of one copy each is one transaction a block takes at 11 KAS (storage mass 443,595 of 500,000; with a committee's fee pool 447,231) and still at 10 KAS (488,002), not at 9.
+A library of 113 written before the six twins still reads: of the six, all or none.
+
+**Unsafe as built, of the fee.**
+- **A fee beyond thirty days from a leg's clock is not held** by the reserve that pays it: it is paid as far as that
+  reserve holds when the leg leaves, first come, and its owner's withdrawal can take what would pay it. The side paid it
+  guards it by closing and entering again (a new clock, thirty days held anew); the tool says so before it signs.
+- **The fee a reserve is paid is not counted** in what it keeps (the safe side for its other counterparties), so a
+  reserve paid a fee keeps no less than one paid none.
+- **A net pays the earlier clock's units their fee to the later clock at once** (up to a million ticks): it can be more
+  than the thirty days held for them, and is paid out of the reserve as far as it holds.
+- **The rounding of a net's pieces** leaves at most thirty sompi of a fee's bound in the basis for good (a day's fee of
+  the whole less the piece's and the rest's, rounded down, times thirty): the basis reads high, never low.
+
+
+### Next, and how (after the holding fee)
+
+Not started here: each is a step as large as the fee's, and its builder had not the room to finish one whole. What the
+builder of the fee worked out for them, to build as written or better:
+
+**A hand-over and an offered side** (RE-3, RE-5). Three new scripts, one leg where a reserve takes (3.8):
+
+| Leaver | Newcomer | The transaction |
+|---|---|---|
+| in the position | in the position | the key changes, the margin stays (`KpfBiHandOver`'s rule, typed 249) |
+| in the position | behind | the leaver's margin back to its key; the newcomer brings a side's least; its reserve takes the leg |
+| behind | in the position | the newcomer brings the counter margin asked of the side or more; the leaver's reserve's note (kind 33, the position's root, its side, no payee, its key, asking nothing) holds the side's least and what the leaver is paid |
+| behind | behind | both |
+
+- `KpfResTakeHandOver` (from `KpfResTakeLeg`): spends the newcomer's reserve by its owner's signature (its leave, as the
+  order is at an entry); shown the terms, the one leg (111 or 129 bytes: a fee leg adds thirty days to the basis where
+  the side pays it), the position spent (`before`, at an input `jp` under the id, its count one leg, the side's id not
+  this reserve) and the one written (`after`, the id's first output: the side's id this reserve, its key the owner, its
+  margin nothing); the reserve's id rebuilt from the leg's committee, the terms and the position's periods; the gate of
+  an entry at the leg's entry; the reserve written as the id's last output (after the position and the leaver's note).
+  It counts no inputs of the id exactly (the script that spends the position does), only two or more. It holds no
+  other script's address, so no cycle: the two below hold its address (`TAKE_SPK`) and find it as the match finds its
+  take (`takeAt`).
+- `KpfBiHandOverBehind(TAKE_SPK)`: `handOver(who, ageb, slotLen, form(122: terms and root), moving, side, to, toSid,
+  margin, paid, ta, f, s, t)`. The fixed part from `form` and the mark of several legs where the count says so; the
+  side's places `33 s - 32` (key), `58 + 9 s` (margin), `157 + 9 s` (time), `151 + 33 s` (id); the staying side's bit
+  (`count / 10000`, bit 1 for A, bit 2 for B) where `toSid` is not nothing; a newcomer in the position brings `margin`
+  of at least the ask at `139 - 9 s`; the time as `KpfBiHandOver` writes it; both sign; the id's inputs `1 + nb`,
+  outputs `1 + lb + nb`, the position first; the leaver behind's note at the id's output 1 holding `BEHIND_LEAST +
+  paid`, the leaver in the position paid its margin at the output counted from the end; the position written with the
+  newcomer's key, margin, time and id, holding what it held less the leaver's margin or least and the newcomer's more.
+- `KpfOfferTakeBehind(TAKE_SPK)`: `KpfOfferTakeBilateral` typed 249 with the same four cells: the offer's note hashes
+  the 249 bytes with both margins, the position cooldown and the other side's time written as zeros
+  (`Either::offer_hash`); the leaver is paid `price + (m - base) + (note - gift)`, to its key, or into its reserve's
+  note beside the side's least; a newcomer behind adds nothing, needs `price >= base`, and the leaver's margin leaves
+  the position to it. `KpfOfferPlaceBilateral` serves as built (it never reads the position).
+- The model (`Either::handed`, `Either::offer_taken`, `Either::offer_hash`, `Either::offered`; the take is `take_fee`
+  at the leg's entry), the builders (`hand_over_behind`, `offer_take_behind`, a `Newcomer` with the reserve, its seed,
+  its row and the take's copy), the readers (`candidates` for the two on a position and for the take on a reserve, from
+  their arguments), the commands (`position hand-over --to KEY [--reserve MINE --take T | --margin KAS] [--paid KAS]`,
+  `offer place --position P --side`, `offer take --offer O --position P [--reserve MINE --take T | --delta KAS]`).
+- The library: 122 names, 125 outputs at one copy (the take of a hand-over needs no second copy): the tool's rule asks
+  11.2 KAS, so 12 KAS a copy; a genesis at 12 KAS is about 418,000 of 500,000 (c: 125 x 4 x 10^12 / 1.2 x 10^9).
+- Unsafe, to say: a leaver behind and a newcomer that collude pay the leaver's key beside the transaction and the note
+  nothing (5.4's class); a newcomer behind is gated at the leg's entry, not at the market.
+
+**A reserve that cannot pay in full** (RE-4; order and share, never first come). What the builder of the fee found:
+- **The statement must hold its outputs** (review T39: a statement whose outputs are chosen let anyone write anything
+  under the registry). So a shortfall is not a statement of free outputs: it is a twin of `KpfStmtState` for kind 11 of
+  this registry whose outputs the script writes itself: the reserve again with its call time written (129..138) and
+  nothing else of it changed, and the call's object; no note and no order. Its trace is the reserve's rows at the
+  committee's prices (answered by `KpfResAnswerRow` and `KpfResAnswerPrice` as for the 171 family), and its end is
+  answered by a twin of `KpfResAnswerCall` that reads what the reserve owes (`owed`) and its basis: what it holds less
+  what it owes is below the lower level of its rows at those prices, every fee bound counted (the basis holds them).
+- **Once called** (the call stood its dispute period): the take refuses it (it does already), the owner's withdrawal
+  refuses it (it does already), and the payers apply its notes as claims at one share: a winner's legs leave at the
+  payer's note (RE-4), a note that asks the called reserve writes a claim and pays nothing, and the share is paid once
+  no row has a unit, by a twin of `KpfResCallPay` that reads the claims of kind 33 (each claim's `asked` counted in the
+  reserve's `owed`, which the call's books, `paid1`, `owed2`, `paid2` of the 69 bytes, share as the 171 family does).
+  A note that pays into the called reserve (its winner's side) comes in as always and raises the share.
+- **Who closes**: every counterparty closes its own legs at any time already (9.5); under the call a close's note of
+  the called reserve is a claim. A call close by anyone at the call's prices (3.7's `KpfResCallCloseBehind`) is what
+  makes the order "by share": until every leg is out, nothing is paid, so no counterparty is paid first.
+- **What the owner is held to**: a claim owed to a reserve (a note into it not yet applied) keeps its owner from
+  withdrawing; today `owed` counts claims it owes, not claims owed to it, and the withdrawal already refuses while it
+  owes; a claim owed to it needs a number the withdrawal reads, to be placed beside the call's books (paid1, owed2, paid2)
+  without taking theirs.

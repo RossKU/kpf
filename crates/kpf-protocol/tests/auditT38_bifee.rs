@@ -63,7 +63,7 @@ fn world() -> W {
     }
     let m1 = CMarket::testnet([0x53; 32], [0xc0; 32]);
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
-    // (A library of the twelve of a reserve on either side too: 1,080 KAS at 10 KAS a copy.)
+    // (A library of the nineteen of a reserve on either side too: 1,276 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
     let (g, lib) = bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");

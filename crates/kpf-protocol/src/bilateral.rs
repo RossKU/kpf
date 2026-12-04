@@ -1465,7 +1465,7 @@ impl Bilateral {
 
     /// `thin::Position::rows_wrong_point_by` over the chain of this position's legs, 129 bytes a leg with a fee: the
     /// first row or price of the trace that is wrong at the committee's prices `c`, its end being right.
-    fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64) -> Option<i64> {
+    pub(crate) fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64) -> Option<i64> {
         let rows = &tk.rows;
         let (n, m) = (rows.len(), self.legs.len());
         let mut chain = vec![[0u8; 32]];
@@ -1729,7 +1729,7 @@ impl Bilateral {
     }
 
     /// The last leg's 84 bytes of market, committee, scale and limit.
-    fn head_of(l: &XLeg) -> Vec<u8> {
+    pub(crate) fn head_of(l: &XLeg) -> Vec<u8> {
         leg_bytes(l)[..84].to_vec()
     }
 }

@@ -163,7 +163,7 @@ fn world() -> W {
     let m1 = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let m2 = CMarket::testnet(cid.as_bytes(), [0xc7; 32]);
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
-    // (A library of the twelve of a reserve on either side too: 1,080 KAS at 10 KAS a copy.)
+    // (A library of the nineteen of a reserve on either side too: 1,276 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
     let (g, lib) = bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
@@ -1051,23 +1051,23 @@ fn offer_forms_apart() {
 }
 
 /// The library of the step: the default build's 75, the fourteen, the five twins of a holding fee and the fourteen of a
-/// reserve on either side, 106, pass `bilateral_lib_check`; a genesis of one copy each at 9 KAS is within a block and at 8 KAS is
-/// not; the tool's least is 10 KAS a copy; `KpfLibCopy` copies the two new scripts; each entry's count of arguments and
+/// reserve on either side, 113, pass `bilateral_lib_check`; a genesis of one copy each at 10 KAS is within a block and at 9 KAS is
+/// not; the tool's least is 11 KAS a copy; `KpfLibCopy` copies the two new scripts; each entry's count of arguments and
 /// each size pinned.
 #[test]
 fn offer_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 106);
+    assert_eq!(bilateral_lib_names().len(), 119);
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 106"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 10 * KAS as u64, "(106 + 3) x 4 x 10^12 / 450,000 is 9.69 KAS: 10 KAS a copy");
-    let funds = vec![fund_at(xk(&w.f), 1_700, 6_000)];
-    for (value, within) in [(9, true), (8, false), (7, false)] {
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
+    assert_eq!(bilateral_lib_copy_least(1), 11 * KAS as u64, "(119 + 4) x 4 x 10^12 / 450,000 is 10.93 KAS: 11 KAS a copy");
+    let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
+    for (value, within) in [(10, true), (9, false), (8, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));
         let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         match &at {
-            Ok(Ok((size, storage))) => println!("a library of 106 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
-            other => println!("a library of 106 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
+            Ok(Ok((size, storage))) => println!("a library of 113 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
+            other => println!("a library of 113 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
         }
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }

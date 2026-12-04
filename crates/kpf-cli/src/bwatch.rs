@@ -67,7 +67,7 @@ use crate::tcmds::N;
 // (A reserve on either side: its reading and the loop's duties on it. docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
 #[path = "bwatch_either.rs"]
 mod either;
-pub(crate) use either::{from_args as either_from_args, match_made as either_match_made};
+pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, match_made_fee as either_match_made_fee};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
@@ -2408,7 +2408,7 @@ mod tests {
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
         let funds = [coin(xk(&f), 1)];
-        // (A library of the twelve of a reserve on either side too: 1,080 KAS at 10 KAS a copy.)
+        // (A library of the nineteen of a reserve on either side too: 1,276 KAS at 11 KAS a copy.)
         let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
         let (g, lib) = tb::bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
         let gs = g.sign(&keys).expect("signed");
