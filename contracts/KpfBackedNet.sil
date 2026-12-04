@@ -6,11 +6,12 @@ pragma silverscript ^0.1.0;
 // the sum has the notional that the two legs have at their own entries, rounded
 // against the user. That is the least such price for a long and the greatest
 // for a short. The leg's time is the later of the two. Its fee is the two legs'
-// fee, which one side pays, to their one end. The coins, the other legs and the
-// reserve stay as they are. The reserve is not shown. Its rows count the same
-// units. The entry prices of its legs read lower by the rounding after the leg
-// has left, never higher. What the legs were entered at holds no less than the
-// netted leg's bound (docs/DESIGN-SWITCHES.md, B.5).
+// fee, which one side pays, to their one end, also rounded against the user,
+// who alone sends a net. The coins, the other legs and the reserve stay as
+// they are. The reserve is not shown. Its rows count the same units. The entry
+// prices of its legs read lower by the rounding after the leg has left, never
+// higher. What the legs were entered at holds no less than the netted leg's
+// bound (docs/DESIGN-SWITCHES.md, B.5).
 //
 // Entries:
 //   net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, fp, f, s)
@@ -190,9 +191,10 @@ contract KpfBackedNet(int init_version) {
         // the direction, and its end. The two fees are of one sign, or one is
         // nothing: one side pays both, for the side behind the reserve signs
         // no net. `ca` and `cb` are what the two legs are charged a day, the
-        // units' worth at the fee's size. `fp` is the greatest number of their
-        // sign at which the sum of the units is charged no more a day, and
-        // nothing where the two are charged nothing.
+        // units' worth at the fee's size. `fp` is the least number of their
+        // sign at which the sum of the units is charged no less a day, and
+        // nothing only where the two are charged nothing. `dm` is that day.
+        // Every rounding is against the user, who alone sends a net.
         int fa = int(byte[8](la.slice(50, 58)));
         int fb = int(byte[8](lb.slice(50, 58)));
         require(fa >= 0 || fb <= 0);
@@ -206,22 +208,27 @@ contract KpfBackedNet(int init_version) {
         int cs = ca + cb;
         int fu = sg * fp;
         require(fu >= 0);
+        int dm = 0;
         if (cs == 0) {
             require(fp == 0);
         } else {
-            int fl = fu + 1;
-            require((size / sc) * fu + (size % sc) * (fu / sc) + ((size % sc) * (fu % sc)) / sc <= cs);
-            require((size / sc) * fl + (size % sc) * (fl / sc) + ((size % sc) * (fl % sc)) / sc > cs);
+            int fl = fu - 1;
+            dm = (size / sc) * fu + (size % sc) * (fu / sc) + ((size % sc) * (fu % sc)) / sc;
+            require(dm >= cs);
+            require((size / sc) * fl + (size % sc) * (fl / sc) + ((size % sc) * (fl % sc)) / sc < cs);
         }
 
         // The end and the clock. Two fees end at one time: netted at the
         // earlier of two ends, a payer would end the later fee alone, or leave
         // its bound in the reserve for nothing. The end is the fee legs' end.
         // `ho` is what the two legs owe at that end, each counted as a
-        // statement counts it. The netted leg's clock is so many ticks before
-        // the end that the two's day reaches `ho` there, rounded down, so that
-        // it owes there no more than the two. It says how long before its time
-        // that is, which may be below nothing. A leg with a fee is an eighth
+        // statement counts it. The netted leg's clock is `kq` ticks before
+        // the end. Where the user pays, the two's day reaches `ho` there,
+        // rounded up: the leg owes no less than the two. Where the side
+        // behind the reserve pays, its own day reaches `ho`, rounded down: it
+        // owes there no more than the two, and its bound leaves no more than a
+        // tick's fee in the reserve. The leg says how long before its time its
+        // clock is, which may be below nothing. A leg with a fee is an eighth
         // of the largest leg at the most, as one that is opened with a fee is.
         require(fa == 0 || fb == 0 || int(byte[8](la.slice(58, 66))) == int(byte[8](lb.slice(58, 66))));
         int back = 0;
@@ -240,7 +247,15 @@ contract KpfBackedNet(int init_version) {
                 if (htb > 1000000) { htb = 1000000; }
                 if (htb > 0) { ho = ho + (cb / 1000) * htb + ((cb % 1000) * htb) / 1000; }
             }
-            back = tm - (hend - 864 * ((ho / cs) * 1000 + ((ho % cs) * 1000) / cs));
+            int ap = sg * (3 - 2 * way);
+            int kd = dm;
+            if (ap > 0) { kd = cs; }
+            int kr = (ho % kd) * 1000;
+            int kq = (ho / kd) * 1000 + kr / kd;
+            if (ap > 0) {
+                if (kr % kd != 0) { kq = kq + 1; }
+            }
+            back = tm - (hend - 864 * kq);
             require(size / sc <= (MARGIN_MAX / lim - 1) / 8);
         }
 

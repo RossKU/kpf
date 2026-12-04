@@ -60,6 +60,15 @@ pub const FEE_TWINS: [&str; 3] = ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHold
 /// before it has none.
 pub const MERGE_TWIN: &str = "KpfBiMergeHoldingFee";
 
+/// The twin of a net of a position with a holding fee (docs/DESIGN-SWITCHES.md, its section on the net's twin): a
+/// library of 94 has it, one of 93, 92 or 89 written before it has none.
+pub const NET_TWIN: &str = "KpfBiNetHoldingFee";
+
+/// Whether a library (by the scripts its genesis wrote) has the net's twin.
+pub fn lib_has_net_fee(scripts: &[LibScript]) -> bool {
+    scripts.iter().any(|s| s.s == NET_TWIN)
+}
+
 /// Whether a library (by the scripts its genesis wrote) has the three twins of a holding fee.
 pub fn lib_has_fee(scripts: &[LibScript]) -> bool {
     FEE_TWINS.iter().all(|n| scripts.iter().any(|s| s.s == *n))
@@ -143,10 +152,16 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     }
     // (A library of 89, written before the three twins of a holding fee, has none of them: its objects stay under it, and
     // a fee book is not of it. Of the three, all or none. docs/DESIGN-SWITCHES.md, "As built, Part B".)
-    let fee = |n: &&str| FEE_TWINS.contains(n) || *n == MERGE_TWIN;
+    // (A library of 92 has the three and not the merge's twin; one of 93 the merge's and not the net's. Each later twin
+    // only with those before it.)
+    let fee = |n: &&str| FEE_TWINS.contains(n) || *n == MERGE_TWIN || *n == NET_TWIN;
     let none_of_fee = !seen.iter().any(fee);
     let no_merge = !seen.contains(MERGE_TWIN);
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN)) {
+    let no_net = !seen.contains(NET_TWIN);
+    if no_merge && !no_net {
+        return invalid("the library has the net's twin of a holding fee and not the merge's: an object in it could not be merged");
+    }
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN)) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if cites < 2 {
@@ -912,6 +927,18 @@ pub fn nets_of(x: &OLive<Bilateral>, key: &[u8; 32]) -> Option<(usize, usize, i6
     Some((ia, ib, ep, by))
 }
 
+/// `nets_of` for a position under the count's flag of a holding fee (`KpfBiNetHoldingFee`): where the pair's cancelled
+/// units owe each other a fee on balance, only the side it is paid to signs, and the time is the later clock here (the
+/// tool pays to its coin's landing).
+pub fn nets_fee_of(x: &OLive<Bilateral>, key: &[u8; 32]) -> Option<(usize, usize, i64, By)> {
+    let (ia, ib) = x.s.net_pair()?;
+    let ep = x.s.net_entry(ia, ib)?;
+    let rl = [x.s.fee_of(ia), x.s.fee_of(ib)].iter().flatten().map(|f| f.from).max().unwrap_or(0);
+    let t = x.s.net_fee_time(ia, ib, rl.max(1));
+    let by = bys_of(&x.s, key).into_iter().find(|by| x.s.net_fee(x.value as i64, ia, ib, ep, t, x.daa as i64, net_coin_time(x, *by).max(rl).max(t), *by).is_ok())?;
+    Some((ia, ib, ep, by))
+}
+
 // ================================================================ step 3: the offered side (docs/DESIGN-STEP3-OFFERED.md 2 and 6.2;
 // its last section, review T33, holds)
 //
@@ -1117,5 +1144,63 @@ pub fn bilateral_merge_fee_as(lib: &[u8; 32], x1: &OLive<Bilateral>, x2: &OLive<
     d.out(value, hash_spk(lib, &out.hash()), Some((0, id)), "bilateral position", None);
     d.fund(p.funds, &p.change_to);
     keep_out(&mut d, script, 2, lid)?;
+    d.finish()
+}
+
+/// `KpfBiNetHoldingFee.net`: the legs `ia < ib` of a position under the count's flag of a holding fee (input 0) netted or
+/// combined with their fees (the model's `Bilateral::net_fee`, which refuses what the script refuses), the script at
+/// input 1, the payer's coins after it, as `bilateral_net`; `t` the time the cancelled units are paid to (0 where they
+/// owe each other nothing on balance, `Bilateral::net_fee_time`), or below zero for the tool's: the landing of the
+/// latest coin shown, where they owe a fee, else 0. The legs are shown with the mask of those of 129 bytes. Returns the
+/// transaction and what the net leaves.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_net_fee(lib: &[u8; 32], x: &OLive<Bilateral>, script: &LibScript, ia: usize, ib: usize, ep: i64, t: i64, by: impl Into<By>, p: Payer) -> Result<(OBuilt, BilateralNet)> {
+    let by = by.into();
+    // (The input shown lands at or after the position's times and both fee legs' clocks, and after `t`.)
+    let clocks = [x.s.fee_of(ia), x.s.fee_of(ib)].iter().flatten().map(|f| f.from).max().unwrap_or(0);
+    let need = net_coin_time(x, by).max(clocks).max(t);
+    let (f, f_landed) = match p.funds.iter().enumerate().filter(|(_, c)| c.daa as i64 >= need).max_by_key(|(_, c)| c.daa) {
+        Some((i, c)) if t < 0 => ((2 + i) as i64, c.daa as i64),
+        _ => landed_from(need, &[(0, x.daa)], p.funds, 2)?,
+    };
+    let t = if t < 0 { x.s.net_fee_time(ia, ib, f_landed) } else { t };
+    let (net, fees) = x.s.net_fee_full(x.value as i64, ia, ib, ep, t, x.daa as i64, f_landed, by)?;
+    let fp = fees.merged.map(|m| m.fee).unwrap_or(0);
+    let b = bilateral_net_fee_as(lib, x, script, ia, ib, ep, fp, t, &net, f, by, p)?;
+    Ok((b, net))
+}
+
+/// The same with what the net writes and the merged leg's fee as given (a test's forgeries).
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_net_fee_as(lib: &[u8; 32], x: &OLive<Bilateral>, script: &LibScript, ia: usize, ib: usize, ep: i64, fp: i64, t: i64, net: &BilateralNet, f: i64, by: impl Into<By>, p: Payer) -> Result<OBuilt> {
+    let a = &x.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, x, &a.hash(), 1, 0, "bilateral position", 0)?;
+    let legs: Vec<u8> = (0..a.legs.len()).flat_map(|i| a.leg_bytes_at(i)).collect();
+    let mut args = head(0);
+    args.extend([bv(a.terms()), bv(legs), iv(a.fee_mask()), bv(a.moving()), iv(ia as i64), iv(ib as i64), iv(ep), iv(fp), iv(t), iv(f)]);
+    args.extend(sig_args(a, by.into()));
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiNetHoldingFee", "net", args)?;
+    match net {
+        BilateralNet::Goes(next) => {
+            d.out(x.value, hash_spk(lib, &next.hash()), Some((0, id)), "bilateral position", None);
+            keep_out(&mut d, script, 1, lid)?;
+            d.fund(p.funds, &p.change_to);
+        }
+        BilateralNet::Ends { pay_a, pay_b } => {
+            d.fund(p.funds, &p.change_to);
+            keep_out(&mut d, script, 1, lid)?;
+            if *pay_b > 0 {
+                d.last(*pay_b, &a.b_key, "side b", &p.change_to);
+                if *pay_a > 0 {
+                    d.payout(*pay_a, &a.a_key, "side a");
+                } else {
+                    d.plain(100_000_000, &p.change_to, "filler");
+                }
+            } else {
+                d.last(*pay_a, &a.a_key, "side a", &p.change_to);
+            }
+        }
+    }
     d.finish()
 }

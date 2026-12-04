@@ -412,9 +412,10 @@ fn fee_statements_random() {
 
 // ============================================================================ the flag and the refusals
 
-/// The count's flag: `legs_n` is the legs and `marked` the mark under it; the check takes a count over 1000 of 0 to 3, a
-/// flag with a fee leg and a fee leg with a flag alone; a merge and a net of a flagged position are refused by the model
-/// of the built scripts (`KpfBiMerge` asks a mark of 0 or 1, `KpfBiNet` legs of 111 bytes).
+/// The count's flag: `legs_n` is the legs and `marked` the mark under it; the check takes a count over 1000 of 0 to 3, and
+/// a fee leg with a flag alone; a flag with no fee leg is a position (it stays where a net ended the last fee leg:
+/// docs/DESIGN-SWITCHES.md, its section on the net's twin); a merge and a net of a position with a fee leg are refused
+/// by the model of the built scripts (`KpfBiMerge` asks a mark of 0 or 1, `KpfBiNet` legs of 111 bytes).
 #[test]
 fn fee_flag_and_refusals() {
     let flagged = fee_pos(100, 4, P10, 20 * KAS, 20 * KAS, 0);
@@ -427,7 +428,7 @@ fn fee_flag_and_refusals() {
     }
     assert!(Bilateral { count: 4_001, ..flagged.clone() }.check().is_err(), "a count of 4 over 1000");
     assert!(Bilateral { count: 1, ..flagged.clone() }.check().is_err(), "a fee leg with no flag");
-    assert!(Bilateral { count: 2_001, ..plain.clone() }.check().is_err(), "a flag with no fee leg");
+    assert!(Bilateral { count: 2_001, ..plain.clone() }.check().is_ok(), "a flag with no fee leg, as a net leaves it");
     assert!(Bilateral { fees: vec![None, None], ..flagged.clone() }.check().is_err(), "fees one a leg");
     let shown = |x: &Bilateral| x.clone();
     for (x1, x2) in [(&flagged, &plain), (&plain, &flagged), (&flagged, &flagged)] {

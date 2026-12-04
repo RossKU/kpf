@@ -9,11 +9,9 @@ use crate::cmds::R;
 // Every refusal of a direction that is not built has one shape, alike in every form (Part C, item 3): "REFUSED: WHAT
 // is not built (docs/DESIGN-SWITCHES.md, WHERE)", then what to do instead.
 
-/// A net of a bilateral position with a holding fee (B.9: its twin comes after the first piece).
-pub(crate) const NET_FEE_NOT_BUILT: &str = "REFUSED: a net of a bilateral position with a holding fee is not built (docs/DESIGN-SWITCHES.md, B.9). KpfBiNet shows legs of 111 bytes alone; close it, or offer a side";
-
-/// What `order place --fee-bps` says of merges and nets before it signs.
-pub(crate) const FEE_NO_NET: &str = "a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and not netted: not built (docs/DESIGN-SWITCHES.md, B.9)";
+/// What `order place --fee-bps` says of merges and nets before it signs (docs/DESIGN-SWITCHES.md, B.4, and its section
+/// on the net's twin).
+pub(crate) const FEE_NO_NET: &str = "a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and netted by KpfBiNetHoldingFee: signed as a net of no fee, and by the side a fee on balance is paid to where two cancelled legs owe each other one; it keeps the count's flag of a holding fee for good (docs/DESIGN-SWITCHES.md, B.4)";
 
 /// Hundredths of a basis point as basis points with two decimals, its sign kept.
 pub(crate) fn bp2(h: i64) -> String {

@@ -178,15 +178,15 @@ fn the_basis_holds_the_bound_of_every_leg_whose_fee_side_b_pays() {
     }
 }
 
-/// Two legs made one (B.5, item 8). Fees of two signs, or two fees of two ends: refused. Else the merged unit is the
-/// greatest that charges the summed units no more a day than the two, of their sign; its end the fee legs' end; its
-/// clock K ticks before that end, K = floor(1000 S / c). Its count at its end, and so its bound, is at most what the
-/// two owe there, which are their two bounds: what stays in a basis is the rounding alone. From the later of the two
-/// clocks it owes at every time no more than the two (a tick's fee of both and two sompi of rounding at the most) and
-/// at most `(c - day) x days + 2 x a tick + 3` less, the payee's loss to one rounding. Legs that say no fee are made
-/// one with nothing said.
+/// Two legs made one (B.5, item 8, rounded against side A, who alone sends a net: review T38b-1). Fees of two signs,
+/// or two fees of two ends: refused. Else the merged unit is the least that charges the summed units no less a day than
+/// the two, of their sign, and never nothing where the two charge something; its end the fee legs' end. Where side A
+/// pays, its clock is `ceil(1000 S / c)` ticks before the end: it owes there no less than the two, and from the later
+/// clock no less but a tick's fee and 3 sompi. Where side B pays, `floor(1000 S / d)` ticks of its own day `d`: it owes
+/// there no more than the two and at most a tick's fee of `d` and a sompi less, which is all a net leaves in side B's
+/// basis, and at no time more than the two but 2 sompi. Legs that say no fee are made one with nothing said.
 #[test]
-fn two_legs_made_one_owe_no_more_than_the_two_and_hold_no_more_bound() {
+fn two_legs_made_one_round_against_side_a_and_hold_no_more_bound() {
     let mut x = Rng(0xb5_0004);
     let (mut made, mut refused, mut ends, mut most_more, mut most_less, mut leftover) = (0, 0, 0, 0i128, 0i128, 0i128);
     for n in 0..8_000 {
@@ -227,20 +227,25 @@ fn two_legs_made_one_owe_no_more_than_the_two_and_hold_no_more_bound() {
         let one = XLeg { committee: leg_more(tm, bk, u, e), size: la.size + lb.size, ..la };
         let (ca, cb, c) = (day(&la).unwrap(), day(&lb).unwrap(), day(&one).unwrap());
         if u == 0 {
-            assert!((bk, e) == (0, 0) && (ca + cb == 0 || worth(one.size, 1) > (ca + cb) as i128), "no fee: nothing said, and only where a unit charges more than the two: {la:?} {lb:?}");
+            assert!((bk, e) == (0, 0) && ca + cb == 0, "no fee only where the two charge nothing: {la:?} {lb:?}");
             continue;
         }
-        assert!(c <= ca + cb && worth(one.size, u.abs() + 1) > (ca + cb) as i128, "the greatest unit's fee");
+        assert!(c >= ca + cb && worth(one.size, u.abs() - 1) < (ca + cb) as i128, "the least unit's fee");
+        assert!(u.abs() <= unit(&la).abs().max(unit(&lb).abs()), "never above the larger of the two units");
         assert!(u.signum() == unit(&la).signum() || u.signum() == unit(&lb).signum(), "of their sign");
         let want_end = [la, lb].iter().filter(|l| unit(l) != 0).map(end).min().unwrap();
         assert_eq!(e, want_end, "the fee legs' end");
         let s = count(&la, e).unwrap() as i128 + count(&lb, e).unwrap() as i128;
-        assert!((count(&one, e).unwrap() as i128) <= s, "{la:?} {lb:?}");
-        // (What stays in a basis where side B pays: the rounding of the day, a sompi a unit a day at the most, and of
-        // the clock, a tick's fee at the most.)
-        let left = bound(&la).unwrap() as i128 + bound(&lb).unwrap() as i128 - bound(&one).unwrap() as i128;
-        assert!(left >= 0 && (!paid_by_b(&one) || left <= (ca + cb - c) as i128 * days_of(&la, &lb, e) + (ca + cb) as i128 / 1_000 + 2), "the merged bound: {left} left, {la:?} {lb:?}");
-        leftover = leftover.max(left);
+        let at_end = count(&one, e).unwrap() as i128;
+        let tick = (ca + cb) as i128 / 1_000;
+        if paid_by_b(&one) {
+            // (What stays in side B's basis: the clock's rounding, a tick's fee of the merged day and a sompi.)
+            let left = bound(&la).unwrap() as i128 + bound(&lb).unwrap() as i128 - bound(&one).unwrap() as i128;
+            assert!(left >= 0 && left <= c as i128 / 1_000 + 1, "the merged bound: {left} left, {la:?} {lb:?}");
+            leftover = leftover.max(left);
+        } else {
+            assert!(at_end >= s, "side A pays: no less at the end: {at_end} {s}, {la:?} {lb:?}");
+        }
         let (fa, fb) = (clock(&la).unwrap(), clock(&lb).unwrap());
         let later = fa.max(fb);
         let days = ((e - fa.min(fb)) / 864_000 + 1) as i128;
@@ -257,19 +262,19 @@ fn two_legs_made_one_owe_no_more_than_the_two_and_hold_no_more_bound() {
             // which side A signs. It is held to what the two owed at that end.)
             let two = count(&la, t.min(e)).unwrap() as i128 + count(&lb, t.min(e)).unwrap() as i128;
             let got = count(&one, t).unwrap() as i128;
-            assert!(got <= two + (ca + cb) as i128 / 1_000 + 2, "the one owes {got}, the two {two}, at {t}: {la:?} {lb:?}");
-            assert!(two - got <= (ca + cb - c) as i128 * days + 2 * (ca + cb) as i128 / 1_000 + 3, "the one owes {got}, the two {two}, at {t}: {la:?} {lb:?}");
+            if paid_by_b(&one) {
+                assert!(got <= two + 2, "side B pays: the one owes {got}, the two {two}, at {t}: {la:?} {lb:?}");
+                assert!(two - got <= (c - ca - cb) as i128 * days + tick + c as i128 / 1_000 + 3, "side B pays: the one owes {got}, the two {two}, at {t}: {la:?} {lb:?}");
+            } else {
+                assert!(got >= two - tick - 3, "side A pays: the one owes {got}, the two {two}, at {t}: {la:?} {lb:?}");
+                assert!(got - two <= (c - ca - cb) as i128 * days + 2 * tick + 3, "side A pays: the one owes {got}, the two {two}, at {t}: {la:?} {lb:?}");
+            }
             most_more = most_more.max(got - two);
             most_less = most_less.max(two - got);
         }
     }
     println!("made one: {made} of 8000, {refused} refused ({ends} for two ends); beyond the two at most {most_more} sompi, below at most {most_less}; the most bound left in a basis by one net {leftover} sompi");
     assert!(made > 3_000 && refused > 300 && ends > 300, "{made} {refused} {ends}");
-}
-
-/// The days of the longer of two legs' counts to the end `e`, rounded up.
-fn days_of(a: &XLeg, b: &XLeg, e: i64) -> i128 {
-    ((e - clock(a).unwrap().min(clock(b).unwrap())) / 864_000 + 1) as i128
 }
 
 /// A part of a leg and its rest (an offer's part, a bid's part: the leg copied with fewer units) owe together no more

@@ -47,8 +47,8 @@ Two switches (docs/DESIGN-SWITCHES.md, Part A): with a reserve or without (--res
 without (--fee-bps N: this side pays its counterparty N basis points of the entry's notional a day, two decimals;
 below nothing, this side is paid that). No --reserve: a bilateral position; no --fee-bps: no fee. The four cells are
 built: no reserve and no fee, no reserve and a fee (a fee book: docs/DESIGN-SWITCHES.md, B.9), a reserve and no fee,
-a reserve and a fee (B.5). What is not built is refused in one shape, REFUSED: ... is not built: a net of a
-bilateral position with a holding fee, and a net of two fee legs of two ends on a reserve-backed position. Before
+a reserve and a fee (B.5). What is not built is refused in one shape, REFUSED: ... is not built: a net of two fee
+legs of two ends on a reserve-backed position. Before
 it signs, each command that enters says what its cell faces, what backs its gain and what it pays by the day.
 
 Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
@@ -227,7 +227,7 @@ Library, registry, fees
   registry sync    --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--from-now | --catch-up]
                    [--begin-from DIR] [--only KEY]   the folder DIR brought to the present: the files of what the
                    registry's transactions made are written, and those of what was spent go to DIR/spent. A library
-                   of the 93 (or 92, or 89) and its registry of bilateral anchors (`library create --form
+                   of the 94 (or 93, 92 or 89) and its registry of bilateral anchors (`library create --form
                    bilateral`): the copies of its scripts that stand in DIR/scripts, its anchors, and the bilateral
                    objects rebuilt from the chain (orders, positions of a match, a taking or a hand-over, statements,
                    disputes, offered sides), each held to its output's script; a match a trade (DIR/trades.jsonl); a

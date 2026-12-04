@@ -158,10 +158,13 @@ pub fn bid_takes(l: &XLeg, fmax: i64) -> bool {
 /// The fee of two futures legs of one market, scale, limit and direction made one (`KpfBackedNet`), of `size` units
 /// and the time `tm`: its fee a unit a day, how long before `tm` its clock is, and its end. Side B signs no net, so
 /// refused: fees of two signs (two payers), and two fees of two ends (the payer would end the later fee alone at the
-/// earlier end, or leave the later's bound in the basis for nothing). The merged unit is the greatest that charges the
-/// summed units no more a day than the two, of their sign; its end the fee legs' end; its clock `K` ticks before that
-/// end, `K = floor(1000 S / c)`, `S` what the two legs owe at that end, `c` their two days. Where that unit is nothing
-/// (a unit charges the summed units more than the two a day), no fee: all three nothing.
+/// earlier end, or leave the later's bound in the basis for nothing). Every rounding is against side A, who alone
+/// sends a net (review T38b-1). The merged unit is the least that charges the summed units no less a day than the two,
+/// `c`, of their sign: never nothing where `c` is not, and never above the larger of the two units. Its end is the fee
+/// legs' end, and its clock `K` ticks before that end, `S` what the two legs owe there. Where side A pays, `K =
+/// ceil(1000 S / c)`: the merged leg owes there no less than the two, and from the later clock on no less than the two
+/// but within a tick's fee. Where side B pays, `K = floor(1000 S / d)`, `d` the merged day: it owes there no more than
+/// the two and at most a tick's fee of `d` and a sompi less, and at no time more than the two but a sompi.
 pub fn merged(a: &XLeg, b: &XLeg, size: i64, tm: i64) -> Result<(i64, i64, i64), &'static str> {
     let beyond = "the legs together are beyond what is counted";
     let (fa, fb) = (unit(a), unit(b));
@@ -177,20 +180,30 @@ pub fn merged(a: &XLeg, b: &XLeg, size: i64, tm: i64) -> Result<(i64, i64, i64),
         return Ok((0, 0, 0));
     }
     let at = |u: i64| worth(size, a.scale, u).ok_or(beyond);
-    let mut u = ((c as i128 * a.scale as i128) / size.max(1) as i128).min(i64::MAX as i128) as i64;
-    while u > 0 && at(u)? > c {
-        u -= 1;
+    // (The least unit: at nothing the summed units are charged nothing, below `c`; at the larger of the two units no
+    // less than `c`, for a sum of parts' notionals is no more than the whole's.)
+    let (mut lo, mut hi) = (0i64, fa.checked_abs().ok_or(beyond)?.max(fb.checked_abs().ok_or(beyond)?));
+    if at(hi)? < c {
+        return Err(beyond);
     }
-    while at(u.checked_add(1).ok_or(beyond)?)? <= c {
-        u += 1;
+    while hi - lo > 1 {
+        let mid = lo + (hi - lo) / 2;
+        if at(mid)? >= c {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
     }
-    if u == 0 {
-        return Ok((0, 0, 0));
-    }
+    let (u, d) = (hi, at(hi)?);
+    let sg = if fa < 0 || fb < 0 { -1 } else { 1 };
+    let a_pays = (a.dir == LONG) == (sg > 0);
     let e = if fa == 0 { end(b) } else { end(a) };
     let s = count(a, e).zip(count(b, e)).and_then(|(x, y)| x.checked_add(y)).ok_or(beyond)?;
-    let k = (s / c).checked_mul(1000).and_then(|x| x.checked_add((s % c).checked_mul(1000)? / c)).ok_or(beyond)?;
+    let kd = if a_pays { c } else { d };
+    let r = (s % kd).checked_mul(1000).ok_or(beyond)?;
+    let k = (s / kd).checked_mul(1000).and_then(|x| x.checked_add(r / kd)).ok_or(beyond)?;
+    let k = if a_pays && r % kd != 0 { k + 1 } else { k };
     let clock = k.checked_mul(TICK).and_then(|x| e.checked_sub(x)).ok_or(beyond)?;
     let back = tm.checked_sub(clock).filter(|x| *x != i64::MIN).ok_or(beyond)?;
-    Ok((if fa < 0 || fb < 0 { -u } else { u }, back, e))
+    Ok((sg * u, back, e))
 }

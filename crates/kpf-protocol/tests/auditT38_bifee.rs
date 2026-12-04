@@ -438,16 +438,13 @@ fn t38a_orders_of_201_and_210_bytes_never_meet_in_either_match_engine() {
 
 // ============================================================================ 5. the row's twin at its bounds
 
-/// T38a-3, brief point 3, at the engine. TO TURN WHEN CORRECTED. The row's twin holds a fee leg's direction, scale,
-/// limit, size, fee and clock to bounds "so that no sum of it is computed" outside them (B.9 item 5, departure 2), but
-/// not its entry (bytes 103..111), which item 7 multiplies by the size. A fee leg of 4 units whose entry is 2^62 (a
-/// leg no script writes, but a statement nobody disputed can write a second chain of) overflows `quoteAt` at the
-/// entry: the twin takes NEITHER verdict on its row, so the row is never answered and a dispute of it can only lapse.
-/// The control: the same row of a leg whose entry is the limit gets exactly one verdict. (`KpfStmtAnswerRow` reads a
-/// leg of no fee's entry the same way, line 296: its twin's departure is parity, not a regression.) The same of the
-/// limit's top: the eighth's `(MARGIN_MAX / pm - 1) / 8` is 0 for any limit above `MARGIN_MAX`, so a leg of no whole
-/// unit at a limit of `i64::MAX` and a fee of that over 200 passes every bound and its 10^6 ticks overflow: neither
-/// verdict; at a limit of `MARGIN_MAX` the same row gets one.
+/// T38a-3, brief point 3, at the engine. Corrected: the row's twin holds a fee leg's entry above zero and within its
+/// limit, and the limit at most `MARGIN_MAX` (the model's `fee_leg_ok` the same). Found: a fee leg of 4 units whose
+/// entry is 2^62 (a leg no script writes, but a statement nobody disputed can write a second chain of) overflowed
+/// `quoteAt` at the entry, and the twin took neither verdict on its row; a leg of no whole unit at a limit of
+/// `i64::MAX` and a fee of that over 200 passed every bound and its 10^6 ticks overflowed. Now each row is wrong: the
+/// twin takes the wrong verdict and refuses the right one. The controls: the same rows of a leg whose entry is the
+/// limit, and of a limit of `MARGIN_MAX`, get exactly one verdict.
 #[test]
 fn t38a_3_row_twin_leg_entry_or_limit_out_of_bounds_takes_no_verdict_engine() {
     let w = world();
@@ -472,7 +469,8 @@ fn t38a_3_row_twin_leg_entry_or_limit_out_of_bounds_takes_no_verdict_engine() {
     assert!(control.0 != control.1, "the control: exactly one verdict ({control:?})");
     let found = verdicts(XLeg { entry: 1 << 62, ..l }, f, t0, 510);
     println!("T38a-3: a fee leg with its entry at 2^62: right taken {}, wrong taken {}", found.0, found.1);
-    assert_eq!(found, (false, false), "as found: neither verdict (to turn when corrected: the row wrong)");
+    assert_eq!(found, (false, true), "corrected: the row wrong, the right verdict refused");
+    assert!(!fee_leg_ok(&XLeg { entry: 1 << 62, ..l }, &f), "the model's bounds refuse an entry above the limit");
     // The limit's top: 10^6 ticks of a fee of the limit over 200, no whole unit.
     let far = TICK * FEE_TICKS_MAX;
     let edge = |pm: i64| (XLeg { price_max: pm, size: SC - 1, ..l }, HoldingFee { fee: pm / 200, from: 0 });
@@ -480,10 +478,10 @@ fn t38a_3_row_twin_leg_entry_or_limit_out_of_bounds_takes_no_verdict_engine() {
     let control = verdicts(el, ef, far, 520);
     assert!(control.0 != control.1, "the control at MARGIN_MAX: exactly one verdict ({control:?})");
     let (bl, bf) = edge(i64::MAX);
-    assert!(fee_leg_ok(&bl, &bf), "the model's bounds take a limit above MARGIN_MAX too");
+    assert!(!fee_leg_ok(&bl, &bf), "the model's bounds refuse a limit above MARGIN_MAX");
     let found = verdicts(bl, bf, far, 530);
     println!("T38a-3: a fee leg at a limit of i64::MAX: right taken {}, wrong taken {}", found.0, found.1);
-    assert_eq!(found, (false, false), "as found: neither verdict (to turn when corrected: the row wrong)");
+    assert_eq!(found, (false, true), "corrected: the row wrong, the right verdict refused");
 }
 
 /// T38a, departure 3 checked at the engine (no fault): a fee leg at the far edge of the bounds, a limit of `MARGIN_MAX`,

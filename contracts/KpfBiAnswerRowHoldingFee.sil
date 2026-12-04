@@ -227,14 +227,16 @@ contract KpfBiAnswerRowHoldingFee(int init_version) {
         int dir = iAt(lg, 94);
         int fee = iAt(lg, 112);
         int from = iAt(lg, 121);
+        int en = iAt(lg, 103);
         if (a <= 0 || a > pm) { ok = 0; }
 
         // The leg's bounds. A futures leg of direction 1 or 2, of a scale of 1
-        // to SCALE_MAX and a limit and a size above zero. Its size is an eighth
-        // of a leg's bound. Its fee is not nothing, the limit over 200 at the
-        // most in size, and its clock is a time. Outside them the row is wrong,
-        // and no sum of it is computed.
-        if ((dir != DIR_LONG && dir != DIR_SHORT) || scale <= 0 || scale > SCALE_MAX || pm <= 0 || size <= 0 || fee == 0 || from < 0 || from >= LOCK_TIME_THRESHOLD) { ok = 0; }
+        // to SCALE_MAX, a limit above zero and at most MARGIN_MAX, an entry
+        // above zero and within the limit, and a size above zero. Its size is
+        // an eighth of a leg's bound. Its fee is not nothing, the limit over
+        // 200 at the most in size, and its clock is a time. Outside them the
+        // row is wrong, and no sum of it is computed.
+        if ((dir != DIR_LONG && dir != DIR_SHORT) || scale <= 0 || scale > SCALE_MAX || pm <= 0 || pm > MARGIN_MAX || en <= 0 || en > pm || size <= 0 || fee == 0 || from < 0 || from >= LOCK_TIME_THRESHOLD) { ok = 0; }
         if (ok == 1) {
             if (size / scale > (MARGIN_MAX / pm - 1) / 8 || fee > pm / 200 || fee < 0 - pm / 200) { ok = 0; }
         }
@@ -254,7 +256,7 @@ contract KpfBiAnswerRowHoldingFee(int init_version) {
         // each side's, and nothing to what each side keeps whole.
         if (ok == 1) {
             int worth = quoteAt(size, scale, a);
-            int d = worth - quoteAt(size, scale, iAt(lg, 103));
+            int d = worth - quoteAt(size, scale, en);
             if (dir != DIR_LONG) { d = 0 - d; }
 
             // The fee. It is counted in whole ticks from the leg's clock to t0,

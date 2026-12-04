@@ -306,25 +306,25 @@ fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i6
     m
 }
 
-// ============================================================================ the library of 93
+// ============================================================================ the library of 94
 
-/// The library of both of 93 (B.9): the 75, the fourteen, the three twins and the merge's, `bilateral_lib_check` over it; a genesis of one
-/// copy each at 9 KAS (the tool's least) and at 8 KAS is a transaction a block takes, at 7 KAS it is not (its storage mass);
-/// libraries of 89 and of 92 written before the twins are still read; the three twins' sizes, arguments and heads as the pins say;
-/// the fourteen's sizes as they were.
+/// The library of both of 94 (B.9): the 75, the fourteen, the three twins, the merge's and the net's, `bilateral_lib_check` over it; a
+/// genesis of one copy each at 9 KAS (the tool's least) and at 8 KAS is a transaction a block takes, at 7 KAS it is not (its storage
+/// mass); libraries of 89, 92 and 93 written before the twins are still read, and one with the net's twin and not the merge's is
+/// refused; the twins' sizes, arguments and heads as the pins say; the fourteen's sizes as they were.
 #[test]
-fn fee_library_of_93() {
+fn fee_library_of_94() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 93);
-    assert_eq!(&BILATERAL[14..18], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 93"), w.lib);
+    assert_eq!(bilateral_lib_names().len(), 94);
+    assert_eq!(&BILATERAL[14..19], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     assert_eq!(bilateral_lib_copy_least(1), 9 * KAS as u64);
     let funds = vec![fund_at(xk(&w.f), 1_800, 6_000)];
     for (kas, fits) in [(9u64, true), (8, true), (7, false)] {
         // (At 7 KAS the builder itself refuses it: its storage mass is above a block's.)
         let r = bilateral_lib_genesis(1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());
-        println!("a library of 93 at {kas} KAS a copy: {shown:?}");
+        println!("a library of 94 at {kas} KAS a copy: {shown:?}");
         assert_eq!(matches!(r, Ok(Ok((_, m))) if m <= 500_000), fits, "{kas} KAS a copy");
     }
     // A library of 89, written before the twins, is still a library of the family (its objects stay under it).
@@ -333,21 +333,32 @@ fn fee_library_of_93() {
     let (g89, lib89) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 89");
     let s89 = ok("a library of 89", &g89, &w.keys);
     assert_eq!(bilateral_lib_check(&s89.tx).expect("a library of 89 is read"), lib89);
-    // A library of 92, written before the merge's twin, is still read.
+    // A library of 93, written before the net's twin, is still read; one with the net's and not the merge's is not.
+    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiNetHoldingFee").collect();
+    assert_eq!(names.len(), 93);
+    let (g93, lib93) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93");
+    assert_eq!(bilateral_lib_check(&ok("a library of 93", &g93, &w.keys).tx).expect("a library of 93 is read"), lib93);
     let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee").collect();
+    let (gx, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without the merge's twin");
+    assert!(bilateral_lib_check(&ok("a library without the merge's twin", &gx, &w.keys).tx).is_err());
+    // A library of 92, written before the merge's twin, is still read.
+    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee" && *n != "KpfBiNetHoldingFee").collect();
     assert_eq!(names.len(), 92);
     let (g92, lib92) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 92");
     assert_eq!(bilateral_lib_check(&ok("a library of 92", &g92, &w.keys).tx).expect("a library of 92 is read"), lib92);
     // Two of the three twins and not the third: refused.
     let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiAnswerPriceHoldingFee").collect();
-    let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 91");
-    assert!(bilateral_lib_check(&ok("a library of 91", &g91, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
+    let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without one");
+    assert!(bilateral_lib_check(&ok("a library of 93 without one", &g91, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843, 1_789, 1_196], "the fourteen as they were pinned");
-    println!("the three twins' bytes: {:?}", &sizes[14..]);
-    assert_eq!(&sizes[14..], &[3_220, 2_894, 1_600, 2_599], "the four twins as pinned (the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650)");
+    println!("the five twins' bytes: {:?}", &sizes[14..]);
+    assert_eq!(&sizes[14..], &[3_220, 2_978, 1_600, 2_599, 6_902], "the five twins as pinned (the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
     let merge = kpf_protocol::bilateral_artifacts::base("KpfBiMergeHoldingFee").expect("pinned");
     assert_eq!(merge.contracts.values().next().expect("one").entries["merge"].params.len(), 13, "KpfBiMergeHoldingFee.merge: 13 arguments");
+    let net = kpf_protocol::bilateral_artifacts::base("KpfBiNetHoldingFee").expect("pinned");
+    assert_eq!(net.contracts.values().next().expect("one").entries["net"].params.len(), 15, "KpfBiNetHoldingFee.net: 15 arguments");
+    assert_eq!(&code_of("KpfBiNetHoldingFee").expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "KpfBiNetHoldingFee begins as KpfLibCopy asks");
     for (n, entry, count) in [("KpfOrderMatchHoldingFee", "match", 25), ("KpfBiAnswerRowHoldingFee", "answer", 20), ("KpfBiAnswerPriceHoldingFee", "answer", 22)] {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");

@@ -29,7 +29,7 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     };
     let (long, out) = place(&mut h, &a, "long", "1", &w.anchors[0], 30_100);
     assert!(out.contains("HOLDING FEE: you pay 1.00 bp of the entry's notional a day") && out.contains("counted from the later order's landing"), "{out}");
-    assert!(out.contains("a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and not netted: not built (docs/DESIGN-SWITCHES.md, B.9)"), "{out}");
+    assert!(out.contains("a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and netted by KpfBiNetHoldingFee"), "{out}");
     let (short, out) = place(&mut h, &b, "short", "-1", &w.anchors[1], 30_150);
     assert!(out.contains("HOLDING FEE: you are paid 1.00 bp of the entry's notional a day"), "{out}");
     let (other, _) = place(&mut h, &c, "short", "1", &w.anchors[2], 30_160);
@@ -104,7 +104,7 @@ fn a_buy_meets_a_fee_line_only_within_its_fee_bps() {
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit") && out.contains("a holding fee of"), "{out}");
 }
 
-/// What a test stands on: a committee and its market; a library of 93 and four anchors; the copies of the scripts.
+/// What a test stands on: a committee and its market; a library of 94 and four anchors; the copies of the scripts.
 struct World {
     market: String,
     lib: String,
@@ -128,7 +128,7 @@ impl World {
         let market = h.p("market.json");
         h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
         let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4"]);
-        assert!(out.contains("93 scripts"), "{out}");
+        assert!(out.contains("94 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let registry = txs[1].clone();
         let anchors = h.objs(&lib, "bilateral-anchor", 30_050);

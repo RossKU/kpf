@@ -290,17 +290,17 @@ fn t38b_held_the_basis_over_entries_nets_parts_and_leavings_called_or_not() {
 
 // ---------------------------------------------------------------- point 4: the net's rounding
 
-/// T38b-1 (low), at the engine: the net's merged unit is rounded down by a sompi a unit a day, which the paper bounds
-/// in sompi ("at most 30 sompi a unit") but which is a share 1/u of the fee where a unit's fee is u sompi a day. In a
-/// market whose unit is priced low (400 sompi, its limit 10,000: a legal leg, 1 sompi a unit a day is 25 basis
-/// points), side A's net of two legs whose fee side B pays, 1 and 2 sompi a unit a day on 10^9 units each, writes a
-/// merged unit of 1: the merged bound is 600 KAS where the two held 900, and 300 KAS stay in side B's basis for good.
-/// Where side A pays, the same net cuts the fee it owes side B, who signs no net, by a third. And netted with a leg of
-/// no fee one unit larger than its units a sompi, a fee leg of 1 sompi a unit a day is forgiven whole (the merged
-/// unit is nothing): 300 KAS. To turn when corrected (a net refused where its merged day is below the two's by more
-/// than a part of them, or nothing where the two's is not).
+/// T38b-1 (low), at the engine. Corrected: a net rounds against side A, who alone sends it. Found: in a market whose
+/// unit is priced low (400 sompi, its limit 10,000: a legal leg, 1 sompi a unit a day is 25 basis points), side A's
+/// net of two legs, 1 and 2 sompi a unit a day on 10^9 units each, wrote a merged unit of 1: the merged bound 600 KAS
+/// where the two held 900 (300 KAS held in side B's basis for good where side B pays; side A's fee cut by a third
+/// where side A pays), and a fee leg of 1 sompi a unit a day netted with one unit of no fee was forgiven whole. Now
+/// the merged unit is the least that charges no less, 2: where side B pays, its clock is counted at its own day and
+/// it owes at its end the 900 KAS the two owe, nothing left in the basis; where side A pays, at the two's day rounded
+/// up, 1,200 KAS, the price of side A's own rounding. The fee leg netted with a leg of no fee keeps a unit of 1 and owes
+/// no less; a net written with no fee where the two charge one is refused at the engine.
 #[test]
-fn t38b_1_a_net_of_a_cheap_unit_forgives_a_third_or_all_of_a_fee() {
+fn t38b_1_a_net_of_a_cheap_unit_forgives_nothing() {
     let w = world();
     let base = seeded(&w);
     let m = &w.markets[0];
@@ -311,7 +311,7 @@ fn t38b_1_a_net_of_a_cheap_unit_forgives_a_third_or_all_of_a_fee() {
         if unit == 0 { leg_entered(&l, 6_000) } else { leg_entered_until(&l, 6_000, unit, 6_000 + FEE_TERM) }
     };
     let n = 1_000_000_000;
-    for (dir, sign, who) in [(LONG, -1, "side B pays"), (LONG, 1, "side A pays")] {
+    for (dir, sign, who, owes) in [(LONG, -1, "side B pays", 900), (LONG, 1, "side A pays", 1_200)] {
         let (la, lb) = (cheap(n, dir, sign), cheap(n, dir, 2 * sign));
         assert!(holding::entry_ok(&la, 6_000) && holding::entry_ok(&lb, 6_000), "legs an entry takes");
         let pos = cov(&w, &base, &[la, lb], 40 * KAS1);
@@ -319,34 +319,39 @@ fn t38b_1_a_net_of_a_cheap_unit_forgives_a_third_or_all_of_a_fee() {
         signed("a net of a cheap unit", &b, &w.keys);
         let one = next.legs[0];
         let (two, merged) = (holding::count(&la, la_end(&la)).unwrap() + holding::count(&lb, la_end(&lb)).unwrap(), holding::count(&one, la_end(&one)).unwrap());
-        assert_eq!((holding::unit(&one).abs(), two, merged), (1, 900 * KAS1, 600 * KAS1), "{who}");
+        assert_eq!((holding::unit(&one).abs(), two, merged), (2, 900 * KAS1, owes * KAS1), "{who}");
         if sign < 0 {
-            assert_eq!(bounds(&[la, lb]) - bounds(&[one]), 300 * KAS1, "300 KAS of side B's basis held for a fee nobody owes");
+            assert_eq!(bounds(&[la, lb]) - bounds(&[one]), 0, "nothing of side B's basis held for a fee nobody owes");
         }
         println!("{who}: two legs owing {} KAS to their end net to one owing {} KAS", two / KAS1, merged / KAS1);
     }
-    // A fee leg of 1 sompi a unit a day and a leg of no fee of one unit: the merged leg has no fee.
+    // A fee leg of 1 sompi a unit a day and a leg of no fee of one unit: the merged leg keeps the fee.
     let (la, lb) = (cheap(1, LONG, 0), cheap(n, LONG, 1));
     let pos = cov(&w, &base, &[la, lb], 40 * KAS1);
     let (b, next) = position_net(&w.lib, &pos, &netter, 0, 1, w.payer(&w.w, &fw)).unwrap();
     signed("a fee leg netted with one unit of no fee", &b, &w.keys);
-    assert_eq!((holding::unit(&next.legs[0]), holding::count(&lb, la_end(&lb)).unwrap()), (0, 300 * KAS1), "the fee side A owed, forgiven whole by side A alone");
+    assert_eq!(holding::unit(&next.legs[0]), 1, "the fee side A owes is kept");
+    assert!(holding::count(&next.legs[0], la_end(&lb)).unwrap() >= holding::count(&lb, la_end(&lb)).unwrap(), "and owed no less");
+    // The same net written with no fee (the merged unit nothing while the two charge something): refused.
+    let mut nofee = next.clone();
+    nofee.legs[0] = XLeg { committee: leg_more(kpf_protocol::backed::leg_time(&next.legs[0]), 0, 0, 0), ..next.legs[0] };
+    let t = position_net_as(&w.lib, &pos, &netter, 0, 1, &nofee, w.payer(&w.w, &fw));
+    assert!(t.is_err() || !accepted(&t.unwrap(), &w.keys), "a net that writes no fee where the two charge one");
 }
 fn la_end(l: &XLeg) -> i64 {
     holding::end(l).max(1)
 }
 
-/// T38b-1 (low), at the engine and by the model: the net's clock, counted back from the end by `K = floor(1000 S /
-/// cs)`, loses a tick wherever a leg's count to its end is not whole, so a leg side A pays is cut by a tick's fee of
-/// its whole day at every part and net of its own (a part at whole units as `KpfOfferTakePart` or `KpfBidHitPart`
-/// writes it, the two positions merged by `KpfBackedMerge`, the two legs netted by `KpfBackedNet`: side A's alone).
-/// A leg of 1,000 units at 12.35 KAS, 50 bp a day (61.73 KAS a day), its end 29,999 ticks after its clock: one
-/// cycle, netted at the engine, owes 0.0617 KAS less to its end; 999 cycles owe 61.67 KAS less (a day's fee of the
-/// 1,851.79), where the ticks reach a whole 29,000 and the rounding stops. With an end a whole number of days after
-/// the clock (the tool's `--fee-days`) no cycle loses anything. To turn when corrected (the net rounded against side
-/// A, who alone sends it: `K` up where side A pays, down where side B pays).
+/// T38b-1 (low), at the engine and by the model. Corrected: the net's clock, counted back from the end, is rounded up
+/// where side A pays (`K = ceil(1000 S / c)`), so a leg side A pays is cut by nothing at a part and net of its own.
+/// Found: rounded down, a leg of 1,000 units at 12.35 KAS, 50 bp a day (61.73 KAS a day), its end 29,999 ticks after its
+/// clock, lost a tick's fee at each cycle (a part at whole units as `KpfOfferTakePart` or `KpfBidHitPart` writes it,
+/// the two positions merged by `KpfBackedMerge`, the two legs netted by `KpfBackedNet`: side A's alone), 61.67 KAS over
+/// 999 cycles. Now one cycle at the engine and 1,000 by the model the script is held to owe to the end what the leg
+/// owed, never less; over random legs of either payer, sizes and ends, each part and net leaves what side A pays to the
+/// end no lower than the part's own rounding (a sompi a part), and the net itself never lowers it.
 #[test]
-fn t38b_1_parts_and_nets_of_ones_own_leg_shave_a_tick_each_until_a_whole_thousand() {
+fn t38b_1_parts_and_nets_of_ones_own_leg_gain_nothing_over_a_thousand_cycles() {
     let w = world();
     let base = seeded(&w);
     let netter = w.script("KpfBackedNet");
@@ -356,36 +361,45 @@ fn t38b_1_parts_and_nets_of_ones_own_leg_shave_a_tick_each_until_a_whole_thousan
     let leg = leg_entered_until(&fleg(&w, 0, 1_000, LONG, e), 6_000, u, 6_000 + 29_999 * 864);
     assert!(holding::entry_ok(&leg, 6_000) && !holding::paid_by_b(&leg));
     let end = holding::end(&leg);
-    let part = |l: &XLeg| (XLeg { size: l.scale, ..*l }, XLeg { size: l.size - l.scale, ..*l });
+    let part = |l: &XLeg, k: i64| (XLeg { size: k * l.scale, ..*l }, XLeg { size: l.size - k * l.scale, ..*l });
     // One cycle at the engine.
-    let (p1, p2) = part(&leg);
+    let (p1, p2) = part(&leg, 1);
     let pos = cov(&w, &base, &[p1, p2], 2_000 * KAS1);
     let (b, next) = position_net(&w.lib, &pos, &netter, 0, 1, w.payer(&w.w, &fw)).unwrap();
     signed("a leg's own two parts netted", &b, &w.keys);
     let one = next.legs[0];
-    let tick = holding::day(&leg).unwrap() / 1_000;
-    assert_eq!(holding::count(&leg, end).unwrap() - holding::count(&one, end).unwrap(), tick, "a tick's fee less to the end");
-    // The cycles, by the model the script was held to above.
+    assert!(holding::count(&one, end).unwrap() >= holding::count(&leg, end).unwrap(), "no less to the end");
+    // A thousand cycles, by the model the script was held to above.
     let mut l = one;
-    let mut cycles = 1;
-    loop {
-        let (a, b) = part(&l);
+    for _ in 0..1_000 {
+        let (a, b) = part(&l, 1);
         let (unit, back, e2) = holding::merged(&a, &b, l.size, kpf_protocol::backed::leg_time(&l)).unwrap();
         let m = XLeg { committee: leg_more(kpf_protocol::backed::leg_time(&l), back, unit, e2), ..l };
-        if holding::count(&m, end) == holding::count(&l, end) {
-            break;
-        }
+        assert!(holding::count(&m, end).unwrap() >= holding::count(&l, end).unwrap(), "a cycle cut the fee to the end");
         l = m;
-        cycles += 1;
     }
-    let saved = holding::count(&leg, end).unwrap() - holding::count(&l, end).unwrap();
-    println!("{cycles} cycles; {} KAS of {} KAS less to the end; the ticks from the clock to the end {}", saved as f64 / KAS1 as f64, holding::count(&leg, end).unwrap() as f64 / KAS1 as f64, (end - holding::clock(&l).unwrap()) / 864);
-    assert_eq!((cycles, saved, (end - holding::clock(&l).unwrap()) / 864), (999, 999 * tick, 29_000));
-    // An end a whole number of days on: nothing lost.
-    let whole = leg_entered_until(&fleg(&w, 0, 1_000, LONG, e), 6_000, u, 6_000 + 30 * DAY);
-    let (a, b) = part(&whole);
-    let (unit, back, e2) = holding::merged(&a, &b, whole.size, 6_000).unwrap();
-    assert_eq!(holding::count(&XLeg { committee: leg_more(6_000, back, unit, e2), ..whole }, e2), holding::count(&whole, e2));
+    println!("1,000 cycles: {} KAS to the end, where the leg owed {} KAS", holding::count(&l, end).unwrap() as f64 / KAS1 as f64, holding::count(&leg, end).unwrap() as f64 / KAS1 as f64);
+    assert!(holding::count(&l, end).unwrap() >= holding::count(&leg, end).unwrap());
+    // Random legs of either payer: what side A pays (signed) to the end after a part and a net, never below what it
+    // paid before but the part's own rounding; the net alone never lowers it.
+    let mut x = Rng(0x0738_b1c1);
+    for _ in 0..1_000 {
+        let units = 2 + x.below(1_400);
+        let entry = 1_000_000_000 + x.below(1_000_000_000);
+        let fee = 1 + x.below(entry / 200);
+        let sign = if x.below(2) == 0 { 1 } else { -1 };
+        let dir = if x.below(2) == 0 { LONG } else { SHORT };
+        let t0 = 6_000 + x.below(1_000_000);
+        let l = leg_entered_until(&fleg(&w, 0, units, dir, entry), t0, sign * fee, t0 + 1 + x.below(FEE_TERM));
+        let end = holding::end(&l);
+        let (a, b) = part(&l, 1 + x.below(units - 1));
+        let (unit, back, e2) = holding::merged(&a, &b, l.size, t0).unwrap();
+        let m = XLeg { committee: leg_more(t0, back, unit, e2), ..l };
+        let signed_end = |y: &XLeg| holding::signed(y, end).unwrap();
+        let parts = signed_end(&a) + signed_end(&b);
+        assert!(signed_end(&m) >= parts, "the net lowered what side A pays to the end: {l:?}");
+        assert!(signed_end(&m) >= signed_end(&l) - 1, "a part and a net cut side A's fee beyond the part's sompi: {l:?}");
+    }
 }
 
 // ---------------------------------------------------------------- point 3: the count past the end

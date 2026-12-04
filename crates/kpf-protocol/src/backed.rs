@@ -1457,8 +1457,8 @@ impl Position {
                 entry += 1;
             }
         }
-        // (The fee, docs/DESIGN-SWITCHES.md, B.5, item 8: one payer, for side B signs no net; the merged day rounded
-        // down, its end the earlier of the fee legs', its clock so that it owes there no more than the two.)
+        // (The fee, docs/DESIGN-SWITCHES.md, B.5, item 8, and review T38b-1: one payer and one end, for side B signs no
+        // net; every rounding against side A, who alone sends it: `holding::merged`.)
         let tm = leg_time(a).max(leg_time(b));
         let (unit, back, end) = crate::holding::merged(a, b, size, tm).map_err(|why| Error::Invalid(format!("the legs are not made one: {why}")))?;
         let leg = XLeg { committee: leg_more(tm, back, unit, end), size, entry, ..*a };

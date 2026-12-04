@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 93 scripts (or 92, or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 94 scripts (or 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -58,7 +58,7 @@ use crate::tcmds::{tx_file, N};
 use crate::xcmds::{begin_at, budget_of, present, settled_said, standing_at, Owes};
 
 /// Whether `--lib` is a library with the fourteen: a genesis that writes a copy of one of them under its id is read as
-/// one (and held to the 93, the 92 or the 89 exactly by `bilateral_lib_check` where it is opened), any other as the
+/// one (and held to the 94, the 93, the 92 or the 89 exactly by `bilateral_lib_check` where it is opened), any other as the
 /// 75's; a bare id (`--lib-unchecked`) by its registry, where that is one of bilateral anchors of it.
 pub(crate) fn is_bilateral(a: &Args) -> R<bool> {
     let v = a.need("lib")?;
