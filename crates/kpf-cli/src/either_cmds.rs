@@ -75,8 +75,9 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
   offer take --offer O --position P [--reserve MINE --take T | --delta KAS]   the side taken (KpfOfferTakeBehind):
                    the leaver paid the price, the margin added since and the note's coins less the gift, into its
                    reserve where it is behind; a fee owed so far is shown, and taken over
-  reserve call --reserve R --price X [--t0 T]   anyone calls a reserve below its lower level, what it owes on claims
-                   counted (KpfResStateShortBilateral, the outputs the script's); `statement dispute`, `statement
+  reserve call --reserve R --price X [--t0 T] [--force]   anyone calls a reserve below its lower level, what it owes
+                   on claims counted (KpfResStateShortBilateral, the outputs the script's; --force states a call no
+                   rule makes due, which is answered wrong and loses half its bond); `statement dispute`, `statement
                    answer` (its point 0, by KpfResAnswerCall) and `statement apply` of the call's file as of any
                    statement; applied, the reserve is called and the call written
   reserve call-close --position P --call C   anyone closes a position of the called reserve at the call's price
@@ -1310,7 +1311,7 @@ fn applied_call(r: &Reserve, st: &Statement, said: &[u8]) -> R<(Reserve, kpf_pro
 /// `reserve call --reserve R --price X [--t0 T]`: anyone calls a reserve of this form below its lower level at the
 /// prices given (`KpfResStateShortBilateral`; the outputs are the script's). Refused where no call is due.
 fn call_state(a: &Args) -> R<()> {
-    let net = net_of(a, &["reserve", "price", "prices", "t0", "daa", "script"])?;
+    let net = net_of(a, &["reserve", "price", "prices", "t0", "daa", "script", "force"])?;
     let mut node = connect(a)?;
     let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
     let p = call_prices(a, &r)?;
@@ -1320,7 +1321,15 @@ fn call_state(a: &Args) -> R<()> {
     };
     let s = bc::script_in(a, &g.lib, "KpfResStateShortBilateral", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, st, t) = eb::state_short(&g.lib, &g.live(r), &s, p, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, st, t) = if a.has("force") && short_stated(&r, p, t0, g.live(r).value as i64, fk).is_err() {
+        // (The script computes the outputs and judges nothing: a call no rule makes due is answered wrong at point 0.)
+        let (st, _, t) = short_said(&r, p, t0, g.live(r).value as i64, fk).map_err(|x| format!("REFUSED: {x}"))?;
+        println!("FORCED: no call is due at these prices by the rule; stated anyway, it is answered wrong at its point 0 and half its bond is lost");
+        (eb::state_short_as(&g.lib, &g.live(r), &s, &st, &t.said(), pay).map_err(e)?, st, t)
+    } else {
+        eb::state_short(&g.lib, &g.live(r), &s, p, t0, fk, pay).map_err(|x| format!("REFUSED: {x}"))?
+    };
     println!("a call on reserve {} at DAA {t0}, its bond {} KAS: once it stands its dispute period ({} DAA) it is applied (`statement apply`), the reserve called, every note that asks it a claim and every claim paid one share", &to_hex(&r.sid)[..16], fmt_kas(st.bond as i128), SHORT_DISPUTE);
     let sg = b.sign(&keys).map_err(e)?;
     done(a, "reserve call (KpfResStateShortBilateral)", &sg, net, &mut node, &g.lib, &[Made::Call(0, r, seed, st, t.said())], &[Made2::Script(1, "KpfResStateShortBilateral")]).map(|_| ())

@@ -2290,9 +2290,7 @@ the command line, in the watch and in the Indexer", below):
   what was said, `Reserve::trace_wrong_point`, point 0 the end, 1 to 4 the rows, 5 on the prices); a call that stood
   applied; every position of a called reserve the folder holds closed; every claim of a watched key or reserve paid its
   share once the rows are empty; the call ended where it can be.
-- **The loop's call duties run by a test of the loop** (`either_watch_cli`: a call on a reserve the delegate faces,
-  judged at its feed, disputed or applied, its positions closed, the claims paid, the call ended), and a lapse of a
-  call's point nobody answered by the loop.
+- **The loop's call duties run by a test of the loop**: built ("The loop's duties on a call, run from the chain").
 - **Legs of several markets in one position of this form**: as written in "Next, and how (after the hand-over)".
 
 ## The call at the command line, in the watch and in the Indexer (as built, 5 December 2026)
@@ -2328,10 +2326,32 @@ key, the note applied as a claim of 30 KAS with nothing paid first, the claim pa
 `bwatch_either::tests::a_call_its_close_and_a_share_are_read` (the statement, a close and a share, each taken by the
 engine and read back from its transaction).
 
-**Not yet so.** The loop's duties on a call are built over the builders the engine tests run, and not run at the
-command line by a test of the loop (`either_watch_cli` has none of a call); the answers of a call's rows and prices are
-the built scripts', not the command line's (as for a position's); a dispute nobody answered is lapsed by nobody's loop
-here (the position's lapse is).
+**Not yet so.** The answers of a call's rows and prices are the built scripts', not the command line's (as for a
+position's): the loop alarms the stater whose row or price is disputed.
+
+### The loop's duties on a call, run from the chain (as built, 5 December 2026)
+
+A test of the loop in which every object a loop meets is the Indexer's, rebuilt from the transactions, and every
+transaction a loop makes goes into the chain before the next round (`either_watch_cli`: `Chain`, `Rounds`).
+
+- **What the test found, and what was done.** (1) A loop that watched never applied a right call: the application was
+  the other branch of the judgment, which every call in time takes. Now a call is judged where it is another's and in
+  time, disputed where wrong (never applied), and applied once it stood where it is judged right or is the watched
+  keys' own. (2) Nobody's loop lapsed a call's point nobody answered: now the loop lapses it past the period (the reserve
+  again, the stater's bond lost, half to the disputer) or dismisses a dispute that landed late (the call again), for a
+  call it faces, states or disputed. (3) An owner's loop did not follow its own reserve's call (`watched` and the duties
+  knew a reserve only through a position or note of the watched keys): a reserve the watched keys own is now among those
+  they follow, so its loop learns the call and ends it. (4) `reserve call --force` states a call the rule does not make
+  due (the script judges nothing), answered wrong at point 0; the tool says so.
+- **Tested.** `either_watch_cli::the_loop_on_a_call_from_the_chain` (A's reserve of 36 KAS short 10 at 10 against B in
+  the position: a forced call at 10 judged WRONG at point 0 by B's delegate, disputed, answered, the reserve again; a
+  call at 13 while the feed reads 10 disputed at its price, unanswered, lapsed by the loop, the reserve again; at 13 with
+  the feed at 13 applied once it stood, the position closed at its price, the note a claim of 30 KAS, the claim paid
+  whole, the call ended by A's delegate). `a_hand_over_read_and_a_note_that_waits` (a hand-over of a side behind to a
+  newcomer in the position, the side that stays signing, read by the Indexer: the position after and the leaver's note;
+  A's delegate says the note waits on a folder without A's reserve, and applies it from the whole folder: A's rows empty,
+  the 3 KAS paid in).
+- No script changed; the library is as before.
 
 ## Read at the engine (review T40; 4 December 2026; one reviewer; several legs, the holding fee, the hand-over and the offered side at `29f5ce8`; `auditT40_either.rs` of four tests)
 

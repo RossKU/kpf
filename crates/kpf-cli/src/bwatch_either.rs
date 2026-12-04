@@ -561,10 +561,15 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     let disputing: HashSet<TransactionOutpoint> = state.unwaited.iter().filter_map(crate::ocmds::Unwaited::from_json).filter_map(|u| u.on.map(|(_, o)| o)).collect();
     let mine_reserve = |sid: &[u8; 32]| reserve_in(all, sid).is_some_and(|(_, r, _)| w.me.contains(&r.owner));
     // (The reserves the watched positions and notes of this form name: their withdrawals are judged by the watched keys.)
-    let sids: HashSet<[u8; 32]> = all.iter().filter(|en| match &en.l.obj {
+    let mut sids: HashSet<[u8; 32]> = all.iter().filter(|en| match &en.l.obj {
         BilateralObj::Either(o) => o.position().is_some_and(|p| ours(w, &p.x)) || matches!(o, EitherObj::Note { n, .. } if w.me.contains(&n.key)),
         _ => false,
     }).flat_map(|en| named(&en.l.obj)).collect();
+    // (The watched keys' own reserves too: a call of one is theirs to follow and to end.)
+    sids.extend(all.iter().filter_map(|en| match &en.l.obj {
+        BilateralObj::Either(EitherObj::Reserve { r, .. }) if w.me.contains(&r.owner) => Some(r.sid),
+        _ => None,
+    }));
     NAMED.with(|n| *n.borrow_mut() = sids);
     for en in all {
         let BilateralObj::Either(o) = &en.l.obj else { continue };
@@ -775,29 +780,38 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
         let Some(landed) = en.l.f.daa else { continue };
         let r = match o {
             EitherObj::Call { r, seed, st, said } if faced(&r.sid) => {
-                if watch && !w.me.contains(&st.stater_key) && st.in_time(landed) {
-                    match judged_call(w, r, st, said) {
-                        Ok(Some((pt, why))) => {
-                            println!("WRONG: a call on reserve {} of DAA {}: {why} (point {pt})", &to_hex(&r.sid)[..16], st.t0);
-                            if st.bond > w.bond_max {
-                                alarms.push(format!("the call {} is not disputed: its bond is {} KAS, above --bond-max", en.path, fmt_kas(st.bond as i128)));
-                                continue;
-                            }
-                            one_coin(pool).and_then(|c| {
-                                let s = script(w, &en.l.lib, "KpfStmtDisputePoint", node)?;
-                                let (b, q) = kpf_protocol::thin_build::point_dispute(&en.l.lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, w.funder, pt, payer(w, &c)).map_err(e)?;
-                                println!("dispute: the point {pt} of the call, a bond of {} KAS", fmt_kas(st.bond as i128));
-                                send(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), &en.l.lib, &[Made2::Obj(0, either(EitherObj::CallPointed { r: *r, seed: *seed, q, said: said.clone() }), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
-                            })
-                        }
-                        Ok(None) => Ok(()),
-                        Err(x) => {
-                            alarms.push(format!("a call on a reserve you own or face ({}): {x}", en.path));
+                // (Judged whenever it is another's and landed in time: disputed where wrong, never applied where judged
+                // wrong; a call judged right, or the watched keys' own, applied once it stood its dispute period.)
+                let verdict = if (watch || keep) && !w.me.contains(&st.stater_key) && st.in_time(landed) { judged_call(w, r, st, said) } else { Ok(None) };
+                let stood = now >= landed as i64 + st.dispute_period || landed as i64 >= st.last_dispute();
+                match verdict {
+                    Ok(Some((pt, why))) => {
+                        println!("WRONG: a call on reserve {} of DAA {}: {why} (point {pt})", &to_hex(&r.sid)[..16], st.t0);
+                        if !watch {
+                            alarms.push(format!("the call {} is judged wrong and not applied: disputing it is the job watch's", en.path));
                             continue;
                         }
+                        if st.bond > w.bond_max {
+                            alarms.push(format!("the call {} is not disputed: its bond is {} KAS, above --bond-max", en.path, fmt_kas(st.bond as i128)));
+                            continue;
+                        }
+                        if now >= st.last_dispute() || landed as i64 >= st.last_dispute() {
+                            alarms.push(format!("the call {} is not disputed: the last time to dispute it, DAA {}, is past; it is not applied by this loop", en.path, st.last_dispute()));
+                            continue;
+                        }
+                        one_coin(pool).and_then(|c| {
+                            let s = script(w, &en.l.lib, "KpfStmtDisputePoint", node)?;
+                            let (b, q) = kpf_protocol::thin_build::point_dispute(&en.l.lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, w.funder, pt, payer(w, &c)).map_err(e)?;
+                            println!("dispute: the point {pt} of the call, a bond of {} KAS", fmt_kas(st.bond as i128));
+                            send(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), &en.l.lib, &[Made2::Obj(0, either(EitherObj::CallPointed { r: *r, seed: *seed, q, said: said.clone() }), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+                        })
                     }
-                } else if keep && (now >= landed as i64 + st.dispute_period || landed as i64 >= st.last_dispute()) {
-                    one_coin(pool).and_then(|c| {
+                    Err(x) => {
+                        alarms.push(format!("a call on a reserve you own or face ({}): {x}", en.path));
+                        continue;
+                    }
+                    Ok(None) if !(keep && stood) => Ok(()),
+                    Ok(None) => one_coin(pool).and_then(|c| {
                         let s = script(w, &en.l.lib, "KpfStmtApply", node)?;
                         let b = tb::bilateral_apply(&en.l.lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, payer(w, &c)).map_err(e)?;
                         let d = kpf_protocol::reserve::Draw::read(said).ok_or("the call's trace")?;
@@ -807,10 +821,31 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
                         println!("apply: the call {} stood its dispute period: reserve {} is called", en.path, &to_hex(&r.sid)[..16]);
                         let made = [Made2::Obj(at(&cr.hash()), either(EitherObj::Reserve { r: cr, seed: *seed }), None), Made2::Obj(at(&call.hash()), either(EitherObj::Called(call)), None), Made2::Script(1, "KpfStmtApply")];
                         send(w, node, "statement apply", b, None, &en.l.lib, &made).map(|_| ())
-                    })
-                } else {
-                    Ok(())
+                    }),
                 }
+            }
+            // (A dispute of a call past its time: a point nobody answered lapsed, the reserve again and the stater's bond
+            // lost; one that landed after the last time to dispute dismissed, the call again.)
+            EitherObj::CallPointed { r, seed, q, said } if keep && (faced(&r.sid) || w.me.contains(&q.st.stater_key) || w.me.contains(&q.disputer)) && (landed as i64 > q.st.last_dispute() || landed as i64 + q.st.dispute_period <= now) => {
+                let st = &q.st;
+                let late = landed as i64 > st.last_dispute();
+                one_coin(pool).and_then(|c| {
+                    let s = script(w, &en.l.lib, "KpfStmtDisputePoint", node)?;
+                    let obj = OLive { daa: landed, ..live(&en.l, *q) };
+                    if late {
+                        let b = tb::bilateral_dismiss(&en.l.lib, &obj, &s, w.funder, payer(w, &c)).map_err(e)?;
+                        println!("dismiss: the dispute of the call {} landed after the last time to dispute: the call again", en.path);
+                        send(w, node, "statement dismiss", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Call { r: *r, seed: *seed, st: st.again(), said: said.clone() }), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+                    } else {
+                        let b = tb::bilateral_lapse(&en.l.lib, &obj, &s, payer(w, &c)).map_err(e)?;
+                        println!("lapse: nobody answered the point {} of the call {} within the period: reserve {} again, the stater's bond lost (half to the disputer)", q.point, en.path, &to_hex(&r.sid)[..16]);
+                        send(w, node, "statement lapse", b, Some(Bound::Race), &en.l.lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: *r, seed: *seed }), None), Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+                    }
+                })
+            }
+            EitherObj::CallPointed { q, .. } if q.point != 0 && w.me.contains(&q.st.stater_key) => {
+                alarms.push(format!("a {} of your call is disputed ({}): answer it by DAA {} (KpfResAnswerRow, or KpfResAnswerPrice with the committee's price note of DAA {}), or it lapses and your bond is lost", if q.point >= kpf_protocol::reserve::trace_price_point(0) { "price" } else { "row" }, en.path, landed as i64 + q.st.dispute_period, q.st.t0));
+                continue;
             }
             EitherObj::CallPointed { r, seed, q, said } if watch && q.point == 0 && (faced(&r.sid) || w.me.contains(&q.st.stater_key)) => {
                 let st = &q.st;
