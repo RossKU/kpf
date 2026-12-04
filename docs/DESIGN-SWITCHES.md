@@ -3031,3 +3031,202 @@ the last round).
 `CARGO_BUILD_JOBS=2 cargo test --workspace --jobs 2 --no-fail-fast` in this worktree with the new file: 1,317 passed,
 0 failed, 0 ignored (the sum of every `test result` line; 7 of them this review's). The brief's 1,280 was counted
 otherwise or elsewhere. Nothing else in the tree was changed.
+
+## T38's findings corrected, and the net's twin (4 December 2026; one builder; read by no reviewer)
+
+Built on `e8d8cff` (reviews T38a and T38b and their tests), in the main checkout, nothing committed by the builder. No
+node was touched; nothing here ran on testnet-10. (m) measured at the engine or by the compiler, with where; (c)
+computed. Words: side A and side B; "the payer" and "the payee" name the side that pays or is paid a sum, never a kind
+of party. Where this section and an older one of this page disagree (B.4's table of the net's twin, B.5 items 6 and 8,
+"As built, B.5" departure 3, "As built, Part B": "not built"), this section holds.
+
+### What was done, and where
+
+**T38a-1 and T38a-2** (`crates/kpf-cli/src/bwatch.rs`, `bilateral_cmds.rs`). `bwatch::candidates` rebuilds a merge by
+`KpfBiMergeHoldingFee` as it rebuilds one by `KpfBiMerge` (`Bilateral::merge_fee` of each order of the two positions),
+so the watch's walk and the Indexer read the merged position and a delegate watches it. `position merge` of positions
+with a fee goes through `sent_or_partial` with the key swap the merge of no fee uses: `--both --partial FILE` with one
+key writes it for the other to sign last (`key sign`). Turned: `auditT38_cli.rs`
+(`t38a_1_and_2_a_fee_merge_is_rebuilt_by_the_indexer_and_written_for_the_other_key`).
+
+**T38b-1** (`crates/kpf-protocol/src/holding.rs` `merged` first, then `contracts/KpfBackedNet.sil`). Every rounding of
+a net of a position with one side behind a reserve is against side A, who alone sends it. The merged unit is the least
+that charges the summed units no less a day than the two (`c`), of their sign: never nothing where `c` is not (a net
+written with no fee where the two charge one is refused at the engine), never above the larger of the two units. Its
+clock is `K` ticks before the fee legs' one end, `S` what the two owe there:
+- where side A pays, `K = ceil(1000 S / c)`: the merged leg owes at the end no less than the two, and from the later
+  clock on no less but a tick's fee and 3 sompi (the end's tick grid and the legs' own differ once; it does not repeat);
+- where side B pays, `K = floor(1000 S / d)`, `d` the merged leg's own day: it owes at the end no more than the two and
+  at most a tick's fee of `d` and a sompi less, which is all a net leaves in side B's basis, and at no time more than
+  the two but 2 sompi (departure 1).
+
+Turned: `auditT38_resfee.rs` (`t38b_1_a_net_of_a_cheap_unit_forgives_nothing`: in the reviewer's market of a 400-sompi
+unit, two legs owing 900 KAS to their end net to one owing 900 KAS where side B pays, nothing left in its basis, and
+1,200 KAS where side A pays; the fee leg netted with a leg of no fee keeps its unit; and
+`t38b_1_parts_and_nets_of_ones_own_leg_gain_nothing_over_a_thousand_cycles`: the reviewer's tick farm, one cycle at the
+engine and 1,000 by the model, owes to the end never less than the leg did; over 1,000 random legs of either payer a
+part and a net never lower what side A pays to the end beyond the part's own sompi, and the net alone never does).
+`holding_model.rs`'s test of a net is written again on the rule (8,000 random pairs).
+
+**T38a-3** (`fee_leg_ok` first, then `contracts/KpfBiAnswerRowHoldingFee.sil`). The row's twin holds a fee leg's entry
+above zero and within its limit, and the limit at most `MARGIN_MAX`, with the other bounds: outside them the row is
+wrong. Turned: `auditT38_bifee.rs` (the row of an entry of 2^62 and the row of a limit of `i64::MAX` are each answered
+wrong, the right verdict refused).
+
+**T38a-4, T38a-5, T38a-6, T38b-2, T38b-3, T38b-4** (the tool).
+- T38a-4: `offer take` of a position with a fee is refused without `--daa` or a node; it says every fee leg's fee, day
+  and what is owed to the present, and the side's equity with the fees owed (`bilateral::due_at_t`); `buy` and `sell`
+  rank and cross an offered side by its effective entry with the fee owed to the present
+  (`BilateralOffer::effective_entry_at`); `book` does where `--now` or `--daa` is given and says it does not where
+  neither is; `position hand-over` says that the side goes with its fee and what is owed, and the fee lines.
+- T38a-5: `order place` says "at most X KAS a day" to a long and "at least" to a short (the match's price, within both
+  limits, sets the unit), and the days a payer's margin lasts "at least" (a long) or "at most" (a short).
+- T38a-6: `show` says "(the long pays where the fee is above zero, the short where it is below)". Turned:
+  `auditT38_cli.rs` (`t38a_6_show_of_a_fee_below_zero_says_the_rule_of_both_signs`).
+- T38b-2: `book` says a bid's second switch in its column: the fee it takes or asks and the DAA its fills count to.
+- T38b-3: a leg with a fee whose time is not known is not valued as owing nothing: `offer place --unit-price` is refused
+  without `--now` or a node, `book` sets such an offer beside the book, `buy` and `sell` pass it over with why, and the
+  loop's valuation of an offer says it is not valued.
+- T38b-4: the loop says a fee that ended once (the round that first sees it), and of a callable reserve the sum of the
+  bounds of the fees it pays in the folder's positions and whether the price alone makes it callable.
+
+### The net's twin, `KpfBiNetHoldingFee` (built)
+
+The model first (`crates/kpf-protocol/src/bilateral.rs`: `net_fees`, `Bilateral::net_fee`, `net_fee_full`,
+`net_fee_time`), then the script (`contracts/KpfBiNetHoldingFee.sil`), its builder (`bilateral_build::bilateral_net_fee`,
+`_as`, `nets_fee_of`), the tool (`leg net` of a flagged position: `net_fee_cmd`; the loop's net job takes flagged
+positions by `nets_fee_of`, its copy found by `--net-fee-script`, or in `--scripts`), and the readers
+(`bwatch::candidates`, branch "KpfBiNetHoldingFee": who signed and `t` are read from its arguments). It is `KpfBiNet`
+with the legs' fees; its price part is `KpfBiNet`'s line for line. For the pair at `ia < ib`, each leg of 111 or 129
+bytes (a mask), with `qa`, `qb` what each is charged a day (of its whole size where the two become one, of the units
+that cancel where they cancel), above zero where side A pays:
+
+| The pair | What the fees do | A time read | Signed by |
+|---|---|---|---|
+| Both carry a fee | the leg of the earlier clock pays what its units owe from it to the later clock, the whole ticks between and the count rounded against its payer unless its payee signs; refused where the clocks are more than 10^6 ticks apart | none | as `KpfBiNet` |
+| One direction | one leg, its fee the two days summed (`qa + qb`, one payer or two) from the later clock: the least unit that charges the summed units no less a day, or where its payee signs the greatest that charges no more; one at the least, the limit over 200 at the most, the leg an eighth of a leg's bound; no fee where the two days cancel | none | as `KpfBiNet` |
+| Opposite directions, owing each other nothing on balance (`qa + qb = 0`: the same signed fee, or no fee) | the cancelled units stop their fees; what is left of the larger keeps its fee and its clock | none | as `KpfBiNet` |
+| Opposite directions, a fee on balance | as above, and the cancelled units' balance is paid from the later clock to `t`, an argument at or after that clock and not after the coin shown landed, rounded down | `t` | the side it is paid to (alone or with the other) |
+
+Each sum is rounded against its payer unless its payee signs; where both sign, each is rounded down (the brief's point
+(1); for nobody's signature, departure 4). The input shown lands at or after both fee legs' clocks. No margin falls
+below nothing. The count keeps the mark and the flag (`left + 1000 k`).
+
+**Shown** (`crates/kpf-protocol/tests/bilateral_fee_net.rs`, four tests):
+- `net_twin_against_the_model_engine`: 48 random pairs (one direction or two; fees of either sign or none; clocks up to
+  30 days apart; whole and part units; a third leg sometimes; nobody, A, B or both signing; `t` random from the later
+  clock to the coin's landing): every net the model takes is accepted at the engine as the model writes it, and refused
+  with a margin a sompi off, the merged leg's fee a unit more or less, or its clock a tick earlier or later; every net
+  the model refuses for want of the payee's signature is refused by the script.
+- `net_twin_reads_a_time_only_with_its_receivers_signature_engine`: a fee on balance between two cancelled legs is not
+  netted by nobody nor by its payer alone; by its receiver alone it is, paid 19 days of 6,000 sompi to its `t`; an
+  earlier `t` pays the receiver less, never more; `t` before the later clock or after the coin is refused; a `t` where
+  nothing is owed is refused; two legs of the same signed fee that cancel net by nobody from the clocks alone, and,
+  where they are all the position has, end it with the earlier clock's two days paid.
+- `the_flag_stays_where_the_last_fee_leg_is_netted_away_engine`: two legs of one direction whose fees of two payers
+  cancel to a day of nothing net to a leg of no fee; the position keeps the flag with no fee leg, is a position by the
+  check, is netted again by the twin and merged by the merge's twin; `KpfBiMerge` refuses it.
+- `net_twin_owes_no_less_than_the_two_unless_its_payee_signs_model`: 20,000 random pairs. One direction, one payer:
+  from the later clock on, what the payer pays (at the net and by the merged leg) is no less than what the two legs
+  would have counted, within 2 sompi, unless its payee signs (then no more, within 2 sompi). Two payers: within a sompi
+  a unit a day and a tick's fee of the earlier leg. Opposite directions: at `t`, the cancelled units are paid as the two
+  would count them, within a tick's fee and 4 sompi. Where no time is read, the net is the same whenever its coin
+  landed; where `t` is read, an earlier `t` pays its receiver no more.
+- The command line (`crates/kpf-cli/tests/auditT38_cli.rs`,
+  `the_nets_twin_by_leg_net_and_the_loop_rebuilt_by_the_indexer`): the two fee positions merged by both keys, `leg net`
+  says what the fees move and write, A's loop (`executor run --dir DIR --jobs net`) nets the merged position by
+  nobody's signature, and the Indexer reads the chain to it and rebuilds the netted position, the very one the loop
+  wrote.
+
+### Sizes and stacks (m)
+
+| Script | Bytes before | After | Arguments | Stack at its deepest run measured, of 244 |
+|---|---|---|---|---|
+| `KpfBiNetHoldingFee` (new) | | 6,902 (`KpfBiNet` 3,843; B.4's estimate about 4,350) | 15 (B.4: 13) | 184 over 92 nets at the engine, a run of the engine test with 140 random pairs (it keeps 48 for the suite's time); `KpfBiNet` 148 |
+| `KpfBackedNet` | 2,344 | 2,400 | 12 | 85 (84 before), each of the four ways the sign falls and a fee leg with one of none (`holding_engine.rs`) |
+| `KpfBiAnswerRowHoldingFee` | 2,894 | 2,978 | 20 | 153 (152 before) over 480 random rows (`bilateral_fee.rs`) |
+
+The largest net by the twin measured is a transaction of 8,521 bytes (m: the engine test); a net by `KpfBackedNet` is
+3,774 bytes where it was 3,714, a row answered by the row's twin 4,470. The library of both is 94
+(`bilateral_lib_names`; `BILATERAL` 19): its genesis of one copy each is 8,531 bytes, storage mass 422,238 of 500,000 at
+9 KAS a copy (the tool's least, `bilateral_lib_copy_least`: (94 + 2) x 4 x 10^12 / 450,000 is 8.53 KAS), 475,031 at 8
+KAS, and 542,849 at 7 KAS, refused (m: `fee_library_of_94`). A library of 93, 92 or 89 written before is still read; one with
+the net's twin and not the merge's is refused (`bilateral_lib_check`). Pins moved: the bilateral manifest and
+`SHA256SUMS`, the default manifest and `SHA256SUMS` (`KpfBackedNet`), the counts of 93 in the tool's words and in five
+command-line tests, the Indexer's copies (95), and `fee_library_of_94`.
+
+### Departures, and why
+
+1. **T38b-1, where side B pays: the unit is rounded up too, and `K` is counted at the merged day.** The reviewer's fix
+   kept the as-built rounding there (the greatest unit, `K` at the two's day). That leaves a sompi a unit a day for the
+   whole term in side B's basis for good, a third of the fee in the reviewer's cheap market (300 KAS), where the brief
+   asks for no more than rounding. Rounded up and counted at its own day, the merged leg's bound is the two's within a
+   tick's fee of its day, and at every time it owes no more than the two but 2 sompi: the rounding falls on side A, the
+   payee and the sender, whose fee runs on a later clock at a higher day.
+2. **T38b-1, where side A pays: `K` is counted at the two's day, rounded up**, not at the merged day. Counted at its own
+   day it would owe the end's sum and less than the two before the end, by `(d - c)` a day; counted at `c` it owes no
+   less at any time, and at the end up to `(d - c)` a day more: 1,200 KAS where the two owed 900 in the reviewer's cheap
+   market (a sompi a unit a day is a third of a unit's fee there; under 0.0002 KAS a day with the default limit). It is
+   side A's own rounding, by its own net.
+3. **The net's twin pays the earlier clock's fee to the later clock at the net**, where B.4 folded it into the merged
+   leg's clock (no margin moved). The fold puts a clock before the legs' own (below nothing near the chain's start) and
+   is a different rule for one payer, two payers and opposite legs; paying it gives one rule for all, needs no time, and
+   moves a fee already counted in every statement's trace into the margins (each side's equity unchanged but the
+   rounding). Where it would take a margin below nothing the net is refused.
+4. **Who signs, and the rounding where nobody does.** The brief's (1) is "against the side that sends the net alone;
+   where both sign, down". Built as one rule per sum: rounded against its payer unless its payee signs. With one side
+   signing that is (1); with both, down; with nobody (a delegate's job), against the payer, B.2's rule for a side whose
+   margin is in the position.
+5. **Two payers of one direction need no time and no particular signature** (B.4 asked the payee of the larger day to
+   sign and read `T`). What the two owe from the later clock on is linear in time with the summed day, so the merged
+   leg counts it from that clock and no time a sender picks changes it; SB-9's "the amount owed to `T`" moves with `T`
+   only where nothing carries the rest after `T`.
+6. **`t` is an argument, held at or after the later clock and not after the coin shown landed**, not that coin's
+   landing itself: an early `t` is as possible either way, and only its receiver signs it; as an argument the chain's
+   readers rebuild the net from what the transaction shows.
+7. **The merged unit at most the limit over 200** in the script as in the row's twin: where the payee signs and the
+   merged leg is below a whole unit, the greatest unit can pass it and the net is refused (the least, where it does not
+   sign, never does).
+8. **A flagged position with no fee leg** stays with the twins (point (2)); the built `KpfBiNet` still nets one at the
+   script (it reads legs of 111 bytes and carries the count), which moves no fee; the tool sends the twin, and the
+   readers rebuild either.
+9. **`leg net --withdraw-surplus`** is refused on a position with a fee (withdraw after the net lands).
+10. **The row's twin grew 84 bytes, not about 25**: a local for the entry, read once, where the reviewer's estimate read
+    it in each comparison (that was 152 bytes).
+
+**What point (2) costs** (the flag stays once a position had a fee leg). Such a position is merged only by both keys
+(`KpfBiMergeHoldingFee`): no merge by nobody's signature or one side's, so the loop's merge job passes it by; it is
+netted by the twin, 6,902 bytes where `KpfBiNet` is 3,843, about 3,060 bytes more a net (0.006 KAS at the least rate,
+c); the tool says "a holding fee" of it in `show` and notes that no leg carries one. Nothing is counted: no fee leg, no
+fee; its rows are answered by `KpfStmtAnswerRow` as any leg of 111 bytes.
+
+### What is left
+
+- No reviewer has read the twin, the changed `KpfBackedNet` and the row's twin's bounds, nor the tool's new words.
+- An object stays under the library it was made in: a reserve-backed position of a library made before this keeps the
+  old `KpfBackedNet` (its nets round as T38b-1 found), and a bilateral position of a library of 93 the old row's twin
+  and no net's twin (the tool says so of the library). Both changes are of libraries made from now on.
+- A run on testnet-10 with a library of 94 (B.9's piece 5).
+- A net of two fees of two ends with one side behind a reserve (B.5's departure 1), the payout limit, and both sides
+  behind reserves: as before.
+- Counts capped at 10^6 ticks from two clocks cap at two times; the property tests stay within 900 days.
+- `python tools/check-sil-comments.py` holds the code lines of every script to `HEAD` (rule 7): until this is
+  committed it names the code lines changed in `KpfBackedNet` and `KpfBiAnswerRowHoldingFee` and nothing else.
+
+### What only a node can show
+
+- A net by the twin landing (8.5 KB at the most measured), its mass and fee; a merge of fee positions written by one
+  key and signed last by the other with `key sign`.
+- The loop's net job and the Indexer on a chain that moves, with a fee net among the transactions they walk.
+- `KpfBackedNet`'s rounding landing as the model says, and the tool's new words with a node's present.
+
+### The test counts
+
+`CARGO_BUILD_JOBS=2 cargo test --workspace --jobs 2 --no-fail-fast` (m): at the start 1,297 tests, 1,295 passed and 2
+failed (`the_manifest_and_the_checksums_agree_with_the_sources` and
+`the_models_hashes_and_scripts_are_the_ones_the_engine_tests_use` read the scripts' sources while they run, and two
+sources were being edited during that run); after this work 1,302 passed, 0 failed: the 1,297 and five new
+(`bilateral_fee_net.rs` four, `auditT38_cli.rs` one). The tests that showed T38a-1, T38a-2, T38a-3, T38a-6 and T38b-1 are
+turned in place (three renamed), none removed. `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh
+compile. `python tools/check-words.py`: clean over its living set and this section. `python tools/check-sil-comments.py`:
+97 files, rules 1, 3 and 5 clean; rule 7 names the two scripts whose code changed, until it is committed.

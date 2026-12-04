@@ -20,14 +20,14 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use silverscript_abi::SilAbiArtifact;
 
-/// The eighteen scripts, in the order a library's genesis writes them after the default library's: step 1's five, then
+/// The nineteen scripts, in the order a library's genesis writes them after the default library's: step 1's five, then
 /// step 2's five (docs/DESIGN-BILATERAL-STEP2.md 0, with its section 10: no `KpfTOver2`), then the two of several legs
 /// (docs/DESIGN-STEP2-LEGS.md 0), then the offered side's two (docs/DESIGN-STEP3-OFFERED.md 2.2 and 2.3), then the three
-/// twins of a holding fee (docs/DESIGN-SWITCHES.md, B.9's first piece), then the merge's twin (its piece 6).
-pub const BILATERAL: [&str; 18] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"];
+/// twins of a holding fee (docs/DESIGN-SWITCHES.md, B.9's first piece), then the merge's twin and the net's (its piece 6).
+pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/bilateral/manifest.json");
-const TEXTS: [(&str, &str); 18] = [
+const TEXTS: [(&str, &str); 19] = [
     ("KpfOrderPlace", include_str!("../../../contracts/artifacts/bilateral/KpfOrderPlace.json")),
     ("KpfOrderMatch", include_str!("../../../contracts/artifacts/bilateral/KpfOrderMatch.json")),
     ("KpfOrderCancel", include_str!("../../../contracts/artifacts/bilateral/KpfOrderCancel.json")),
@@ -46,6 +46,7 @@ const TEXTS: [(&str, &str); 18] = [
     ("KpfBiAnswerRowHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerRowHoldingFee.json")),
     ("KpfBiAnswerPriceHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerPriceHoldingFee.json")),
     ("KpfBiMergeHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiMergeHoldingFee.json")),
+    ("KpfBiNetHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiNetHoldingFee.json")),
 ];
 
 #[derive(Clone, Debug, Deserialize)]

@@ -57,8 +57,8 @@ of both forms read the form from the file; these are the bilateral form's flags
     unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
     counts at --fee-rate (the relay floor of 100 where it is not said).
   library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   a library of the default
-                   library's 75 scripts, the fourteen, four twins of a holding fee and the ten of a reserve on either
-                   side (103, and a second take; 10 KAS a copy unless --carrier),
+                   library's 75 scripts, the fourteen, five twins of a holding fee and the ten of a reserve on either
+                   side (104, and a second take; 10 KAS a copy unless --carrier),
                    and a bilateral registry
                    of it, anchors of tag 28 (with --lib: a registry of that library alone). It has no fee pool: the
                    oracle fee of each operation stays in the copy it used
@@ -106,8 +106,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    B.9): this side pays N basis points of the entry's notional a day (two decimals, 50 at the most;
                    below zero, what it is paid; 0 the book of no fee). Its position's one leg carries the fee, counted
                    from the later order's landing and paid at each withdrawal, close or liquidation; it is matched by
-                   KpfOrderMatchHoldingFee alone, merged by both keys alone (KpfBiMergeHoldingFee) and not netted
-                   (not built). A book the market file
+                   KpfOrderMatchHoldingFee alone, merged by both keys alone (KpfBiMergeHoldingFee) and netted by
+                   KpfBiNetHoldingFee (`leg net`). A book the market file
                    does not name (none and `fee_book_bps` each way, 1 bp where it says none) is refused unless --force
   order match      (--long FILE --short FILE | --dir DIR) [--units N] [--price KAS] [--past-expiry] [--small]
                    anyone: two crossing orders become a bilateral position; the tips are the sender's. --dir: the
@@ -200,7 +200,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    netted (the counter margins scaled down by what cancels) or combined; two that cancel whole end the
                    position; who signs as for `position merge`. After a netting each side's surplus at the price is
                    offered; --withdraw-surplus withdraws the funder's side's in the same pass (held as `position
-                   withdraw` is)
+                   withdraw` is). A position with a holding fee is netted by KpfBiNetHoldingFee (docs/DESIGN-
+                   SWITCHES.md, its last section): two fee legs pay the earlier clock's fee to the later clock, two
+                   of one direction keep the two days summed, two that cancel and owe each other a fee on balance pay
+                   it to the coin's landing and are signed by the side it is paid to (--alone or --both); each sum is
+                   rounded against its payer unless its payee signs; no --withdraw-surplus
   key sign         --tx PARTIAL.json --key YOURS --lib GENESIS-tx.json --price KAS --node URL --submit   the leaver of
                    a hand-over signs last and lands it
   offer place      --position FILE --price KAS [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS]
@@ -316,7 +320,7 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
         let a_pays = f.a_pays(l);
         let day = f.day(l);
         let bps = if l.entry > 0 { fmt_units(f.fee.unsigned_abs() as i128 * 1_000_000 / l.entry as i128, 100) } else { "?".into() };
-        let mut line = format!("  leg {}: a holding fee of {} sompi a unit a day ({bps} bp of its entry), {} KAS a day: {} pays {} (the {} pays where the fee is above zero); counted from DAA {}", i + 1, f.fee.abs(), fmt_kas(day as i128), if a_pays { "A" } else { "B" }, if a_pays { "B" } else { "A" }, if f.fee > 0 { "long" } else { "short" }, f.from);
+        let mut line = format!("  leg {}: a holding fee of {} sompi a unit a day ({bps} bp of its entry), {} KAS a day: {} pays {} (the long pays where the fee is above zero, the short where it is below); counted from DAA {}", i + 1, f.fee.abs(), fmt_kas(day as i128), if a_pays { "A" } else { "B" }, if a_pays { "B" } else { "A" }, f.from);
         if let Some(t) = now {
             let (owed, _) = f.paid_to(l, t);
             let left = kpf_protocol::bilateral::FEE_TICKS_MAX - f.ticks(t);
@@ -334,7 +338,8 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 93 scripts (or the 89 or 92 of a library written before the twins of a holding fee) and nothing else
+/// 104 scripts (or the 89, 92, 93 or 94 of a library written before the twins of a holding fee or the ten of a reserve on
+/// either side) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
 pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
@@ -348,10 +353,10 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let tx = tx_file(v)?;
     let id = tb::bilateral_lib_check(&tx).map_err(|x| format!("{v}: {x}"))?;
     let made = tb::bilateral_lib_scripts(&tx, 0);
-    let (fee, merge) = (tb::lib_has_fee(&made), made.iter().any(|s| s.s == tb::MERGE_TWIN));
+    let (fee, merge, net_fee) = (tb::lib_has_fee(&made), made.iter().any(|s| s.s == tb::MERGE_TWIN), tb::lib_has_net_fee(&made));
     // (A library with the ten of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
-    let nine = if tb::lib_has_either(&made) { kpf_protocol::either_artifacts::EITHER.len() } else { 0 };
-    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{}", to_hex(&id), nine + if merge { 93 } else if fee { 92 } else { 89 }, if merge { "" } else if fee { " (written before the merge's twin: a position with a holding fee is not merged in it)" } else { " (written before the twins of a holding fee: no fee book is of it)" });
+    let ten = if tb::lib_has_either(&made) { kpf_protocol::either_artifacts::EITHER.len() } else { 0 };
+    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{}", to_hex(&id), ten + if net_fee { 94 } else if merge { 93 } else if fee { 92 } else { 89 }, if net_fee { "" } else if merge { " (written before the net's twin: a position with a holding fee is not netted in it)" } else if fee { " (written before the merge's twin: a position with a holding fee is not merged in it)" } else { " (written before the twins of a holding fee: no fee book is of it)" });
     Ok(id)
 }
 
@@ -614,7 +619,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts and a second copy of KpfResTakeLeg: the ten of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts and a second copy of KpfResTakeLeg: the ten of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)
@@ -739,8 +744,13 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
         let day = kpf_protocol::bilateral::worth(left, unit, scale);
         let w = kpf_protocol::bilateral::worth(left, o.price, scale);
         let line_at = (w as i128 * (tpl.t.mmr_bps - tpl.t.g_bps).max(0) as i128 / 10_000) as i64;
-        let lasts = if mine > 0 && day > 0 && margin > line_at { format!("; at a constant price your margin above the maintenance less the tolerance lasts {} days", (margin - line_at) / day) } else { String::new() };
-        println!("HOLDING FEE: {} of the entry's notional a day: {} KAS a day at this size and your limit ({} sompi a unit), counted from the later order's landing, paid at each withdrawal, close or liquidation; a fee you are paid is paid no further than the other side's margin{lasts}", if mine > 0 { format!("you pay {} bp", crate::entrance::bp2(mine)) } else { format!("you are paid {} bp", crate::entrance::bp2(-mine)) }, fmt_kas(day as i128), unit);
+        // (Review T38a-5: the unit's fee is of the match's price, which its sender picks within both limits: a long's
+        // limit is the most it matches at, a short's the least. So a long pays or is paid at most what its limit says,
+        // a short at least; and a payer's margin lasts the fewer days the higher the price.)
+        let long = side_way == LONG;
+        let (most, way_of_price) = if long { ("at most", "at or below") } else { ("at least", "at or above") };
+        let lasts = if mine > 0 && day > 0 && margin > line_at { format!("; at a constant price your margin above the maintenance less the tolerance lasts {} {} days", if long { "at least" } else { "at most" }, (margin - line_at) / day) } else { String::new() };
+        println!("HOLDING FEE: {} of the entry's notional a day: {most} {} KAS a day at this size ({} sompi a unit at your limit; the match's price, {way_of_price} your limit, sets it), counted from the later order's landing, paid at each withdrawal, close or liquidation; a fee you are paid is paid no further than the other side's margin{lasts}", if mine > 0 { format!("you pay {} bp", crate::entrance::bp2(mine)) } else { format!("you are paid {} bp", crate::entrance::bp2(-mine)) }, fmt_kas(day as i128), unit);
         println!("{}", crate::entrance::FEE_NO_NET);
     }
     // What the order's position will be, said before it is placed (WHOLE 4.7).
@@ -1024,7 +1034,8 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
                     BilateralObj::Position(x) if o.of_position(x) && y.lib == l.lib && y.f.covenant_id == l.f.covenant_id => Some((p, x)),
                     _ => None,
                 }) else { continue };
-                let ([g], Some(long), Some(at)) = (x.legs.as_slice(), o.side_long(x), o.effective_entry(x)) else { continue };
+                // (Its effective entry counts the holding fee owed to the present: review T38a-4.)
+                let ([g], Some(long), Some(at)) = (x.legs.as_slice(), o.side_long(x), o.effective_entry_at(x, now)) else { continue };
                 if g.market != market || long != buy || !crosses(at, limit) {
                     continue;
                 }
@@ -1797,6 +1808,14 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     if x.legs.len() > 1 {
         println!("the side of all {} legs is handed on whole. {}", x.legs.len(), legs_limits(x.t.late_daa, x.dispute_period));
     }
+    // (Review T38a-4: a holding fee goes with the side, and with it what is owed since its clock: B.3's table.)
+    if x.has_fee() {
+        let now_t = if node.is_some() { Some(now(a, &mut node)? as i64) } else { None };
+        println!("the side is handed on with its holding fee: the newcomer pays or is paid what is owed since each fee leg's clock, and the fee from now on{}", if now_t.is_none() { " (with --node, what is owed to the present is said)" } else { "" });
+        for line in fee_lines(&x, now_t) {
+            println!("{line}");
+        }
+    }
     let made = [Made2::Obj(0, BilateralObj::Position(next.clone()), None), Made2::Script(1, "KpfBiHandOver")];
     let Some(path) = a.get("partial") else {
         let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
@@ -1981,7 +2000,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
@@ -2278,22 +2297,27 @@ fn merge_fee_cmd(a: &Args, net: Network, node: &mut N, (l1, x1): (Loaded, Bilate
         return Err(format!("REFUSED: {why}. Nothing is sent"));
     }
     if a.has("alone") || !a.has("both") {
-        return Err("REFUSED: a bilateral position with a holding fee is merged by both keys alone (KpfBiMergeHoldingFee: the flag says that a fee is there, not who pays it): give --both and both keys (--key twice, or the funder and --key)".into());
+        return Err("REFUSED: a bilateral position with a holding fee is merged by both keys alone (KpfBiMergeHoldingFee: the flag says that a fee is there, not who pays it): give --both and both keys (--key twice, or the funder and --key), or --both --partial FILE for the other to sign last".into());
     }
     let script = script_in(a, &l1.lib, "KpfBiMergeHoldingFee", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
-    if !(keys.has(&x1.a_key) && keys.has(&x1.b_key)) {
-        return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key)".into());
+    if !a.has("partial") && !(keys.has(&x1.a_key) && keys.has(&x1.b_key)) {
+        return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key); or --partial FILE for the other to sign last".into());
     }
-    let (b, one) = tb::bilateral_merge_fee(&l1.lib, &s1, &s2, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (r, lib) = (rate(a)?, l1.lib);
+    let (_, one) = tb::bilateral_merge_fee(&lib, &s1, &s2, &script, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
+        let sw = |x: &OLive<Bilateral>| OLive { s: Bilateral { a_key: f(x.s.a_key), b_key: f(x.s.b_key), ..x.s.clone() }, ..x.clone() };
+        tb::bilateral_merge_fee(&lib, &sw(&s1), &sw(&s2), &script, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+    };
     println!("one bilateral position of {} legs with a holding fee (KpfBiMergeHoldingFee, signed by both keys): {}", one.legs_n(), legs_line(&one));
     for line in fee_lines(&one, None) {
         println!("{line}");
     }
     println!("WHAT THE MERGE DOES TO A PAYER (docs/DESIGN-SWITCHES.md, B.7 row 9): the one position is liquidated as a whole: the payer's margin of both carries its fee, so its liquidation comes later and more fee is paid before it; its fee is the largest leg's; and a leg of no fee is liquidated with it. --apart keeps a fee position on a key of its own");
     println!("A's margin {} KAS, B's {} KAS; nothing promised; the position cooldown is DAA {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), one.cooldown);
-    let sg = b.sign(&keys).map_err(e)?;
-    sent(a, "position merge", &sg, net, node, &l1.lib, &[Made2::Obj(0, BilateralObj::Position(one), None), Made2::Script(2, "KpfBiMergeHoldingFee")])
+    let made = [Made2::Obj(0, BilateralObj::Position(one.clone()), None), Made2::Script(2, "KpfBiMergeHoldingFee")];
+    sent_or_partial(a, "position merge", &mk, &keys, net, node, &lib, &made, &[BilateralObj::Position(x1), BilateralObj::Position(x2), BilateralObj::Position(one)])
 }
 
 /// `leg net`: two legs of one market of `--position` (`--legs I,J`, from 0, or the tool's pair: opposite ones first)
@@ -2309,7 +2333,7 @@ pub fn net_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     if x.flagged() {
-        return Err(crate::entrance::NET_FEE_NOT_BUILT.into());
+        return net_fee_cmd(a, net, &mut node, l, x);
     }
     let landed = l.f.known_daa()?;
     let (ia, ib) = match a.get("legs") {
@@ -2426,6 +2450,99 @@ pub fn net_cmd(a: &Args) -> R<()> {
     take_surplus(a, net, &mut node, &lib, &keys, fk, &sg, &y, side, amount, &prices, t0)
 }
 
+/// `leg net` of a position under the count's flag of a holding fee (`KpfBiNetHoldingFee`; docs/DESIGN-SWITCHES.md, its
+/// section on the net's twin), signed as `leg net` is (nobody, `--alone`, `--both`). Where the pair's cancelled units owe
+/// each other a fee on balance it is paid to the landing of the latest coin shown, and only the side it is paid to signs
+/// for it (`--alone` with its key, or `--both`). Each sum is rounded against its payer unless its payee signs. Before it
+/// is signed: what each fee moves and writes.
+fn net_fee_cmd(a: &Args, net: Network, node: &mut N, l: Loaded, x: Bilateral) -> R<()> {
+    if a.has("withdraw-surplus") {
+        return Err("REFUSED: --withdraw-surplus is not built with a net of a position with a holding fee: withdraw after the net lands (`position withdraw`). Nothing is sent".into());
+    }
+    let landed = l.f.known_daa()?;
+    let (ia, ib) = match a.get("legs") {
+        Some(s) => {
+            let v: Vec<usize> = s.split(',').map(|t| t.trim().parse::<usize>().map_err(|_| format!("--legs I,J: `{s}`"))).collect::<R<Vec<_>>>()?;
+            let [i, j] = v.as_slice() else { return Err("--legs I,J names two legs".into()) };
+            (*i.min(j), *i.max(j))
+        }
+        None => x.net_pair().ok_or("REFUSED: the position has no two legs of one market to net or combine. Nothing is sent")?,
+    };
+    let ep = x.net_entry(ia, ib).ok_or("REFUSED: the two legs have no combined entry within their limit. Nothing is sent")?;
+    if !a.has("alone") && !a.has("both") && !x.never_stated() {
+        return Err("REFUSED: a side of this position has stated (its cooldown is odd): it is netted by the other side's key alone (--alone: your key, where your own cooldown is nothing or even) or by both keys (--both). Nothing is sent".into());
+    }
+    let script = script_in(a, &l.lib, "KpfBiNetHoldingFee", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let held = l.f.amount as i64;
+    // (The time the cancelled units are paid to: the latest coin's landing, where they owe a fee on balance.)
+    let latest = fu.iter().map(|c| c.daa as i64).max().unwrap_or(0);
+    let t = x.net_fee_time(ia, ib, latest);
+    let by = by_of(a, &x, &keys, &|by| x.net_fee(held, ia, ib, ep, t, landed as i64, i64::MAX, by).err().map(|m| m.to_string()))?;
+    if let Err(why) = x.net_fee(held, ia, ib, ep, t, landed as i64, i64::MAX, by) {
+        let hint = if why.to_string().contains("the side it is paid to signs") { " (--alone with the key of the side it is paid to, or --both)" } else { "" };
+        return Err(format!("REFUSED: {why}{hint}. Nothing is sent"));
+    }
+    if by == By::Both && !a.has("partial") && !(keys.has(&x.a_key) && keys.has(&x.b_key)) {
+        return Err("REFUSED: --both asks A's and B's keys (--key twice, or the funder and --key); or --partial FILE for the other to sign last".into());
+    }
+    let pos = OLive { daa: landed, ..live(&l, x.clone()) };
+    let r = rate(a)?;
+    let lib = l.lib;
+    let (_, result) = tb::bilateral_net_fee(&lib, &pos, &script, ia, ib, ep, t, by, Payer { funds: &fu, change_to: fk, rate: r }).map_err(e)?;
+    let (_, fees) = x.net_fee_full(held, ia, ib, ep, t, landed as i64, i64::MAX, by).map_err(e)?;
+    let mk = |f: thb::Swap| -> R<kpf_protocol::oracle_build::OBuilt> {
+        let y = OLive { s: Bilateral { a_key: f(x.a_key), b_key: f(x.b_key), ..x.clone() }, ..pos.clone() };
+        tb::bilateral_net_fee(&lib, &y, &script, ia, ib, ep, t, by, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
+    };
+    let (la, lb) = (x.legs[ia], x.legs[ib]);
+    println!("the legs {ia} and {ib}: {} ({}); {} (KpfBiNetHoldingFee)", legs_line(&Bilateral { legs: vec![la, lb], fees: vec![], ..x.clone() }), if la.dir == lb.dir { format!("one direction: combined at {} KAS", fmt_kas(ep as i128)) } else { "opposite directions: netted".into() }, by.word());
+    alone_note(by);
+    let side = |a_pays: bool| if a_pays { ("A", "B") } else { ("B", "A") };
+    if fees.early != 0 {
+        let (p, q) = side(fees.early > 0);
+        println!("HOLDING FEE: the leg of the earlier clock pays what its units owe to the later clock: {} KAS from {p} to {q}, rounded against {p}{}", fmt_kas(fees.early.abs() as i128), if (fees.early > 0 && by.b_signs()) || (fees.early < 0 && by.a_signs()) { " (down: its payee signs)" } else { " (up: its payee does not sign)" });
+    }
+    if la.dir == lb.dir {
+        match fees.merged {
+            Some(m) => {
+                let lm = XLeg { size: la.size + lb.size, entry: ep, ..la };
+                let (p, q) = side(m.a_pays(&lm));
+                println!("HOLDING FEE: the combined leg's fee is the two days summed: {} sompi a unit a day, {} KAS a day, {p} pays {q}, counted from DAA {} (the later clock)", m.fee.abs(), fmt_kas(m.day(&lm) as i128), m.from);
+            }
+            None => println!("HOLDING FEE: the two legs' days cancel: the combined leg has no fee"),
+        }
+    } else if fees.cancelled.0 != 0 {
+        let (p, q) = side(fees.cancelled.0 > 0);
+        println!("HOLDING FEE: the cancelled units owed each other {} sompi a day on balance, {p} paying {q}: {} KAS paid to DAA {t} (signed by {q}: an earlier time would cost it), and nothing after", fees.cancelled.0.abs(), fmt_kas(fees.cancelled.1 as i128));
+    } else if fa_or_fb(&x, ia, ib) {
+        println!("HOLDING FEE: the cancelled units owe each other nothing on balance: what is left of the larger leg keeps its fee and its clock");
+    }
+    println!("{}", legs_limits(x.t.late_daa, x.dispute_period));
+    let mut made = vec![Made2::Script(1, "KpfBiNetHoldingFee")];
+    let mut states = vec![BilateralObj::Position(x.clone())];
+    match &result {
+        kpf_protocol::bilateral::BilateralNet::Goes(y) => {
+            println!("the position goes on with {} legs: {}; A's margin {} KAS, B's {} KAS; the counter margins {} and {} KAS (were {} and {}); the prices promised {} and {}", y.legs_n(), legs_line(y), fmt_kas(y.a_margin as i128), fmt_kas(y.b_margin as i128), fmt_kas(y.a_counter_margin as i128), fmt_kas(y.b_counter_margin as i128), fmt_kas(x.a_counter_margin as i128), fmt_kas(x.b_counter_margin as i128), fmt_kas(y.a_price as i128), fmt_kas(y.b_price as i128));
+            for line in fee_lines(y, None) {
+                println!("{line}");
+            }
+            if !y.has_fee() {
+                println!("NOTE: no leg carries a holding fee now, and the position keeps the count's flag: it is merged by both keys (KpfBiMergeHoldingFee) and netted by KpfBiNetHoldingFee, as a position with a fee is (docs/DESIGN-SWITCHES.md, its section on the net's twin)");
+            }
+            made.insert(0, Made2::Obj(0, BilateralObj::Position(y.clone()), None));
+            states.push(BilateralObj::Position(y.clone()));
+        }
+        kpf_protocol::bilateral::BilateralNet::Ends { pay_a, pay_b } => println!("the two legs were all the position had and cancel whole: the position ends; A is paid {} KAS, B {} KAS", fmt_kas(*pay_a as i128), fmt_kas(*pay_b as i128)),
+    }
+    sent_or_partial(a, "leg net", &mk, &keys, net, node, &lib, &made, &states)
+}
+
+/// Whether either of the legs `ia`, `ib` carries a holding fee.
+fn fa_or_fb(x: &Bilateral, ia: usize, ib: usize) -> bool {
+    x.fee_of(ia).is_some() || x.fee_of(ib).is_some()
+}
+
 /// Review T32-5: the funder's side's surplus withdrawn from the position a netting left (`y`, output 0 of the net `sg`)
 /// in the same pass: a withdrawal (`KpfBiState`, its copy `--withdraw-script` or found at the node) of `amount` at the prices
 /// `prices` of `t0`, funded by the net's change to the funder. Until it is out a loser's false close stakes as little
@@ -2489,11 +2606,8 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     for f in files {
         let Ok(l) = load(&f, node, net) else { continue };
         if let BilateralObj::Position(x) = l.obj.clone() {
-            // (A position with a holding fee is merged by both signatures alone, and netted by no script: passed by.)
-            if x.flagged() {
-                println!("passed by: {f}: a position with a holding fee ({})", crate::entrance::FEE_NO_NET);
-                continue;
-            }
+            // (A position with a holding fee is merged by both signatures alone: not by this loop. It is netted by the
+            // net's twin, `tb::nets_fee_of`.)
             if me.contains(&x.a_key) || me.contains(&x.b_key) {
                 let daa = l.f.daa.unwrap_or(0);
                 found.push((f, OLive { daa, ..live(&l, x) }));
@@ -2508,6 +2622,7 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     let delegate = a.has("watch-for");
     for k in &me {
         if wants.contains(&"merge") {
+            // (`merges_of` takes no position under the flag: `KpfBiMerge` refuses it, and its twin asks both keys.)
             if let Some((i, j, by)) = tb::merges_of(&lives, k).into_iter().find(|(_, _, by)| !delegate || *by == By::Nobody) {
                 println!("merge: {} and {} (one counterparty, {})", found[i].0, found[j].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key"]);
@@ -2524,15 +2639,20 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
             }
         }
         if wants.contains(&"net") {
-            if let Some((idx, (ia, ib, _, by))) = lives.iter().enumerate().find_map(|(i, x)| tb::nets_of(x, k).filter(|(ia, ib, _, by)| !delegate || (*by == By::Nobody && x.s.legs[*ia].dir == x.s.legs[*ib].dir)).map(|n| (i, n))) {
+            let nets = |x: &OLive<Bilateral>| if x.s.flagged() { tb::nets_fee_of(x, k) } else { tb::nets_of(x, k) };
+            if let Some((idx, (ia, ib, _, by))) = lives.iter().enumerate().find_map(|(i, x)| nets(x).filter(|(ia, ib, _, by)| !delegate || (*by == By::Nobody && x.s.legs[*ia].dir == x.s.legs[*ib].dir)).map(|n| (i, n))) {
                 println!("net: the legs {ia} and {ib} of {} ({})", found[idx].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "price", "feed-log", "withdraw-surplus", "withdraw-script", "t0", "force"]);
                 next.command = "leg net".into();
-                if let Some(s) = a.get("net-script") {
+                let flag = if lives[idx].s.flagged() { "net-fee-script" } else { "net-script" };
+                if let Some(s) = a.get(flag) {
                     next.set("script", s);
                 }
                 if by != By::Nobody {
                     next.set("alone", "");
+                }
+                if lives[idx].s.flagged() {
+                    next.unset("withdraw-surplus");
                 }
                 next.set("position", &found[idx].0);
                 next.set("legs", &format!("{ia},{ib}"));
@@ -2970,12 +3090,15 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     if sets.is_empty() && !a.has("force") {
         return Err("REFUSED: the side's maintenance is judged at the price before it is taken (the stayer may liquidate it at a grid time up to a max delay before): give --feed-log FILE or --price KAS, or --force".into());
     }
+    // (Review T38a-4: of a position with a holding fee what is owed is counted at the present, so it is known.)
+    if x.has_fee() && !a.has("daa") && node.is_none() {
+        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --daa N or --node URL. Nothing is sent".into());
+    }
     let now_t = if a.has("daa") || node.is_some() { now(a, &mut node)? as i64 } else { 0 };
-    if x.has_fee() {
-        let l = &x.legs[0];
-        if let Some(f) = x.fee_of(0) {
+    for (i, l) in x.legs.iter().enumerate() {
+        if let Some(f) = x.fee_of(i) {
             let taker_pays = (o.side == SIDE_A) == f.a_pays(l);
-            println!("you take over a holding fee: you {} {} sompi a unit a day; {} KAS owed to DAA {now_t} is yours{} (docs/DESIGN-SWITCHES.md, B.7 row 8)", if taker_pays { "pay" } else { "are paid" }, f.fee.abs(), fmt_kas(f.paid_to(l, now_t).0 as i128), if taker_pays { " to pay" } else { " to be paid" });
+            println!("you take over a holding fee of leg {}: you {} {} sompi a unit a day ({} KAS a day); {} KAS owed to DAA {now_t} is yours{} (docs/DESIGN-SWITCHES.md, B.7 row 8)", i + 1, if taker_pays { "pay" } else { "are paid" }, f.fee.abs(), fmt_kas(f.day(l) as i128), fmt_kas(f.paid_to(l, now_t).0 as i128), if taker_pays { " to pay" } else { " to be paid" });
         }
     }
     for (what, p) in &sets {
@@ -2991,8 +3114,8 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     show_offered(&x, &o, ol.f.amount as i64, net);
     if let Some((what, p)) = sets.first() {
-        let equity = kpf_protocol::bilateral::due_at(&x, o.side, p);
-        println!("  its equity at {what}: {} KAS, against the price asked {} KAS (and the margin added since the offer, repaid coin for coin)", fmt_kas(equity as i128), fmt_kas(o.price as i128));
+        let equity = kpf_protocol::bilateral::due_at_t(&x, o.side, p, now_t);
+        println!("  its equity at {what}{}: {} KAS, against the price asked {} KAS (and the margin added since the offer, repaid coin for coin)", if x.has_fee() { format!(" with the holding fee owed to DAA {now_t}") } else { String::new() }, fmt_kas(equity as i128), fmt_kas(o.price as i128));
     }
     println!("your watch starts before you sign: a false close right after the taking takes your margin unless it is disputed within the dispute period ({} DAA)", x.dispute_period);
     period_held(a, x.t.late_daa, x.dispute_period, "the position's terms")?;
@@ -3097,11 +3220,20 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                 }
                 let soft = if o.expiry > 0 { format!("expiry DAA {} (soft)", o.expiry) } else { "no expiry (soft: 90 days unchanged)".to_string() };
                 let to = if o.anyone() { String::new() } else { format!(", to {} alone", p2pk_address(&o.to, net)) };
-                match (o.effective_entry(x), o.side_long(x)) {
+                // (Of a side with a holding fee, the effective entry counts what is owed to --daa where it is given.)
+                let at_t = match a.get("now").or_else(|| a.get("daa")) {
+                    Some(d) => Some(d.parse::<i64>().map_err(|_| "--now is the chain's DAA score".to_string())?),
+                    None => None,
+                };
+                match (o.effective_entry_at(x, at_t.unwrap_or(0)), o.side_long(x)) {
                     (Some(e), Some(long)) => {
                         let g = &x.legs[0];
                         let m = if o.side == SIDE_A { x.a_margin } else { x.b_margin };
-                        let fee = x.fee_of(0).map(|f| crate::entrance::fee_words((if (f.fee > 0) == long { 1 } else { -1 }) * (f.fee.unsigned_abs() as i128 * 1_000_000 / g.entry.max(1) as i128) as i64));
+                        let owed = match at_t {
+                            Some(t) => format!(", with what is owed to DAA {t}"),
+                            None => ", not counting what is owed since its clock (give --daa)".into(),
+                        };
+                        let fee = x.fee_of(0).map(|f| format!("{}{owed}", crate::entrance::fee_words((if (f.fee > 0) == long { 1 } else { -1 }) * (f.fee.unsigned_abs() as i128 * 1_000_000 / g.entry.max(1) as i128) as i64)));
                         row(long, e as i128, g.size, fee, format!("an offered side ({} at {} KAS): take it for {} KAS, the gift {} KAS, its margin {} KAS{}; {soft}{to}", if long { "long" } else { "short" }, fmt_kas(g.entry as i128), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(m as i128), if m > o.base { format!(" ({} KAS added since the offer, repaid to the leaver)", fmt_kas((m - o.base) as i128)) } else { String::new() }), l.f.daa);
                     }
                     _ => {

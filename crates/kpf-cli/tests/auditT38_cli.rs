@@ -157,6 +157,8 @@ struct Merged {
     shown: String,
     /// Whether `position merge --both --partial FILE` with A's key alone was written, and what the tool said.
     partial: (bool, String),
+    /// With a net after the merge: what `leg net` and the loop's net job said.
+    netted: (String, String),
 }
 
 /// Two positions of A (long) and B (short), each of two orders matched, then merged by both keys at the command line;
@@ -165,6 +167,13 @@ struct Merged {
 /// and `KpfBiMerge`. The Indexer, given the market's file, then reads the chain: the orders and their match in one
 /// block each, the merge last.
 fn merged_at_the_indexer(h: &mut H, fee: bool) -> Merged {
+    merged_at_the_indexer_then(h, fee, false)
+}
+
+/// As `merged_at_the_indexer`; with `net`, the merged position's two legs are then netted by A's loop (`executor run
+/// --dir DIR --jobs net`, one pass: `leg net` by nobody's signature) and the net lands in a block of its own before the
+/// Indexer reads the chain. `leg net` itself is run first, as a dry run, for what it says.
+fn merged_at_the_indexer_then(h: &mut H, fee: bool, net: bool) -> Merged {
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let tag = if fee { "fee" } else { "plain" };
     let committee = h.p(&format!("committee-{tag}.json"));
@@ -214,7 +223,24 @@ fn merged_at_the_indexer(h: &mut H, fee: bool) -> Merged {
     let (dd, out) = h.build(&a, &["position", "merge", "--position", &positions[0], "--with", &positions[1], "--both", "--key", &b, "--script", &merge]);
     assert!(out.contains("one bilateral position of 2 legs"), "{out}");
     chain.push(("g".into(), 31_300, vec![tx_in(&dd)]));
-    let written = h.obj(&dd, "bilateral-position", 31_300);
+    let mut written = h.obj(&dd, "bilateral-position", 31_300);
+    let mut netted = (String::new(), String::new());
+    if net {
+        let twin = script(h, "KpfBiNetHoldingFee");
+        let fund = h.funding_at(100_000, 31_600);
+        let (ok, o1, o2) = h.run(&["leg", "net", "--position", &written, "--script", &twin, "--funder", &a, "--funding", &fund, "--out-dir", &h.p("leg-net")]);
+        assert!(ok, "leg net: {o2}{o1}");
+        let dir = h.p("loop-net");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(&written, format!("{dir}/merged.json")).unwrap();
+        let fund = h.funding_at(100_000, 31_600);
+        let (ok, l1, l2) = h.run(&["executor", "run", "--dir", &dir, "--jobs", "net", "--net-fee-script", &twin, "--funder", &a, "--funding", &fund, "--out-dir", &h.p("loop-net-out")]);
+        assert!(ok, "the loop's net: {l2}{l1}");
+        let dd = h.p("loop-net-out/dry-run");
+        chain.push(("n".into(), 31_700, vec![tx_in(&dd)]));
+        written = h.obj(&dd, "bilateral-position", 31_700);
+        netted = (o1, l1);
+    }
     // The Indexer: at the present first, then the chain.
     let d = h.p(if fee { "registry-fee" } else { "registry-plain" });
     let sync: Vec<String> = ["registry", "sync", "--dir", &d, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1", "--market", &market].iter().map(|s| s.to_string()).collect();
@@ -227,24 +253,21 @@ fn merged_at_the_indexer(h: &mut H, fee: bool) -> Merged {
     }
     let added: Vec<(&str, &[Transaction])> = chain.iter().map(|(c, _, t)| (c.as_str(), t.as_slice())).collect();
     let read = answer(&added, &[]);
-    run_args(sync, Rc::new(RefCell::new(Shared { daa: 31_400, end: 31_410, sink: "g".into(), outputs: standing(&all), chain: [("c0".to_string(), read)].into_iter().collect(), blocks }))).unwrap();
-    Merged { standing: files(&d, "bilateral-position"), spent: files(&format!("{d}/spent"), "bilateral-position").len(), written, shown, partial }
+    let (now, sink) = if net { (31_800, "n") } else { (31_400, "g") };
+    run_args(sync, Rc::new(RefCell::new(Shared { daa: now, end: now + 10, sink: sink.into(), outputs: standing(&all), chain: [("c0".to_string(), read)].into_iter().collect(), blocks }))).unwrap();
+    Merged { standing: files(&d, "bilateral-position"), spent: files(&format!("{d}/spent"), "bilateral-position").len(), written, shown, partial, netted }
 }
 
-/// T38a-1, the tool (brief point 6). TO TURN WHEN CORRECTED. The chain's readers rebuild what `KpfBiMerge` made from
-/// its arguments (`bwatch::candidates`, its branch "KpfBiMerge"), and have no branch for `KpfBiMergeHoldingFee`: the
-/// Indexer reads two fee positions matched and then merged by the twin, puts both in `spent/`, and does NOT rebuild the
-/// merged position ("NOT rebuilt" in its line), so its folder holds no position of A and B, and a delegate that learns
-/// from it (`executor run --watch-for KEY --sync-dir`) never watches the merged position; the watch's own walk raises
-/// "Unread: no blind dispute" on it (`made_of`, the same `candidates`). The same chain with no fee, merged by
-/// `KpfBiMerge`: the merged position is rebuilt, the very one the tool wrote.
+/// T38a-1, the tool (brief point 6). Corrected: the chain's readers rebuild a merge by `KpfBiMergeHoldingFee` as they
+/// rebuild one by `KpfBiMerge` (`bwatch::candidates`). Found: the Indexer read two fee positions matched and then merged
+/// by the twin, put both in `spent/`, and did not rebuild the merged position, so a delegate that learns from it never
+/// watched it. Now its folder holds the merged position, the very one the tool wrote, as of the same chain with no fee.
 ///
-/// T38a-2, the tool (brief points 5 and 6). TO TURN WHEN CORRECTED. The merge's twin asks both keys always (departure
-/// 8), and `position merge` of a fee position takes both secret keys in one run: `--partial FILE` (A signs, B signs
-/// last, as `position merge --both --partial` writes it of a position of no fee) is refused, so two participants who
-/// each hold one key cannot merge their fee positions with the tool at all.
+/// T38a-2, the tool (brief points 5 and 6). Corrected: `position merge --both --partial FILE` of fee positions with A's
+/// key alone is written for B to sign last (`key sign`), as of positions of no fee. Found: refused, for it took both
+/// secret keys in one run.
 #[test]
-fn t38a_1_and_2_a_fee_merge_is_not_rebuilt_by_the_indexer_and_has_no_partial_for_the_other_key() {
+fn t38a_1_and_2_a_fee_merge_is_rebuilt_by_the_indexer_and_written_for_the_other_key() {
     let mut h = H::new("t38a-merge");
     let plain = merged_at_the_indexer(&mut h, false);
     assert_eq!(plain.standing.len(), 1, "no fee: the merged position rebuilt: {:?}", plain.standing);
@@ -253,22 +276,39 @@ fn t38a_1_and_2_a_fee_merge_is_not_rebuilt_by_the_indexer_and_has_no_partial_for
     assert!(plain.partial.0, "no fee: written for B to sign last: {}", plain.partial.1);
     let fee = merged_at_the_indexer(&mut h, true);
     assert_eq!(fee.spent, 2, "the two fee positions read, then spent by the merge");
-    println!("T38a-1: after a merge by KpfBiMergeHoldingFee the Indexer's folder holds {} position(s)", fee.standing.len());
-    assert_eq!(fee.standing.len(), 0, "as found: the merged fee position is not rebuilt (to turn when corrected: 1, the one the tool wrote)");
-    println!("T38a-2: a fee merge with --partial and A's key alone: {}", fee.partial.1.lines().find(|l| l.contains("REFUSED")).unwrap_or(""));
-    assert!(!fee.partial.0 && fee.partial.1.contains("REFUSED: --both asks A's and B's keys"), "as found (to turn when corrected: written for B to sign last): {}", fee.partial.1);
+    assert_eq!(fee.standing.len(), 1, "the merged fee position rebuilt: {:?}", fee.standing);
+    assert_eq!(ObjFile::load(&fee.standing[0]).unwrap().redeem, ObjFile::load(&fee.written).unwrap().redeem, "the one the tool wrote");
+    assert!(fee.partial.0 && fee.partial.1.contains("waits for the signature of"), "written for B to sign last: {}", fee.partial.1);
     drop(h);
 }
 
-/// T38a-6, the tool's words (brief point 6). TO TURN WHEN CORRECTED. `show` of a leg whose fee is below zero (the
-/// short pays) says "(the short pays where the fee is above zero)": `fee_lines` names the payer of the leg's own sign
-/// in a sentence about the other sign. (The first half of the line, "B pays A", is right.)
+/// T38a-6, the tool's words (brief point 6). Corrected: `show` of a leg whose fee is below zero says who pays it ("B pays
+/// A") and the constant rule "(the long pays where the fee is above zero, the short where it is below)". Found: "(the
+/// short pays where the fee is above zero)", the payer of the leg's own sign in a sentence about the other sign.
 #[test]
-fn t38a_6_show_of_a_fee_below_zero_says_the_short_pays_where_the_fee_is_above_zero() {
+fn t38a_6_show_of_a_fee_below_zero_says_the_rule_of_both_signs() {
     let mut h = H::new("t38a-show");
     let fee = merged_at_the_indexer(&mut h, true);
     assert!(fee.shown.contains("B pays A"), "{}", fee.shown);
-    assert!(fee.shown.contains("(the short pays where the fee is above zero)"), "as found (to turn when corrected): {}", fee.shown);
+    assert!(fee.shown.contains("(the long pays where the fee is above zero, the short where it is below)") && !fee.shown.contains("(the short pays where the fee is above zero)"), "{}", fee.shown);
+    drop(h);
+}
+
+/// The net's twin at the command line (docs/DESIGN-SWITCHES.md, its section on the net's twin): the two fee positions
+/// merged by both keys, then their two legs (both A long, B paying 1 bp a day) netted by nobody's signature: `leg net`
+/// says what the fees move and write, and A's loop (`executor run --dir DIR --jobs net`) sends the same net by
+/// `KpfBiNetHoldingFee`; the Indexer reads the chain to it and rebuilds the netted position, the very one the loop wrote,
+/// the matched and the merged positions in `spent/`.
+#[test]
+fn the_nets_twin_by_leg_net_and_the_loop_rebuilt_by_the_indexer() {
+    let mut h = H::new("t38-net");
+    let fee = merged_at_the_indexer_then(&mut h, true, true);
+    let (said, looped) = &fee.netted;
+    assert!(said.contains("KpfBiNetHoldingFee") && said.contains("signed by nobody") && said.contains("HOLDING FEE: the leg of the earlier clock pays") && said.contains("HOLDING FEE: the combined leg's fee is the two days summed") && said.contains("B pays A"), "{said}");
+    assert!(looped.contains("net: the legs 0 and 1") && looped.contains("the position goes on with 1 legs"), "{looped}");
+    assert_eq!(fee.spent, 3, "the two matched positions and the merged one");
+    assert_eq!(fee.standing.len(), 1, "the netted position rebuilt: {:?}", fee.standing);
+    assert_eq!(ObjFile::load(&fee.standing[0]).unwrap().redeem, ObjFile::load(&fee.written).unwrap().redeem, "the one the loop wrote");
     drop(h);
 }
 

@@ -341,13 +341,13 @@ fn generate_either(r: &Path) -> Vec<(String, String)> {
     files
 }
 
-/// The eighteen scripts of bilateral positions, steps 1 and 2, several legs, the offered side and the three twins of a
+/// The nineteen scripts of bilateral positions, steps 1 and 2, several legs, the offered side and the five twins of a
 /// holding fee (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md, DESIGN-STEP2-LEGS.md, DESIGN-STEP3-OFFERED.md and
-/// DESIGN-SWITCHES.md B.9; pinned in every build):
+/// DESIGN-SWITCHES.md B.4 and B.9; pinned in every build):
 /// pinned under `contracts/artifacts/bilateral/` with a manifest and `SHA256SUMS` of their own, in no library of the default
 /// build (review S1). Each is compiled as a library holds it (version 1); `KpfBiAnswerPrice` and its twin with the
 /// address of the default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
-pub const BILATERAL: [&str; 18] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"];
+pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"];
 
 fn generate_bilateral(r: &Path) -> Vec<(String, String)> {
     let srcs: Vec<String> = BILATERAL.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();

@@ -804,8 +804,8 @@ fn sizes_and_masses() {
     }
 }
 
-/// No built script changes: the default library's and the bilateral family's pinned manifests are the ones these
-/// nine were written beside (their digests), and none of their scripts is among the nine.
+/// No built script changes: the default library's and the bilateral family's pinned manifests are the main line's
+/// these ten were merged with (their digests), and none of their scripts is among the ten.
 #[test]
 fn built_scripts_unchanged() {
     use sha2::{Digest, Sha256};
@@ -817,5 +817,5 @@ fn built_scripts_unchanged() {
     }
 }
 
-const DEFAULT_MANIFEST: &str = "b78bf3671f9c0d85bf2f97e32be9f1e612f71223901735f738dcba71c46cd490";
-const BILATERAL_MANIFEST: &str = "f6cddb0964e3f8f0db17665b886a2a58722e73a2f44a14bfc37f0b81d658a045";
+const DEFAULT_MANIFEST: &str = "c19c169b0d702e4337b202315a8dd7ca82910cd7ce0a43b79045c264a081ece4";
+const BILATERAL_MANIFEST: &str = "421e0861c840fe9aaa5fe9065fee910661cd53a0c349debe595c261f8627e46f";

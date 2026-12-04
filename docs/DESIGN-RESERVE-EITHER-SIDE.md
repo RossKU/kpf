@@ -1273,10 +1273,12 @@ them.
 - **A match of two sides behind with both orders resting** (RE-8): 13,347 bytes, compute mass 18,767, transient mass
   53,388, storage mass 71,070 of a block's 500,000. Of one side behind, both resting: 9,131 bytes, storage 29,951. An
   end applied: 2,692 bytes. A note applied: 4,339 bytes, compute mass 7,459 (`sizes_and_masses`).
-- **The library**: 103 scripts and a second copy each of `KpfPriceCite` and `KpfResTakeLeg`, 105 outputs. The tool's
-  rule, `(outputs + 1) x 4 x 10^12 / 450,000` rounded up to whole KAS (the fee pool one more), asks **10 KAS a copy**
-  (9.42); a copy must hold that, since a genesis at 9 KAS is one transaction a block takes and at 8 KAS is not
-  (`fee_library_of_93`, `two3_library`, `offer_library`, their pins moved). About 1,050 KAS locked at 10 KAS a copy.
+- **The library**: 103 scripts and a second copy each of `KpfPriceCite` and `KpfResTakeLeg`, 105 outputs; with the
+  main line's net twin of a holding fee (`KpfBiNetHoldingFee`, merged after this piece) 104 scripts and 106 outputs.
+  The tool's rule, `(outputs + 1) x 4 x 10^12 / 450,000` rounded up to whole KAS (the fee pool one more), asks
+  **10 KAS a copy** (9.51); a copy must hold that, since a genesis at 9 KAS is one transaction a block takes and at
+  8 KAS is not (`fee_library_of_94`, `two3_library`, `offer_library`, their pins moved). About 1,060 KAS locked at
+  10 KAS a copy.
 
 ### Departures, and why
 

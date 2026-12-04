@@ -1755,9 +1755,10 @@ fn a_leg_is_charged_for_being_held_at_the_command_line() {
     let (asks, bids) = out.split_once("BIDS").expect("two sides");
     assert!(asks.contains("13 KAS") && asks.contains("pays 0.25 KAS a day") && asks.contains("until DAA 25953150"), "{out}");
     assert!(bids.contains("12 KAS") && bids.contains("a leg whose fee its bidder pays, 0.025 KAS a unit a day at the most"), "{out}");
-    // With no time said and no node, what the leg owes is not counted: the ask reads 0.05 a unit lower.
+    // With no time said and no node, what the leg owes is not known: the offer is set beside the book, not ranked as
+    // owing nothing (review T38b-3; it read 0.05 a unit lower before).
     let out = h.ok(&["book", "--dir", &book, "--reserve", &reserve1, "--market", &market]);
-    assert!(out.split_once("BIDS").unwrap().0.contains("12.95 KAS"), "{out}");
+    assert!(!out.split_once("BIDS").unwrap().0.contains("12.95 KAS") && out.contains("its leg carries a holding fee, and its price a unit counts what is owed to the present: give --now DAA or --node URL"), "{out}");
     // Sold into the bid at 12: its coins, 25, and what it gained, 20, less the 0.5 it owes to the bid's time.
     let (f, o) = (coin(&h, "sell", 60_000), h.p("out-sell"));
     let out = h.ok(&["sell", "--dir", &book, "--reserve", &reserve1, "--market", &market, "--registry", &registry, "--units", "10", "--price", "12", "--script", &script(&h, "KpfBidHit"), "--funding", &f, "--out-dir", &o, "--funder", &me, "--position", &offered]);

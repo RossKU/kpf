@@ -71,8 +71,9 @@ kept is a party whose role is to clear for others.
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.
 - A holding fee is built in both older forms, paid by either side (`--fee-bps N`: what this side pays a day, below zero
-  what it is paid). Not built: a net of a position with a fee where both margins are in it; a net of two fees of two
-  ends where one side is behind a reserve; a fee on the 249 form.
+  what it is paid), and merged and netted in both. Not built: a net of two fees of two ends where one side is behind a
+  reserve; a fee on the 249 form. With both margins in the position, a merge of positions with a fee asks both
+  signatures, and a position keeps the flag of a fee once it had one.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.
 - Two libraries, two registries, two loops, two chain readers.

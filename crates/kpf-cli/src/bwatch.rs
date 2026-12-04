@@ -76,7 +76,7 @@ const STATE: &str = "watch-state.json";
 /// Where its reading of the chain stands.
 const CURSOR: &str = "watch-cursor.json";
 /// The scripts whose copies a transaction on a bilateral position spends: walked back where a watched object went.
-const WALKED: [&str; 18] = ["KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"];
+const WALKED: [&str; 19] = ["KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"];
 
 /// The jobs of the loop, and which a delegate may not have.
 const JOBS: [&str; 6] = ["keep", "watch", "liquidate", "merge", "net", "offers"];
@@ -1176,7 +1176,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         b.set("keys", &w.me.iter().map(|k| to_hex(k)).collect::<Vec<_>>().join(","));
         b.set("jobs", &w.jobs.iter().filter(|j| ["merge", "net"].contains(j)).copied().collect::<Vec<_>>().join(","));
         if let Some(d) = w.a.get("scripts") {
-            for (flag, name) in [("merge-script", "KpfBiMerge"), ("net-script", "KpfBiNet")] {
+            for (flag, name) in [("merge-script", "KpfBiMerge"), ("net-script", "KpfBiNet"), ("net-fee-script", "KpfBiNetHoldingFee")] {
                 if let Ok(Some(p)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&format!("script-{name}.json"))).max()) {
                     b.set(flag, &p);
                 }
@@ -1719,12 +1719,46 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
                     }
                 }
             }
+            // (Its twin for a position with a holding fee: the same two orders, each leg keeping its fee and clock.)
+            "KpfBiMergeHoldingFee" => {
+                for o in others {
+                    if let BilateralObj::Position(y) = &o.obj {
+                        for (p1, p2) in [((x, l), (y, *o)), ((y, *o), (x, l))] {
+                            let s1 = kpf_protocol::bilateral::Shown { x: p1.0, held: p1.1.f.amount as i64, landed: p1.1.f.daa.unwrap_or(0) as i64 };
+                            let s2 = kpf_protocol::bilateral::Shown { x: p2.0, held: p2.1.f.amount as i64, landed: p2.1.f.daa.unwrap_or(0) as i64 };
+                            if let Ok(m) = Bilateral::merge_fee(&s1, &s2, i64::MAX) {
+                                cands.push(BilateralObj::Position(m));
+                            }
+                        }
+                    }
+                }
+            }
             "KpfBiNet" => {
                 let p = args_of("KpfBiNet").ok_or("its arguments are not read")?;
                 if p.len() >= 9 {
                     let (ia, ib, ep) = (num(&p[6]).unwrap_or(-1), num(&p[7]).unwrap_or(-1), num(&p[8]).unwrap_or(-1));
                     if ia >= 0 && ib >= 0 {
                         if let Ok(kpf_protocol::bilateral::BilateralNet::Goes(y)) = x.net(l.f.amount as i64, ia as usize, ib as usize, ep, l.f.daa.unwrap_or(0) as i64, i64::MAX, kpf_protocol::bilateral::By::Both) {
+                            cands.push(BilateralObj::Position(y));
+                        }
+                    }
+                }
+            }
+            // (Its twin for a position with a holding fee: who signed and the time the cancelled units were paid to are
+            // in its arguments, and they set its rounding and what it paid.)
+            "KpfBiNetHoldingFee" => {
+                let p = args_of("KpfBiNetHoldingFee").ok_or("its arguments are not read")?;
+                if p.len() >= 15 {
+                    let (ia, ib, ep, t) = (num(&p[7]).unwrap_or(-1), num(&p[8]).unwrap_or(-1), num(&p[9]).unwrap_or(-1), num(&p[11]).unwrap_or(-1));
+                    let signed = |s: &[u8]| s.len() == 65 && s[64] == 1;
+                    let by = match (signed(&p[13]), signed(&p[14])) {
+                        (true, true) => kpf_protocol::bilateral::By::Both,
+                        (true, false) => kpf_protocol::bilateral::By::A,
+                        (false, true) => kpf_protocol::bilateral::By::B,
+                        (false, false) => kpf_protocol::bilateral::By::Nobody,
+                    };
+                    if ia >= 0 && ib >= 0 && t >= 0 {
+                        if let Ok(kpf_protocol::bilateral::BilateralNet::Goes(y)) = x.net_fee(l.f.amount as i64, ia as usize, ib as usize, ep, t, landed, i64::MAX, by) {
                             cands.push(BilateralObj::Position(y));
                         }
                     }
@@ -2358,7 +2392,7 @@ mod tests {
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
         let funds = [coin(xk(&f), 1)];
-        // (A library of the nine of a reserve on either side too: 1,040 KAS at 10 KAS a copy.)
+        // (A library of the ten of a reserve on either side too: 1,060 KAS at 10 KAS a copy.)
         let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
         let (g, lib) = tb::bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
         let gs = g.sign(&keys).expect("signed");

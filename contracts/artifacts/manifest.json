@@ -94,10 +94,10 @@
     },
     "KpfBackedNet": {
       "artifact": "KpfBackedNet.json",
-      "artifact_sha256": "06d547dbffdf48aa2bc5ec56f85fa96a79e27e84bd35d63882474a822693b078",
-      "script_len": 2344,
+      "artifact_sha256": "f77a73084a3c0ed20a89b17714034015eff585f990bd1a90cb81e662e2f0e9c9",
+      "script_len": 2400,
       "source": "contracts/KpfBackedNet.sil",
-      "source_sha256": "9a5a9cd80d9bb3e9a5852790394eed68602b235d042f68c03ca41c8da2d272cf"
+      "source_sha256": "4803594849de2b388308582d4a8201c4c513ba72b4dfa1dfc5e9e75d57b86186"
     },
     "KpfBackedOpen": {
       "artifact": "KpfBackedOpen.json",

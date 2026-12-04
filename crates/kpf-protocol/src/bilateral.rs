@@ -420,8 +420,9 @@ impl Bilateral {
         (self.count / MARK) % 2 == 1
     }
 
-    /// Whether the count carries the flag of a holding fee (docs/DESIGN-SWITCHES.md, B.3: `count / MARK` 2 or 3). No
-    /// built script merges or nets such a position: `KpfBiMerge` asks a mark of 0 or 1.
+    /// Whether the count carries the flag of a holding fee (docs/DESIGN-SWITCHES.md, B.3: `count / MARK` 2 or 3). Such a
+    /// position is merged by `KpfBiMergeHoldingFee` and netted by `KpfBiNetHoldingFee` (`KpfBiMerge` asks a mark of 0 or
+    /// 1, `KpfBiNet` legs of 111 bytes), and keeps the flag once it had a fee leg.
     pub fn flagged(&self) -> bool {
         self.count / MARK >= FEE_FLAG
     }
@@ -527,15 +528,17 @@ impl Bilateral {
             return bad("a leg is out of its bound");
         }
         // (A holding fee: one a leg or none; each within its bounds, the sums of a trace with the most fee counted
-        // within 64 bits; a fee leg only under the count's flag. docs/DESIGN-SWITCHES.md, B.3.)
+        // within 64 bits; a fee leg only under the count's flag. The flag stays once a position had a fee leg: a net
+        // by `KpfBiNetHoldingFee` that ends its last fee leg keeps it. docs/DESIGN-SWITCHES.md, B.3, and its section on
+        // the net's twin.)
         if !self.fees.is_empty() && self.fees.len() != self.legs.len() {
             return bad("its fees are one a leg, or none");
         }
         if (0..self.legs.len()).any(|i| self.fee_of(i).is_some_and(|f| !fee_leg_ok(&self.legs[i], &f))) || !fee_sums_ok(self) {
             return bad("a leg's holding fee is out of its bounds");
         }
-        if self.has_fee() != self.flagged() {
-            return bad("a leg with a holding fee stands under the count's flag, and only such a position does");
+        if self.has_fee() && !self.flagged() {
+            return bad("a leg with a holding fee stands under the count's flag");
         }
         if !(0..=MARGIN_MAX).contains(&self.a_margin) || !(0..=MARGIN_MAX).contains(&self.b_margin) || self.pot_bond() <= 0 {
             return bad("a margin is out of range, or the pot is too small for a bond");
@@ -1872,7 +1875,13 @@ pub fn unpaid(a: &Bilateral, side: i64, p: &[i64]) -> i64 {
 
 /// What a side is due of a position at the prices `p`: its raw due held to the pot.
 pub fn due_at(a: &Bilateral, side: i64, p: &[i64]) -> i64 {
-    let gain: i64 = a.legs.iter().zip(p).map(|(l, x)| crate::thin::leg_gain_at(l, *x)).sum();
+    due_at_t(a, side, p, 0)
+}
+
+/// What a side is due of a position at the prices `p` and the time `t0` (review T38a-4): as `due_at`, with each leg's
+/// holding fee owed to `t0` in A's gain.
+pub fn due_at_t(a: &Bilateral, side: i64, p: &[i64], t0: i64) -> i64 {
+    let gain: i64 = a.legs.iter().enumerate().zip(p).map(|((i, l), x)| crate::thin::leg_gain_at(l, *x) + a.fee_of(i).map(|f| f.a_gain(l, t0)).unwrap_or(0)).sum();
     let raw = if side == SIDE_A { a.a_margin + gain } else { a.b_margin - gain };
     raw.clamp(0, a.pot())
 }
@@ -2113,14 +2122,23 @@ impl BilateralOffer {
 
     /// The effective entry of an offered side of one leg (review T33's Q11): `e + (price - gift - base) / units` a whole
     /// unit where the side is long, `e - ...` where it is short: what the taker pays beyond the margin it receives,
-    /// spread over the units. `None` of a side of several legs (shown as equity against price) or out of range.
+    /// spread over the units. `None` of a side of several legs (shown as equity against price) or out of range. Of a
+    /// leg with a holding fee it counts nothing owed: `effective_entry_at`.
     pub fn effective_entry(&self, x: &Bilateral) -> Option<i64> {
+        self.effective_entry_at(x, 0)
+    }
+
+    /// The effective entry at `t0` (review T38a-4): as `effective_entry`, with the holding fee owed to `t0` counted, a
+    /// whole unit: a fee the side owes raises what its taker pays, one owed to it lowers it.
+    pub fn effective_entry_at(&self, x: &Bilateral, t0: i64) -> Option<i64> {
         let [l] = x.legs.as_slice() else { return None };
         if l.size <= 0 || l.scale <= 0 || ![LONG, SHORT].contains(&l.dir) {
             return None;
         }
         let long = (l.dir == LONG) == (self.side == SIDE_A);
-        let extra = (self.price as i128 - self.gift as i128 - self.base as i128) * l.scale as i128 / l.size as i128;
+        let g = x.fee_of(0).map(|f| f.a_gain(l, t0)).unwrap_or(0) as i128;
+        let g = if self.side == SIDE_A { g } else { -g };
+        let extra = (self.price as i128 - self.gift as i128 - self.base as i128 - g) * l.scale as i128 / l.size as i128;
         let e = if long { l.entry as i128 + extra } else { l.entry as i128 - extra };
         i64::try_from(e).ok()
     }
@@ -2374,15 +2392,19 @@ pub fn chain_of_fees(g: [u8; 32], legs: &[(XLeg, Option<HoldingFee>)]) -> [u8; 3
     legs.iter().fold(g, |g, (l, f)| blake2b(&[&g[..], &fee_leg_bytes(l, f.as_ref())].concat()))
 }
 
-/// Whether a leg with the holding fee `f` is within the bounds `KpfBiAnswerRowHoldingFee` holds it to (B.9, item 5): a
-/// futures leg (direction 1 or 2) of a scale of 1 to 10^9, a limit and a size above zero; its size an eighth of a
-/// leg's bound; its fee never 0 and at most the limit over 200 in size; `from` not below zero and below the lock-time
-/// threshold. Outside them a row of the leg is wrong.
+/// Whether a leg with the holding fee `f` is within the bounds `KpfBiAnswerRowHoldingFee` holds it to (B.9, item 5;
+/// review T38a-3): a futures leg (direction 1 or 2) of a scale of 1 to 10^9, a limit above zero and at most
+/// `MARGIN_MAX`, an entry above zero and within the limit, a size above zero; its size an eighth of a leg's bound; its
+/// fee never 0 and at most the limit over 200 in size; `from` not below zero and below the lock-time threshold.
+/// Outside them a row of the leg is wrong.
 pub fn fee_leg_ok(l: &XLeg, f: &HoldingFee) -> bool {
     (l.dir == LONG || l.dir == SHORT)
         && l.scale > 0
         && l.scale <= SCALE_MAX
         && l.price_max > 0
+        && l.price_max <= MARGIN_MAX
+        && l.entry > 0
+        && l.entry <= l.price_max
         && l.size > 0
         && l.size / l.scale <= (MARGIN_MAX / l.price_max - 1) / 8
         && f.fee != 0
@@ -2587,5 +2609,279 @@ impl Bilateral {
     /// The mask of a position's legs as `KpfBiMergeHoldingFee` shows the second's: bit i set where leg i carries a fee.
     pub fn fee_mask(&self) -> i64 {
         (0..self.legs.len()).filter(|i| self.fee_of(*i).is_some()).map(|i| 1i64 << i).sum()
+    }
+}
+
+/// What a day's fee `c` owes over `k` ticks (`c x k / 1,000`), rounded up or down, as `KpfBiNetHoldingFee` counts it.
+pub fn fee_owes(c: i64, k: i64, up: bool) -> i64 {
+    (c / 1_000) * k + ((c % 1_000) * k + if up { 999 } else { 0 }) / 1_000
+}
+
+/// What a net of a pair of legs moves by their holding fees and writes of them (`Bilateral::net_fee`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct NetFees {
+    /// What moves to A's margin: the earlier clock's payment, and what the cancelled units owe each other to `t`.
+    pub to_a: i64,
+    /// The merged leg's fee where the two legs are of one direction (`None`: no fee).
+    pub merged: Option<HoldingFee>,
+    /// Of the earlier clock: what its leg's units pay to the later clock (A-signed: above zero where A pays).
+    pub early: i64,
+    /// What the cancelled units owe each other a day on balance, A-signed, and what of it is paid to `t`.
+    pub cancelled: (i64, i64),
+}
+
+/// The fee part of `KpfBiNetHoldingFee` (docs/DESIGN-SWITCHES.md, "T38's findings corrected, and the net's twin") for the
+/// legs `la`, `lb` of one market with the fees `fa`, `fb`, `u` the units that cancel (opposite directions) or the summed
+/// size (one direction), signed `by`, `t` the time the cancelled units are paid to (0 where none), `f_landed` what the
+/// input shown landed at. Each sum is rounded against its payer unless its payee signs. `Err`: why the script refuses.
+#[allow(clippy::too_many_arguments)]
+pub fn net_fees(la: &XLeg, fa: Option<HoldingFee>, lb: &XLeg, fb: Option<HoldingFee>, u: i64, t: i64, f_landed: i64, by: By) -> std::result::Result<NetFees, &'static str> {
+    let beyond = "a fee's sum is beyond what is counted";
+    let same = la.dir == lb.dir;
+    let sc = la.scale;
+    for f in [fa, fb].iter().flatten() {
+        if f.fee == 0 {
+            return Err("a leg of 129 bytes carries a fee of nothing");
+        }
+        if f_landed < f.from {
+            return Err("no input shown landed at or after both fee legs' clocks");
+        }
+    }
+    // (What each leg is charged a day, of its whole size or of the units that cancel; above zero where A pays.)
+    let q = |l: &XLeg, f: Option<HoldingFee>| -> Option<i64> {
+        let Some(f) = f else { return Some(0) };
+        let c = worth(if same { l.size } else { u }, f.fee.checked_abs()?, sc);
+        Some(if f.a_pays(l) { c } else { -c })
+    };
+    let (qa, qb) = (q(la, fa).ok_or(beyond)?, q(lb, fb).ok_or(beyond)?);
+    let rl = fa.map(|f| f.from).unwrap_or(0).max(fb.map(|f| f.from).unwrap_or(0));
+    // (Rounded up, against the payer, unless the payee signs; A pays where the sum is above zero.)
+    let up = |q: i64| !((q > 0 && by.b_signs()) || (q < 0 && by.a_signs()));
+    let mut out = NetFees::default();
+    if let (Some(x), Some(y)) = (fa, fb) {
+        let (qe, gap) = if y.from < x.from { (qb, x.from - y.from) } else { (qa, y.from - x.from) };
+        let u_ = up(qe);
+        let g = (gap + if u_ { FEE_TICK - 1 } else { 0 }) / FEE_TICK;
+        if g > FEE_TICKS_MAX {
+            return Err("the two fee legs' clocks are more than a million ticks apart");
+        }
+        let h = fee_owes(qe.abs(), g, u_);
+        out.early = if qe > 0 { h } else { -h };
+        out.to_a = -out.early;
+    }
+    if same {
+        if t != 0 {
+            return Err("no time is read where the two legs are of one direction: t is 0");
+        }
+        let qs = qa.checked_add(qb).ok_or(beyond)?;
+        if qs != 0 {
+            let cs = qs.abs();
+            let size = u;
+            if size <= 0 || sc <= 0 || la.price_max <= 0 || size / sc > (MARGIN_MAX / la.price_max - 1) / 8 {
+                return Err("with a fee the merged leg is an eighth of a leg's bound at the most");
+            }
+            // (The least unit that charges the summed units no less a day, or where the payee signs the greatest that
+            // charges no more: `floor(size u / scale)` against `cs`.)
+            let fu = if up(qs) {
+                ((cs as i128 * sc as i128 + size as i128 - 1) / size as i128) as i64
+            } else {
+                (((cs as i128 + 1) * sc as i128 - 1) / size as i128).min(i64::MAX as i128) as i64
+            };
+            if fu < 1 {
+                return Err("the merged leg's fee a unit rounds to nothing while the two legs' days do not");
+            }
+            if fu > la.price_max / 200 {
+                return Err("the merged leg's fee a unit is above the limit over 200");
+            }
+            let fee = if (la.dir == LONG) == (qs > 0) { fu } else { -fu };
+            out.merged = Some(HoldingFee { fee, from: rl });
+        }
+    } else {
+        let qc = qa.checked_add(qb).ok_or(beyond)?;
+        out.cancelled = (qc, 0);
+        if qc == 0 {
+            if t != 0 {
+                return Err("the cancelled units owe each other nothing on balance: no time is read, t is 0");
+            }
+        } else {
+            if t < rl || t > f_landed {
+                return Err("t is at or after the later clock and not after the input shown landed");
+            }
+            if (qc > 0 && !by.b_signs()) || (qc < 0 && !by.a_signs()) {
+                return Err("the cancelled units owe a fee on balance: the side it is paid to signs, for an early t costs it");
+            }
+            let tk = ((t - rl) / FEE_TICK).min(FEE_TICKS_MAX);
+            let j = fee_owes(qc.abs(), tk, false);
+            out.cancelled.1 = j;
+            out.to_a -= if qc > 0 { j } else { -j };
+        }
+    }
+    Ok(out)
+}
+
+impl Bilateral {
+    /// `KpfBiNetHoldingFee`: the legs at `ia < ib` of a position under the count's flag of a holding fee netted or
+    /// combined as `net` does (its price part is `KpfBiNet`'s), with their fees (`net_fees`): `t` the time the cancelled
+    /// units owe each other to (0 where they owe nothing on balance), `by` who signs (as `net`, and the side a fee on
+    /// balance is paid to where `t` is read). The position keeps the count's flag, also where no fee leg is left.
+    #[allow(clippy::too_many_arguments)]
+    pub fn net_fee(&self, held: i64, ia: usize, ib: usize, ep: i64, t: i64, landed: i64, f_landed: i64, by: impl Into<By>) -> Result<BilateralNet> {
+        Ok(self.net_fee_full(held, ia, ib, ep, t, landed, f_landed, by)?.0)
+    }
+
+    /// `net_fee`, with what the fees moved and wrote (`NetFees`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn net_fee_full(&self, held: i64, ia: usize, ib: usize, ep: i64, t: i64, landed: i64, f_landed: i64, by: impl Into<By>) -> Result<(BilateralNet, NetFees)> {
+        let by = by.into();
+        let bad = |why: &str| no(format!("KpfBiNetHoldingFee refuses it: {why}"));
+        let n = self.legs_n();
+        if !(2..=6).contains(&n) || self.legs.len() as i64 != n {
+            return bad("the position has two to six legs, all shown");
+        }
+        if !self.flagged() || self.count / MARK > 1 + FEE_FLAG {
+            return bad("the position carries no flag of a holding fee: KpfBiNet nets it, never this twin");
+        }
+        if ia >= ib || ib as i64 >= n {
+            return bad("the two legs are named first before second, within the position");
+        }
+        let (la, lb) = (self.legs[ia], self.legs[ib]);
+        if Bilateral::head_of(&la) != Bilateral::head_of(&lb) {
+            return bad("the two legs are not of one market, committee, scale and limit");
+        }
+        if ![LONG, SHORT].contains(&la.dir) || ![LONG, SHORT].contains(&lb.dir) {
+            return bad("a leg is not long or short (1 or 2)");
+        }
+        if parity_refusal(self.a_cooldown % 2 != 0, self.b_cooldown % 2 != 0, by, "net").is_some() {
+            return bad("a side's time is odd: the position was stated on, and only the other side's key, or both, nets it");
+        }
+        let (sc, lim) = (la.scale, la.price_max);
+        let (fa, fb) = (self.fee_of(ia), self.fee_of(ib));
+        let (mut na, mut nb): (Option<(XLeg, Option<HoldingFee>)>, Option<(XLeg, Option<HoldingFee>)>) = (None, None);
+        let (d, cancel, u);
+        if la.dir == lb.dir {
+            let size = la.size.checked_add(lb.size).ok_or_else(|| Error::Invalid("the size overflows".into()))?;
+            if sc <= 0 || lim <= 0 || size / sc > MARGIN_MAX / lim - 1 {
+                return bad("the combined size is beyond the bound a leg is held to");
+            }
+            let w = worth(la.size, la.entry, sc) + worth(lb.size, lb.entry, sc);
+            let we = worth(size, ep, sc);
+            if ep <= 0 || ep > lim || we > w || worth(size, ep + 1, sc) <= w {
+                return bad("the entry is not the greatest price at which the sum is worth no more than the two");
+            }
+            na = Some((XLeg { size, entry: ep, ..la }, None));
+            d = if la.dir == LONG { we - w } else { w - we };
+            (cancel, u) = (0, size);
+        } else {
+            if ep != 0 {
+                return bad("an offset states no entry (0)");
+            }
+            u = la.size.min(lb.size);
+            let (el, es) = if la.dir == LONG { (la.entry, lb.entry) } else { (lb.entry, la.entry) };
+            let (wes, wel) = (worth(u, es, sc), worth(u, el, sc));
+            d = wes - wel;
+            cancel = wes + wel;
+            if la.size > u {
+                na = Some((XLeg { size: la.size - u, ..la }, fa));
+            }
+            if lb.size > u {
+                nb = Some((XLeg { size: lb.size - u, ..lb }, fb));
+            }
+        }
+        let fees = match net_fees(&la, fa, &lb, fb, u, t, f_landed, by) {
+            Ok(v) => v,
+            Err(why) => return bad(why),
+        };
+        if let Some((_, f)) = na.as_mut().filter(|_| la.dir == lb.dir) {
+            *f = fees.merged;
+        }
+        let mut after: Vec<(XLeg, Option<HoldingFee>)> = vec![];
+        let mut wt: i64 = 0;
+        for (i, l) in self.legs.iter().enumerate() {
+            wt = wt.checked_add(worth(l.size, l.entry, l.scale)).ok_or_else(|| Error::Invalid("the notional overflows".into()))?;
+            if i == ia {
+                after.extend(na);
+            } else if i == ib {
+                after.extend(nb);
+            } else {
+                after.push((*l, self.fee_of(i)));
+            }
+        }
+        if held < self.pot() {
+            return bad("the position holds less than its two margins");
+        }
+        let moved = d.checked_add(fees.to_a).ok_or_else(|| Error::Invalid("a margin overflows".into()))?;
+        let (mut am, mut bm) = (self.a_margin + moved, self.b_margin - moved);
+        if am < 0 || bm < 0 {
+            return bad("a margin would fall below nothing: a debt the other legs' gains might pay is not forgiven");
+        }
+        if f_landed < self.cooldown {
+            return bad("no input shown landed at or after the position cooldown");
+        }
+        if by != By::Both && self.cooldown != 0 && f_landed < landed.saturating_add(self.t.late_daa.saturating_mul(2)) {
+            return bad("no input shown landed two max delays after the position did: only both signatures respend a position that carries a position cooldown sooner");
+        }
+        let will = self.cooldown.max(landed.checked_add(2 * self.t.late_daa).ok_or_else(|| Error::Invalid("the time overflows".into()))?);
+        if after.is_empty() {
+            if am < PAY_MIN {
+                bm += am;
+                am = 0;
+            }
+            if bm < PAY_MIN {
+                am += bm;
+                bm = 0;
+            }
+            return Ok((BilateralNet::Ends { pay_a: am, pay_b: bm }, fees));
+        }
+        let (ca, cb) = (scaled(self.a_counter_margin, cancel, wt), scaled(self.b_counter_margin, cancel, wt));
+        let (mut pa, mut pb) = (self.a_price, self.b_price);
+        if after.len() == 1 {
+            // (As `net`: a cover of whole units past the limit moves the price past it; nothing is promised where a
+            // cover's remainder times the scale would pass 64 bits.)
+            let l = after[0].0;
+            let over = || Error::Invalid("KpfBiNetHoldingFee refuses it: the prices promised overflow (a leg out of its bound)".into());
+            if l.scale <= 0 || l.size <= 0 {
+                return bad("a leg left of no size or scale");
+            }
+            let (top, big) = (l.price_max / l.scale, i64::MAX / l.scale);
+            let past = l.price_max.checked_add(1).ok_or_else(over)?;
+            let mut none = false;
+            let mut cover = |c: i64| -> Result<i64> {
+                if c / l.size > top {
+                    return Ok(past);
+                }
+                if c % l.size > big {
+                    none = true;
+                    return Ok(past);
+                }
+                (c / l.size).checked_mul(l.scale).and_then(|v| v.checked_add(((c % l.size) * l.scale) / l.size)).ok_or_else(over)
+            };
+            let (mut da, mut db) = (cover(ca)?, cover(cb)?);
+            if l.dir == SHORT {
+                (da, db) = (-da, -db);
+            }
+            pa = l.entry.checked_add(da).ok_or_else(over)?.clamp(0, l.price_max);
+            pb = l.entry.checked_sub(db).ok_or_else(over)?.clamp(0, l.price_max);
+            if none {
+                (pa, pb) = PROMISED_NONE;
+            }
+        }
+        let legs: Vec<XLeg> = after.iter().map(|(l, _)| *l).collect();
+        let fees_after: Vec<Option<HoldingFee>> = after.iter().map(|(_, f)| *f).collect();
+        let fees_after = if fees_after.iter().any(|f| f.is_some()) { fees_after } else { vec![] };
+        Ok((BilateralNet::Goes(Bilateral { count: legs.len() as i64 + MARK * (self.count / MARK), legs, fees: fees_after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, ..self.clone() }), fees))
+    }
+
+    /// The pairs a tool nets in a position with a holding fee, as `net_pair`, with the time a pair's cancelled units
+    /// are paid to where they owe each other a fee on balance (`now`), else 0.
+    pub fn net_fee_time(&self, ia: usize, ib: usize, now: i64) -> i64 {
+        let (Some(la), Some(lb)) = (self.legs.get(ia), self.legs.get(ib)) else { return 0 };
+        if la.dir == lb.dir {
+            return 0;
+        }
+        let u = la.size.min(lb.size);
+        match net_fees(la, self.fee_of(ia), lb, self.fee_of(ib), u, 0, i64::MAX, By::Both) {
+            Ok(f) if f.cancelled.0 == 0 => 0,
+            Err(_) | Ok(_) => now,
+        }
     }
 }
