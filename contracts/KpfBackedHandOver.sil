@@ -1,13 +1,13 @@
 pragma silverscript ^0.1.0;
 
-// KpfBackedHandOver hands a reserve-backed position to another key. The user's
+// KpfBackedHandOver hands a reserve-backed position to another key. Side A's
 // side goes to the key `to`, and nothing else of the position changes.
 //
 // Entries:
 //   handOver(who, ageb, slotLen, fixed, moving, to, f, s, t)
-//       The user signs (s), and so does whoever takes the position (t). Input f
+//       Side A signs (s), and so does whoever takes the position (t). Input f
 //       landed at or after the position's time. The position is written again
-//       with `to` where the user's key was and with its time set. Its legs and
+//       with `to` where side A's key was and with its time set. Its legs and
 //       their entries, its coins, its count and its reserve are as they were.
 //       The reserve is not shown, and no price is read or said.
 //   release(l, k)
@@ -20,7 +20,7 @@ pragma silverscript ^0.1.0;
 // Reads: a reserve-backed position as it stands, a moving part of 171 bytes
 // whose second key is a key. A reserve, a marked position and a position under
 // a statement are other objects. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.1.
+// Design: docs/ARCHITECTURE.md, 15.1.
 contract KpfBackedHandOver(int init_version) {
     int version = init_version;
 
@@ -33,9 +33,10 @@ contract KpfBackedHandOver(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -97,11 +98,11 @@ contract KpfBackedHandOver(int init_version) {
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
         // Nothing owed. A position that owes its reserve is handed to nobody
-        // (docs/ARCHITECTURE-CLEARING.md, 16.18).
+        // (docs/ARCHITECTURE.md, 16.18).
         require(mv.slice(76, 84) == byte[](0 as byte[8]));
 
-        // Not a reserve. A reserve has no second key, and its owner is no user
-        // of it.
+        // Not a reserve. A reserve has no second key, and its owner, at A, is
+        // no side of a position.
         require(mv.slice(34, 66) != byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
 
         // The time. The transaction shows an input f that landed at or after
@@ -114,13 +115,13 @@ contract KpfBackedHandOver(int init_version) {
         int w = OpTxInputDaaScore(j) + int(byte[8](mv.slice(94, 102)));
         if (w > wt) { wt = w; }
 
-        // Who signs. The user signs, and so does whoever takes the position. No
+        // Who signs. Side A signs, and so does whoever takes the position. No
         // position is handed to a key nobody has, or to anyone without leave.
         signedBy(s, mv.slice(1, 33));
         signedBy(t, byte[](to));
 
         // The position goes on. One object stays under its id, with the key
-        // `to` where the user's was and the new time written. The rest is as it
+        // `to` where side A's was and the new time written. The rest is as it
         // was.
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);

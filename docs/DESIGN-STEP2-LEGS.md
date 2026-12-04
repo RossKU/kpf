@@ -148,7 +148,7 @@ coins pay the fees and the copy's 0.002 KAS; no tip (a position has no field to 
 | 4 | bytes 93..120 equal (max delay, dispute period, bond rate); one terms (both states hashed with the one shown) | N8; REST 1.3 |
 | 5 | **all four side cooldowns (166 and 175 of each) nothing** | R2. A statement binds the position with its stater's side cooldown written (`KpfBiState` 233), at least 2,400 at a period of 600, and every end gives that position back (STEP2 13); a hand-over writes the side's (`KpfBiHandOver` 135). Only a match writes a side cooldown of nothing; a merge, a net and an addition carry it |
 | 6 | an input `f` landed at or after both position cooldowns; the position cooldown written the later of the two and of each input's landing and the max delay | N1, F104: `KpfBackedNet` `timeOf` (98-109) for each. **R3 holds by row 5**: every coin landed after side cooldowns of nothing |
-| 7 | every leg of both: a scale from 1 to `SCALE_MAX`, a limit and a size above nothing, `size / scale <= MARGIN_MAX / limit - 1`; way 1 or 2; an entry from 1 to its limit | R2; F56 (`ARCHITECTURE-CLEARING.md` 236); `thin.rs` `leg_size_ok` 1243, `leg_kind_ok` 1237 without options |
+| 7 | every leg of both: a scale from 1 to `SCALE_MAX`, a limit and a size above nothing, `size / scale <= MARGIN_MAX / limit - 1`; way 1 or 2; an entry from 1 to its limit | R2; F56 (`ARCHITECTURE.md` 236); `thin.rs` `leg_size_ok` 1243, `leg_kind_ok` 1237 without options |
 | 8 | each count from 1, the two together no more than six; each mark 0 or 1 | 2.3 |
 | 9 | **one market** (every leg's bytes 0..84, its market, committee, scale and limit, as X1's first leg's) **or both marks** | R4; decision 2 |
 | 10 | each input holding at least its two margins | STEP2 2.7 |

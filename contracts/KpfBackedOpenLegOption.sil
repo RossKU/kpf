@@ -10,15 +10,15 @@ pragma silverscript ^0.1.0;
 //   state(who, ageb, slotLen, terms, root, moving, rows, gbook, smoving, seed,
 //         cmt, t0, said, outs, f, s1, s2, leaf, pl, beside)
 //       As KpfBackedOpenLeg.state, with the leaf, its place `pl` and its path
-//       `beside`. The reserve's holder signs first (s2) and the user last (s1).
-//       The leg's direction is 3 (a call the user holds), 4 (a call it wrote),
-//       5 (a put it holds) or 6 (a put it wrote).
+//       `beside`. Side B, the reserve's owner, signs first (s2) and side A
+//       last (s1). The leg's direction is 3 (a call side A holds), 4 (a call
+//       it wrote), 5 (a put it holds) or 6 (a put it wrote).
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve-backed position and its reserve. Layouts:
 // docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.3, 17.8j: 5, 7, 8.
+// Design: docs/ARCHITECTURE.md, 14.3, 17.8j: 5, 7, 8.
 // Rationale: docs/spec/scripts/KpfBackedOpenLegOption.md.
 contract KpfBackedOpenLegOption(int init_version) {
     int version = init_version;
@@ -28,7 +28,7 @@ contract KpfBackedOpenLegOption(int init_version) {
     int constant ORACLE_FEE = 200000;
     // A leaf of the tree of option rows is the hash of a row under one tag, and
     // a node is the hash of its halves under another. See
-    // docs/ARCHITECTURE-CLEARING.md, 17.6.
+    // docs/ARCHITECTURE.md, 17.6.
     int constant LEAF_TAG = 20;
     int constant NODE_TAG = 21;
     int constant STATE_AT = 2;
@@ -181,7 +181,7 @@ contract KpfBackedOpenLegOption(int init_version) {
         // The position and its reserve. Each state is the one its object
         // carries. The reserve has no second key, and its owner is the
         // position's second key. Both have the same reserve id. The reserve is
-        // not called, and the position has nothing of a second party's.
+        // not called, and the position holds nothing of side B's.
         require(blake2b(p33(blake2b(tb + p33(root))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm) == byte[32](ss.slice(STATE_AT, STATE_AT + 32)));
         require(sm.slice(34, 66) == z32);
@@ -246,7 +246,7 @@ contract KpfBackedOpenLegOption(int init_version) {
 
         // The leg's time. The leg's second push says the time it was opened,
         // which is the statement's. It then says the leg's expiry, strike and
-        // premium. See docs/ARCHITECTURE-CLEARING.md, 17.2.
+        // premium. See docs/ARCHITECTURE.md, 17.2.
         require(t0 >= 0);
         require(lg.slice(34, 42) == byte[](t0 as byte[8]));
 
@@ -277,10 +277,10 @@ contract KpfBackedOpenLegOption(int init_version) {
         require(int(byte[8](lg.slice(58, 66))) >= 0);
         require(int(byte[8](lg.slice(58, 66))) <= pm);
 
-        // The premium of a written option. Where the user wrote the option,
+        // The premium of a written option. Where side A wrote the option,
         // what its opening adds is its premium exactly, the premium a unit by
-        // the units. It returns to the reserve's holder where the opening is
-        // undone, in KpfBackedCancelLeg. See docs/ARCHITECTURE-CLEARING.md,
+        // the units. It returns to side B where the opening is
+        // undone, in KpfBackedCancelLeg. See docs/ARCHITECTURE.md,
         // 17.8j.
         if (dir == 4 || dir == 6) {
             require(add == (size / sc) * int(byte[8](lg.slice(58, 66))) + (size % sc) * (int(byte[8](lg.slice(58, 66))) / sc) + ((size % sc) * (int(byte[8](lg.slice(58, 66))) % sc)) / sc);
@@ -301,16 +301,16 @@ contract KpfBackedOpenLegOption(int init_version) {
         // The leg's row. It is the leaf of the leg's key in the reserve's tree
         // of option rows, shown by its path, and it has the leg's scale and
         // limit. The key is the market, the expiry, calls or puts, and the
-        // strike. No opening puts a row in. See docs/ARCHITECTURE-CLEARING.md,
+        // strike. No opening puts a row in. See docs/ARCHITECTURE.md,
         // 17.8j.
         int of = 1;
         if (dir >= 5) { of = 2; }
         require(leaf.slice(0, 60) == lg.slice(0, 33) + byte[](0x08) + byte[](day as byte[8]) + byte[](0x08) + byte[](of as byte[8]) + byte[](0x08) + byte[](strike as byte[8]));
         require(leaf.slice(60, 78) == lg.slice(66, 84));
 
-        // The row takes the leg. The clearing side's units in the leg are the
-        // size where the user wrote it, and the size below nothing where the
-        // user holds it. The units and the gross stay within bounds.
+        // The row takes the leg. Side B's units in the leg are the
+        // size where side A wrote it, and the size below nothing where side A
+        // holds it. The units and the gross stay within bounds.
         int rn = int(byte[8](leaf.slice(79, 87))) + size;
         if (dir == 3 || dir == 5) { rn = int(byte[8](leaf.slice(79, 87))) - size; }
         int rg = int(byte[8](leaf.slice(88, 96))) + size;
@@ -343,12 +343,12 @@ contract KpfBackedOpenLegOption(int init_version) {
         // than without it. So it is computed twice, with the leg and then
         // without it. What a row is asked alone is in
         // docs/spec/scripts/KpfBackedOpenLegOption.md. See
-        // docs/ARCHITECTURE-CLEARING.md, 17.8j (7).
+        // docs/ARCHITECTURE.md, 17.8j (7).
         int gg = (int(byte[8](tb.slice(10, 18))) - 3 * int(byte[8](tb.slice(19, 27)))) / 2;
         if (gg < 0) { gg = 0; }
         // The upper level of the rate on the gross: half of it and the lower
         // rate on the net together, and the tolerance more at the least (S1).
-        // See docs/ARCHITECTURE-CLEARING.md, 17.8f.
+        // See docs/ARCHITECTURE.md, 17.8f.
         if (int(byte[8](tb.slice(10, 18))) - int(byte[8](tb.slice(19, 27))) >= gg + 2 * int(byte[8](tb.slice(19, 27)))) { gg = (gg + int(byte[8](tb.slice(10, 18))) - int(byte[8](tb.slice(19, 27))) + 1) / 2; } else { gg = gg + int(byte[8](tb.slice(19, 27))); }
         int gneed = 0;
         for (gi, 0, 2, 2) {
@@ -389,7 +389,7 @@ contract KpfBackedOpenLegOption(int init_version) {
         }
 
         // The worth at entry. What the leg is worth exercised at its entry is
-        // signed as the clearing side's units. The row's number and the
+        // signed as side B's units. The row's number and the
         // reserve's one number of what the legs were entered at take it.
         xe = (size / sc) * xe + (size % sc) * (xe / sc) + ((size % sc) * (xe % sc)) / sc;
         if (dir == 3 || dir == 5) { xe = 0 - xe; }
@@ -403,7 +403,7 @@ contract KpfBackedOpenLegOption(int init_version) {
 
         // The ledger. The sum of the rows' gross units and the root are written
         // with the leg. They are in the ledger's hash. See
-        // docs/ARCHITECTURE-CLEARING.md, 17.8a, 17.8j.
+        // docs/ARCHITECTURE.md, 17.8a, 17.8j.
         gb = byte[](0x08) + byte[]((int(byte[8](gb.slice(1, 9))) + size) as byte[8]) + gb.slice(9, 36) + byte[](0x20) + rr.slice(32, 64);
 
         // The reserve's time. No withdrawal is stated before this opening is
@@ -444,7 +444,7 @@ contract KpfBackedOpenLegOption(int init_version) {
         require(tx.outputs[c0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](changeHash(position, 10, t0, blake2b(said), blake2b(ob), bond, byte[32](mv.slice(1, 33)), iAt(mv, DISPUTE_AT), iAt(mv, LATE_AT), held)) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c0].value >= held + bond);
 
-        // Who signs. The user and the reserve's holder sign.
+        // Who signs. Side A and side B, the reserve's owner, sign.
         byte[] b1 = byte[](s1);
         require(b1.length == 65);
         require(b1[64] == SIGHASH_ALL);

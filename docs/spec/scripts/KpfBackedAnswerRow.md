@@ -1,5 +1,7 @@
 # KpfBackedAnswerRow
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 The statement of a reserve-backed position and its trace, which KpfBackedAnswerRow, KpfBackedAnswerWithdrawClose, KpfBackedAnswerSplit,
 KpfBackedAnswerMark and KpfBackedAnswerTokenOut answer. Below are the comments of `contracts/KpfBackedAnswerRow.sil` as they stood
 before the comments were rewritten to `contracts/README.md`.
@@ -7,15 +9,15 @@ before the comments were rewritten to `contracts/README.md`.
 ## The statement and its trace
 
 ```text
-A covered account (docs/ARCHITECTURE-CLEARING.md 13): its user's coins and its legs, and nothing of the clearing
-side: the other side is its shard's books. A leg's entry stays. Three kinds of statement are stated on it
-(KpfStmtState): the user takes coins out (7), legs leave by the user's statement (8), a step of the user's
+A reserve-backed position (docs/ARCHITECTURE.md 13): side A's coins and its legs, and nothing of side B,
+which is behind its reserve: the other side is its reserve's ledger. A leg's entry stays. Three kinds of statement are stated on it
+(KpfStmtState): side A takes coins out (7), legs leave by side A's statement (8), a step of side A's
 liquidation (9). What is stated: the amount (a take's; a step's fee) and the leg that leaves (0 none, -1 every
 leg), 8 bytes each; the chain of the leg that leaves alone (blake2b(32 zero bytes + the leg): what its note names
 it by); then the head (the rate, the tolerance, T and the lines, 8 bytes each: docs 17.8h) and a trace, a row of
 256 bytes a leg (the price, six sums, a step's price, sixteen numbers more, two chains; the model is crow.rs):
   a_i    the price stated for leg i
-  G_i    what the legs 1..i gained or lost at the prices stated            (the user's standing is of this net)
+  G_i    what the legs 1..i gained or lost at the prices stated            (side A's standing is of this net)
   W_i    what they are worth
   WS_i   what those of them that stay are worth
   LS_i   what those that stay have lost, each counted alone                (a gain of a leg that stays is no coin)

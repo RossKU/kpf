@@ -27,7 +27,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a reserve-backed position (pay), a reserve and a ledger note (apply).
 // Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 16.18.
+// Design: docs/ARCHITECTURE.md, 16.18.
 contract KpfBackedPayOwed(int init_version) {
     int version = init_version;
 
@@ -43,9 +43,10 @@ contract KpfBackedPayOwed(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 

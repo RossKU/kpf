@@ -12,14 +12,14 @@ pragma silverscript ^0.1.0;
 //       Anyone ends it, and no key signs. The reserve is at the first place of
 //       `who` and the position at the second. `k` names the leg. What the leg
 //       gained or lost is settled between the position and the reserve. An IOU,
-//       of kind 7, holds what the reserve owes the user: push8(12), push(sid),
-//       push8(7), push(the user's key), push8(the amount owed), and three
+//       of kind 7, holds what the reserve owes side A: push8(12), push(sid),
+//       push8(7), push(side A's key), push8(the amount owed), and three
 //       push8(0).
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve and a reserve-backed position. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8j (D3), 13, 14.2 and 14.6.
+// Design: docs/ARCHITECTURE.md, 17.8j (D3), 13, 14.2 and 14.6.
 // Rationale: docs/spec/scripts/KpfBackedExpireLeg.md.
 contract KpfBackedExpireLeg(int init_version) {
     int version = init_version;
@@ -29,7 +29,7 @@ contract KpfBackedExpireLeg(int init_version) {
     int constant ORACLE_FEE = 200000;
     // A leaf of the tree of option rows is the hash of a row under one tag, and
     // a node is the hash of its halves under another. See
-    // docs/ARCHITECTURE-CLEARING.md, 17.6.
+    // docs/ARCHITECTURE.md, 17.6.
     int constant LEAF_TAG = 20;
     int constant NODE_TAG = 21;
     int constant STATE_AT = 2;
@@ -42,9 +42,10 @@ contract KpfBackedExpireLeg(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -445,7 +446,7 @@ contract KpfBackedExpireLeg(int init_version) {
         int c = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
         if (noted > 0) {
-            // The IOU is what the reserve owes the user's key.
+            // The IOU is what the reserve owes side A's key.
             require(OpCovOutputCount(id) == 3);
             int c2 = OpCovOutputIdx(id, 2);
             require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(REST) + am.slice(0, 33) + i9(noted) + i9(0) + i9(0) + i9(0))) + ns.slice(STATE_AT + 32, slotLen))));

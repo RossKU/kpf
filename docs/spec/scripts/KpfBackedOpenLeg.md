@@ -1,13 +1,15 @@
 # KpfBackedOpenLeg
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 The reasons behind `contracts/KpfBackedOpenLeg.sil`, and the story of an entry that the scripts
 KpfBackedOpenLeg, KpfBackedOpenLegOption, KpfBackedAnswerOpenLeg and KpfBackedCancelLeg share. The old headers of those scripts held
-it. Section numbers are of `docs/ARCHITECTURE-CLEARING.md`.
+it. Section numbers are of `docs/ARCHITECTURE.md`.
 
 ## An entry into a reserve-backed position
 
-Design 14.3, kind 10 of a statement. A reserve-backed position is its user's coins and up to six legs,
-counted; its user is paid as far as its reserve holds. Its reserve's ledger has every leg from the transaction that
+Design 14.3, kind 10 of a statement. A reserve-backed position is side A's coins and up to six legs,
+counted; side A is paid as far as its reserve holds. Its reserve's ledger has every leg from the transaction that
 states its entry.
 
 That transaction spends the position and the reserve. It writes the reserve with the leg and the
@@ -23,15 +25,15 @@ did not enter, which takes it out of the ledger at its entry.
 
 Until an entry is settled, a withdrawal of its reserve is ended by showing it (KpfResVoidWithdrawByOpenLeg).
 
-What is said of an entry: the coins the user adds and the reserve's row the leg takes, 8 bytes each;
+What is said of an entry: the coins side A adds and the reserve's row the leg takes, 8 bytes each;
 the leg, 111 bytes; then the position's trace, a row a leg, the leg that enters last. (The old
 header said a row of 120 bytes a leg. The scripts take rows of 256 bytes after the first 167 bytes
 of what is said.)
 
 ## What KpfBackedOpenLeg computes
 
-The holder of the reserve, who is the position's second key, signs first. The user signs last and lands
-it (a statement that lands late is its user's).
+Side B, the reserve's owner and the position's second key, signs first. Side A signs last and lands
+it (a statement that lands late is side A's).
 
 Computed here:
 
@@ -92,7 +94,7 @@ statement's; then nothing, its fee a unit a day, and nothing: a futures leg. Doc
 
 A futures leg is charged for being held: a day's fee is its units' worth at the number it says, and
 every row and every call close takes the fee to its time off what the leg gained (KpfBackedAnswerRow,
-KpfResCallClose). Here the number is held: written as a number is, not below nothing (a fee paid to a user
+KpfResCallClose). Here the number is held: written as a number is, not below nothing (a fee paid to side A
 would be a claim on the reserve that its ledger does not hold), and at most a two-hundredth of the entry.
 A leg that says a fee is an eighth of the largest leg at the most: with the thousand days of fee a
 leg is charged for, it is in a trace's sums no more than a leg without one, so six such legs are

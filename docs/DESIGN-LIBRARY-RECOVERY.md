@@ -6,7 +6,7 @@ Status: on paper; read by one reviewer at `54fce3f` (the last section, kept as t
 reading by reading at `4e58483`; nothing built, compiled or run; no node asked. It answers two words of the founder:
 earlier, "a library that has not moved for six months could give its coins back and close", and on 3 December 2026,
 "for now, a library that is not used may be made recoverable after 24 hours". WHOLE is `DESIGN-WHOLE.md`, STEP3
-`DESIGN-STEP3-OFFERED.md`, SWITCHES `DESIGN-SWITCHES.md`, 15.20 and 15.21 are `ARCHITECTURE-CLEARING.md`'s. Numbers are
+`DESIGN-STEP3-OFFERED.md`, SWITCHES `DESIGN-SWITCHES.md`, 15.20 and 15.21 are `ARCHITECTURE.md`'s. Numbers are
 marked (m) measured or read at a commit, with where; (c) computed, with how; (e) estimated. Time is DAA at ten a second
 (testnet-10): a day is 864,000. The new script's name follows `NAMING-AUDIT.md` 10 and is proposed, not fixed. "Carrier"
 is what a copy holds (GLOSSARY). A script is "bound to a time" where some party loses if its transaction lands late
@@ -578,10 +578,10 @@ script goes on the list of 2.1 instead (the founder's, 8). A row that does not f
 is reported, and its script goes on the list until it is closed. Either way the constant or the list changes, and with
 it the root and the library; a failure never ships as a note.
 
-**Known before it runs** (LR-4): a call close, 300,757 measured (ARCHITECTURE-CLEARING 3198), becomes 336,233 (c: +
+**Known before it runs** (LR-4): a call close, 300,757 measured (ARCHITECTURE 3198), becomes 336,233 (c: +
 35,476): fits, one a block as today. A late end at the least bond, 204,000 to 213,000 (DESIGN-STEP1-HARDENING 275),
 becomes up to 248,476 (c): fits; two a block become one. A whole bid fill at 15.21's least, 404,000 under an id with its
-copy at 10 KAS (ARCHITECTURE-CLEARING 2772-2776), becomes 439,920 (c: - 4,000 + 39,920), leaving 60,080 for the plain
+copy at 10 KAS (ARCHITECTURE 2772-2776), becomes 439,920 (c: - 4,000 + 39,920), leaving 60,080 for the plain
 outputs and the payer, where a payment at `PAY_MIN` 0.1 KAS weighs 100,000: the row most likely to set F, where its least
 is another's to choose (it is mostly the bidder's and the leaver's own).
 
@@ -771,7 +771,7 @@ user must raise `--fee-max`); the loop's defaults likewise.
 A `take` is a free, objectless spend of a whole idle copy (key signature only). When the honest side's statement,
 dispute or answer is in the mempool spending that copy, the key sends a take of the same copy (a replacement at a
 higher feerate, or another node / a parallel block). If the take is accepted, the honest transaction is gone and is
-rebuilt on the take's output: one round (4.3 to 4.6 s a command, ARCHITECTURE-CLEARING 15.20), and a statement needs a
+rebuilt on the take's output: one round (4.3 to 4.6 s a command, ARCHITECTURE 15.20), and a statement needs a
 new grid time (10 s). Each whole copy can be raced once (after it, the copy is below `given`); an answer with two cites
 offers three collisions (answer, cite, cite): about 14 s of a 60 s window (e). Today the same collision costs a
 stranger a real use (an operation with objects, or `KpfLibCopy.copy` and 9 KAS a new copy). A copy below `given`, or
@@ -786,10 +786,10 @@ first and is then sent on the drained copy; in 7.5 the same on a node.
 
 The paper's safety rests on "(1) holds": no operation stops fitting a block. It was not checked one by one. Measured
 or tabulated today, with a copy at 1 KAS (+35,476 each copy): a call close 282,596 to 300,757
-(ARCHITECTURE-CLEARING 3198) to 336,233, one a block, still one; a late end or dismiss at the least bond 204,000 to
+(ARCHITECTURE 3198) to 336,233, one a block, still one; a late end or dismiss at the least bond 204,000 to
 213,000 (DESIGN-STEP1-HARDENING 275) to 248,476, two a block becomes one where its partner also uses a drained copy; a
 statement applied that writes a 0.2 KAS note, up to 237,000 (15.20 row 7), to 272,476: two a block becomes one. At the
-scripts' least, 15.21 (ARCHITECTURE-CLEARING 2772-2776) counts an offer, a close applied of one leg and a whole bid fill
+scripts' least, 15.21 (ARCHITECTURE 2772-2776) counts an offer, a close applied of one leg and a whole bid fill
 at 404,000 with the copy at 10 KAS, outputs under an id alone: 440,000 drained, leaving 60,000 for plain outputs and
 the payer, where a plain payment at `PAY_MIN` 0.1 KAS weighs 100,000. Most of those leasts are the sender's own choice
 (the tool refuses below 5 KAS), but where a counterparty or a keeper chooses a least that another must spend (a note of

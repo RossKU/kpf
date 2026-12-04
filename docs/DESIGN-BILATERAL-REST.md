@@ -243,7 +243,7 @@ than its price and its counter margin promise).
 `KpfBackedMerge`'s and `KpfBackedNet`'s, which compile at six. Size: 112 bytes a leg in a statement and in each
 answer (about 4.0 kB stated at six legs where one is 3.4; a price answered about 8.5 kB). The rows: 2n + 1
 points, one transaction an answer. What binds is F58 (seventeen of the largest legs sum beyond 64 bits, and
-no script counts a sum: `ARCHITECTURE-CLEARING.md`, line 239) and the loops. **CHOSEN HERE: six, the reserve-backed form's** (`backed.rs` line
+no script counts a sum: `ARCHITECTURE.md`, line 239) and the loops. **CHOSEN HERE: six, the reserve-backed form's** (`backed.rs` line
 132), **because** the carried loops are of six and F58 then needs no check of a sum in any script.
 
 ### 1.6 (e) A leg leaves alone; options as legs

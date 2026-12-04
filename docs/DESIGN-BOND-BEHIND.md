@@ -94,7 +94,7 @@ is the same day as Q of "no price since S" (decision 6), one number for the foun
 A price lie is found only by the committee's price note of the statement's own t0 (K2): the price note is written while the
 epoch table that serves t0 stands (`attest`: `from <= t0 < until`; `retire`, anyone's, a dispute period after `until`), so
 within two epochs; a citation of it reads its block within the finality depth, about twelve hours; past that only an
-object written from it stays (`KpfPriceWriteExpiry.sil` 3-19; `ARCHITECTURE-CLEARING.md` 5959-5960). W lengthens neither.
+object written from it stays (`KpfPriceWriteExpiry.sil` 3-19; `ARCHITECTURE.md` 5959-5960). W lengthens neither.
 
 | A liar that probes a watch down once a day (reserve 2,132 KAS; net a day, KAS) | 5 min | 10 min | 19 min | 30 min | 1 h | 6 h |
 |---|---|---|---|---|---|---|
@@ -112,7 +112,7 @@ watch unnecessary.
 | | Option | For | Against |
 |---|---|---|---|
 | (o) | optimistic: paid at maturity unless voided by a citation of its t0 | no signature where nobody doubts | a watch must have a price note written within two epochs (1.3) |
-| (k) | **kept**: paid only once the committee's price of its t0 is kept (a 32-byte object written from a citation, as `KpfPriceWriteExpiry`) and within the tolerance of its price | no watch for any price lie; the holder does it, who wants to be paid | the committee signs at every payment (it signs when asked, not as a feed: `ARCHITECTURE-CLEARING.md` 5961; and a citation answers a dispute, never rides in a statement: the founder's word of 25 November); a price note and a citation, some 11 kB and 0.02 KAS a claim time, shared by claims of one time |
+| (k) | **kept**: paid only once the committee's price of its t0 is kept (a 32-byte object written from a citation, as `KpfPriceWriteExpiry`) and within the tolerance of its price | no watch for any price lie; the holder does it, who wants to be paid | the committee signs at every payment (it signs when asked, not as a feed: `ARCHITECTURE.md` 5961; and a citation answers a dispute, never rides in a statement: the founder's word of 25 November); a price note and a citation, some 11 kB and 0.02 KAS a claim time, shared by claims of one time |
 | (o)+(k) | optimistic, with a flagged claim paid only once kept | signatures only where flagged | the holder must then answer a flag within twelve hours: a watch of its own |
 
 CHOSEN HERE: **(k)**, because it is the only form in which a lie of a price takes nothing with nobody watching,

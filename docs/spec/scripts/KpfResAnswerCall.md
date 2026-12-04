@@ -1,5 +1,7 @@
 # KpfResAnswerCall
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 ## The call and its dispute
 
 A call (kind 11 of KpfStmtState) is stated on a reserve by anyone: 40 bytes, nothing where a withdrawal says its amount

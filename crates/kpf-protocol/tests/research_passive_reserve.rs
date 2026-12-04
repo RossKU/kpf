@@ -5,7 +5,7 @@
 //! Every assumption, in one place (nothing here is a script; the scripts count sompi, this model f64 KAS):
 //!
 //! - **The reserve** opens with `C0` = 100,000 KAS; its owner never adds, withdraws or hedges. One market. Its books are
-//!   exact (net units, gross units, what the legs were entered at), as section 12 of ARCHITECTURE-CLEARING has
+//!   exact (net units, gross units, what the legs were entered at), as section 12 of ARCHITECTURE has
 //!   them. The upper and lower requirement are 17.8f's (`gross_rate_up`): the maintenance rate and the tolerance of
 //!   the net's worth, and the rate on the gross of the gross's.
 //! - **The gate** (17.8c): a leg enters where what the reserve holds, less what it owes, is at least its upper

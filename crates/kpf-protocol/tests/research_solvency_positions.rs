@@ -1,4 +1,4 @@
-//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 13, after review 44): the third model of a reserve held to
+//! Research, numbers only (docs/ARCHITECTURE.md 13, after review 44): the third model of a reserve held to
 //! its requirement all the time, with positions of more than one leg, in two markets.
 //!
 //! - A reserve-backed position is its user's coins and its legs; a leg's entry stays. Nothing of the clearing side.

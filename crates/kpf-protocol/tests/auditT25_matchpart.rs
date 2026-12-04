@@ -1,4 +1,4 @@
-//! Review T25: `KpfBidMatchPart` (docs/ARCHITECTURE-CLEARING.md 15.24, "a part"): `part`, what it is made of
+//! Review T25: `KpfBidMatchPart` (docs/ARCHITECTURE.md 15.24, "a part"): `part`, what it is made of
 //! (`KpfBidHitPart.hit` and `KpfOfferTakePart.take`), the engine's `Position::met_part`, the builder `thin_build::bid_match_part`.
 //! A test named `p_N_...` is the review's point N; one named `held_...` is something that was tried and held.
 //! Fixtures are those of `auditT24_meet`.

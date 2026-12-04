@@ -1,4 +1,4 @@
-//! Review T27 (the command line): the loop over a leaving (docs/ARCHITECTURE-CLEARING.md 15.21, L6). A module of
+//! Review T27 (the command line): the loop over a leaving (docs/ARCHITECTURE.md 15.21, L6). A module of
 //! `clearing_cli.rs` (whose helpers it uses), as `auditT26_orders.rs` is: every test file of this crate is listed in its
 //! Cargo.toml (`autotests = false`), so this one runs only where `clearing_cli.rs` has `#[path = "auditT27_cli.rs"] mod
 //! audit_t27;` beside the others: `cargo test -p kpf-cli --test clearing_cli t27_`.

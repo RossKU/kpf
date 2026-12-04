@@ -2,7 +2,7 @@
 
 > Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
-27 November 2026. A review of a design that is not built: `docs/ARCHITECTURE-CLEARING.md` 17.6 and 17.7, which
+27 November 2026. A review of a design that is not built: `docs/ARCHITECTURE.md` 17.6 and 17.7, which
 are steps 3 and 4 of 17.8. Findings are numbered T1 to T18. Nothing was run, built or changed; this file is the
 only thing written.
 
@@ -433,7 +433,7 @@ the options are listed.
 
 # Second round: 17.8b
 
-27 November 2026, the same day. Under review: `docs/ARCHITECTURE-CLEARING.md` 17.8b (a draw and a call as traces,
+27 November 2026, the same day. Under review: `docs/ARCHITECTURE.md` 17.8b (a draw and a call as traces,
 on four rows), with 17.8a and 17.10. Findings T19 to T28. Nothing run; this section is the only thing written.
 
 **Read whole for it:** `KpfTPoint`, `KpfTCallEnter`, `KpfTChange.state` (again), `KpfTShardEnd` and `KpfTCallEnd`
@@ -745,7 +745,7 @@ price before the end, so that what is answered wrong is what a script can answer
 
 # Third round: 17.8c
 
-27 November 2026, the same day. Under review: `docs/ARCHITECTURE-CLEARING.md` 17.8c (the claims of a called
+27 November 2026, the same day. Under review: `docs/ARCHITECTURE.md` 17.8c (the claims of a called
 shard, and the row's gate), with 17.8a and 17.10. Findings T29 to T38. Nothing run; this section is the only
 thing written.
 

@@ -23,7 +23,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: the note's transaction (`rest`) and the chain block's commitment.
 // Rationale: docs/spec/scripts/KpfPriceCite.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 3.
+// Design: docs/ARCHITECTURE.md, 3.
 contract KpfPriceCite(byte[2] NOTE_PRE, byte[1] NOTE_MID, byte[55] NOTE_SUF, int init_version) {
     int version = init_version;
 

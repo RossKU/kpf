@@ -2,7 +2,7 @@
 
 > Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
-Base: 7adb550. Read-only; nothing run. Under review: `docs/ARCHITECTURE-CLEARING.md` 17.8g, against 17.5 and
+Base: 7adb550. Read-only; nothing run. Under review: `docs/ARCHITECTURE.md` 17.8g, against 17.5 and
 17.8 (item 1 and step 5).
 
 ## Verdict

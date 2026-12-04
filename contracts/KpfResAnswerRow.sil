@@ -1,7 +1,7 @@
 pragma silverscript ^0.1.0;
 
 // KpfResAnswerRow answers a point 1 to 4 of a withdrawal's or a call's trace.
-// Such a point is a row of the ledger (docs/ARCHITECTURE-CLEARING.md, 17.8b).
+// Such a point is a row of the ledger (docs/ARCHITECTURE.md, 17.8b).
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, rows, gbook, moving, t0, said, outs,
@@ -19,7 +19,7 @@ pragma silverscript ^0.1.0;
 // Reads: a dispute of a withdrawal or a call and the reserve it is of.
 // Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResAnswerRow.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8b.
+// Design: docs/ARCHITECTURE.md, 17.8b.
 contract KpfResAnswerRow(int init_version) {
     int version = init_version;
 
@@ -100,7 +100,7 @@ contract KpfResAnswerRow(int init_version) {
             // stays in the copy. A quarter of less than 0.1 KAS is no payable
             // amount, and two outputs of less than that fit in no transaction.
             // Then the stater has half at m, in one output, and nobody is paid
-            // for the answer (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // for the answer (docs/ARCHITECTURE.md, 17.8h).
             require(m >= tx.inputs.length);
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
@@ -135,7 +135,7 @@ contract KpfResAnswerRow(int init_version) {
         // the fee and what is kept, and the library has as many outputs as
         // inputs. What is kept is half of the bond lost. So a stater that
         // answers the dispute of its own other key loses half a bond a round
-        // (docs/ARCHITECTURE-CLEARING.md, 14.1).
+        // (docs/ARCHITECTURE.md, 14.1).
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
@@ -188,7 +188,7 @@ contract KpfResAnswerRow(int init_version) {
         require(at >= 1);
         require(at <= 4);
 
-        // The trace. What is said is a trace (docs/ARCHITECTURE-CLEARING.md,
+        // The trace. What is said is a trace (docs/ARCHITECTURE.md,
         // 17.8b). Its length is held where it is stated. The list of prices has
         // at most four entries.
         require(sd.length >= 184);
@@ -196,7 +196,7 @@ contract KpfResAnswerRow(int init_version) {
         int odd = (sd.length - 184) % 2;
         if (odd == 1) {
             // With option rows after the four rows, the list's count is as it
-            // is written (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6).
+            // is written (docs/ARCHITECTURE.md, 17.8j, 6).
             ne = int(byte[8](sd.slice(8, 16)));
             require(ne >= 0);
         } else {
@@ -232,7 +232,7 @@ contract KpfResAnswerRow(int init_version) {
         byte[] row = rw.slice(105 * (at - 1), 105 * at);
         if (row.slice(0, 33) == none || row.slice(78, 96) == byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8])) {
             // No market. A row with no market, and a market's head of no unit
-            // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6), add nothing. The place
+            // (docs/ARCHITECTURE.md, 17.8j, 6), add nothing. The place
             // of its price is read by nothing.
             if (cwn != pwn) { ok = 0; }
             if (cwg != pwg) { ok = 0; }

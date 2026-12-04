@@ -167,7 +167,7 @@ struct Terms {
 /// The testnet's (docs/LIVE-34.md: 5 %, 0.5 %, a fee of 0.5 %, a max delay of 100 DAA, a dispute period of 50, a
 /// bond of 10 %).
 const RUNS: Terms = Terms { name: "the testnet's terms (5 %, 0.5 %)", mmr: 0.05, g: 0.005, fee: 0.005, late: 2, dispute: 1, bond: 0.10 };
-/// Terms for a hundred times (docs/ARCHITECTURE-CLEARING.md 15.23: 0.75 %, 0.25 %, a fee of 0.25 %), the same
+/// Terms for a hundred times (docs/ARCHITECTURE.md 15.23: 0.75 %, 0.25 %, a fee of 0.25 %), the same
 /// clock.
 const HUNDRED: Terms = Terms { name: "terms for a hundred times (0.75 %, 0.25 %)", mmr: 0.0075, g: 0.0025, fee: 0.0025, late: 2, dispute: 1, bond: 0.10 };
 

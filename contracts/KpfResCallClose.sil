@@ -22,13 +22,13 @@ pragma silverscript ^0.1.0;
 // in the chain. A statement that landed before the call's time is answered and
 // applied as any, and the position is liquidated after. The payments come in
 // this order. What the position lost goes to the reserve, the terms' least fee
-// of a keeper goes to the sender, and the rest goes to the user. The ledger
+// of a keeper goes to the sender, and the rest goes to side A. The ledger
 // note that the legs left is written as a statement's end writes it. It asks
 // what the legs gained, which a called reserve counts as a claim. Below zero it
 // holds what the position paid.
 //
 // Reads: a reserve-backed position of a called reserve, and the call.
-// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 14.6.
+// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE.md, 14.6.
 // Rationale: docs/spec/scripts/KpfResCallClose.md.
 contract KpfResCallClose(int init_version) {
     int version = init_version;
@@ -58,9 +58,10 @@ contract KpfResCallClose(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -119,7 +120,7 @@ contract KpfResCallClose(int init_version) {
         byte[] cb = byte[](body);
 
         // The list. The call's object holds the list of the call's prices, 56
-        // bytes each, and four at most (docs/ARCHITECTURE-CLEARING.md, 17.8b).
+        // bytes each, and four at most (docs/ARCHITECTURE.md, 17.8b).
         require(cb.length % 56 == 0);
         require(cb.length <= 224);
 
@@ -149,7 +150,7 @@ contract KpfResCallClose(int init_version) {
         int ywin = 2 * (int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))));
         // The chain of the futures legs, which the ledger note names. The chain
         // of the token legs, which the position goes on with. And how many
-        // token legs there are (docs/ARCHITECTURE-CLEARING.md, 16.18).
+        // token legs there are (docs/ARCHITECTURE.md, 16.18).
         byte[32] gf = g;
         byte[32] gt = g;
         int nt = 0;
@@ -187,7 +188,7 @@ contract KpfResCallClose(int init_version) {
                 int p = int(byte[8](cb.slice(56 * r + 48, 56 * r + 56)));
 
                 // The leg. It is a futures leg, or an option leg, a call or a
-                // put, held or written (docs/ARCHITECTURE-CLEARING.md, 17.8j,
+                // put, held or written (docs/ARCHITECTURE.md, 17.8j,
                 // 11). Its direction is 1 to 6. Its scale, size and entry price
                 // are above zero, and the price is not below zero.
                 int sc = int(byte[8](lg.slice(67, 75)));
@@ -237,7 +238,7 @@ contract KpfResCallClose(int init_version) {
                 if (dir >= 3) {
                     // An option leg of an expiry after the call's time is worth
                     // what it is exercised at the call's price less the same at
-                    // its entry, by its units. That is for its user where it
+                    // its entry, by its units. That is for side A where it
                     // holds the option, and against it where it wrote it. No
                     // premium moves. Where the leg is young, the band's base is
                     // the underlying's notional, as for a futures leg, `wp` and
@@ -257,7 +258,7 @@ contract KpfResCallClose(int init_version) {
                 // Young legs. A leg that opened less than T before the call's
                 // time is young. T is twice a max delay and a dispute period.
                 // The young legs of a position are counted together
-                // (docs/ARCHITECTURE-CLEARING.md, 17.9).
+                // (docs/ARCHITECTURE.md, 17.9).
                 if (int(byte[8](lg.slice(34, 42))) > ctime - ywin) {
                     ygain = ygain + dl;
                     if (wp > we) { ymax = ymax + wp; } else { ymax = ymax + we; }
@@ -273,7 +274,7 @@ contract KpfResCallClose(int init_version) {
         // is twice the tolerance of the sum of their larger notionals, rounded
         // up once. Nothing of it is set off against what the position owes, and
         // nothing of it is paid by or to the position
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8c).
+        // (docs/ARCHITECTURE.md, 17.8c).
         if (ygain < 0) { gain = gain + ygain; }
         int yask = 0;
         if (ygain > 0) {
@@ -378,21 +379,21 @@ contract KpfResCallClose(int init_version) {
             if (fee > spare) { fee = spare; }
         }
         if (fee > rest) { fee = rest; }
-        int user = rest - fee;
+        int sidea = rest - fee;
 
         // The bonds. Those of a statement that is ended go back. The stater's
-        // goes to the user in one output with the user's coins where the user
+        // goes to side A in one output with side A's coins where side A
         // stated it, and to the stater's key otherwise. The disputer's goes to
         // the disputer's key.
         int cbond = 0;
         int dbond = 0;
         if (form >= 1) {
-            if (byte[](stater) == mv.slice(1, 33)) { user = user + bond; } else { cbond = bond; }
+            if (byte[](stater) == mv.slice(1, 33)) { sidea = sidea + bond; } else { cbond = bond; }
         }
         if (form == 2) { dbond = bond; }
 
         // Token legs go on. A position that holds them goes on with them. What
-        // is left of its coins stays in it, with no payment to its user's key.
+        // is left of its coins stays in it, with no payment to side A's key.
         // What its futures legs lost beyond what the coins paid, it owes its
         // reserve. A call close that makes it owe writes its time. A sale of
         // what it holds is stated at or after it.
@@ -422,18 +423,18 @@ contract KpfResCallClose(int init_version) {
                 int grace = OpTxInputDaaScore(j) + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111)));
                 if (qt < grace) { qt = grace; }
             }
-            int stay = user;
+            int stay = sidea;
             int lowest = stay;
             if (lowest < 100000000) { lowest = 100000000; }
             int c2 = OpCovOutputIdx(id, 2);
             require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(gt))) + mv.slice(0, 67) + byte[](stay as byte[8]) + mv.slice(75, 76) + byte[]((owes + more) as byte[8]) + mv.slice(84, 121) + byte[](nt as byte[8]) + mv.slice(129, 130) + byte[](qt as byte[8]) + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c2].value >= lowest);
-            user = 0;
+            sidea = 0;
         }
 
         // Small payments. A payment of less than a ledger note's least is not
         // asked. It is the sender's.
-        if (user < PAY_MIN) { user = 0; }
+        if (sidea < PAY_MIN) { sidea = 0; }
         if (cbond < PAY_MIN) { cbond = 0; }
         if (dbond < PAY_MIN) { dbond = 0; }
 
@@ -454,13 +455,13 @@ contract KpfResCallClose(int init_version) {
         require(tx.outputs[c1].value >= NOTE_MIN + pay);
 
         // The payments. They are the last outputs, found from the end of the
-        // outputs at 4 * j. They pay the user, and the bonds of a statement
+        // outputs at 4 * j. They pay side A, and the bonds of a statement
         // that is ended.
         int m = tx.outputs.length - 1 - 4 * j;
-        if (user > 0) {
+        if (sidea > 0) {
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
-            require(tx.outputs[m].value >= user);
+            require(tx.outputs[m].value >= sidea);
             m = m - 1;
         }
         if (cbond > 0) {

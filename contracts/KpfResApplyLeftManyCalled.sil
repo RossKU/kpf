@@ -17,7 +17,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a called reserve and a ledger note of legs. Layouts:
 // docs/spec/forms.md. Rationale: docs/spec/scripts/KpfResApplyLeft.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a, 13, 14.2, 14.6, 17.8e.
+// Design: docs/ARCHITECTURE.md, 4b, 6a, 13, 14.2, 14.6, 17.8e.
 contract KpfResApplyLeftManyCalled(int init_version) {
     int version = init_version;
 
@@ -33,9 +33,10 @@ contract KpfResApplyLeftManyCalled(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -108,13 +109,13 @@ contract KpfResApplyLeftManyCalled(int init_version) {
 
         // Called. The reserve has a call time. A reserve that is not called has
         // its ledger notes applied by KpfResApplyLeftMany, which has nothing of
-        // the classes (docs/ARCHITECTURE-CLEARING.md, 17.8e).
+        // the classes (docs/ARCHITECTURE.md, 17.8e).
         int called = int(byte[8](mv.slice(130, 138)));
         require(called != 0);
 
         // Young legs. A leg is young if it opened after the call time less T. T
         // is twice the sum of the max delay and the dispute period, as in the
-        // call close (docs/ARCHITECTURE-CLEARING.md, 17.9). The chain of the
+        // call close (docs/ARCHITECTURE.md, 17.9). The chain of the
         // legs is folded in the same pass.
         int ywin = 2 * (int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))));
         int anyyoung = 0;
@@ -180,7 +181,7 @@ contract KpfResApplyLeftManyCalled(int init_version) {
                 // Its row. `r` is one of the four rows, and it is the futures
                 // row of the leg's market. It has the market's key and the
                 // leg's scale and price limit. See
-                // docs/ARCHITECTURE-CLEARING.md, 17.2 and 17.8d.
+                // docs/ARCHITECTURE.md, 17.2 and 17.8d.
                 require(r >= 0);
                 require(r <= 3);
                 byte[] row = rw.slice(105 * r, 105 * r + 105);
@@ -220,7 +221,7 @@ contract KpfResApplyLeftManyCalled(int init_version) {
                 // The row goes on. A row left with no net, no gross and a last
                 // number of nothing is the empty row. The ledger loses the size
                 // from its sum of the rows' gross units
-                // (docs/ARCHITECTURE-CLEARING.md, 17.8a).
+                // (docs/ARCHITECTURE.md, 17.8a).
                 byte[] hd = row.slice(0, 78);
                 if (rn == 0 && rg == 0 && row.slice(96, 105) == byte[](0x08) + byte[](0 as byte[8])) { hd = empty; }
                 rw = rw.slice(0, 105 * r) + hd + byte[](0x08) + byte[](rn as byte[8]) + byte[](0x08) + byte[](rg as byte[8]) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
@@ -255,8 +256,8 @@ contract KpfResApplyLeftManyCalled(int init_version) {
             spare = spare - more;
         }
 
-        // What the note held for its user. What its input holds above a ledger
-        // note's least and above what went to the reserve is the user's. The
+        // What the note held for side A. What its input holds above a ledger
+        // note's least and above what went to the reserve is side A's. The
         // application of the statement put it there, out of the statement's
         // bond. It is paid to the note's key with what the reserve pays. Less
         // than a ledger note's least is whoever applies the note's, as the
@@ -273,7 +274,7 @@ contract KpfResApplyLeftManyCalled(int init_version) {
             }
         } else {
             // Called. Nothing is paid, and what is asked is counted in its
-            // class (docs/ARCHITECTURE-CLEARING.md, 17.8c). It is counted whole
+            // class (docs/ARCHITECTURE.md, 17.8c). It is counted whole
             // in the second class where a leg of a position's own ledger note
             // is young, or once anything was paid to a claim. A claim counted
             // late is behind the others. A call close's note is counted as it
@@ -289,7 +290,7 @@ contract KpfResApplyLeftManyCalled(int init_version) {
         owed = owed + a1;
         gb = gb.slice(0, 18) + i9(int(byte[8](gb.slice(19, 27))) + a2) + gb.slice(27, 69);
 
-        // The payment. The user's key is paid what is paid, at an output past
+        // The payment. Side A's key is paid what is paid, at an output past
         // the places of the inputs. Its place is counted from the last output,
         // four for each place of the reserve.
         if (pay + spare > 0) {

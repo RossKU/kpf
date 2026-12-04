@@ -72,7 +72,7 @@ pub(crate) fn position_of(a: &Args, node: &mut N, net: Network) -> R<(Loaded, Th
 pub(crate) fn script_of(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
     // (E6, docs 11 and 15.17: the thin position family's scripts are in no library of this build.)
     if !pinned::SCRIPTS.contains(&name) {
-        return Err(format!("REFUSED: {name} is a script of the thin position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): a position does this (`position ...`, `statement ...`, `buy`, `sell`); the family's own commands are of a build with `--features legacy`"));
+        return Err(format!("REFUSED: {name} is a script of the thin position family, which is in no library (docs/ARCHITECTURE.md, 11 and 15.17): a position does this (`position ...`, `statement ...`, `buy`, `sell`); the family's own commands are of a build with `--features legacy`"));
     }
     let Some(path) = a.get("script") else {
         // No file: a live copy is found at the node (every copy of a script is at one address, under the library's

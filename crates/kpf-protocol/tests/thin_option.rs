@@ -1,4 +1,4 @@
-//! Options as legs of a position (docs/ARCHITECTURE-CLEARING.md 4b, 6a, 10). An option is a leg whose direction's
+//! Options as legs of a position (docs/ARCHITECTURE.md 4b, 6a, 10). An option is a leg whose direction's
 //! place says its kind and its strike, and whose entry is the price it was last counted at: its row adds to A's gain
 //! what it is worth if exercised at the price stated less what it was worth at its entry. So a withdrawal moves an
 //! option's gain as it moves a futures leg's. Its underlying's worth is asked the maintenance of whoever wrote it

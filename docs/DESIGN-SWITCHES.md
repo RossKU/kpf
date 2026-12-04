@@ -9,7 +9,7 @@ What is built of both is read by no reviewer. Parts B to E otherwise on paper. R
 `4bb1ccd` (Part B: `84173bc`); the working tree's code was not read. It answers the founder's word of 3 December 2026, "first make the skeleton selectable: one chooses
 reserve or isolated, and position fee yes or no", and the sentence at the head of `GLOSSARY.md`. WHOLE is `DESIGN-WHOLE.md`,
 STEP1 `DESIGN-BILATERAL-STEP1.md`, LEGS `DESIGN-STEP2-LEGS.md`, STEP3 `DESIGN-STEP3-OFFERED.md`, REST
-`DESIGN-BILATERAL-REST.md`, BEHIND `DESIGN-BOND-BEHIND.md`, 15.19 is `ARCHITECTURE-CLEARING.md` 15.19. Numbers are
+`DESIGN-BILATERAL-REST.md`, BEHIND `DESIGN-BOND-BEHIND.md`, 15.19 is `ARCHITECTURE.md` 15.19. Numbers are
 marked (m) measured or read at `4bb1ccd`, with where; (c) computed, with how; (e) estimated. **CHOSEN HERE** marks a
 choice with its reason. New script names follow `NAMING-AUDIT.md` 10 (`Kpf<Scope><Verb>[Qualifier]`) with one new
 qualifier, `HoldingFee`; they are proposed, not fixed.
@@ -1266,7 +1266,7 @@ signature) is then liquidated with it.
   - kpf-protocol: `bilateral_build.rs` 20-110, `thin_build.rs` 80-180, `bilateral.rs` 873-876;
   - the four `Cargo.toml` files.
 - **Manifests:** script lengths read with a script that printed no hashes.
-- **Docs:** ARCHITECTURE-CLEARING 15.19; REST 3.3-3.4; STEP3 (open questions, "Left", T35 rows); WHOLE 3.2;
+- **Docs:** ARCHITECTURE 15.19; REST 3.3-3.4; STEP3 (open questions, "Left", T35 rows); WHOLE 3.2;
   SHARD-SERVICES 1.4(e); LIVE-35 table; LEGS sizes; spec `KpfBiMerge.md`, `KpfBiNet.md`, `KpfBiAnswerPrice.md`;
   GLOSSARY head.
 - **Reasoned, not run:**
@@ -1467,7 +1467,7 @@ Read at `3b81343` (`git show`); no script or crate changed between `54fce3f` (wh
 B.5.2 says `row[96..105]` is "nothing in a futures row" (it reads `forms.md` 248-250) and that only `KpfBackedOpenLeg`
 319 and `KpfResApplyLeft` 168 touch it. That has been false since 17.8j was built:
 
-- **The design.** `ARCHITECTURE-CLEARING.md` 6557 (17.8j, 2): "**the ninth field of a futures row** (what its legs were
+- **The design.** `ARCHITECTURE.md` 6557 (17.8j, 2): "**the ninth field of a futures row** (what its legs were
   entered at: nothing, in a futures row, today) **is the count of the market's dated rows**". The futures row is the head
   of its market's option rows in the tree.
 - **Written.** `KpfResPutRowOption` reads it at 223 (`count = row.slice(97, 105)`), raises it by 2 or 1 (273, 286) and
@@ -1812,7 +1812,7 @@ Each has a design above: the bound in the basis, the clock set to `t0`, a mark a
   - `entrance.rs` 13 and 75-90, `reserve_cmds.rs` 3085-3095, `lib.rs` 44-50, `node.rs` (the `ListedUtxo` and `ChainTx`
     definitions);
   - `fee_model.rs` exists, with its 3,000-pair loops.
-- **Docs:** `ARCHITECTURE-CLEARING.md` 17.8j (6537-6560), `forms.md` 100-300, `GLOSSARY.md` 26-32, `KpfBiMerge.md`
+- **Docs:** `ARCHITECTURE.md` 17.8j (6537-6560), `forms.md` 100-300, `GLOSSARY.md` 26-32, `KpfBiMerge.md`
   and `KpfBiNet.md` on their sizes and stack.
 - **Recomputed:**
   - every (c) of B.2 to B.10: 150 days, 3 days, 11 and 121 days, 0.00002 and 0.001 KAS, 2,601 DAA, 41 ticks, 0.5175 and

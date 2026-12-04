@@ -1,7 +1,7 @@
 pragma silverscript ^0.1.0;
 
 // KpfBackedOpen opens a reserve-backed position through an anchor of the
-// registry. Its two parties open it, with its user's coins and no leg.
+// registry. Its two parties open it, with side A's coins and no leg.
 //
 // Entries:
 //   open(who, ageb, slotLen, terms, moving, seed, committee, sa, sb)
@@ -13,9 +13,9 @@ pragma silverscript ^0.1.0;
 //
 // State: a reserve-backed position, written under the id of an anchor. Nothing
 // is asked of the reserve the position names. A leg is counted there only if
-// the reserve's holder is the position's B.
+// the reserve's owner is the position's side B.
 // Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a.
+// Design: docs/ARCHITECTURE.md, 4b, 6a.
 contract KpfBackedOpen(int init_version) {
     int version = init_version;
 
@@ -26,9 +26,10 @@ contract KpfBackedOpen(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -106,7 +107,7 @@ contract KpfBackedOpen(int init_version) {
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
 
-        // Who signs. The user (A) and the clearing party (B) both sign.
+        // Who signs. Side A and side B both sign.
         signedBy(sa, mv.slice(1, 33));
         signedBy(sb, mv.slice(34, 66));
 
@@ -120,16 +121,16 @@ contract KpfBackedOpen(int init_version) {
         require(mv.slice(138, 139) == byte[](0x20));
         require(mv.slice(139, 171) == byte[](blake2b(byte[](seed) + byte[](committee) + byte[](terms) + mv.slice(93, 120))));
 
-        // The coins. The user's margin is not below zero and at most
+        // The coins. Side A's margin is not below zero and at most
         // MARGIN_MAX.
         int am = int(byte[8](mv.slice(67, 75)));
         int bm = int(byte[8](mv.slice(76, 84)));
         require(am >= 0);
         require(am <= MARGIN_MAX);
 
-        // Nothing owed. A reserve-backed position has nothing of a second
-        // party's, so B's margin is the bytes of zero
-        // (docs/ARCHITECTURE-CLEARING.md, 14.2).
+        // Nothing owed. A reserve-backed position holds nothing of side B's,
+        // so B's margin is the bytes of zero
+        // (docs/ARCHITECTURE.md, 14.2).
         require(mv.slice(76, 84) == byte[](0 as byte[8]));
 
         // No wait. The time before which nothing is done on the position at
@@ -138,13 +139,13 @@ contract KpfBackedOpen(int init_version) {
 
         // Counter margins at zero. Where a position has its counter margins, a
         // reserve-backed position counts its legs and keeps the time before
-        // which its user states nothing again. Both are zero at its opening. A
+        // which side A states nothing again. Both are zero at its opening. A
         // count below zero would let the position take legs without end.
         require(mv.slice(121, 129) == byte[](0 as byte[8]));
         require(mv.slice(130, 138) == byte[](0 as byte[8]));
 
         // The position. It is written with no leg, so its chain of legs is 32
-        // zero bytes. The output holds the user's coins, and they are more than
+        // zero bytes. The output holds side A's coins, and they are more than
         // zero.
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + byte[](0x20) + z32)) + mv), am + bm);

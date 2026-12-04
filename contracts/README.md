@@ -2,16 +2,52 @@
 
 The covenant scripts of KPF, in SilverScript, and what they compile to.
 
+## What this is
+
+Every position here is between two participants, side A and side B. Each side keeps its margin either in the
+position or behind it, in a reserve of its own. Three parties take part and no others: participants, Executors
+and the committee. No party clears for others or stands in the middle of the trades. A reserve is where one side
+keeps its margin: it is nobody's counterparty by kind, anyone may hold one, and its size is not a role. Nobody is
+paid for a role: a holding fee is one signed number the two sides agree when they enter. The principles are in
+[`docs/PRINCIPLES.md`](../docs/PRINCIPLES.md), and they hold over every older document, comment and name, here
+and elsewhere.
+
+The scripts stand in three families today, each script once in its family under "Map":
+
+- **Both margins in the position** (a position of 183 bytes): an order and its match (`KpfOrderPlace`,
+  `KpfOrderMatch`, `KpfOrderCancel`), the position's operations (`KpfBi*` but those with `Behind`), a side offered
+  and taken (`KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`), and the twins with a holding fee (`*HoldingFee`).
+- **A switch a side** (249 bytes): each side in the position or behind its own reserve, in each of three cells
+  (A behind, B behind, both): `Kpf*Behind`, `KpfRes*Bilateral` and `KpfResTakeLeg`. It is a first piece, the
+  shape's entry and end (`docs/DESIGN-RESERVE-EITHER-SIDE.md`, section 9).
+- **The earlier family** (171 bytes), in which side A is always the side in the position and side B always the
+  side behind a reserve: its positions (`KpfBacked*`), its reserves (`KpfRes*` but the three of a bilateral
+  registry), its bids (`KpfBid*`) and its offers (`KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
+  `KpfOfferCancel`). Its side B is a participant whose margin is behind in its own reserve, and its comments
+  say "side B, the reserve's owner". It has what the form with a switch a side has not yet (options, token legs,
+  bids, offers, marks, parts, calls, its holding fee). It is kept until that form has them, and then retired.
+
+Some scripts are of no one family: the statement and its dispute (`KpfStmt*`: the earlier family states with
+`KpfStmtState`, and the other forms' statements share some of its answers, its application and its void, as
+`docs/spec/forms.md` says), the committee's prices (`KpfPrice*`), the fees (`KpfFee*`), the copies of a script
+(`KpfLibCopy`) and the one script of every object (`KpfObject`).
+
+The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no clearing house.
+
 ## What is here, and what to audit
 
-- **The library: 78 of the scripts of `contracts/*.sil`.** This is the family that is built and run (on
-  testnet-10 only). 3 of them are the objects' own scripts; the other 75 are the operations, one script
-  an operation or a few. A library's genesis writes one output or more for each operation's script under
-  one covenant id.
+- **Two libraries, run on testnet-10 only.** A library's genesis writes one output or more for each
+  operation's script under one covenant id.
+  - The default library is 78 scripts: the earlier family's 58 and the 20 of no one family. 3 of them are
+    the objects' own scripts (`KpfObject`, `KpfFeePool`, `KpfPriceNote`); the other 75 are operations.
+  - The library of a bilateral registry is those 75 operations, the 19 of both margins in the position
+    and the 12 of a switch a side: 106, with a second copy of `KpfResTakeLeg`.
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
   its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
-  `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The
-  committee's four have theirs in `artifacts/committee/`, with a manifest and `SHA256SUMS` of their own.
+  `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The 19
+  of both margins in the position have theirs in `artifacts/bilateral/`, the 12 of a switch a side in
+  `artifacts/either/` and the committee's four in `artifacts/committee/`, each with a manifest and
+  `SHA256SUMS` of its own.
 - **The committee: the 4 scripts of `committee/`.** They are in use, and they are to be audited with
   the library: the library's scripts take a price from the committee (`KpfPriceWrite`, `KpfPriceWriteExpiry` and the
   scripts that pay the fees are held to the epoch table's template, its compiled script).
@@ -47,104 +83,22 @@ The covenant scripts of KPF, in SilverScript, and what they compile to.
   change that needs one is stated with a bond (`KpfStmtState`), stands for a dispute period, and is
   applied (`KpfStmtApply`); a point of it that is disputed is answered with the committee's signed price
   (`KpfPriceCite` shows that a chain block took its price note).
-- The design, section by section: `docs/ARCHITECTURE-CLEARING.md`. The layouts of the states:
-  `docs/spec/forms.md`. A script's rationale: `docs/spec/scripts/<Script>.md`.
+- The design of the earlier family, section by section: `docs/ARCHITECTURE.md`, written before
+  `docs/PRINCIPLES.md`, which holds where they differ. Of both margins in the position:
+  `docs/DESIGN-BILATERAL.md` and its steps. Of a switch a side: `docs/DESIGN-RESERVE-EITHER-SIDE.md`.
+  The layouts of the states: `docs/spec/forms.md`. A script's rationale: `docs/spec/scripts/<Script>.md`.
 
 ## Map
 
-A script's name says what it acts on and what it does: `Kpf<Scope><Verb>[Qualifier]`, the scope one of `Bi` (a bilateral position), `Backed` (a reserve-backed position), `Res` (a reserve), `Order`, `Offer`, `Bid`, `Stmt` (a statement of any form), `Price`, `Lib` and `Fee` (`docs/NAMING-AUDIT.md` 10, with the earlier names).
+A script's name says what it acts on and what it does: `Kpf<Scope><Verb>[Qualifier]`, the scope one of `Bi` (a
+position of two participants: both margins in it, or with `Behind` a side behind its reserve), `Backed` (a position
+of the earlier family), `Res` (a reserve), `Order`, `Offer`, `Bid`, `Stmt` (a statement of any form), `Price`, `Lib`
+and `Fee` (`docs/NAMING-AUDIT.md` 10, with the earlier names).
 
-The objects' scripts:
+Every operation has `release` too, which lets `KpfFeeSweep` take the fees a copy gathered. The first sentence of
+each row is the first sentence of the script's own header; the bytes are the manifests'.
 
-| Script | Bytes | What it is |
-|---|---|---|
-| `KpfFeePool.sil` | 137 | KpfFeePool is where a library's oracle fees gather. |
-| `KpfObject.sil` | 204 | KpfObject is the one script of every object of the thin family. |
-| `KpfPriceNote.sil` | 122 | KpfPriceNote is a price the committee signed, written once and cited by anyone. |
-
-The operations (`release`, which every one of them has, lets `KpfFeeSweep` take the fees a copy
-gathered):
-
-| Script | Bytes | What it is |
-|---|---|---|
-| `KpfBackedAnswerMark.sil` | 2,573 | KpfBackedAnswerMark answers the point 0 of a mark, a gain withdrawn from a leg that stays. |
-| `KpfBackedAnswerOpenLeg.sil` | 2,069 | KpfBackedAnswerOpenLeg answers point 0 of the opening of a leg, the end of the statement that KpfBackedOpenLeg writes. |
-| `KpfBackedAnswerRow.sil` | 8,061 | KpfBackedAnswerRow answers a point 2i - 1 of a dispute on a statement of a reserve-backed position. |
-| `KpfBackedAnswerSplit.sil` | 2,716 | KpfBackedAnswerSplit answers the point 0 of a split, one reserve-backed position made two. |
-| `KpfBackedAnswerTokenOut.sil` | 3,847 | KpfBackedAnswerTokenOut answers the point 0 of a statement that a token leg leaves a reserve-backed position, and ends a sale that nobody applied. |
-| `KpfBackedAnswerWithdrawClose.sil` | 5,871 | KpfBackedAnswerWithdrawClose answers the point 0 of a dispute on a statement of a reserve-backed position. |
-| `KpfBackedCancelLeg.sil` | 964 | KpfBackedCancelLeg undoes the opening of a leg that ended. |
-| `KpfBackedCloseEmpty.sil` | 505 | KpfBackedCloseEmpty ends a reserve-backed position that has no leg. |
-| `KpfBackedDeposit.sil` | 630 | KpfBackedDeposit adds coins to an object: to a reserve-backed position's margin, or to what a reserve holds. |
-| `KpfBackedDepositToken.sil` | 1,466 | KpfBackedDepositToken lets tokens enter a reserve-backed position as margin. |
-| `KpfBackedExpireLeg.sil` | 5,177 | KpfBackedExpireLeg ends an option leg of a reserve-backed position at its expiry's price. |
-| `KpfBackedHandOver.sil` | 614 | KpfBackedHandOver hands a reserve-backed position to another key. |
-| `KpfBackedMerge.sil` | 1,625 | KpfBackedMerge makes one reserve-backed position of two reserve-backed positions of one user under one reserve. |
-| `KpfBackedNet.sil` | 2,190 | KpfBackedNet makes two futures legs of a reserve-backed position one. |
-| `KpfBackedOpen.sil` | 684 | KpfBackedOpen opens a reserve-backed position through an anchor of the registry. |
-| `KpfBackedOpenLeg.sil` | 3,152 | KpfBackedOpenLeg states the opening of a leg into a reserve-backed position, a statement of kind 10. |
-| `KpfBackedOpenLegOption.sil` | 4,421 | KpfBackedOpenLegOption states the opening of a leg with an expiry, an option leg, in a reserve-backed position. |
-| `KpfBackedPayOwed.sil` | 1,154 | KpfBackedPayOwed pays what a reserve-backed position owes its reserve, and applies that payment to the reserve. |
-| `KpfBackedPayVaultNote.sil` | 955 | KpfBackedPayVaultNote pays a vault note. |
-| `KpfBidCancel.sil` | 571 | KpfBidCancel withdraws a bid. |
-| `KpfBidHit.sil` | 1,752 | KpfBidHit fills a bid with a whole position of one futures leg. |
-| `KpfBidHitOffered.sil` | 2,093 | KpfBidHitOffered fills a bid with a position that stands offered, as its user signs. |
-| `KpfBidHitPart.sil` | 1,992 | KpfBidHitPart fills a bid with part of a position of one futures leg: whole units, and fewer than all. |
-| `KpfBidMatch.sil` | 2,027 | KpfBidMatch fills a bid with a position that stands offered. |
-| `KpfBidMatchPart.sil` | 2,363 | KpfBidMatchPart fills what a bid still takes with a part of a position that stands offered, where the position has more units than that. |
-| `KpfBidPlace.sil` | 757 | KpfBidPlace opens a bid as an object: coins that wait for a position. |
-| `KpfFeePay.sil` | 2,075 | KpfFeePay pays the library's fee pool to the members of its committee, each by its weight. |
-| `KpfFeeSweep.sil` | 386 | KpfFeeSweep moves what gathered in a copy of a script of the library to the library's fee pool. |
-| `KpfLibCopy.sil` | 1,035 | KpfLibCopy writes more copies of a script of the library. |
-| `KpfOfferCancel.sil` | 433 | KpfOfferCancel ends an offer. |
-| `KpfOfferPlace.sil` | 745 | KpfOfferPlace offers a reserve-backed position for a price. |
-| `KpfOfferTake.sil` | 816 | KpfOfferTake takes a position that stands offered. |
-| `KpfOfferTakePart.sil` | 1,451 | KpfOfferTakePart takes part of a position that stands offered: whole units of a position of one futures leg. |
-| `KpfPriceCite.sil` | 3,391 | KpfPriceCite holds that a chain block accepted a price note, within the finality depth. |
-| `KpfPriceWrite.sil` | 726 | KpfPriceWrite writes the committee's price once, for everyone to cite. |
-| `KpfPriceWriteExpiry.sil` | 761 | KpfPriceWriteExpiry writes the committee's price of an expiry as a price note that stays, under the library's id. |
-| `KpfResAnswerCall.sil` | 1,963 | KpfResAnswerCall answers point 0 of a call. |
-| `KpfResAnswerPrice.sil` | 2,367 | KpfResAnswerPrice answers a point 5 to 100 of a withdrawal's or a call's trace. |
-| `KpfResAnswerRow.sil` | 2,169 | KpfResAnswerRow answers a point 1 to 4 of a withdrawal's or a call's trace. |
-| `KpfResAnswerRowOption.sil` | 6,974 | KpfResAnswerRowOption answers the point of an option row of a withdrawal's or a call's trace, a point 100 and k (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6). |
-| `KpfResAnswerWithdraw.sil` | 1,891 | KpfResAnswerWithdraw answers point 0 of a withdrawal. |
-| `KpfResApplyLeft.sil` | 1,740 | KpfResApplyLeft applies the ledger note that one leg left a reserve-backed position to the reserve that backs it. |
-| `KpfResApplyLeftCalled.sil` | 2,033 | KpfResApplyLeftCalled applies the ledger note that one leg left a reserve-backed position to a called reserve. |
-| `KpfResApplyLeftMany.sil` | 4,511 | KpfResApplyLeftMany applies the ledger note that two to six legs left a reserve-backed position to the reserve that backs it. |
-| `KpfResApplyLeftManyCalled.sil` | 5,218 | KpfResApplyLeftManyCalled applies the ledger note that two to six legs left a reserve-backed position to a called reserve. |
-| `KpfResApplyLeftManyOption.sil` | 11,922 | KpfResApplyLeftManyOption applies the ledger note that two to six legs left a reserve-backed position, some of them option legs, to the reserve that backs it. |
-| `KpfResApplyLeftManyOptionCalled.sil` | 12,629 | KpfResApplyLeftManyOptionCalled applies the ledger note that two to six legs left a reserve-backed position, some of them option legs, to a called reserve. |
-| `KpfResApplyLeftOption.sil` | 2,761 | KpfResApplyLeftOption applies the ledger note that one option leg left a reserve-backed position to the reserve that backs it. |
-| `KpfResApplyLeftOptionCalled.sil` | 3,055 | KpfResApplyLeftOptionCalled applies the ledger note that one option leg left a reserve-backed position to a called reserve. |
-| `KpfResApplyMark.sil` | 1,216 | KpfResApplyMark applies the ledger note that a leg of a reserve-backed position was marked, to its reserve. |
-| `KpfResApplyMarkCalled.sil` | 1,467 | KpfResApplyMarkCalled applies the ledger note that a leg of a reserve-backed position was marked, to a called reserve. |
-| `KpfResCallClose.sil` | 7,413 | KpfResCallClose closes one reserve-backed position of a called reserve. |
-| `KpfResCallCloseOneLeg.sil` | 3,003 | KpfResCallCloseOneLeg closes one reserve-backed position of one leg of a called reserve. |
-| `KpfResCallPay.sil` | 2,461 | KpfResCallPay pays what a called reserve owes, and ends its call. |
-| `KpfResCallVoidOpenLeg.sil` | 1,051 | KpfResCallVoidOpenLeg ends an opening that landed at or after a call's time. |
-| `KpfResOpen.sil` | 801 | KpfResOpen opens a reserve through an anchor of the registry. |
-| `KpfResPayIou.sil` | 1,070 | KpfResPayIou pays an IOU, as far as the reserve holds. |
-| `KpfResPutRowOption.sil` | 6,577 | KpfResPutRowOption puts an option row into a reserve's ledger. |
-| `KpfResRemoveRowOption.sil` | 3,131 | KpfResRemoveRowOption takes an option row, or an expiry's leaf, out of a reserve's ledger. |
-| `KpfResVoidLeft.sil` | 2,244 | KpfResVoidLeft spends a ledger note of legs that no script applies, because one of its legs is no leg of the reserve's ledger. |
-| `KpfResVoidLeftOption.sil` | 4,169 | KpfResVoidLeftOption spends a ledger note of legs that no script applies, because one of its option legs is no leg of the reserve's tree of option rows. |
-| `KpfResVoidWithdrawByNote.sil` | 1,742 | KpfResVoidWithdrawByNote ends a stated withdrawal by a ledger note to its reserve that landed before the statement and is not applied. |
-| `KpfResVoidWithdrawByOpenLeg.sil` | 1,181 | KpfResVoidWithdrawByOpenLeg ends a stated withdrawal by an opening of a leg of its reserve that ended and is not undone (docs/ARCHITECTURE-CLEARING.md, 14.4). |
-| `KpfResWriteExpiry.sil` | 3,838 | KpfResWriteExpiry writes a reserve's price of an expiry into its ledger, once. |
-| `KpfStmtAnswerClose.sil` | 2,488 | KpfStmtAnswerClose answers the point 0 of a partial liquidation (kind 3) and of a leg's close by its party's own statement (kind 4). |
-| `KpfStmtAnswerPrice.sil` | 1,838 | KpfStmtAnswerPrice answers a point 2i: the price of row i is right when it is within the position's tolerance g of the committee's price for the leg's market at the statement's time. |
-| `KpfStmtAnswerRow.sil` | 2,694 | KpfStmtAnswerRow answers a point 2i - 1: row i of the trace follows from row i - 1 and the leg. |
-| `KpfStmtAnswerWithdraw.sil` | 1,955 | KpfStmtAnswerWithdraw answers the point 0 of a withdrawal (kind 2), the end of the trace. |
-| `KpfStmtAnswerWithdrawTwoLegs.sil` | 3,933 | KpfStmtAnswerWithdrawTwoLegs answers a withdrawal (kind 1 of KpfStmtState) by the committee's prices. |
-| `KpfStmtApply.sil` | 1,579 | KpfStmtApply applies a statement that nobody disputed within the position's dispute period (see KpfStmtState). |
-| `KpfStmtDispute.sil` | 1,339 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
-| `KpfStmtDisputePoint.sil` | 2,763 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
-| `KpfStmtState.sil` | 2,023 | KpfStmtState states a change of an object, with a bond. |
-| `KpfStmtVoid.sil` | 1145 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
-| `KpfStmtVoidWrongKind.sil` | 844 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
-
-The bilateral position's fourteen, in no library of the default build (cargo's feature `bilateral`; their
-artifacts are in `artifacts/bilateral/`):
+### Both margins in the position (19)
 
 | Script | Bytes | What it is |
 |---|---|---|
@@ -162,9 +116,116 @@ artifacts are in `artifacts/bilateral/`):
 | `KpfBiNet.sil` | 3,843 | KpfBiNet nets two legs of one market in a bilateral position. |
 | `KpfOfferPlaceBilateral.sil` | 1,789 | KpfOfferPlaceBilateral offers a side of a bilateral position for a price. |
 | `KpfOfferTakeBilateral.sil` | 1,196 | KpfOfferTakeBilateral takes a side of a bilateral position that stands offered. |
+| `KpfOrderMatchHoldingFee.sil` | 3,220 | KpfOrderMatchHoldingFee matches two crossing orders of a fee book into a bilateral position of one futures leg with a holding fee. |
+| `KpfBiAnswerRowHoldingFee.sil` | 2,978 | KpfBiAnswerRowHoldingFee answers a point 2i - 1 of a statement on a bilateral position: row i of the trace follows from row i - 1 and a leg of 129 bytes, a futures leg with a holding fee. |
+| `KpfBiAnswerPriceHoldingFee.sil` | 1,600 | KpfBiAnswerPriceHoldingFee answers a point 2i of a statement on a bilateral position whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
+| `KpfBiMergeHoldingFee.sil` | 2,599 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
+| `KpfBiNetHoldingFee.sil` | 6,902 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
 
-The first sentence of each row is the first sentence of the script's own header; the bytes are
-the manifests'.
+### A switch a side (12)
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfResOpenBilateral.sil` | 802 | KpfResOpenBilateral opens a reserve through an anchor of a bilateral registry. |
+| `KpfOrderPlaceBehind.sil` | 919 | KpfOrderPlaceBehind places an order of a side that may be behind a reserve. |
+| `KpfOrderCancelBehind.sil` | 1,418 | KpfOrderCancelBehind cancels an order of a side that may be behind a reserve. |
+| `KpfResTakeLeg.sil` | 2,427 | KpfResTakeLeg puts the leg of a new position into the ledger of the reserve behind one of its sides. |
+| `KpfOrderMatchBehind.sil` | 3,155 | KpfOrderMatchBehind matches two crossing orders of tag 32 into a position of one futures leg in which a side, or both, is behind a reserve. |
+| `KpfBiStateBehind.sil` | 1,688 | KpfBiStateBehind states the end of a position of 249 bytes, a side or both behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiAnswerCloseBehind.sil` | 2,871 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve. |
+| `KpfBiAnswerPriceBehind.sil` | 1,599 | KpfBiAnswerPriceBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve. |
+| `KpfResApplyLeftBilateral.sil` | 2,218 | KpfResApplyLeftBilateral applies a note of a position of 249 bytes to the reserve behind one of its sides. |
+| `KpfResWithdrawBilateral.sil` | 1,290 | KpfResWithdrawBilateral pays coins of a reserve of a bilateral registry to its owner, at once and by no statement, while it owes nothing. |
+| `KpfBiDepositBehind.sil` | 589 | KpfBiDepositBehind adds coins to the margin of a side in the position of a position of 249 bytes. |
+| `KpfBiCloseBothBehind.sil` | 776 | KpfBiCloseBothBehind ends a position of 249 bytes as its two sides sign. |
+
+### The earlier family, side B always behind a reserve (58)
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfBackedAnswerMark.sil` | 2,573 | KpfBackedAnswerMark answers the point 0 of a mark, a gain withdrawn from a leg that stays. |
+| `KpfBackedAnswerOpenLeg.sil` | 2,069 | KpfBackedAnswerOpenLeg answers point 0 of the opening of a leg, the end of the statement that KpfBackedOpenLeg writes. |
+| `KpfBackedAnswerRow.sil` | 8,139 | KpfBackedAnswerRow answers a point 2i - 1 of a dispute on a statement of a reserve-backed position. |
+| `KpfBackedAnswerSplit.sil` | 2,716 | KpfBackedAnswerSplit answers the point 0 of a split, one reserve-backed position made two. |
+| `KpfBackedAnswerTokenOut.sil` | 3,847 | KpfBackedAnswerTokenOut answers the point 0 of a statement that a token leg leaves a reserve-backed position, and ends a sale that nobody applied. |
+| `KpfBackedAnswerWithdrawClose.sil` | 5,871 | KpfBackedAnswerWithdrawClose answers the point 0 of a dispute on a statement of a reserve-backed position. |
+| `KpfBackedCancelLeg.sil` | 964 | KpfBackedCancelLeg undoes the opening of a leg that ended. |
+| `KpfBackedCloseEmpty.sil` | 505 | KpfBackedCloseEmpty ends a reserve-backed position that has no leg. |
+| `KpfBackedDeposit.sil` | 630 | KpfBackedDeposit adds coins to an object: to a reserve-backed position's margin, or to what a reserve holds. |
+| `KpfBackedDepositToken.sil` | 1,466 | KpfBackedDepositToken lets tokens enter a reserve-backed position as margin. |
+| `KpfBackedExpireLeg.sil` | 5,177 | KpfBackedExpireLeg ends an option leg of a reserve-backed position at its expiry's price. |
+| `KpfBackedHandOver.sil` | 614 | KpfBackedHandOver hands a reserve-backed position to another key. |
+| `KpfBackedMerge.sil` | 1,625 | KpfBackedMerge makes one reserve-backed position of two reserve-backed positions of one side A under one reserve. |
+| `KpfBackedNet.sil` | 2,400 | KpfBackedNet makes two futures legs of a reserve-backed position one. |
+| `KpfBackedOpen.sil` | 684 | KpfBackedOpen opens a reserve-backed position through an anchor of the registry. |
+| `KpfBackedOpenLeg.sil` | 3,342 | KpfBackedOpenLeg states the opening of a leg into a reserve-backed position, a statement of kind 10. |
+| `KpfBackedOpenLegOption.sil` | 4,421 | KpfBackedOpenLegOption states the opening of a leg with an expiry, an option leg, in a reserve-backed position. |
+| `KpfBackedPayOwed.sil` | 1,154 | KpfBackedPayOwed pays what a reserve-backed position owes its reserve, and applies that payment to the reserve. |
+| `KpfBackedPayVaultNote.sil` | 955 | KpfBackedPayVaultNote pays a vault note. |
+| `KpfBidCancel.sil` | 571 | KpfBidCancel withdraws a bid. |
+| `KpfBidHit.sil` | 1,839 | KpfBidHit fills a bid with a whole position of one futures leg. |
+| `KpfBidHitOffered.sil` | 2,181 | KpfBidHitOffered fills a bid with a position that stands offered, as side A signs. |
+| `KpfBidHitPart.sil` | 2,065 | KpfBidHitPart fills a bid with part of a position of one futures leg: whole units, and fewer than all. |
+| `KpfBidMatch.sil` | 2,115 | KpfBidMatch fills a bid with a position that stands offered. |
+| `KpfBidMatchPart.sil` | 2,440 | KpfBidMatchPart fills what a bid still takes with a part of a position that stands offered, where the position has more units than that. |
+| `KpfBidPlace.sil` | 767 | KpfBidPlace opens a bid as an object: coins that wait for a position. |
+| `KpfOfferCancel.sil` | 433 | KpfOfferCancel ends an offer. |
+| `KpfOfferPlace.sil` | 745 | KpfOfferPlace offers a reserve-backed position for a price. |
+| `KpfOfferTake.sil` | 816 | KpfOfferTake takes a position that stands offered. |
+| `KpfOfferTakePart.sil` | 1,451 | KpfOfferTakePart takes part of a position that stands offered: whole units of a position of one futures leg. |
+| `KpfResAnswerCall.sil` | 1,963 | KpfResAnswerCall answers point 0 of a call. |
+| `KpfResAnswerPrice.sil` | 2,367 | KpfResAnswerPrice answers a point 5 to 100 of a withdrawal's or a call's trace. |
+| `KpfResAnswerRow.sil` | 2,169 | KpfResAnswerRow answers a point 1 to 4 of a withdrawal's or a call's trace. |
+| `KpfResAnswerRowOption.sil` | 6,974 | KpfResAnswerRowOption answers the point of an option row of a withdrawal's or a call's trace, a point 100 and k (docs/ARCHITECTURE.md, 17.8j, 6). |
+| `KpfResAnswerWithdraw.sil` | 1,891 | KpfResAnswerWithdraw answers point 0 of a withdrawal. |
+| `KpfResApplyLeft.sil` | 1,892 | KpfResApplyLeft applies the ledger note that one leg left a reserve-backed position to the reserve that backs it. |
+| `KpfResApplyLeftCalled.sil` | 2,185 | KpfResApplyLeftCalled applies the ledger note that one leg left a reserve-backed position to a called reserve. |
+| `KpfResApplyLeftMany.sil` | 5,369 | KpfResApplyLeftMany applies the ledger note that two to six legs left a reserve-backed position to the reserve that backs it. |
+| `KpfResApplyLeftManyCalled.sil` | 6,076 | KpfResApplyLeftManyCalled applies the ledger note that two to six legs left a reserve-backed position to a called reserve. |
+| `KpfResApplyLeftManyOption.sil` | 12,780 | KpfResApplyLeftManyOption applies the ledger note that two to six legs left a reserve-backed position, some of them option legs, to the reserve that backs it. |
+| `KpfResApplyLeftManyOptionCalled.sil` | 13,487 | KpfResApplyLeftManyOptionCalled applies the ledger note that two to six legs left a reserve-backed position, some of them option legs, to a called reserve. |
+| `KpfResApplyLeftOption.sil` | 2,761 | KpfResApplyLeftOption applies the ledger note that one option leg left a reserve-backed position to the reserve that backs it. |
+| `KpfResApplyLeftOptionCalled.sil` | 3,055 | KpfResApplyLeftOptionCalled applies the ledger note that one option leg left a reserve-backed position to a called reserve. |
+| `KpfResApplyMark.sil` | 1,216 | KpfResApplyMark applies the ledger note that a leg of a reserve-backed position was marked, to its reserve. |
+| `KpfResApplyMarkCalled.sil` | 1,467 | KpfResApplyMarkCalled applies the ledger note that a leg of a reserve-backed position was marked, to a called reserve. |
+| `KpfResCallClose.sil` | 7,665 | KpfResCallClose closes one reserve-backed position of a called reserve. |
+| `KpfResCallCloseOneLeg.sil` | 3,045 | KpfResCallCloseOneLeg closes one reserve-backed position of one leg of a called reserve. |
+| `KpfResCallPay.sil` | 2,461 | KpfResCallPay pays what a called reserve owes, and ends its call. |
+| `KpfResCallVoidOpenLeg.sil` | 1,051 | KpfResCallVoidOpenLeg ends an opening that landed at or after a call's time. |
+| `KpfResOpen.sil` | 801 | KpfResOpen opens a reserve through an anchor of the registry. |
+| `KpfResPayIou.sil` | 1,070 | KpfResPayIou pays an IOU, as far as the reserve holds. |
+| `KpfResPutRowOption.sil` | 6,577 | KpfResPutRowOption puts an option row into a reserve's ledger. |
+| `KpfResRemoveRowOption.sil` | 3,131 | KpfResRemoveRowOption takes an option row, or an expiry's leaf, out of a reserve's ledger. |
+| `KpfResVoidLeft.sil` | 2,244 | KpfResVoidLeft spends a ledger note of legs that no script applies, because one of its legs is no leg of the reserve's ledger. |
+| `KpfResVoidLeftOption.sil` | 4,169 | KpfResVoidLeftOption spends a ledger note of legs that no script applies, because one of its option legs is no leg of the reserve's tree of option rows. |
+| `KpfResVoidWithdrawByNote.sil` | 1,742 | KpfResVoidWithdrawByNote ends a stated withdrawal by a ledger note to its reserve that landed before the statement and is not applied. |
+| `KpfResVoidWithdrawByOpenLeg.sil` | 1,181 | KpfResVoidWithdrawByOpenLeg ends a stated withdrawal by an opening of a leg of its reserve that ended and is not undone (docs/ARCHITECTURE.md, 14.4). |
+| `KpfResWriteExpiry.sil` | 3,838 | KpfResWriteExpiry writes a reserve's price of an expiry into its ledger, once. |
+
+### Of no one family (20)
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfFeePay.sil` | 2,075 | KpfFeePay pays the library's fee pool to the members of its committee, each by its weight. |
+| `KpfFeePool.sil` | 137 | KpfFeePool is where a library's oracle fees gather. |
+| `KpfFeeSweep.sil` | 386 | KpfFeeSweep moves what gathered in a copy of a script of the library to the library's fee pool. |
+| `KpfLibCopy.sil` | 1,035 | KpfLibCopy writes more copies of a script of the library. |
+| `KpfObject.sil` | 204 | KpfObject is the one script of every object of the thin family. |
+| `KpfPriceCite.sil` | 3,391 | KpfPriceCite holds that a chain block accepted a price note, within the finality depth. |
+| `KpfPriceNote.sil` | 122 | KpfPriceNote is a price the committee signed, written once and cited by anyone. |
+| `KpfPriceWrite.sil` | 726 | KpfPriceWrite writes the committee's price once, for everyone to cite. |
+| `KpfPriceWriteExpiry.sil` | 761 | KpfPriceWriteExpiry writes the committee's price of an expiry as a price note that stays, under the library's id. |
+| `KpfStmtAnswerClose.sil` | 2,488 | KpfStmtAnswerClose answers the point 0 of a partial liquidation (kind 3) and of a leg's close by its party's own statement (kind 4). |
+| `KpfStmtAnswerPrice.sil` | 1,838 | KpfStmtAnswerPrice answers a point 2i: the price of row i is right when it is within the position's tolerance g of the committee's price for the leg's market at the statement's time. |
+| `KpfStmtAnswerRow.sil` | 2,694 | KpfStmtAnswerRow answers a point 2i - 1: row i of the trace follows from row i - 1 and the leg. |
+| `KpfStmtAnswerWithdraw.sil` | 1,955 | KpfStmtAnswerWithdraw answers the point 0 of a withdrawal (kind 2), the end of the trace. |
+| `KpfStmtAnswerWithdrawTwoLegs.sil` | 3,933 | KpfStmtAnswerWithdrawTwoLegs answers a withdrawal (kind 1 of KpfStmtState) by the committee's prices. |
+| `KpfStmtApply.sil` | 1,579 | KpfStmtApply applies a statement that nobody disputed within the position's dispute period (see KpfStmtState). |
+| `KpfStmtDispute.sil` | 1,339 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
+| `KpfStmtDisputePoint.sil` | 2,763 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
+| `KpfStmtState.sil` | 2,023 | KpfStmtState states a change of an object, with a bond. |
+| `KpfStmtVoid.sil` | 1,145 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
+| `KpfStmtVoidWrongKind.sil` | 844 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
 
 ## Comments in `.sil`
 

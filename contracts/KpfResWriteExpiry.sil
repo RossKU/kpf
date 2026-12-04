@@ -30,7 +30,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve and its ledger. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8g (B), 17.8j (10) and D1.
+// Design: docs/ARCHITECTURE.md, 17.8g (B), 17.8j (10) and D1.
 contract KpfResWriteExpiry(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
     // DAY_PRE and DAY_SUF are the bytes before and after the state hash in the
     // redeem script of a price note of an expiry.
@@ -52,7 +52,7 @@ contract KpfResWriteExpiry(byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version)
     int constant STATE_AT = 2;
     // A leaf of the ledger's tree is the hash of a row under one tag, and a
     // node is the hash of its two halves under another. See
-    // docs/ARCHITECTURE-CLEARING.md, 17.6.
+    // docs/ARCHITECTURE.md, 17.6.
     int constant LEAF_TAG = 20;
     int constant NODE_TAG = 21;
     int constant SCALE_MAX = 1000000000;

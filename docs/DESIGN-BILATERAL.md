@@ -12,7 +12,7 @@ Status: a design on paper and models (`crates/kpf-protocol/tests/research_bilate
 ## 0. What stands today, and why this is written
 
 Since 25 and 26 November every position is a **reserve-backed** position: its user's coins and legs on one side, a
-reserve's ledger on the other (`ARCHITECTURE-CLEARING.md` 11 to 15). The form of two users (a **bilateral**
+reserve's ledger on the other (`ARCHITECTURE.md` 11 to 15). The form of two users (a **bilateral**
 position: two keys, two margins, a moving part of 138 bytes) is in the model and in the statements of kinds 1 to
 4, and nothing opens one: "an account that no shard covers has no opening" (6b). The book (`KpfOffer*`,
 `KpfBid*`) takes a reserve-backed position of one leg only. What the founder
@@ -559,7 +559,7 @@ one unit, margins at one rate, no position under a statement.
   jump liquidations wait on what liquidators have free; past the loser's margin nobody takes the side; a cover that pays
   less a band and a deductible leaves a liquidator short.
 - The requirement on covers is on both ways together (B3).
-- The measures of the day (ARCHITECTURE-CLEARING 15.23), each with its caveat there: two readers of one feed reading
+- The measures of the day (ARCHITECTURE 15.23), each with its caveat there: two readers of one feed reading
   (three hours, feed readings of 100 DAA, which the same section finds too long); an order that rests (per start; a
   maker that is taken loses 2.9 to 4.1 basis points of a spread of 5 to 10; one calm log); liquidations a second (a
   call close is heavy by the small outputs it writes; it ran on no node); a jump in every market (two markets
@@ -635,7 +635,7 @@ for a liquidation for as long as it was held. For a bilateral position, on paper
   which is why a cover's seller states the end of a position whose loser stands below nothing (9.5).
 Not modelled: it is 14.2's rule a side, and what is to be read is every script that takes 138 bytes.
 
-**12.2 The tick.** Twenty DAA, listened to, not counted (ARCHITECTURE-CLEARING 15.23: two readers of one feed reading
+**12.2 The tick.** Twenty DAA, listened to, not counted (ARCHITECTURE 15.23: two readers of one feed reading
 are 7 basis points apart at the 99th of a hundred and 16 at the most; a statement of the last feed reading was
 accepted on a node in 4.1 s). A tolerance of 25 holds two readers of a feed reading on what was measured; of 10 does
 not (seven feed readings in a thousand).

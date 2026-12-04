@@ -24,7 +24,7 @@ a party that must be trusted to stay.
 
 | Act | Where |
 |---|---|
-| Signs every entry first; the user signs last and lands it (`KpfBackedOpenLeg`, kind 10) | ARCHITECTURE-CLEARING 14.3 |
+| Signs every entry first; the user signs last and lands it (`KpfBackedOpenLeg`, kind 10) | ARCHITECTURE 14.3 |
 | Signs only prices well within the tolerance on either side, and spends an output of its own where the entry has not landed (else its signature is a leg the user may book at any time within the max delay) | 14.3, 14.7 |
 | Says each leg's holding fee a day, agreed by both signatures; "no rate of a shard, no rate of a market" | 15.19 |
 | Carries its net or hedges it at a venue, paying the venue's funding | 15.19 ("Why") |
@@ -325,7 +325,7 @@ marked "the reviewer's" are of its own variants and replays, kept in no file of 
 
 **Verdict: not yet as written.** A first step in the tool alone can be built with W1, W5 and W6 answered. The
 first form earned from the band, and a user that chooses when it leaves does not pay the band: **that is true
-of the shards built today** (W1; `ARCHITECTURE-CLEARING.md`'s open row X12). The form by scripts leaves two
+of the shards built today** (W1; `ARCHITECTURE.md`'s open row X12). The form by scripts leaves two
 more open: choosers come back by filling their own requests (W2), and steady entries lock every draw out (W3).
 
 | | | What is wrong | Corrected, or to be answered |

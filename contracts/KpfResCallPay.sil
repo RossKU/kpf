@@ -29,7 +29,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a called reserve, and an IOU or the call.
 // Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.6, 17.8c.
+// Design: docs/ARCHITECTURE.md, 14.6, 17.8c.
 contract KpfResCallPay(int init_version) {
     int version = init_version;
 
@@ -54,9 +54,10 @@ contract KpfResCallPay(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -116,7 +117,7 @@ contract KpfResCallPay(int init_version) {
         // has no second key and it is called, and no row has a unit, which is
         // that the sum of the gross units is nothing. A futures row may stand
         // with no unit, as its market's head in the tree
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 2).
+        // (docs/ARCHITECTURE.md, 17.8j, 2).
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         require(mv.slice(34, 66) == z32);
@@ -134,7 +135,7 @@ contract KpfResCallPay(int init_version) {
         // The numbers. What the reserve holds, what it owes by claims of the
         // first class, which does not fall when one is paid, what it has paid
         // to them, and the same two numbers of the second class
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8c).
+        // (docs/ARCHITECTURE.md, 17.8c).
         int held = int(byte[8](mv.slice(67, 75)));
         int owed = int(byte[8](mv.slice(76, 84)));
         int d1 = int(byte[8](gb.slice(10, 18)));
@@ -218,7 +219,7 @@ contract KpfResCallPay(int init_version) {
         // The payment. A part below a ledger note's least waits. The payment
         // that makes the claim whole pays its key the part and what the claim's
         // IOU held, in one output, whatever the part's size. The last part of a
-        // claim is its user's, not whoever pays it's.
+        // claim is side A's, not whoever pays it's.
         int pay = p1 + p2;
         int whole = 0;
         if (paid + p1 == amount && paid2 + p2 == amount2) { whole = 1; }
@@ -275,7 +276,7 @@ contract KpfResCallPay(int init_version) {
         // has no second key and it is called, and no row has a unit, which is
         // that the sum of the gross units is nothing. A futures row may stand
         // with no unit, as its market's head in the tree
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 2).
+        // (docs/ARCHITECTURE.md, 17.8j, 2).
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         require(mv.slice(34, 66) == z32);
@@ -293,7 +294,7 @@ contract KpfResCallPay(int init_version) {
         // The numbers. What the reserve holds, what it owes by claims of the
         // first class, which does not fall when one is paid, what it has paid
         // to them, and the same two numbers of the second class
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8c).
+        // (docs/ARCHITECTURE.md, 17.8c).
         int held = int(byte[8](mv.slice(67, 75)));
         int owed = int(byte[8](mv.slice(76, 84)));
         int d1 = int(byte[8](gb.slice(10, 18)));

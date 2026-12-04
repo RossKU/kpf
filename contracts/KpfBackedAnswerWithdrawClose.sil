@@ -18,9 +18,9 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // The end is right when the last row's chain is the position's legs', the
-// position has nothing of a second party's, and the last row's sums pass the
+// position holds nothing of side B's, and the last row's sums pass the
 // test of the kind. The head of the statement is held to the terms and to the
-// position's times. A withdrawal (7) and a close (8) are the user's. A
+// position's times. A withdrawal (7) and a close (8) are side A's. A
 // liquidation (9) is anyone's, and its fee is stated. A withdrawal and a close
 // are stated at or after the position's time, and write their own time and
 // twice the longest a statement lives. A liquidation is held to no time and
@@ -28,7 +28,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a statement of a reserve-backed position, disputed at the point 0.
 // Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 13, 14.2, 17.4, 17.8h.
+// Design: docs/ARCHITECTURE.md, 13, 14.2, 17.4, 17.8h.
 // Rationale: docs/spec/scripts/KpfBackedAnswerWithdrawClose.md.
 contract KpfBackedAnswerWithdrawClose(int init_version) {
     int version = init_version;
@@ -88,7 +88,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
     // bond is lost. A quarter goes to the stater, as the last output, and a
     // quarter to whoever answered, as the one before. Half stays in this
     // script's copy, so a stater that answers the dispute of its own other key
-    // loses half a bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1). Wrong.
+    // loses half a bond a round (docs/ARCHITECTURE.md, 14.1). Wrong.
     // The position is as it was before the statement. The disputer's bond goes
     // back, as the output before the last. Half of the stater's goes to whoever
     // answered, as the last. The other half stays in the copy.
@@ -112,7 +112,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
             // Two outputs of less than 0.1 KAS fit in no transaction. Where a
             // quarter of the bond is less than that, the stater has half, in
             // one output, and nobody is paid for the answer
-            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // (docs/ARCHITECTURE.md, 17.8h).
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -220,20 +220,20 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
         if (ls < 0) { ok = 0; }
 
         // The tokens. What the token legs that stay count, as coins, is not
-        // below nothing (docs/ARCHITECTURE-CLEARING.md, 16.12).
+        // below nothing (docs/ARCHITECTURE.md, 16.12).
         int tk = int(byte[8](row.slice(48, 56)));
         if (tk < 0) { ok = 0; }
 
-        // The coins. They are the user's coins, and nothing of a second
-        // party's. A ledger note's least of them is no coin of the position's,
-        // because it stays with the user where every leg leaves. `m` is the
+        // The coins. They are side A's coins, and nothing of side B's. A
+        // ledger note's least of them is no coin of the position's,
+        // because it stays with side A where every leg leaves. `m` is the
         // coins less it.
         int coins = int(byte[8](mv.slice(67, 75)));
         int m = coins - NOTE_MIN;
 
-        // What is owed. The position owes its reserve where a position has side
-        // B's margin (docs/ARCHITECTURE-CLEARING.md, 16.18). A position that
-        // owes takes a liquidation, and nothing else of these kinds.
+        // What is owed. The position owes its reserve where a position has
+        // side B's margin (docs/ARCHITECTURE.md, 16.18). A position that owes
+        // takes a liquidation, and nothing else of these kinds.
         int owes = int(byte[8](mv.slice(76, 84)));
         if (owes < 0) { ok = 0; }
         if (owes != 0) {
@@ -245,7 +245,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
         int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
         int up = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
 
-        // The head of the statement (docs/ARCHITECTURE-CLEARING.md, 17.8h). The
+        // The head of the statement (docs/ARCHITECTURE.md, 17.8h). The
         // rate, the tolerance and T that its rows computed with are the terms'
         // and the position's, or the end is wrong.
         if (int(byte[8](said.slice(48, 56))) != up) { ok = 0; }
@@ -267,7 +267,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
             if (int(byte[8](row.slice(120, 128))) < 0) { rst = rst - int(byte[8](row.slice(120, 128))); }
         }
 
-        // The band of every leg leaving (docs/ARCHITECTURE-CLEARING.md, 17.8i).
+        // The band of every leg leaving (docs/ARCHITECTURE.md, 17.8i).
         // It is each leg's entry's part and what the groups that are closed
         // lose by a move of the tolerance, the row's ninth number. Of the open
         // group it is what the larger of its two sums at the tolerance lost.
@@ -281,7 +281,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
         // The premiums of all the option legs and of those that stay. What the
         // option legs that leave pay of theirs. What the legs that leave can
         // lose, each alone. How many legs that stay are not held options and,
-        // by 256, how many held options leave (docs/ARCHITECTURE-CLEARING.md,
+        // by 256, how many held options leave (docs/ARCHITECTURE.md,
         // 17.8i).
         int pa = int(byte[8](row.slice(144, 152)));
         int ps = int(byte[8](row.slice(152, 160)));
@@ -290,8 +290,8 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
         if (pa < 0 || ps < 0 || ps > pa || po < 0 || ns < 0) { ok = 0; }
 
         // The times. Where a position has its counter margins, the position has
-        // the legs counted and the time before which the user states nothing
-        // again. A statement of the user's writes its own time and twice the
+        // the legs counted and the time before which side A states nothing
+        // again. A statement of side A's writes its own time and twice the
         // longest a statement lives, the max delay and two dispute periods.
         // Between two of them the position is free for a liquidation.
         int count = int(byte[8](mv.slice(121, 129)));
@@ -307,7 +307,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
         // `outs` is its hash.
         byte[] due = byte[](0x00);
         if (kind == 7) {
-            // A withdrawal. It is the user's, no leg leaves, and the amount is
+            // A withdrawal. It is side A's, no leg leaves, and the amount is
             // more than nothing.
             if (skip != 0) { ok = 0; }
             if (byte[](stater) != mv.slice(1, 33)) { ok = 0; }
@@ -322,7 +322,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
             }
 
             // The withdrawal's payment. The position again with the amount
-            // less, and the amount to the user.
+            // less, and the amount to side A.
             if (ok == 1) {
                 due = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + p33(root))) + mv.slice(0, 67) + byte[]((coins - amount) as byte[8]) + mv.slice(75, 130) + byte[](when as byte[8]) + mv.slice(138, 171))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]);
             }
@@ -335,7 +335,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
             if (skip < 0 - 1) { ok = 0; }
             if (skip > n) { ok = 0; }
 
-            // Who states it. A close is the user's. A partial liquidation names
+            // Who states it. A close is side A's. A partial liquidation names
             // one leg.
             if (kind == 8) {
                 if (byte[](stater) != mv.slice(1, 33)) { ok = 0; }
@@ -375,7 +375,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
                             if (m + gl < 0) { ok = 0; }
                             // What stays is at the level of an entry. Without
                             // the leg it may be asked more
-                            // (docs/ARCHITECTURE-CLEARING.md, 17.4).
+                            // (docs/ARCHITECTURE.md, 17.4).
                             if (m + gain + tk < rst + ps) { ok = 0; }
                             if (m + gl < ps) { ok = 0; }
                         }
@@ -386,7 +386,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
                     // liquidation would leave the position is below nothing.
                     // What the legs gained to those prices counts less the band
                     // where it is above nothing, and no less than nothing
-                    // (docs/ARCHITECTURE-CLEARING.md, 17.8g).
+                    // (docs/ARCHITECTURE.md, 17.8g).
 
                     // The band of every leg leaving. It is the entries' part,
                     // the tolerance of the legs' notional, each entered at a
@@ -434,7 +434,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
                             // then of its premium what they can. It leaves
                             // alone where the position lacks less after it than
                             // before, counted before the fee
-                            // (docs/ARCHITECTURE-CLEARING.md, 17.4). Its fee is
+                            // (docs/ARCHITECTURE.md, 17.4). Its fee is
                             // no more than the coins hold beyond those, what
                             // the legs that stay lost together and the premiums
                             // that stay.
@@ -454,7 +454,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
                                 // A position that holds tokens is not taken
                                 // whole. The leg named leaves alone, and the
                                 // position owes what the coins do not pay
-                                // (docs/ARCHITECTURE-CLEARING.md, 16.18).
+                                // (docs/ARCHITECTURE.md, 16.18).
                                 if (m + gl < 0 || shp > 0) { owing = 1; }
                             } else if (af >= bf || m + gl < 0 || shp > 0) {
                                 // The position does not lack less without the
@@ -517,7 +517,7 @@ contract KpfBackedAnswerWithdrawClose(int init_version) {
                     // legs lost together. What the legs that leave pay of their
                     // premiums is set against what they gained beyond the band,
                     // and the coins pay the rest of it as far as they go. The
-                    // rest is not owed (docs/ARCHITECTURE-CLEARING.md, 17.3).
+                    // rest is not owed (docs/ARCHITECTURE.md, 17.3).
                     // Then comes the fee. What is asked is below nothing by
                     // what the coins pay, of loss and of premium.
                     if (gain < 0) {

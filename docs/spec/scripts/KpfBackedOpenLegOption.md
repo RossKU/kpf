@@ -1,20 +1,22 @@
 # KpfBackedOpenLegOption
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 The reasons behind `contracts/KpfBackedOpenLegOption.sil`. The story of an entry as a whole is in
-`docs/spec/scripts/KpfBackedOpenLeg.md`. Section numbers are of `docs/ARCHITECTURE-CLEARING.md`.
+`docs/spec/scripts/KpfBackedOpenLeg.md`. Section numbers are of `docs/ARCHITECTURE.md`.
 
 ## The twin of KpfBackedOpenLeg
 
 KpfBackedOpenLegOption is the twin of KpfBackedOpenLeg for a leg with a day, an option leg (17.8j: 5, 7, 8).
 
 The leg says, where a futures leg says three numbers of nothing, its day, its strike and its
-premium a unit. Its way is 3 (a call the user holds), 4 (a call it wrote), 5 (a put it holds) or 6
+premium a unit. Its way is 3 (a call side A holds), 4 (a call it wrote), 5 (a put it holds) or 6
 (a put it wrote).
 
 Its row is no row of the four. It is the leaf of its key (its market, its day, calls or puts, its
 strike) in the reserve's tree of dated rows, shown by its path. No entry puts a row in.
 
-The row takes the reserve side's units (the size where the user wrote the option, the size below
+The row takes side B's units (the size where side A wrote the option, the size below
 nothing where it holds it), the size, and what the leg is worth exercised at its entry signed the
 same way. So does the reserve's one number of what its legs were entered at.
 
@@ -57,8 +59,8 @@ The same as in KpfBackedOpenLeg: see `docs/spec/scripts/KpfBackedOpenLeg.md`.
 - The day is more than T after the statement's time, where T is twice a max delay and a dispute
   period. The row holds the same. Held here, no option of a nearer day is in the reserve's ledger at
   all. Review T18, U3.
-- An option the user writes: what its entry adds is its premium, exactly: the premium a unit by the
-  units. It returns to the reserve's holder where the entry is undone (KpfBackedCancelLeg). Docs 17.8j, B2;
+- An option side A writes: what its entry adds is its premium, exactly: the premium a unit by the
+  units. It returns to side B where the entry is undone (KpfBackedCancelLeg). Docs 17.8j, B2;
   review T16, Z9.
 - The reserve's time and the entries of times ahead of the chain: reviews 56 and 57, F100, F103.
 - A note's least at the least, as a reserve-backed position's other statements: review 56, F100, F102.

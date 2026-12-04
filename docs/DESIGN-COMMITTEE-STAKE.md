@@ -42,7 +42,7 @@ nothing, not to pay.
 | A judge stake that wins comes back a new free stake: its age starts again, so it serves once in seven days | `judge.rs` 632-638; `DESIGN-COMMITTEE.md` 5a (403-405) |
 | A contest nobody answers is a verdict; whoever contests first sets what it takes; eight later ids in a stake's holds | `DESIGN-COMMITTEE.md` 5a (381-386, 399-433); C5-F1, C6-F3 |
 | The fee pool is paid by weight, every member or none; a member is paid for its weight, not for signing | `KpfFeePay.sil` 150-167; `DESIGN-COMMITTEE.md` 1209-1210 |
-| No script sums what stands under a committee; the tool shows it (`market risk`, `--max-exposure`) | `ARCHITECTURE-CLEARING.md` 15.27 (3675-3687); `DESIGN-COMMITTEE.md` 1266-1273 |
+| No script sums what stands under a committee; the tool shows it (`market risk`, `--max-exposure`) | `ARCHITECTURE.md` 15.27 (3675-3687); `DESIGN-COMMITTEE.md` 1266-1273 |
 | A lie lasts 13 h at the least and has no upper bound | `DESIGN-COMMITTEE-LIMITS.md` 2.3; 15.29's correction (3822-3834) |
 | A liquidation and a sale on a reserve-backed position are the user's or the owner's alone (built); a lapsed price point of kinds 5 and up but 10: half the stater's bond to the disputer, half burned | `DESIGN-STEP1-HARDENING.md` A.2, B; `DESIGN-WHOLE.md` "Decided" 5 |
 | Statements on a grid of 100 DAA, a constant of the scripts; members sign every grid time | `DESIGN-STEP1-HARDENING.md` 152-157 |

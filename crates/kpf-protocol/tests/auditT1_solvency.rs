@@ -1,4 +1,4 @@
-//! Review 42 (docs/audit/REVIEW-T1b.md): the numbers model of `research_solvency.rs` (docs/ARCHITECTURE-CLEARING.md
+//! Review 42 (docs/audit/REVIEW-T1b.md): the numbers model of `research_solvency.rs` (docs/ARCHITECTURE.md
 //! 12), copied and extended to attack its claim in its own terms. The model's rules are as they are there (books,
 //! gate, call; the same rates); what is added is what an owner or a stranger may do that the model's `run` does
 //! not let them:

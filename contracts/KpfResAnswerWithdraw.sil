@@ -17,7 +17,7 @@ pragma silverscript ^0.1.0;
 // Reads: a dispute of a withdrawal and the reserve it is of.
 // Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResAnswerWithdraw.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.1, 14.5, 17.8b, 17.8h, 17.8j.
+// Design: docs/ARCHITECTURE.md, 14.1, 14.5, 17.8b, 17.8h, 17.8j.
 contract KpfResAnswerWithdraw(int init_version) {
     int version = init_version;
 
@@ -98,7 +98,7 @@ contract KpfResAnswerWithdraw(int init_version) {
             // stays in the copy. A quarter of less than 0.1 KAS is no payable
             // amount, and two outputs of less than that fit in no transaction.
             // Then the stater has half at m, in one output, and nobody is paid
-            // for the answer (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // for the answer (docs/ARCHITECTURE.md, 17.8h).
             require(m >= tx.inputs.length);
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
@@ -133,7 +133,7 @@ contract KpfResAnswerWithdraw(int init_version) {
         // the fee and what is kept, and the library has as many outputs as
         // inputs. What is kept is half of the bond lost. So a stater that
         // answers the dispute of its own other key loses half a bond a round
-        // (docs/ARCHITECTURE-CLEARING.md, 14.1).
+        // (docs/ARCHITECTURE.md, 14.1).
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
@@ -181,14 +181,14 @@ contract KpfResAnswerWithdraw(int init_version) {
         require(at == 0);
 
         // The withdrawal. The value `ok` stays 1 while the withdrawal is within
-        // the rule. The stater is the reserve's holder, which is side A of
+        // the rule. The stater is the reserve's owner, which is side A of
         // `moving`, and the amount is above zero.
         int amount = int(byte[8](sd.slice(0, 8)));
         int ok = 1;
         if (mv.slice(1, 33) != byte[](stater)) { ok = 0; }
         if (amount <= 0) { ok = 0; }
 
-        // The trace. What is said is a trace (docs/ARCHITECTURE-CLEARING.md,
+        // The trace. What is said is a trace (docs/ARCHITECTURE.md,
         // 17.8b). Its length is held where it is stated. The list of prices has
         // at most four entries.
         require(sd.length >= 184);
@@ -196,7 +196,7 @@ contract KpfResAnswerWithdraw(int init_version) {
         int odd = (sd.length - 184) % 2;
         if (odd == 1) {
             // With option rows after the four rows, the list's count is as it
-            // is written (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6).
+            // is written (docs/ARCHITECTURE.md, 17.8j, 6).
             ne = int(byte[8](sd.slice(8, 16)));
             require(ne >= 0);
         } else {
@@ -237,7 +237,7 @@ contract KpfResAnswerWithdraw(int init_version) {
         // Its upper level is half of it and the lower rate on the net together,
         // and the tolerance more at the least: a ledger netted whole then holds
         // what one of its sides alone is asked at the lower level, whichever
-        // closes (S1). See docs/ARCHITECTURE-CLEARING.md, 17.8f.
+        // closes (S1). See docs/ARCHITECTURE.md, 17.8f.
         if (rn - g - g >= rg + g + g) { rg = (rg + rn - g - g + 1) / 2; } else { rg = rg + g; }
         int need = (wn / BPS) * rn + ((wn % BPS) * rn + BPS - 1) / BPS + (wg / BPS) * rg + ((wg % BPS) * rg + BPS - 1) / BPS + ro;
 
@@ -251,7 +251,7 @@ contract KpfResAnswerWithdraw(int init_version) {
         if (has + sn - int(byte[8](mv.slice(121, 129))) < need) { ok = 0; }
 
         // The pause. A reserve is not held under withdrawals
-        // (docs/ARCHITECTURE-CLEARING.md, 14.5). Where a position has its
+        // (docs/ARCHITECTURE.md, 14.5). Where a position has its
         // expiry, a reserve says a time before which no withdrawal is stated
         // again. This withdrawal is not before it, and it writes its own time
         // plus twice the longest a statement lives, the max delay and two

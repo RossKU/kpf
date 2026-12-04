@@ -1,4 +1,4 @@
-//! Review T27: three open items of `docs/ARCHITECTURE-CLEARING.md`, written over the position family (the default
+//! Review T27: three open items of `docs/ARCHITECTURE.md`, written over the position family (the default
 //! build runs them).
 //!
 //! - **A9** (T22's list): the tests of `lib_check`, `registry_check` and `sign_apart` were written over a position and

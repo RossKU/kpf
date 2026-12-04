@@ -200,7 +200,7 @@ contract KpfResTakeLeg(int init_version) {
         // The row's gate. What the reserve holds, less what it owes, is at
         // least the upper requirement of this row with the leg, at the leg's
         // entry. Or the row is asked no more with the leg than without it.
-        // See docs/ARCHITECTURE-CLEARING.md, 17.8c and 17.8f.
+        // See docs/ARCHITECTURE.md, 17.8c and 17.8f.
         {
             int gt = iAt(t, 19);
             int gn = iAt(t, 10) + gt;
@@ -217,7 +217,7 @@ contract KpfResTakeLeg(int init_version) {
         }
 
         // The ledger. The row is written with the leg. The sum of the rows'
-        // gross units grows by n. See docs/ARCHITECTURE-CLEARING.md, 17.8a.
+        // gross units grows by n. See docs/ARCHITECTURE.md, 17.8a.
         rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
         gb = i9(iAt(gb, 1) + n) + gb.slice(9, 69);
 

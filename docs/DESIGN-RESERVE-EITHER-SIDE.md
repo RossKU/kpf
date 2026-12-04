@@ -9,7 +9,7 @@ their frame.
 
 Short names: PRINCIPLES (`docs/PRINCIPLES.md`), BEHIND (`DESIGN-BOND-BEHIND.md` and its review B1 to B14), PAIRS
 (`DESIGN-RESERVE-BEHIND-PAIRS.md` and its review P1 to P12), WHOLE (`DESIGN-WHOLE.md`), SWITCHES
-(`DESIGN-SWITCHES.md`), ARCH (`ARCHITECTURE-CLEARING.md`), FORMS (`docs/spec/forms.md`). Numbers are marked (m)
+(`DESIGN-SWITCHES.md`), ARCH (`ARCHITECTURE.md`), FORMS (`docs/spec/forms.md`). Numbers are marked (m)
 measured or read, with where; (c) computed, with how; (e) estimated. **CHOSEN HERE** marks a choice with its reason.
 Script names are proposed after `NAMING-AUDIT.md` 10, with one new qualifier, `Behind`; none is fixed.
 

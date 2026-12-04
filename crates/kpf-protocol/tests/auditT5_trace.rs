@@ -1,4 +1,4 @@
-//! Review T5 (docs/audit/REVIEW-T5-trace.md): a withdrawal and a call as traces, on four rows (docs/ARCHITECTURE-CLEARING.md
+//! Review T5 (docs/audit/REVIEW-T5-trace.md): a withdrawal and a call as traces, on four rows (docs/ARCHITECTURE.md
 //! 17.8b; the second of the four commits of 17.8a), at the script engine. The reviewer's file: its world and helpers
 //! are those of `auditT3_legtime.rs` (after `thin_withdraw.rs`), and its own below them.
 #![allow(dead_code)]

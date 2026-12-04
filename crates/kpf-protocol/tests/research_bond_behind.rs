@@ -70,7 +70,7 @@ const HOUR: usize = 12;
 const DAY: usize = 24 * HOUR;
 const DAY_S: f64 = 86_400.0;
 
-// ---- The terms, as `research_whole.rs` has them (ARCHITECTURE-CLEARING.md 15.18; DESIGN-COMMITTEE-LIMITS.md 4.1).
+// ---- The terms, as `research_whole.rs` has them (ARCHITECTURE.md 15.18; DESIGN-COMMITTEE-LIMITS.md 4.1).
 const LATENESS_S: f64 = 10.0;
 const PERIOD_S: f64 = 60.0;
 const LIFE_S: f64 = LATENESS_S + 2.0 * PERIOD_S;
@@ -752,7 +752,7 @@ fn a_party_behind_and_its_requirement() {
     for (name, l, s) in [("one leg", 1.0, 0.0), ("long and short of one market", 1.0, 1.0), ("two legs of one market one way", 2.0, 0.0), ("long 1, short 0.5", 1.0, 0.5)] {
         println!("  {}: {:.2} % / {:.2} % (the box: {:.2} %)", name, 100.0 * need_up(l, s, &t, false), 100.0 * need_up(l, s, &t, true), 100.0 * t.ask * (l + s));
     }
-    println!("  legs of different markets: each market's book alone, so the requirement adds up (ARCHITECTURE-CLEARING 17.4)");
+    println!("  legs of different markets: each market's book alone, so the requirement adds up (ARCHITECTURE 17.4)");
     // What the gross's rate is for (17.8f, S1): a reserve that held its upper requirement is at or above its lower
     // level after any of its legs leaves at the price. Checked for the narrower rule over random books and leavings.
     let mut rng = Rng::new(17);

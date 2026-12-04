@@ -1,5 +1,5 @@
 //! Review T3 (docs/audit/REVIEW-T3-legtime.md): a reserve-backed position's leg says the time it entered, and under a call
-//! the young legs of a position ask nothing (docs/ARCHITECTURE-CLEARING.md 17.9, F116), at the script engine. The
+//! the young legs of a position ask nothing (docs/ARCHITECTURE.md 17.9, F116), at the script engine. The
 //! reviewer's file: its world and helpers are its own (after `thin_withdraw.rs`).
 
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};

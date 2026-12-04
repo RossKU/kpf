@@ -25,7 +25,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // State: a statement, as KpfStmtState writes it, or a point of it disputed.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b.
+// Design: docs/ARCHITECTURE.md, 4b.
 // Rationale: docs/spec/scripts/KpfStmtDisputePoint.md.
 contract KpfStmtDisputePoint(int init_version) {
     int version = init_version;
@@ -39,9 +39,9 @@ contract KpfStmtDisputePoint(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a ledger note of legs or of a mark holds for its user. It is in the
+    // What a ledger note of legs or of a mark holds for side A. It is in the
     // bond of the statement that writes the note
-    // (docs/ARCHITECTURE-CLEARING.md, 15.21).
+    // (docs/ARCHITECTURE.md, 15.21).
     int constant NOTE_BACK = 500000000;
     // A max delay of this or more marks a statement that stands again after a
     // point of it was answered right. It was held to its time when it was

@@ -1,9 +1,11 @@
 # KpfResAnswerRow
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 ## The withdrawal and its dispute
 
 A withdrawal (kind 5 of KpfStmtState) is stated on a reserve by its owner: 40 bytes, an amount and a price a row. It is
-within the rule when the stater is the reserve's holder, the amount is above zero, each row that has a market has a
+within the rule when the stater is the reserve's owner, the amount is above zero, each row that has a market has a
 price above zero and within the market's limit, the reserve is not called, the amount is of coins it holds, and
 its equity then (what it holds, and what its net units are worth at those prices, less what its legs were
 entered at) is at least its requirement at its upper level: the maintenance rate of the worth of every row's net

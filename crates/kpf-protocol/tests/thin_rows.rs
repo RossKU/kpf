@@ -1,4 +1,4 @@
-//! The tree of a reserve's dated rows (docs/ARCHITECTURE-CLEARING.md 17.8j, 2 to 4): a row listed, with its day's
+//! The tree of a reserve's dated rows (docs/ARCHITECTURE.md 17.8j, 2 to 4): a row listed, with its day's
 //! leaf; a row and a leaf taken out; the market's futures row as its head, counting its leaves.
 
 use kpf_protocol::ledger::{Ledger, DaySaid, Key, Row, OF_CALLS, OF_PUTS};

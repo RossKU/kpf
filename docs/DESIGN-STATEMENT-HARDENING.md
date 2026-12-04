@@ -2,7 +2,7 @@
 
 > The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
-2 December 2026. Asked after an outside reader's note on X13 (`ARCHITECTURE-CLEARING.md`, the open rows X11 to X13,
+2 December 2026. Asked after an outside reader's note on X13 (`ARCHITECTURE.md`, the open rows X11 to X13,
 lines 7359-7361) and the founder's direction of the day: the main path is a bilateral position; a reserve supports
 bilateral positions and serves whoever wants everything netted, so **a reserve must be safe to fund by somebody who does not watch
 every second**. This paper answers X13 with X12 and X11 (all three are of statements on reserve-backed positions). The

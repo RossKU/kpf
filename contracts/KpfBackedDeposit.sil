@@ -13,7 +13,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve-backed position or a reserve. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a.
+// Design: docs/ARCHITECTURE.md, 4b, 6a.
 // Rationale: docs/spec/scripts/KpfBackedDeposit.md.
 contract KpfBackedDeposit(int init_version) {
     int version = init_version;
@@ -27,9 +27,10 @@ contract KpfBackedDeposit(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -98,8 +99,8 @@ contract KpfBackedDeposit(int init_version) {
         // reserve-backed position says the time before which nothing is done on
         // it at will, and the transaction shows an input f that landed at or
         // after it. A reserve is added to at any time, by a ledger note's least
-        // or more. Its owner adds while its users close, which is when a call
-        // comes.
+        // or more. Its owner adds while the positions it backs close, which is
+        // when a call comes.
         // Rationale: docs/spec/scripts/KpfBackedDeposit.md.
         byte[] wt = mv.slice(85, 93);
         if (mv.slice(34, 66) == byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8])) {
@@ -109,7 +110,7 @@ contract KpfBackedDeposit(int init_version) {
             // A reserve-backed position. It takes no addition while it owes its
             // reserve, because what is paid for it is paid to the reserve.
             // Where a position has side B's margin, a reserve-backed position
-            // has what it owes (docs/ARCHITECTURE-CLEARING.md, 16.18).
+            // has what it owes (docs/ARCHITECTURE.md, 16.18).
             require(mv.slice(76, 84) == byte[](0 as byte[8]));
 
             // The input shown. Input f is one of the transaction's and landed
@@ -124,9 +125,9 @@ contract KpfBackedDeposit(int init_version) {
             if (w > int(byte[8](wt))) { wt = byte[](w as byte[8]); }
         }
 
-        // Who signs. Side A alone, the key of the user or of the reserve's
-        // holder. A reserve-backed position has nothing of a second party's,
-        // and a reserve has no second party.
+        // Who signs. Side A alone, which is a position's side A or a reserve's
+        // owner. A reserve-backed position holds nothing of side B's, and a
+        // reserve has no second key.
         require(side == SIDE_A);
         int at = 67;
         byte[] k = mv.slice(1, 33);

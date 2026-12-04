@@ -1,22 +1,24 @@
 # KpfBackedExpireLeg
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 The reasons behind `contracts/KpfBackedExpireLeg.sil`. The old header of the script held two things: the
 story of the ledger note that legs left a reserve-backed position, which belongs to other scripts (KpfResApplyLeft,
 KpfResApplyLeftOption, KpfResPayIou), and the story of this script. Both are kept here. The layouts that the old
 header opened with are in `docs/spec/forms.md`. Section numbers are of
-`docs/ARCHITECTURE-CLEARING.md`.
+`docs/ARCHITECTURE.md`.
 
 ## The ledger note that legs left a reserve-backed position
 
 The ledger note that legs left a reserve-backed position is applied to its reserve (13, 14.2).
 
-A reserve-backed position holds its user's coins and its legs, six at most, and nothing of the reserve
+A reserve-backed position holds side A's coins and its legs, six at most, and nothing of the reserve
 side: the other side is the reserve's ledger (its rows of net and gross units, and what its legs were
 entered at, one number where a position has an ask). Where legs close (one, or all a position has),
 the statement's settlement writes this note:
 
 ```
-blake2b(push8(12) + push(sid) + push8(6) + push(the chain of the legs that left) + push(the user's key)
+blake2b(push8(12) + push(sid) + push8(6) + push(the chain of the legs that left) + push(side A's key)
         + push8(what the reserve is asked for them))
 ```
 
@@ -26,11 +28,11 @@ reserve (the legs lost): the note holds those coins.
 
 It is applied whole, by anyone, in one transaction. Each leg is taken out of its row (the row named
 for it, which must be its market's) and out of what the legs were entered at (by its units and its
-entry: a leg's entry does not move in a reserve-backed position). What is asked is paid to the user's key
+entry: a leg's entry does not move in a reserve-backed position). What is asked is paid to side A's key
 as far as the reserve holds, and what the reserve does not hold goes on as an IOU:
 
 ```
-blake2b(push8(12) + push(sid) + push8(7) + push(the user's key) + push8(the rest))
+blake2b(push8(12) + push(sid) + push8(7) + push(side A's key) + push8(the rest))
 ```
 
 Or, below zero, what the note holds is added to what the reserve holds. (Applied a leg at a time, the
@@ -54,7 +56,7 @@ Anyone applies it. `r` is the leg's row. `tag` is 6, or 8 for the ledger note th
 (KpfBackedCancelLeg writes it), or 9.
 
 (The code of KpfBackedExpireLeg writes an IOU with three more numbers after the amount, each
-nothing: `push8(12) + push(sid) + push8(7) + push(the user's key) + push8(the rest) + push8(0) +
+nothing: `push8(12) + push(sid) + push8(7) + push(side A's key) + push8(the rest) + push8(0) +
 push8(0) + push8(0)`.)
 
 ## What KpfBackedExpireLeg does
@@ -66,12 +68,12 @@ One transaction of anyone's, with no statement. It spends the position as it sta
 paths in the reserve's tree.
 
 The leg leaves the position's chain and its row. What it gained from its entry to the day's price,
-exercised (a written one: lost), less a held option's premium (a written option's is its user's; by
-"none" nothing is gained or lost and every premium is its user's):
+exercised (a written one: lost), less a held option's premium (a written option's is side A's; by
+"none" nothing is gained or lost and every premium is side A's):
 
 - Above nothing: set against what the position owes, and the rest paid by the reserve into the
-  position's coins as far as the reserve holds. What it does not hold is an IOU to the
-  user's key, as KpfResApplyLeftOption writes one (review T19, X2).
+  position's coins as far as the reserve holds. What it does not hold is an IOU to side
+  A's key, as KpfResApplyLeftOption writes one (review T19, X2).
 - Below nothing: paid by the position's coins to the reserve as far as they go above a note's least,
   what it lost first. What they do not pay of a loss is owed.
 

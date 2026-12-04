@@ -22,7 +22,7 @@ this paper takes of A is listed at its end, and nothing of A is designed here.
   committee slower than the period is the same for that point. Measured: a price answered about 40 s after its
   dispute (`LIVE-26.md`: the members' signatures 4.7 s, the price note 20 s with its wait for a block, the answer 11.5 s).
   At the period of 60 s that 15.18 runs by, a committee 20 s late is silent. And a price of a time is attested
-  within one or two epochs of it or never (`ARCHITECTURE-CLEARING.md` 17.8g, D4): a point whose time passed that
+  within one or two epochs of it or never (`ARCHITECTURE.md` 17.8g, D4): a point whose time passed that
   is unanswerable for good, even after the committee comes back.
 
 ## 1. Under a silence, exit by exit
@@ -85,7 +85,7 @@ The user is paid as far as that reserve holds.
   KpfTExit.sil` 3-12, `KpfTExitEnd`, `KpfTExitRefute`: unrefuted by a signed price of a time at or after S within
   the exit time, the position settled at its entries), and the committee family a lease that unwound at the
   entries (`DESIGN-COMMITTEE.md` 3, "The lease"; its table in 0: "silence: exits without a price stay"). E6 left
-  the fallback close out with the thin position family ("another rule: no script of its own": `ARCHITECTURE-CLEARING.md`
+  the fallback close out with the thin position family ("another rule: no script of its own": `ARCHITECTURE.md`
   15.17, line 2354; 29 November 2026). What stays asks a taker (a hand-over, the book) or comes by itself (a
   ledger note, a call close, an option's expiry).
 - **A bilateral position: half true.** No exit without a price but by a second signature (the other side's or a
@@ -359,7 +359,7 @@ With K3 to K7 changed they can go in. Part 4's numbers were recomputed and are r
 
 | | | What is wrong | Corrected |
 |---|---|---|---|
-| **K1** | **high, OF WHAT IS BUILT** (`ARCHITECTURE-CLEARING.md` open row X14) | On a covered account a RIGHT statement whose price point is disputed and not answered in time loses its whole bond: half to the disputer, half kept in the copy, swept to the fee pool and paid to the committee's members by weight (`KpfTPoint` 178-200; `KpfTSweep`; `KpfTPay`). The stater cannot rescue its own price point: only a citation of the statement's exact `t0` answers it. A round of about 75 s at the least bond: the user loses 0.21 KAS, the disputer gains 0.08, the pool 0.10; at a bond of 10 KAS: 10.01, 4.98 and 5. The loser of a step does it to its stepper, an owner to every leaving that gains. **It is the default state, not an outage**: the loop does not answer disputes ("by hand still: `stated-answer`", 15.17) | b4 for the user's own kinds (K3), and the copy's half on a lapse goes to the other party or is burned, never to the pool |
+| **K1** | **high, OF WHAT IS BUILT** (`ARCHITECTURE.md` open row X14) | On a covered account a RIGHT statement whose price point is disputed and not answered in time loses its whole bond: half to the disputer, half kept in the copy, swept to the fee pool and paid to the committee's members by weight (`KpfTPoint` 178-200; `KpfTSweep`; `KpfTPay`). The stater cannot rescue its own price point: only a citation of the statement's exact `t0` answers it. A round of about 75 s at the least bond: the user loses 0.21 KAS, the disputer gains 0.08, the pool 0.10; at a bond of 10 KAS: 10.01, 4.98 and 5. The loser of a step does it to its stepper, an owner to every leaving that gains. **It is the default state, not an outage**: the loop does not answer disputes ("by hand still: `stated-answer`", 15.17) | b4 for the user's own kinds (K3), and the copy's half on a lapse goes to the other party or is burned, never to the pool |
 | **K2** | **high, OF WHAT IS BUILT** | A citation must be of the statement's own `t0`, so five seats of fifteen refuse chosen times: the silence is aimed, not an outage. Refusing to sign cannot be charged (5a judges a signed price alone), and it pays them twice: through an accomplice that disputes, and through the pool | as K1 |
 | **K3** | high, of the paper | b4 gave kinds 9 and 15 both bonds back, and the hardening paper writes no time for those kinds: under a silence a stranger states a false step every 75 s for about 0.009 KAS; the user disputes each (about 23 KAS a day) or the step is applied (X13), and `KpfTPass` refuses the account meanwhile. Today the same costs the stranger 9.6 KAS an hour | b4 for kinds 7, 8, 12, 13 and 14 only; kinds 9 and 15 stay at the stater's cost as 5 and 11, or a lapsed step writes a step's time of the account |
 | K4 | medium | The two papers conflict: the hardening paper's watcher is paid "T/20 when a lie lapses" and its p is "disputed in time", where under b4 a watcher is paid only where a citation comes in time; it lists `KpfTPoint` as not changed, and b4 changes it; its allowance (10 % at once and 2 % an hour) lets 36 % out in 13 hours, above this paper's 20 %; it leaves draws out of the allowance, this paper assumes them in | one model of the two papers together, before either is built |

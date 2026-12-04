@@ -1,4 +1,4 @@
-//! Review T6 (docs/audit/REVIEW-T6-claims.md): the claims of a called reserve (docs/ARCHITECTURE-CLEARING.md 17.8c), at
+//! Review T6 (docs/audit/REVIEW-T6-claims.md): the claims of a called reserve (docs/ARCHITECTURE.md 17.8c), at
 //! the script engine. The reviewer's file: its world and helpers are its own (after `thin_withdraw.rs`).
 //!
 //! Piece (a) of 17.8c: what a called reserve has paid. A claim of four numbers; a reserve's state with the claims' three

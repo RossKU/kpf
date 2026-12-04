@@ -20,14 +20,14 @@ pragma silverscript ^0.1.0;
 // Reads: a reserve and a ledger note of a leg. Layouts: docs/spec/forms.md. An
 // IOU is paid by KpfResPayIou.
 // Rationale: docs/spec/scripts/KpfResApplyLeft.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a, 13, 14.2, 14.6, 17.8e, 17.8j.
+// Design: docs/ARCHITECTURE.md, 4b, 6a, 13, 14.2, 14.6, 17.8e, 17.8j.
 contract KpfResApplyLeftOption(int init_version) {
     int version = init_version;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
-    // The tree of option rows (docs/ARCHITECTURE-CLEARING.md, 17.6). A leaf is
+    // The tree of option rows (docs/ARCHITECTURE.md, 17.6). A leaf is
     // the hash of a row under one tag, and a node is the hash of its halves
     // under another.
     int constant LEAF_TAG = 20;
@@ -41,9 +41,10 @@ contract KpfResApplyLeftOption(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -143,7 +144,7 @@ contract KpfResApplyLeftOption(int init_version) {
         // Not called. The call time of the reserve is nothing. A called
         // reserve's ledger notes are applied by KpfResApplyLeftOptionCalled,
         // which counts what is asked in its class
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8c, 17.8e).
+        // (docs/ARCHITECTURE.md, 17.8c, 17.8e).
         require(mv.slice(130, 138) == byte[](0 as byte[8]));
 
         // The ledger note. It says that one leg left (6) or that a leg was not
@@ -165,7 +166,7 @@ contract KpfResApplyLeftOption(int init_version) {
 
         // The leg. It is an option leg, a call or a put, held or written. Its
         // scale, size and entry are above nothing. See
-        // docs/ARCHITECTURE-CLEARING.md, 17.2 and 17.8j.
+        // docs/ARCHITECTURE.md, 17.2 and 17.8j.
         int sc = int(byte[8](lg.slice(67, 75)));
         int size = int(byte[8](lg.slice(85, 93)));
         int dir = int(byte[8](lg.slice(94, 102)));
@@ -186,9 +187,9 @@ contract KpfResApplyLeftOption(int init_version) {
         require(lf.slice(0, 60) == lg.slice(0, 33) + i9(int(byte[8](lg.slice(42, 50)))) + i9(of) + i9(strike));
         require(lf.slice(60, 78) == lg.slice(66, 84));
 
-        // The leaf loses the leg. The clearing side's units in the leg are the
-        // size where the user wrote the option and the size below nothing where
-        // the user holds it. The leaf loses them from its net and the size from
+        // The leaf loses the leg. Side B's units in the leg are the
+        // size where side A wrote the option and the size below nothing where
+        // side A holds it. The leaf loses them from its net and the size from
         // its gross, and its gross does not go below nothing. It loses what the
         // leg was worth exercised at its entry, signed the same way. So does
         // what the legs were entered at.
@@ -218,7 +219,7 @@ contract KpfResApplyLeftOption(int init_version) {
 
         // The ledger. The sum of the rows' gross units loses the size, and the
         // root is the one the reserve goes on with
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8a, 17.8j).
+        // (docs/ARCHITECTURE.md, 17.8a, 17.8j).
         gb = byte[](0x08) + byte[]((int(byte[8](gb.slice(1, 9))) - size) as byte[8]) + gb.slice(9, 36) + byte[](0x20) + rr.slice(32, 64);
 
         // Stray guard. The ledger note is of the reserve's id, and no other
@@ -245,8 +246,8 @@ contract KpfResApplyLeftOption(int init_version) {
             spare = spare - more;
         }
 
-        // What the note held for its user. What its input holds above a ledger
-        // note's least and above what went to the reserve is the user's. The
+        // What the note held for side A. What its input holds above a ledger
+        // note's least and above what went to the reserve is side A's. The
         // application of the statement put it there, out of the statement's
         // bond. It is paid to the note's key with what the reserve pays. Less
         // than a ledger note's least is whoever applies the note's, as the
@@ -261,7 +262,7 @@ contract KpfResApplyLeftOption(int init_version) {
         }
         owed = owed + a1;
 
-        // The payment. The user's key is paid what is paid, at an output past
+        // The payment. Side A's key is paid what is paid, at an output past
         // the places of the inputs. Its place is counted from the last output,
         // four for each place of the reserve.
         if (pay + spare > 0) {

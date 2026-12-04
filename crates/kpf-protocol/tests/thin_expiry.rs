@@ -1,4 +1,4 @@
-//! The committee's note of a day (`KpfPriceWriteExpiry`; docs/ARCHITECTURE-CLEARING.md 17.8g, A): the committee's price for a
+//! The committee's note of a day (`KpfPriceWriteExpiry`; docs/ARCHITECTURE.md 17.8g, A): the committee's price for a
 //! market and a time written beside its attest as an object that stays, in the fee pool's form, with no owner.
 //! Every transaction is built, signed and run through `verify::verify`.
 

@@ -46,7 +46,7 @@ measured latency, step 2's warnings. This lifts "no bilateral position with a st
 | The committee signs a grid time where a statement of it is disputed; nothing is published in ordinary running | the decision of 22 November | 3.3 |
 | A dispute until `t0 + max delay + period`; an answer a full period after the dispute lands | `KpfStmtDisputePoint.sil` 142, 166, 248 | 3.2, 4.2 |
 | A dispute period of 600 DAA at the least, held by `KpfOrderMatch` | `KpfOrderMatch.sil` 52, 212 | 4.2 |
-| An output under an id holds about 5 KAS where it can (the founder, 30 November) | `ARCHITECTURE-CLEARING.md` 15.21 | 2.2 |
+| An output under an id holds about 5 KAS where it can (the founder, 30 November) | `ARCHITECTURE.md` 15.21 | 2.2 |
 | One library of the 75 and the bilateral scripts, the testnet's expedient (L4) | `bilateral_build.rs` 49-53 | 2.6 |
 
 ## 2. The offered side
@@ -576,7 +576,7 @@ stake)`.
 | `DESIGN-WHOLE.md` 440 and 139-141 | `KpfOrderMatch` refuses a bond rate below 1,000 | 1 to `BPS` (`KpfOrderMatch.sil` 214-215); Z11 took it to the founder, the table was not amended |
 | `DESIGN-WHOLE.md` 486-494 | "DECIDED HERE: two libraries", the bilateral one of 31 at 3 KAS | one library of 87 (`bilateral_build.rs` 49-53), LEGS L4's expedient |
 | `GLOSSARY.md` 111 | `--jobs keep` is apply, void, lapse, dismiss, notes, expire | for a bilateral position `keep` is apply alone and void, lapse, dismiss are refused (`bilateral_cmds.rs` 1232-1238) |
-| `DESIGN-BILATERAL-REST.md` 334 | an offer's note holds its gift and 0.2 KAS | the founder's 5 KAS of 30 November (`ARCHITECTURE-CLEARING.md` 2796) for outputs under an id |
+| `DESIGN-BILATERAL-REST.md` 334 | an offer's note holds its gift and 0.2 KAS | the founder's 5 KAS of 30 November (`ARCHITECTURE.md` 2796) for outputs under an id |
 | `ACCEPTANCE-BREAK-EVEN.md` 57-60; `DESIGN-COMMITTEE-STAKE.md` 506-507 | members publish every grid time, so a citation exists before anyone disputes | the decision of 22 November is to sign where a statement is disputed; `member run` signs every grid time into a folder of its own (`ccmds.rs` 834-838): the code can serve either, the documents assume publication |
 
 ## Read against the code (review T33; 3 December 2026; one reviewer)
@@ -2254,7 +2254,7 @@ So a folder that held market X (its positions closed, files moved to `spent/`) a
 - `entrance.rs:139` sorts both sides highest first, so the best ask is printed last, while the help says "best first".
 - The ranking is by price a unit alone. It ignores the daily fee shown beside the line, a bilateral order's tip and the counter margin it asks.
 - `bilateral_cmds::book_rows` lists orders of any terms, library or registry. `buy` passes over those not of the user's terms (`bilateral_cmds.rs:762-763`), so the "best ask" the INDEX line computes may be one this user cannot take.
-- `docs/ARCHITECTURE-CLEARING.md:2640` still names `--fee-max-a-unit`.
+- `docs/ARCHITECTURE.md:2640` still names `--fee-max-a-unit`.
 - `told(Cell::Bilateral)` (`entrance.rs:69`) suggests `executor run --dir DIR --keys KEY`. That line is refused without `--bond-max` and `--feed-log` (`bwatch.rs:255-275`).
 - `dispute_and_answer` reports "its dispute was not sent" when the dispute *was* sent and only the chained answer failed (`bwatch.rs:1083-1095`, 839-845).
 

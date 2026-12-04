@@ -40,7 +40,7 @@ contract KpfResOpenBilateral(int init_version) {
     int constant NOTE_MIN = 20000000;
     // What a reserve's output holds beside what it holds for its users. A
     // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -156,12 +156,12 @@ contract KpfResOpenBilateral(int init_version) {
         // gross units, which is nothing, their hash, the root of a tree of
         // option rows with the head leaf alone, and the hash of the claims'
         // numbers, which are three of nothing. The root is a constant
-        // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 1). See also 17.8a.
+        // (docs/ARCHITECTURE.md, 17.8j, 1). See also 17.8a.
         byte[] row = byte[](0x20) + z32 + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]);
 
         // The reserve. It is written under the anchor's id, and its output
-        // holds what it holds beside SHARD_CARRIER. The copy goes on.
-        enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + p33(blake2b(row + row + row + row)) + byte[](0x20) + byte[](0xcc9fc119b88b602d4ab4282ef5873afc20b49adc37d89f98112f1f28e31d2d50) + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]))))))) + mv), held + SHARD_CARRIER);
+        // holds what it holds beside RESERVE_CARRIER. The copy goes on.
+        enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + p33(blake2b(row + row + row + row)) + byte[](0x20) + byte[](0xcc9fc119b88b602d4ab4282ef5873afc20b49adc37d89f98112f1f28e31d2d50) + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]))))))) + mv), held + RESERVE_CARRIER);
         goesOn();
     }
 

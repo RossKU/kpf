@@ -1,4 +1,4 @@
-//! Review T23, part 3 (docs/ARCHITECTURE-CLEARING.md 15.21): what a note of legs or of a mark holds for its user, at the
+//! Review T23, part 3 (docs/ARCHITECTURE.md 15.21): what a note of legs or of a mark holds for its user, at the
 //! engine: the tests the second reviewer listed as not done. The reviewer's file; the world and the helpers are
 //! `auditT18_option_entry.rs`'s, copied.
 #![allow(dead_code, unused_imports, unused_variables, clippy::too_many_arguments, clippy::type_complexity)]

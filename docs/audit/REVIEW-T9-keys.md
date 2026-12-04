@@ -2,7 +2,7 @@
 
 > Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
-Reviewed: the uncommitted working tree over `d46bdc7` (docs/ARCHITECTURE-CLEARING.md 17.8d, "Stage 1: keys for
+Reviewed: the uncommitted working tree over `d46bdc7` (docs/ARCHITECTURE.md 17.8d, "Stage 1: keys for
 names", "Stage 1 as it is built", and the table of review T8). The reviewer's tests:
 `crates/kpf-protocol/tests/auditT9_keys.rs` (10 tests, all run at the script engine, all pass). The earlier
 reviews' files `auditT1_builders.rs`, `auditT3_legtime.rs`, `auditT5_trace.rs`, `auditT6_claims.rs` were brought

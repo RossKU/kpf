@@ -13,7 +13,7 @@ kept in no file). Three papers are being written at the same time: `DESIGN-STATE
 assumes of each is listed at its end.
 
 **The founder's direction (2 December 2026).** The main path is a bilateral position of two users who each post margin.
-A reserve (a clearing party's capital with a ledger: `ARCHITECTURE-CLEARING.md` 12 to 14) supports bilateral positions, and serves
+A reserve (a clearing party's capital with a ledger: `ARCHITECTURE.md` 12 to 14) supports bilateral positions, and serves
 whoever wants everything it holds netted. "Users are active, a shard is passive." No fund is shared by everyone
 (`GOAL.md`, not goals). Two more words: "paying a shard a premium against a winner left unpaid" was liked, and
 "could a pair call a shard for many cases?" was asked. Added while this was written: "Anyone can be a shard, but
@@ -50,7 +50,7 @@ users."
 | A hand-over | only the key changes; the leaver and the newcomer sign, the side that stays does not; it waits for the side cooldown; 1,921 bytes. Additions against it are still open (T29-8) | `KpfBiHandOver.sil`; `-STEP2.md` 3, 13, 14 |
 | An addition | anyone adds to either margin | `KpfBiDeposit.sil` header |
 | Decided | no cover for now (5); a reserve's side goes to a user where both sign (6); a liquidation that ends the line stays beside one that hands the side on (3) | `DESIGN-BILATERAL.md` 13 |
-| A reserve-backed position and a reserve | the user's margin and up to six legs; the reserve's ledger, with four futures rows written whole; the gate; the call; an entry the owner signs first and the user lands | `ARCHITECTURE-CLEARING.md` 13, 14.2, 14.3, 14.6, 17.8e |
+| A reserve-backed position and a reserve | the user's margin and up to six legs; the reserve's ledger, with four futures rows written whole; the gate; the call; an entry the owner signs first and the user lands | `ARCHITECTURE.md` 13, 14.2, 14.3, 14.6, 17.8e |
 | One entry a max delay | each entry writes the reserve's time; a withdrawal waits for it | 15.10; F103; W3 |
 | Open of the reserve-backed form | X11 (a user holds off its own liquidation), X12 (a user chooses when a leg closes and at what price), X13 (a statement nobody disputes is paid by the reserve) | open rows, after 17.10 |
 

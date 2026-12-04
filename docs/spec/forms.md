@@ -1,7 +1,15 @@
 # The forms the scripts open
 
+A position is always between two participants, side A and side B, and each side keeps its margin in the position
+or behind it in a reserve of its own. A reserve is where one side keeps its margin: it is nobody's counterparty by
+kind, and no party clears for others (`docs/PRINCIPLES.md`). Three forms stand today: both margins in the position (183 bytes, "A bilateral
+position" below); a switch a side, each side in the position or behind its own reserve (249 bytes,
+`docs/DESIGN-RESERVE-EITHER-SIDE.md` 9.2); and the earlier family's, in which side A is always the side in the
+position and side B always the side behind a reserve (171 bytes, "A reserve-backed position" below), kept until the
+form with a switch a side has what it has.
+
 What the scripts of `contracts/` read out of an object. The design is
-`docs/ARCHITECTURE-CLEARING.md` (4b, 6a); this page is the layouts alone.
+`docs/ARCHITECTURE.md` (4b, 6a); this page is the layouts alone.
 
 ## An object
 
@@ -12,14 +20,14 @@ its state. A script of the library opens the state it is shown and holds it to t
 
 ## The moving part
 
-171 bytes for a reserve-backed position (its user is paid as far as its reserve holds) and for a reserve: the 138
+171 bytes for a reserve-backed position (side A is paid as far as its reserve holds) and for a reserve: the 138
 of a position, then `push(sid)`.
 A number is 8 bytes after `0x08`.
 
 | Bytes | A reserve-backed position | A reserve |
 |---|---|---|
-| 0..33 | `push(A key)`: the user | `push(A key)`: the owner |
-| 33..66 | `push(B key)`: the reserve's holder | 32 zero bytes |
+| 0..33 | `push(A key)`: side A | `push(A key)`: the owner |
+| 33..66 | `push(B key)`: side B, the reserve's owner | 32 zero bytes |
 | 66..75 | A's margin: the coins | what the reserve holds |
 | 75..84 | B's margin: what the position owes (negative: is owed) | |
 | 84..93 | the position cooldown: the time an action at will is next allowed | |
@@ -27,7 +35,7 @@ A number is 8 bytes after `0x08`.
 | 102..111 | the dispute period | the dispute period |
 | 111..120 | the bond rate | |
 | 120..129 | A's ask: the count | |
-| 129..138 | B's ask: the user's side cooldown | |
+| 129..138 | B's ask: side A's cooldown | |
 | 138..171 | `push(sid)`: the reserve that backs it | `push(sid)`: its own id |
 
 ### Who states, and the least dispute period (step 1)
@@ -37,9 +45,9 @@ A number is 8 bytes after `0x08`.
 - **The dispute period** (102..111) of the object stated on is 600 DAA or more (`DISPUTE_MIN`), of every form,
   or no statement is taken. `KpfResOpen` opens no reserve of less. `KpfBackedOpen` holds a position's periods to
   its reserve's id alone, so a position of a shorter period names no reserve that can be opened: it takes no leg and
-  no statement, and its user ends it (`KpfBackedCloseEmpty`).
+  no statement, and side A ends it (`KpfBackedCloseEmpty`).
 - **The stater** is held to the object's keys. On a reserve, A (1..33) is the owner: a withdrawal (kind 5) is its
-  alone; a call (11) is anyone's. On a reserve-backed position, A is the user: its own kinds (7, 8, 12, 13, 14) are A's
+  alone; a call (11) is anyone's. On a reserve-backed position, A is the side in the position: its own kinds (7, 8, 12, 13, 14) are A's
   alone; a liquidation (9) and a sale (15) are A's or B's (34..66). `KpfStmtState` is not shown the reserve: B is the
   owner as `KpfBackedOpenLeg` holds it at every entry of a leg (`mv[33..66]` equals the reserve's `[0..33]`), which is
   the owner's key at that time. The kinds below 5 are held to no key here.
@@ -246,8 +254,8 @@ A leg is 111 bytes. The chain folds `blake2b(prev + leg)` from 32 zero bytes.
 | 102..111 | the entry price |
 
 A row of a reserve is 105 bytes: `push(market)`, `push(committee)`, the scale, the price limit,
-the reserve holder's net units, the sum of the legs' sizes, and a last number: what the legs were entered at in an
-option row; in a futures row the count of its market's dated rows (docs/ARCHITECTURE-CLEARING.md, 17.8j, 2). A
+the reserve owner's net units (side B's, over the positions it backs), the sum of the legs' sizes, and a last number: what the legs were entered at in an
+option row; in a futures row the count of its market's dated rows (docs/ARCHITECTURE.md, 17.8j, 2). A
 reserve's moving part says at 121..129 what its legs were entered at, signed as its side's, and the bound of each
 leg whose holding fee its side pays: that fee from the leg's clock to its end (docs/DESIGN-SWITCHES.md, B.5).
 
@@ -265,7 +273,7 @@ it is `push(side B's key)` and nothing more.
 | 1 | a leg entered |
 | 2 | a leg left |
 | 3 | a deposit |
-| 4 | what a user is owed |
+| 4 | what side A is owed |
 
 Other kinds are named in the script that writes them.
 

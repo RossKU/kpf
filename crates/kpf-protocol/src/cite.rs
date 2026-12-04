@@ -1,4 +1,4 @@
-//! Citing a transaction the chain accepted (`docs/RESEARCH-UNIFIED-MARGIN.md` R1, `docs/ARCHITECTURE-CLEARING.md` 3).
+//! Citing a transaction the chain accepted (`docs/RESEARCH-UNIFIED-MARGIN.md` R1, `docs/ARCHITECTURE.md` 3).
 //!
 //! A chain block's header carries its sequencing commitment (KIP-21, in `accepted_id_merkle_root`), which a script
 //! reads with `OpChainblockSeqCommit`. This module is the tool's side: from what a node says of a block it builds the

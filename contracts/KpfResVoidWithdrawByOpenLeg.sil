@@ -1,7 +1,7 @@
 pragma silverscript ^0.1.0;
 
 // KpfResVoidWithdrawByOpenLeg ends a stated withdrawal by an opening of a leg
-// of its reserve that ended and is not undone (docs/ARCHITECTURE-CLEARING.md,
+// of its reserve that ended and is not undone (docs/ARCHITECTURE.md,
 // 14.4). The ledger the withdrawal was stated on then has a leg that was not
 // opened. The withdrawal may be disputed at a point or not. Anyone may end it.
 //
@@ -27,7 +27,7 @@ pragma silverscript ^0.1.0;
 // Reads: a stated withdrawal, and a marked position or a ledger note of its
 // reserve. Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResVoidWithdrawByOpenLeg.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.4.
+// Design: docs/ARCHITECTURE.md, 14.4.
 contract KpfResVoidWithdrawByOpenLeg(int init_version) {
     int version = init_version;
 

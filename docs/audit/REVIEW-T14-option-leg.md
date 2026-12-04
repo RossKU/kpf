@@ -6,7 +6,7 @@ On paper. Nothing was run, built or edited but this file. Numbers in the scenari
 as sompi or KAS alike); the rates are the model's: the upper rate 5.5 %, the lower 4.5 %, the tolerance g
 0.5 %, the liquidation fee 0.5 % (the last is assumed, where a scenario needs it).
 
-**What was read.** `docs/ARCHITECTURE-CLEARING.md` 17.2 to 17.5, 17.8h whole, 17.8i whole; `crow.rs` whole;
+**What was read.** `docs/ARCHITECTURE.md` 17.2 to 17.5, 17.8h whole, 17.8i whole; `crow.rs` whole;
 `covered.rs`: `over`, `rate_up`, `c_end` (lines 544 to 744), `c_enter`, `c_enter_end`; `research_options.rs`
 lines 1 to 147, 276 to 297, 1366 to 1502; `research_account_rows.rs` lines 455 to 604 (`step_net`, `walked`,
 the test's written-out part). **Grepped only:** 17.8g (its headings and D7), F65 (line 804), the signature of

@@ -21,7 +21,7 @@ pragma silverscript ^0.1.0;
 //
 // State: a change with a point disputed (KpfStmtDisputePoint).
 // Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b.
+// Design: docs/ARCHITECTURE.md, 4b.
 // Rationale: docs/spec/scripts/KpfStmtDisputePoint.md.
 contract KpfStmtAnswerRow(int init_version) {
     int version = init_version;

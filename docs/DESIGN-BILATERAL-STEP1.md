@@ -74,7 +74,7 @@ and that is told apart by the length (1.2). The other way, the reserve-backed po
 
 | Length | Form | 120..138 | 138.. |
 |---|---|---|---|
-| 138 | a position no reserve covers (the form before; no script opens one: `ARCHITECTURE-CLEARING.md` 6b) | two asks | none |
+| 138 | a position no reserve covers (the form before; no script opens one: `ARCHITECTURE.md` 6b) | two asks | none |
 | 171 | a reserve-backed position; a reserve where 33..66 is 32 zero bytes (`KpfStmtState` lines 228-232) | a count and the user's side cooldown | `push(sid)` |
 | 180 | a reserve-backed position marked for an entry (`KpfStmtAnswerPrice` lines 140-145) | a count and a side cooldown | `push(sid)`, a push |
 | 183 | a bilateral position | two counter margins | two prices, a count, two side cooldowns |
@@ -191,7 +191,7 @@ header: "an order or a position in somebody's name that its owner did not sign i
   end the tip that is left, capped so that a note's least goes back (15.24a, M8: "at most what the order holds less
   the least a payment is"). KOB keeps a refund tip of its own; one field is less state.
 - **CHOSEN HERE: an order pays its owner at its own index**, as `KpfTCancel` does: one of the three places
-  `ARCHITECTURE-CLEARING.md` (the list of "the place of what is paid a key") finds to collide with none (below the
+  `ARCHITECTURE.md` (the list of "the place of what is paid a key") finds to collide with none (below the
   inputs' count). Not at `outputs.length - 1 - 4 * j` (every script of positions: 15.13, Y1): a match pays two owners,
   and the order at input 1 would be paid at the last output less four, which asks five outputs more than inputs.
 
@@ -334,7 +334,7 @@ and is commented by `contracts/COMMENTS.md` (`tools/check-sil-comments.py`: a he
 columns, no review id in a comment; the findings go to `docs/spec/scripts/KpfOrderMatch.md`). The match's entry has
 `KpfTMatch`'s 22 arguments; `KpfTReplace` went past the engine's 244 stack items while its helpers were calls, and
 they were written out in its entry (8a): the match's may have to be. A match's transaction was 3.7 kB of
-`KpfTMatch` (8a, "Sizes"); `ARCHITECTURE-CLEARING.md` 4a's measure is "a transaction of a kilobyte or two".
+`KpfTMatch` (8a, "Sizes"); `ARCHITECTURE.md` 4a's measure is "a transaction of a kilobyte or two".
 
 **What each refuses.**
 

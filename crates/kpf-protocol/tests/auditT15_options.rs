@@ -1,4 +1,4 @@
-//! Review T15: the option leg in a reserve-backed position (docs/ARCHITECTURE-CLEARING.md 17.8i) and the step by what is
+//! Review T15: the option leg in a reserve-backed position (docs/ARCHITECTURE.md 17.8i) and the step by what is
 //! asked, at the engine. The reviewer's tests; its report is docs/audit/REVIEW-T15-options.md.
 //!
 //! A test named `t15_yN_...` shows the finding YN of the report as it stands (it passes while the finding is open,

@@ -1,5 +1,5 @@
-//! The reserve (docs/ARCHITECTURE-CLEARING.md 6a): a clearing party's reserve, the notes written to it by what happens
-//! in the positions it backs, and what applying a note does. The model of `KpfResOpen`, `KpfResApplyLeft`,
+//! The reserve (docs/ARCHITECTURE.md 6a): a participant's reserve, behind side B of the positions it backs, the
+//! notes written to it by what happens in those positions, and what applying a note does. The model of `KpfResOpen`, `KpfResApplyLeft`,
 //! `KpfResApplyLeftMany`, `KpfResVoidLeft` and `KpfBackedCloseEmpty`, with the scripts' integer arithmetic.
 //!
 //! - A [`Reserve`] has a position's form with a moving part of 171 bytes: its owner's key as A, no second key, what it
@@ -188,8 +188,8 @@ impl RowHead {
 }
 
 /// A row of a reserve, 105 bytes (the tree's leaf without its tag and the key after it): its key, its market's scale
-/// and price's limit, the clearing party's net units in it over the positions the reserve backs (below zero: it is
-/// short), the sum of the legs' sizes, and what its legs were opened at (kept in a row with an expiry: nothing in a
+/// and price's limit, the reserve owner's net units in it, as side B of the positions the reserve backs (below
+/// zero: it is short), the sum of the legs' sizes, and what its legs were opened at (kept in a row with an expiry: nothing in a
 /// futures row, whose legs' entries are in the one number over all rows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReserveRow {
@@ -239,7 +239,7 @@ pub fn trace_price_point(e: usize) -> i64 {
     (RESERVE_ROWS + 1 + e) as i64
 }
 
-/// A clearing party's reserve.
+/// A participant's reserve, behind side B of the positions it backs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reserve {
     /// Its terms, a position's ten: the maintenance rate is the rate on the net, the liquidation fee's rate the rate
@@ -396,7 +396,7 @@ impl Position {
     }
 }
 
-/// The note that legs left a reserve-backed position (`KpfResApplyLeft`; `docs/ARCHITECTURE-CLEARING.md` 13).
+/// The note that legs left a reserve-backed position (`KpfResApplyLeft`; `docs/ARCHITECTURE.md` 13).
 pub const NOTE_LEFT: i64 = 6;
 /// What a note that legs left asked and the reserve did not hold.
 pub const NOTE_REST: i64 = 7;
@@ -610,8 +610,8 @@ impl Reserve {
     }
 
     /// What an option leg is to the ledger (docs 17.8j, 5): the option row of its market, its expiry, calls or puts, and
-    /// its strike; the clearing side's units in it (the size where the user wrote it, the size below nothing
-    /// where the user holds it); and what it is worth exercised at its entry, signed the same way: what the
+    /// its strike; side B's units in it (the size where side A wrote it, the size below nothing
+    /// where side A holds it); and what it is worth exercised at its entry, signed the same way: what the
     /// row's number and the reserve's one number of what the legs were opened at take. No premium is in the ledger.
     pub fn book_of_option(l: &XLeg) -> Result<(RowHead, i64, i64)> {
         let Some(o) = crate::backed_row::option_of(l) else { return Err(Error::Invalid("the leg is no option leg".into())) };
@@ -841,7 +841,7 @@ impl Reserve {
     }
 
     /// What an option row past its expiry adds to a trace's sum of net worth, by its expiry's leaf (docs 17.8j, 6; D2):
-    /// written with a price, what its net is worth exercised there (below nothing where the clearing side wrote);
+    /// written with a price, what its net is worth exercised there (below nothing where side B wrote);
     /// written "none", what its legs were opened at; `Some(None)` where the leaf is not written (or does not
     /// stand). `None`: beyond what is counted.
     pub fn ended_adds(ledger: &crate::ledger::Ledger, row: &crate::ledger::Row) -> Option<Option<i64>> {
@@ -1249,7 +1249,7 @@ impl Reserve {
     }
 }
 
-/// A call of a reserve, stated by anyone (`docs/ARCHITECTURE-CLEARING.md` 14.6): what it says is a withdrawal's bytes with
+/// A call of a reserve, stated by anyone (`docs/ARCHITECTURE.md` 14.6): what it says is a withdrawal's bytes with
 /// nothing where the amount is.
 pub const KIND_CALL: i64 = 11;
 /// The call's tag among the objects under a reserve's id.
@@ -1342,7 +1342,7 @@ fn rate_up(w: i64, r: i64) -> Option<i64> {
 }
 
 /// The rate on the gross: half the maintenance rate less three times the tolerance. What a book that is netted
-/// keeps for the time between one side's close and a call (`docs/ARCHITECTURE-CLEARING.md` 12).
+/// keeps for the time between one side's close and a call (`docs/ARCHITECTURE.md` 12).
 pub fn gross_rate(t: &crate::cross::XTerms) -> i64 {
     // (Counted without wrapping: a reserve is opened with any terms, and a script's same steps fail where they do
     // not fit 64 bits. Review T23, L3.)
@@ -1807,7 +1807,7 @@ impl Priced {
 
 /// A row of a withdrawal's or a call's trace, 40 bytes: the row's place in the ledger, the place of its price in the
 /// list, and the three sums up to and with it: what the net units are worth, what the gross units are worth, and
-/// what the clearing side's net units are worth signed.
+/// what side B's net units are worth signed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TraceRow {
     pub place: i64,
@@ -2036,9 +2036,9 @@ impl Reserve {
         Some(Traced { amount: d.amount, e: list.len() as i64, list, n: RESERVE_ROWS as i64, rows, dated: vec![] })
     }
 
-    /// What an option row of an expiry to come adds to a trace at its market's price `p` (docs 17.8j, 6): to the clearing
-    /// side's worth, what its net is worth exercised; to the gross's worth, its gross at the price; and what it is
-    /// asked alone by a move of the rate. Where the clearing side wrote: what its net is worth exercised at the
+    /// What an option row of an expiry to come adds to a trace at its market's price `p` (docs 17.8j, 6): to side
+    /// B's worth, what its net is worth exercised; to the gross's worth, its gross at the price; and what it is
+    /// asked alone by a move of the rate. Where side B wrote: what its net is worth exercised at the
     /// worse end, less the same now. Where it holds: what it is worth now less the same at the worse end, and all
     /// it is worth now where the strike is between the ends. A call counts it at the price moved the tolerance in
     /// the reserve's favour and at the lower rate. `None` beyond 64 bits.

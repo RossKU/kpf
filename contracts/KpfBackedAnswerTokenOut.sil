@@ -12,9 +12,9 @@ pragma silverscript ^0.1.0;
 //          verdict, leg)
 //       Anyone answers, and nobody signs. The leg the statement names is shown
 //       (`leg`, which hashes to the chain said), and it is a token leg. Kind 14
-//       is the user's, at or after the position's time, which it writes. Kind
+//       is side A's, at or after the position's time, which it writes. Kind
 //       15 is anyone's, of a position that owes its reserve
-//       (docs/ARCHITECTURE-CLEARING.md, 16.18), at or after the position's
+//       (docs/ARCHITECTURE.md, 16.18), at or after the position's
 //       time. Either writes the position without the leg and a vault note, a
 //       note under the position's id. The vault the leg names pays the vault
 //       note.
@@ -28,7 +28,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a statement of a reserve-backed position, disputed at the point 0.
 // Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 16.12, 16.18.
+// Design: docs/ARCHITECTURE.md, 16.12, 16.18.
 // Rationale: docs/spec/scripts/KpfBackedAnswerTokenOut.md.
 contract KpfBackedAnswerTokenOut(int init_version) {
     int version = init_version;
@@ -88,7 +88,7 @@ contract KpfBackedAnswerTokenOut(int init_version) {
     // bond is lost. A quarter goes to the stater, as the last output, and a
     // quarter to whoever answered, as the one before. Half stays in this
     // script's copy, so a stater that answers the dispute of its own other key
-    // loses half a bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1). Wrong.
+    // loses half a bond a round (docs/ARCHITECTURE.md, 14.1). Wrong.
     // The position is as it was before the statement. The disputer's bond goes
     // back, as the output before the last. Half of the stater's goes to whoever
     // answered, as the last. The other half stays in the copy.
@@ -112,7 +112,7 @@ contract KpfBackedAnswerTokenOut(int init_version) {
             // Two outputs of less than 0.1 KAS fit in no transaction. Where a
             // quarter of the bond is less than that, the stater has half, in
             // one output, and nobody is paid for the answer
-            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // (docs/ARCHITECTURE.md, 17.8h).
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -229,7 +229,7 @@ contract KpfBackedAnswerTokenOut(int init_version) {
         int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
         int up = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
 
-        // The head of the statement (docs/ARCHITECTURE-CLEARING.md, 17.8h). The
+        // The head of the statement (docs/ARCHITECTURE.md, 17.8h). The
         // rate, the tolerance and T that its rows computed with are the terms'
         // and the position's, or the end is wrong.
         if (int(byte[8](said.slice(48, 56))) != up) { ok = 0; }
@@ -247,8 +247,8 @@ contract KpfBackedAnswerTokenOut(int init_version) {
         int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
 
         // The times. Where a position has its counter margins, the position has
-        // the legs counted and the time before which the user states nothing
-        // again. A statement of the user's writes its own time and twice the
+        // the legs counted and the time before which side A states nothing
+        // again. A statement of side A's writes its own time and twice the
         // longest a statement lives, the max delay and two dispute periods.
         int count = int(byte[8](mv.slice(121, 129)));
         int quiet = int(byte[8](mv.slice(130, 138)));
@@ -261,11 +261,11 @@ contract KpfBackedAnswerTokenOut(int init_version) {
         require(blake2b(z32 + byte[](leg)) == byte[32](said.slice(16, 48)));
         if (int(byte[8](byte[](leg).slice(94, 102))) != 7) { ok = 0; }
         int cafter = coins;
-        int toshard = 0;
+        int toreserve = 0;
         int wtime = quiet;
         byte[] tkey = mv.slice(0, 33);
         if (kind == 14) {
-            // Tokens leave, kind 14. It is the user's, at or after the
+            // Tokens leave, kind 14. It is side A's, at or after the
             // position's time, which it writes. Nothing is stated where a
             // withdrawal has its amount.
             if (byte[](stater) != mv.slice(1, 33)) { ok = 0; }
@@ -291,9 +291,9 @@ contract KpfBackedAnswerTokenOut(int init_version) {
                 // liquidation fee's rate. The reserve is paid first, as far as
                 // the position owes, and the rest is the position's coins.
                 if (amount < tw - ((tw / BPS) * liq + ((tw % BPS) * liq) / BPS)) { ok = 0; }
-                toshard = amount;
-                if (toshard > owes) { toshard = owes; }
-                cafter = coins + amount - toshard;
+                toreserve = amount;
+                if (toreserve > owes) { toreserve = owes; }
+                cafter = coins + amount - toreserve;
             }
         }
 
@@ -301,10 +301,10 @@ contract KpfBackedAnswerTokenOut(int init_version) {
         // the leg. A ledger note to the reserve holds what the reserve is paid,
         // where it is paid. `outs` is the hash of what is written.
         if (ok == 1) {
-            byte[] due = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(224, 256))) + mv.slice(0, 67) + byte[](cafter as byte[8]) + mv.slice(75, 76) + byte[]((owes - toshard) as byte[8]) + mv.slice(84, 121) + byte[]((count - 1) as byte[8]) + mv.slice(129, 130) + byte[](wtime as byte[8]) + mv.slice(138, 171))) + byte[]((held + cafter - coins) as byte[8]);
+            byte[] due = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(224, 256))) + mv.slice(0, 67) + byte[](cafter as byte[8]) + mv.slice(75, 76) + byte[]((owes - toreserve) as byte[8]) + mv.slice(84, 121) + byte[]((count - 1) as byte[8]) + mv.slice(129, 130) + byte[](wtime as byte[8]) + mv.slice(138, 171))) + byte[]((held + cafter - coins) as byte[8]);
             due = due + byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + i9(14) + byte[](0x20) + said.slice(16, 48) + tkey)) + byte[](NOTE_MIN as byte[8]);
-            if (toshard > 0) {
-                due = due + byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(15) + i9(toshard))) + byte[]((NOTE_MIN + toshard) as byte[8]);
+            if (toreserve > 0) {
+                due = due + byte[](0x02) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(15) + i9(toreserve))) + byte[]((NOTE_MIN + toreserve) as byte[8]);
             }
             if (blake2b(due) != outs) { ok = 0; }
         }

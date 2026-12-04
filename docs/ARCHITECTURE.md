@@ -1,4 +1,6 @@
-# Architecture: a clearing network of bilateral positions
+# Architecture: positions of two participants, a side behind a reserve
+
+> Written before `docs/PRINCIPLES.md`, which holds where they differ.
 
 > The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
@@ -25,8 +27,8 @@ The owner's measure: margin behaves as one and moves as one, as a user sees it.
 4. If the party on the other side fails, it is paid from that party's reserve.
 5. It signs when it places an order or withdraws something, and never to let someone else in or out.
 
-There is no operator and no object that every user touches. Whoever stands in the middle is a clearing party, and
-anyone can be one.
+There is no operator and no object that every user touches. A side may keep its margin behind, in a reserve of its
+own, and anyone can hold one.
 
 ## 2. The parts
 
@@ -39,17 +41,17 @@ anyone can be one.
                    | citation (a proof against the chain block's commitment)
    +---------------+----------------------------------------------------+
    |                                                                    |
- user U ---- position (U, C): legs, one margin a side --- clearing party C ---- reserve of C
+ user U ---- position (U, C): legs, one margin a side --- reserve holder C ---- reserve of C
  user V ---- position (V, C) ---------------------------------- C               (reserve: KAS held,
- user W ---- position (W, D) --- clearing party D ---- position (C, D) --- C     net by market)
+ user W ---- position (W, D) --- reserve holder D ---- position (C, D) --- C     net by market)
 ```
 
 | Object | Between | Holds | State |
 |---|---|---|---|
-| Position | a user and a clearing party (or two clearing parties, or two users) | both margins | the legs (market, size, direction, entry), the two margins, what each asked of the other, the reserve it is backed by |
+| Position | a user and a reserve holder (or two reserve holders, or two users) | both margins | the legs (market, size, direction, entry), the two margins, what each asked of the other, the reserve it is backed by |
 | Order | its owner | the owner's margin and a tip | direction, size, limit, min fill, what it asks of its counterparty |
 | Price note | nobody | the least an output holds | market, time, price; written under an id only a checked attest writes under |
-| Reserve | a clearing party | its reserve | by market: its net and gross position over the positions the reserve backs |
+| Reserve | a reserve holder | its reserve | by market: its net and gross position over the positions the reserve backs |
 | Committee, epoch table, fee pool | as today | | |
 
 A position is today's thin position with more legs and a reserve named. Two users may still hold one directly; nothing
@@ -93,11 +95,11 @@ Each row is one small script of the library, with the services it is spent besid
 | Close, dispute, answer | as today; the answer reads the valuation and the citation where it now carries both | citation, valuation | as today | E (today), smaller: D |
 | **Partial liquidation** | a side below its maintenance at a cited price hands one leg, or a part, to a liquidator at a discount, until it is above | citation, valuation | the liquidator | D |
 | Exit | as today: out at the entries when the committee is gone | | | E (today) |
-| **Cover, uncover** | a position is put under a reserve, or taken from it: the reserve's net and gross change. A cover asks what a mark asks: both sides at their maintenance at a cited price | citation, valuation | the clearing party, to cover | D; why the citation: M (R4) |
-| **Sweep to reserve** | at a mark, what the clearing side has above its floor goes to its reserve | citation, valuation | nobody | D; why it must exist: M (R4) |
+| **Cover, uncover** | a position is put under a reserve, or taken from it: the reserve's net and gross change. A cover asks what a mark asks: both sides at their maintenance at a cited price | citation, valuation | the reserve holder, to cover | D; why the citation: M (R4) |
+| **Sweep to reserve** | at a mark, what side B has above its floor goes to its reserve | citation, valuation | nobody | D; why it must exist: M (R4) |
 | **Claim from reserve** | at a settlement, the part of a user's worth the position's pot cannot pay comes from the reserve | | nobody | D; arithmetic M (R4) |
 | **Call the reserve** | a reserve that holds less than its requirement at cited prices is in default: its positions may be closed against it | citation | nobody | D |
-| Fund, withdraw | the clearing party adds to a reserve, or withdraws down to its requirement at cited prices | citation, to withdraw | the clearing party | D |
+| Fund, withdraw | the reserve holder adds to a reserve, or withdraws down to its requirement at cited prices | citation, to withdraw | the reserve holder | D |
 | Sweep fees, pay members | as today | | | E (today) |
 
 ### 4a. The default path: a change is stated, and a citation only answers (25 November 2026)
@@ -269,26 +271,26 @@ into one, and an answer at once (it would be every point).
 
 ## 5. How a user's day goes
 
-- **In.** It places an order. A clearing party's order, or another user's, is matched with it; if the position
+- **In.** It places an order. A reserve holder's order, or another user's, is matched with it; if the position
   exists the match adds to it (net) or replaces a party (replace). One transaction, one position.
 - **More.** Another market is another leg of the same position (merge). Margin is asked for the whole: a gain on one
   leg is worth as much as margin in the valuation at any time, without any operation.
 - **Withdraw a gain.** It marks its position at a cited price and states a withdrawal; one round later it collects, into its
   key or into another position (move).
-- **Out.** It places the order the other way and is paid when it is matched. Where no order answers, a clearing
-  party does (`take` of `legacy exec-run` today). The statement at its own price stays as the door nobody can close.
-- **The clearing party fails.** The user's watchtower closes the position at a cited price. What the pot lacks comes
+- **Out.** It places the order the other way and is paid when it is matched. Where no order answers, a reserve
+  holder does (`take` of `legacy exec-run` today). The statement at its own price stays as the door nobody can close.
+- **The reserve holder fails.** The user's watchtower closes the position at a cited price. What the pot lacks comes
   from the reserve; if the reserve is short, the user's own watchtower first sweeps into it the positions in which the
-  clearing party gained.
+  reserve holder gained.
 
-## 6. The clearing party's capital
+## 6. The reserve holder's capital
 
-It is the counterparty of its users, and it posts margin like anyone. What makes it cheap is two things, and only
+It is side B of its positions, and it posts margin like anyone. What makes it cheap is two things, and only
 the second needs anything new.
 
 1. **Re-marks make the cover small.** Marked often, a position can cost its counterparty only the move since the
-   last mark. A user asks that much of its clearing party, not a position's margin. (M: a mark changes no worth.)
-2. **The reserve is on the net.** The clearing party's positions are backed by a reserve that holds a rate on its net
+   last mark. A user asks that much of its reserve holder, not a position's margin. (M: a mark changes no worth.)
+2. **The reserve is on the net.** The reserve holder's positions are backed by a reserve that holds a rate on its net
    position and a much smaller one on the gross. Its gains in some positions pay its losses in others, because
    anyone may sweep them to the reserve. (M, numbers only: with 0.5 % posted in each position and 5 % of the net
    reserved, a balanced book of 200 positions needs 514 KAS where two-party cover needs 2,583, and every user is
@@ -298,8 +300,8 @@ What the reserve is as objects (M, `tests/research_reserve_objects.rs`: a reserv
 their reserve, every operation one transaction on the objects it spends):
 
 - **Nothing touches the reserve and a position at once.** A reserve is one output: every position that had to spend it
-  would wait for the others. A closing position leaves the reserve ledger notes (what it releases of the net, what the
-  clearing side had left, what its user is still owed), and anyone applies them one after another. Over 200 random
+  would wait for the others. A closing position leaves the reserve ledger notes (what it releases of the net, what side
+  B had left, what its user is still owed), and anyone applies them one after another. Over 200 random
   orders of 60 transactions nothing was made or lost.
 - **A reserve-backed position pays the reserve's holder nothing directly.** What its side has left goes to the reserve, and it
   withdraws from the reserve what is above the requirement. Paid directly, its gains in positions of its own closed while
@@ -320,7 +322,7 @@ What holds the reserve to its word (D):
 - **Anyone calls it.** With cited prices, anyone shows that a reserve holds less than its requirement. Then it is in
   default: its positions are closed against it at those prices, and it covers no new one.
 - **A user's side is always collectable.** A user below its maintenance at a cited price is liquidated by anyone,
-  and its position leaves the net. So a clearing party cannot dress its net with positions of its own that hold no
+  and its position leaves the net. So a reserve holder cannot dress its net with positions of its own that hold no
   margin: they are liquidated at the first mark and the net shows. (M: dressed, a book of 1,000 units asked 100 KAS
   of reserve where 550 were due and left its users 349 KAS short after a move of 5 %; marked before the move, the
   dress was liquidated, the reserve called, and every user paid.) A cover is therefore made beside a citation, and
@@ -328,18 +330,18 @@ What holds the reserve to its word (D):
 - **What a user can lose** is what a move beyond the rate takes between two marks, less what the reserve still holds
   when it claims. It is bounded by its own watchtower's speed, and it is the tail a clearing house's members share.
 
-A clearing party lays off what it took by a replacement (to a user that comes the other way) or by a position with
-another clearing party, itself under the other's reserve. Nothing else joins clearing parties: there is no object
+A reserve holder lays off what it took by a replacement (to a user that comes the other way) or by a position with
+another reserve holder, itself under the other's reserve. Nothing else joins reserve holders: there is no object
 between them but positions.
 
 ### 6a. The reserve as scripts: the design (25 November 2026, before any script)
 
-**What this section's cover is, and is not, as of review 41 (26 November 2026).** Against a clearing party that
-keeps to it, the reserve pays what a position's pot could not, beyond the band of the tolerance. Against a clearing
-party that opens positions with keys of its own to take what its reserve holds, **it does not hold yet**: five
+**What this section's cover is, and is not, as of review 41 (26 November 2026).** Against a reserve holder that
+keeps to it, the reserve pays what a position's pot could not, beyond the band of the tolerance. Against a reserve
+holder that opens positions with keys of its own to take what its reserve holds, **it does not hold yet**: five
 reviews (37 to 41) each found a way, and two are open (F66, F67). They are of one kind, and closing them one at a
 time has not converged: section 11, at its end, says why and what the choice is. Until that is settled, a user
-relies on a clearing party's reserve as it relies on the clearing party.
+relies on a reserve holder's reserve as it relies on the reserve holder.
 
 Written whole before anything is compiled, and walked through for each party that reads it. Nothing of this runs
 yet (D).
@@ -363,7 +365,7 @@ bytes is opened and ended by the scripts of this section alone, each of which wr
 |---|---|---|
 | Join: a leg entered | `KpfTLegAdd` | the row of the leg's kind and market (named by the hash of the two; an option counts there with its size whichever way it stands): net and gross change by the leg's units (the row is taken if it is empty). Only if the ledger note's key, the position's B, is the reserve's holder: nobody adds to another's net |
 | Release: a leg closed | the application of a partial liquidation or of a leg that closes (kinds 3 and 4) | the reverse, under the same condition |
-| Deposit: what the clearing side had | a withdrawal stated for side B of a reserve-backed position (by anyone: it pays the reserve, not the stater); `KpfBackedCloseEmpty` | the reserve holds the amount more |
+| Deposit: what side B had | a withdrawal stated for side B of a reserve-backed position (by anyone: it pays the reserve, not the stater); `KpfBackedCloseEmpty` | the reserve holds the amount more |
 | Owed: what the pot could not pay the user | the application of kind 3 or 4, where the entries standing at the prices stated leave the user more than the pot | the user's key is paid what the reserve holds of it, and the ledger note goes on with the rest |
 
 A reserve-backed position pays its side B nothing by any path: a withdrawal for B is a deposit, the end of a position with no leg
@@ -417,7 +419,7 @@ New: `KpfResOpen`, `KpfBackedOpen`, `KpfTLegAdd`, `KpfBackedDeposit`, `KpfTNoteA
 | A user before it relies on a cover | the reserve's rows and what it holds; that its own leg's join was applied | the reserve's last transaction; `KpfTNoteApply`'s arguments |
 | A user's watchtower | every statement on its position (shown whole); ledger notes to its reserve not yet applied | the chain, as `legacy exec-run` reads a withdrawal today |
 | An executor | ledger notes to apply (deposits before what is owed); withdrawals to dispute by a price of its own or by an older ledger note | the registry's objects |
-| The clearing party | its reserve above the requirement at its own prices, to withdraw | the same |
+| The reserve holder | its reserve above the requirement at its own prices, to withdraw | the same |
 | Whoever answers | one row or one leg, and one citation | as in 4b |
 
 **A statement nobody disputed reaches the reserve.** An application writes the ledger notes its statement stated. A false
@@ -447,10 +449,10 @@ scripts, and the seven of 4a and 4b changed as the table above says.
 | `KpfTNoteApply` | 1,251 | a ledger note applied: 3,130; what is owed paid: 3,233 |
 | `KpfBackedCloseEmpty` | 678 | a position with no leg ended: 1,781 |
 
-What ran: a user goes long ten units against a clearing party under its reserve, the price rises 30 %, the user's leg
+What ran: a user goes long ten units against a reserve holder under its reserve, the price rises 30 %, the user's leg
 closes by its own statement (2,767 bytes stated, 2,730 applied): the pot pays 2 KAS of its gain, the application
-writes the ledger note that the leg closed and a ledger note of 28 KAS owed, and the reserve pays them to the user's key. The
-clearing side's gain in a position is swept to the reserve by anyone's statement. A statement that forges a ledger note (40
+writes the ledger note that the leg closed and a ledger note of 28 KAS owed, and the reserve pays them to the user's key. Side
+B's gain in a position is swept to the reserve by anyone's statement. A statement that forges a ledger note (40
 KAS owed; no release; a release of more units, or to another reserve, or of another market) has a wrong point, which
 the script of that point answers wrong.
 
@@ -459,7 +461,7 @@ Two things the engine showed that the design had not:
 - A reserve that pays out everything it holds would leave an output of nothing, which no block takes: a reserve's
   output holds 1 KAS beside what the reserve holds, and no ledger note pays that out.
 - A ledger note is an object of 0.2 KAS and of its own transaction to apply (3.1 kB): a leg that enters and closes costs
-  its reserve two of them. What a leg costs a clearing party is these, not the reserve alone.
+  its reserve two of them. What a leg costs a reserve holder is these, not the reserve alone.
 
 **The second part, the withdrawal, is built** (E, `crates/kpf-protocol/tests/thin_withdraw.rs`, 25 November 2026; not
 reviewed): three scripts, and `KpfStmtState` and `KpfStmtDisputePoint` take kind 5.
@@ -511,10 +513,10 @@ builder, verifies it, and writes the files of what it made.
 
 | Command | Who | Does |
 |---|---|---|
-| `reserve open`, `reserve deposit` | the clearing party | opens a reserve through an anchor; adds to what it holds |
+| `reserve open`, `reserve deposit` | the reserve holder | opens a reserve through an anchor; adds to what it holds |
 | `reserve withdraw` | the reserve's holder | states a withdrawal (default: all above the requirement at the prices given) |
 | `reserve apply-note` | anyone | applies a ledger note that legs closed, whole, or pays an IOU |
-| `position open` | the user and the clearing party | open a reserve-backed position of the user's coins and no leg |
+| `position open` | the user and the reserve holder | open a reserve-backed position of the user's coins and no leg |
 | `position deposit` | the user | adds to its coins |
 | `position withdraw`, `leg close`, `position liquidate` | a side; anyone | state a withdrawal, a close, a partial liquidation, on a position no reserve backs (a reserve-backed position is refused: its own kinds have no command yet) |
 | `position close` | a side | ends a position with no leg: its coins to its user |
@@ -528,7 +530,7 @@ builder, verifies it, and writes the files of what it made.
 (26 November 2026: the table is of what remains after the old form of a reserve-backed position went, 14.10 (d);
 `acct-leg` and `acct-out` are gone, and the story below is the old one, kept as what was run. What runs now: a
 reserve of 50 KAS; a reserve-backed position of 20 KAS that takes nothing of a second party's; 3 KAS added by its user and
-none by the clearing party; a withdrawal of the old kind refused; the position ended for its 23 KAS; the reserve withdrawn
+none by the reserve holder; a withdrawal of the old kind refused; the position ended for its 23 KAS; the reserve withdrawn
 whole, applied, the amount and the bond back.)
 
 Ran offline as one story (`crates/kpf-cli/tests/clearing_cli.rs`): a reserve of 50 KAS; a reserve-backed position of 20 and
@@ -572,7 +574,7 @@ after it was struck, and a settlement at the entries then pays what each was wor
 2. **The reserve's requirement in KAS** (M in numbers, D in objects): the net is in units and its worth moves. Cover
    and withdraw are checked at cited prices; between them only a call holds the reserve to it. In numbers a call open to
    anyone, a cover that asks what a mark asks, and a user's maintenance no less than the reserve's rate are enough
-   against a clearing party that opens positions with itself. With objects (a reserve's state, the cover's script, the
+   against a reserve holder that opens positions with itself. With objects (a reserve's state, the cover's script, the
    order of transactions) it is not modelled yet.
 3. **Who is paid first when a reserve is short** (M: the order decides). Sweeping first is in every claimant's
    interest; whether a shortfall beyond that should be shared instead needs a period and a registration, which this
@@ -613,9 +615,9 @@ of a leg, options); each was reviewed (rounds 33 to 35, section 4b).
 | Service of the goal | Form here | Rests on |
 |---|---|---|
 | Any counterparty: a side is handed over without the party that stays | The key of side A in a position's moving part becomes another's, signed by the two (who leaves, who enters). The legs are not touched, so no leg is shown and no price is read. The party that stays is held by what it asked when the position was opened: the margin of whoever enters is at least its counter margin (the two counter margins are in the moving part today). Side B of a reserve-backed position is its reserve's holder and is not handed over. | **E** (`KpfTHand`, 593 bytes; a hand-over is a transaction of 1,827 bytes; `tests/thin_reserve.rs`; reviewed in round 34: nine refusals at the engine): who leaves and who enters sign, side B does not; less margin than there was, or than side B asked, is refused. What the place is worth is paid between the two in the same transaction, held by their signatures of the whole. The same rule runs for a thin position (`KpfTReplace`, E and T). |
-| A clearing party takes the user's side at once | The reserve's holder is side B of every reserve-backed position and signs with a program that is always there. | D; what it signs is the next row. |
-| A leg moves between positions in one transaction | Two positions of one clearing party are spent together: the leg leaves the one (the legs after it are shown, and the chain is hashed again) and is appended to the other, with its entry as it was; margins move by what the three sign (who leaves, who enters, the clearing party). The reserve's rows do not change where both positions are under one reserve, so no ledger note is written; under two reserves, the ledger note of leaving and the ledger note of entering. | **E** for two positions under one reserve (`KpfTLegMove`, 1,449 bytes; a move is a transaction of 3,529 to 3,752 bytes for a leg with none to two legs after it; `tests/thin_reserve.rs`; reviewed in round 34: 23 refusals at the engine): any of three legs moves, stands last in the other position with its entry, no ledger note is written, and without any one of the three signatures it is no transaction. Up to six legs stand after the leg that moves. D under two reserves (the two ledger notes). |
-| ... without the clearing party's signature | Not as an immediate move. A leg that leaves takes its gain or loss with it: a user who moves its winning leg out leaves a position below its maintenance, and one who moves a losing leg into an empty position of a friend leaves the loss with the clearing party. Whether either is so is a question of prices. So without the clearing party it is the stated path: the leg closes by statement (kind 4, E) and enters by the other position's own opening. | D: this is a limit, not a gap. A whole side is handed over without the clearing party (first row); one leg of several is not. |
+| A reserve holder takes the user's side at once | The reserve's holder is side B of every reserve-backed position and signs with a program that is always there. | D; what it signs is the next row. |
+| A leg moves between positions in one transaction | Two positions of one reserve holder are spent together: the leg leaves the one (the legs after it are shown, and the chain is hashed again) and is appended to the other, with its entry as it was; margins move by what the three sign (who leaves, who enters, the reserve holder). The reserve's rows do not change where both positions are under one reserve, so no ledger note is written; under two reserves, the ledger note of leaving and the ledger note of entering. | **E** for two positions under one reserve (`KpfTLegMove`, 1,449 bytes; a move is a transaction of 3,529 to 3,752 bytes for a leg with none to two legs after it; `tests/thin_reserve.rs`; reviewed in round 34: 23 refusals at the engine): any of three legs moves, stands last in the other position with its entry, no ledger note is written, and without any one of the three signatures it is no transaction. Up to six legs stand after the leg that moves. D under two reserves (the two ledger notes). |
+| ... without the reserve holder's signature | Not as an immediate move. A leg that leaves takes its gain or loss with it: a user who moves its winning leg out leaves a position below its maintenance, and one who moves a losing leg into an empty position of a friend leaves the loss with the reserve holder. Whether either is so is a question of prices. So without the reserve holder it is the stated path: the leg closes by statement (kind 4, E) and enters by the other position's own opening. | D: this is a limit, not a gap. A whole side is handed over without the reserve holder (first row); one leg of several is not. |
 | Spot as margin: a token held in the position counts at a discount | Three parts. (1) A leg of a new kind in the position: a token's market and an amount; its row in a trace adds the amount's worth at the stated price, less the discount, to what side A is counted to have, and gives side B nothing. (2) A vault: an object that is a covenant of its own (one id a position), which owns the tokens (a KCC-20 is owned by a key, by a script's hash or by a covenant id; the vault's id is the owner). (3) Tokens enter by a script that raises the leg's amount and holds the token's output to the vault; they leave by a vault note: a statement's application writes an object that names the vault, a key and an amount (as it writes a ledger note to a reserve today), and the vault's script pays the vault note and holds the rest to itself. A partial liquidation of the leg writes the vault note to the liquidator, who pays the discounted worth into the position. | **M** for the counting (`tests/research_option_spot.rs`): what side A's tokens are worth less the discount, taken from what side A keeps whole (the row has that number since options: section 4b), which counts for side A alone (side B's standing does not read it), and which a liquidator's price covers where the token fell by less than the discount less the liquidator's fee (3,000 random cases). D for the vault and the vault note. T, by another project, for what the form needs of the chain: a script that owns KCC-20 tokens under a covenant id of its own, reads the token's state and holds the token's outputs to its rule is how the order book in `vendor/kob` keeps an ask's custody, and its orders ran on testnet-10 (`vendor/kob/docs/reports/TN10-TEST-2026-10-14.md`; `vendor/kob/docs/spec/matcher.md`, custody). Not known: the size of a vault's transaction (the token's own script runs beside ours), and a price note for a token's market (a committee signs it as it signs any). |
 | A spot purchase and a futures sale in one transaction | The entering of tokens (above) and `KpfTLegAdd` on the same position in one transaction: two scripts of the library, one object. | D. Today each script of a position takes the object alone: either one script does both, or the two are made to run on one object (a thin position's scripts do: an object names the input of its script). |
 | Options | A leg whose direction's place says its kind and its strike, and whose entry is the price it was last counted at (section 4b). Its row adds to A's gain what the option is worth if exercised at the price stated less what it was worth at its entry; a withdrawal moves that as it moves a futures leg's gain. The premium is paid when the leg enters, as margin moves today. It closes by its holder's side alone, for what it is worth exercised. | **E** (`KpfStmtAnswerRow`, 2,560 bytes; `KpfStmtAnswerWithdraw`, 2,078; `KpfStmtAnswerClose`, 2,561; `KpfTLegAdd`, 1,059; `KpfResAnswerPrice`, 1,655; `tests/thin_option.rs`, eight tests; reviewed in rounds 33 to 35, section 4b): a withdrawal on a position of a futures leg, a call held and a put written is stated and applied, and nothing is taken twice; the rows of options are answered right, and wrong where they are miscounted (and on ten random positions); an option ended by whoever wrote it, or by a liquidation of whoever wrote it, has a wrong row; an option enters a reserve-backed position, is counted in a row of its own in the reserve, and closes with the ledger note of that row and what is owed; the price of a row of options is answered with its underlying's citation; a holder that keeps nothing but its option is below no maintenance, withdraws nothing of what the option was counted at before it exercises, and a sompi of it is a wrong end. In numbers: nothing is taken twice (3,000 random positions), and the maintenance of the underlying covers a written option (4,000). Not built: a last day, a price for buying an option back (section 4b). |
@@ -624,16 +626,16 @@ What this says, in one line each:
 
 - **Every service of the goal has a form in what exists.** None needs a new kind of object but the vault and its
   vault note, and both follow the reserve and its ledger note.
-- **One condition, which is not a wall**: one leg of several moves at once where the clearing party signs, and
+- **One condition, which is not a wall**: one leg of several moves at once where the reserve holder signs, and
   its program is always there, so for a user this is at once. It is only where that program does not answer that
   the move is not immediate, and the user is not held then either: the whole side is handed over with no
-  signature of the clearing party, or the leg closes by statement after the dispute period. Somebody has to look
+  signature of the reserve holder, or the leg closes by statement after the dispute period. Somebody has to look
   at prices when one leg of several leaves (else the winning leg is taken out and the losing one left behind);
-  that somebody is the clearing party's program, or the chain by a statement.
-- **The clearing side passing to another clearing party without the user's signature** (D): side B's key and the
-  reserve's id in the moving part become another's, signed by the two clearing parties. The user is held by what it
+  that somebody is the reserve holder's program, or the chain by a statement.
+- **Side B passing to another reserve holder without the user's signature** (D): side B's key and the
+  reserve's id in the moving part become another's, signed by the two reserve holders. The user is held by what it
   asked of whoever takes side B's place (its counter margin, in the moving part): the newcomer posts that much in the position
-  itself. A user who takes a clearing party's reserve as its cover asks little of that party and much of any other.
+  itself. A user who takes a reserve holder's reserve as its cover asks little of that party and much of any other.
   Every leg is shown, and for each a ledger note that it left the one reserve and a ledger note that it entered the other: two
   ledger notes a leg, so this is a transaction of a position of few legs, or of one leg at a time.
 - **What only building answers**: the size of a vault's transaction, with the token's script beside it. The row
@@ -657,14 +659,14 @@ it went.
 What an executor does for a user that finds nobody on the other side is not a rule in either family and does not
 become one. In the thin position family it is `legacy exec-run --do take`: off unless asked, with a limit on the executor's
 own margin that has no default (`--take-max`), at a spread from its own price, by an order of its own that the
-next round matches as any two orders; no script knows of it. In a position the other side is a clearing party
+next round matches as any two orders; no script knows of it. In a position the other side is a reserve holder
 from the first leg, so there is nobody to find; what was missing is the way out at once.
 
 | Way out of a reserve-backed position | Who is needed | When | |
 |---|---|---|---|
 | The leg closes by the user's statement (kind 4) | nobody | after the dispute period | E, reviewed |
 | The side is handed over (`KpfTHand`) | who enters | at once | E, reviewed |
-| The leg closes by the two signatures (`KpfTLegOut`) | the clearing party's program | at once | E, reviewed (round 36: F60, closed in the scripts) |
+| The leg closes by the two signatures (`KpfTLegOut`) | the reserve holder's program | at once | E, reviewed (round 36: F60, closed in the scripts) |
 
 **`KpfTLegOut`** (1,294 bytes; a leg that closes is a transaction of 2,728 to 2,955 bytes with none to two legs
 after it; `tests/thin_option.rs`, the last test; `acct-out`). What `KpfTLegAdd` does, the other way: the chain is
@@ -675,22 +677,22 @@ computes it from a price, or takes the amount: the price of an option bought bac
 
 | Who owes for the leg | How it is paid |
 |---|---|
-| The user | from its margin to the clearing party's, inside the position |
-| The clearing party | from its own coins, by an output of the transaction the user signs. Its margin in the position does not fall here, by any amount |
+| The user | from its margin to the reserve holder's, inside the position |
+| The reserve holder | from its own coins, by an output of the transaction the user signs. Its margin in the position does not fall here, by any amount |
 
-The user may withdraw margin in the same transaction, and the clearing party may add. Refused at the engine:
-either signature missing; the clearing party's margin falling, to the user's margin or out; a margin below zero;
+The user may withdraw margin in the same transaction, and the reserve holder may add. Refused at the engine:
+either signature missing; the reserve holder's margin falling, to the user's margin or out; a margin below zero;
 the position that goes on keeping the leg or losing another; a ledger note of other units, of the other kind's row, of
-another reserve or clearing party, or of a leg that entered.
+another reserve or reserve holder, or of a leg that entered.
 
 **Review 37** verified F60 closed in both scripts (400 random amounts, none taken with side B's margin lower; 37
 mutations refused, 14 of them at the ends of 64 bits; the same object at both places of a move refused), and found
 F61, which is older than this script (the box at the head of section 6a, and the end of this section).
 
-**Review 36** found the first form wrong (F60, medium): it let the two move any amount from the clearing party's
+**Review 36** found the first form wrong (F60, medium): it let the two move any amount from the reserve holder's
 margin to the user's and the user take it out, so that with a user's signature, which costs the user nothing, a
-clearing party's margin left a position by another way than its reserve; and `KpfTLegMove` let it leave directly by
-the three signatures. What a clearing party has in its positions is what anyone deposits to its reserve by a withdrawal for
+reserve holder's margin left a position by another way than its reserve; and `KpfTLegMove` let it leave directly by
+the three signatures. What a reserve holder has in its positions is what anyone deposits to its reserve by a withdrawal for
 side B, for the users the reserve owes: it leaves by the reserve, or to the user by a statement at prices that are
 answered for. Now `KpfTLegOut` moves nothing out of side B's margin, and `KpfTLegMove` (1,459 bytes) asks that the
 two changes of side B's margin are together not below zero (it moves between the two positions, and not out). The
@@ -698,15 +700,15 @@ rest held at the engine: 400 random amounts taken or refused as the model says, 
 refused, the note of every kind of leg equal to its join and to a settlement's, 20 other notes refused, 13 wrong
 chains, an object that carries a statement not opened.
 
-The clearing party's program signs or does not, as it chooses, with what limits it chooses: that is its tool's,
+The reserve holder's program signs or does not, as it chooses, with what limits it chooses: that is its tool's,
 as `--take-max` is. A user it does not answer is not held: the first two rows of the table need no signature of
 it.
 
 Order of what follows, each on paper before it is a script:
 
-1. A request the user signs and the clearing party's program completes: today both keys sign on one machine
+1. A request the user signs and the reserve holder's program completes: today both keys sign on one machine
    (`position open`, `acct-leg`, `acct-out`), which no two parties do.
-2. An order into a position: what a user rests for any clearing party to fill (the thin position's order is a margin
+2. An order into a position: what a user rests for any reserve holder to fill (the thin position's order is a margin
    and a tip that wait for the other side; a position's names the position or the terms of one to open).
 3. `legacy exec-run` for positions and reserves: ledger notes applied, statements applied, disputed and answered, the
    requests of 1 signed within the program's limits.
@@ -737,13 +739,13 @@ What each part closes:
 | An entry of one's own choosing | the entry is a price of the statement's time that anyone disputes with a bond; a wrong one is answered with one citation and costs the staters their bond |
 | Two positions of the owner's own keys with no margin, one long and one short at true entries (owed by the reserve whichever way the price moves, the side that lost having nothing) | the end asks side A's maintenance at the entry. With it this is what any user's default is, and somebody is paid to liquidate it |
 | An option struck far in the money, entered for nothing (the same taking by a strike of one's choosing) | an option enters counted at what it is worth exercised at its entry: its holder is paid none of that, and keeps it whole as margin. What a holder pays its writer for the option is beside the position |
-| The clearing party's margin handed to a user who signs (F60, by an entry in place of a payment) | a gain comes from two prices that were answered for, and no other way |
+| The reserve holder's margin handed to a user who signs (F60, by an entry in place of a payment) | a gain comes from two prices that were answered for, and no other way |
 
 What this costs a user: an entry is final a dispute period after it is stated, and the position carries the
 statement until then (no other change of it: the way out at once is at once after that). It is the cost every
 priced change has here. What it does not cost: the price is the one both signed, from the moment it is stated; no
 citation at an entry; margin asked on the position as a whole, not a leg at a time. A leg enters at the committee's
-price and what the clearing party charges is paid beside it: one price (`GOAL.md`, the third line).
+price and what the reserve holder charges is paid beside it: one price (`GOAL.md`, the third line).
 
 Left as it is, and said: whoever states chooses the statement's time within the max delay the terms allow, so two
 parties who agree can enter at the better end of that dispute period (as a withdrawal already chooses its time); and a reserve
@@ -807,14 +809,14 @@ and two more ways for an owner with only keys of its own to be owed by its reser
 
 **What F65 makes of the cover, to say plainly.** The reserve pays what a position's pot could not, beyond a band:
 with a tolerance of 0.5 %, 2 % of the worth of the position's futures legs (1 % were it counted once), and 1 % of
-the worth of options. Up to that band a user is covered by what the clearing party keeps in the position itself,
+the worth of options. Up to that band a user is covered by what the reserve holder keeps in the position itself,
 which the user asks of it when the position is opened (its counter margin). The band is the price of prices that are stated
 and answered for within a tolerance, and it is as narrow as the tolerance: a committee whose price a statement can
-follow within 0.1 % gives a band a fifth as wide. It is not asked where the pot paid: a user whose clearing party
+follow within 0.1 % gives a band a fifth as wide. It is not asked where the pot paid: a user whose reserve holder
 holds its counter margin in the position is paid in full.
 
-Left as it is, and said: the same band is what a clearing party and a user who signs with it can move from the
-clearing party's margin to the user's, a round at a time, by statements that are each answered right (what F60
+Left as it is, and said: the same band is what a reserve holder and a user who signs with it can move from the
+reserve holder's margin to the user's, a round at a time, by statements that are each answered right (what F60
 closed for a payment stands, within the band, for a price).
 
 **Review 41** (at the engine) verified F64 closed and F65 closed for futures legs, and found two more:
@@ -844,8 +846,8 @@ are closed by others where it does not answer. That is what is missing here, and
 
 | | What it is | What it costs |
 |---|---|---|
-| A. The cover is of a clearing party one trusts | Leave the reserve as it is, with what is closed. Say in every place what it is: capital pooled behind many positions, which pays where a clearing party that keeps to the rules cannot; no protection from one that turns on its users. A user chooses its clearing party as it chooses a broker | nothing more to build. The goal's line "no party that must be trusted to stay" is not met for the cover |
-| B. No shared cover | A user that does not trust takes a position no reserve backs: the clearing party's margin stands in the position itself, as between any two parties (section 4b; it exists) | the capital the reserve was to save: this is the bilateral position again |
+| A. The cover is of a reserve holder one trusts | Leave the reserve as it is, with what is closed. Say in every place what it is: capital pooled behind many positions, which pays where a reserve holder that keeps to the rules cannot; no protection from one that turns on its users. A user chooses its reserve holder as it chooses a broker | nothing more to build. The goal's line "no party that must be trusted to stay" is not met for the cover |
+| B. No shared cover | A user that does not trust takes a position no reserve backs: the reserve holder's margin stands in the position itself, as between any two parties (section 4b; it exists) | the capital the reserve was to save: this is the bilateral position again |
 | C. The requirement held all the time | Three things. A leg enters only against what the reserve holds over what it is asked with the leg. The reserve's rows carry what its legs were entered at, so that what it has lost at given prices is a statement on the reserve as a withdrawal is. A reserve below what it is asked is liquidated by anyone, for a fee the reserve pays: its users' legs close at the prices stated, paid first | a design of its own, on paper first: the entry and every mark of a position then touch the reserve or leave it a ledger note to apply before it is counted, and the order in which a reserve's users are paid when it fails has to be said. Weeks, and reviews of its own |
 
 What is built stands under any of the three: the entry by statement (one price, a leg shown, terms and periods
@@ -935,7 +937,7 @@ And with them, what a reserve-backed position is changes (the reviewer's smalles
 - **Side B has no margin in a reserve-backed position.** The position holds its user's margin; the other side is the
   reserve's ledger. What went with side B's margin goes: its floor and its liquidation by the position's own numbers, the
   deposit of a withdrawal for side B, what `KpfTLegOut` and `KpfTLegMove` asked of it, and the band's twin (what a
-  clearing party and a user could move between them).
+  reserve holder and a user could move between them).
 - **A leg's entry is the entry booked, and does not move with a mark.** What a leg gained counts for its side's
   standing in the position as it does today (a gain of one leg is margin for another); withdrawn, it is paid by
   the reserve from the entry booked, by a ledger note. A mark then tells the ledger nothing.
@@ -997,7 +999,7 @@ section:
 
 | Found | What it is | Decided |
 |---|---|---|
-| N1 (high): a leg not booked loses what it loses and is paid nothing of what it gains | An entry settled with the clearing party's signature, and its booking was another statement, on the reserve, that might never come (no room; and the gate, counting what the leg gained since it entered, takes losers and not winners). For the owner's own position that is right; for a user it is a bet it can only lose | **There is no leg that is not booked.** An entry is applied by a transaction that spends the reserve with the position: the gate is asked there, at the prices the entry stated for the reserve's rows, and the rows and the number take the leg in the same transaction. Where the gate does not hold, the entry is ended, the position as it was. No note of an entry, no booked leg as an object, no leg in a position that the books do not have |
+| N1 (high): a leg not booked loses what it loses and is paid nothing of what it gains | An entry settled with the reserve holder's signature, and its booking was another statement, on the reserve, that might never come (no room; and the gate, counting what the leg gained since it entered, takes losers and not winners). For the owner's own position that is right; for a user it is a bet it can only lose | **There is no leg that is not booked.** An entry is applied by a transaction that spends the reserve with the position: the gate is asked there, at the prices the entry stated for the reserve's rows, and the rows and the number take the leg in the same transaction. Where the gate does not hold, the entry is ended, the position as it was. No note of an entry, no booked leg as an object, no leg in a position that the books do not have |
 | N3 (high for the claim as worded): an owner makes any book set off, then leaves | It enters a position of its own against its users' net (the gate welcomes it: the requirement falls to the rate on the gross), withdraws what a one-way book was asked, and leaves its position, at no loss, before a tick that goes its users' way. Unpaid on 38 of 1,000 paths at ticks of 3 %, 92 at 4.5 %, with the rate on the gross at 0.5 % | One bound, and the rate on the gross is what gives it: half the maintenance rate less three times the tolerance (1.75 % with the terms as they are), a number computed from the terms and not the liquidation fee's rate. With it that owner leaves nobody unpaid at 4.5 % (the reviewer's run). The claim is worded with the one bound |
 | N2 (medium): two levels are one for a set-off book | The levels differed by the tolerance of the net; with a net of nothing they are one, and a reserve withdrawn to its level is called at a hair, the capped fee being all it held | Two levels for the gross as well (the upper counts it the tolerance more); the fees of a call are a share of what is left when the users are paid |
 
@@ -1011,8 +1013,8 @@ to it and touch it only at its default. Here an entry touches its reserve once, 
 it. The reason is N1: where taking a leg and booking it are two acts, there is a time in which the leg is in the
 position and not in the ledger, and no rule for that time is both safe for the reserve's users and fair to the leg's
 (paid for neither way, the user cannot hedge with it; paid for both ways, it is F61 again). What the goal's line
-is for is kept: no trade waits on the clearing party after it signed (anyone applies an entry), a reserve is one
-clearing party's and not everybody's, and nothing but an entry touches it short of a default (a close, a withdrawal
+is for is kept: no trade waits on the reserve holder after it signed (anyone applies an entry), a reserve is one
+reserve holder's and not everybody's, and nothing but an entry touches it short of a default (a close, a withdrawal
 and a liquidation leave ledger notes).
 
 ### The form
@@ -1021,7 +1023,7 @@ Correct before it is cheap. Futures legs only; no gain withdrawn without closing
 positions. A position that no reserve backs keeps everything it has (two parties' margins, entries that move with
 a statement, options).
 
-**A reserve-backed position**: its user's margin and its legs. Nothing of the clearing side. A leg's entry is the price
+**A reserve-backed position**: its user's margin and its legs. Nothing of side B. A leg's entry is the price
 it entered at and stays so. What its legs gained or lost counts for the user's standing (the trace) and moves no
 coin until a leg closes.
 
@@ -1675,7 +1677,7 @@ tests; it was 1,291 with the old form's). Sizes: `KpfStmtState` 1,417 bytes, `Kp
 | F85 (low) | what went is still written in five scripts that stay, behind conditions nothing reaches (`KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfStmtAnswerRow`, `KpfStmtAnswerPrice`, `KpfBackedCloseEmpty`) | taken out later (below, with F98 and F96: `KpfStmtAnswerRow` 2,693 bytes from 3,589) |
 | F83 (low) | the undo of an entry on a small position fits no transaction | closed later (review 55, below) |
 
-Said, and no finding: `KpfBackedCloseEmpty` takes either party's signature alone, so the clearing party ends a user's
+Said, and no finding: `KpfBackedCloseEmpty` takes either party's signature alone, so the reserve holder ends a user's
 account of no leg at will; the coins go to the user.
 
 **(c) 14.6, the call** (26 November 2026; at the engine). The library has 61 scripts. New:
@@ -1815,19 +1817,19 @@ leave the ledger as it is:
    What the two agree to pay each other for it is theirs alone, in plain coins, in the same transaction.
 2. **Two positions of one user under one reserve become one.** The legs of both, the coins of both.
 
-With the two, a statement is what a clearing party (or anyone who makes a market) does ahead of time, and a user
+With the two, a statement is what a reserve holder (or anyone who makes a market) does ahead of time, and a user
 never waits for one:
 
 | A user wants | What happens, in one transaction |
 |---|---|
 | in, when somebody is leaving | the leaver's position is handed to it; it pays the leaver what the two agreed |
-| in, with nobody leaving | a position the clearing party entered before (its stock: positions of one leg, long and short, of round sizes) is handed to it |
+| in, with nobody leaving | a position the reserve holder entered before (its stock: positions of one leg, long and short, of round sizes) is handed to it |
 | one position for all it holds | the position it was handed is joined to its own |
 | out, when somebody is entering | its position is handed to whoever enters |
-| out, with nobody entering | the clearing party takes the position for what it quotes (and leaves the ledger by a statement, in its own time) |
+| out, with nobody entering | the reserve holder takes the position for what it quotes (and leaves the ledger by a statement, in its own time) |
 | less, or the other way | its position is handed over and another is handed to it, in the one transaction: both or neither |
 
-This is the goal's second row ("a side is handed over without the party that stays; a clearing party takes the
+This is the goal's second row ("a side is handed over without the party that stays; a reserve holder takes the
 user's side at once") in the form of section 14, and what was asked for on 22 November: a close and an open
 joined in one transaction, a statement of a price the way out when nobody is there.
 
@@ -1884,7 +1886,7 @@ join is in no hurry: 15.10).
 - *The other way (one position made two) is not here.* Legs and coins divided as their user likes leave the legs
   that lost in a position of no coins: that needs a price (a statement), or it is a hand-over of the whole.
 
-### 15.3 What it asks of a clearing party, and what is not solved
+### 15.3 What it asks of a reserve holder, and what is not solved
 
 - **Stock.** The positions it hands out were entered by statements of its own, with its own coins in them, and
   are counted in its reserve's gross (1.75 % of them, 14.9) though a long and a short of its stock are no risk to
@@ -1908,7 +1910,7 @@ join is in no hurry: 15.10).
 
 ### 15.4 What this leaves of section 14
 
-Everything. A statement is how legs come into being and cease (the clearing party's work, and a user's way out
+Everything. A statement is how legs come into being and cease (the reserve holder's work, and a user's way out
 when nobody takes its position), how a user withdraws coins, how a position that lost is liquidated, how a reserve is
 called. Section 15 is how positions that exist find their users.
 
@@ -2086,8 +2088,8 @@ Three entries of one script:
   landed at or after the position's time, and writes a max delay after the landing of the output it spends. A
   position that stood a max delay before it was offered is taken in the next block; no more than two things are
   done at will on a position within a max delay.
-- **Both ways with one object.** A user that wants out offers its position; a clearing party (or anyone) takes
-  it. A clearing party offers its stock, long and short, of round sizes; a user that wants in takes one. An
+- **Both ways with one object.** A user that wants out offers its position; a reserve holder (or anyone) takes
+  it. A reserve holder offers its stock, long and short, of round sizes; a user that wants in takes one. An
   offer to take (coins waiting for a position of a description) would need a script that reads the position's
   legs against the description: not built; a user that finds no offer asks for one (the first form).
 - **Whole positions** (15.3): no part of an offer is taken.
@@ -2175,7 +2177,7 @@ of a `left` or a price no `fill` can meet; a bid's coins taken by a `fill` that 
 
 **State, 2 December 2026** (this heading's words are of its day): read by T21. (`THREAT_MODEL-WHOLE.md` 5.4)
 
-A user that wants 37 units takes positions of 20, 10, 5 and 2 (offers of a clearing party's stock) and joins them
+A user that wants 37 units takes positions of 20, 10, 5 and 2 (offers of a reserve holder's stock) and joins them
 (15.2): four legs of its six, and a bid takes positions of one leg. 15.3 (N7) said how the count goes back to one.
 
 **The entry**, by the user's signature, at will (the position's time, as a hand-over): two legs of the position
@@ -2201,7 +2203,7 @@ the library has 90 scripts (two copies in one genesis: 17 KAS a copy, 3,060 KAS)
 entry and holds it to the rounding: for a long the least price at which the sum is worth no less than the two
 were, for a short the greatest at which it is worth no more; a sompi either way is refused. **Read at the engine
 before it was built**: no script and no model asks that a reserve's `basis` is nothing where no leg is left. Run:
-the reserve's rows count the same units, and the clearing side's number of the one leg is lower than of the two by
+the reserve's rows count the same units, and side B's number of the one leg is lower than of the two by
 under a sompi a unit, for a long and for a short.
 
 **What a reviewer should try**: the rounding at the largest units and the limit price; legs of two ways, of two
@@ -3895,7 +3897,7 @@ ledger, and the user is paid as far as that reserve holds. This section asks aga
 |---|---|---|---|
 | One position, one risk number | a reserve-backed position of up to six legs, futures and tokens: one pot of coins, standing counted on the net, tokens counted as coins at a discount (14.2, 16.12) | yes | yes, for futures, token legs and option legs (a leg with a day: `KpfBackedOpenLegOption`, 17.8j; at the engine in reviews T18 and T19, at the command line, on a node in live run 20) |
 | Any counterparty: a side is handed over without the party that stays | a hand-over (15.1): the user's side to another key, the reserve not shown | yes | yes (`KpfBackedHandOver`) |
-| A clearing party takes the user's side at once | the owner (or anyone who makes a market) is the taker of a hand-over: at once, or within a max delay where the position's time is ahead (15.10) | yes | yes |
+| A reserve holder takes the user's side at once | the owner (or anyone who makes a market) is the taker of a hand-over: at once, or within a max delay where the position's time is ahead (15.10) | yes | yes |
 | A leg moves between positions | one position is made two by a statement (16.2), and the new one is merged with another (15.2): at the price of a dispute period and the merge's wait | yes | yes (`KpfBackedAnswerSplit`, `KpfBackedMerge`: 16.7) |
 | One price | the committee's signed price, cited (4a) | yes | yes |
 | Gains are usable: margin for another position | a gain of one leg counts for the standing of the others (14.2) | yes | yes |
@@ -3979,7 +3981,7 @@ changes.
 - *What N15 found stays so:* a reserve pays a mark from the coins it holds, and a ledger that is set off holds its
   owner's coins while the legs that lost stay where they are. Where it holds less than is asked the rest is an IOU:
   counted in what the reserve owes, paid as the reserve comes to hold, ending every withdrawal until then, and
-  a claim under a call. A user that will not wait hands the position to a clearing party and takes one of the same
+  a claim under a call. A user that will not wait hands the position to a reserve holder and takes one of the same
   legs back at today's price (15): that asks somebody's leave, and the mark does not.
 - *The time:* it waits by the position's time and writes it, as a withdrawal.
 
@@ -4025,7 +4027,7 @@ worth; what its legs were entered at is one number as before (each option's entr
 and a mark moves it). The requirement counts an option row at the whole of its underlying (the maintenance and
 the tolerance of the units' worth at the price), as section 12 said.
 
-- *What it costs:* a reserve has four rows, and a strike is a row. A clearing party that writes options of many
+- *What it costs:* a reserve has four rows, and a strike is a row. A reserve holder that writes options of many
   strikes has a reserve a few strikes each, or the row count grows (a reserve's rows are 408 bytes of every
   transaction that shows them).
 - *What is not known:* whether a position that holds an option and a futures leg of the same market is asked the
@@ -4042,7 +4044,7 @@ an id of its own that owns the tokens; tokens enter by a script that raises the 
 token's output to the vault, and leave by a statement (their worth is a price).
 
 - *Under a reserve* a token leg is nothing to the ledger: it is the user's margin, not a position against the
-  clearing party. It changes the position's two tests and no row.
+  reserve holder. It changes the position's two tests and no row.
 - *What it needs:* a token. The reference KCC-20 is in `vendor/kob/contracts/kcc20` (2,915 bytes; its owner is a
   key, a script's hash or a covenant id: the last is an input under that id in the transaction), with the order
   book that keeps custody of such tokens by a script. And a price of the token signed by a committee. Whether a
@@ -5738,7 +5740,7 @@ up only with a model of that game, and after the two above.
 operation of this form is not made lighter by taking things out: a script would have to be named and not
 shown, which the chain does not give. And before bytes: an entry and the applying of a ledger note spend the reserve,
 one output. The users of a reserve act one after another, and two that act at once are one of them refused and
-stated again. For a clearing party of many users that is the limit that is felt first; it is not designed
+stated again. For a reserve holder of many users that is the limit that is felt first; it is not designed
 here, and is the next question of the form (rows, or positions' ledger notes, that are objects of their own, so that
 what two users do does not meet in one output).
 
@@ -6563,7 +6565,7 @@ place (review T9's Q3 is this rule already). The tree then has no futures key an
 row: the head leaf, and keys in order. Cost: dated rows of four markets a reserve at the most, as futures.
 
 **3. A dated row** is the parked leaf: the key (the market, the day, what it is of, the strike), the scale and
-the limit, the net (the clearing side's units: above nothing where users wrote more than they hold), the gross,
+the limit, the net (side B's units: above nothing where users wrote more than they hold), the gross,
 what its legs were entered at, the hash of the key after. "Of": 1 calls, 2 puts, **3 the price of the day**
 (17.8g, B), with a strike of nothing: it is the last key of its market and day, so the leaf before it shows
 whether a row of that day still stands. A day's leaf holds the price where a row holds what was entered, and 1
@@ -6577,9 +6579,9 @@ for "none" where a row holds its net; its gross is nothing.
   day's leaf: by anyone, where the leaf before it is not of its market and day.
 - No entry puts a row in (as stage 2 had it): the owner lists a series before anyone enters it.
 
-**5. What an option leg is to the ledger.** Its row's key is its market, its day, calls or puts, its strike. The
-clearing side's units: the size where the user wrote it, the size below nothing where the user holds it. The
-gross: the size. What it was entered at: what it is worth exercised at its entry by the clearing side's units,
+**5. What an option leg is to the ledger.** Its row's key is its market, its day, calls or puts, its strike. Side
+B's units: the size where the user wrote it, the size below nothing where the user holds it. The
+gross: the size. What it was entered at: what it is worth exercised at its entry by side B's units,
 added to the row's number and to the reserve's one number over all rows (17.3: the ledger takes an option at what
 it is worth exercised at its entry). No premium is in the ledger.
 
@@ -6589,7 +6591,7 @@ at the market's price.
 - **The order** is the list's (the markets, as today): for each market its futures row, then its dated rows as
   the tree has them. A trace's row says the place (0 to 3 a futures row; 64 and the leaf's place a dated row),
   the place of its price in the list, the two sums of the open market, what the closed markets are asked, the
-  worth of the gross, the clearing side's worth signed, and **the hash of the key the tree names next** (the
+  worth of the gross, side B's worth signed, and **the hash of the key the tree names next** (the
   head's at the start; carried by a futures row; a dated row is of that key and writes what its leaf names).
   88 bytes a row; sixty-seven rows at the most. The end holds that the last row has no key left, and that the
   count of futures rows traced is the count of rows with a market (their places in the list rise, so none is
@@ -6597,8 +6599,8 @@ at the market's price.
 - **A futures row** adds what its net units gain from the price to each end of the rate (the position's `ends`).
   A market with no dated row is so asked the rate on its net, to the rounding: the amounts of today's tests
   move by a sompi, as the position's did at 17.8h's stage 1.
-- **A dated row of a day to come** adds what its net is worth exercised to the clearing side's worth; and to
-  the two sums: where the clearing side wrote (net below nothing), exactly what it gains at each end; where it
+- **A dated row of a day to come** adds what its net is worth exercised to side B's worth; and to
+  the two sums: where side B wrote (net below nothing), exactly what it gains at each end; where it
   holds (net above nothing), the same where the strike is outside the ends, and along the line of nothing
   between them (it loses what it is worth exercised now, at both ends: no line is chosen for a reserve). **Within
   T of its day** each of its two sums is no more than nothing (17.4, N68).
@@ -6607,7 +6609,7 @@ at the market's price.
   fallback: 10.) No day's price is read by a withdrawal.
 - **A call** is right by one price a market that shows it (17.4, N80: "a call's test of a reserve is the same,
   over its rows"): an entry of the list says, beside the price, a second price within the lower rate of it; the
-  rows sum what the clearing side gains from the first to the second (a dated row within T of its day: no more
+  rows sum what side B gains from the first to the second (a dated row within T of its day: no more
   than nothing); the call is right where the reserve's equity at the first prices and that sum are below the
   lower rate on the gross. This takes the place of the price moved the tolerance in the reserve's favour a row
   (`counted_at`), which has no meaning for rows counted together. An entry of the list is 64 bytes.
@@ -6617,7 +6619,7 @@ at the market's price.
 
 **7. The row's gate** (17.8c) for a dated row is the same sentence: what the reserve holds, less what it owes, is
 at least what this row alone is asked with the leg, at the leg's entry, at the upper rate; or the row is asked
-no more with the leg than without it. A row alone, where the clearing side holds, is asked the rate on the
+no more with the leg than without it. A row alone, where side B holds, is asked the rate on the
 gross only.
 
 **8. An option enters** (kind 10, as a futures leg; `KpfBackedAnswerOpenLeg` is built for it).
@@ -6709,7 +6711,7 @@ the premium's return (8); whether any of it can be left out of the first form wi
 **Step 0, as shown** (`research_options.rs`, twenty-one tests; `s469_model_rows.py`; no script).
 `a_reserves_rows_ask_no_less_than_its_side_can_lose_and_no_more_than_its_legs`: on 200,000 random ledgers of one to
 eight legs (five strikes, three days, so that legs meet in one series), at the upper and the lower rate, what
-the rows ask is **never less than what the clearing side loses at any price the move reaches** (the ends, every
+the rows ask is **never less than what side B loses at any price the move reaches** (the ends, every
 strike between and a price either side), exactly that on 221,886 of 400,000, and never more than the legs asked
 one by one; netting a series changes nothing of what is lost at any price. On 16,521 the rows ask less than leg
 by leg, 5,073 of them less than the legs counted one by one near their day: legs of one series set each other
@@ -6756,7 +6758,7 @@ credit**: an ended leg is a leg, at its day's price.
 | Z7, Z8 | A number below nothing in eleven scripts; a credit under a call | gone with the credit |
 | Z9 | An entry that ends unapplied leaves what was added in the position, and whoever holds a signed entry sends it late: a written option's premium is the user's for nothing | **An entry of an option the user writes adds its premium exactly; the mark of the position says the amount and a key; `KpfBackedCancelLeg` pays that key** |
 | Z10 | "Within the lower rate" made a call easier than today | gone: a call is as built, a row at a time |
-| Z11 | "A row alone where the clearing side holds is asked the rate on the gross only" let the owner in at a third of the gate | the gate is what the row is asked (6), with the leg |
+| Z11 | "A row alone where side B holds is asked the rate on the gross only" let the owner in at a third of the gate | the gate is what the row is asked (6), with the leg |
 | Z12 | O9 as decided: from the day to its end an ended leg's loss is counted nowhere, and an ended leg of one unit shelters a position | once the leaf is written an ended leg is counted and liquidated as any leg; the rule of O9 is of the time before the leaf only (10) |
 | Z13 | A script cannot hold "a day more than T after now" | no row is listed for a day whose leaf is written; an entry's own rule holds the rest |
 | Z14 | The order left scripts out | the table below |
@@ -6788,12 +6790,11 @@ the day's leaf by anyone where the leaf before it is not of its market and day.
 **6. What a reserve is asked: a row at a time.** The rows of a market are not counted together (the last phase:
 it is the owner's coins, and the form of a trace's row). A futures row is asked as today, to the sompi; no
 script of a futures reserve's withdrawal or call changes but by the 33 bytes of the root.
-- **A dated row of a day to come** is asked what it alone can lose by a move of the rate: where the clearing
-  side wrote, what the row's net is worth exercised at the worse end less the same now; where it holds, what
+- **A dated row of a day to come** is asked what it alone can lose by a move of the rate: where side B wrote, what the row's net is worth exercised at the worse end less the same now; where it holds, what
   it is worth now less the same at the worse end, and all it is worth now where the strike is between the
-  ends. It adds what its net is worth exercised to the clearing side's worth, and its gross at the market's
+  ends. It adds what its net is worth exercised to side B's worth, and its gross at the market's
   price to the gross. In a call it is counted at the price moved the tolerance in the reserve's favour, as a
-  futures row is (`counted_at`: for calls, up where the clearing side holds; for puts, down), and at the lower
+  futures row is (`counted_at`: for calls, up where side B holds; for puts, down), and at the lower
   rate. (A row alone gives no credit, so N68 has nothing to take back at the reserve.)
 - **A dated row of an ended day** is counted by its day's leaf (Z4): not written, as a row of a day to come;
   a price, what its net is worth exercised there and nothing asked; "none", what its legs were entered at. **A
@@ -6957,9 +6958,9 @@ is `s493_a3_scripts.py`, run after `s485`; the library has 79 scripts).
   leaf's key has no answer at the row after it: the row that wrote it is the wrong one.
 - **What a dated row adds** (`Reserve::dated_adds`; `KpfResAnswerRowOption`, 5,745 bytes): with no unit, nothing (a day's
   leaf among them; the place of its price is read by nothing). With a unit, of a day to come: what its net is
-  worth exercised to the clearing side's worth, its gross at the price to the gross's, and what it is asked
-  alone, as the second writing's 6 says; a call's price moved the tolerance in the reserve's favour (up where the
-  clearing side holds calls or wrote puts), at the lower rate. A withdrawal is wrong over a row of an ended day that
+  worth exercised to side B's worth, its gross at the price to the gross's, and what it is asked
+  alone, as the second writing's 6 says; a call's price moved the tolerance in the reserve's favour (up where side
+  B holds calls or wrote puts), at the lower rate. A withdrawal is wrong over a row of an ended day that
   has a unit; **a call's row of one has no answer here** (`KpfTShardRowE`, D).
 - **The ends** (`KpfResAnswerWithdraw`, `KpfResAnswerCall`) read the last row's sums, a dated row's where the trace has any,
   and add what the dated rows are asked. `KpfResAnswerRow` and `KpfResAnswerPrice` read the list's count the same way.
@@ -7005,7 +7006,7 @@ script that was not meant to answer it.**
 | Finding | What | Closed by (`s499_t17_fixes.py`) |
 |---|---|---|
 | V1 (high) | `KpfResAnswerPrice` answers every point beyond the list's last price "of nothing: right, with nothing cited". Before A3 no point above 8 meant anything; the points from 101 are the dated rows', and each was such a point. A wrong dated row was so answered right at its own point, with no leaf shown, by whoever landed first: in the test's reserve a withdrawal of 78 KAS stood where the dated rows allow 66.5. My engine test had every dated point answered by the dated rows' script alone | **`KpfResAnswerPrice` answers no point above 100. `KpfResAnswerRowOption` answers a point beyond the one after its last row right, with nothing shown**, so that no point is one nobody answers. Which script answers which point: 0, the ends; 1 to 4, `KpfResAnswerRow`; 5 to 100, `KpfResAnswerPrice` (beyond the list: of nothing); from 101, `KpfResAnswerRowOption` |
-| V2 (low) | A call counted a dated row at the price moved up where the clearing side holds calls, wrote puts, or has puts and no net unit. Where the row's worth does not rise with the price the move only raises the gross's worth: against the reserve, by the rate on the gross of twice the tolerance of the row's gross worth | Closed for a row of no net unit: down, as a futures row of none. **Stands for held calls and written puts out of the money beyond the move** (4,755 of 6,649 and 2,007 of 6,781 at random): for the last phase, with the rates (the price that leaves the reserve better of the two, computed) |
+| V2 (low) | A call counted a dated row at the price moved up where side B holds calls, wrote puts, or has puts and no net unit. Where the row's worth does not rise with the price the move only raises the gross's worth: against the reserve, by the rate on the gross of twice the tolerance of the row's gross worth | Closed for a row of no net unit: down, as a futures row of none. **Stands for held calls and written puts out of the money beyond the move** (4,755 of 6,649 and 2,007 of 6,781 at random): for the last phase, with the rates (the price that leaves the reserve better of the two, computed) |
 | V3 (medium; the model) | `Reserve::claim_paid_at` and `end_call` still asked four empty rows where `KpfResCallPay` reads the sum of the gross: the builders refused what the script takes | the model reads the sum |
 | V4 (low; the model) | The model's call named the market of a futures row of no unit, which the trace does not: another object than the one on chain. The builders that take a withdrawal stated the four rows' trace whatever the tree | The model's call names the markets of rows that have a unit. A builder that makes a trace from a withdrawal refuses a reserve whose tree has leaves (its trace is made over its books). **Left for step C**: with units in dated rows the call's list is the trace's, and the model's call is made of four rows |
 
@@ -7022,9 +7023,9 @@ review at the engine after the third).
 
 *B1: an option enters.*
 - **The model.** `Reserve::book_of` takes an option leg (ways 3 to 6): its row's key is its market, its day, calls
-  or puts, its strike; the clearing side's units are the size where the user wrote it (ways 4 and 6) and the
+  or puts, its strike; side B's units are the size where the user wrote it (ways 4 and 6) and the
   size below nothing where the user holds it; the gross the size; what it was entered at is what it is worth
-  exercised at its entry, by the clearing side's units, added to the row's number and to the reserve's one number.
+  exercised at its entry, by side B's units, added to the row's number and to the reserve's one number.
   `Reserve::entered_d(books, leg, t0)`: the row is in the tree (no entry puts one in); the leg's scale and limit
   are the row's; the row's gate (the second writing's 7: what the row is asked with the leg, `dated_adds` at the
   leg's entry, at the upper rate, and the rate on its gross; or no more than without it); the root, the sum of
@@ -7070,7 +7071,7 @@ everything of the day (D).
 `s506_b1_enter_sd.py`, run after `s478`; `KpfBackedAnswerRow`'s part is in `s505`, run after `s499`; the library has 80
 scripts). 798 tests: 796 passed in the one run of all, and the two that failed hold the rule as it is and pass in
 their files (below).
-- **The model**: `Reserve::book_of_option` (the row's key, the clearing side's units, what the leg is worth
+- **The model**: `Reserve::book_of_option` (the row's key, side B's units, what the leg is worth
   exercised at its entry), `dated_gate`, `entered_d`; `c_marked` takes an option leg; `leg_entered` keeps an
   option's day, strike and premium; `c_enter` states no entry of an option within T of its day (the script that
   states takes any day after the time: the row is what is answered wrong).
@@ -7082,8 +7083,7 @@ their files (below).
   computes the gate in a loop of two (with the leg, without it) where a function called twice did not fit. The
   row among the four that the statement says is read by nothing.
 - **At the engine** (`thin_withdraw.rs`, `an_option_enters_a_reserve_backed_position_and_its_row_in_the_reserves_tree`): two
-  series listed; a call held at 11 enters a position of 20 KAS: the row has ten units written by the clearing
-  side and nothing entered, the reserve its root, the sum of the gross and its time, the four rows as they were;
+  series listed; a call held at 11 enters a position of 20 KAS: the row has ten units written by side B and nothing entered, the reserve its root, the sum of the gross and its time, the four rows as they were;
   seven other reserves after are refused (the root or the sum as before, the units the other way, a unit less,
   something entered, the reserve's number moved, its time as before); the entry's end and the row of the leg are
   answered right and wrong by nobody; applied, the position has the leg with its day, its strike and its
@@ -7126,7 +7126,7 @@ written from `KpfResApplyLeft`, run after `s478`; the library has 81 scripts; 80
 all, and the six that failed were one thing, below).
 - **`KpfResApplyLeftOption.apply`** (2,726 bytes; the twin 1,705): a ledger note that one option leg left (a position's own, tag
   6), or that it did not enter (tag 8), applied to a reserve that is not called: the leaf of the leg's key by its
-  path; the row loses the clearing side's units of the leg, the size, and what the leg was worth exercised at
+  path; the row loses side B's units of the leg, the size, and what the leg was worth exercised at
   its entry; so does the reserve's one number; the root and the sum of the gross. What is asked is as the twin
   has it: what the position paid, which the note holds, is the reserve's coins (a premium among it: it is in no
   row's number); what is asked above nothing is paid as far as the reserve holds, the rest an IOU.
@@ -7351,7 +7351,7 @@ files).
 the two that held what stood before, a call with no verdict and no trace, in their files).
 - **In `KpfResAnswerRowOption` itself** (6,950 bytes; 5,747), not in a twin `KpfTShardRowE`: the library stays at 86. A
   row of an ended day with a unit is shown its day leaf by a second path. Written with a price: the row adds
-  what its net is worth exercised there (against the reserve where the clearing side wrote), nothing to the gross
+  what its net is worth exercised there (against the reserve where side B wrote), nothing to the gross
   sum, nothing asked, and reads no price of the list. Written "none": what its legs were entered at. Not
   written: a withdrawal is wrong; a call counts it as a row of a day to come (the dead end 4 of the list above is
   closed: a reserve with such a row is called).
@@ -7665,7 +7665,7 @@ kind and can be built, not as step 3 was written.** Where 17.6 to 17.8 say other
 | T2 (medium) | "an underlying" was the market, the scale and the limit: one market could have two futures rows and two prices | **an underlying is its market**: one scale and one limit a market, held against the two neighbours where a row is put in |
 | T3 (medium) | a leaf's "what its legs were entered at" against the one number over all rows: a mark's note reads no row | the leaf's number for rows with a day only (no mark names an option) |
 | T4 (medium) | a count of rows is wrong for ever if one script misses a crossing (two legs of one row in `KpfTLeftAll`) | **the sum of the rows' gross**: the same 8 bytes, the same test for nothing |
-| T6 (medium) | sixty-three rows beside the head; three days of ten strikes of calls and puts and the futures are sixty-one, and eighty-one across a day's roll | depth six, a constant of the scripts; a clearing party of many series has more than one shard |
+| T6 (medium) | sixty-three rows beside the head; three days of ten strikes of calls and puts and the futures are sixty-one, and eighty-one across a day's roll | depth six, a constant of the scripts; a reserve holder of many series has more than one shard |
 | T7 (medium) | two classes of claim need three numbers more, and the moving part has no room | **the books' hash is of the sum of the gross, the root, and the hash of the claims' numbers**: a script of rows carries the last unopened |
 | T8 (medium) | the table of 17.6 counted arguments and not the script, which is in every transaction: an entry on a row that is there about 5.2 to 5.5 kB (4,902 today), a note of one leg applied 4.35 to 4.6 kB (4,002) | said: **the common path is 6 to 15 % heavier with the tree, not lighter**. Measured where it is built |
 | T10 (medium) | a call's object as a root costs every step six paths (a step of one leg 8.4 to 9.2 kB, 6,890 today), and "a row an underlying" lets a stepper give a futures leg an ended day's price | **the call's object is the list of prices**: 224 bytes at four markets (368 today), no path, nothing to choose |

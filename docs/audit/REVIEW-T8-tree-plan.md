@@ -5,7 +5,7 @@
 Read-only; nothing built, nothing run. Every size below is reasoned from the scripts as they are written, not
 compiled: a range, to be measured where it is built.
 
-**Read:** `ARCHITECTURE-CLEARING.md` 17.6, 17.8a, 17.8d, 17.10 (whole); `books.rs` (whole); `reserve.rs` (`Head`,
+**Read:** `ARCHITECTURE.md` 17.6, 17.8a, 17.8d, 17.10 (whole); `books.rs` (whole); `reserve.rs` (`Head`,
 `ShardRow`, `Shard`, the books' hash, `Priced`, `TraceRow`, `Traced`, `traced`, `trace_row_judged`,
 `trace_price_right`); `KpfTEnterS.sil` (whole); the `apply` of `KpfTLeftAll.sil`; the `answer` of
 `KpfTShardRow.sil`; the order's comparison and the committee's lookup of `KpfTShardPrice.sil`; the length rule of

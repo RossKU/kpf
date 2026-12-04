@@ -1,4 +1,4 @@
-//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 17): options in a reserve-backed position. No
+//! Research, numbers only (docs/ARCHITECTURE.md 17): options in a reserve-backed position. No
 //! script and no object. What is asked of a position is what it can lose by a move of the rate, legs of one
 //! underlying counted together (17.4), and the premiums, which lie in the position as coins (17.3).
 //!

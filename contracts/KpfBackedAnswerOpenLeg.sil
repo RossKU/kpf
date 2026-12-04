@@ -2,10 +2,10 @@ pragma silverscript ^0.1.0;
 
 // KpfBackedAnswerOpenLeg answers point 0 of the opening of a leg, the end of
 // the statement that KpfBackedOpenLeg writes. The end is right when the last
-// row's chain is the marked position's, the position has nothing of a second
-// party's, the user's coins, less a ledger note's least, and what its legs
-// gained or lost are at the maintenance and the tolerance of what all are
-// worth, and the one output is the position with the leg, unmarked.
+// row's chain is the marked position's, the position holds nothing of side B's,
+// side A's coins, less a ledger note's least, and what its legs gained or lost
+// are at the maintenance and the tolerance of what all are worth, and the one
+// output is the position with the leg, unmarked.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
@@ -20,7 +20,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: the point of the statement. The marked position is shown, not read
 // from an object. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.3.
+// Design: docs/ARCHITECTURE.md, 14.3.
 // Rationale: docs/spec/scripts/KpfBackedAnswerOpenLeg.md.
 contract KpfBackedAnswerOpenLeg(int init_version) {
     int version = init_version;
@@ -175,19 +175,19 @@ contract KpfBackedAnswerOpenLeg(int init_version) {
         if (ls < 0) { ok = 0; }
 
         // The tokens. What the token legs that stay count, as coins, is not
-        // negative. See docs/ARCHITECTURE-CLEARING.md, 16.12.
+        // negative. See docs/ARCHITECTURE.md, 16.12.
         int tk = int(byte[8](row.slice(48, 56)));
         if (tk < 0) { ok = 0; }
 
-        // The position. It is marked and has nothing of a second party's. The
-        // stater is the user.
+        // The position. It is marked and holds nothing of side B's. The
+        // stater is side A.
         if (mv.slice(171, 180) != i9(1)) { ok = 0; }
         if (int(byte[8](mv.slice(76, 84))) != 0) { ok = 0; }
         if (byte[](stater) != mv.slice(1, 33)) { ok = 0; }
 
         // The head. The rate, the tolerance and T that the rows were computed
         // with are the terms' and the position's, or the end is wrong. See
-        // docs/ARCHITECTURE-CLEARING.md, 17.8h.
+        // docs/ARCHITECTURE.md, 17.8h.
         int up = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + int(byte[8](tb.slice(G_AT, G_AT + 8)));
         if (int(byte[8](said.slice(127, 135))) != up) { ok = 0; }
         if (int(byte[8](said.slice(135, 143))) != int(byte[8](tb.slice(G_AT, G_AT + 8)))) { ok = 0; }
@@ -206,7 +206,7 @@ contract KpfBackedAnswerOpenLeg(int init_version) {
         // statement lives.
         int next = t0 + 2 * (int(byte[8](mv.slice(94, 102))) + 2 * int(byte[8](mv.slice(103, 111))));
         if (ok == 1) {
-            // The user stands, of the net. Its coins less a ledger note's
+            // Side A stands, of the net. Its coins less a ledger note's
             // least, and what all its legs gained or lost, are at what is asked
             // and at the maintenance and the tolerance of what all are worth.
             if (int(byte[8](mv.slice(67, 75))) - NOTE_MIN + gain + tk < rall + int(byte[8](row.slice(144, 152)))) { ok = 0; }

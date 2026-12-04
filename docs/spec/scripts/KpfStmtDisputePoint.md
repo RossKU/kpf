@@ -9,7 +9,7 @@ one of the answering scripts (`KpfStmtAnswerRow`, `KpfStmtAnswerPrice`,
 
 ## A position
 
-A position is a position of any number of legs (docs/ARCHITECTURE-CLEARING.md, 4b). Its state is a
+A position is a position of any number of legs (docs/ARCHITECTURE.md, 4b). Its state is a
 position's, with another fixed part: the hash of the ten terms (90 bytes) and the root of its legs,
 a chain
 
@@ -105,8 +105,8 @@ ledger note would have held back to the stater at `m - 2`. The copy gains the op
 burned is 0.1 KAS at the least (a bond of these kinds is 0.2 KAS at the least), so no dust rule is needed.
 
 Of a statement that legs close (kind 8) or that a leg is marked (kind 13) the bond has in it 5 KAS
-(`NOTE_BACK`) that the statement's ledger note would have held for its user
-(docs/ARCHITECTURE-CLEARING.md, 15.21). They are no part of what an unanswered point costs: `lapse`
+(`NOTE_BACK`) that the statement's ledger note would have held for side A
+(docs/ARCHITECTURE.md, 15.21). They are no part of what an unanswered point costs: `lapse`
 pays them back to the stater, at the output two before the disputer's (before the burn), and the
 halves are of the rest.
 A statement that was right loses, where nobody answers, what it lost before.

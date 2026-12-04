@@ -23,7 +23,7 @@ pragma silverscript ^0.1.0;
 // Reads: a dispute of a call and the reserve it is of.
 // Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResAnswerCall.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8b.
+// Design: docs/ARCHITECTURE.md, 17.8b.
 contract KpfResAnswerCall(int init_version) {
     int version = init_version;
 
@@ -108,7 +108,7 @@ contract KpfResAnswerCall(int init_version) {
             // stays in the copy. A quarter of less than 0.1 KAS is no payable
             // amount, and two outputs of less than that fit in no transaction.
             // Then the stater has half at m, in one output, and nobody is paid
-            // for the answer (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // for the answer (docs/ARCHITECTURE.md, 17.8h).
             require(m >= tx.inputs.length);
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
@@ -143,7 +143,7 @@ contract KpfResAnswerCall(int init_version) {
         // the fee and what is kept, and the library has as many outputs as
         // inputs. What is kept is half of the bond lost. So a stater that
         // answers the dispute of its own other key loses half a bond a round
-        // (docs/ARCHITECTURE-CLEARING.md, 14.1).
+        // (docs/ARCHITECTURE.md, 14.1).
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
@@ -198,7 +198,7 @@ contract KpfResAnswerCall(int init_version) {
         if (t0 <= 0) { ok = 0; }
         int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
 
-        // The trace. What is said is a trace (docs/ARCHITECTURE-CLEARING.md,
+        // The trace. What is said is a trace (docs/ARCHITECTURE.md,
         // 17.8b). Its length is held where it is stated. The list of prices has
         // at most four entries.
         require(sd.length >= 184);
@@ -206,7 +206,7 @@ contract KpfResAnswerCall(int init_version) {
         int odd = (sd.length - 184) % 2;
         if (odd == 1) {
             // With option rows after the four rows, the list's count is as it
-            // is written (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6).
+            // is written (docs/ARCHITECTURE.md, 17.8j, 6).
             ne = int(byte[8](sd.slice(8, 16)));
             require(ne >= 0);
         } else {
@@ -267,7 +267,7 @@ contract KpfResAnswerCall(int init_version) {
         // and the caller's fee where there is one. Their hash is `outs`.
         if (ok == 1) {
             // The call's object. It holds the list of the call's prices, and
-            // nothing else (docs/ARCHITECTURE-CLEARING.md, 17.8b).
+            // nothing else (docs/ARCHITECTURE.md, 17.8b).
             byte[32] call = blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(11) + i9(t0) + p33(blake2b(sd.slice(16, 16 + 56 * ne))));
             byte[] due2 = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + p33(books))) + mv.slice(0, 67) + byte[]((hd - pay) as byte[8]) + mv.slice(75, 130) + byte[](t0 as byte[8]) + mv.slice(138, 171))) + byte[]((held - pay - CALL_HOLD) as byte[8]) + byte[](0x02) + byte[](call) + byte[](CALL_HOLD as byte[8]);
             if (pay > 0) {

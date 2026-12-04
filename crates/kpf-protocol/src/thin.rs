@@ -1013,8 +1013,8 @@ pub fn statable_time(t0: i64) -> bool {
     (0..LOCK_TIME_THRESHOLD).contains(&t0) && t0 % GRID == 0
 }
 
-/// Whether `stater_key` may state `kind` on an object whose first key is `first` (a reserve's holder; a reserve-backed position's
-/// user) and whose second is `second` (a reserve-backed position's clearing party, which `KpfBackedOpenLeg` holds to be its
+/// Whether `stater_key` may state `kind` on an object whose first key is `first` (a reserve's owner; a reserve-backed position's
+/// side A) and whose second is `second` (a reserve-backed position's side B, which `KpfBackedOpenLeg` holds to be its
 /// reserve's holder at every opening of a leg; nothing for a reserve): `KpfStmtState`'s "who states" (step 1; T30 H1, the founder's
 /// decision 5). A withdrawal and a reserve-backed position's own kinds by the first key; a liquidation and a sale by the first or the
 /// second; a call, and the kinds below a withdrawal, by anyone.
@@ -1321,8 +1321,8 @@ pub struct Position {
     pub bond_bps: i64,
     pub a_counter_margin: i64,
     pub b_counter_margin: i64,
-    /// The reserve that backs it (`docs/ARCHITECTURE-CLEARING.md` 6a): its moving part then ends with the push of the
-    /// reserve's id, 171 bytes in all, and side B is the clearing party.
+    /// The reserve that backs it (`docs/ARCHITECTURE.md` 6a): its moving part then ends with the push of the
+    /// reserve's id, 171 bytes in all, and side B is the reserve's owner.
     pub reserve: Option<[u8; 32]>,
 }
 

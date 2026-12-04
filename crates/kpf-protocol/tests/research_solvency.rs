@@ -1,4 +1,4 @@
-//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 12): a reserve held to its requirement all the time. No
+//! Research, numbers only (docs/ARCHITECTURE.md 12): a reserve held to its requirement all the time. No
 //! script and no object: one market of futures legs, a clearing party's reserve, positions of users and positions of
 //! the owner's own keys, a price that moves a tick at a time, and whoever watches acting once a tick.
 //!

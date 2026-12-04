@@ -1,4 +1,4 @@
-//! Review T24: `KpfBidMatch` and `KpfBidHitOffered` (docs/ARCHITECTURE-CLEARING.md 15.24): `bid match`, `bid hit`, what it is made of
+//! Review T24: `KpfBidMatch` and `KpfBidHitOffered` (docs/ARCHITECTURE.md 15.24): `bid match`, `bid hit`, what it is made of
 //! (`KpfBidHit.hit` and `KpfOfferTake.take`), the engine's `Position::met`, the builder `thin_build::bid_match`. A test named `k_N_...` is
 //! the review's point N; one named `held_...` is something that was tried and held.
 

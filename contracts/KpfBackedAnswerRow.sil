@@ -26,7 +26,7 @@ pragma silverscript ^0.1.0;
 // Reads: a statement of a reserve-backed position, disputed at a point. The
 // trace and the rest of the rule are in the rationale. Layouts:
 // docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 13, 17.8h.
+// Design: docs/ARCHITECTURE.md, 13, 17.8h.
 // Rationale: docs/spec/scripts/KpfBackedAnswerRow.md.
 contract KpfBackedAnswerRow(int init_version) {
     int version = init_version;
@@ -93,7 +93,7 @@ contract KpfBackedAnswerRow(int init_version) {
     // bond is lost. A quarter goes to the stater, as the last output, and a
     // quarter to whoever answered, as the one before. Half stays in this
     // script's copy, so a stater that answers the dispute of its own other key
-    // loses half a bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1). Wrong.
+    // loses half a bond a round (docs/ARCHITECTURE.md, 14.1). Wrong.
     // The position is as it was before the statement. The disputer's bond goes
     // back, as the output before the last. Half of the stater's goes to whoever
     // answered, as the last. The other half stays in the copy.
@@ -117,7 +117,7 @@ contract KpfBackedAnswerRow(int init_version) {
             // Two outputs of less than 0.1 KAS fit in no transaction. Where a
             // quarter of the bond is less than that, the stater has half, in
             // one output, and nobody is paid for the answer
-            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // (docs/ARCHITECTURE.md, 17.8h).
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -246,7 +246,7 @@ contract KpfBackedAnswerRow(int init_version) {
             // because a false leg shown would make a right row wrong. A leg of
             // the market of the leg before goes on with its group and says its
             // two prices. A leg of another market closes the group
-            // (docs/ARCHITECTURE-CLEARING.md, 17.4, 17.8h).
+            // (docs/ARCHITECTURE.md, 17.4, 17.8h).
             int same = 0;
             if (i > 1) {
                 if (ok == 1) {
@@ -274,8 +274,8 @@ contract KpfBackedAnswerRow(int init_version) {
 
             // The direction. A futures leg is 1 long or 2 short. An option leg
             // is 3 a call held, 4 a call written, 5 a put held or 6 a put
-            // written (docs/ARCHITECTURE-CLEARING.md, 17.8i). A token leg is 7
-            // (docs/ARCHITECTURE-CLEARING.md, 16.12). A reserve-backed position
+            // written (docs/ARCHITECTURE.md, 17.8i). A token leg is 7
+            // (docs/ARCHITECTURE.md, 16.12). A reserve-backed position
             // has no other.
             int dir = int(byte[8](lg.slice(94, 102)));
             if (dir < 1 || dir > 7) { ok = 0; }
@@ -399,7 +399,7 @@ contract KpfBackedAnswerRow(int init_version) {
                 // Its band where it leaves alone is twice the tolerance of its
                 // notional. Its entry's part is the tolerance of its notional.
                 // It also gains something to the two ends of a move of the
-                // tolerance (docs/ARCHITECTURE-CLEARING.md, 17.8i).
+                // tolerance (docs/ARCHITECTURE.md, 17.8i).
                 int bd = (worth / BPS) * (tol + tol) + ((worth % BPS) * (tol + tol) + BPS - 1) / BPS;
                 int be = (worth / BPS) * tol + ((worth % BPS) * tol + BPS - 1) / BPS;
                 int dt = (a / BPS) * tol + ((a % BPS) * tol + BPS - 1) / BPS;
@@ -416,10 +416,10 @@ contract KpfBackedAnswerRow(int init_version) {
                     dub = 0 - dub;
                 }
 
-                // An option leg (docs/ARCHITECTURE-CLEARING.md, 17.2, 17.8i).
+                // An option leg (docs/ARCHITECTURE.md, 17.2, 17.8i).
                 // Its 32 bytes say, after the time it was opened, its expiry,
                 // its strike and its premium a unit. What it is worth exercised
-                // at a price, to its user, is `sg` times the larger of nothing
+                // at a price, to side A, is `sg` times the larger of nothing
                 // and `cs` times the worth there less the worth at the strike.
                 int prem = 0;
                 int pod = 0;
@@ -444,7 +444,7 @@ contract KpfBackedAnswerRow(int init_version) {
                         if (i == n) {
                             // The leg that is opened is of the statement's
                             // time, and its expiry is more than T after it
-                            // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 8).
+                            // (docs/ARCHITECTURE.md, 17.8j, 8).
                             if (lg.slice(34, 42) != byte[](t0 as byte[8])) { ok = 0; }
                             if (day - t0 <= int(byte[8](said.slice(hd + 16, hd + 24)))) { ok = 0; }
                         }
@@ -502,7 +502,7 @@ contract KpfBackedAnswerRow(int init_version) {
                         }
 
                         // Its entry's part. What it is worth exercised changes
-                        // by where its entry is a tolerance off for the user.
+                        // by where its entry is a tolerance off for side A.
                         int en = int(byte[8](lg.slice(103, 111)));
                         int et = (en / BPS) * tol + ((en % BPS) * tol + BPS - 1) / BPS;
                         int el = en - et;
@@ -695,7 +695,7 @@ contract KpfBackedAnswerRow(int init_version) {
                 // today's six sums. Then come what the legs gain to the
                 // liquidation's price, the bands, the two sums and R twice, and
                 // what the legs that leave can lose alone. The options' numbers
-                // stand as they were (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+                // stand as they were (docs/ARCHITECTURE.md, 17.8h).
                 // Before the option leg they are nothing.
                 if (row.slice(8, 56) != byte[]((int(byte[8](before.slice(8, 16))) + dg) as byte[8]) + byte[]((int(byte[8](before.slice(16, 24))) + dw) as byte[8]) + byte[]((int(byte[8](before.slice(24, 32))) + ws) as byte[8]) + byte[]((int(byte[8](before.slice(32, 40))) + ls) as byte[8]) + byte[]((int(byte[8](before.slice(40, 48))) + gl) as byte[8]) + byte[]((int(byte[8](before.slice(48, 56))) + tkd) as byte[8])) { ok = 0; }
                 if (row.slice(64, 144) != byte[]((int(byte[8](before.slice(64, 72))) + mq) as byte[8]) + byte[](ba as byte[8]) + byte[]((int(byte[8](before.slice(80, 88))) + dbl) as byte[8]) + byte[](dda as byte[8]) + byte[](dua as byte[8]) + byte[](rall as byte[8]) + byte[](dds as byte[8]) + byte[](dus as byte[8]) + byte[](rst as byte[8]) + byte[]((int(byte[8](before.slice(136, 144))) + drl) as byte[8])) { ok = 0; }

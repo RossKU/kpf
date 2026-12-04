@@ -667,7 +667,7 @@ The executor sent 7 transactions; the node refused none. Left on testnet: the ex
 Live run 17 (25 November 2026, `run/live4/t17.sh`, the binary `run/live17/kpf-live17.exe`): a new library of 41
 scripts (genesis `74ad84ded8cd1d2b097f6a9a6fc74992b5bcc383da0db2874710b405ca9e7d69`, 4,084 bytes, 4 KAS a copy: the
 storage mass of its 42 outputs is 419,994 of the 500,000 a block allows) and a registry of it. The members signed by
-`price-sign`; every other step was a command of `docs/ARCHITECTURE-CLEARING.md` 3 and 4a. Every transaction was
+`price-sign`; every other step was a command of `docs/ARCHITECTURE.md` 3 and 4a. Every transaction was
 accepted at the first try.
 
 1. u long 4 against s at 10, by two orders an executor matched.

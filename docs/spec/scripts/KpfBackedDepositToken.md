@@ -1,7 +1,9 @@
 # KpfBackedDepositToken
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 The reasons behind `contracts/KpfBackedDepositToken.sil` and `contracts/KpfBackedPayVaultNote.sil`. The old headers of
-both scripts opened with the same text. Section numbers are of `docs/ARCHITECTURE-CLEARING.md`.
+both scripts opened with the same text. Section numbers are of `docs/ARCHITECTURE.md`.
 
 ## Spot tokens as margin
 
@@ -46,8 +48,8 @@ push(extension commitment)
 
 ## KpfBackedDepositToken
 
-Tokens enter a reserve-backed position. There is no statement, because more margin is safe at once. The
-user and the reserve's holder sign. The owner signs for the amount and the discount, and by it that
+Tokens enter a reserve-backed position. There is no statement, because more margin is safe at once. Side
+A and side B, the reserve's owner, sign. The owner signs for the amount and the discount, and by it that
 its reserve takes this token.
 
 One transaction: the position with the token leg appended (a leg more counted; six at the most; it

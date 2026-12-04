@@ -51,7 +51,7 @@ const MOVES: [i32; 680] = [
 const EPOCH_S: f64 = 300.0;
 const DAY_S: f64 = 86_400.0;
 
-// ---- The terms of the runs (docs/LIVE-27.md, LIVE-29.md; ARCHITECTURE-CLEARING.md 15.18).
+// ---- The terms of the runs (docs/LIVE-27.md, LIVE-29.md; ARCHITECTURE.md 15.18).
 /// The bond rate of a position (`KpfStmtState` 188-190: the pot at the rate): a bond of 3 on 30 KAS in live run 29.
 const BOND_RATE: f64 = 0.10;
 /// The least bond of a reserve-backed position's statement (`CALL_BOND_MIN`, `KpfStmtState` 109, 209-210).

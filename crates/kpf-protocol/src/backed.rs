@@ -1,5 +1,5 @@
-//! A reserve-backed position in the form of `docs/ARCHITECTURE-CLEARING.md` 13: its user's coins and its legs, and nothing
-//! of the clearing side (the other side is its reserve's ledger). The model of `KpfBackedAnswerRow` and `KpfBackedAnswerWithdrawClose`, with the
+//! A reserve-backed position in the form of `docs/ARCHITECTURE.md` 13: its user's coins and its legs, and nothing
+//! of side B (the other side is its reserve's ledger). The model of `KpfBackedAnswerRow` and `KpfBackedAnswerWithdrawClose`, with the
 //! scripts' integer arithmetic.
 //!
 //! - A leg's entry stays. What the legs gained or lost counts for the user's standing and moves no coin until a leg
@@ -38,14 +38,14 @@ pub const KIND_C_WITHDRAW: i64 = 7;
 pub const KIND_C_LEG_CLOSE: i64 = 8;
 /// A liquidation of a reserve-backed position's user.
 pub const KIND_C_LIQUIDATE: i64 = 9;
-/// One reserve-backed position made two: a leg leaves it for a position of its own (`docs/ARCHITECTURE-CLEARING.md` 16.2).
+/// One reserve-backed position made two: a leg leaves it for a position of its own (`docs/ARCHITECTURE.md` 16.2).
 pub const KIND_C_SPLIT: i64 = 12;
 
 /// A gain withdrawn of a leg that stays: the leg's entry is from now a price the user says, and what it gained
-/// up to there is asked of the reserve (`docs/ARCHITECTURE-CLEARING.md` 16.3).
+/// up to there is asked of the reserve (`docs/ARCHITECTURE.md` 16.3).
 pub const KIND_C_MARK: i64 = 13;
 
-/// A token leg leaves a reserve-backed position by its user's statement (`docs/ARCHITECTURE-CLEARING.md` 16.12).
+/// A token leg leaves a reserve-backed position by its user's statement (`docs/ARCHITECTURE.md` 16.12).
 pub const KIND_C_TOK_OUT: i64 = 14;
 /// A token leg is sold in a liquidation of its user: the stater pays the position and has the vault note.
 pub const KIND_C_TOK_SOLD: i64 = 15;
@@ -62,7 +62,7 @@ pub const VAULT_TAG: i64 = 16;
 pub const SPOT_TAG: i64 = 18;
 
 /// The token a vault holds: its covenant id, the hash of its program's template, the lengths of the program
-/// before and after its state, and its extension commitment (`docs/ARCHITECTURE-CLEARING.md` 16.12).
+/// before and after its state, and its extension commitment (`docs/ARCHITECTURE.md` 16.12).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TokenOf {
     pub id: [u8; 32],
@@ -121,7 +121,7 @@ impl VaultNote {
         NOTE_MIN
     }
 }
-/// The direction of a token leg (`docs/ARCHITECTURE-CLEARING.md` 16.12): a token held for the position, counted as
+/// The direction of a token leg (`docs/ARCHITECTURE.md` 16.12): a token held for the position, counted as
 /// coins at its notional less a discount. Where a futures leg has its committee it names its vault, and where a
 /// futures leg has its entry it says its discount, in basis points.
 pub const DIR_SPOT: i64 = 7;
@@ -1475,7 +1475,7 @@ impl Position {
     }
 
     /// `KpfBackedHandOver`: this reserve-backed position in another user's hands: the key `to` where its user's was, and nothing
-    /// else of it changed (`docs/ARCHITECTURE-CLEARING.md` 15.1). Its reserve's ledger is as it was.
+    /// else of it changed (`docs/ARCHITECTURE.md` 15.1). Its reserve's ledger is as it was.
     pub fn passed(&self, to: [u8; 32], landed: i64) -> Result<Position> {
         self.c_check()?;
         self.owes_nothing()?;
@@ -1509,7 +1509,7 @@ impl Position {
 /// a note and the call a block takes no smaller payment. It is the liquidator's.
 pub const PAY_MIN: i64 = NOTE_MIN;
 
-/// What a call close makes of a reserve-backed position (`KpfResCallClose`; `docs/ARCHITECTURE-CLEARING.md` 14.6): the
+/// What a call close makes of a reserve-backed position (`KpfResCallClose`; `docs/ARCHITECTURE.md` 14.6): the
 /// call's row of each leg; what the legs gained or lost at the call's prices; what the position pays the reserve for
 /// it (out of its coins, a note's least staying, which is then the note's own least); the terms' fee of whoever
 /// sends it (no output: what the transaction leaves is its funder's); what the user is paid (with the bond of a statement it stated, where the

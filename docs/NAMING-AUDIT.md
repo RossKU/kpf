@@ -249,7 +249,7 @@ places. The founder's rule for KPF is no aliases at all.
 | The pooled margin | shard (2,591 / 42 / 1,604 / 717; tests 6,205), reserve (343; the model file is `reserve.rs`), clearing party (180), owner (90), purse (51), "one bond behind many accounts" (`GOAL.md`) |
 | Liquidation | step (1,905 design, in mixed senses), stepped (191), stepper (75), liq (`acct-liq`, `two-liq`, `--do liq`), liquidate (497, legacy), call step |
 | A gain taken out | take (`acct-take`, `two-take`, `pos-take`; kinds 1 and 2), draw (441), trim (`c-trim`), "coins out" |
-| One side's close | leave (`acct-leave` closes a leg; `two-leave` closes the whole account), leaving (205 in `ARCHITECTURE-CLEARING.md`), close alone (47), `pos-close`, exit |
+| One side's close | leave (`acct-leave` closes a leg; `two-leave` closes the whole account), leaving (205 in `ARCHITECTURE.md`), close alone (47), `pos-close`, exit |
 | A close by both | `two-close`, `KpfTBoth2`, `pos-close --mutual`, `coop-close`, `c-coop-close`, `x-coop-close`, `oracle-coop-close` |
 | The stated change | statement (1,406), claim (1,153), stated change (`KpfTChange` header), change (`change-*`), declare (30), propose (303, legacy) |
 | Acts on a statement | four command families do the same acts: `stated-*` (6), `two-*` (6), `pos-*` (6), `change-*` (4, missing from HELP) |
@@ -520,7 +520,7 @@ chosen without waiting, so each line can simply be overruled before the renamer 
 |---|---|---|---|
 | 1 | The two-party UTXO | **account**: an exchange account, and `GOAL.md` row 1 already uses it for everything a user holds. **position**: what the founder says in Japanese and approved on 22 November; "multi-leg position" is plain options language | **position** |
 | 2 | The pooled margin | **shard**: a database fragment. **reserve**: says what it is, matches the model file `reserve.rs`, and joins the shard with the unbuilt "reserve behind pairs" | **reserve** |
-| 3 | The two forms | **account of two / covered account**: every position is of two, and "covered" reads as insured. **bilateral / cleared**: the docs' own family names (`DESIGN-BILATERAL`, `ARCHITECTURE-CLEARING`). **peer / reserve-backed**: clear but coined | **bilateral / cleared** |
+| 3 | The two forms | **account of two / covered account**: every position is of two, and "covered" reads as insured. **bilateral / cleared**: the docs' own family names (`DESIGN-BILATERAL`, `ARCHITECTURE-CLEARING`, the name `docs/ARCHITECTURE.md` had then). **peer / reserve-backed**: clear but coined | **bilateral / cleared** |
 | 4 | Where a side's margin sits | **in the box / behind**: the founder's frame. **isolated / cross**: what every CEX user knows. Note that one isolated margin covers all legs of one position | **isolated / cross** |
 | 5 | The list of resting orders | **board**: unusual. **book**: KOB and CEX use it, and the command is already `book` (the reserve's "books" become "ledger") | **book** |
 | 6 | Taking a gain out | **take**: means taking an order in KOB. **withdraw**: plain, and 引き出し is already used. **remove margin**: Binance's words | **withdraw** |
@@ -533,7 +533,7 @@ chosen without waiting, so each line can simply be overruled before the renamer 
   of `matcher.md`, `order-types.md`, `template-retirement.md` and `ops/executor.md`. I did not read the web app's
   source (`web/src`), `REFERENCE.md`, `api.md`, `api-reference.md`, `packages/` or the x402 specs. I took the web's
   labels from the user guide's quotations.
-- **KPF documents I did not read whole:** `ARCHITECTURE-CLEARING.md` and `DESIGN-COMMITTEE.md` (searched and
+- **KPF documents I did not read whole:** `ARCHITECTURE.md` and `DESIGN-COMMITTEE.md` (searched and
   counted only); `DESIGN-BILATERAL-STEP1/2.md`, `DESIGN-STEP2-LEGS.md` and `THREAT_MODEL-WHOLE.md` beyond their
   first sections; `RUNBOOK.md` beyond its headings; every `RESEARCH-*` file, and the records.
 - **KPF code and tools:** I read the scripts' header lines and entry names only, not their bodies. I read the
@@ -883,6 +883,6 @@ Left, and why:
 - `XTerms.late_daa`: the terms are the frozen cross family's struct (`cross.rs`), shared with it. The legacy structs' fields, and code behind `legacy`, which no build compiled here (the legacy build is frozen).
 - The names of scripts never built that papers plan or recall (`KpfTFill2`, `KpfTOut2`, `KpfTAgree2`, `KpfTLegAdd`, `KpfTBid`, ...): they are named by this pattern when they are built. Review sections and records keep their names.
 - The kind "claim" (what a called reserve owes a key: the ordinary sense) and the kinds of the thin position family's objects.
-- `ARCHITECTURE-CLEARING.md` 15.13, 15.14 and 15.24 describe the offer's and the bid's entries as they were before each became a script of its own (`off`, `fill`, `meet`); their scripts' names were renamed, their entries' prose left as the journal of its day.
+- `ARCHITECTURE.md` 15.13, 15.14 and 15.24 describe the offer's and the bid's entries as they were before each became a script of its own (`off`, `fill`, `meet`); their scripts' names were renamed, their entries' prose left as the journal of its day.
 - The Rust comments of the tests (about 190 files) were renamed by rule in batch 1 and read by nobody; the reading pass read the sources' comments, messages and help.
 

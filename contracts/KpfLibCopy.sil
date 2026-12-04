@@ -25,7 +25,7 @@ pragma silverscript ^0.1.0;
 // what is under the library's id, or for an object at its place.
 //
 // Reads: a copy of a script of the library. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.20.
+// Design: docs/ARCHITECTURE.md, 15.20.
 contract KpfLibCopy(int init_version) {
     int version = init_version;
 

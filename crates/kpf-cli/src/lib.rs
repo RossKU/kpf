@@ -52,7 +52,7 @@ a reserve and a fee (B.5). What is not built is refused in one shape, REFUSED: .
 legs of two ends on a reserve-backed position. Before
 it signs, each command that enters says what its cell faces, what backs its gain and what it pays by the day.
 
-Trading and the book (docs/ARCHITECTURE-CLEARING.md 15: what a user does)
+Trading and the book (docs/ARCHITECTURE.md 15: what a user does)
   Every command below that sends a transaction takes --funder KEY (who signs and pays the network's fee), --node
     URL or --funding FILE, [--submit] and [--out-dir DIR]. A copy of the command's script is found at the node;
     --script FILE names one. The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small
@@ -107,8 +107,8 @@ Positions (reserve-backed here; the bilateral form's flags are below, under \"Bi
     with --feed-log FILE and no --t0 and no --prices it is of the feed's last reading on the grid (as `tools/feed
     --tick` writes them; docs 15.23; one older than the max delay less 60 DAA is passed over for the next; with a
     node, a newest reading more than 80 DAA old is waited past, two of the feed's intervals at the most, then refused;
-    --no-wait refuses it at once). A reserve-backed position's own kinds are stated by its user; a liquidation and a
-    hand-over by its user or the reserve's holder; a withdrawal from the reserve by its holder; a call by anyone.
+    --no-wait refuses it at once). A reserve-backed position's own kinds are stated by its side A; a liquidation and a
+    hand-over by side A or side B, the reserve's owner; a withdrawal from the reserve by its owner; a call by anyone.
 
 Legs
   leg open         --position FILE --reserve FILE --seed FILE --market M.json --direction long|short --units N

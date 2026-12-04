@@ -1,4 +1,4 @@
-//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 10): what a row of a position's trace would count for a
+//! Research, numbers only (docs/ARCHITECTURE.md 10): what a row of a position's trace would count for a
 //! spot token, and why an option is not counted by a number of its own. No script and no object here.
 //!
 //! A row of a trace is a running sum over the legs at the prices stated. It sums two numbers: side A's gain (which a

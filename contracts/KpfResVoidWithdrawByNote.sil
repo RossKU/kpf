@@ -15,7 +15,7 @@ pragma silverscript ^0.1.0;
 //       disputer has its bond back.
 //
 // A ledger note counts only where it is of a position whose side B is the
-// reserve's holder, because no other is ever applied. A deposit does not count,
+// reserve's owner, because no other is ever applied. A deposit does not count,
 // because it only adds. Whatever such a note there is, its owner saw it coming.
 // A leg is opened by the owner's own signature, and a leg's close and what is
 // owed are written by a statement that waited its dispute period. The legs of a
@@ -26,7 +26,7 @@ pragma silverscript ^0.1.0;
 // Reads: a stated withdrawal, and a ledger note to its reserve. Layouts:
 // docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResVoidWithdrawByNote.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8c.
+// Design: docs/ARCHITECTURE.md, 17.8c.
 contract KpfResVoidWithdrawByNote(int init_version) {
     int version = init_version;
 
@@ -99,7 +99,7 @@ contract KpfResVoidWithdrawByNote(int init_version) {
 
         // The ledger note. It is to this reserve, and it changes what the
         // reserve is asked or what it holds for the worse, and it is applied.
-        // It is a leg's, or what a user is owed, of a position whose side B is
+        // It is a leg's, or what side A is owed, of a position whose side B is
         // the owner.
         if (kind == 6 || kind == 7) {
             // Legs left. Kind 6 is a ledger note that legs left a
@@ -133,7 +133,7 @@ contract KpfResVoidWithdrawByNote(int init_version) {
                 require(int(byte[8](mv.slice(76, 84))) >= amount);
 
                 // A claim. It is of four numbers, none of it paid
-                // (docs/ARCHITECTURE-CLEARING.md, 17.8c). One of nothing ends
+                // (docs/ARCHITECTURE.md, 17.8c). One of nothing ends
                 // no withdrawal.
                 require(amount > 0);
                 require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(7) + p33(key) + i9(amount) + i9(0) + i9(0) + i9(0)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));

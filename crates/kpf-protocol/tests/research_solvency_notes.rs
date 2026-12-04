@@ -1,4 +1,4 @@
-//! Research, numbers only (docs/ARCHITECTURE-CLEARING.md 12, after review 42): the second model of a reserve held to
+//! Research, numbers only (docs/ARCHITECTURE.md 12, after review 42): the second model of a reserve held to
 //! its requirement all the time, with what review 42 found the first had taken for granted.
 //!
 //! - A reserve-backed position holds its user's margin and nothing of the clearing side: the other side is the reserve's

@@ -1,4 +1,4 @@
-//! Review T23, part 2 (docs/ARCHITECTURE-CLEARING.md 15.22): `KpfResCallCloseOneLeg` beside `KpfResCallClose`, at the engine, for the
+//! Review T23, part 2 (docs/ARCHITECTURE.md 15.22): `KpfResCallCloseOneLeg` beside `KpfResCallClose`, at the engine, for the
 //! positions the existing test of round 54 does not make: a token leg alone, an option leg alone before and after its
 //! day, a position whose count says what the legs shown do not. The reviewer's file; the world and the helpers are
 //! `auditT7_second.rs`'s, copied.

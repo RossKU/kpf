@@ -16,7 +16,7 @@ They apply to new and changed scripts. A change that only applies them is a comm
    - `// Entries:` and a line or two for each entry, its name first;
    - `// State:` or `// Reads:` where the script opens an object, with a link to
      `docs/spec/forms.md` for the layouts;
-   - links to the design (`docs/ARCHITECTURE-CLEARING.md` and a section number).
+   - links to the design (`docs/ARCHITECTURE.md` and a section number).
 6. **A paragraph, a comment.** Inside an entry, the code is in paragraphs separated by one
    blank line. Each paragraph that holds an invariant has a short comment above it that names
    the invariant: a label of one to three words and a period, then one or two sentences.

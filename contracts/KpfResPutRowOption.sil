@@ -1,7 +1,7 @@
 pragma silverscript ^0.1.0;
 
 // KpfResPutRowOption puts an option row into a reserve's ledger. No opening of
-// a leg makes a row. The reserve's holder lists a series, here, one row at a
+// a leg makes a row. The reserve's owner lists a series, here, one row at a
 // time. A reserve's option rows and its expiries' leaves are the leaves of a
 // tree of sixty-four places, beside its four futures rows. The tree, a leaf's
 // 138 bytes and the ledger's hash are in the rationale.
@@ -23,7 +23,7 @@ pragma silverscript ^0.1.0;
 // Reads: a reserve. State: the reserve, written again with a row more.
 // Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResPutRowOption.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.6, 17.8j, 2 to 4.
+// Design: docs/ARCHITECTURE.md, 17.6, 17.8j, 2 to 4.
 contract KpfResPutRowOption(int init_version) {
     int version = init_version;
 
@@ -31,7 +31,7 @@ contract KpfResPutRowOption(int init_version) {
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
-    // The tree of option rows (docs/ARCHITECTURE-CLEARING.md, 17.6). A leaf is
+    // The tree of option rows (docs/ARCHITECTURE.md, 17.6). A leaf is
     // the hash of a row under one tag, and a node is the hash of its two halves
     // under another.
     int constant LEAF_TAG = 20;

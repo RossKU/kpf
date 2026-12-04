@@ -1,4 +1,4 @@
-//! Review T13: the position's side, stage 1 (docs/ARCHITECTURE-CLEARING.md 17.8h), at the engine. The reviewer's
+//! Review T13: the position's side, stage 1 (docs/ARCHITECTURE.md 17.8h), at the engine. The reviewer's
 //! tests; its report is docs/audit/REVIEW-T13-rows.md.
 //!
 //! A test named `t13_wN_...` shows the finding WN of the report as it stands (it passes while the finding is

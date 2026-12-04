@@ -1,7 +1,7 @@
 pragma silverscript ^0.1.0;
 
 // KpfResAnswerRowOption answers the point of an option row of a withdrawal's or
-// a call's trace, a point 100 and k (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6).
+// a call's trace, a point 100 and k (docs/ARCHITECTURE.md, 17.8j, 6).
 // After its four rows, a trace says a row of 80 bytes for each leaf of the
 // reserve's tree of option rows, in the tree's order, the head's leaf first. A
 // row holds the leaf's place, the place of its market's price in the list, the
@@ -29,7 +29,7 @@ pragma silverscript ^0.1.0;
 // Reads: a dispute of a withdrawal or a call and the reserve it is of.
 // Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResAnswerRowOption.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8j.
+// Design: docs/ARCHITECTURE.md, 17.8j.
 contract KpfResAnswerRowOption(int init_version) {
     int version = init_version;
 
@@ -40,7 +40,7 @@ contract KpfResAnswerRowOption(int init_version) {
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
-    // The tree of option rows (docs/ARCHITECTURE-CLEARING.md, 17.6). A leaf is
+    // The tree of option rows (docs/ARCHITECTURE.md, 17.6). A leaf is
     // the hash of a row under one tag, and a node is the hash of its two halves
     // under another.
     int constant LEAF_TAG = 20;
@@ -115,7 +115,7 @@ contract KpfResAnswerRowOption(int init_version) {
             // stays in the copy. A quarter of less than 0.1 KAS is no payable
             // amount, and two outputs of less than that fit in no transaction.
             // Then the stater has half at m, in one output, and nobody is paid
-            // for the answer (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // for the answer (docs/ARCHITECTURE.md, 17.8h).
             require(m >= tx.inputs.length);
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
@@ -150,7 +150,7 @@ contract KpfResAnswerRowOption(int init_version) {
         // the fee and what is kept, and the library has as many outputs as
         // inputs. What is kept is half of the bond lost. So a stater that
         // answers the dispute of its own other key loses half a bond a round
-        // (docs/ARCHITECTURE-CLEARING.md, 14.1).
+        // (docs/ARCHITECTURE.md, 14.1).
         int self = this.activeInputIndex;
         byte[32] lib = OpInputCovenantId(self);
         require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
@@ -224,7 +224,7 @@ contract KpfResAnswerRowOption(int init_version) {
         require(at + 100 == point || verdict == 0);
         require(at >= 1);
 
-        // The trace. What is said is a trace (docs/ARCHITECTURE-CLEARING.md,
+        // The trace. What is said is a trace (docs/ARCHITECTURE.md,
         // 17.8b, 17.8j). Its length is held where it is stated.
         require(sd.length >= 184);
         int ne = (sd.length - 184) / 56;
@@ -316,7 +316,7 @@ contract KpfResAnswerRowOption(int init_version) {
                         } else {
                             // An ended expiry. The row is counted by its
                             // expiry's leaf, `leafd` at `pd`
-                            // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 6). The
+                            // (docs/ARCHITECTURE.md, 17.8j, 6). The
                             // value `dw` is 1 where the leaf counts the row, 2
                             // where the answer is wrong, and 0 where the row
                             // counts as one of an expiry to come. A leaf
@@ -476,8 +476,8 @@ contract KpfResAnswerRowOption(int init_version) {
                                         int least = wl;
                                         if (wu < least) { least = wu; }
 
-                                        // What is asked. Where the clearing
-                                        // side wrote, what the row alone is
+                                        // What is asked. Where side B
+                                        // wrote, what the row alone is
                                         // asked is its worth at the worse end
                                         // less the same at the price. Where it
                                         // holds, it is its worth at the price

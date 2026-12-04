@@ -29,7 +29,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: an epoch table of the committee (KpfEpochTable), shown by its attest.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8g (A and B).
+// Design: docs/ARCHITECTURE.md, 17.8g (A and B).
 contract KpfPriceWriteExpiry(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_SUF, byte[4] ATTEST_TAG, byte[2] DAY_PRE, byte[103] DAY_SUF, int init_version) {
     int version = init_version;
 

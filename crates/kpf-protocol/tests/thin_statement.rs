@@ -1,5 +1,5 @@
 //! A statement of a position and its answer (`KpfStmtState`, `KpfStmtApply`, `KpfStmtDispute`,
-//! `KpfStmtVoid`, `KpfStmtAnswerWithdrawTwoLegs`; docs/ARCHITECTURE-CLEARING.md 4): a party states that the position's entries move to
+//! `KpfStmtVoid`, `KpfStmtAnswerWithdrawTwoLegs`; docs/ARCHITECTURE.md 4): a party states that the position's entries move to
 //! prices of its own and that it withdraws what it then has above its floor. Nothing is computed when it is stated;
 //! undisputed it is applied after the dispute period, disputed it is answered by the committee's prices, which the
 //! answer reads in citations of price notes. Every transaction is built, signed and run through `verify::verify`.

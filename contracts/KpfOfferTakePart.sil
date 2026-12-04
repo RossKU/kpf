@@ -2,10 +2,10 @@ pragma silverscript ^0.1.0;
 
 // KpfOfferTakePart takes part of a position that stands offered: whole units of
 // a position of one futures leg. The part goes to the taker's key, with its
-// coins and its price in proportion. The rest stays its user's and is offered
+// coins and its price in proportion. The rest stays side A's and is offered
 // for the rest of the price. The note is as KpfOfferPlace writes it: blake2b of
 // the note's tag 12, the reserve's id, the kind 24, the hash of the position's
-// state, the user's key and the price, each as a push. No price is read. What
+// state, side A's key and the price, each as a push. No price is read. What
 // the part is worth is the taker's to judge. The taking is made at will and for
 // no bond.
 //
@@ -17,7 +17,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve-backed position and its note. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.14, 15.13.
+// Design: docs/ARCHITECTURE.md, 15.14, 15.13.
 contract KpfOfferTakePart(int init_version) {
     int version = init_version;
 
@@ -32,9 +32,10 @@ contract KpfOfferTakePart(int init_version) {
     int constant NOTE_OFFER = 24;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -88,8 +89,8 @@ contract KpfOfferTakePart(int init_version) {
     }
 
     // Opens the reserve-backed position at input j and holds it to its object's
-    // state. It owes its reserve nothing (docs/ARCHITECTURE-CLEARING.md,
-    // 16.18). Its reserve holder's key is not zero, so it is a position and not
+    // state. It owes its reserve nothing (docs/ARCHITECTURE.md,
+    // 16.18). Its side B's key is not zero, so it is a position and not
     // a reserve. An input f landed at or after the time the position next
     // allows an action at will. Returns the time the position writes next. It
     // is the later of the position's own and a max delay after its output
@@ -181,12 +182,12 @@ contract KpfOfferTakePart(int init_version) {
         int c2 = OpCovOutputIdx(id, 2);
 
         // The part. It is the position of the part's units and coins, with the
-        // key `to` in the user's place. It holds at least the part's coins.
+        // key `to` in side A's place. It holds at least the part's coins.
         require(tx.outputs[c0].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, units, c1, mv.slice(0, 1) + byte[](to), wt), slotLen));
         require(tx.outputs[c0].value >= c1);
 
-        // The rest. It is the position of the other units and coins, in the
-        // user's hands. It holds at least what the position held less the
+        // The rest. It is the position of the other units and coins, in
+        // side A's hands. It holds at least what the position held less the
         // part's coins.
         byte[32] h2 = partOf(tb, lg, mv, size - units, coins - c1, mv.slice(0, 33), wt);
         require(tx.outputs[c1o].scriptPubKey == spkOf(rs, h2, slotLen));
@@ -197,7 +198,7 @@ contract KpfOfferTakePart(int init_version) {
         require(tx.outputs[c2].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h2) + mv.slice(0, 33) + i9(price - p1)), slotLen));
         require(tx.outputs[c2].value >= tx.inputs[n].value);
 
-        // The payment. The user's key is paid the price of the part, p1, at the
+        // The payment. Side A's key is paid the price of the part, p1, at the
         // place of the position counted from the end, as every script pays. One
         // output is not two payments.
         int m = tx.outputs.length - 1 - 4 * j;

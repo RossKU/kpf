@@ -1,4 +1,4 @@
-//! The commands of price notes, their citation, and statements of a position (docs/ARCHITECTURE-CLEARING.md 3
+//! The commands of price notes, their citation, and statements of a position (docs/ARCHITECTURE.md 3
 //! and 4a). As every other command: offline unless `--node` is given, nothing submitted without `--submit`, every
 //! transaction verified locally first.
 //!

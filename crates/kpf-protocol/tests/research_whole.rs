@@ -74,7 +74,7 @@ const EPOCH_S: f64 = 300.0;
 const HOUR: usize = 12;
 const DAY_S: f64 = 86_400.0;
 
-// ---- The terms (ARCHITECTURE-CLEARING.md 15.18; DESIGN-COMMITTEE-LIMITS.md 4.1).
+// ---- The terms (ARCHITECTURE.md 15.18; DESIGN-COMMITTEE-LIMITS.md 4.1).
 const LATENESS_S: f64 = 10.0;
 /// The least dispute period: 600 DAA.
 const PERIOD_S: f64 = 60.0;

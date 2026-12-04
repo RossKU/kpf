@@ -327,7 +327,7 @@ later, not in step 2.**
   the whole; one futures leg of 111 bytes appended to the chain (the root takes one hash), the count one more and
   at most six (14.2's six, against Q9), the leg held to its bound (F56: `leg_size_ok`); the counter margins written as the
   two sign them; the coins added by either in the same transaction; the times and the prices as they were. The
-  pattern is the 138 form's `KpfTLegAdd` (1,059 bytes; `ARCHITECTURE-CLEARING.md` 6a, line 443; out of the library
+  pattern is the 138 form's `KpfTLegAdd` (1,059 bytes; `ARCHITECTURE.md` 6a, line 443; out of the library
   by 14.8 and 14.10) and `KpfBackedMerge`'s "equal in everything else" (N8). Option legs are refused (no last day: 4b).
 - **What it costs.** About 1,100 bytes of script; a statement and an answer 112 bytes more a leg (4b: 2,950 bytes
   stated at two legs, 3,286 at five); the sum of six legs at their limits held by the tool (F58: no script has the
@@ -620,7 +620,7 @@ dispute period. No race is left: after any end only the side whose time is free 
 - Bonds for wrong statements; three quarters of a bond a dispute answered; additions racing a partly signed
   hand-over, for fees (not confirmed).
 
-**Found of the covered account as built** (not of this step; recorded here and in `ARCHITECTURE-CLEARING.md`'s
+**Found of the covered account as built** (not of this step; recorded here and in `ARCHITECTURE.md`'s
 open rows): `KpfTCEnd` checks and writes an account's time only where a statement is applied, and a lapse costs
 half a bond; kind 9 is anyone's and held to no time. A user holds off its own step for about half a bond a
 round, apart from a call's step, which goes over. The rule (i) above is its answer; it is a change to the 75.
@@ -800,7 +800,7 @@ larger stake of its counterparty asks a larger cushion. Built: the lesser.
 
 **What the hand-over's time protected (T29-2).** A hand-over posts no bond and says no price. Held to no time, a
 side would hand its side between two of its own keys in every block, and the other side's statements, a step among
-them, would race a new output in every block: the covered form's N1 (`ARCHITECTURE-CLEARING.md` 15.1: "it waits a
+them, would race a new output in every block: the covered form's N1 (`ARCHITECTURE.md` 15.1: "it waits a
 lateness after the last thing done at will") and F104 (15.10 and 15.11: an output's age is no clock, a time
 written in the object is). Dropping the check was not safe; replacing it is: (i) N1's bound is kept on a clock only
 the side moves (its statements and its hand-overs): twice in a row at the most, then a lateness between two

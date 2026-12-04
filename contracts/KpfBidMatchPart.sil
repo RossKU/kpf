@@ -2,7 +2,7 @@ pragma silverscript ^0.1.0;
 
 // KpfBidMatchPart fills what a bid still takes with a part of a position that
 // stands offered, where the position has more units than that. The bid is its
-// bidder's leave and the offer's note its user's, so nobody signs. No price is
+// bidder's leave and the offer's note side A's, so nobody signs. No price is
 // read, and the reserve is not shown.
 //
 // Entries:
@@ -11,8 +11,8 @@ pragma silverscript ^0.1.0;
 //       Anyone sends it. The position is at who[0], the bid at who[1] and the
 //       offer's note at who[2]. `key` to `upto` are the bid's eight fields. The
 //       units are the bid's `left`, fewer than the position's. They go to the
-//       bidder with their part of the coins. The rest stays its user's and is
-//       offered for the rest of the price by a note that is written. The user
+//       bidder with their part of the coins. The rest stays side A's and is
+//       offered for the rest of the price by a note that is written. Side A
 //       is paid the part of `ask`, rounded up. The bid is less by that and by a
 //       fee as a match's, which whoever sends keeps.
 //   release(l, k)
@@ -21,7 +21,7 @@ pragma silverscript ^0.1.0;
 // The position and the bid are held to every line of KpfBidHitPart, and the
 // note to every line of KpfOfferTakePart. Whoever sends chooses nothing.
 // Reads: a reserve-backed position, its offer's note and a bid.
-// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 15.24.
+// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE.md, 15.24.
 contract KpfBidMatchPart(int init_version) {
     int version = init_version;
 
@@ -160,8 +160,8 @@ contract KpfBidMatchPart(int init_version) {
         byte[] bh = i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price);
         require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)));
 
-        // The note. It is the offer of this position as it stands, by its
-        // user's key, at the price `ask`.
+        // The note. It is the offer of this position as it stands, by side A's
+        // key, at the price `ask`.
         require(byte[32](qs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(byte[32](rs.slice(STATE_AT, STATE_AT + 32))) + mv.slice(0, 33) + i9(ask)));
 
         // The units. They are all the bid still takes, whole, and fewer than
@@ -210,7 +210,7 @@ contract KpfBidMatchPart(int init_version) {
         require(p1 >= NOTE_MIN);
         require(ask - p1 >= NOTE_MIN);
 
-        // They cross. The user asked no more for the part than the bid pays.
+        // They cross. Side A asked no more for the part than the bid pays.
         require(p1 <= pay);
 
         // The fee of whoever sends. It is a match's: the terms' least fee of a
@@ -230,7 +230,7 @@ contract KpfBidMatchPart(int init_version) {
         require(tx.outputs[c0].scriptPubKey == spkOf(rs, partOf(tb, lg, mv, units, c1, mv.slice(0, 1) + byte[](key), wt), slotLen));
         require(tx.outputs[c0].value >= c1);
 
-        // The rest. It stays its user's, with the rest of the coins.
+        // The rest. It stays side A's, with the rest of the coins.
         byte[32] h2 = partOf(tb, lg, mv, size - units, coins - c1, mv.slice(0, 33), wt);
         require(tx.outputs[c1o].scriptPubKey == spkOf(rs, h2, slotLen));
         require(tx.outputs[c1o].value >= tx.inputs[j].value - c1);
@@ -245,7 +245,7 @@ contract KpfBidMatchPart(int init_version) {
         require(tx.outputs[c3].scriptPubKey == spkOf(qs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h2) + mv.slice(0, 33) + i9(ask - p1)), slotLen));
         require(tx.outputs[c3].value >= tx.inputs[q].value);
 
-        // The user. It is paid the part of the price at the position's place
+        // Side A. It is paid the part of the price at the position's place
         // from the end.
         int m = tx.outputs.length - 1 - 4 * j;
         require(m >= tx.inputs.length);

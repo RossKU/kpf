@@ -1,4 +1,4 @@
-//! Price notes and their citation (`KpfPriceWrite`, `KpfPriceNote`, `KpfPriceCite`; docs/ARCHITECTURE-CLEARING.md 3): the
+//! Price notes and their citation (`KpfPriceWrite`, `KpfPriceNote`, `KpfPriceCite`; docs/ARCHITECTURE.md 3): the
 //! committee's price for a market and a time is written once under the library's id beside its attest, and any
 //! number of transactions hold, against the commitment of the chain block that accepted that writing, that it was
 //! written. Every transaction is built, signed and run through `verify::verify`; the chain block is one made here

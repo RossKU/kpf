@@ -6,7 +6,7 @@ On paper. Nothing was run (no cargo), nothing but this file was written. The des
 commit `cd0e227` landed during the review and added the paragraph "Step 0, as shown" to 17.8j (the twelve points
 did not change): it is taken into Z10.
 
-**Read:** `docs/ARCHITECTURE-CLEARING.md` 17.2 to 17.8e, 17.8g, 17.8j, 17.9 (to review T3's head);
+**Read:** `docs/ARCHITECTURE.md` 17.2 to 17.8e, 17.8g, 17.8j, 17.9 (to review T3's head);
 `contracts/KpfTShardRow.sil`, `KpfTShardEnd.sil` (whole); `KpfTEnterS.sil` (the entry's body), `KpfTLeft.sil`
 and `KpfTLeftVoid.sil` (the bodies), `KpfTCallPay.sil` (both entries), `KpfTCStep.sil` (lines 96 to 280),
 `KpfTCEnd.sil` (196 to 495), `KpfTCRow.sil` (296 to 415), `KpfTChange.sil` (126 to 150), `KpfTPass.sil`,

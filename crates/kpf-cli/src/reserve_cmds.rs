@@ -1,4 +1,4 @@
-//! The commands of a position of any number of legs and of the reserve (docs/ARCHITECTURE-CLEARING.md 4b and 6a). As
+//! The commands of a position of any number of legs and of the reserve (docs/ARCHITECTURE.md 4b and 6a). As
 //! every other command: offline unless `--node` is given, nothing submitted without `--submit`, every transaction
 //! verified locally first.
 //!
@@ -917,7 +917,7 @@ fn exec_keep(a: &Args, dir: &str, ident: &PosLoaded, sid: [u8; 32], reserve_file
                 // (Step 1, the founder's decision 5: a liquidation on a reserve-backed position is its user's or its reserve's
                 // holder's alone. Executors do not compete for it.)
                 if me != Some(x.a_key) && me != Some(x.b_key) {
-                    println!("keep: a liquidation on {} is due, and is stated by its user or its reserve's holder alone: the funder is neither", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path));
+                    println!("keep: a liquidation on {} is due, and is stated by side A or by side B, its reserve's owner, alone: the funder is neither", std::path::Path::new(path).file_name().and_then(|x| x.to_str()).unwrap_or(path));
                     continue;
                 }
                 if bond > bond_max {
@@ -2188,8 +2188,8 @@ fn tokens_written(a: &Args, b: &OBuilt, keys: &KeySet, sent: bool, at: &[(usize,
 /// `leg token-in`: the user (the funder) puts `--amount` of its tokens `--tokens` (a token's UTXO file) into its
 /// reserve-backed position `--position` as a token leg (docs 16.12: spot as margin): they count as coins at the discount
 /// `--disc` (basis points), priced in units of `--scale` up to `--price-max` KAS. A vault is born for them, under
-/// an id of its own, which owns the tokens from there. The user and the reserve's holder sign (`--key`). The tokens
-/// leave by a statement (`leg token-out`), whose vault note the vault pays (`leg vault-pay`).
+/// an id of its own, which owns the tokens from there. Side A and side B, the reserve's owner, sign (`--key`).
+/// The tokens leave by a statement (`leg token-out`), whose vault note the vault pays (`leg vault-pay`).
 pub fn token_in_cmd(a: &Args) -> R<()> {
     only(a, &["position", "tokens", "amount", "disc", "scale", "price-max", "script"])?;
     let net = network(a)?;
@@ -3864,10 +3864,10 @@ pub fn reserve_call_end_cmd(a: &Args) -> R<()> {
     adone(a, "reserve call-end", &b, &keys, net, &mut node, &l.lib, &[PosObj::Reserve(next)], &["KpfResCallPay"])
 }
 
-/// `position open`: a reserve-backed position between `--a` (the user) and `--b` (the holder of the reserve
-/// `--reserve`) in the reserve's library, through an anchor of its registry, with the user's coins `--a-margin` and no
-/// leg (a reserve-backed position has nothing of a second party's: docs 14.2). Its terms are the reserve's. Both sign: both
-/// keys are given here (`--key` twice).
+/// `position open`: a reserve-backed position between `--a` (side A, in the position) and `--b` (side B, the owner
+/// of the reserve `--reserve`) in the reserve's library, through an anchor of its registry, with side A's coins
+/// `--a-margin` and no leg (a reserve-backed position has nothing of a second party's: docs 14.2). Its terms are the
+/// reserve's. Both sign: both keys are given here (`--key` twice).
 pub fn open_cmd(a: &Args) -> R<()> {
     only(a, &["small", "reserve", "seed", "market1", "a", "b", "a-margin", "dispute-period", "bond-bps", "anchor", "script", "registry", "registry-unchecked", "lib", "lib-unchecked"])?;
     let net = network(a)?;
@@ -3902,9 +3902,9 @@ fn c_state_cmd(a: &Args, title: &str, kind: i64, amount: i64, skip: i64, l: PosL
     let p = stated_prices(a, node, x.t.late_daa, x.legs.len(), "the position")?;
     let s = script_of(a, &l.lib, "KpfStmtState", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
-    // (Who states, step 1: a reserve-backed position's own kinds its user; a liquidation and a sale its user or its reserve's holder.)
+    // (Who states, step 1: a reserve-backed position's own kinds side A; a liquidation and a sale side A or side B, its reserve's owner.)
     if !kpf_protocol::thin::may_state(kind, &x.a_key, &x.b_key, &fk) {
-        return Err(format!("REFUSED: {title} on this position is stated by its user{} alone, and the funder is neither: `KpfStmtState` refuses it", if kind == kpf_protocol::backed::KIND_C_LIQUIDATE || kind == kpf_protocol::backed::KIND_C_TOK_SOLD { " or its reserve's holder" } else { "" }));
+        return Err(format!("REFUSED: {title} on this position is stated by side A{} alone, and the funder is neither: `KpfStmtState` refuses it", if kind == kpf_protocol::backed::KIND_C_LIQUIDATE || kind == kpf_protocol::backed::KIND_C_TOK_SOLD { " or by side B, its reserve's owner," } else { "" }));
     }
     let t0 = stated_t0(a, node, x.t.late_daa)?;
     if kind != kpf_protocol::backed::KIND_C_LIQUIDATE {
@@ -4251,7 +4251,7 @@ pub fn deposit_cmd(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (l, x) = position_of(a, &mut node, net)?;
     if a.get("side").is_some_and(|s| side_of(s) != Ok(kpf_protocol::cross::SIDE_A)) {
-        return Err("REFUSED: a reserve-backed position has nothing of a second party's: its user adds to it (--side a), and the reserve's holder adds to its reserve (reserve deposit)".into());
+        return Err("REFUSED: a reserve-backed position has nothing of a second party's: side A adds to it (--side a), and side B, the reserve's owner, adds to its reserve (reserve deposit)".into());
     }
     let s = script_of(a, &l.lib, "KpfBackedDeposit", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;

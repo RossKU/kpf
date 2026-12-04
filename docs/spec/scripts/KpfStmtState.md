@@ -1,5 +1,7 @@
 # KpfStmtState
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 The text of the comments of `contracts/KpfStmtState.sil` that were longer than a few lines, as they
 stood before the comments were rewritten to `contracts/README.md`.
 
@@ -31,8 +33,8 @@ is not the rule's (review T30, H1). The stater is the key its kind asks, read fr
 | Kind | Stated by |
 |---|---|
 | 5 | the reserve's first key, its owner |
-| 7, 8, 12, 13, 14 | the reserve-backed position's first key, its user |
-| 9, 15 | the user, or the position's second key: the reserve's holder, as `KpfBackedOpenLeg` holds it at every entry |
+| 7, 8, 12, 13, 14 | the reserve-backed position's first key, side A |
+| 9, 15 | side A, or side B, the position's second key: the reserve's owner, as `KpfBackedOpenLeg` holds it at every entry |
 | 11 | anyone |
 | 1 to 4 | not held here (their answers hold the side) |
 
@@ -70,9 +72,9 @@ amount a transaction pays: F102.
 
 The bond of a statement that legs close (kind 8) or that a leg is marked (kind 13) is 5 KAS more
 (`NOTE_BACK`), added after the floors. It is no part of the price of a statement: it is what the one
-ledger note such a statement writes holds for its user, so that the note is an output a block takes many of
-(docs/ARCHITECTURE-CLEARING.md, 15.21). `KpfStmtApply` puts it in the note, and the script that
-applies the note pays it to the user's key; `KpfStmtVoid` and `KpfStmtDisputePoint.lapse` pay it back to the
+ledger note such a statement writes holds for side A, so that the note is an output a block takes many of
+(docs/ARCHITECTURE.md, 15.21). `KpfStmtApply` puts it in the note, and the script that
+applies the note pays it to side A's key; `KpfStmtVoid` and `KpfStmtDisputePoint.lapse` pay it back to the
 stater. A statement of those kinds disputed and answered wrong loses it with the bond.
 
 A sale's bond is no less than a hundredth of what it pays: one that is never applied holds the

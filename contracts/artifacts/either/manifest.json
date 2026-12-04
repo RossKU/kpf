@@ -69,14 +69,14 @@
       "artifact_sha256": "02405dceec5cbc3eaf4c0ec02c4f7b3d43ca4e748730b85b8dbbb8f5805b0a93",
       "script_len": 802,
       "source": "contracts/KpfResOpenBilateral.sil",
-      "source_sha256": "7c2824304290cab8416b82d1c3f6ff3db609bb716ee710a3eb257c7577d15a97"
+      "source_sha256": "7f4e3b81785be6fa870073582f8c5a6f792088fab26dd552c9959a12ee3b811c"
     },
     "KpfResTakeLeg": {
       "artifact": "KpfResTakeLeg.json",
       "artifact_sha256": "5e05efd96799c48f47de45d9e07c668f0bce09522e7d9f729cef5283f821fcec",
       "script_len": 2427,
       "source": "contracts/KpfResTakeLeg.sil",
-      "source_sha256": "b83cbc3c11db9343322dee6722028f6912c9154b1f3cf1c6018adefd097071d2"
+      "source_sha256": "76a71b1442ef2a3b778be7a02235ef63c456e9ab05016c2e2fa9ee4dc6bd9279"
     },
     "KpfResWithdrawBilateral": {
       "artifact": "KpfResWithdrawBilateral.json",

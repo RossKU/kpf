@@ -1,5 +1,5 @@
 //! The holding fee of a position with one side behind a reserve, in numbers (docs/DESIGN-SWITCHES.md, B.5; first
-//! built as docs/ARCHITECTURE-CLEARING.md 15.19): one signed number a unit a day, anchored on the direction; an end
+//! built as docs/ARCHITECTURE.md 15.19): one signed number a unit a day, anchored on the direction; an end
 //! at most 30 days after the clock on every leg with a fee; every count from the clock to the earlier of its time
 //! and the end, rounded down; the bound of a leg whose fee side B pays held in its reserve's basis. What it changes of
 //! a row, a mark, a net, a part, a bid, a call and the reserve's basis. The model alone. No script.

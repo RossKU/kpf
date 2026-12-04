@@ -6,7 +6,7 @@ pragma silverscript ^0.1.0;
 // is
 //   blake2b(push8(12) + push(sid) + push8(13)
 //           + push(the chain of the leg as it was) + push8(its new entry)
-//           + push(the user's key) + push8(what the reserve is asked))
+//           + push(side A's key) + push8(what the reserve is asked))
 // What is asked is what the leg gained between its two entries, as in
 // KpfResApplyMark. Under a call nothing is paid. What is asked is counted in
 // the reserve's first class, which it owes, or in its second class. An IOU says
@@ -21,7 +21,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a called reserve and the ledger note. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 16.3, 17.8c, 17.8e.
+// Design: docs/ARCHITECTURE.md, 16.3, 17.8c, 17.8e.
 contract KpfResApplyMarkCalled(int init_version) {
     int version = init_version;
 
@@ -39,9 +39,10 @@ contract KpfResApplyMarkCalled(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -99,14 +100,14 @@ contract KpfResApplyMarkCalled(int init_version) {
         // sum of the rows' gross units, the hash of the rows, the claims' three
         // numbers and the push of the tree's root. Under a call the ledger
         // note's amount is counted in its class. See
-        // docs/ARCHITECTURE-CLEARING.md, 17.8c.
+        // docs/ARCHITECTURE.md, 17.8c.
         byte[] bk = byte[](books);
         require(blake2b(p33(blake2b(tb + p33(blake2b(bk.slice(0, 9) + p33(byte[32](bk.slice(9, 41))) + bk.slice(68, 101) + p33(blake2b(bk.slice(41, 68))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         require(mv.slice(34, 66) == z32);
 
         // The ledger note. Its state is the note of the mark of this leg as it
-        // was, with the reserve's id, the new entry, the user's key and what is
+        // was, with the reserve's id, the new entry, side A's key and what is
         // asked.
         byte[] lg = byte[](leg);
         require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(13) + p33(blake2b(z32 + lg)) + i9(mark) + p33(key) + i9(asked)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
@@ -149,7 +150,7 @@ contract KpfResApplyMarkCalled(int init_version) {
 
         // The call. Only a called reserve has its ledger notes applied here. A
         // reserve that is not called has them applied by KpfResApplyMark, which
-        // carries nothing of the classes. See docs/ARCHITECTURE-CLEARING.md,
+        // carries nothing of the classes. See docs/ARCHITECTURE.md,
         // 17.8e.
         int owed = int(byte[8](mv.slice(76, 84)));
         int called = int(byte[8](mv.slice(130, 138)));
@@ -186,15 +187,15 @@ contract KpfResApplyMarkCalled(int init_version) {
         owed = owed + a1;
         bk = bk.slice(0, 50) + i9(int(byte[8](bk.slice(51, 59))) + a2) + bk.slice(59, 101);
 
-        // What the note held for its user. What its input holds above a ledger
-        // note's least is the user's. The application of the statement put it
+        // What the note held for side A. What its input holds above a ledger
+        // note's least is side A's. The application of the statement put it
         // there, out of the statement's bond. It is paid to the note's key with
         // what the reserve pays. Less than a ledger note's least is whoever
         // applies the note's, as the note's least is.
         int spare = tx.inputs[n].value - NOTE_MIN;
         if (spare < NOTE_MIN) { spare = 0; }
 
-        // The payment. What is paid goes to the user's key in the last output,
+        // The payment. What is paid goes to side A's key in the last output,
         // at the place every script pays a key at, by its own input.
         if (pay + spare > 0) {
             int m = tx.outputs.length - 1 - 4 * j;
@@ -210,10 +211,10 @@ contract KpfResApplyMarkCalled(int init_version) {
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(bk.slice(0, 9) + p33(byte[32](bk.slice(9, 41))) + bk.slice(68, 101) + p33(blake2b(bk.slice(41, 68))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= v);
 
-        // The IOU. What is counted in a class is written as an IOU to the
-        // user's key, in the second output of the id. It says the first class's
-        // amount and the second class's amount. It holds at least a ledger
-        // note's least. Where nothing is counted, the id has one output only.
+        // The IOU. What is counted in a class is written as an IOU to side A's
+        // key, in the second output of the id. It says the first class's amount
+        // and the second class's amount. It holds at least a ledger note's
+        // least. Where nothing is counted, the id has one output only.
         if (a1 + a2 > 0) {
             require(OpCovOutputCount(id) == 2);
             int c1 = OpCovOutputIdx(id, 1);

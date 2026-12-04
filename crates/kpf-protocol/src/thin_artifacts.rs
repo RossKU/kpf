@@ -129,7 +129,7 @@ pub const NOTE: &str = "KpfPriceNote";
 /// The scripts that take no oracle fees of their own use: they collect them.
 pub const COLLECTORS: [&str; 2] = ["KpfFeeSweep", "KpfFeePay"];
 /// The thin position family's scripts: the form before the position (two legs at most, orders matched in pairs,
-/// docs/ARCHITECTURE-CLEARING.md, 11). They are not in a library (review T18, W1; 29 November 2026): a build with
+/// docs/ARCHITECTURE.md, 11). They are not in a library (review T18, W1; 29 November 2026): a build with
 /// the feature `legacy` writes them in its genesis as before, for that family's tests.
 pub const POSITIONS: [&str; 26] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace"];
 /// Where the source of a script is, under `contracts/`: the thin position family's are in `legacy/positions/`, the

@@ -1,4 +1,4 @@
-//! Review T23, part 1 (docs/ARCHITECTURE-CLEARING.md 17.8f): the upper rate on the gross at the engine, on terms the
+//! Review T23, part 1 (docs/ARCHITECTURE.md 17.8f): the upper rate on the gross at the engine, on terms the
 //! reserves of the other tests never had, and what the claim of S1 holds. The reviewer's file; the world and the helpers
 //! are `auditT18_option_entry.rs`'s, copied.
 #![allow(dead_code, unused_imports, unused_variables, clippy::too_many_arguments, clippy::type_complexity)]

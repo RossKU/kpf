@@ -1,4 +1,4 @@
-//! Review T21: the book (docs/ARCHITECTURE-CLEARING.md 15.13 to 15.16) and the rule of an ended leg after review
+//! Review T21: the book (docs/ARCHITECTURE.md 15.13 to 15.16) and the rule of an ended leg after review
 //! T20's third round (17.8j). `KpfTBid*`, `KpfOfferTakePart.take`, `KpfBackedNet`, `KpfBackedExpireLeg`, and what a payload
 //! publishes. A test named `t21_zN_...` asserts an open defect (its message begins "ZN is open:"); one named
 //! `t21_held_...` is something that was tried and held. The report: docs/audit/REVIEW-T21-board.md.

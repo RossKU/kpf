@@ -514,12 +514,12 @@ This model was written for the position family. It does not yet cover, and is to
 - **the account family** (covered accounts, shards, the board: the default library of 75). Its largest known
   exposure is no finding of a script but a property of the design: a statement nobody disputes within the
   dispute period is applied as it says, and on a covered account its notes are paid by the shard, that is by
-  every user's cover (`ARCHITECTURE-CLEARING.md` open rows X13, with X11 and X12). A shard is as safe as the
+  every user's cover (`ARCHITECTURE.md` open rows X13, with X11 and X12). A shard is as safe as the
   watching of every account it covers;
 - **the account of two** (`DESIGN-BILATERAL-STEP1.md`, `-STEP2.md`; the feature `two`, the testnet only): a false
   statement nobody disputes takes the other side's margin and no more; only the two keys state;
 - **the committee**: a quorum that lies is unbounded in both families, and a silent one ends right statements
-  that are disputed (`DESIGN-BILATERAL.md` 11.3; `ARCHITECTURE-CLEARING.md` 15.29, research only).
+  that are disputed (`DESIGN-BILATERAL.md` 11.3; `ARCHITECTURE.md` 15.29, research only).
 
 There is no runbook for either family. Reviews T23 and later are recorded in the design documents' own sections
 and have no file under `docs/audit/`. (Corrected the same day: Y12 and Y13 were read by review T21, and T29-7's correction by T29's third round.)

@@ -1,5 +1,7 @@
 # KpfBackedAnswerOpenLeg
 
+> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+
 The reasons behind `contracts/KpfBackedAnswerOpenLeg.sil`. The story of an entry as a whole is in
 `docs/spec/scripts/KpfBackedOpenLeg.md`.
 

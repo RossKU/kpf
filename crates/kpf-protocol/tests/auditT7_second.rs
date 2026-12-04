@@ -1,5 +1,5 @@
 //! Review T7 (docs/audit/REVIEW-T7-second.md): the second class of claims and the row's gate
-//! (docs/ARCHITECTURE-CLEARING.md 17.8c, pieces (b) and (c)), at the script engine. The reviewer's file: its world
+//! (docs/ARCHITECTURE.md 17.8c, pieces (b) and (c)), at the script engine. The reviewer's file: its world
 //! and helpers are its own (after `thin_withdraw.rs`, by way of `auditT3_legtime.rs`).
 #![allow(dead_code, unused_imports)]
 

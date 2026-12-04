@@ -1,11 +1,11 @@
-//! A reserve's ledger as a tree (docs/ARCHITECTURE-CLEARING.md 17.6, 17.10): the model, with no script yet. The rows
+//! A reserve's ledger as a tree (docs/ARCHITECTURE.md 17.6, 17.10): the model, with no script yet. The rows
 //! are the leaves of a tree of a fixed depth; their order is the order of their keys, kept as a list (each leaf
 //! names the key of the leaf after it), not their places in the tree.
 //!
 //! - A [`Key`] is written plain, 60 bytes: the underlying's market, the expiry, what the row is of (futures, calls,
 //!   puts) and the strike. It says no committee: a reserve has one, in its id. An underlying is its market.
 //! - A [`Row`] is a key, its market's scale and price's limit (one of each a market: a market's rows have its
-//!   futures row's), the clearing side's net units, the gross, what its legs were opened at (kept for a row with
+//!   futures row's), side B's net units, the gross, what its legs were opened at (kept for a row with
 //!   an expiry only), and the hash of the key of the leaf after it. Its leaf is its hash under a tag of its own.
 //! - The head leaf, of the key of nothing, is in every tree: no tree is empty, and every row has a leaf before it.
 //!   It is below every key by rule, not by its numbers.
@@ -131,10 +131,10 @@ pub struct Row {
     /// Its market's scale and price's limit: one of each a market.
     pub scale: i64,
     pub price_max: i64,
-    /// The clearing side's net units, and the gross.
+    /// Side B's net units, and the gross.
     pub net: i64,
     pub gross: i64,
-    /// What the row's legs were opened at, signed as the clearing side's: kept for a row with an expiry (what a call
+    /// What the row's legs were opened at, signed as side B's: kept for a row with an expiry (what a call
     /// counts it at where its expiry's price was never written); nothing for a futures row, whose legs' entries are
     /// in the one number over all rows.
     pub entered: i64,
@@ -369,7 +369,7 @@ impl Ledger {
         self.leaves.iter().position(|l| l.is_none())
     }
 
-    /// A row's numbers changed by a leg that is opened (the clearing side's units, the leg's size, what it was
+    /// A row's numbers changed by a leg that is opened (side B's units, the leg's size, what it was
     /// opened at) or, with the three the other way, by one that leaves. What the legs were opened at is kept
     /// in a row with an expiry only.
     pub fn moved(&self, key: &Key, net: i64, gross: i64, entered: i64) -> Result<Ledger> {

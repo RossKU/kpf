@@ -5,7 +5,7 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   pay(who, ageb, slotLen, terms, rows, gbook, moving, key, amount)
-//       Anyone pays it. `amount` is what the IOU says, for the user's key. An
+//       Anyone pays it. `amount` is what the IOU says, for side A's key. An
 //       IOU of more than the reserve owes is spent and nothing is paid. Any
 //       other IOU is paid only while the reserve is not called, for the call's
 //       own script pays every IOU the same share.
@@ -14,7 +14,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a reserve and an IOU. Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResApplyLeft.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a, 13, 14.2, 14.6, 17.8e.
+// Design: docs/ARCHITECTURE.md, 4b, 6a, 13, 14.2, 14.6, 17.8e.
 contract KpfResPayIou(int init_version) {
     int version = init_version;
 
@@ -30,9 +30,10 @@ contract KpfResPayIou(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -96,7 +97,7 @@ contract KpfResPayIou(int init_version) {
         require(mv.slice(34, 66) == z32);
 
         // The IOU. It is of the reserve's id, and it holds an amount above
-        // nothing for the user's key.
+        // nothing for side A's key.
         require(amount > 0);
         require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(REST) + p33(key) + i9(amount) + i9(0) + i9(0) + i9(0)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
 
@@ -126,7 +127,7 @@ contract KpfResPayIou(int init_version) {
             require(pay > 0);
             // What is paid is owed no more.
             owed = owed - pay;
-            // The payment. The user's key is paid what is paid, at an output
+            // The payment. Side A's key is paid what is paid, at an output
             // past the places of the inputs. Its place is counted from the last
             // output, four for each place of the reserve.
             int m = tx.outputs.length - 1 - 4 * j;

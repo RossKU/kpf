@@ -6,7 +6,7 @@ What the project is, in one page: [`../README.md`](../README.md). Where it is me
 ## Where to start
 
 - [`GOAL.md`](GOAL.md): the direction. A clearing network of bilateral positions.
-- [`ARCHITECTURE-CLEARING.md`](ARCHITECTURE-CLEARING.md): the design that is built, section by section, with
+- [`ARCHITECTURE.md`](ARCHITECTURE.md): the design that is built, section by section, with
   what each review found and what was done. Long; section 15 is what a user meets (a hand-over, the book,
   copies of scripts, an offer and a bid matched by anyone), section 16 the goal's rows.
 - [`../contracts/README.md`](../contracts/README.md): the scripts, what to audit, a map of every one.

@@ -1,7 +1,7 @@
 pragma silverscript ^0.1.0;
 
 // KpfBackedAnswerSplit answers the point 0 of a split, one reserve-backed
-// position made two. The user states (kind 12 of KpfStmtState) that the leg
+// position made two. Side A states (kind 12 of KpfStmtState) that the leg
 // `skip` leaves the position for a position of its own, with `amount` of the
 // coins, at prices stated one a leg.
 //
@@ -24,13 +24,13 @@ pragma silverscript ^0.1.0;
 //   and the tolerance of the leg's notional, and what it lost.
 // Applied, it writes two positions under the one id. The one that stays has the
 // legs without the leg, the coins less the amount, a leg fewer counted and the
-// time a statement of the user's writes. The new one has the leg at its entry,
+// time a statement of side A's writes. The new one has the leg at its entry,
 // the amount, one leg counted, and the same keys, terms, periods, reserve and
 // times. No note is written. The reserve's ledger is as they were, and the
 // reserve is not shown.
 //
 // Reads: a statement of a reserve-backed position, disputed at the point 0.
-// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 16.2.
+// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE.md, 16.2.
 contract KpfBackedAnswerSplit(int init_version) {
     int version = init_version;
 
@@ -89,7 +89,7 @@ contract KpfBackedAnswerSplit(int init_version) {
     // bond is lost. A quarter goes to the stater, as the last output, and a
     // quarter to whoever answered, as the one before. Half stays in this
     // script's copy, so a stater that answers the dispute of its own other key
-    // loses half a bond a round (docs/ARCHITECTURE-CLEARING.md, 14.1). Wrong.
+    // loses half a bond a round (docs/ARCHITECTURE.md, 14.1). Wrong.
     // The position is as it was before the statement. The disputer's bond goes
     // back, as the output before the last. Half of the stater's goes to whoever
     // answered, as the last. The other half stays in the copy.
@@ -113,7 +113,7 @@ contract KpfBackedAnswerSplit(int init_version) {
             // Two outputs of less than 0.1 KAS fit in no transaction. Where a
             // quarter of the bond is less than that, the stater has half, in
             // one output, and nobody is paid for the answer
-            // (docs/ARCHITECTURE-CLEARING.md, 17.8h).
+            // (docs/ARCHITECTURE.md, 17.8h).
             if (bond / 4 >= 10000000) {
                 require(m - 1 >= tx.inputs.length);
                 half = bond / 4;
@@ -215,11 +215,11 @@ contract KpfBackedAnswerSplit(int init_version) {
         if (ls < 0) { ok = 0; }
 
         // The tokens. What the token legs that stay count, as coins, is not
-        // below nothing (docs/ARCHITECTURE-CLEARING.md, 16.12).
+        // below nothing (docs/ARCHITECTURE.md, 16.12).
         int tk = int(byte[8](row.slice(48, 56)));
         if (tk < 0) { ok = 0; }
 
-        // The coins. They are the user's coins. A position that owes does not
+        // The coins. They are side A's coins. A position that owes does not
         // split, because its second margin is not zero.
         int coins = int(byte[8](mv.slice(67, 75)));
         if (int(byte[8](mv.slice(76, 84))) != 0) { ok = 0; }
@@ -229,7 +229,7 @@ contract KpfBackedAnswerSplit(int init_version) {
         int g = int(byte[8](tb.slice(G_AT, G_AT + 8)));
         int up = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + g;
 
-        // The head of the statement (docs/ARCHITECTURE-CLEARING.md, 17.8h). The
+        // The head of the statement (docs/ARCHITECTURE.md, 17.8h). The
         // rate, the tolerance and T that its rows computed with are the terms'
         // and the position's, or the end is wrong.
         if (int(byte[8](said.slice(48, 56))) != up) { ok = 0; }
@@ -246,14 +246,14 @@ contract KpfBackedAnswerSplit(int init_version) {
         }
 
         // The times. Where a position has its counter margins, the position has
-        // the legs counted and the time before which the user states nothing
-        // again. A statement of the user's writes its own time and twice the
+        // the legs counted and the time before which side A states nothing
+        // again. A statement of side A's writes its own time and twice the
         // longest a statement lives, the max delay and two dispute periods.
         int count = int(byte[8](mv.slice(121, 129)));
         int quiet = int(byte[8](mv.slice(130, 138)));
         int when = t0 + 2 * (int(byte[8](mv.slice(94, 102))) + 2 * int(byte[8](mv.slice(103, 111))));
 
-        // The statement. It is the user's, at or after the position's time. It
+        // The statement. It is side A's, at or after the position's time. It
         // names one leg of the trace, with coins of the position's.
         if (byte[](stater) != mv.slice(1, 33)) { ok = 0; }
         if (t0 < quiet) { ok = 0; }
@@ -277,7 +277,7 @@ contract KpfBackedAnswerSplit(int init_version) {
             // The new one. The amount, less a ledger note's least, is at least
             // what the leg that moves can lose alone at either end of a move of
             // the rate, its premium, and what it lost
-            // (docs/ARCHITECTURE-CLEARING.md, 17.4, 17.8i). An option moves
+            // (docs/ARCHITECTURE.md, 17.4, 17.8i). An option moves
             // with its premium.
             int lost = 0;
             if (gl < 0) { lost = 0 - gl; }
@@ -286,7 +286,7 @@ contract KpfBackedAnswerSplit(int init_version) {
 
         // What is written. The one that stays is the position without the leg,
         // with the coins less the amount, a leg fewer counted and the time a
-        // statement of the user's writes. The new one is the leg at its entry,
+        // statement of side A's writes. The new one is the leg at its entry,
         // with the amount and one leg counted. Both have the same keys, terms,
         // periods, reserve and other times. `outs` is the hash of the two.
         if (ok == 1) {

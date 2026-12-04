@@ -1,4 +1,4 @@
-//! Review T18: an option enters and leaves a reserve's books, at the engine (docs/ARCHITECTURE-CLEARING.md 17.8j,
+//! Review T18: an option enters and leaves a reserve's books, at the engine (docs/ARCHITECTURE.md 17.8j,
 //! steps B1 to B3). The reviewer's tests; its report is docs/audit/REVIEW-T18-option-entry.md. The world and its
 //! helpers are `thin_withdraw.rs`'s and `auditT17_dated_rows.rs`'s, copied.
 //!

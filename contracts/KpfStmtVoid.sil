@@ -33,9 +33,9 @@ contract KpfStmtVoid(int init_version) {
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
-    // What a ledger note of legs or of a mark holds for its user. It is in the
+    // What a ledger note of legs or of a mark holds for side A. It is in the
     // bond of the statement that writes the note
-    // (docs/ARCHITECTURE-CLEARING.md, 15.21).
+    // (docs/ARCHITECTURE.md, 15.21).
     int constant NOTE_BACK = 500000000;
     // What whoever ends a late statement on a bilateral position is paid, or
     // the stake where that is less. A block takes an output of it.

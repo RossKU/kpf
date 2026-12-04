@@ -18,14 +18,14 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a reserve and a ledger note of legs. Layouts: docs/spec/forms.md.
 // Rationale: docs/spec/scripts/KpfResApplyLeft.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4b, 6a, 13, 14.2, 14.6, 17.8e, 17.8j.
+// Design: docs/ARCHITECTURE.md, 4b, 6a, 13, 14.2, 14.6, 17.8e, 17.8j.
 contract KpfResVoidLeftOption(int init_version) {
     int version = init_version;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
-    // The tree of option rows (docs/ARCHITECTURE-CLEARING.md, 17.6). A leaf is
+    // The tree of option rows (docs/ARCHITECTURE.md, 17.6). A leaf is
     // the hash of a row under one tag, and a node is the hash of its halves
     // under another.
     int constant LEAF_TAG = 20;
@@ -39,9 +39,10 @@ contract KpfResVoidLeftOption(int init_version) {
     int constant DIR_SHORT = 2;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 

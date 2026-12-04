@@ -14,7 +14,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // State: a statement, as KpfStmtState writes it (changeHash below).
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.1. The statement is KpfStmtState's.
+// Design: docs/ARCHITECTURE.md, 14.1. The statement is KpfStmtState's.
 contract KpfStmtApply(int init_version) {
     int version = init_version;
 
@@ -23,9 +23,9 @@ contract KpfStmtApply(int init_version) {
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
     int constant CHANGE_TAG = 10;
-    // What a ledger note of legs or of a mark holds for its user. It is in the
+    // What a ledger note of legs or of a mark holds for side A. It is in the
     // bond of the statement that writes the note
-    // (docs/ARCHITECTURE-CLEARING.md, 15.21).
+    // (docs/ARCHITECTURE.md, 15.21).
     int constant NOTE_BACK = 500000000;
 
     // A push of 32 bytes.
@@ -148,7 +148,7 @@ contract KpfStmtApply(int init_version) {
         int m = tx.outputs.length - 1 - 4 * j;
         require(m - (n - 1) >= tx.inputs.length);
 
-        // What a ledger note holds for its user. The bond of a statement that
+        // What a ledger note holds for side A. The bond of a statement that
         // closes legs (8) or that a leg is marked (13) is NOTE_BACK more than
         // the rule's, as KpfStmtState counts it. The rule writes one note, in
         // the entry after the first. That note holds NOTE_BACK besides its
@@ -180,7 +180,7 @@ contract KpfStmtApply(int init_version) {
         require(OpCovOutputCount(id) == under);
 
         // The note's part. The note of the entry after the first is at the last
-        // output, and it holds its value and what it holds for its user.
+        // output, and it holds its value and what it holds for side A.
         if (back > 0) {
             require(tx.outputs[m].value >= int(byte[8](outs.slice(74, 82))) + back);
         }

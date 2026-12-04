@@ -11,7 +11,7 @@ pragma silverscript ^0.1.0;
 //       names it, names what it named. The value `r` is the market's futures
 //       row among the four. It counts a leaf less, and it is the empty row
 //       where it counts none and has no unit. An option row, of no unit and
-//       nothing entered, is taken out by the reserve's holder (`mode` 0, signed
+//       nothing entered, is taken out by the reserve's owner (`mode` 0, signed
 //       `s`). It is taken out by anyone once its expiry's leaf, `leafd` at
 //       `pd`, is written (`mode` 1), or by anyone where the reserve is called
 //       (`mode` 2). An expiry's leaf is taken out by anyone, where the leaf
@@ -20,7 +20,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a reserve. State: the reserve, written again with a leaf less.
 // Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 17.8j, 2 to 4.
+// Design: docs/ARCHITECTURE.md, 17.8j, 2 to 4.
 contract KpfResRemoveRowOption(int init_version) {
     int version = init_version;
 
@@ -28,7 +28,7 @@ contract KpfResRemoveRowOption(int init_version) {
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
-    // The tree of option rows (docs/ARCHITECTURE-CLEARING.md, 17.6). A leaf is
+    // The tree of option rows (docs/ARCHITECTURE.md, 17.6). A leaf is
     // the hash of a row under one tag, and a node is the hash of its two halves
     // under another.
     int constant LEAF_TAG = 20;
@@ -217,7 +217,7 @@ contract KpfResRemoveRowOption(int init_version) {
             require(of == 1 || of == 2);
             require(lr.slice(78, 105) == z9 + z9 + z9);
 
-            // Who takes it out. The reserve's holder may, by `mode` 0. Anyone
+            // Who takes it out. The reserve's owner may, by `mode` 0. Anyone
             // may once its expiry's leaf is written, by `mode` 1, or where the
             // reserve is called, by `mode` 2.
             if (mode == 0) {

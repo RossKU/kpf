@@ -460,7 +460,7 @@ of the library.
 
 ## 13. The architecture's order, run through (25 November 2026)
 
-The six steps of `ARCHITECTURE-CLEARING.md` 9, in one pass. The form changed on the way, at the owner's questions:
+The six steps of `ARCHITECTURE.md` 9, in one pass. The form changed on the way, at the owner's questions:
 a citation is no longer beside every operation.
 
 **Why.** Two rules set before this research do not fit a citation on every use: the committee signs when it is
@@ -503,7 +503,7 @@ its storage mass, and with two copies 7 KAS.
   the rule at no price near its own, applies one nobody disputed, and ends its own dispute that nobody answered
   (live run 18).
 - **A statement nobody could answer locks an object for nothing**, because a lapse returns both bonds. Six were
-  found and closed (the table of `ARCHITECTURE-CLEARING.md` 4b). The rule that came of it: every statement that
+  found and closed (the table of `ARCHITECTURE.md` 4b). The rule that came of it: every statement that
   can be made has a script that answers it right or wrong, or it cannot be made.
 - **A price stated must be near the committee's even where nobody's worth depends on it.** A take moves the
   entries, and an exit settles at the entries: entries moved from the truth would pay whoever moved them, were the
@@ -525,10 +525,10 @@ its storage mass, and with two copies 7 KAS.
 - For a position: opening it on the chain (the scripts take it, no builder or command makes one), a close, an
   exit's refutation, the match and the replacement into one, and an answer at once.
 - The reserve is scripts (the reserve, reserve-backed positions, the notes between them and the stated withdrawal: nine scripts,
-  `ARCHITECTURE-CLEARING.md` 6a), at the engine only; reviewed once (round 32, no new finding, with what it did
-  not reach listed there). The commands exist and ran offline as one story (`ARCHITECTURE-CLEARING.md` 6b); no
+  `ARCHITECTURE.md` 6a), at the engine only; reviewed once (round 32, no new finding, with what it did
+  not reach listed there). The commands exist and ran offline as one story (`ARCHITECTURE.md` 6b); no
   executor watches a position or a reserve, and nothing of it ran at a node.
-- Of the rest of the goal (`ARCHITECTURE-CLEARING.md` 10): the handing over of a side, the move of a leg between
+- Of the rest of the goal (`ARCHITECTURE.md` 10): the handing over of a side, the move of a leg between
   two positions under one reserve, and options as legs are scripts, at the engine only and not reviewed. Spot as
   margin is numbers only; the clearing side passing to another clearing party is a design.
 - What the default costs in capital: a withdrawal, a liquidation and a call wait the dispute period, so the cover is the

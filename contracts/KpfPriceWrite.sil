@@ -20,7 +20,7 @@ pragma silverscript ^0.1.0;
 // Reads: an epoch table of the committee, spent by its attest. It writes a
 // KpfPriceNote. The note's state is blake2b(push8(9) + push(rid) + push(mkt) +
 // push8(t0) + push8(price) + push8(spread)).
-// Design: docs/ARCHITECTURE-CLEARING.md, 3.
+// Design: docs/ARCHITECTURE.md, 3.
 contract KpfPriceWrite(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_SUF, byte[4] ATTEST_TAG, byte[2] NOTE_PRE, byte[1] NOTE_MID, byte[55] NOTE_SUF, int init_version) {
     int version = init_version;
 

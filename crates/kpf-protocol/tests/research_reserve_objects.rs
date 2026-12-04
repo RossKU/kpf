@@ -1,4 +1,4 @@
-//! Step 4 of the architecture's order (`docs/ARCHITECTURE-CLEARING.md` 6 and 9): the reserve with objects, before any
+//! Step 4 of the architecture's order (`docs/ARCHITECTURE.md` 6 and 9): the reserve with objects, before any
 //! script. R4 (`research_reserve.rs`) held in plain numbers; here the reserve is a reserve with a state of its own,
 //! positions name the reserve that covers them, and every operation is one transaction on the objects it spends, which
 //! is refused or changes them. Nothing touches two objects at once but by a note: a closing position leaves the reserve

@@ -1,12 +1,12 @@
 pragma silverscript ^0.1.0;
 
 // KpfBackedMerge makes one reserve-backed position of two reserve-backed
-// positions of one user under one reserve. The user signs.
+// positions of one side A under one reserve. Side A signs.
 //
 // Entries:
 //   merge(who, ageb, slotLen, terms, legs1, moving1, legs2, moving2,
 //         sfixed, smoving, s)
-//       The user signs (s). `who` holds the places of the first position, the
+//       Side A signs (s). `who` holds the places of the first position, the
 //       second one and the reserve. The legs of the first and then of the
 //       second (six at most) become the legs of one position, with the coins of
 //       both and the later of each of the two times. The reserve is shown, and
@@ -23,7 +23,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: two reserve-backed positions and their reserve. Layouts:
 // docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.2.
+// Design: docs/ARCHITECTURE.md, 15.2.
 // Rationale: docs/spec/scripts/KpfBackedMerge.md.
 contract KpfBackedMerge(int init_version) {
     int version = init_version;
@@ -37,9 +37,10 @@ contract KpfBackedMerge(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -109,7 +110,7 @@ contract KpfBackedMerge(int init_version) {
         byte[] tb = byte[](terms);
         byte[] z8 = byte[](0 as byte[8]);
 
-        // One user, one reserve. The two positions are the same but for their
+        // One side A, one reserve. The two positions are the same but for their
         // coins, their count and their two times. B's key is a key, so neither
         // is a reserve, and neither owes anything. The number ageb is at least
         // the max delay of the positions.
@@ -129,8 +130,8 @@ contract KpfBackedMerge(int init_version) {
         require(sm.slice(138, 171) == m1.slice(138, 171));
         require(sm.slice(130, 138) == z8);
 
-        // The owner. The clearing party of the positions is the reserve's
-        // holder. Two keys that are not the owner's could open positions that
+        // The owner. Side B of the positions is the reserve's owner. Two
+        // keys that are not the owner's could open positions that
         // say its id, and would spend the reserve by merging them.
         require(m1.slice(33, 66) == sm.slice(0, 33));
 
@@ -164,11 +165,11 @@ contract KpfBackedMerge(int init_version) {
         require(blake2b(p33(blake2b(tb + p33(g1))) + m1) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         require(blake2b(p33(blake2b(tb + p33(g2))) + m2) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
 
-        // Who signs. The user signs. Both positions have the same user's key.
+        // Who signs. Side A signs. Both positions have the same side A key.
         signedBy(s, m1.slice(1, 33));
 
         // The sums. The coins of both stay within MARGIN_MAX. Of each of the
-        // two times the later is kept. They are the time before which the user
+        // two times the later is kept. They are the time before which side A
         // states nothing and the time an action at will is next allowed.
         int coins = int(byte[8](m1.slice(67, 75))) + int(byte[8](m2.slice(67, 75)));
         require(coins <= MARGIN_MAX);

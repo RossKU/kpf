@@ -9,9 +9,9 @@ pragma silverscript ^0.1.0;
 // Entries:
 //   state(who, ageb, slotLen, terms, root, moving, rows, gbook, smoving, seed,
 //         cmt, t0, said, outs, f, s1, s2)
-//       The reserve's holder, who is the position's second key, signs first
-//       (s2). The user signs last (s1) and lands it. A statement that lands
-//       late is its user's. `said` shows the coins added, the row, the leg and
+//       Side B, the reserve's owner and the position's second key, signs first
+//       (s2). Side A signs last (s1) and lands it. A statement that lands
+//       late is side A's. `said` shows the coins added, the row, the leg and
 //       the position's trace. `seed` is what the reserve's id is the hash of
 //       beside its committee, its terms and its periods.
 //   release(l, k)
@@ -19,7 +19,7 @@ pragma silverscript ^0.1.0;
 //
 // Reads: a reserve-backed position and its reserve. Layouts:
 // docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.3.
+// Design: docs/ARCHITECTURE.md, 14.3.
 // Rationale: docs/spec/scripts/KpfBackedOpenLeg.md.
 contract KpfBackedOpenLeg(int init_version) {
     int version = init_version;
@@ -142,7 +142,7 @@ contract KpfBackedOpenLeg(int init_version) {
         // The position and its reserve. Each state is the one its object
         // carries. The reserve has no second key, and its owner is the
         // position's second key. Both have the same reserve id. The reserve is
-        // not called, and the position has nothing of a second party's.
+        // not called, and the position holds nothing of side B's.
         require(blake2b(p33(blake2b(tb + p33(root))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm) == byte[32](ss.slice(STATE_AT, STATE_AT + 32)));
         require(sm.slice(34, 66) == z32);
@@ -208,7 +208,7 @@ contract KpfBackedOpenLeg(int init_version) {
 
         // The futures leg. The leg's second push says the time it was opened,
         // which is the statement's. Then it says nothing, its fee a unit a day
-        // and its end. See docs/ARCHITECTURE-CLEARING.md, 17.2, and
+        // and its end. See docs/ARCHITECTURE.md, 17.2, and
         // docs/DESIGN-SWITCHES.md, B.5.
         require(t0 >= 0);
         require(lg.slice(34, 50) == byte[](t0 as byte[8]) + z8);
@@ -317,14 +317,14 @@ contract KpfBackedOpenLeg(int init_version) {
         // own entry, and the leg's bound. Or the row is asked no more with the
         // leg and its bound than without them.
         // So an owner's leg of any size, opened to bring a call about, is paid
-        // for first. See docs/ARCHITECTURE-CLEARING.md, 17.8c.
+        // for first. See docs/ARCHITECTURE.md, 17.8c.
         int gt = iAt(tb, 19);
         int gn = iAt(tb, 10) + gt;
         int gg = (iAt(tb, 10) - 3 * gt) / 2;
         if (gg < 0) { gg = 0; }
         // The upper level of the rate on the gross: half of it and the lower
         // rate on the net together, and the tolerance more at the least (S1).
-        // See docs/ARCHITECTURE-CLEARING.md, 17.8f.
+        // See docs/ARCHITECTURE.md, 17.8f.
         if (gn - gt - gt >= gg + gt + gt) { gg = (gg + gn - gt - gt + 1) / 2; } else { gg = gg + gt; }
         int an = rn;
         if (an < 0) { an = 0 - an; }
@@ -341,7 +341,7 @@ contract KpfBackedOpenLeg(int init_version) {
 
         // The ledger. The row is written with the leg. The sum of the rows'
         // gross units, which is in the ledger's hash, grows by the size. See
-        // docs/ARCHITECTURE-CLEARING.md, 17.8a.
+        // docs/ARCHITECTURE.md, 17.8a.
         rw = rw.slice(0, 105 * r) + head + byte[](0x08) + byte[](rn as byte[8]) + byte[](0x08) + byte[](rg as byte[8]) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
         gb = byte[](0x08) + byte[]((int(byte[8](gb.slice(1, 9))) + size) as byte[8]) + gb.slice(9, 69);
 
@@ -383,7 +383,7 @@ contract KpfBackedOpenLeg(int init_version) {
         require(tx.outputs[c0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](changeHash(position, 10, t0, blake2b(said), blake2b(ob), bond, byte[32](mv.slice(1, 33)), iAt(mv, DISPUTE_AT), iAt(mv, LATE_AT), held)) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c0].value >= held + bond);
 
-        // Who signs. The user and the reserve's holder sign.
+        // Who signs. Side A and side B, the reserve's owner, sign.
         byte[] b1 = byte[](s1);
         require(b1.length == 65);
         require(b1[64] == SIGHASH_ALL);

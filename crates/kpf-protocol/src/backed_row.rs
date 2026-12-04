@@ -1,4 +1,4 @@
-//! The row of a reserve-backed position's trace as `docs/ARCHITECTURE-CLEARING.md` 17.8h and 17.8i have it: 256
+//! The row of a reserve-backed position's trace as `docs/ARCHITECTURE.md` 17.8h and 17.8i have it: 256
 //! bytes, twenty-four numbers and two chains, and the head of a statement that the rows compute with. The model of
 //! the row's arithmetic, with the scripts' integers. Not yet what the scripts read: the row that is built is
 //! `thin::Row` (120 bytes) and `backed::c_row_after`; this takes its place with stage 1 of 17.8h.

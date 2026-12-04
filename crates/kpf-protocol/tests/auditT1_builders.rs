@@ -8549,7 +8549,7 @@ fn t1b_r46_a_disputer_of_an_honest_draws_row_loses_its_bond_not_the_owners() {
 }
 
 // ================================================================================================================
-// Round 47. Stage 3 of docs/ARCHITECTURE-CLEARING.md 13: a reserve-backed position's own statements (kinds 7 to 9;
+// Round 47. Stage 3 of docs/ARCHITECTURE.md 13: a reserve-backed position's own statements (kinds 7 to 9;
 // `KpfBackedAnswerRow`, `KpfBackedAnswerWithdrawClose`; the note that legs left, which now holds what the position paid).
 
 use kpf_protocol::backed::{c_row_judged, chain_of_one, COutcome, CSaid, ALL, KIND_C_LEG_CLOSE, KIND_C_LIQUIDATE, KIND_C_WITHDRAW};

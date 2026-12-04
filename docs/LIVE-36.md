@@ -210,7 +210,7 @@ Each below in the review's order of priority; T37-1 and T37-2 first.
   No test of its own (the round's closure is not reachable from a test without a reserve's world of files and a node).
 - **T37-14.** The book prints the asks lowest first (best first, as the help says) and says what its rank leaves out
   (the fee a day, an order's tip, the counter margin; orders of other terms, library or registry that `buy` passes
-  over); `told(Cell::Bilateral)` gives the loop's whole command; `ARCHITECTURE-CLEARING.md` names `--fee-bps` and
+  over); `told(Cell::Bilateral)` gives the loop's whole command; `ARCHITECTURE.md` names `--fee-bps` and
   `--fee-a-unit` in place of `--fee-max-a-unit`; a dispute sent whose chained answer failed is said as such. Test:
   `switches_cli.rs` `the_one_book_lists_both_forms_with_their_switches`.
 

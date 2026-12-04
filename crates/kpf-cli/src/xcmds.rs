@@ -879,7 +879,7 @@ const RUN: &[&str] = &[
 pub fn exec_run_cmd(a: &Args) -> R<()> {
     a.only(RUN)?;
     if !cfg!(feature = "legacy") {
-        return Err("REFUSED: `legacy exec-run` is the Executor of the thin position family, which is in no library (docs/ARCHITECTURE-CLEARING.md, 11 and 15.17): the positions' is `executor run`; this one is of a build with `--features legacy`".into());
+        return Err("REFUSED: `legacy exec-run` is the Executor of the thin position family, which is in no library (docs/ARCHITECTURE.md, 11 and 15.17): the positions' is `executor run`; this one is of a build with `--features legacy`".into());
     }
     let net = network(a)?;
     let mut node = connect(a)?;

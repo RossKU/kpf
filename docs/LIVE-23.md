@@ -2,7 +2,7 @@
 
 > Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
-The first run after the position family left the library (docs/ARCHITECTURE-CLEARING.md, 15.17). Driven by a
+The first run after the position family left the library (docs/ARCHITECTURE.md, 15.17). Driven by a
 subagent from `run/live23/run.sh` (not in the repository). Every step was accepted; no script failed.
 
 - **A new library and registry.** The genesis writes the 64 scripts once each and the citation's a second time:

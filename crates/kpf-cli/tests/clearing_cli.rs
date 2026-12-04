@@ -814,7 +814,7 @@ fn a_reserve_a_reserve_backed_position_that_is_added_to_and_ended_and_a_withdraw
     assert!(out.contains("23 KAS"), "{out}");
     let position = h.obj(&d, "reserve-backed position", 33_120);
     // (The statements of the old form are not made on a reserve-backed position: it has kinds of its own, whose commands
-    // are not here yet. docs/ARCHITECTURE-CLEARING.md 14.8.)
+    // are not here yet. docs/ARCHITECTURE.md 14.8.)
     // (Review T31: of 33,100, a time of the members' grid, where it was 33,150: refused for what it is, not its time.)
     let err = h.refused(&me, &["position", "withdraw", "--position", &position, "--script", &script(&h, "KpfStmtState"), "--side", "a", "--prices", "13", "--t0", "33100", "--amount", "1"]);
     // (Step E1: a reserve-backed position takes its own kinds here now; one with no leg has nothing to take.)
@@ -975,7 +975,7 @@ fn an_executor_of_positions_keeps_house_over_its_folder_at_the_command_line() {
     // its maintenance: a step is stated, by the reserve's holder (step 1: a watcher that is neither the position's user
     // nor its reserve's holder states none, and says so), of a time of the members' grid.
     let (out, _) = round(&mut h, &[&position1, &reserve1], "41000", "7.8");
-    assert!(out.contains("is stated by its user or its reserve's holder alone: the funder is neither") && !out.contains("KEPT"), "{out}");
+    assert!(out.contains("is stated by side A or by side B, its reserve's owner, alone: the funder is neither") && !out.contains("KEPT"), "{out}");
     *by.borrow_mut() = exec.clone();
     for (price, due) in [("10", false), ("8", false), ("7.8", true)] {
         let (out, _) = round(&mut h, &[&position1, &reserve1], "41000", price);
@@ -1143,7 +1143,7 @@ fn an_executor_of_positions_keeps_house_over_its_folder_at_the_command_line() {
     let err = h.refused(&me, &["leg", "close", "--position", &position1, "--leg", "1", "--prices", "10", "--t0", "41050", "--script", &change]);
     assert!(err.contains("off the members' grid of 100 DAA") && err.contains("State at 41000 or 41100"), "{err}");
     let err = h.refused(&watch, &["position", "liquidate", "--position", &position1, "--leg", "1", "--prices", "7.8", "--t0", "41000", "--script", &change]);
-    assert!(err.contains("stated by its user or its reserve's holder alone"), "{err}");
+    assert!(err.contains("stated by side A or by side B, its reserve's owner, alone"), "{err}");
     // `--jobs` of an unknown word is refused, and a round that does not take asks for no limit.
     let err = h.fail(&["executor", "run", "--jobs", "sweep", "--dir", &h.p("xdir1"), "--reserve", &reserve1, "--rounds", "1"]);
     assert!(err.contains("--jobs `sweep`"), "{err}");

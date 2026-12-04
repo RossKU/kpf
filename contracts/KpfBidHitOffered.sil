@@ -1,15 +1,15 @@
 pragma silverscript ^0.1.0;
 
-// KpfBidHitOffered fills a bid with a position that stands offered, as its user
-// signs. The bid is its bidder's leave and the offer's note its user's. The
-// user signs, so it is paid what the bid pays for the position, and there is no
+// KpfBidHitOffered fills a bid with a position that stands offered, as side A
+// signs. The bid is its bidder's leave and the offer's note side A's. Side A
+// signs, so it is paid what the bid pays for the position, and there is no
 // fee. No price is read, and the reserve is not shown.
 //
 // Entries:
 //   hit(who, ageb, slotLen, terms, leg, moving, key, way, price, left,
 //       cmax, floor, fmax, upto, ask, f, s)
 //       The position is at who[0], the bid at who[1] and the offer's note at
-//       who[2]. `key` to `upto` are the bid's eight fields. The user signs (s).
+//       who[2]. `key` to `upto` are the bid's eight fields. Side A signs (s).
 //       It is paid what the bid pays for the position, and there is no fee.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
@@ -17,7 +17,7 @@ pragma silverscript ^0.1.0;
 // The position and the bid are held to every line of KpfBidHit, and the note to
 // every line of KpfOfferTake. KpfBidMatch is the match nobody signs.
 // Reads: a reserve-backed position, its offer's note and a bid.
-// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE-CLEARING.md, 15.24.
+// Layouts: docs/spec/forms.md. Design: docs/ARCHITECTURE.md, 15.24.
 contract KpfBidHitOffered(int init_version) {
     int version = init_version;
 
@@ -120,7 +120,7 @@ contract KpfBidHitOffered(int init_version) {
         return hfee;
     }
 
-    // A match. `own` is 1 where the user signed, and 0 where nobody did.
+    // A match. `own` is 1 where side A signed, and 0 where nobody did.
     function meets(byte[24] who, int slotLen, byte[] tb, byte[] lg, byte[] mv, byte[32] key, int way, int price, int left, int cmax, int floor, int fmax, int upto, int ask, int f, int own) {
         // Three objects. The position is at input j, the bid at input n and the
         // note at input q. No two are one input.
@@ -153,8 +153,8 @@ contract KpfBidHitOffered(int init_version) {
         // scale and limit of the position's leg.
         require(byte[32](ns.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)));
 
-        // The note. It is the offer of this position as it stands, by its
-        // user's key, at the price `ask`.
+        // The note. It is the offer of this position as it stands, by side A's
+        // key, at the price `ask`.
         require(byte[32](qs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(byte[32](rs.slice(STATE_AT, STATE_AT + 32))) + mv.slice(0, 33) + i9(ask)));
 
         // The leg. It is of the bid's direction, of no more units than the bid
@@ -192,7 +192,7 @@ contract KpfBidHitOffered(int init_version) {
         require(pay >= NOTE_MIN);
         require(pay <= tx.inputs[n].value - NOTE_MIN);
 
-        // They cross. The user asked no more than the bid pays.
+        // They cross. Side A asked no more than the bid pays.
         require(ask >= NOTE_MIN);
         require(ask <= pay);
 
@@ -205,7 +205,7 @@ contract KpfBidHitOffered(int init_version) {
         if (fee > pay - ask) { fee = pay - ask; }
         if (byte[](key) == mv.slice(1, 33)) { fee = 0; }
 
-        // Who is paid what. Where the user signed it is paid what the bid
+        // Who is paid what. Where side A signed it is paid what the bid
         // pays, and nobody has a fee.
         int paid = ask;
         int less = ask + fee;
@@ -225,7 +225,7 @@ contract KpfBidHitOffered(int init_version) {
         require(tx.outputs[c1].scriptPubKey == spkOf(ns, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(tb + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left - size) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)), slotLen));
         require(tx.outputs[c1].value >= tx.inputs[n].value - less);
 
-        // The user. It is paid at the position's place from the end, with what
+        // Side A. It is paid at the position's place from the end, with what
         // the note held.
         int m = tx.outputs.length - 1 - 4 * j;
         require(m >= tx.inputs.length);

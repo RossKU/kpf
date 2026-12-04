@@ -3,7 +3,7 @@
 > Names in this record are of its day: see `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 27 November 2026. One review round of one change: the working tree against commit 73176f7 (uncommitted), as
-`docs/ARCHITECTURE-CLEARING.md` 17.9 lists it under "Built". Read: 17.9, 17.2, the rows N76, N78, N79 of 17.1,
+`docs/ARCHITECTURE.md` 17.9 lists it under "Built". Read: 17.9, 17.2, the rows N76, N78, N79 of 17.1,
 14.3, 14.6; the diff of the six scripts and of `covered.rs`, `reserve.rs`, `thin_build.rs`; whole: `KpfTCStep`,
 `KpfTEnterS`, `KpfTCEnd`, `KpfTChange`; the entries of `KpfTChangeSettle`, `KpfTChangeLate`, `KpfTPoint`
 (dispute, lapse), `KpfTCallEnd`, `KpfTCallEnter`, `KpfTCEnter`, `KpfTStepPrice`, `KpfTOpenC`, `KpfTJoinC`,

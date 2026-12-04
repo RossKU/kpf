@@ -47,7 +47,7 @@ form; or is it not worth it.
 ### 3.1 B13, the economics
 
 **What keeps a reserve able to pay.** A cover pays at most its cap, and once. A jump moves every market quoted in
-KAS the same way at once (`ARCHITECTURE-CLEARING.md` 15.23, last table), and a season may have one each way
+KAS the same way at once (`ARCHITECTURE.md` 15.23, last table), and a season may have one each way
 (B3). So no sum below the caps alive is safe, and holding the caps is: the requirement is **every cap of a cover
 alive, in coins**. In the model (`what_the_reserve_must_hold`: three markets, per market twenty covers of longs,
 twenty of shorts and twenty of positions, 100 KAS each capped at 4 KAS; terms for a hundred times; 2,000 seasons

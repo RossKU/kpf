@@ -5,19 +5,19 @@ pragma silverscript ^0.1.0;
 // liquidated, called and stated on as any, and whatever changes it leaves the
 // note of no position. The note's state is blake2b of the note's tag 12, the
 // reserve's id, the kind 24, the hash of the position's state as the offer
-// writes it, the user's key and the price, each as a push. No price is read.
+// writes it, side A's key and the price, each as a push. No price is read.
 // What the position is worth is the taker's to judge, as at a hand-over. The
 // offer is made at will and for no bond.
 //
 // Entries:
 //   place(who, ageb, slotLen, fixed, moving, price, f, s)
-//       The user signs (s). The position is written again with its time moved,
+//       Side A signs (s). The position is written again with its time moved,
 //       and the note beside it.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve-backed position. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.13, 15.1.
+// Design: docs/ARCHITECTURE.md, 15.13, 15.1.
 contract KpfOfferPlace(int init_version) {
     int version = init_version;
 
@@ -32,9 +32,10 @@ contract KpfOfferPlace(int init_version) {
     int constant NOTE_OFFER = 24;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -88,8 +89,8 @@ contract KpfOfferPlace(int init_version) {
     }
 
     // Opens the reserve-backed position at input j and holds it to its object's
-    // state. It owes its reserve nothing (docs/ARCHITECTURE-CLEARING.md,
-    // 16.18). Its reserve holder's key is not zero, so it is a position and not
+    // state. It owes its reserve nothing (docs/ARCHITECTURE.md,
+    // 16.18). Its side B's key is not zero, so it is a position and not
     // a reserve. An input f landed at or after the time the position next
     // allows an action at will. Returns the time the position writes next. It
     // is the later of the position's own and a max delay after its output
@@ -127,7 +128,7 @@ contract KpfOfferPlace(int init_version) {
         require(price >= NOTE_MIN);
         require(price <= MARGIN_MAX);
 
-        // Who signs. The user signs.
+        // Who signs. Side A signs.
         signedBy(s, mv.slice(1, 33));
 
         // Two outputs. The position is the one object of its id spent here, and
@@ -145,7 +146,7 @@ contract KpfOfferPlace(int init_version) {
         require(tx.outputs[c0].value >= tx.inputs[j].value);
 
         // The note. Its state names the reserve, the kind 24, the position's
-        // state h, the user's key and the price. It holds at least a note's
+        // state h, side A's key and the price. It holds at least a note's
         // least.
         require(tx.outputs[c1].scriptPubKey == spkOf(rs, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_OFFER) + p33(h) + mv.slice(0, 33) + i9(price)), slotLen));
         require(tx.outputs[c1].value >= NOTE_MIN);

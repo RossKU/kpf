@@ -6,7 +6,7 @@
 `KpfTDayLeg.sil` (`end`), `KpfTCStep.sil`, `KpfTRest.sil`, `KpfTJoinC.sil`, the heads of `KpfTCallPay.sil`; every
 line of `contracts/KpfT*.sil` that hashes a note (`i9(NOTE_TAG)`), reads what an account owes (`slice(76, 84)`) or
 places a payment (`tx.outputs.length`); `Account::offered` / `taken_by` / `Offer`, `Shard::day_end`; the builders
-`account_offer`, `offer_take`, `offer_off`, `rest_apply`; `docs/ARCHITECTURE-CLEARING.md` 15.10 to 15.13 and the
+`account_offer`, `offer_take`, `offer_off`, `rest_apply`; `docs/ARCHITECTURE.md` 15.10 to 15.13 and the
 paragraph "X9 and X10" of 17.8j; `acmds.rs` (`aload_at`, `cosign_cmd`, `exec_offers_cmd`, `shard_note_cmd`),
 `tcmds.rs` (`cosign_cmd`), `aobj.rs` (`outcome_with`, `encode`, `decode`).
 

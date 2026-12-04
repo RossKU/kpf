@@ -1,5 +1,5 @@
 //! The reserve, second part: the withdrawal (`KpfResAnswerWithdraw`, `KpfResAnswerPrice`, `KpfResVoidWithdrawByNote`; kind 5 of `KpfStmtState`;
-//! docs/ARCHITECTURE-CLEARING.md 6a). A reserve's holder states what it withdraws and a price a row; the reserve keeps its
+//! docs/ARCHITECTURE.md 6a). A reserve's holder states what it withdraws and a price a row; the reserve keeps its
 //! requirement at those prices; a dispute names the end or a row's price; and a note to the reserve that is not
 //! applied ends the withdrawal. Every transaction is built, signed and run through `verify::verify`.
 
@@ -1786,7 +1786,7 @@ fn a_note_that_says_it_holds_more_than_it_does_gives_its_reserve_what_it_holds()
     assert_eq!((next.held, next.rows, next.basis), (held + 2 * KAS1, base.s.rows, base.s.basis));
 }
 
-// ---------------------------------------------------------------- the call (docs/ARCHITECTURE-CLEARING.md 14.6)
+// ---------------------------------------------------------------- the call (docs/ARCHITECTURE.md 14.6)
 
 use kpf_protocol::reserve::{Called, CALL_HOLD, KIND_CALL};
 

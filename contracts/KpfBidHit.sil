@@ -2,7 +2,7 @@ pragma silverscript ^0.1.0;
 
 // KpfBidHit fills a bid with a whole position of one futures leg. The bid
 // stands under the position's id and holds coins. The position goes to the
-// bidder, and the user is paid what it is worth at the bid's price. The bidder
+// bidder, and side A is paid what it is worth at the bid's price. The bidder
 // does not sign a fill, as the bid is its leave. No price is read, and the
 // reserve is not shown. The bid's state is as KpfBidPlace writes it: blake2b of
 // the note's tag 12, the reserve's id, the kind 25 and the bid's fields.
@@ -10,15 +10,15 @@ pragma silverscript ^0.1.0;
 // Entries:
 //   hit(who, ageb, slotLen, terms, leg, moving, key, way, price, left, cmax,
 //       floor, fmax, upto, f, s)
-//       `key` to `upto` are the bid's eight fields. The user signs (s). The
+//       `key` to `upto` are the bid's eight fields. Side A signs (s). The
 //       position is at who[0] and the bid at who[1]. An input f landed at or
-//       after the position's time. The position goes to the bidder, and the
-//       user is paid.
+//       after the position's time. The position goes to the bidder, and
+//       side A is paid.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve-backed position and a bid. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.14, 15.19.
+// Design: docs/ARCHITECTURE.md, 15.14, 15.19.
 contract KpfBidHit(int init_version) {
     int version = init_version;
 
@@ -33,9 +33,10 @@ contract KpfBidHit(int init_version) {
     int constant NOTE_BID = 25;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
     // A time is below this.
@@ -91,8 +92,8 @@ contract KpfBidHit(int init_version) {
     }
 
     // Opens the reserve-backed position at input j and holds it to its object's
-    // state. It owes its reserve nothing (docs/ARCHITECTURE-CLEARING.md,
-    // 16.18). Its reserve holder's key is not zero, so it is a position and not
+    // state. It owes its reserve nothing (docs/ARCHITECTURE.md,
+    // 16.18). Its side B's key is not zero, so it is a position and not
     // a reserve. An input f landed at or after the time the position next
     // allows an action at will. Returns the time the position writes next. It
     // is the later of the position's own and a max delay after its output
@@ -212,7 +213,7 @@ contract KpfBidHit(int init_version) {
         require(pay >= NOTE_MIN);
         require(pay <= tx.inputs[n].value - NOTE_MIN);
 
-        // Who signs. The position's user signs.
+        // Who signs. Side A signs.
         signedBy(s, mv.slice(1, 33));
 
         // Two outputs. The position and the bid both stay under the id.
@@ -220,9 +221,9 @@ contract KpfBidHit(int init_version) {
         int c0 = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
 
-        // The position, in the bidder's hands. The bidder's key is in the
-        // user's place, its time is wt, and nothing else of it changes. It
-        // holds at least what it held.
+        // The position, in the bidder's hands. The bidder's key is in side A's
+        // place, its time is wt, and nothing else of it changes. It holds at
+        // least what it held.
         require(tx.outputs[c0].scriptPubKey == spkOf(rs, blake2b(p33(fixed) + mv.slice(0, 1) + byte[](key) + mv.slice(33, 85) + byte[](wt as byte[8]) + mv.slice(93, 171)), slotLen));
         require(tx.outputs[c0].value >= tx.inputs[j].value);
 
@@ -231,7 +232,7 @@ contract KpfBidHit(int init_version) {
         require(tx.outputs[c1].scriptPubKey == spkOf(ns, blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BID) + p33(key) + p33(blake2b(byte[](terms) + lg.slice(0, 33) + lg.slice(66, 84))) + i9(way) + i9(price) + i9(left - size) + i9(cmax) + i9(floor) + i9(fmax) + i9(upto)), slotLen));
         require(tx.outputs[c1].value >= tx.inputs[n].value - pay);
 
-        // The payment. The user's key is paid what the position is worth, at
+        // The payment. Side A's key is paid what the position is worth, at
         // the place of the position counted from the end, as every script pays.
         // One output is not two payments.
         int m = tx.outputs.length - 1 - 4 * j;

@@ -10,11 +10,11 @@ ten `*2.sil`), the committee and its judge, the library, the tools and the chain
 `DESIGN-WHOLE.md`, was written beside this one and was not read for it.
 
 **Read first.** As built, any reserve of a registry on the testnet can be emptied by anyone, at no risk, whatever
-its owner watches (`ARCHITECTURE-CLEARING.md` open row X15, critical; shown at the engine by
+its owner watches (`ARCHITECTURE.md` open row X15, critical; shown at the engine by
 `crates/kpf-protocol/tests/auditT30_statements.rs`). Nothing of worth belongs in a reserve until section 6 (a) is
 closed.
 
-Conventions. Each row names its source: a document and section or line ("ARCH" is `ARCHITECTURE-CLEARING.md`,
+Conventions. Each row names its source: a document and section or line ("ARCH" is `ARCHITECTURE.md`,
 "HARD" `DESIGN-STATEMENT-HARDENING.md`, "LIMITS" `DESIGN-COMMITTEE-LIMITS.md`, "REST" `DESIGN-BILATERAL-REST.md`,
 "SERV" `DESIGN-SHARD-SERVICES.md`, "RESERVE" `DESIGN-RESERVE-BEHIND-PAIRS.md`, "STEP1"/"STEP2"
 `DESIGN-BILATERAL-STEP1.md`/`-STEP2.md`, "COMM" `DESIGN-COMMITTEE.md`, "BIL" `DESIGN-BILATERAL.md`), a finding

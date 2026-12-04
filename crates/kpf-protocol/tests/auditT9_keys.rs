@@ -1,4 +1,4 @@
-//! Review T9 (docs/audit/REVIEW-T9-keys.md): stage 1 of the tree (docs/ARCHITECTURE-CLEARING.md 17.8d): a reserve's
+//! Review T9 (docs/audit/REVIEW-T9-keys.md): stage 1 of the tree (docs/ARCHITECTURE.md 17.8d): a reserve's
 //! row named by its key. The reviewer's file: its world and helpers are `auditT7_second.rs`'s, copied (the
 //! world's citation taken of any market: `cited_of`); its own begin at "Review T9" below.
 #![allow(dead_code, unused_imports)]

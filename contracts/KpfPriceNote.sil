@@ -18,7 +18,7 @@ pragma silverscript ^0.1.0;
 //       Nobody signs. What the note holds goes to the key `owner`, and nothing
 //       is written under the library's id.
 //
-// Design: docs/ARCHITECTURE-CLEARING.md, 3.
+// Design: docs/ARCHITECTURE.md, 3.
 contract KpfPriceNote(byte[32] init_stateHash, byte[32] init_owner) {
     byte[32] stateHash = init_stateHash;
     byte[32] owner = init_owner;

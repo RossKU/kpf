@@ -5,7 +5,7 @@
 
 **As built, a reserve holds nothing of worth.** Anyone can empty any reserve of a registry at no risk, whatever its
 owner watches: a position opened with a seed of its own and a dispute period of nothing states a ledger note that the
-reserve pays, and it is applied at once (`ARCHITECTURE-CLEARING.md` open row X15, critical; shown by
+reserve pays, and it is applied at once (`ARCHITECTURE.md` open row X15, critical; shown by
 `crates/kpf-protocol/tests/auditT30_statements.rs`). Put in a reserve only what you are ready to lose until the
 corrections of `docs/THREAT_MODEL-WHOLE.md` 6 (a) are built.
 

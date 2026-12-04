@@ -12,14 +12,15 @@ pragma silverscript ^0.1.0;
 //       Anyone undoes it, and no key signs. `root` is the chain before the leg.
 //       Whoever undoes it has the terms' least fee of a keeper out of the
 //       position's coins, as far as they go above a ledger note's least. A
-//       written option's premium returns to the reserve's holder in the last
-//       output. The note is of kind 8: push8(12), push(sid), push8(8),
-//       push(blake2b(32 zero bytes + leg)), push(the user's key), push8(0).
+//       written option's premium returns to side B's key, the reserve's
+//       owner's, in the last output. The note is of kind 8: push8(12),
+//       push(sid), push8(8), push(blake2b(32 zero bytes + leg)),
+//       push(side A's key), push8(0).
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a marked reserve-backed position. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 14.3, 17.8j.
+// Design: docs/ARCHITECTURE.md, 14.3, 17.8j.
 // Rationale: docs/spec/scripts/KpfBackedOpenLeg.md.
 contract KpfBackedCancelLeg(int init_version) {
     int version = init_version;
@@ -143,13 +144,13 @@ contract KpfBackedCancelLeg(int init_version) {
         require(mv.slice(171, 180) == i9(1));
         int coins = iAt(mv, AMARGIN_AT);
 
-        // The premium. The premium of an option the user wrote, its direction 4
-        // or 6, was added with its opening by the reserve's holder.
+        // The premium. The premium of an option side A wrote, its direction 4
+        // or 6, was added with its opening by side B, the reserve's owner.
         // KpfBackedOpenLegOption holds what such an opening adds to it. The
-        // premium goes back to the position's second key, which is its
-        // reserve's holder's, before the keeper's fee. Less than a ledger
+        // premium goes back to the position's second key, side B's, which is
+        // its reserve's owner's, before the keeper's fee. Less than a ledger
         // note's least stays in the position. See
-        // docs/ARCHITECTURE-CLEARING.md, 17.8j.
+        // docs/ARCHITECTURE.md, 17.8j.
         int back = 0;
         if (iAt(lg, 94) == 4 || iAt(lg, 94) == 6) {
             int psz = iAt(lg, 85);

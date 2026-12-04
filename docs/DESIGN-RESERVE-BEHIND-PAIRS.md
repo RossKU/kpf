@@ -45,7 +45,7 @@ pooled**, and a credit risk nobody carries is replaced by a liquidity risk the u
 
 Terms: the testnet's are a maintenance of 5 %, a tolerance of 0.5 %, a fee of 0.5 %, a max delay of 100 DAA, a
 dispute period of 50, a bond rate of 10 % (`LIVE-34.md`); "a hundred times" is 0.75 %, 0.25 %, 0.25 %
-(`ARCHITECTURE-CLEARING.md` 15.23). A statement's life is the max delay and two dispute periods: 200 DAA.
+(`ARCHITECTURE.md` 15.23). A statement's life is the max delay and two dispute periods: 200 DAA.
 
 | | As built | Where |
 |---|---|---|
@@ -357,7 +357,7 @@ the promised kind is section 8's rows 3 and 4, where the reserve is named and co
 
 | A user | Better served by | Why |
 |---|---|---|
-| few markets, directional or two hedged positions, up to about twenty times | a reserve behind bilateral positions | no clearing party's capital to find, no fee on what it holds, and a false statement on ANOTHER user's position reaches nothing of its (a reserve-backed position's gain is a ledger note on the reserve's one pool of coins: `ARCHITECTURE-CLEARING.md`, "A statement nobody disputed reaches the shard", X13) |
+| few markets, directional or two hedged positions, up to about twenty times | a reserve behind bilateral positions | no clearing party's capital to find, no fee on what it holds, and a false statement on ANOTHER user's position reaches nothing of its (a reserve-backed position's gain is a ledger note on the reserve's one pool of coins: `ARCHITECTURE.md`, "A statement nobody disputed reaches the shard", X13) |
 | many legs that offset across markets | a reserve | one requirement on what the legs come to together, and a gain is margin for the other legs at once, with no dispute period between them. Two hedged positions ask there the entry's 5.5 % of each leg and the hedge's residue (not modelled here) against 8.5 % here and 11.4 % apart |
 | a hundred times in several markets | a reserve | here 1.5 % a position and a loop that must win every race; a watcher gone for a minute is a liquidation |
 | one that must be paid past the other side's margin | a reserve | its capital and its requirement; here the pot, and a reserve by leave |

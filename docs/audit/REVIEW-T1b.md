@@ -3351,7 +3351,7 @@ Scope: the fourteen new silverscript contracts of the "thin family" (`contracts/
 `KpfTChange`, `KpfTChangeSettle`, `KpfTChangeDispute`, `KpfTChangeLate`, `KpfTTake`, `KpfTKind`, `KpfTPoint`,
 `KpfTStepRow`, `KpfTStepPrice`, `KpfTStepEnd`, `KpfTStepLiq`): price notes and their citation, a change of a position
 stated and answered, and accounts of any number of legs answered a point at a time
-(`docs/ARCHITECTURE-CLEARING.md` 3, 4a, 4b). Only my three test files and this file were changed; no node, no network,
+(`docs/ARCHITECTURE.md` 3, 4a, 4b). Only my three test files and this file were changed; no node, no network,
 nothing committed. I kept the author's three edits in my files (the `TObj::Change` arm in `auditT1_builders.rs`, the
 two script counts in `auditT1_cli.rs`).
 
@@ -3667,7 +3667,7 @@ Results: builders 88 passed, engine 55 passed, command line 47 passed; 0 failed 
 
 # Round 32
 
-Scope: the reserve (`docs/ARCHITECTURE-CLEARING.md` 6a, both parts) — the nine new scripts (`KpfTShardOpen`,
+Scope: the reserve (`docs/ARCHITECTURE.md` 6a, both parts) — the nine new scripts (`KpfTShardOpen`,
 `KpfTOpenC`, `KpfTLegAdd`, `KpfTAddC`, `KpfTNoteApply`, `KpfTAcctEnd`, `KpfTShardEnd`, `KpfTShardPrice`,
 `KpfTDrawNote`) and the seven of 4a/4b changed since round 31 (`KpfTChange` kinds 4/5 and the 171-byte moving part,
 `KpfTChangeSettle` note outputs, `KpfTPoint` kinds 2–5, `KpfTStepRow`/`KpfTStepPrice`/`KpfTStepEnd`/`KpfTStepLiq`).
@@ -4496,7 +4496,7 @@ CARGO_BUILD_JOBS=2 cargo test -q -p kpf-cli --jobs 2 --test auditT1_cli         
 
 # Round 38
 
-Scope: the design on paper that closes F61 (`docs/ARCHITECTURE-CLEARING.md`, end of section 11, "F61 and what
+Scope: the design on paper that closes F61 (`docs/ARCHITECTURE.md`, end of section 11, "F61 and what
 closes it", second form; the box at the head of 6a): a leg enters a covered account by a statement (kind 6) that
 both parties sign, at the price of the statement's time, answered as any row and price are; `KpfTLegAdd` is
 withdrawn. Nothing was built for this, so nothing is engine-run here; where I say the current scripts do or do not
@@ -5301,7 +5301,7 @@ CARGO_BUILD_JOBS=2 cargo test -q -p kpf-cli --jobs 2 --test auditT1_cli         
 
 # Round 42
 
-Scope: the design of `docs/ARCHITECTURE-CLEARING.md` section 12 (a shard held to its requirement all the time:
+Scope: the design of `docs/ARCHITECTURE.md` section 12 (a shard held to its requirement all the time:
 books, a gate, a call) and its numbers model (`crates/kpf-protocol/tests/research_solvency.rs`), on paper and in
 numbers. No script changed and none is reviewed here. I copied the model into a file of my own and extended it
 (`crates/kpf-protocol/tests/auditT1_solvency.rs`, new, four tests), and ran one fact about the scripts as they
@@ -5539,7 +5539,7 @@ CARGO_BUILD_JOBS=2 cargo test -q -p kpf-protocol --jobs 2 --test auditT1_builder
 
 # Round 43
 
-Scope: the second numbers model of a shard held to its requirement (`docs/ARCHITECTURE-CLEARING.md` section 12,
+Scope: the second numbers model of a shard held to its requirement (`docs/ARCHITECTURE.md` section 12,
 from "Review 42 attacked this section" to its end; `crates/kpf-protocol/tests/research_solvency_notes.rs`).
 Numbers and paper only: no script changed and none is reviewed. I copied the second model into my own file
 (`crates/kpf-protocol/tests/auditT1_solvency.rs`, a module `second`, six tests) with the rate on the gross a
@@ -5736,7 +5736,7 @@ CARGO_BUILD_JOBS=2 cargo test -q -p kpf-protocol --jobs 2 --test auditT1_solvenc
 
 # Round 44
 
-Scope: `docs/ARCHITECTURE-CLEARING.md` section 13 (the smallest form of a shard held to its requirement, as
+Scope: `docs/ARCHITECTURE.md` section 13 (the smallest form of a shard held to its requirement, as
 scripts, on paper) and the rewritten second model (`research_solvency_notes.rs`). Paper and numbers: no script
 changed and none is reviewed. One model test added to my own file (`auditT1_solvency.rs`, module `second`). No
 contracts, no `src`, no commit, nothing under `kpf-out`.
@@ -6244,7 +6244,7 @@ available is what the test shows.)
 - A kind-6 or kind-7 note written by a real settlement: stage 3, not yet built. Items e and the "appliable"
   requirement are run with a note object built by hand.
 - F68 stays open on purpose (a shard with legs has a basis of nothing until stage 4 and the removal of the old
-  entry; recorded in `docs/ARCHITECTURE-CLEARING.md` 13 "Built so far"). The round-45 tests that carry a basis
+  entry; recorded in `docs/ARCHITECTURE.md` 13 "Built so far"). The round-45 tests that carry a basis
   set it by hand.
 - `KpfTLeft` with options or a leg of no kind: under a shard there are only futures legs in this form; a leg of
   no kind in a note is refused by `book_of`/the row-head check, which the random books reach.
@@ -7177,7 +7177,7 @@ CARGO_BUILD_JOBS=2 cargo test -q -p kpf-protocol --jobs 2 --test auditT1_builder
 
 # Round 49
 
-Scope: the second writing of section 14 of `docs/ARCHITECTURE-CLEARING.md`, on paper, as one design. Nothing of
+Scope: the second writing of section 14 of `docs/ARCHITECTURE.md`, on paper, as one design. Nothing of
 it is built; stage 3 with its fixes is committed (970caa7). One probe of what exists was run. No src, contract
 or `kpf-out` file touched; no commit.
 
@@ -8879,7 +8879,7 @@ CARGO_BUILD_JOBS=2 cargo test -q -p kpf-protocol --jobs 2 --test auditT1_solvenc
 
 Scope, two parts. (A) At the engine: what closes round 54's findings (F87, F88 in part, F89, F90, F91, F93,
 F94, F83), with my files brought along and the whole workspace run once. (B) On paper: section 15 of
-`docs/ARCHITECTURE-CLEARING.md`, "In and out with no wait: an account changes hands" (nothing of it is built).
+`docs/ARCHITECTURE.md`, "In and out with no wait: an account changes hands" (nothing of it is built).
 Working tree after df4a046; no src, contract or `kpf-out` file touched; no commit.
 
 ## Headline

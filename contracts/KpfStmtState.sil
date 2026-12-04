@@ -22,7 +22,7 @@ pragma silverscript ^0.1.0;
 // 171. For a kind above 1, `form` is the object's terms and the 32 bytes that
 // close its fixed part (122 bytes). Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
-// Design: docs/ARCHITECTURE-CLEARING.md, 4.
+// Design: docs/ARCHITECTURE.md, 4.
 // Rationale: docs/spec/scripts/KpfStmtState.md.
 contract KpfStmtState(int init_version) {
     int version = init_version;
@@ -112,9 +112,9 @@ contract KpfStmtState(int init_version) {
     // A withdrawal's bond is a KAS at the least. A round of a withdrawal that
     // is not the rule's costs its owner half of it.
     int constant DRAW_BOND_MIN = 100000000;
-    // What a ledger note of legs or of a mark holds for its user. It is in the
+    // What a ledger note of legs or of a mark holds for side A. It is in the
     // bond of the statement that writes the note
-    // (docs/ARCHITECTURE-CLEARING.md, 15.21).
+    // (docs/ARCHITECTURE.md, 15.21).
     int constant NOTE_BACK = 500000000;
     // The least dispute period of an object that takes a statement. A watch
     // has at least this long to dispute one that is not the rule's.
@@ -175,10 +175,11 @@ contract KpfStmtState(int init_version) {
         require(sb[64] == SIGHASH_ALL);
         require(checkSig(s, pubkey(stater)));
 
-        // Who states. A withdrawal is the reserve's holder's and the user's own
-        // kinds are the user's, the object's first key. A liquidation and a
-        // sale are the user's or the second key's, which KpfBackedOpenLeg holds
-        // to be the reserve's holder. A call is anyone's.
+        // Who states. A withdrawal is the reserve's owner's. Side A's own
+        // kinds are side A's, the object's first key. A liquidation and a
+        // sale are side A's or side B's, the second key, which
+        // KpfBackedOpenLeg holds to be the reserve's owner. A call is
+        // anyone's.
         if (kind >= 5 && kind != 11) {
             if (stater != byte[32](mv.slice(1, 33))) {
                 require(kind == 9 || kind == 15);
@@ -244,20 +245,20 @@ contract KpfStmtState(int init_version) {
             }
         }
 
-        // What a ledger note holds for its user. A statement that closes legs
+        // What a ledger note holds for side A. A statement that closes legs
         // (8) or that a leg is marked (13) writes one ledger note to the
         // reserve. Its bond is NOTE_BACK more, after the floors. KpfStmtApply
         // puts that in the note, and the script that applies the note pays it
-        // to the user's key. A note of a note's least alone is two fifths of a
+        // to side A's key. A note of a note's least alone is two fifths of a
         // block's room.
         if (kind == 8 || kind == 13) { bond = bond + NOTE_BACK; }
 
         require(bond > 0);
 
         // The reserve. An object of 171 bytes with no second key is a reserve.
-        int shard = 0;
+        int isreserve = 0;
         if (mv.length == 171) {
-            if (mv.slice(34, 66) == byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8])) { shard = 1; }
+            if (mv.slice(34, 66) == byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8])) { isreserve = 1; }
         }
 
         // What is stated. It has the length of its kind, so that the kind's
@@ -296,7 +297,7 @@ contract KpfStmtState(int init_version) {
                 // A withdrawal and a call are of a reserve. A reserve takes no
                 // other kind, because a withdrawal or a leg's close stated on
                 // one would have an end and no row anybody could open.
-                require(shard == 1);
+                require(isreserve == 1);
             } else {
                 // Where the rows begin. A statement of kinds 2 to 4 on a
                 // position says three numbers and 92 bytes of the leg that
@@ -315,7 +316,7 @@ contract KpfStmtState(int init_version) {
 
                 require(said.length >= at0);
                 require((said.length - at0) % rl == 0);
-                require(shard == 0);
+                require(isreserve == 0);
 
                 // Kinds 2 to 4 are of a position that no reserve backs. A
                 // reserve-backed position has its own kinds, 7 to 9.

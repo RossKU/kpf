@@ -1,12 +1,12 @@
 pragma silverscript ^0.1.0;
 
 // KpfBackedNet makes two futures legs of a reserve-backed position one. The
-// legs are the same in market, scale, limit and direction, and the position's
-// user does it at will. The units are summed. The entry is the price at which
+// legs are the same in market, scale, limit and direction, and side A does it
+// at will. The units are summed. The entry is the price at which
 // the sum has the notional that the two legs have at their own entries, rounded
-// against the user. That is the least such price for a long and the greatest
+// against side A. That is the least such price for a long and the greatest
 // for a short. The leg's time is the later of the two. Its fee is the two legs'
-// fee, which one side pays, to their one end, also rounded against the user,
+// fee, which one side pays, to their one end, also rounded against side A,
 // who alone sends a net. The coins, the other legs and the reserve stay as
 // they are. The reserve is not shown. Its rows count the same units. The entry
 // prices of its legs read lower by the rounding after the leg has left, never
@@ -15,7 +15,7 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   net(who, ageb, slotLen, terms, legs, moving, ia, ib, ep, fp, f, s)
-//       The user signs (s). The legs at ia < ib of the legs shown are netted.
+//       Side A signs (s). The legs at ia < ib of the legs shown are netted.
 //       `ep` is the netted leg's entry and `fp` its fee a unit a day, which the
 //       script holds to the rounding. An input f landed at or after the
 //       position's time. The position is written again with one leg fewer.
@@ -23,7 +23,7 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve-backed position. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 15.15.
+// Design: docs/ARCHITECTURE.md, 15.15.
 contract KpfBackedNet(int init_version) {
     int version = init_version;
 
@@ -38,9 +38,10 @@ contract KpfBackedNet(int init_version) {
     int constant NOTE_OFFER = 24;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -94,8 +95,8 @@ contract KpfBackedNet(int init_version) {
     }
 
     // Opens the reserve-backed position at input j and holds it to its object's
-    // state. It owes its reserve nothing (docs/ARCHITECTURE-CLEARING.md,
-    // 16.18). Its clearing party's key is not zero, so it is a position and not
+    // state. It owes its reserve nothing (docs/ARCHITECTURE.md,
+    // 16.18). Its side B's key is not zero, so it is a position and not
     // a reserve. An input f landed at or after the position cooldown. Returns
     // the position cooldown the position writes next. It is the later of the
     // position's own and a max delay after its output landed.
@@ -194,7 +195,7 @@ contract KpfBackedNet(int init_version) {
         // units' worth at the fee's size. `fp` is the least number of their
         // sign at which the sum of the units is charged no less a day, and
         // nothing only where the two are charged nothing. `dm` is that day.
-        // Every rounding is against the user, who alone sends a net.
+        // Every rounding is against side A, who alone sends a net.
         int fa = int(byte[8](la.slice(50, 58)));
         int fb = int(byte[8](lb.slice(50, 58)));
         require(fa >= 0 || fb <= 0);
@@ -223,7 +224,7 @@ contract KpfBackedNet(int init_version) {
         // its bound in the reserve for nothing. The end is the fee legs' end.
         // `ho` is what the two legs owe at that end, each counted as a
         // statement counts it. The netted leg's clock is `kq` ticks before
-        // the end. Where the user pays, the two's day reaches `ho` there,
+        // the end. Where side A pays, the two's day reaches `ho` there,
         // rounded up: the leg owes no less than the two. Where the side
         // behind the reserve pays, its own day reaches `ho`, rounded down: it
         // owes there no more than the two, and its bound leaves no more than a
@@ -283,7 +284,7 @@ contract KpfBackedNet(int init_version) {
         // the legs shown are its legs.
         int wt = timeOf(rs, blake2b(tb + p33(g)), mv, j, f);
 
-        // Who signs. The position's user signs.
+        // Who signs. Side A signs.
         signedBy(s, mv.slice(1, 33));
 
         // One output. The position is the one object of its id spent here, and

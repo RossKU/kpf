@@ -1,18 +1,18 @@
 pragma silverscript ^0.1.0;
 
 // KpfBackedCloseEmpty ends a reserve-backed position that has no leg. Either
-// party may end it. The position's coins go to its user's key.
+// party may end it. The position's coins go to side A's key.
 //
 // Entries:
 //   close(who, ageb, slotLen, terms, moving, side, s)
-//       The key of `side` signs (s). The user is paid at the position's own
+//       The key of `side` signs (s). Side A is paid at the position's own
 //       place. No output stays under the position's id, and no ledger note is
 //       written.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve-backed position. Layouts: docs/spec/forms.md.
-// Design: docs/ARCHITECTURE-CLEARING.md, 6a.
+// Design: docs/ARCHITECTURE.md, 6a.
 contract KpfBackedCloseEmpty(int init_version) {
     int version = init_version;
 
@@ -25,9 +25,10 @@ contract KpfBackedCloseEmpty(int init_version) {
     int constant NOTE_TAG = 12;
     // The least a ledger note holds.
     int constant NOTE_MIN = 20000000;
-    // What a reserve's output holds beside what it holds for its users. A
-    // reserve that paid everything out is still an output a block takes.
-    int constant SHARD_CARRIER = 100000000;
+    // What a reserve's output holds beside what it holds for the positions it
+    // backs. A reserve that paid everything out is still an output a block
+    // takes.
+    int constant RESERVE_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
 
@@ -98,13 +99,13 @@ contract KpfBackedCloseEmpty(int init_version) {
             signedBy(s, mv.slice(34, 66));
         }
 
-        // Nothing owed. The position holds nothing of a second party, so no
+        // Nothing owed. The position holds nothing of side B's, so no
         // ledger note of a deposit is written.
         int am = int(byte[8](mv.slice(67, 75)));
         int bm = int(byte[8](mv.slice(76, 84)));
         require(bm == 0);
 
-        // The payment. The user's key is paid the coins at the position's
+        // The payment. Side A's key is paid the coins at the position's
         // place.
         if (am > 0) {
             require(tx.outputs[j].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));

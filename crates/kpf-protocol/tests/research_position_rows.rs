@@ -1,4 +1,4 @@
-//! Research, no script: the position's side as stage 1 builds it (docs/ARCHITECTURE-CLEARING.md 17.8h; review T12,
+//! Research, no script: the position's side as stage 1 builds it (docs/ARCHITECTURE.md 17.8h; review T12,
 //! E4): futures legs of several markets, the row's sums with a group open and closed, each end's test as one line,
 //! a step with its fee, a gain paid out to the user's key (as the built form pays it), and the two rules review
 //! T12 put back (E1: a leg that gained is named by a step only where no leg that stays has lost; E3: where the

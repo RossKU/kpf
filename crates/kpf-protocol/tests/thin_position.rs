@@ -1,5 +1,5 @@
 //! A position of any number of legs (`KpfStmtDisputePoint`, `KpfStmtAnswerRow`, `KpfStmtAnswerPrice`, `KpfStmtAnswerWithdraw`;
-//! docs/ARCHITECTURE-CLEARING.md 4b). Its state is a position's with a chain of legs in place of two, so the scripts
+//! docs/ARCHITECTURE.md 4b). Its state is a position's with a chain of legs in place of two, so the scripts
 //! that state, apply, dispute and end a change serve it as they are. A take on it is stated with a trace, a dispute
 //! names one point of the trace, and the answer is of that point alone: one leg and at most one citation, whatever
 //! the number of legs. Every transaction is built, signed and run through `verify::verify`.
