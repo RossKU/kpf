@@ -1,0 +1,63 @@
+//! The pinned compiled scripts of a reserve on either side, the first piece (`contracts/artifacts/either/`, written and
+//! checked by `kpf-artifacts`; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): a list of their own.
+//!
+//! Script sizes (compiled bytes, version 1), as pinned: `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 919,
+//! `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 2,402, `KpfOrderMatchBehind` 3,155, `KpfBiStateBehind` 1,688,
+//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,218. `either_engine.rs`
+//! holds them to these numbers.
+
+use std::collections::BTreeMap;
+use std::sync::OnceLock;
+
+use silverscript_abi::SilAbiArtifact;
+
+/// The nine, in the order a library's genesis writes them after the bilateral family's: the reserve, the order, its
+/// cancel, the take (whose address the match holds), the match, the statement, its two answers, the payer.
+pub const EITHER: [&str; 9] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral"];
+
+const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
+const TEXTS: [(&str, &str); 9] = [
+    ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
+    ("KpfOrderPlaceBehind", include_str!("../../../contracts/artifacts/either/KpfOrderPlaceBehind.json")),
+    ("KpfOrderCancelBehind", include_str!("../../../contracts/artifacts/either/KpfOrderCancelBehind.json")),
+    ("KpfResTakeLeg", include_str!("../../../contracts/artifacts/either/KpfResTakeLeg.json")),
+    ("KpfOrderMatchBehind", include_str!("../../../contracts/artifacts/either/KpfOrderMatchBehind.json")),
+    ("KpfBiStateBehind", include_str!("../../../contracts/artifacts/either/KpfBiStateBehind.json")),
+    ("KpfBiAnswerCloseBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerCloseBehind.json")),
+    ("KpfBiAnswerPriceBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerPriceBehind.json")),
+    ("KpfResApplyLeftBilateral", include_str!("../../../contracts/artifacts/either/KpfResApplyLeftBilateral.json")),
+];
+
+pub fn manifest_text() -> &'static str {
+    MANIFEST_JSON
+}
+
+/// (name, the artifact's text) of the nine.
+pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
+    &TEXTS
+}
+
+fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
+    static A: OnceLock<BTreeMap<&'static str, SilAbiArtifact>> = OnceLock::new();
+    A.get_or_init(|| TEXTS.iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/either/{n}.json: {e}")))).collect())
+}
+
+/// The pinned artifact of one of the nine (its ABI encodes the signature script of an entry).
+pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
+    bases().get(name)
+}
+
+fn codes() -> &'static BTreeMap<&'static str, Vec<u8>> {
+    static C: OnceLock<BTreeMap<&'static str, Vec<u8>>> = OnceLock::new();
+    C.get_or_init(|| bases().iter().map(|(n, a)| (*n, a.contracts.values().next().expect("one contract").compiled.bytecode.clone())).collect())
+}
+
+/// The bytes of one of the nine.
+pub fn script(name: &str) -> Option<&'static [u8]> {
+    codes().get(name).map(|v| v.as_slice())
+}
+
+/// The name of one of the nine, as `&'static str`.
+pub fn named(name: &str) -> Option<&'static str> {
+    EITHER.into_iter().find(|n| *n == name)
+}

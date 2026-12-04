@@ -85,5 +85,7 @@ pub mod bilateral_artifacts;
 pub mod bilateral_build;
 pub mod verify;
 pub mod either;
+pub mod either_artifacts;
+pub mod either_build;
 
 pub use error::{Error, Result};

@@ -231,6 +231,7 @@ impl Either {
     pub fn bound(&self, kind: i64, side: i64, t0: i64) -> Either {
         Either { x: self.x.bound(kind, side, t0), ..self.clone() }
     }
+
 }
 
 // ---------------------------------------------------------------- the match

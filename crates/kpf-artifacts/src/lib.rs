@@ -280,6 +280,64 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_committee(&r));
     files.extend(generate_thin(&r));
     files.extend(generate_bilateral(&r));
+    files.extend(generate_either(&r));
+    files
+}
+
+/// The nine scripts of a reserve on either side, the first piece (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9),
+/// pinned under `contracts/artifacts/either/` with a manifest and `SHA256SUMS` of their own. Each is compiled as a
+/// library holds it (version 1); `KpfOrderMatchBehind` with the address of `KpfResTakeLeg` before it (the take is
+/// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`.
+pub const EITHER: [&str; 9] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral"];
+
+fn generate_either(r: &Path) -> Vec<(String, String)> {
+    let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+    let spk_arg = |code: &[u8]| {
+        let spk = kpf_protocol::tx::p2sh_spk(code);
+        [ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat()), ArtifactValue::Int(1)]
+    };
+    let cite_spk = spk_arg(kpf_protocol::thin_artifacts::kit().script("KpfPriceCite").expect("KpfPriceCite is pinned"));
+    let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
+    let mut arts: Vec<SilAbiArtifact> = vec![];
+    for (n, s) in EITHER.iter().zip(&srcs) {
+        let take_spk = arts.iter().zip(EITHER.iter()).find(|(_, m)| **m == "KpfResTakeLeg").map(|(a, _)| spk_arg(&a.contracts.values().next().expect("one contract").compiled.bytecode));
+        let ctor: Vec<ArtifactValue> = match *n {
+            "KpfOrderMatchBehind" => take_spk.expect("KpfResTakeLeg is compiled before the match").to_vec(),
+            "KpfBiAnswerPriceBehind" => cite_spk.to_vec(),
+            _ => vec![ArtifactValue::Int(1)],
+        };
+        arts.push(compile(n, s, &ctor));
+    }
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in EITHER.iter().enumerate() {
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "script_len": code_len(&arts[i]),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/either-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in EITHER.iter().enumerate() {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
+    }
+    for (i, n) in EITHER.iter().enumerate() {
+        sums.push_str(&format!("{}  artifacts/either/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/either/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = EITHER.iter().zip(jsons).map(|(n, j)| (format!("artifacts/either/{n}.json"), j)).collect();
+    files.push(("artifacts/either/manifest.json".into(), manifest_text));
+    files.push(("artifacts/either/SHA256SUMS".into(), sums));
     files
 }
 

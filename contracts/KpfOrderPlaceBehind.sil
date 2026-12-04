@@ -1,0 +1,186 @@
+pragma silverscript ^0.1.0;
+
+// KpfOrderPlaceBehind places an order of a side that may be behind a reserve.
+// It is KpfOrderPlace with the reserve's id, or 32 zero bytes for a side in the
+// position. The order enters a bilateral registry through an anchor, in its
+// owner's name. No price is read. The order's state is blake2b of the tag 32
+// and:
+//   - the hash of its terms, its owner's key and the reserve behind its side
+//   - its direction: 1 long and 2 short where the other side is in the
+//     position, 21 and 22 the same where the other side may be behind
+//   - left, its limit price, its margin and its tip
+//   - its counter margin, its margin cap, its min fill and its expiry
+// A side behind brings no margin. Its margin holds a least for each position
+// it may still enter.
+//
+// Entries:
+//   place(who, ageb, slotLen, tpl, owner, sid, direction, left, price, margin,
+//         tip, counterMargin, marginCap, minFill, expiry, s)
+//       The owner signs (s). The anchor is written again, and the order.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: an anchor of a bilateral registry. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.3 and 9.
+contract KpfOrderPlaceBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    // The tag of an order of this form.
+    int constant ORDER_TAG = 32;
+    // The least a note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a position holds for a side behind, one a match.
+    int constant BEHIND_LEAST = 100000000;
+    // The most units an order has, so that a share is computed without
+    // overflow.
+    int constant SIZE_MAX = 2000000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    int constant BPS = 10000;
+    // A time is below this.
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    // The anchor takes the order. A bilateral anchor is an object whose state
+    // is the hash of the number 28. It goes on as it is, and one object more
+    // stands under its id. That object holds at least v.
+    function enters(int j, byte[] rs, int slotLen, byte[32] h, int v) {
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(28)));
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 2);
+        int o0 = OpCovOutputIdx(id, 0);
+        int o1 = OpCovOutputIdx(id, 1);
+        require(tx.outputs[o0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen))));
+        require(v > 0);
+        require(tx.outputs[o0].value >= v);
+        require(tx.outputs[o1].scriptPubKey == tx.inputs[j].scriptPubKey);
+        require(tx.outputs[o1].value >= tx.inputs[j].value);
+    }
+
+    entry place(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+
+        // Who signs. The owner signs the whole transaction (s). An order is a
+        // promise in its key's name. Where it names a reserve, that reserve
+        // takes a leg only where its owner is this key (KpfResTakeLeg).
+        signedBy(s, byte[](owner));
+
+        // The direction and the units. The order is long or short, 1 or 2, or
+        // 21 or 22 where it takes a side behind. It is of 1 to SIZE_MAX units,
+        // and its limit is above zero.
+        require(direction == 1 || direction == 2 || direction == 21 || direction == 22);
+        require(left > 0);
+        require(left <= SIZE_MAX);
+        require(price > 0);
+
+        // The switch. A side in the position takes a side behind, for an order
+        // that does not is of tag 26, and it brings a margin. A side behind
+        // brings a least for each position it may enter.
+        byte[] z8 = byte[](0 as byte[8]);
+        if (byte[](sid) == z8 + z8 + z8 + z8) {
+            require(direction > 20);
+            require(margin > 0);
+        } else {
+            require(margin >= BEHIND_LEAST);
+        }
+
+        // The coins. The margin and the tip are each at most MARGIN_MAX, and
+        // the tip is not below zero.
+        require(margin <= MARGIN_MAX);
+        require(tip >= 0);
+        require(tip <= MARGIN_MAX);
+
+        // The counter margins. What the order asks of the other side, and the
+        // most its owner is held to, are each 0 to BPS. Zero is the
+        // maintenance.
+        require(counterMargin >= 0);
+        require(counterMargin <= BPS);
+        require(marginCap >= 0);
+        require(marginCap <= BPS);
+
+        // The min fill and the expiry. The min fill is 0 to SIZE_MAX. The
+        // expiry is a time below LOCK_TIME_THRESHOLD, or zero for none.
+        require(minFill >= 0);
+        require(minFill <= SIZE_MAX);
+        require(expiry >= 0);
+        require(expiry < LOCK_TIME_THRESHOLD);
+
+        // The order. It holds its margin and its tip, and a note's least at
+        // the least. What it holds beyond is its owner's.
+        int v = margin + tip;
+        if (v < NOTE_MIN) { v = NOTE_MIN; }
+        enters(j, rs, slotLen, blake2b(i9(ORDER_TAG) + p33(tpl) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry)), v);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

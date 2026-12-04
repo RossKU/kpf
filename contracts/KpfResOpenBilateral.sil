@@ -1,0 +1,183 @@
+pragma silverscript ^0.1.0;
+
+// KpfResOpenBilateral opens a reserve through an anchor of a bilateral
+// registry. It is KpfResOpen with that anchor's state. Its owner puts in what
+// the reserve first holds. Such a reserve backs a side of a position of 249
+// bytes, and no position of 171.
+//
+// Entries:
+//   open(who, ageb, slotLen, terms, moving, committee, s)
+//       The owner's key signs (s). The anchor goes on as it is, and one object
+//       more stands under its id, the reserve. Its output holds 1 KAS beside
+//       what the reserve holds, and no ledger note pays that out.
+//
+// The reserve's id is the hash of its opening, its committee, its terms, and
+// its max delay, dispute period and bond rate. The opening is the hash of the
+// outpoint of the anchor it spends, so no two reserves have one. Its rows are
+// empty. Its terms are its owner's to choose, and whoever is backed by the
+// reserve reads them. Among them:
+//   - the rate on the net, in the place of the maintenance rate.
+//   - the rate on the gross, in the place of the liquidation fee's rate.
+//   - the tolerance.
+// A leg enters the reserve only if the leg's committee and the position's
+// terms and periods are these (KpfResTakeLeg). So whoever faces the reserve
+// reads them in its id.
+//
+// Reads: an anchor of a bilateral registry. State: the reserve it writes.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.2 and 9.
+contract KpfResOpenBilateral(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The least a ledger note holds.
+    int constant NOTE_MIN = 20000000;
+    // What a reserve's output holds beside what it holds for its users. A
+    // reserve that paid everything out is still an output a block takes.
+    int constant SHARD_CARRIER = 100000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    byte constant SIGHASH_ALL = 0x01;
+    // The least dispute period. KpfStmtState states nothing on an object of a
+    // shorter one.
+    int constant DISPUTE_MIN = 600;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    // The reserve comes out of an anchor of a bilateral registry. The anchor
+    // goes on as it is, and one object more stands under its id.
+    function enters(int j, byte[] rs, int slotLen, byte[32] h, int v) {
+        // The anchor. Its state is the hash of the number 28.
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(28)));
+
+        // Two outputs. The anchor is the only input of its id, and two outputs
+        // stand under it.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 2);
+        int o0 = OpCovOutputIdx(id, 0);
+        int o1 = OpCovOutputIdx(id, 1);
+
+        // The new object. It is the anchor's script with the state `h`, and it
+        // holds at least `v`, which is above zero.
+        require(tx.outputs[o0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen))));
+        require(v > 0);
+        require(tx.outputs[o0].value >= v);
+
+        // The anchor again. It keeps its script and its value.
+        require(tx.outputs[o1].scriptPubKey == tx.inputs[j].scriptPubKey);
+        require(tx.outputs[o1].value >= tx.inputs[j].value);
+    }
+
+    entry open(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[171] moving, byte[32] committee, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // Who signs. The object is that of input j, the anchor. The owner
+        // signs, and its key is side A's in `moving`.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        signedBy(s, mv.slice(1, 33));
+
+        // Empty fields. The second key, B's margin, what the legs were entered
+        // at and the call are nothing, and the id begins with a push byte. They
+        // are held as bytes and not as numbers that read as nothing. The state
+        // is the hash of the bytes, and whoever reads the reserve writes them
+        // again.
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        require(mv.slice(34, 66) == z32);
+        require(mv.slice(76, 84) == byte[](0 as byte[8]));
+        require(mv.slice(121, 129) == byte[](0 as byte[8]));
+        require(mv.slice(130, 138) == byte[](0 as byte[8]));
+        require(mv.slice(138, 139) == byte[](0x20));
+
+        // The id. It is the hash of the opening, of the one committee whose
+        // prices the positions under this reserve count at, of the reserve's
+        // own ten terms, and of its max delay, dispute period and bond rate.
+        // The opening is the hash of the anchor's outpoint.
+        require(mv.slice(139, 171) == byte[](blake2b(byte[](blake2b(byte[](OpOutpointTxId(j)) + byte[](OpOutpointIndex(j) as byte[8]))) + byte[](committee) + byte[](terms) + mv.slice(93, 120))));
+
+        // What it holds. An amount above zero, and no more than MARGIN_MAX.
+        int held = int(byte[8](mv.slice(67, 75)));
+        require(held > 0);
+        require(held <= MARGIN_MAX);
+
+        // The dispute period. It is DISPUTE_MIN or more, so that the reserve
+        // and every position under it take statements.
+        require(int(byte[8](mv.slice(103, 111))) >= DISPUTE_MIN);
+
+        // The ledger. Four empty rows. The ledger's hash holds the sum of their
+        // gross units, which is nothing, their hash, the root of a tree of
+        // option rows with the head leaf alone, and the hash of the claims'
+        // numbers, which are three of nothing. The root is a constant
+        // (docs/ARCHITECTURE-CLEARING.md, 17.8j, 1). See also 17.8a.
+        byte[] row = byte[](0x20) + z32 + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]);
+
+        // The reserve. It is written under the anchor's id, and its output
+        // holds what it holds beside SHARD_CARRIER. The copy goes on.
+        enters(j, rs, slotLen, blake2b(p33(blake2b(byte[](terms) + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + p33(blake2b(row + row + row + row)) + byte[](0x20) + byte[](0xcc9fc119b88b602d4ab4282ef5873afc20b49adc37d89f98112f1f28e31d2d50) + p33(blake2b(byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]) + byte[](0x08) + byte[](0 as byte[8]))))))) + mv), held + SHARD_CARRIER);
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

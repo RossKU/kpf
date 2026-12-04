@@ -38,7 +38,7 @@ fn bv(b: Vec<u8>) -> Arg {
 
 /// The bytes of a script of a library with the fourteen: the default library's, or one of the fourteen.
 pub fn code_of(name: &str) -> Result<&'static [u8]> {
-    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
+    pinned::kit().script(name).or_else(|| bilateral_pinned::script(name)).or_else(|| crate::either_artifacts::script(name)).ok_or_else(|| Error::Invalid(format!("{name} is not a script of a library with bilateral positions")))
 }
 
 /// The address of a script of such a library (the same in every library).
@@ -197,21 +197,21 @@ pub fn bilateral_lib_copy(lib: &[u8; 32], script: &LibScript, copy: &LibScript, 
 }
 
 /// The first three arguments of every entry: the places (all 0 but for a match), the age, the object's length.
-fn head(age: i64) -> Vec<Arg> {
+pub(crate) fn head(age: i64) -> Vec<Arg> {
     vec![bv(vec![0; 24]), bv(sm8(age).to_vec()), iv(pinned::kit().object_len() as i64)]
 }
 
 /// An object of the state `h` as an input named by the script at input `l`, place `k`, held to the age `age`.
 /// Returns its covenant id.
 #[allow(clippy::too_many_arguments)]
-fn slot_in<T>(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<T>, h: &[u8; 32], l: i64, k: i64, label: &str, age: u64) -> Result<Hash> {
+pub(crate) fn slot_in<T>(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<T>, h: &[u8; 32], l: i64, k: i64, label: &str, age: u64) -> Result<Hash> {
     let id = obj.id.ok_or_else(|| Error::Invalid(format!("the {label} carries no covenant id")))?;
     d.contract(obj, OWhich::T(SLOT), pinned::kit().object(lib, h), "go", vec![iv(l), iv(k)], label, age);
     Ok(id)
 }
 
 /// A copy of the script `name` as the next input, running `entry`. Returns its index and the library's id.
-fn copy_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, name: &'static str, entry: &'static str, args: Vec<Arg>) -> Result<(usize, Hash)> {
+pub(crate) fn copy_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, name: &'static str, entry: &'static str, args: Vec<Arg>) -> Result<(usize, Hash)> {
     if script.s != name || script.id.map(|h| h.as_bytes()) != Some(*lib) {
         return invalid(format!("the script given is not a copy of {name} in this library"));
     }
@@ -221,7 +221,7 @@ fn copy_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, name: &'static st
 }
 
 /// The copy goes on at the next output, which must be its own index, holding the oracle fee more.
-fn keep_out(d: &mut ODraft, script: &LibScript, at: usize, lid: Hash) -> Result<()> {
+pub(crate) fn keep_out(d: &mut ODraft, script: &LibScript, at: usize, lid: Hash) -> Result<()> {
     let i = d.out(script.value + ORACLE_FEE as u64, bilateral_script_spk(script.s)?, Some((at as u16, lid)), script.s, None);
     if i != at {
         return invalid("the copy of the script is not written at its own index");
@@ -586,7 +586,7 @@ pub fn bilateral_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &PosWithdr
 /// quarter is below 0.1 KAS); wrong, the position as bound again, the disputer's bond back and half the stater's to
 /// `rkey`. `cite`: a citing copy's output, between the script's and the funding.
 #[allow(clippy::too_many_arguments)]
-fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, id: Hash, lid: Hash, right: bool, rkey: [u8; 32], cite: Option<(&LibScript, usize)>, p: Payer) -> Result<()> {
+pub(crate) fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, id: Hash, lid: Hash, right: bool, rkey: [u8; 32], cite: Option<(&LibScript, usize)>, p: Payer) -> Result<()> {
     let q = &obj.s;
     let c = &q.st;
     let (half, quarter) = (c.bond / 2, c.bond / 4);
@@ -617,7 +617,7 @@ fn point_ends(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &Lib
 
 /// The arguments the answers of a point share after the position: the statement, the dispute, the point answered,
 /// who answers and the verdict.
-fn point_args(q: &Pointed, said: Vec<u8>, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
+pub(crate) fn point_args(q: &Pointed, said: Vec<u8>, at: i64, rkey: [u8; 32], verdict: bool) -> Vec<Arg> {
     let c = &q.st;
     vec![iv(c.t0), bv(said), bv(c.outs.hash().to_vec()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.dispute_period), iv(c.max_delay), iv(c.held), bv(q.disputer.to_vec()), iv(q.point), iv(at), bv(rkey.to_vec()), iv(verdict as i64)]
 }

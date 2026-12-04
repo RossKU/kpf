@@ -1,0 +1,403 @@
+pragma silverscript ^0.1.0;
+
+// KpfOrderMatchBehind matches two crossing orders of tag 32 into a position of
+// one futures leg in which a side, or both, is behind a reserve. Nobody signs.
+// The long order's owner is A and the short's B. A side in the position brings
+// its share of margin, at least the counter margin the other asked. A side
+// behind brings no margin and one least. For each side behind, the reserve
+// that backs it takes the leg in this transaction, by a copy of KpfResTakeLeg
+// that checks the reserve's gate and the order's leave. The orders' terms are
+// 201 bytes, as for KpfOrderMatch.
+//
+// Entries:
+//   match(who, ageb, slotLen, tpl, lk, lsid, lf, sk, ssid, sf, n, x, ta, tb)
+//       Anyone sends it. The long order is at who[0] and the short one at
+//       who[1]. `lk` and `lsid` are the long's owner and reserve, and `lf` its
+//       nine numbers after the reserve, pushes of 8 bytes. The same for the
+//       short. Units n are matched at the price x. `ta` and `tb` are the
+//       inputs of the takes for A and for B, read where that side is behind.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: two orders of tag 32. Writes: the reserves first, by their takes,
+// then the position, its moving part of 249 bytes, then what rests of each
+// order. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.4 and 9.
+contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    // The tag of an order of this form.
+    int constant ORDER_TAG = 32;
+    // The least a note holds.
+    int constant NOTE_MIN = 20000000;
+    // The least a used-up order pays back to its owner.
+    int constant PAY_MIN = 10000000;
+    // What the position holds for a side behind.
+    int constant BEHIND_LEAST = 100000000;
+    // The most units an order has, so that a share is computed without
+    // overflow.
+    int constant SIZE_MAX = 2000000000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    int constant SCALE_MAX = 1000000000;
+    int constant BPS = 10000;
+    // A time is below this.
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+    // The mark of a statement that stands again. A max delay is below it.
+    int constant LATE_AGAIN = 499999999999;
+    // The shortest dispute period and the longest, a day at ten blocks a
+    // second.
+    int constant DISPUTE_MIN = 600;
+    int constant WINDOW_MAX = 864000;
+    // What the count adds where side A's order takes a side behind, and
+    // where side B's does.
+    int constant K_A = 10000;
+    int constant K_B = 20000;
+    // Where the terms have the maintenance rate, the terms' max delay, the
+    // leg's scale and price limit, and the position's three periods.
+    int constant MMR_AT = 10;
+    int constant TERMS_LATE_AT = 73;
+    int constant SCALE_AT = 157;
+    int constant PMAX_AT = 166;
+    int constant LATE_AT = 175;
+    int constant DISPUTE_AT = 184;
+    int constant BOND_AT = 193;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // What an object of the state `h` pays to.
+    function spkOf(byte[] rs, byte[32] h, int slotLen) : byte[] {
+        return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
+    }
+
+    // An order's state, as KpfOrderPlaceBehind writes it. `f` is its nine
+    // numbers after its reserve.
+    function orderHash(byte[32] th, byte[32] owner, byte[32] sid, byte[] f) : byte[32] {
+        return blake2b(i9(ORDER_TAG) + p33(th) + p33(owner) + p33(sid) + f);
+    }
+
+    // Every range a placement asks of an order, but its direction. A side
+    // behind holds a least at the least.
+    function ranges(int left, int limit, int margin, int tip, int ask, int keep, int least, int endAt, int behind) {
+        require(left > 0);
+        require(left <= SIZE_MAX);
+        require(limit > 0);
+        require(margin > 0);
+        require(margin >= behind * BEHIND_LEAST);
+        require(margin <= MARGIN_MAX);
+        require(tip >= 0);
+        require(tip <= MARGIN_MAX);
+        require(ask >= 0);
+        require(ask <= BPS);
+        require(keep >= 0);
+        require(keep <= BPS);
+        require(least >= 0);
+        require(least <= SIZE_MAX);
+        require(endAt >= 0);
+        require(endAt < LOCK_TIME_THRESHOLD);
+    }
+
+    // The take of a side behind. Input t pays to TAKE_SPK and is of this
+    // library. Its signature script begins with its places, and its first
+    // place names an input of the orders' id that is neither order: the
+    // reserve it takes. That input is returned.
+    function takeAt(int t, byte[32] id, int j1, int j2) : int {
+        require(t >= 0);
+        require(t < tx.inputs.length);
+        require(tx.inputs[t].scriptPubKey == byte[](TAKE_SPK));
+        require(OpInputCovenantId(t) == OpInputCovenantId(this.activeInputIndex));
+        require(OpTxInputScriptSigSubstr(t, 0, 1) == byte[](0x18));
+        int r = int(byte[8](OpTxInputScriptSigSubstr(t, 1, 9)));
+        require(r >= 0);
+        require(r < tx.inputs.length);
+        require(r != j1);
+        require(r != j2);
+        require(OpInputCovenantId(r) == id);
+        return r;
+    }
+
+    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, byte[32] lsid, byte[81] lf, byte[32] sk, byte[32] ssid, byte[81] sf, int n, int x, int ta, int tb) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The long order is at input j1 and the short one at
+        // input j2. The third place names the second.
+        int j1 = int(byte[8](who.slice(0, 8)));
+        int j2 = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(j1 != j2);
+        byte[] r1 = slotOf(j1, slotLen);
+
+        // The orders. Both are of the terms shown and of two keys. Each block
+        // below keeps what it uses to itself, within the stack's room.
+        byte[] t = byte[](tpl);
+        byte[32] th = blake2b(t);
+        byte[] l = byte[](lf);
+        byte[] s = byte[](sf);
+        require(orderHash(th, lk, lsid, l) == byte[32](r1.slice(STATE_AT, STATE_AT + 32)));
+        {
+            byte[] r2 = slotOf(j2, slotLen);
+            require(orderHash(th, sk, ssid, s) == byte[32](r2.slice(STATE_AT, STATE_AT + 32)));
+        }
+        require(byte[](lk) != byte[](sk));
+
+        // The numbers. Each order's are read once from what its hash holds.
+        int ll = int(byte[8](l.slice(10, 18)));
+        int lp = int(byte[8](l.slice(19, 27)));
+        int lm = int(byte[8](l.slice(28, 36)));
+        int lt0 = int(byte[8](l.slice(37, 45)));
+        int sl = int(byte[8](s.slice(10, 18)));
+        int sp = int(byte[8](s.slice(19, 27)));
+        int sm = int(byte[8](s.slice(28, 36)));
+        int st0 = int(byte[8](s.slice(37, 45)));
+
+        // The switches. A side is behind where its order names a reserve. One
+        // side at least is behind, and two are behind two reserves.
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        int ba = 0;
+        if (byte[](lsid) != z32) { ba = 1; }
+        int bb = 0;
+        if (byte[](ssid) != z32) { bb = 1; }
+        int nb = ba + bb;
+        require(nb >= 1);
+        if (nb == 2) {
+            require(byte[](lsid) != byte[](ssid));
+        }
+
+        // The directions. The long order is 1 or 21 and the short one 2 or
+        // 22. A side in the position takes a side behind (21 or 22), and a
+        // side that faces a side behind takes one.
+        int ld = int(byte[8](l.slice(1, 9)));
+        int sd = int(byte[8](s.slice(1, 9)));
+        require(ld == 1 || ld == 21);
+        require(sd == 2 || sd == 22);
+        if (ba == 0 || bb == 1) { require(ld == 21); }
+        if (bb == 0 || ba == 1) { require(sd == 22); }
+
+        // Stray guard. The two are under one id, and the other objects of it
+        // spent are the reserves, one a side behind.
+        byte[32] id = OpInputCovenantId(j1);
+        require(OpInputCovenantId(j2) == id);
+        require(OpCovInputCount(id) == 2 + nb);
+
+        // Ranges. Each order is held again to every range a placement asks.
+        ranges(ll, lp, lm, lt0, int(byte[8](l.slice(46, 54))), int(byte[8](l.slice(55, 63))), int(byte[8](l.slice(64, 72))), int(byte[8](l.slice(73, 81))), ba);
+        ranges(sl, sp, sm, st0, int(byte[8](s.slice(46, 54))), int(byte[8](s.slice(55, 63))), int(byte[8](s.slice(64, 72))), int(byte[8](s.slice(73, 81))), bb);
+
+        // The units. They are above zero and within what both have left. A
+        // match takes each order's min fill, or all that is left of it.
+        require(n > 0);
+        require(n <= ll);
+        require(n <= sl);
+        require(n >= int(byte[8](l.slice(64, 72))) || n == ll);
+        require(n >= int(byte[8](s.slice(64, 72))) || n == sl);
+
+        // The price. It is within both limits and the market's.
+        {
+            int pm = int(byte[8](t.slice(PMAX_AT, PMAX_AT + 8)));
+            require(x > 0);
+            require(x <= lp);
+            require(x >= sp);
+            require(x <= pm);
+
+            // The leg. Its notional at any price within the market's limit is
+            // computed without overflow.
+            int sc = int(byte[8](t.slice(SCALE_AT, SCALE_AT + 8)));
+            require(sc > 0);
+            require(sc <= SCALE_MAX);
+            require(pm > 0);
+            require(n / sc <= MARGIN_MAX / pm - 1);
+        }
+
+        // The terms and the periods. The maintenance rate is above zero and at
+        // most BPS. The max delay is the terms', not below zero and below
+        // LATE_AGAIN. The dispute period is DISPUTE_MIN to WINDOW_MAX and the
+        // bond rate 1 to BPS.
+        {
+            int mmr = int(byte[8](t.slice(MMR_AT, MMR_AT + 8)));
+            require(mmr > 0);
+            require(mmr <= BPS);
+            int late = int(byte[8](t.slice(LATE_AT, LATE_AT + 8)));
+            require(late == int(byte[8](t.slice(TERMS_LATE_AT, TERMS_LATE_AT + 8))));
+            require(late >= 0);
+            require(late < LATE_AGAIN);
+            require(int(byte[8](t.slice(DISPUTE_AT, DISPUTE_AT + 8))) >= DISPUTE_MIN);
+            require(int(byte[8](t.slice(DISPUTE_AT, DISPUTE_AT + 8))) <= WINDOW_MAX);
+            require(int(byte[8](t.slice(BOND_AT, BOND_AT + 8))) >= 1);
+            require(int(byte[8](t.slice(BOND_AT, BOND_AT + 8))) <= BPS);
+        }
+
+        // The shares. A side in the position brings n of what is left of its
+        // margin, rounded down, above zero. A side behind brings no margin.
+        int am = 0;
+        if (ba == 0) {
+            am = (lm / ll) * n + ((lm % ll) * n) / ll;
+            require(am > 0);
+        }
+        int bm = 0;
+        if (bb == 0) {
+            bm = (sm / sl) * n + ((sm % sl) * n) / sl;
+            require(bm > 0);
+        }
+
+        // The counter margins. Each order asks its counter margin of the
+        // notional of n at x, the maintenance rate where that is more, rounded
+        // up. A side in the position brings at least what the other asked. A
+        // side behind meets it by its reserve's gate.
+        int ca = 0;
+        int cb = 0;
+        {
+            int mmr = int(byte[8](t.slice(MMR_AT, MMR_AT + 8)));
+            int sc = int(byte[8](t.slice(SCALE_AT, SCALE_AT + 8)));
+            int w = (n / sc) * x + (n % sc) * (x / sc) + ((n % sc) * (x % sc)) / sc;
+            int qa = int(byte[8](l.slice(46, 54)));
+            if (qa < mmr) { qa = mmr; }
+            int qb = int(byte[8](s.slice(46, 54)));
+            if (qb < mmr) { qb = mmr; }
+            ca = (w / BPS) * qa + ((w % BPS) * qa + BPS - 1) / BPS;
+            cb = (w / BPS) * qb + ((w % BPS) * qb + BPS - 1) / BPS;
+            if (bb == 0) { require(bm >= ca); }
+            if (ba == 0) { require(am >= cb); }
+
+            // Margin cap. No side is held to more counter margin than its
+            // order accepts, the maintenance at the least.
+            int ka = int(byte[8](l.slice(55, 63)));
+            if (ka < mmr) { ka = mmr; }
+            int kb = int(byte[8](s.slice(55, 63)));
+            if (kb < mmr) { kb = mmr; }
+            require(qb <= ka);
+            require(qa <= kb);
+        }
+
+        // The takes. For each side behind, a copy of KpfResTakeLeg takes the
+        // leg into a reserve of the id. Two take two reserves.
+        {
+            int ra = 0 - 1;
+            int rb = 0 - 2;
+            if (ba == 1) { ra = takeAt(ta, id, j1, j2); }
+            if (bb == 1) { rb = takeAt(tb, id, j1, j2); }
+            if (nb == 2) {
+                require(ta != tb);
+                require(ra != rb);
+            }
+        }
+
+        // The position. It is the output of the id after the reserves, with
+        // one leg, A long n at x, and the two ids after the 183 bytes of a
+        // bilateral position. It holds the margins and a least a side behind.
+        // Nothing is promised in it. Its count is one leg and each side's
+        // switch of what it faces. An order rests where it has units left.
+        int lr = 0;
+        if (ll - n > 0) { lr = 1; }
+        int sr = 0;
+        if (sl - n > 0) { sr = 1; }
+        require(OpCovOutputCount(id) == nb + 1 + lr + sr);
+        {
+            int ao = OpCovOutputIdx(id, nb);
+            byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(z32 + t.slice(90, 174) + i9(n) + i9(1) + i9(x))));
+            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + K_A * (ld / 21) + K_B * (sd / 22)) + i9(0) + i9(0) + p33(lsid) + p33(ssid);
+            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + mv), slotLen));
+            require(tx.outputs[ao].value >= am + bm + BEHIND_LEAST * nb);
+        }
+
+        // The long order. It brings its share of margin, or a least behind,
+        // and its share of the tip. What rests of it is the next output of the
+        // id, holding a note's least or more, a side behind keeping a least in
+        // its margin. Used up, what it held beyond is paid to its owner at its
+        // index from PAY_MIN.
+        {
+            int lb = BEHIND_LEAST;
+            if (ba == 0) { lb = am; }
+            int lt = (lt0 / ll) * n + ((lt0 % ll) * n) / ll;
+            int lv = tx.inputs[j1].value - lb - lt;
+            require(lv >= 0);
+            if (lr == 1) {
+                int lo = OpCovOutputIdx(id, nb + 1);
+                require(lv >= NOTE_MIN);
+                require(lm - lb >= ba * BEHIND_LEAST);
+                require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, lsid, i9(ld) + i9(ll - n) + l.slice(18, 27) + i9(lm - lb) + i9(lt0 - lt) + l.slice(45, 81)), slotLen));
+                require(tx.outputs[lo].value >= lv);
+            } else {
+                if (lv >= PAY_MIN) {
+                    require(tx.outputs[j1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(lk))));
+                    require(tx.outputs[j1].value >= lv);
+                }
+            }
+        }
+
+        // The short order. The same, after the long's rest.
+        {
+            int sb = BEHIND_LEAST;
+            if (bb == 0) { sb = bm; }
+            int st = (st0 / sl) * n + ((st0 % sl) * n) / sl;
+            int sv = tx.inputs[j2].value - sb - st;
+            require(sv >= 0);
+            if (sr == 1) {
+                int so = OpCovOutputIdx(id, nb + 1 + lr);
+                require(sv >= NOTE_MIN);
+                require(sm - sb >= bb * BEHIND_LEAST);
+                require(tx.outputs[so].scriptPubKey == spkOf(r1, orderHash(th, sk, ssid, i9(sd) + i9(sl - n) + s.slice(18, 27) + i9(sm - sb) + i9(st0 - st) + s.slice(45, 81)), slotLen));
+                require(tx.outputs[so].value >= sv);
+            } else {
+                if (sv >= PAY_MIN) {
+                    require(tx.outputs[j2].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(sk))));
+                    require(tx.outputs[j2].value >= sv);
+                }
+            }
+        }
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

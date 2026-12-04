@@ -1,0 +1,780 @@
+//! A reserve on either side, the first piece, at the engine (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): the nine
+//! scripts run in the rusty-kaspa engine by the builders of `either_build`, against the model of `either`. Each cell
+//! (A behind, B behind, both behind) is entered by placements and a match with a take a side behind, ended by a
+//! statement applied, its note applied (and the payee's note), the reserves' rows back to empty. The owner's leave
+//! (RE-1) refused where it is missing; a side in the position winning (RE-2); the two forms apart (RE-3); the payee rule;
+//! a called reserve; a price answered; the sizes, masses and stacks measured.
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint, UtxoEntry};
+use kaspa_consensus_core::Hash;
+use kpf_protocol::bilateral::*;
+use kpf_protocol::bilateral_build::{self as tb, code_of};
+use kpf_protocol::cite;
+use kpf_protocol::cmarket::CMarket;
+use kpf_protocol::committee::{blake2b, sign_price, Attestation, CommitteeParams, EpochTable, Member, SignedPrice, EMPTY_TABLE};
+use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
+use kpf_protocol::either::*;
+use kpf_protocol::either_build::{self as eb, Behind};
+use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
+use kpf_protocol::reserve::Reserve;
+use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
+use kpf_protocol::tx::{iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
+use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+const KAS: i64 = 100_000_000;
+const SC: i64 = 100_000_000;
+/// 10 KAS a unit.
+const P10: i64 = 1_000_000_000;
+/// The time the statements price at (the price notes' time).
+const T0: i64 = 6_500;
+/// Where a statement lands, and a dispute of it.
+const LANDED: u64 = 6_510;
+const DISPUTED: u64 = 6_520;
+
+fn kp(seed: u8) -> Keypair {
+    Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
+}
+fn xk(k: &Keypair) -> [u8; 32] {
+    k.x_only_public_key().0.serialize()
+}
+fn op(n: u32) -> TransactionOutpoint {
+    let mut b = [0u8; 32];
+    b[..4].copy_from_slice(&n.to_le_bytes());
+    b[31] = 0x7e;
+    TransactionOutpoint { transaction_id: TransactionId::from_bytes(b), index: 0 }
+}
+fn fund_at(key: [u8; 32], n: u32, daa: u64) -> KeyUtxo {
+    KeyUtxo { outpoint: op(10_000 + n), amount: 1_000 * KAS as u64, daa, key }
+}
+fn coin(who: &Keypair, n: u32) -> Vec<KeyUtxo> {
+    vec![fund_at(xk(who), n, 6_000)]
+}
+fn terms() -> XTerms {
+    XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 }
+}
+
+struct W {
+    a: Keypair,
+    b: Keypair,
+    c: Keypair,
+    f: Keypair,
+    w: Keypair,
+    members: [Keypair; 3],
+    keys: KeySet,
+    lib: [u8; 32],
+    scripts: Vec<LibScript>,
+    oid: Hash,
+    cid: Hash,
+    market: CMarket,
+    table: OLive<EpochTable>,
+    chain: RefCell<Vec<(Hash, Hash)>>,
+    /// The deepest stack each script asked, over the runs of a test.
+    most: RefCell<BTreeMap<&'static str, usize>>,
+}
+
+impl W {
+    fn script(&self, name: &str) -> LibScript {
+        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
+    }
+    /// The two copies of the take.
+    fn takes(&self) -> (LibScript, LibScript) {
+        let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
+        assert_eq!(v.len(), 2, "the library holds two copies of KpfResTakeLeg");
+        (v[0].clone(), v[1].clone())
+    }
+    fn payer<'a>(&self, who: &Keypair, funds: &'a [KeyUtxo]) -> Payer<'a> {
+        Payer { funds, change_to: xk(who), rate: MIN_FEE_RATE }
+    }
+    fn tpl(&self) -> BilateralTerms {
+        BilateralTerms { t: terms(), market: self.market.id(), committee: self.market.committee_id, scale: SC, price_max: self.market.p.price_max, dispute_period: 600, bond_bps: 1_000 }
+    }
+    fn who_of(&self, key: &[u8; 32]) -> &Keypair {
+        [&self.a, &self.b, &self.c, &self.f, &self.w].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
+    }
+    fn note_stack(&self, name: &'static str, sg: &OSigned, i: usize) {
+        let (failed, d) = deepest(sg, i);
+        assert!(!failed && d < 244, "{name}: {d}");
+        let mut m = self.most.borrow_mut();
+        let e = m.entry(name).or_insert(0);
+        *e = (*e).max(d);
+    }
+    /// The committee's price of the market for `T0`, written as a note and accepted by a chain block: its citation.
+    fn cited(&self, price: i64) -> Cited {
+        let market = self.market.id();
+        let signed: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.cid.as_bytes(), &market, T0, price)).collect();
+        let att = Attestation::collect(&self.table.s, &self.cid.as_bytes(), &market, T0, &signed).expect("a quorum");
+        let funds = vec![fund_at(xk(&self.f), 90, 6_000)];
+        let (b, note) = thb::price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).expect("a note");
+        let s = b.sign(&self.keys).expect("the note's transaction");
+        let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
+        let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
+        let (_, activity_path) = cite::merkle(&cite::activity_leaves(&lane), 3);
+        let wit = cite::Witness { block: h(100), merge_idx: 4, activity_path, lane_key: cite::native_lane_key(), parent_ref: h(101), context: cite::context(1_700_000_000_000, 6_600, 6_500), blue_score: 6_500, lanes_path: vec![(h(102), false), (h(103), true)], inactivity_shortcut: h(104), payload_and_ctx: h(105), parent_commitment: h(106) };
+        self.chain.borrow_mut().push((wit.block, wit.commitment(&s.tx.id(), 1)));
+        kpf_protocol::verify::set_chain_view(self.chain.borrow().clone());
+        Cited::of(&s.tx, &self.lib, note, wit).expect("a citation")
+    }
+}
+
+impl Drop for W {
+    fn drop(&mut self) {
+        println!("the deepest stack each script asked here, of 244: {:?}", self.most.borrow());
+    }
+}
+
+fn world() -> W {
+    let (a, b, c, f, w) = (kp(1), kp(2), kp(3), kp(9), kp(5));
+    let members = [kp(101), kp(102), kp(103)];
+    let mut keys = KeySet::new();
+    for k in [&a, &b, &c, &f, &w] {
+        keys.add_keypair(*k);
+    }
+    let cid = Hash::from_bytes([0x53; 32]);
+    let market = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
+    let rp = CommitteeParams::testnet();
+    let mut table = EMPTY_TABLE;
+    for (i, wt) in [30i64, 22, 15].iter().enumerate() {
+        table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
+    }
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
+    let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
+    let (g, lib) = eb::either_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let gs = g.sign(&keys).expect("genesis signed");
+    let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
+    W { a, b, c, f, w, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()) }
+}
+
+fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
+    let o = &sg.tx.outputs[i];
+    OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
+}
+/// The output of `sg` that is the object of the state `h`.
+fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+    let spk = hash_spk(&w.lib, h);
+    let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
+    nth(sg, i, s, daa)
+}
+
+#[derive(Debug)]
+enum No {
+    Builder(String),
+    Engine(Vec<usize>, #[allow(dead_code)] Vec<String>),
+}
+fn run(b: &OBuilt, keys: &KeySet) -> Result<OSigned, No> {
+    let sg = b.sign(keys).map_err(|e| No::Builder(e.to_string()))?;
+    let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
+    if v.is_ok() {
+        Ok(sg)
+    } else {
+        Err(No::Engine((0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect(), v.tx_errors.clone()))
+    }
+}
+fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
+    run(b, keys).unwrap_or_else(|e| panic!("{what}: {e:?}"))
+}
+/// The engine refuses it, at input `i` among others.
+fn refused_at(what: &str, b: &OBuilt, keys: &KeySet, i: usize) {
+    match run(b, keys) {
+        Err(No::Engine(inputs, _)) => assert!(inputs.contains(&i), "{what}: refused at {inputs:?}, not at {i}"),
+        Err(No::Builder(m)) => panic!("{what}: the builder, not the engine, refused it: {m}"),
+        Ok(_) => panic!("{what}: ACCEPTED"),
+    }
+}
+fn with_arg(b: &OBuilt, input: usize, i: usize, a: Arg) -> OBuilt {
+    let mut c = b.clone();
+    match &mut c.plans[input] {
+        OPlan::Contract { args, .. } => args[i] = a,
+        _ => panic!("input {input} is not a script"),
+    }
+    c
+}
+/// Input `i`, an object, made the object of the state `h` (a test's forgery).
+fn set_object(w: &W, b: &OBuilt, i: usize, h: &[u8; 32]) -> OBuilt {
+    let mut c = b.clone();
+    let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, h);
+    c.entries[i] = UtxoEntry::new(c.entries[i].amount, kaspa_txscript::pay_to_script_hash_script(&redeem), c.entries[i].block_daa_score, false, c.entries[i].covenant_id);
+    match &mut c.plans[i] {
+        OPlan::Contract { redeem: r, .. } => *r = redeem,
+        _ => panic!("input {i} is not an object"),
+    }
+    c
+}
+/// An input more: an object of the state `h` under `id`, named by input `l` at place `k`.
+fn push_in(w: &W, b: &OBuilt, h: &[u8; 32], value: u64, n: u32, l: i64, k: i64) -> OBuilt {
+    let mut c = b.clone();
+    let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, h);
+    let spk = kaspa_txscript::pay_to_script_hash_script(&redeem);
+    c.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(op(n), vec![], 0, 0));
+    c.entries.push(UtxoEntry::new(value, spk, 6_000, false, Some(w.oid)));
+    c.plans.push(OPlan::Contract { which: kpf_protocol::oracle_build::OWhich::T("KpfObject"), redeem, entry: "go", args: vec![iv(l), iv(k)] });
+    c.input_labels.push("an object more".into());
+    c
+}
+fn push(b: &[u8]) -> Vec<u8> {
+    kpf_protocol::tx::push_data(b)
+}
+/// Input `i` of a signed transaction with the push of `from` in its signature script made a push of `to`: whether it fails.
+fn swapped_fails(sg: &OSigned, i: usize, from: &[u8], to: &[u8]) -> bool {
+    let mut sg = sg.clone();
+    let s = sg.tx.inputs[i].signature_script.clone();
+    let pf = push(from);
+    let at = s.windows(pf.len()).position(|x| x == &pf[..]).expect("the argument's push is in the signature script");
+    sg.tx.inputs[i].signature_script = [&s[..at], &push(to)[..], &s[at + pf.len()..]].concat();
+    !kpf_protocol::verify::verify(&sg.tx, &sg.entries).input_ok(i)
+}
+
+#[derive(Default)]
+struct Log {
+    part: Vec<u8>,
+    deepest: usize,
+    n: usize,
+    at: (usize, String),
+}
+impl std::io::Write for Log {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.part.extend_from_slice(b);
+        while let Some(i) = self.part.iter().position(|c| *c == b'\n') {
+            let line: Vec<u8> = self.part.drain(..=i).collect();
+            let l = String::from_utf8_lossy(&line).to_string();
+            let c = l.matches("\"0x").count();
+            self.n += 1;
+            if c > self.deepest {
+                let mut lens: std::collections::BTreeMap<usize, usize> = std::collections::BTreeMap::new();
+                for part in l.split("\"0x").skip(1) {
+                    let hexlen = part.find('\"').unwrap_or(0);
+                    *lens.entry(hexlen / 2).or_insert(0) += 1;
+                }
+                self.at = (self.n, format!("{} {:?}", l.chars().take(40).collect::<String>(), lens));
+            }
+            self.deepest = self.deepest.max(c);
+        }
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+/// The most items the stacks held before an opcode of input `i` (the engine holds 244), and whether it failed.
+fn deepest(sg: &OSigned, i: usize) -> (bool, usize) {
+    use kaspa_consensus_core::hashing::sighash::SigHashReusedValuesUnsync;
+    use kaspa_txscript::{caches::Cache, covenants::CovenantsContext, EngineCtx, EngineFlags, TxScriptEngine};
+    let populated = kaspa_consensus_core::tx::PopulatedTransaction::new(&sg.tx, sg.entries.clone());
+    let cov = CovenantsContext::from_tx(&populated).expect("the covenant context");
+    let reused = SigHashReusedValuesUnsync::new();
+    let cache = Cache::new(10_000);
+    let mut log = Log::default();
+    let failed = {
+        let mut vm = TxScriptEngine::from_transaction_input_with_script_units_limit(&populated, &sg.tx.inputs[i], i, &sg.entries[i], EngineCtx::new(&cache).with_reused(&reused).with_covenants_ctx(&cov), EngineFlags { sigop_script_units: 0u64.into() }, u64::MAX.into())
+            .with_opcode_execution_log_buffer(&mut log);
+        vm.execute().is_err()
+    };
+    if std::env::var("EITHER_DEEPEST").is_ok() {
+        println!("deepest at opcode {} of input {i}: {}", log.at.0, log.at.1);
+    }
+    (failed, log.deepest)
+}
+
+// ---------------------------------------------------------------- the steps
+
+struct Opened {
+    r: OLive<Reserve>,
+    seed: [u8; 32],
+}
+
+fn open(w: &W, owner: &Keypair, held: i64, n: u32) -> Opened {
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
+    let f = coin(owner, n);
+    let (b, r) = eb::reserve_open_bilateral(&w.lib, &anchor, &w.script("KpfResOpenBilateral"), terms(), w.tpl().committee, xk(owner), held, 600, 1_000, w.payer(owner, &f)).expect("an opening");
+    let sg = ok("a reserve opened", &b, &w.keys);
+    w.note_stack("KpfResOpenBilateral", &sg, 1);
+    Opened { r: find(w, &sg, &r.hash(), r, 6_000), seed: thb::reserve_seed(&anchor) }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64, takes: bool) -> EitherOrder {
+    EitherOrder {
+        tpl: w.tpl().hash(),
+        owner: xk(owner),
+        sid: r.map(|o| o.r.s.sid).unwrap_or(NONE),
+        direction: way + if takes { TAKES_BEHIND } else { 0 },
+        left: units,
+        price: limit,
+        margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin },
+        tip: 0,
+        counter_margin: 0,
+        margin_cap: 0,
+        min_fill: 0,
+        expiry: 0,
+    }
+}
+
+fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
+    let who = w.who_of(&o.owner);
+    let f = coin(who, n);
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, w.payer(who, &f)).expect("a placement");
+    let sg = ok(&format!("an order placed ({} {} {} {})", n, o.direction, o.left, o.margin), &b, &w.keys);
+    w.note_stack("KpfOrderPlaceBehind", &sg, 1);
+    find(w, &sg, &o.hash(), *o, 6_000)
+}
+
+/// The match of `long` and `short` with the reserves behind `a` and `b`, built (not run).
+#[allow(clippy::too_many_arguments)]
+fn match_built(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, n: i64, x: i64) -> (OBuilt, eb::MatchedBehind) {
+    let (t1, t2) = w.takes();
+    let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
+    let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
+    let f = coin(&w.f, 40);
+    eb::match_behind(&w.lib, &w.tpl(), long, short, ba.as_ref(), bb.as_ref(), &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f)).expect("a match")
+}
+
+struct Entered {
+    pos: OLive<Either>,
+    ra: Option<OLive<Reserve>>,
+    rb: Option<OLive<Reserve>>,
+    sg: OSigned,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn enter(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, n: i64, x: i64) -> Entered {
+    let (bt, mb) = match_built(w, long, short, a, b, n, x);
+    let sg = ok("a match", &bt, &w.keys);
+    w.note_stack("KpfOrderMatchBehind", &sg, 2);
+    if a.is_some() {
+        w.note_stack("KpfResTakeLeg", &sg, 4);
+    }
+    if b.is_some() {
+        w.note_stack("KpfResTakeLeg", &sg, if a.is_some() { 6 } else { 4 });
+    }
+    let pos = find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000);
+    let ra = mb.a.map(|r| find(w, &sg, &r.hash(), r, 6_000));
+    let rb = mb.b.map(|r| find(w, &sg, &r.hash(), r, 6_000));
+    Entered { pos, ra, rb, sg }
+}
+
+/// The end `kind` on `side` at the price `p`: stated, applied. Returns the note written and the statement's end.
+fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLive<EitherNote>, EitherEnd, OSigned) {
+    let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
+    let who = w.who_of(&st_key);
+    let f = coin(who, n);
+    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script("KpfBiStateBehind"), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
+    let sg = ok("a statement", &b, &w.keys);
+    w.note_stack("KpfBiStateBehind", &sg, 1);
+    let live = nth(&sg, 0, st, LANDED);
+    let f = coin(&w.f, n + 1);
+    let sa = ok("a statement applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
+    let note = find(w, &sa, &e.note.hash(), e.note, 6_600);
+    assert_eq!(note.value, e.note_value as u64, "the note holds what the end says");
+    (note, e, sa)
+}
+
+fn apply(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, leg: Option<&kpf_protocol::cross::XLeg>, n: u32) -> (OSigned, Applied) {
+    let f = coin(&w.f, n);
+    let (b, a) = eb::apply_behind(&w.lib, r, note, leg, &w.script("KpfResApplyLeftBilateral"), w.payer(&w.f, &f)).expect("a note applied");
+    let sg = ok("a note applied", &b, &w.keys);
+    w.note_stack("KpfResApplyLeftBilateral", &sg, 1);
+    (sg, a)
+}
+
+fn empty(r: &Reserve) {
+    assert!(r.rows.iter().all(|x| x.net == 0 && x.gross == 0), "every row of the reserve is empty");
+    assert_eq!((r.basis, r.gross_sum()), (0, 0));
+}
+
+// ---------------------------------------------------------------- the tests
+
+/// One cycle at the engine: the reserves opened, the orders placed and matched, the end stated by `kind` on `side` at
+/// `p` and applied, its note applied, the payee's note applied. Every coin of it counted: what went in (the orders' and
+/// the reserves' outputs) is what the end paid to keys, what the reserves hold after, what a claim holds, and what each
+/// note left its applier (0.2 KAS), the transactions' outputs read where the model says them.
+#[allow(clippy::too_many_arguments)]
+fn cycle(w: &W, k: u32, ba: bool, bb: bool, kind: i64, side: i64, p: i64, held: (i64, i64), margins: (i64, i64)) -> bool {
+    let n = 10 * SC;
+    let oa = ba.then(|| open(w, &w.a, held.0, k));
+    let ob = bb.then(|| open(w, &w.b, held.1, k + 1));
+    let long = place(w, &order(w, &w.a, oa.as_ref(), 1, n, P10, margins.0, true), k + 2);
+    let short = place(w, &order(w, &w.b, ob.as_ref(), 2, n, P10, margins.1, true), k + 3);
+    // (A match the model refuses, a gate among it, is not a cycle: the builder panics on it.)
+    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match_built(w, &long, &short, oa.as_ref(), ob.as_ref(), n, P10))).is_err() {
+        return false;
+    }
+    let e = enter(w, &long, &short, oa.as_ref(), ob.as_ref(), n, P10);
+    if e.pos.s.ends_by(kind, side, &[p], T0, e.pos.value as i64).is_err() {
+        return false;
+    }
+    let coins_in = long.value + short.value + oa.as_ref().map(|o| o.r.value).unwrap_or(0) + ob.as_ref().map(|o| o.r.value).unwrap_or(0);
+    // What the match left the orders' owners and the sender: their values less the position's.
+    let left_over = long.value + short.value - e.pos.value;
+    let (note, end_, _) = end(w, &e.pos, kind, side, p, k + 4);
+    let to_keys = |sg: &OSigned| sg.tx.outputs.iter().filter(|o| [xk(&w.a), xk(&w.b)].iter().any(|x| o.script_public_key == kpf_protocol::tx::p2pk_spk(x))).map(|o| o.value).sum::<u64>();
+    let due = end_.due.map(|d| d.1 as u64).unwrap_or(0);
+    let leg = w.tpl().leg(n, P10);
+    let r = if end_.note.side == SIDE_A { e.ra.as_ref().unwrap() } else { e.rb.as_ref().unwrap() };
+    let (sg, a) = apply(w, r, &note, Some(&leg), k + 6);
+    empty(&a.reserve);
+    let r_after = sg.tx.outputs[0].value;
+    assert_eq!(r_after, r.value + a.came as u64 - a.paid as u64, "the reserve's output is the model's");
+    let mut out = due + a.to_key as u64 + r_after + a.to_applier as u64;
+    if a.to_key > 0 {
+        assert_eq!(to_keys(&sg), a.to_key as u64, "the key is paid what the model says");
+    }
+    if let Some((_, cv)) = a.claim {
+        out += cv as u64;
+    }
+    match a.payee_note {
+        Some((pn, pv)) => {
+            let other = if end_.note.side == SIDE_A { e.rb.as_ref().unwrap() } else { e.ra.as_ref().unwrap() };
+            let live = find(w, &sg, &pn.hash(), pn, 6_700);
+            assert_eq!(live.value, pv as u64);
+            let (s2, b2) = apply(w, other, &live, Some(&leg), k + 7);
+            empty(&b2.reserve);
+            assert_eq!(b2.reserve.held, other.s.held + a.paid + BEHIND_LEAST - NOTE_MIN, "the winner behind is paid into its reserve");
+            out += s2.tx.outputs[0].value + b2.to_applier as u64;
+        }
+        None => {
+            // The reserve of the other side, if any, is untouched by this end.
+            if let Some(o) = if end_.note.side == SIDE_A { e.rb.as_ref() } else { e.ra.as_ref() } {
+                out += o.value;
+            }
+        }
+    }
+    assert_eq!(coins_in, left_over + out, "every coin is accounted for");
+    true
+}
+
+/// Each cell entered and ended by each side, at a gain to one side and the other.
+#[test]
+fn cells_entered_and_ended() {
+    let w = world();
+    let mut k = 100u32;
+    for (ba, bb) in [(true, false), (false, true), (true, true)] {
+        for (side, p) in [(SIDE_A, P10 * 108 / 100), (SIDE_B, P10 * 93 / 100)] {
+            k += 20;
+            assert!(cycle(&w, k, ba, bb, KIND_POSITION_CLOSE, side, p, (500 * KAS, 500 * KAS), (20 * KAS, 20 * KAS)), "cell ({ba}, {bb}) closed by {side}");
+        }
+    }
+}
+
+/// Random cycles at the engine: cells, stater, kind, price, what each reserve holds and each margin drawn at random;
+/// each one that a rule lets through is run whole and every coin counted.
+#[test]
+fn random_cycles_at_the_engine() {
+    let w = world();
+    let mut g: u64 = 0x5eed_e1e7;
+    let mut r = |lo: i64, hi: i64| {
+        g ^= g << 13;
+        g ^= g >> 7;
+        g ^= g << 17;
+        lo + (g % ((hi - lo + 1) as u64)) as i64
+    };
+    let (mut done, mut k) = (0, 1_000u32);
+    while done < 8 && k < 3_000 {
+        k += 20;
+        let (ba, bb) = match r(0, 2) {
+            0 => (true, false),
+            1 => (false, true),
+            _ => (true, true),
+        };
+        let kind = if r(0, 2) == 0 { KIND_POSITION_LIQUIDATE } else { KIND_POSITION_CLOSE };
+        let p = P10 * r(85, 115) / 100;
+        let held = (r(2, 300) * KAS, r(2, 300) * KAS);
+        let margins = (r(5, 30) * KAS, r(5, 30) * KAS);
+        if cycle(&w, k, ba, bb, kind, r(1, 2), p, held, margins) {
+            done += 1;
+        }
+    }
+    assert_eq!(done, 8);
+}
+
+/// RE-1: a reserve is spent only with its owner's leave.
+#[test]
+fn owner_leave() {
+    let w = world();
+    let n = 10 * SC;
+    let oa = open(&w, &w.a, 500 * KAS, 200);
+    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 202);
+    // A stranger's order naming another's reserve: the take refuses it (input 4).
+    let stranger = place(&w, &order(&w, &w.c, Some(&oa), 1, n, P10, 0, true), 203);
+    let (b, _) = match_built(&w, &stranger, &short, Some(&oa), None, n, P10);
+    refused_at("a stranger's order naming another's reserve", &b, &w.keys, 4);
+    // The owner's own order: taken.
+    let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0, true), 204);
+    let (b, _) = match_built(&w, &long, &short, Some(&oa), None, n, P10);
+    ok("the owner's own order", &b, &w.keys);
+    // A take whose order is not beside it (jo names the other order, or the match): refused at the take.
+    refused_at("a take shown the other order", &with_arg(&b, 4, 11, iv(1)), &w.keys, 4);
+    refused_at("a take shown no order", &with_arg(&b, 4, 11, iv(2)), &w.keys, 4);
+    // A take of more units than the order, or at a price off its limit: refused at the take.
+    refused_at("a take of more units than the order", &with_arg(&b, 4, 13, iv(n + 1)), &w.keys, 4);
+    refused_at("a take at a price above the long order's limit", &with_arg(&b, 4, 14, iv(P10 + 1)), &w.keys, 4);
+    // The match with no take for its side behind: the take's input named is the reserve.
+    refused_at("a match whose take is not a take", &with_arg(&b, 2, 12, iv(3)), &w.keys, 2);
+    // The cancel spends no other object of the id beside the order: so no take runs beside a cancel.
+    let f = coin(&w.a, 205);
+    let c = eb::cancel_behind(&w.lib, &long, &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &f)).expect("a cancel");
+    let sc = ok("the owner cancels", &c, &w.keys);
+    w.note_stack("KpfOrderCancelBehind", &sc, 1);
+    refused_at("a cancel beside another object of the id", &push_in(&w, &c, &oa.r.s.hash(), oa.r.value, 206, 1, 0), &w.keys, 1);
+    // Both behind: two takes of one reserve are refused by the match.
+    let ob = open(&w, &w.b, 500 * KAS, 207);
+    let sb = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), 208);
+    let (b2, _) = match_built(&w, &long, &sb, Some(&oa), Some(&ob), n, P10);
+    ok("both behind", &b2, &w.keys);
+    refused_at("the two sides' takes the same input", &with_arg(&b2, 2, 13, iv(4)), &w.keys, 2);
+}
+
+/// RE-2: a side in the position winning 12 % is not liquidated (the end answered wrong) and closes by its own key for
+/// nothing; its whole gain is asked of the other side's reserve and paid to its key.
+#[test]
+fn winner_in_the_position() {
+    let w = world();
+    let n = 10 * SC;
+    let ob = open(&w, &w.b, 500 * KAS, 300);
+    let wv = worth(n, P10, SC);
+    let long = place(&w, &order(&w, &w.a, None, 1, n, P10, rate_up(wv, 500), true), 302);
+    let short = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), 303);
+    let e = enter(&w, &long, &short, None, Some(&ob), n, P10);
+    let p = P10 * 112 / 100;
+    assert!(e.pos.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[p], T0, e.pos.value as i64).is_err(), "the model refuses the liquidation");
+    // B states it anyway, as its close's outputs with a fee: disputed at point 0, answered wrong.
+    let (st, tk, en) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[p], T0, e.pos.value as i64).unwrap();
+    let fee = 10 * KAS;
+    let tk3 = PosWithdraw { amount: fee, ..tk.clone() };
+    let bound = e.pos.s.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0);
+    let st3 = Statement { kind: KIND_POSITION_LIQUIDATE, stater_key: xk(&w.b), position: bound.hash(), arg: tk3.arg(), bond: e.pos.s.x.bond_of(SIDE_B), ..st };
+    let f = coin(&w.b, 304);
+    let b = eb::state_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), &st3, &tk3.said(), SIDE_B, en.note.asked, w.payer(&w.b, &f)).unwrap();
+    let sg = ok("a liquidation stated (the script does not judge it)", &b, &w.keys);
+    let live = nth(&sg, 0, st3, LANDED);
+    let f = coin(&w.w, 305);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 0, w.payer(&w.w, &f)).unwrap();
+    let sq = ok("disputed", &bp, &w.keys);
+    let q = nth(&sq, 0, q, DISPUTED);
+    assert!(!bound.end_right(KIND_POSITION_LIQUIDATE, &tk3, &xk(&w.b), &st3.outs, st3.held));
+    let f = coin(&w.c, 306);
+    let (ba, right) = eb::answer_close_behind(&w.lib, &q, &bound, &tk3, &w.script("KpfBiAnswerCloseBehind"), xk(&w.c), w.payer(&w.c, &f), None).unwrap();
+    assert!(!right);
+    let sa = ok("the liquidation of a winner answered wrong", &ba, &w.keys);
+    w.note_stack("KpfBiAnswerCloseBehind", &sa, 1);
+    let (bf, _) = eb::answer_close_behind(&w.lib, &q, &bound, &tk3, &w.script("KpfBiAnswerCloseBehind"), xk(&w.c), w.payer(&w.c, &f), Some(true)).unwrap();
+    refused_at("the liquidation of a winner answered right", &bf, &w.keys, 1);
+    // A's own close: for nothing, its gain asked of B's reserve and paid to its key.
+    let (note, en, sa) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, p, 310);
+    assert_eq!(en.fee, 0);
+    let paid_a = sa.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.a))).map(|o| o.value).sum::<u64>();
+    assert_eq!(paid_a, (rate_up(wv, 500) + e.pos.s.x.bond_of(SIDE_A)) as u64, "its margin back at the end's application, and its bond");
+    let (sg, a) = apply(&w, e.rb.as_ref().unwrap(), &note, Some(&w.tpl().leg(n, P10)), 312);
+    assert_eq!(a.to_key, worth(n, p, SC) - wv, "its whole gain, from B's reserve");
+    assert_eq!(sg.tx.outputs.last().unwrap().script_public_key, kpf_protocol::tx::p2pk_spk(&xk(&w.a)));
+    empty(&a.reserve);
+}
+
+/// RE-3: the forms apart. A statement of this form shown a 183-byte moving part fails, and a bilateral statement shown a
+/// 249-byte one. A match of this form refuses an order of tag 26, and `KpfOrderMatch` one of tag 32.
+#[test]
+fn forms_apart() {
+    let w = world();
+    let n = 10 * SC;
+    let ob = open(&w, &w.b, 500 * KAS, 400);
+    let long = place(&w, &order(&w, &w.a, None, 1, n, P10, 20 * KAS, true), 402);
+    let short = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), 403);
+    let e = enter(&w, &long, &short, None, Some(&ob), n, P10);
+    let f = coin(&w.a, 404);
+    let (b, ..) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, P10, T0, w.payer(&w.a, &f)).unwrap();
+    let sg = ok("a statement", &b, &w.keys);
+    let mv = e.pos.s.moving();
+    assert!(swapped_fails(&sg, 1, &mv, &mv[..183]), "KpfBiStateBehind refuses 183 bytes");
+    // The bilateral position of the same keys: KpfBiState refuses 249 bytes.
+    let t = w.tpl();
+    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let s26 = BilateralOrder { owner: xk(&w.b), direction: 2, ..l26 };
+    let m = bilateral_match(&t, &l26, l26.value(), &s26, s26.value(), n, P10).unwrap();
+    let pos183 = OLive { s: m.position.clone(), value: m.position.pot() as u64, id: Some(w.oid), op: op(405), daa: 6_000 };
+    let f = coin(&w.a, 406);
+    let (b, ..) = tb::bilateral_close(&w.lib, &pos183, &w.script("KpfBiState"), SIDE_A, &[P10], T0, w.payer(&w.a, &f)).unwrap();
+    let sg = ok("a bilateral statement", &b, &w.keys);
+    let mv183 = m.position.moving();
+    let mut mv249 = mv183.clone();
+    mv249.extend(&mv[183..]);
+    assert!(swapped_fails(&sg, 1, &mv183, &mv249), "KpfBiState refuses 249 bytes");
+    // The match of this form shown an order of tag 26 at its place: refused.
+    let (b, _) = match_built(&w, &long, &short, None, Some(&ob), n, P10);
+    let forged = set_object(&w, &b, 0, &BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }.hash());
+    refused_at("an order of tag 26 at a match of this form", &forged, &w.keys, 2);
+    // KpfOrderMatch shown orders of tag 32 at its places: refused.
+    let l26 = OLive { s: l26, value: 20 * KAS as u64, id: Some(w.oid), op: op(407), daa: 6_000 };
+    let s26 = OLive { s: s26, value: 20 * KAS as u64, id: Some(w.oid), op: op(408), daa: 6_000 };
+    let f = coin(&w.f, 409);
+    let (b, _) = tb::bilateral_match(&w.lib, &t, &l26, &s26, &w.script("KpfOrderMatch"), n, P10, w.payer(&w.f, &f)).unwrap();
+    ok("a match of tag 26", &b, &w.keys);
+    refused_at("orders of tag 32 at KpfOrderMatch", &set_object(&w, &b, 0, &long.s.hash()), &w.keys, 2);
+    // A side in the position whose order takes no side behind (direction 1) is refused at its placement.
+    let o = EitherOrder { direction: 1, ..long.s };
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(410), daa: 6_000 };
+    let f = coin(&w.a, 410);
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), &o, w.payer(&w.a, &f)).unwrap();
+    refused_at("a side in the position of direction 1 at its placement", &b, &w.keys, 1);
+}
+
+/// The payee rule with both behind: in full, into the winner's reserve with its leg; in part, what the loser's reserve
+/// holds into it and the rest a claim to the winner's key, paid later.
+#[test]
+fn payee_rule() {
+    let w = world();
+    let n = 10 * SC;
+    let leg = w.tpl().leg(n, P10);
+    for (hb, full) in [(500 * KAS, true), (12 * KAS, false)] {
+        let k = if full { 500 } else { 540 };
+        let oa = open(&w, &w.a, 500 * KAS, k);
+        let ob = open(&w, &w.b, hb, k + 1);
+        let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0, true), k + 2);
+        let short = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), k + 3);
+        let e = enter(&w, &long, &short, Some(&oa), Some(&ob), n, P10);
+        let p = P10 * 13 / 10;
+        let (note, en, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_B, p, k + 4);
+        assert_eq!((en.note.sid, en.note.payee), (ob.r.s.sid, oa.r.s.sid));
+        let (sg, a) = apply(&w, e.rb.as_ref().unwrap(), &note, Some(&leg), k + 6);
+        let (pn, _) = a.payee_note.unwrap();
+        let live = find(&w, &sg, &pn.hash(), pn, 6_700);
+        let (_, b2) = apply(&w, e.ra.as_ref().unwrap(), &live, Some(&leg), k + 7);
+        empty(&b2.reserve);
+        empty(&a.reserve);
+        let g = worth(n, p, SC) - worth(n, P10, SC);
+        if full {
+            assert_eq!(a.paid, g);
+            assert!(a.claim.is_none());
+        } else {
+            let (c, _) = a.claim.unwrap();
+            assert_eq!((c.key, c.asked), (xk(&w.a), g - a.paid), "the rest, a claim to the winner's key");
+            let claim = find(&w, &sg, &c.hash(), c, 6_700);
+            // Later B's reserve holds more (its owner added coins: a reserve written by hand), and the claim is paid.
+            let rich = Reserve { held: a.reserve.held + 100 * KAS, ..a.reserve };
+            let rl = OLive { s: rich, value: (rich.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, id: Some(w.oid), op: op(k + 8), daa: 6_000 };
+            let (sg2, a2) = apply(&w, &rl, &claim, None, k + 9);
+            assert_eq!((a2.to_key, a2.reserve.owed), (c.asked, 0));
+            assert_eq!(sg2.tx.outputs.last().unwrap().script_public_key, kpf_protocol::tx::p2pk_spk(&xk(&w.a)));
+        }
+    }
+}
+
+/// A called reserve: the take refuses it; the payer applies its note as it does one not called (9.6).
+#[test]
+fn called_reserve() {
+    let w = world();
+    let n = 10 * SC;
+    let ob = open(&w, &w.b, 500 * KAS, 600);
+    let called = Opened { r: OLive { s: Reserve { called: 6_400, ..ob.r.s }, op: op(601), ..ob.r.clone() }, seed: ob.seed };
+    let long = place(&w, &order(&w, &w.a, None, 1, n, P10, 20 * KAS, true), 602);
+    let short = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), 603);
+    let (b, _) = {
+        let (t1, _) = w.takes();
+        let bb = Behind { reserve: &called.r, seed: called.seed, row: 0, take: &t1 };
+        let f = coin(&w.f, 604);
+        let mb = eb::match_behind(&w.lib, &w.tpl(), &long, &short, None, Some(&bb), &w.script("KpfOrderMatchBehind"), n, P10, w.payer(&w.f, &f));
+        assert!(mb.is_err(), "the model refuses a called reserve");
+        // Built as the uncalled reserve's, then shown the called one: refused at the take.
+        let (b, m) = match_built(&w, &long, &short, None, Some(&ob), n, P10);
+        (set_object(&w, &b, 3, &called.r.s.hash()), m)
+    };
+    refused_at("a take of a called reserve", &b, &w.keys, 4);
+    let e = enter(&w, &long, &short, None, Some(&ob), n, P10);
+    let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, P10 * 105 / 100, 610);
+    let rb = e.rb.unwrap();
+    let cr = OLive { s: Reserve { called: 6_400, ..rb.s }, ..rb };
+    let (_, a) = apply(&w, &cr, &note, Some(&w.tpl().leg(n, P10)), 612);
+    assert!(a.to_key > 0 && a.reserve.called == 6_400);
+    empty(&a.reserve);
+}
+
+/// The one leg's price of an end, disputed at point 2 and answered by a citation (`KpfBiAnswerPriceBehind`), right and
+/// wrong; a row's point (1) by `KpfStmtAnswerRow`, which takes the position's hash and serves this form as it is.
+#[test]
+fn price_answered() {
+    let w = world();
+    let n = 10 * SC;
+    let ob = open(&w, &w.b, 500 * KAS, 700);
+    let long = place(&w, &order(&w, &w.a, None, 1, n, P10, 20 * KAS, true), 702);
+    let short = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), 703);
+    let e = enter(&w, &long, &short, None, Some(&ob), n, P10);
+    let p = P10 * 105 / 100;
+    let f = coin(&w.a, 704);
+    let (b, st, tk, _) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, p, T0, w.payer(&w.a, &f)).unwrap();
+    let sg = ok("a statement", &b, &w.keys);
+    let live = nth(&sg, 0, st, LANDED);
+    let bound = e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    for (point, price, right) in [(2, p, true), (2, p * 2, false)] {
+        let f = coin(&w.w, 705);
+        let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), point, w.payer(&w.w, &f)).unwrap();
+        let q = nth(&ok("disputed", &bp, &w.keys), 0, q, DISPUTED);
+        let cited = w.cited(price);
+        let f = coin(&w.c, 706);
+        let (ba, r) = eb::answer_price_behind(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerPriceBehind"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &f), None).unwrap();
+        assert_eq!(r, right);
+        let sa = ok("a price answered", &ba, &w.keys);
+        w.note_stack("KpfBiAnswerPriceBehind", &sa, 1);
+    }
+    // A row (point 1): the built answer serves the position of this form.
+    let f = coin(&w.w, 707);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 1, w.payer(&w.w, &f)).unwrap();
+    let q = nth(&ok("disputed", &bp, &w.keys), 0, q, DISPUTED);
+    let f = coin(&w.c, 708);
+    let (ba, r) = tb::bilateral_answer_row(&w.lib, &q, &tk, 1, &[0; 32], &e.pos.s.x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.c), w.payer(&w.c, &f), None).unwrap();
+    assert!(r, "the row is right");
+    ok("a row answered", &ba, &w.keys);
+}
+
+/// The sizes, masses and stacks: a match of two sides behind with both orders resting fits a block (RE-8); each script's
+/// size and the deepest stack it asked over these runs, printed.
+#[test]
+fn sizes_and_masses() {
+    let w = world();
+    let n = 10 * SC;
+    let oa = open(&w, &w.a, 500 * KAS, 800);
+    let ob = open(&w, &w.b, 500 * KAS, 801);
+    // Both orders rest: each has 20 units, a match takes 10, and each keeps two leasts.
+    let lo = EitherOrder { left: 2 * n, margin: 3 * BEHIND_LEAST, ..order(&w, &w.a, Some(&oa), 1, n, P10, 0, true) };
+    let so = EitherOrder { left: 2 * n, margin: 3 * BEHIND_LEAST, ..order(&w, &w.b, Some(&ob), 2, n, P10, 0, true) };
+    let long = place(&w, &lo, 802);
+    let short = place(&w, &so, 803);
+    let e = enter(&w, &long, &short, Some(&oa), Some(&ob), n, P10);
+    let m = &e.sg.mass;
+    println!("a match of two sides behind, both orders resting: {} bytes, compute mass {}, transient mass {}, storage mass {} (a block: 500,000)", m.size, m.compute, m.transient, m.storage);
+    assert!(m.storage < 450_000, "RE-8: {}", m.storage);
+    // One side behind, both resting.
+    let lo = EitherOrder { left: 2 * n, margin: 60 * KAS, ..order(&w, &w.a, None, 1, n, P10, 0, true) };
+    let long = place(&w, &lo, 804);
+    let short = place(&w, &EitherOrder { owner: xk(&w.b), ..so }, 805);
+    let e1 = enter(&w, &long, &short, None, Some(&ob), n, P10);
+    let m1 = &e1.sg.mass;
+    println!("a match of one side behind, both orders resting: {} bytes, compute mass {}, transient mass {}, storage mass {}", m1.size, m1.compute, m1.transient, m1.storage);
+    let (note, _, sa) = end(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, P10 * 104 / 100, 806);
+    println!("an end applied: {} bytes, storage mass {}", sa.mass.size, sa.mass.storage);
+    let (sg, _) = apply(&w, e1.rb.as_ref().unwrap(), &note, Some(&w.tpl().leg(n, P10)), 808);
+    println!("a note applied: {} bytes, compute mass {}, storage mass {}", sg.mass.size, sg.mass.compute, sg.mass.storage);
+    for name in kpf_protocol::either_artifacts::EITHER {
+        println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
+    }
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_402), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218)];
+    for (name, len) in sizes {
+        assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
+    }
+}
+
+/// No built script changes: the default library's and the bilateral family's pinned manifests are the ones these
+/// nine were written beside (their digests), and none of their scripts is among the nine.
+#[test]
+fn built_scripts_unchanged() {
+    use sha2::{Digest, Sha256};
+    let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    assert_eq!(hex(kpf_protocol::thin_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), DEFAULT_MANIFEST);
+    assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
+    for n in kpf_protocol::either_artifacts::EITHER {
+        assert!(!kpf_protocol::thin_artifacts::SCRIPTS.contains(&n) && !kpf_protocol::bilateral_artifacts::BILATERAL.contains(&n));
+    }
+}
+
+const DEFAULT_MANIFEST: &str = "b78bf3671f9c0d85bf2f97e32be9f1e612f71223901735f738dcba71c46cd490";
+const BILATERAL_MANIFEST: &str = "f6cddb0964e3f8f0db17665b886a2a58722e73a2f44a14bfc37f0b81d658a045";

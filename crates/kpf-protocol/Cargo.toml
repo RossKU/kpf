@@ -423,3 +423,7 @@ path = "tests/auditT38_bifee.rs"
 [[test]]
 name = "either_model"
 path = "tests/either_model.rs"
+
+[[test]]
+name = "either_engine"
+path = "tests/either_engine.rs"
