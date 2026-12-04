@@ -56,13 +56,23 @@ kept is a party whose role is to clear for others.
 
 ## Where the code is not yet so (gaps, not rules)
 
-- Two families of scripts: both sides in the position (183 bytes), and one side behind a reserve (171 bytes) with side
-  A fixed as the side in the position and side B as the side behind the reserve.
-- A holding fee is built in both forms, paid by either side (`--fee-bps N`: what this side pays a day, below zero what
-  it is paid). Not built: a net of a position with a fee where both margins are in it; a net of two fees of two ends
-  where one side is behind a reserve; a fee where both sides are behind reserves (that form is not designed, below).
-- Both sides behind reserves is not designed: a side behind a reserve faces only sides whose margin is in the
-  position, so a participant cannot back its side with its reserve against whoever it chooses.
+- Three forms of one switch: both sides in the position (183 bytes); one side behind a reserve (171 bytes) with side
+  A fixed as the side in the position and side B as the side behind; and, as a first piece, each side in the position
+  or behind its own reserve (249 bytes; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9). The 171 family stays until the
+  249 form has what it has (options, token legs, bids, offers, marks, parts, the holding fee, calls): it retires when
+  each is rebuilt on 249, and no new 171-byte position is made where 249 serves the cell.
+- The 249 form is the shape's entry and end alone, uncalled, with part payments to a key: it is entered by a match
+  and ended by a close or a liquidation, in all three cells (A behind, B behind, both). A reserve of this form takes no
+  statement: nothing calls it, and its owner withdraws at once while nothing faces it. Not built on it: a part
+  withdrawn while legs are open, a call, hand-overs, offers, merges, nets, a holding fee, a withdrawal from the
+  position, an addition, marks, a close by both; at the command line, a refund, a void, a lapse and the answers of a
+  row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in.
+- `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
+  registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
+  until that family retires.
+- A holding fee is built in both older forms, paid by either side (`--fee-bps N`: what this side pays a day, below zero
+  what it is paid). Not built: a net of a position with a fee where both margins are in it; a net of two fees of two
+  ends where one side is behind a reserve; a fee on the 249 form.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.
 - Two libraries, two registries, two loops, two chain readers.

@@ -599,8 +599,8 @@ come back on this form one by one, after the cells.
 
 What it is, in its status line and in the tool's help: **the shape's entry and end, uncalled, with part payments to a
 key**. All three cells (A behind, B behind, both behind) are entered by a match and ended by a close or a liquidation;
-nothing else of this form is built. Nine scripts, one model (`kpf-protocol/src/either.rs`), the commands of the one
-entrance. Testnet-10 only. Where this section and the sections above differ, this section is what is built.
+nothing else of this form is built. Ten scripts (the review's nine and the owner's withdrawal of 9.6), one model
+(`kpf-protocol/src/either.rs`), the commands of the one entrance. Testnet-10 only. Where this section and the sections above differ, this section is what is built.
 
 ### 9.1 Numbers
 
@@ -647,14 +647,15 @@ the terms' 90..174, the units, 1, the price). The output holds A's margin, B's m
   paid, or the key a claim for the unpaid rest is to; `asked`, 0 or more, is what the reserve pays. What the note's
   output holds beyond the applier's 0.2 KAS (and beyond L where a reserve is paid) goes into the reserve.
 
-### 9.4 The nine scripts
+### 9.4 The ten scripts
 
 Every entry has `who`, `ageb`, `slotLen` first and goes on as the library's scripts do (`goesOn`), and every script has
 its `release`. "The object" is held to the hash of its state from what is shown.
 
 1. **`KpfResOpenBilateral.open(who, ageb, slotLen, terms, moving, committee, s)`**: `KpfResOpen` with the anchor's state
-   `blake2b(i9(28))` in the place of 7. Nothing else changes: the owner signs; empty fields; the id; what it holds;
-   the dispute period; four empty rows; the reserve under the anchor's id, holding what it holds and 1 KAS.
+   `blake2b(i9(28))` in the place of 7 and **a dispute period of nothing** (9.6): the owner signs; empty fields; the id
+   (of the opening, the committee, the terms, the max delay, a dispute period of nothing and the bond rate); what it
+   holds; four empty rows; the reserve under the anchor's id, holding what it holds and 1 KAS.
 2. **`KpfOrderPlaceBehind.place(who, ageb, slotLen, tpl, owner, sid, direction, left, price, margin, tip,
    counterMargin, marginCap, minFill, expiry, s)`**: the owner signs. Direction 1, 2, 21 or 22. With `sid` of 32 zero
    bytes: direction 21 or 22, and margin above nothing. With another `sid`: margin at least L. The other ranges as
@@ -677,9 +678,11 @@ its `release`. "The object" is held to the hash of its state from what is shown.
    keeping one least or more in its margin; a used-up order paid at its index from 0.1 KAS.
 5. **`KpfResTakeLeg.take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo, of, n, x)`**: `who`
    names the reserve at its three places; `s` the side it backs; `r` its row; `moving` the position written; `jo` the
-   input of the side's order and `of` its nine numbers. Checks: the reserve's state, no second key, **not called**; the
-   position's side `s` names this reserve's id, its key is the reserve's owner, its margin is nothing; the reserve's
-   id is the hash of `seed`, the leg's committee (`tpl` 123..156), the terms and the position's periods; **the owner's
+   input of the side's order and `of` its nine numbers. Checks: the reserve's state, no second key, its dispute period nothing,
+   **not called**; the position's side `s` names this reserve's id, its key is the reserve's owner, its margin is
+   nothing; the reserve's id is the hash of `seed`, the leg's committee (`tpl` 123..156), the terms, and the
+   position's max delay and bond rate beside a dispute period of nothing (the owner's order chose the position's
+   dispute period); **the owner's
    leave: input `jo` is under the reserve's id and holds the order of tag 32 of `tpl`, owner the reserve's owner, `sid`
    the reserve's id, whose direction is side `s`'s (1 or 21 for A, 2 or 22 for B; 21 or 22 where the other side is
    behind), with `n` within its units left and its min fill (or all it has left), and `x` within its limit and the
@@ -714,6 +717,10 @@ its `release`. "The object" is held to the hash of its state from what is shown.
    id, 0.2 KAS at the least, and counted in what the reserve owes. A claim applied: counted (`asked` no more than
    what the reserve owes, else spent for nothing), paid as far as the reserve holds (something), what it pays owed no
    more. The reserve goes on at the id's output 0 holding what it held, plus what came in, less what it paid.
+10. **`KpfResWithdrawBilateral.withdraw(who, ageb, slotLen, terms, rows, gbook, moving, amount, s)`**: the owner signs;
+    the reserve's dispute period is nothing, its rows hold no unit (the gross sum nothing), it owes nothing and is not
+    called; `amount` above nothing and no more than it holds goes to the owner's key, and the reserve goes on with the
+    rest. At once, by no statement.
 
 ### 9.5 The end (`KpfBiAnswerCloseBehind`; the model is `either::ended`)
 
@@ -739,43 +746,46 @@ gain_s` (**whole**, RE-2), `lo = rate_up(w_s, mmr - g) + e_s`, `line = rate_up(w
   holds; a winner behind is paid into its reserve, with its leg leaving at that payment; what the loser's reserve does
   not hold is a claim to the winner's key (a stand-in, said in the tool, for the claim owed to a reserve of 3.6).
 
-### 9.6 A call on a reserve of this form, at the scripts of this piece
+### 9.6 A reserve of this form takes no statement
 
-- **Stating**: anyone, by `KpfStmtState` kind 11, as for every reserve (built, unchanged). A false call nobody disputes
-  in 600 DAA writes what its stater says (X15, Z1), as for every reserve of today's library.
-- **A right call**: `KpfResAnswerCall` writes the reserve called, the caller paid the terms' least keeper fee out of
-  it, and the call holding 0.5 KAS of its output.
-- **After**: `KpfResTakeLeg` refuses it (no new leg). **`KpfResApplyLeftBilateral` applies its notes and claims as it
-  does a reserve not called**, so no side's gain or claim waits on the call: the call shares nothing in this piece
-  (first come, as far as it holds). The 171 form's call scripts read 171-byte positions, 171-form notes and IOUs, none
-  of which the bilateral registry holds: they touch nothing of this form. The owner's withdrawals wait (refused while
-  called); `KpfResCallPay.end` ends the call once the reserve's rows are empty and it owes nothing, which its owner
-  brings about by closing its own legs (a side behind closes at will).
-- So a right call takes nothing beyond the built keeper fee and strands no coin of anyone but the owner's own, whose
-  withdrawals wait until the owner closes its legs. **The tool refuses to state a call on a reserve of the bilateral
-  registry**: a call on a reserve of this form is not built.
+- **Why**: in the bilateral registry the one source of an object of any state was a statement on a reserve
+  (`KpfStmtState` kinds 5 and 11), whose outputs nobody holds when it is stated: undisputed for 600 DAA, it writes
+  under the registry's id a note naming any reserve, or an order "placed" by any key (RE-6, X15). Every other script
+  that writes under this registry's id holds what it writes. So a reserve of this form has a dispute period of
+  nothing, and `KpfStmtState` refuses every statement on it (`DISPUTE_MIN`): no call and no stated withdrawal is ever
+  written of it, and nothing under the registry is written but by a script that holds it. Nobody's reserve is then
+  spent or written without its owner's leave: an entry by its owner's order (`KpfResTakeLeg`), an end by the
+  position its owner entered (disputable within that position's dispute period), a withdrawal by its owner's key.
+- **Its owner's withdrawal**: `KpfResWithdrawBilateral`, at once, while it backs no leg and owes nothing. A part while
+  legs are open is not built: it would ask prices, so a statement, which this form does not take. Its owner closes
+  its legs (a side behind closes at will) and withdraws.
+- **No call**: nothing calls such a reserve. A side facing a reserve that falls short closes by its own key at any
+  time (9.5) and is paid as far as the reserve holds, the rest a claim; a side behind facing one does the same. So no
+  coin of anyone waits on a call, and no call shares losses: notes and claims are paid first come.
+- **The take and the payer** read the reserve as any 171-byte reserve; the payer would apply a called reserve's notes
+  as any (none can be called).
 
 ### 9.7 Not in this piece, refused
 
 By the tool, in one wording ("is not built (docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.7)"), and by the scripts where one
-could be misused: a call on such a reserve (the tool; the take refuses a called reserve); hand-overs and offers (no
+could be misused: a call on such a reserve (the tool; `KpfStmtState` refuses it, 9.6; the take refuses a called
+reserve); a part of a reserve withdrawn while it backs a leg (`KpfResWithdrawBilateral` refuses it); hand-overs and offers (no
 script takes a 249-byte position but the five of 9.4 that read it, and none writes 249 from 183); merges and nets;
 holding fees (the match reads 201 bytes of terms, no fee book); a withdrawal from the position (kind 2 refused by
 `KpfBiStateBehind`); an addition (no script); marks (directions 11 and 12 refused by the placement); a close by both.
 
 ### 9.8 Must hold, and the test that shows it
 
-| What | Shown by (crates/kpf-protocol/tests/either_engine.rs unless said) |
+| What | Shown by (crates/kpf-protocol/tests/either_engine.rs unless said; the names as built) |
 |---|---|
-| RE-1: a stranger's order naming another's reserve is refused by the take | `stranger_order_refused` |
-| RE-1: a take with no order beside it is refused; a take whose order is cancelled beside it is refused | `take_without_order_refused` |
-| RE-1: a take at a price off the order's, or of more units, is refused | `take_off_the_order_refused` |
-| RE-1: a match with no take for a side behind, or two takes of one reserve, is refused | `match_without_take_refused` |
-| RE-2: a side in the position winning 12 % is not liquidated, and closes by its own key for nothing | `winner_in_the_position` |
+| RE-1: a stranger's order naming another's reserve is refused by the take; a take shown no order or the other one, of more units or at a price off the order, refused; a match whose take is not one, or two takes of one reserve, refused; a cancel beside another object of the id refused | `owner_leave` |
+| RE-2: a side in the position winning 12 % is not liquidated (its end answered wrong), and closes by its own key for nothing | `winner_in_the_position` |
 | RE-3: every new script that takes 249 refuses 183, and the reverse; a tag-26 order is refused by the new match, a tag-32 order by `KpfOrderMatch`; a side in the position of direction 1 or 2 refused at its placement | `forms_apart` |
-| The three cells entered and ended; both reserves' rows empty after; every coin accounted for | `cells_entered_and_ended`, and `either_model.rs` over random sequences |
+| The three cells entered and ended; both reserves' rows empty after; every coin accounted for | `cells_entered_and_ended`, `random_cycles_at_the_engine`; `either_model.rs` over 4,000 random sequences; at the command line `either_cli.rs` |
 | The payee rule: in full into the winner's reserve; in part, a claim to the winner's key | `payee_rule` |
 | A called reserve: the take refuses it, the payer applies its notes | `called_reserve` |
+| A reserve of this form takes no statement: a call on it refused by `KpfStmtState`; its owner's withdrawal made while it backs nothing, refused while it backs a leg, made once its leg left | `reserve_takes_no_statement` |
+| A price answered by a citation, right and wrong; a row by the built `KpfStmtAnswerRow` | `price_answered` |
 | RE-8: a match of two sides behind with both orders resting fits a block | `sizes_and_masses` (prints bytes, compute, transient and storage mass, and each script's size and stack) |
 | No built script's bytes change | `kpf-artifacts -- check`, and `built_scripts_unchanged` |
 
@@ -1202,3 +1212,127 @@ said in the piece as a stand-in. `KpfStmtVoid` is unchanged: its ordinary void s
 
 **Is it honest to ship as the shape?** Only as "the shape's entry and end, uncalled, with partial payments to a key".
 It is not the shape. It is honest if it is called so in its status line and in the tool's help.
+
+## As built, the first piece (4 December 2026)
+
+The shape's entry and end, uncalled, with part payments to a key: section 9 built, on the engine and at the command
+line from files, in all three cells. Nothing was sent to a node. Measured numbers are (m), with the test that printed
+them.
+
+### What works, and how it was made to work
+
+- **Each side keeps its margin in the position or behind its own reserve**: a 249-byte position (the bilateral 183 and
+  each side's reserve id) is entered by `KpfOrderMatchBehind` with one `KpfResTakeLeg` a side behind, and ended by a
+  close or a liquidation (`KpfBiStateBehind`, `KpfBiAnswerCloseBehind`, `KpfBiAnswerPriceBehind`), its note applied by
+  `KpfResApplyLeftBilateral`; both reserves' rows go back to empty and every coin is counted (m: `either_model.rs`
+  over 4,000 random entries and ends, `cells_entered_and_ended` and eight random cycles at the engine, `either_cli.rs`
+  from files).
+- **A reserve is spent only with its owner's leave** (RE-1): the take checks the side's own order of tag 32 spent
+  beside it, placed by the reserve's owner, naming the reserve, the leg within its units and limit. The match holds
+  the take's address; the take holds the order, which only the match can spend beside a reserve. So the binding has
+  no cycle (m: `owner_leave`, seven refusals).
+- **Nobody writes a reserve of this form an object of any state** (the change after the coordinator's word, closing
+  RE-6 and X15's path here): such a reserve has a dispute period of nothing, so `KpfStmtState` states nothing on it,
+  and every other script that writes under the bilateral registry holds what it writes. Its owner withdraws by a tenth
+  script, `KpfResWithdrawBilateral`, at once while it backs no leg and owes nothing (m: `reserve_takes_no_statement`).
+- **A side in the position facing a side behind is measured with its whole gain** (RE-2): it is not liquidated while
+  it wins and closes by its own key at any time (m: `winner_in_the_position`).
+- **A participant who never chose a reserve is as before**: an order of tag 26 is coins only and never meets a side
+  behind; no script takes a 183-byte position and writes 249; none of the 18 built bilateral scripts changed
+  (m: `forms_apart`, `built_scripts_unchanged`).
+
+### What was built, and where
+
+| What | Where |
+|---|---|
+| The model: the 249 bytes and their file form, an order of tag 32, the match, each reserve's take with its gate, the end in each cell, the note of kind 33 and its payer, the owner's withdrawal | `crates/kpf-protocol/src/either.rs`; tests `either_model.rs` (eight) |
+| The ten scripts, pinned in a list of their own | `contracts/*.sil`; `contracts/artifacts/either/`; `either_artifacts.rs`; `kpf-artifacts` (`generate_either`) |
+| Their builders, and their tests at the engine | `either_build.rs`; `either_engine.rs` (eleven) |
+| One library of the bilateral family with the ten, a second copy of `KpfResTakeLeg` at a genesis of one copy (RE-10) | `bilateral_build.rs` (`bilateral_lib_names`, `bilateral_lib_genesis_of`, `bilateral_lib_check`, `bilateral_lib_copy_least`, `lib_has_either`) |
+| The commands, from the one entrance | `crates/kpf-cli/src/either_cmds.rs`, entered by one call in `lib.rs` (`either_cmds::route`), one line of `entrance.rs` (the book), two switches in `args.rs`; test `either_cli.rs` (two) |
+
+### Sizes, stacks and masses (m)
+
+| Script | Bytes | Deepest stack of 244 |
+|---|---|---|
+| `KpfResOpenBilateral` | 802 | 45 |
+| `KpfOrderPlaceBehind` | 919 | 70 |
+| `KpfOrderCancelBehind` | 1,418 | 78 |
+| `KpfResTakeLeg` | 2,427 | 147 |
+| `KpfOrderMatchBehind` | 3,155 | 128 |
+| `KpfBiStateBehind` | 1,688 | 119 |
+| `KpfBiAnswerCloseBehind` | 2,871 | 112 |
+| `KpfBiAnswerPriceBehind` | 1,599 | 111 |
+| `KpfResApplyLeftBilateral` | 2,218 | 115 |
+| `KpfResWithdrawBilateral` | 723 | 47 |
+
+- **The take's stack**, the risk the paper named (the gate it copies held `KpfBackedOpenLeg` at 239): 147, with the
+  order's leave and the position's output checked beside the gate. The match first compiled at 4,244 bytes and ran at
+  242: a helper that takes an order's 81 bytes left a copy of them on the stack at each call (60 copies at its
+  deepest). Reading each order's numbers once took it to 3,155 bytes and 128.
+- **A match of two sides behind with both orders resting** (RE-8): 13,347 bytes, compute mass 18,767, transient mass
+  53,388, storage mass 71,070 of a block's 500,000. Of one side behind, both resting: 9,131 bytes, storage 29,951. An
+  end applied: 2,692 bytes. A note applied: 4,339 bytes, compute mass 7,459 (`sizes_and_masses`).
+- **The library**: 103 scripts and a second copy each of `KpfPriceCite` and `KpfResTakeLeg`, 105 outputs. The tool's
+  rule, `(outputs + 1) x 4 x 10^12 / 450,000` rounded up to whole KAS (the fee pool one more), asks **10 KAS a copy**
+  (9.42); a copy must hold that, since a genesis at 9 KAS is one transaction a block takes and at 8 KAS is not
+  (`fee_library_of_93`, `two3_library`, `offer_library`, their pins moved). About 1,050 KAS locked at 10 KAS a copy.
+
+### Departures, and why
+
+1. **A reserve of this form takes no statement** (9.6), and its owner withdraws by a tenth script while nothing faces
+   it. The paper had the reserve's own scripts serve it as built; a stated withdrawal or call writes outputs nobody
+   holds, which is how anyone wrote objects of any state into a registry. A part withdrawn while legs are open, and a
+   call, are left for a later piece; neither strands a coin: every side closes by its own key at any time.
+2. **The take checks the position's output as well as the order**, so the leg in the reserve's row is the leg in the
+   position, and a match's reserves come first among the id's outputs.
+3. **The least of a side behind is 1 KAS**, not 0.2 (RE-8). Whoever applies its note has 0.2 KAS; the rest goes into its
+   reserve. A side behind's order holds one least a position it may enter, and a resting one keeps one.
+4. **A side in the position closes by its own key at any time**, paying the liquidation fee into the other side's
+   reserve below its maintenance and the tolerance more. No addition is built in this piece, so a side below its line
+   facing an owner who never liquidates would otherwise be held.
+5. **One leg a position**; no merge, no net. The end's answer asks one row.
+6. **A claim is a note of this form with no leg**, counted in what the reserve owes and applied by the same payer
+   whenever the reserve holds something; not the 171 form's IOU. The owner withdraws nothing while it owes a claim.
+7. **The statement holds more than `KpfBiState`**: it rebuilds the note (reserve, root, side, payee, key) and holds a
+   second entry to the key of the side in the position. A lie nobody disputes can misstate an amount, never who is
+   paid nor which reserve pays.
+8. **The prices promised are the sentinels in every 249-byte position**; a side's switch of what it faces is in the
+   count (10,000 A, 20,000 B) and in its order's direction (21, 22).
+9. **No wait between entries** (RE-7): its reason was a call raced by entries, and nothing calls such a reserve.
+10. **At the command line**: `buy`/`sell --reserve FILE` with a reserve of this form places the order and matches
+    nothing (`order match` matches it); `--reserve` keeps its 171 sense for a reserve of that family's registry, told
+    apart by the file.
+
+### Unsafe as built (one list)
+
+- **A lie nobody disputes within the position's dispute period**: a false end on a position takes, from the reserve
+  behind its other side, up to all that reserve holds (5.2); the reserve's owner entered that position, and its watch
+  is what disputes it.
+- **A reserve's owner pays whom it chooses from its reserve's gains** (RE-5): its own order off the market against a
+  colluder, then a true close. Two reserves of one participant are not told apart (5.4).
+- **Notes and claims are paid first come**, as far as the reserve holds: nothing shares a shortfall among a reserve's
+  counterparties.
+- **A side in the position is paid later and less surely than it pays** (RE-2's table): its gain is a note applied in
+  turn on one output; its counter margin is met by a gate of one row at the entry price.
+- **One default calls the next** (5.1) where a winner behind is hedged elsewhere; nothing on chain bounds it.
+- **The loop, the watch and the Indexer do not follow this form**: a lie on it is disputed by hand.
+
+### Next, and how
+
+- **A part withdrawn while legs are open, and a call**: a twin of `KpfStmtState` for this reserve whose outputs are
+  held when stated (the reserve again, the amount to the owner; the call's reserve and call object), answered by twins
+  of `KpfResAnswerWithdraw` and `KpfResAnswerCall` typed for this registry; then the call close of 3.7 and the called
+  payers with the winner's legs leaving at the payer's note (RE-4).
+- **The rest of the 25 of 3.11**, each a twin of a built script read for 249 bytes: an addition (with RE-13's refusal of a
+  side behind's margin), a close by both (refused under a call), a withdrawal from the position, hand-overs and offers
+  with RE-3 and RE-5's rules (the leaver behind paid into its reserve), merges and nets of the same two ids, the
+  holding fee with its 138-byte leg, the payer of two to six legs, `KpfStmtVoid`'s late branch.
+- **The command line**: the refund of an order of tag 32, the void, the lapse and the dismiss, the answers of a row and
+  of a price, a deposit; the loop's duties (dispute, apply notes) and the Indexer reading this registry.
+- **A review at the engine** (piece 7), then testnet-10.
+
+### What only a node can show
+
+Whether a node relays and a block takes the 13,347-byte entry of two reserves and its masses as measured; how the two
+copies of the take and each reserve's one output queue under load; the time each step takes to be accepted.
