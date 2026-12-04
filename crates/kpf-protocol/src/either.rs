@@ -33,6 +33,11 @@ pub const K_A: i64 = 10_000;
 pub const K_B: i64 = 20_000;
 /// No reserve: a side in the position.
 pub const NONE: [u8; 32] = [0; 32];
+/// The mark of the fixed part of a position of several legs: `blake2b(terms + push(root) + i9(LEGS_TAG))`, so that no
+/// script of a position of one leg rebuilds it (docs/DESIGN-RESERVE-EITHER-SIDE.md, "Several legs").
+pub const LEGS_TAG: i64 = 34;
+/// The most legs a position has.
+pub const LEGS_MAX: usize = 6;
 
 fn p33(h: &[u8; 32]) -> Vec<u8> {
     [&[0x20][..], h].concat()
@@ -201,8 +206,17 @@ impl Either {
         [self.x.moving(), p33(&self.sid_a), p33(&self.sid_b)].concat()
     }
 
+    /// Its fixed part: of one leg, its terms and its leg's chain (as a bilateral position's); of several, the mark more.
+    pub fn fixed(&self) -> [u8; 32] {
+        if self.x.legs.len() >= 2 {
+            blake2b(&[self.x.terms(), p33(&self.x.legs_root()), i9(LEGS_TAG)].concat())
+        } else {
+            self.x.fixed_hash()
+        }
+    }
+
     pub fn hash(&self) -> [u8; 32] {
-        blake2b(&[p33(&self.x.fixed_hash()), self.moving()].concat())
+        blake2b(&[p33(&self.fixed()), self.moving()].concat())
     }
 
     /// What its output holds: the margins and a least for each side behind.
@@ -210,7 +224,8 @@ impl Either {
         self.x.a_margin + self.x.b_margin + BEHIND_LEAST * self.nb()
     }
 
-    /// The form's own rules: one or two ids, not the same; no margin of a side behind; one leg.
+    /// The form's own rules: one or two ids, not the same; no margin of a side behind; one to six legs of one market, as
+    /// many as its count says, no mark.
     pub fn check(&self) -> Result<()> {
         if self.nb() == 0 {
             return no("a position with no side behind is the 183-byte form");
@@ -221,8 +236,13 @@ impl Either {
         if (self.behind(SIDE_A) && self.x.a_margin != 0) || (self.behind(SIDE_B) && self.x.b_margin != 0) {
             return no("a side behind has no margin in the position");
         }
-        if self.x.legs.len() != 1 || self.x.count % 1000 != 1 {
-            return no("a position of this form has one leg in the first piece");
+        let n = self.x.legs.len();
+        if !(1..=LEGS_MAX).contains(&n) || self.x.count % 10_000 != n as i64 {
+            return no("a position of this form has one to six legs, as many as its count says");
+        }
+        let head = crate::bilateral::Bilateral::head_of(&self.x.legs[0]);
+        if self.x.legs.iter().any(|l| crate::bilateral::Bilateral::head_of(l) != head) {
+            return no("the legs of a position of this form are of one market");
         }
         Ok(())
     }
@@ -232,25 +252,34 @@ impl Either {
         Either { x: self.x.bound(kind, side, t0), ..self.clone() }
     }
 
-    /// What a file keeps of it: the terms (90 bytes), the one leg (111) and the moving part (249).
+    /// What a file keeps of it: the terms (90 bytes), its legs (111 each) and the moving part (249).
     pub fn file_bytes(&self) -> Vec<u8> {
-        [self.x.terms(), leg_bytes(&self.x.legs[0]), self.moving()].concat()
+        [self.x.terms(), self.x.legs.iter().flat_map(leg_bytes).collect(), self.moving()].concat()
+    }
+
+    /// The position a file keeps at the start of `b`, and its length: of one to six legs, the first that reads back.
+    pub fn read_prefix(b: &[u8]) -> Option<(Either, usize)> {
+        (1..=LEGS_MAX).find_map(|k| {
+            let n = 90 + 111 * k + EITHER_MOVING_LEN;
+            b.get(..n).and_then(|p| Either::from_file_bytes(p).ok()).map(|e| (e, n))
+        })
     }
 
     /// The position a file keeps, read back (refused where the bytes are not a position of this form).
     pub fn from_file_bytes(b: &[u8]) -> Result<Either> {
         let bad = |why: &str| Error::Decode(format!("not a position with a side behind a reserve: {why}"));
-        if b.len() != 90 + 111 + EITHER_MOVING_LEN {
-            return Err(bad("it is 450 bytes"));
+        if b.len() < 90 + 111 + EITHER_MOVING_LEN || (b.len() - 90 - EITHER_MOVING_LEN) % 111 != 0 || (b.len() - 90 - EITHER_MOVING_LEN) / 111 > LEGS_MAX {
+            return Err(bad("it is the terms, one to six legs and the moving part"));
         }
+        let nl = (b.len() - 90 - EITHER_MOVING_LEN) / 111;
         let t = crate::bilateral::terms_read(&b[..90]).ok_or_else(|| bad("the terms"))?;
         let v = |at: usize| crate::state::int8(&b[at..at + 8]);
         let k = |at: usize| -> [u8; 32] { b[at..at + 32].try_into().expect("32") };
-        let leg = XLeg { market: k(91), committee: k(124), scale: v(157), price_max: v(166), size: v(175), dir: v(184), entry: v(193) };
-        let m = 201;
+        let legs: Vec<XLeg> = (0..nl).map(|i| crate::thin::leg_read(&b[90 + 111 * i..201 + 111 * i])).collect::<Option<Vec<_>>>().ok_or_else(|| bad("a leg"))?;
+        let m = 90 + 111 * nl;
         let x = Bilateral {
             t,
-            legs: vec![leg],
+            legs,
             a_key: k(m + 1),
             b_key: k(m + 34),
             a_margin: v(m + 67),
@@ -521,7 +550,12 @@ impl EitherNote {
 
 /// The chain of one leg: `blake2b(32 zero bytes + leg)`.
 pub fn root_of(l: &XLeg) -> [u8; 32] {
-    blake2b(&[&[0u8; 32][..], &leg_bytes(l)].concat())
+    chain_of(std::slice::from_ref(l))
+}
+
+/// The chain of legs: each folded on the one before, from 32 zero bytes.
+pub fn chain_of(legs: &[XLeg]) -> [u8; 32] {
+    legs.iter().fold([0u8; 32], |g, l| blake2b(&[&g[..], &leg_bytes(l)].concat()))
 }
 
 /// What `KpfResApplyLeftBilateral` writes: the reserve after; the payment to the note's key; the payee's note and
@@ -539,9 +573,10 @@ pub struct Applied {
     pub came: i64,
 }
 
-/// `KpfResApplyLeftBilateral.apply` of the note `n` (holding `value`) to the reserve `rs`, the leg shown where it has
-/// one: called or not (9.6). Refused as the script refuses it.
-pub fn apply(rs: &Reserve, n: &EitherNote, leg: Option<&XLeg>, value: i64) -> Result<Applied> {
+/// `KpfResApplyLeftBilateral.apply` (no leg, a claim, or one) and `KpfResApplyLeftManyBilateral.apply` (two to six of
+/// one market) of the note `n` (holding `value`) to the reserve `rs`, its legs shown: called or not (9.6). Refused as
+/// the script refuses it.
+pub fn apply(rs: &Reserve, n: &EitherNote, legs: &[XLeg], value: i64) -> Result<Applied> {
     let no = |why: &str| Err(Error::Invalid(format!("the note is not applied: {why}")));
     if n.sid != rs.sid {
         return no("it is to another reserve");
@@ -549,24 +584,29 @@ pub fn apply(rs: &Reserve, n: &EitherNote, leg: Option<&XLeg>, value: i64) -> Re
     if n.asked < 0 {
         return no("what it asks is nothing or more");
     }
-    let (mut s, row) = match leg {
-        Some(l) => {
-            if root_of(l) != n.root || (n.side != SIDE_A && n.side != SIDE_B) || (l.dir != LONG && l.dir != SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0 {
-                return no("its leg is the root's, a futures leg, of side a (1) or b (2)");
-            }
-            let (s, r) = leave(rs, n.side, l)?;
-            (s, Some(r))
+    if legs.len() > LEGS_MAX {
+        return no("a note has six legs at the most");
+    }
+    let (mut s, row) = if legs.is_empty() {
+        if !n.is_claim() || n.side != 0 || n.payee != NONE {
+            return no("a note with no leg is a claim: no side, no payee");
         }
-        None => {
-            if !n.is_claim() || n.side != 0 || n.payee != NONE {
-                return no("a note with no leg is a claim: no side, no payee");
-            }
-            (*rs, None)
+        (*rs, None)
+    } else {
+        let head = crate::bilateral::Bilateral::head_of(&legs[0]);
+        if chain_of(legs) != n.root || (n.side != SIDE_A && n.side != SIDE_B) || legs.iter().any(|l| (l.dir != LONG && l.dir != SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0 || crate::bilateral::Bilateral::head_of(l) != head) {
+            return no("its legs are the root's, futures legs of one market, of side a (1) or b (2)");
         }
+        let mut s = *rs;
+        let mut r = 0;
+        for l in legs {
+            (s, r) = leave(&s, n.side, l)?;
+        }
+        (s, Some(r))
     };
     let to_reserve = n.payee != NONE;
-    if to_reserve && leg.is_none() {
-        return no("a payee reserve is paid with the leg");
+    if to_reserve && legs.is_empty() {
+        return no("a payee reserve is paid with the legs");
     }
     let came = value - NOTE_MIN - if to_reserve { BEHIND_LEAST } else { 0 };
     if came < 0 {
@@ -606,12 +646,15 @@ pub struct EitherEnd {
 }
 
 impl Either {
-    /// `KpfBiAnswerCloseBehind`'s arithmetic of an end of kind 3 or 4 on `side` stated by `stater_key`, the trace
-    /// `rows` (one row): the end, or `None` where its rule does not let the position end so. `self` is the position
-    /// as the statement binds it; `held` what it held when stated.
+    /// `KpfBiAnswerCloseBehind`'s arithmetic (one leg) and `KpfBiAnswerCloseLegsBehind`'s (several: the trace's last row
+    /// sums them) of an end of kind 3 or 4 on `side` stated by `stater_key`, the trace `rows` (a row a leg): the end, or
+    /// `None` where its rule does not let the position end so. `self` is the position as the statement binds it; `held`
+    /// what it held when stated.
     pub fn ended(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32], held: i64) -> Option<EitherEnd> {
         let last = rows.last()?;
-        if (side != SIDE_A && side != SIDE_B) || rows.len() != 1 || last.g != self.x.legs_root() || last.wa < 0 || last.wb < 0 || self.x.count % 1000 != 1 || skip != 1 || held < self.pot() {
+        let n = self.x.legs.len();
+        let named = (n == 1) as i64;
+        if (side != SIDE_A && side != SIDE_B) || rows.len() != n || last.g != self.x.legs_root() || last.wa < 0 || last.wb < 0 || self.x.count % 1000 != n as i64 || skip != named || held < self.pot() {
             return None;
         }
         let other = 3 - side;
@@ -740,17 +783,19 @@ impl Either {
     /// its end refuses it.
     pub fn ends_by(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw, EitherEnd)> {
         self.check()?;
-        if a.len() != 1 {
-            return no("an end states one price, of the one leg");
+        if a.len() != self.x.legs.len() {
+            return no("an end states one price a leg");
         }
         let stater_key = self.x.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
-        let rows = self.x.trace_without_at(a, 1, t0);
+        let named = (self.x.legs.len() == 1) as i64;
+        let rows = self.x.trace_without_at(a, named, t0);
         let b = self.bound(kind, side, t0);
-        let e = b.ended(kind, side, 1, &rows, &stater_key, held).ok_or_else(|| {
+        let e = b.ended(kind, side, named, &rows, &stater_key, held).ok_or_else(|| {
             Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "a side behind is never liquidated, and a side in the position only below its maintenance less the tolerance, its whole gain counted".into() } else { "no close: the stater is not the side's key".into() })
         })?;
         let l = &self.x.legs[0];
-        let tk = PosWithdraw { side, amount: e.fee, rows, skip: 1, leave: Some((crate::reserve::Head::of(l), crate::reserve::units_of(l))) };
+        let leave = (named == 1).then(|| (crate::reserve::Head::of(l), crate::reserve::units_of(l)));
+        let tk = PosWithdraw { side, amount: e.fee, rows, skip: named, leave };
         let outs = self.end_outs(&e);
         if let Some(why) = self.state_refusal(kind, t0, &tk, &outs, e.note.side, e.note.asked, &stater_key, held) {
             return no(format!("KpfBiStateBehind refuses it: {why}"));
@@ -802,7 +847,8 @@ pub enum EitherObj {
     Position(Either),
     Statement { on: Either, st: Statement, said: Vec<u8>, note: EitherNote },
     Pointed { on: Either, q: Pointed, said: Vec<u8>, note: EitherNote },
-    Note { n: EitherNote, leg: Option<XLeg> },
+    /// Its legs: none for a claim, one, or two to six (`KpfResApplyLeftManyBilateral`).
+    Note { n: EitherNote, legs: Vec<XLeg> },
 }
 
 fn note_bytes(n: &EitherNote) -> Vec<u8> {
@@ -886,7 +932,7 @@ impl EitherObj {
             EitherObj::Position(p) => [vec![3], p.file_bytes()].concat(),
             EitherObj::Statement { on, st, said, note } => [vec![4], on.file_bytes(), crate::bilateral::stated_bytes(st), note_bytes(note), said.clone()].concat(),
             EitherObj::Pointed { on, q, said, note } => [vec![5], on.file_bytes(), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), note_bytes(note), said.clone()].concat(),
-            EitherObj::Note { n, leg } => [vec![6], note_bytes(n), leg.map(|l| leg_bytes(&l)).unwrap_or_default()].concat(),
+            EitherObj::Note { n, legs } => [vec![6], note_bytes(n), legs.iter().flat_map(leg_bytes).collect()].concat(),
         };
         [vec![EITHER_OBJ_TAG], body].concat()
     }
@@ -918,9 +964,9 @@ impl EitherObj {
             }
             3 => Ok(EitherObj::Position(Either::from_file_bytes(rest)?)),
             4 | 5 => {
-                let on = Either::from_file_bytes(rest.get(..450).ok_or_else(|| bad("a position"))?)?;
-                let (st, n) = crate::bilateral::stated_read(&rest[450..]).ok_or_else(|| bad("a statement"))?;
-                let mut at = 450 + n;
+                let (on, pl) = Either::read_prefix(rest).ok_or_else(|| bad("a position"))?;
+                let (st, n) = crate::bilateral::stated_read(&rest[pl..]).ok_or_else(|| bad("a statement"))?;
+                let mut at = pl + n;
                 let q = if *sub == 5 {
                     if rest.len() < at + 40 {
                         return Err(bad("a disputed point"));
@@ -943,15 +989,15 @@ impl EitherObj {
             }
             6 => {
                 let n = note_read(rest).ok_or_else(|| bad("a note"))?;
-                let leg = match rest.len() - 144 {
-                    0 => None,
-                    111 => Some(crate::thin::leg_read(&rest[144..]).ok_or_else(|| bad("a leg"))?),
-                    _ => return Err(bad("a note's length")),
-                };
-                if leg.is_some_and(|l| root_of(&l) != n.root) || (leg.is_none() && !n.is_claim()) {
-                    return Err(bad("a note's leg is its root's, and a note with no leg a claim"));
+                let body = &rest[144..];
+                if body.len() % 111 != 0 || body.len() / 111 > LEGS_MAX {
+                    return Err(bad("a note's length"));
                 }
-                Ok(EitherObj::Note { n, leg })
+                let legs: Vec<XLeg> = body.chunks(111).map(crate::thin::leg_read).collect::<Option<Vec<_>>>().ok_or_else(|| bad("a leg"))?;
+                if (!legs.is_empty() && chain_of(&legs) != n.root) || (legs.is_empty() && !n.is_claim()) {
+                    return Err(bad("a note's legs are its root's, and a note with no leg a claim"));
+                }
+                Ok(EitherObj::Note { n, legs })
             }
             _ => Err(bad("unknown kind")),
         }
@@ -986,13 +1032,145 @@ impl Either {
         NOTE_MIN + if self.behind(3 - ns) { BEHIND_LEAST } else { 0 }
     }
 
-    /// A close by both at the price `a` of `t0` as an end of a side behind writes it (no fee): the note, what it holds,
-    /// and the due of the side in the position.
+    /// A close by both at the price `a` of `t0` (every leg's, of one market) as an end of a side behind writes it (no
+    /// fee): the note, what it holds, and the due of the side in the position.
     pub fn both_at(&self, a: i64, t0: i64, held: i64) -> Result<EitherEnd> {
         self.check()?;
         let ns = if self.behind(SIDE_A) { SIDE_A } else { SIDE_B };
         let key = self.x.key_of(ns).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
-        let rows = self.x.trace_without_at(&[a], 1, t0);
-        self.bound(KIND_POSITION_CLOSE, ns, t0).ended(KIND_POSITION_CLOSE, ns, 1, &rows, &key, held).ok_or_else(|| Error::Invalid("the end at that price is not one the rule writes".into()))
+        let named = (self.x.legs.len() == 1) as i64;
+        let rows = self.x.trace_without_at(&vec![a; self.x.legs.len()], named, t0);
+        self.bound(KIND_POSITION_CLOSE, ns, t0).ended(KIND_POSITION_CLOSE, ns, named, &rows, &key, held).ok_or_else(|| Error::Invalid("the end at that price is not one the rule writes".into()))
+    }
+}
+
+// ---------------------------------------------------------------- several legs: a merge and a net
+
+pub use crate::bilateral::By;
+
+impl Either {
+    /// The position read the other way round (`KpfBiMergeBehind`'s turn): its sides, their reserves and the bits of the
+    /// sides that take a side behind swapped, each leg's direction turned.
+    pub fn turned(&self) -> Either {
+        let hi = self.x.count / K_A;
+        let mut x = self.x.turned();
+        x.count = self.x.count % K_A + K_A * (hi / 2) + K_B * (hi % 2);
+        Either { x, sid_a: self.sid_b, sid_b: self.sid_a }
+    }
+
+    /// `KpfBiMergeBehind`: two positions of this form of the same two keys and the same two reserves (the second read
+    /// turned where its keys stand the other way round), `held` what each holds and `landed` when, made one by
+    /// `KpfBiMerge`'s rules (who signs, the hold: `Bilateral::merge`); a side takes a side behind where it did in both.
+    /// The one position, and the second least of each side behind paid back to its key (A's first).
+    #[allow(clippy::too_many_arguments)]
+    pub fn merged(e1: &Either, held1: i64, landed1: i64, e2: &Either, held2: i64, landed2: i64, f_landed: i64, by: By) -> Result<(Either, Vec<([u8; 32], i64)>)> {
+        e1.check()?;
+        e2.check()?;
+        let o = if (e2.x.a_key, e2.x.b_key) == (e1.x.a_key, e1.x.b_key) { e2.clone() } else { e2.turned() };
+        if (o.x.a_key, o.x.b_key, o.sid_a, o.sid_b) != (e1.x.a_key, e1.x.b_key, e1.sid_a, e1.sid_b) {
+            return no("KpfBiMergeBehind refuses it: the two positions are of the same two keys and the same two reserves");
+        }
+        if held1 < e1.pot() || held2 < e2.pot() {
+            return no("KpfBiMergeBehind refuses it: each position holds its margins and a least a side behind");
+        }
+        let strip = |e: &Either| Bilateral { count: e.x.count % K_A, ..e.x.clone() };
+        let (b1, b2) = (strip(e1), strip(e2));
+        let shown = |x, held, landed| crate::bilateral::Shown { x, held, landed };
+        let one = Bilateral::merge(&shown(&b1, held1 - BEHIND_LEAST * e1.nb(), landed1), &shown(&b2, held2 - BEHIND_LEAST * e2.nb(), landed2), f_landed, by).map_err(|x| Error::Invalid(x.to_string().replace("KpfBiMerge", "KpfBiMergeBehind")))?;
+        let (h1, h2) = (e1.x.count / K_A, o.x.count / K_A);
+        let bits = K_A * ((h1 % 2) * (h2 % 2)) + K_B * ((h1 / 2) * (h2 / 2));
+        let e = Either { x: Bilateral { count: one.count + bits, ..one }, sid_a: e1.sid_a, sid_b: e1.sid_b };
+        e.check()?;
+        let back = [SIDE_A, SIDE_B].into_iter().filter(|s| e1.behind(*s)).filter_map(|s| e1.x.key_of(s).map(|k| (k, BEHIND_LEAST))).collect();
+        Ok((e, back))
+    }
+
+    /// `KpfBiNetBehind`: the legs at `ia < ib`, of one market and opposite directions, set off by the smaller's size in
+    /// this position holding `held`, landed at `landed`, with an input that landed at `f_landed`; who signs as
+    /// `KpfBiNet` asks. Each leg's `u` units leave at its own entry; A gains what they owe between the two entries. The
+    /// position after (the fixed part of one leg where one is left), the note (of the side behind, or of the side that
+    /// loses where both are: its root the two pieces' chain), the least the note holds, and what moved into it from
+    /// the margin of a side in the position that loses.
+    #[allow(clippy::too_many_arguments)]
+    pub fn netted(&self, held: i64, ia: usize, ib: usize, landed: i64, f_landed: i64, by: By) -> Result<(Either, EitherNote, i64, i64)> {
+        let bad = |why: &str| no(format!("KpfBiNetBehind refuses it: {why}"));
+        self.check()?;
+        let n = self.x.legs.len();
+        if n < 2 || ia >= ib || ib >= n {
+            return bad("two legs of a position of several, the first before the second");
+        }
+        let (la, lb) = (self.x.legs[ia], self.x.legs[ib]);
+        if !((la.dir == LONG && lb.dir == SHORT) || (la.dir == SHORT && lb.dir == LONG)) {
+            return bad("the two legs are of opposite directions (legs of one direction are not joined where a side is behind: their entries' rounding would stay in a reserve's basis)");
+        }
+        let u = la.size.min(lb.size);
+        let (el, es) = if la.dir == LONG { (la.entry, lb.entry) } else { (lb.entry, la.entry) };
+        let gain = worth(u, es, la.scale) - worth(u, el, la.scale);
+        let root = chain_of(&[XLeg { size: u, ..la }, XLeg { size: u, ..lb }]);
+        let legs: Vec<XLeg> = self.x.legs.iter().enumerate().filter_map(|(i, l)| {
+            let z = if i == ia || i == ib { l.size - u } else { l.size };
+            (z > 0).then_some(XLeg { size: z, ..*l })
+        }).collect();
+        if legs.is_empty() {
+            return bad("two legs that cancel whole where they are all the position has: the two close it");
+        }
+        if (!by.a_signs() && self.x.b_cooldown % 2 != 0) || (!by.b_signs() && self.x.a_cooldown % 2 != 0) {
+            return bad("a side that stated on the position (its time odd) is passed by the other's signature alone");
+        }
+        if f_landed < self.x.cooldown {
+            return bad("no input shown landed at or after the position cooldown");
+        }
+        let w2 = landed + 2 * self.x.t.late_daa;
+        if by != By::Both && self.x.cooldown != 0 && f_landed < w2 {
+            return bad("unless both sign, an input landed two max delays after a position that carries a position cooldown");
+        }
+        let (mut am, mut bm) = (self.x.a_margin, self.x.b_margin);
+        let both = self.nb() == 2;
+        let (q, asked, moved) = if both {
+            if gain >= 0 { (SIDE_B, gain, 0) } else { (SIDE_A, -gain, 0) }
+        } else {
+            let q = if self.behind(SIDE_A) { SIDE_A } else { SIDE_B };
+            let gp = if q == SIDE_A { -gain } else { gain };
+            if gp >= 0 {
+                (q, gp, 0)
+            } else {
+                if q == SIDE_A { bm += gp } else { am += gp }
+                (q, 0, -gp)
+            }
+        };
+        if am < 0 || bm < 0 {
+            return bad("the side in the position that loses pays from its margin, which falls below nothing: it adds to it first, or the two close");
+        }
+        if held < self.pot() {
+            return bad("the position holds less than its margins and its leasts");
+        }
+        let o = 3 - q;
+        let key = self.x.key_of(o).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
+        let note = EitherNote { sid: self.sid_of(q), root, side: q, payee: self.sid_of(o), key, asked };
+        let left = legs.len() as i64;
+        let x = Bilateral { legs, a_margin: am, b_margin: bm, cooldown: self.x.cooldown.max(w2), count: self.x.count - n as i64 + left, ..self.x.clone() };
+        Ok((Either { x, ..self.clone() }, note, NOTE_MIN + moved + if both { BEHIND_LEAST } else { 0 }, moved))
+    }
+
+    /// The script of this position's form for `base`: `base` of one leg, its twin of several (whose fixed part is
+    /// `Either::fixed`'s of several legs).
+    pub fn named(&self, base: &'static str) -> &'static str {
+        if self.x.legs.len() < 2 {
+            return base;
+        }
+        match base {
+            "KpfBiStateBehind" => "KpfBiStateLegsBehind",
+            "KpfBiAnswerCloseBehind" => "KpfBiAnswerCloseLegsBehind",
+            "KpfBiAnswerPriceBehind" => "KpfBiAnswerPriceLegsBehind",
+            "KpfBiCloseBothBehind" => "KpfBiCloseBothLegsBehind",
+            _ => base,
+        }
+    }
+
+    /// The pieces a net of the legs at `ia < ib` takes out of each reserve (the legs of its note).
+    pub fn net_pieces(&self, ia: usize, ib: usize) -> Option<[XLeg; 2]> {
+        let (la, lb) = (*self.x.legs.get(ia)?, *self.x.legs.get(ib)?);
+        let u = la.size.min(lb.size);
+        Some([XLeg { size: u, ..la }, XLeg { size: u, ..lb }])
     }
 }

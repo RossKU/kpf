@@ -109,13 +109,13 @@ fn cycle(behind_a: bool, behind_b: bool, n: i64, x: i64, p: i64, kind: i64, side
     }
     // The note applied to its reserve.
     let (r_note, other) = if e.note.sid == ra1.sid { (ra1, rb1) } else { (rb1, ra1) };
-    let a = apply(&r_note, &e.note, Some(&leg), e.note_value).expect("the end's note is applied");
+    let a = apply(&r_note, &e.note, std::slice::from_ref(&leg), e.note_value).expect("the end's note is applied");
     coins.keys += a.to_key;
     coins.appliers += a.to_applier;
     let mut r_note = a.reserve;
     let mut r_other = other;
     if let Some((pn, pv)) = a.payee_note {
-        let b = apply(&r_other, &pn, Some(&leg), pv).expect("the payee's note is applied");
+        let b = apply(&r_other, &pn, std::slice::from_ref(&leg), pv).expect("the payee's note is applied");
         coins.appliers += b.to_applier;
         assert!(b.claim.is_none() && b.payee_note.is_none());
         r_other = b.reserve;
@@ -249,10 +249,10 @@ fn payee_rule() {
         assert_eq!((e.note.sid, e.note.payee, e.note.key), (rb.sid, ra.sid, ra.owner), "the loser's note, paid into the winner's reserve, a claim to its key");
         let g = worth(n, p, SC) - worth(n, P10, SC);
         assert_eq!(e.note.asked, g);
-        let a = apply(&rb1, &e.note, Some(&leg), e.note_value).expect("B's note");
+        let a = apply(&rb1, &e.note, std::slice::from_ref(&leg), e.note_value).expect("B's note");
         let (pn, pv) = a.payee_note.expect("A's note, with the leg");
         assert_eq!(pn.sid, ra.sid);
-        let b = apply(&ra1, &pn, Some(&leg), pv).expect("A's note");
+        let b = apply(&ra1, &pn, std::slice::from_ref(&leg), pv).expect("A's note");
         assert_eq!(b.reserve.held, ra.held + a.paid + BEHIND_LEAST - NOTE_MIN, "A's reserve holds what was paid and its least less the applier's");
         if full {
             assert_eq!(a.paid, g);
@@ -263,7 +263,7 @@ fn payee_rule() {
             assert_eq!(a.reserve.owed, c.asked);
             // Later B's reserve has coins: the claim is paid to A's key, and what it owes falls.
             let rich = Reserve { held: a.reserve.held + 100 * KAS, ..a.reserve };
-            let k = apply(&rich, &c, None, cv).expect("the claim applied");
+            let k = apply(&rich, &c, &[], cv).expect("the claim applied");
             assert_eq!((k.to_key, k.reserve.owed), (c.asked, 0));
         }
     }
@@ -280,7 +280,7 @@ fn called_reserve() {
     // The payer applies a called reserve's note as it does one not called (9.6).
     let rb2 = Reserve { called: 6_400, ..rb1 };
     let note = EitherNote { sid: rb.sid, root: root_of(&leg), side: SIDE_B, payee: NONE, key: key(1), asked: 5 * KAS };
-    let a = apply(&rb2, &note, Some(&leg), BEHIND_LEAST).expect("applied under the call");
+    let a = apply(&rb2, &note, std::slice::from_ref(&leg), BEHIND_LEAST).expect("applied under the call");
     assert_eq!(a.to_key, 5 * KAS);
     assert!(a.reserve.rows.iter().all(|r| r.gross == 0));
 }
@@ -369,8 +369,8 @@ fn objects_read_back() {
         EitherObj::Position(p.clone()),
         EitherObj::Statement { on: on.clone(), st, said: tk.said(), note: e.note },
         EitherObj::Pointed { on: on.clone(), q: kpf_protocol::thin::Pointed { st, disputer: key(9), point: 2 }, said: tk.said(), note: e.note },
-        EitherObj::Note { n: e.note, leg: Some(p.x.legs[0]) },
-        EitherObj::Note { n: EitherNote { sid: ra.sid, root: NONE, side: 0, payee: NONE, key: key(2), asked: KAS }, leg: None },
+        EitherObj::Note { n: e.note, legs: vec![p.x.legs[0]] },
+        EitherObj::Note { n: EitherNote { sid: ra.sid, root: NONE, side: 0, payee: NONE, key: key(2), asked: KAS }, legs: vec![] },
     ];
     for o in &objs {
         let b = o.encode();
@@ -382,6 +382,6 @@ fn objects_read_back() {
     let other = EitherNote { asked: e.note.asked + 1, ..e.note };
     let wrong = EitherObj::Statement { on, st, said: tk.said(), note: other }.encode();
     assert!(EitherObj::decode(&wrong[1..]).is_err(), "a note that is not the statement's first entry");
-    let stray = EitherObj::Note { n: e.note, leg: Some(kpf_protocol::cross::XLeg { size: 3, ..p.x.legs[0] }) }.encode();
+    let stray = EitherObj::Note { n: e.note, legs: vec![kpf_protocol::cross::XLeg { size: 3, ..p.x.legs[0] }] }.encode();
     assert!(EitherObj::decode(&stray[1..]).is_err(), "a leg that is not the note's root");
 }

@@ -193,8 +193,9 @@ pub fn match_behind_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, sh
     d.finish()
 }
 
-/// `KpfBiStateBehind.state`: the statement `st` on the position (input 0), its note's side `ns` and what it asks; its
-/// stater signs. Output 0 the statement, 1 the copy. Nothing is checked here.
+/// `KpfBiStateBehind.state` (one leg) or `KpfBiStateLegsBehind.state` (several): the statement `st` on the position
+/// (input 0), its note's side `ns` and what it asks; its stater signs. Output 0 the statement, 1 the copy. Nothing is
+/// checked here.
 #[allow(clippy::too_many_arguments)]
 pub fn state_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
@@ -202,8 +203,8 @@ pub fn state_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
     let mut args = head(0);
     let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
-    args.extend([bv(a.x.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), Arg::Sig(st.stater_key)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiStateBehind", "state", args)?;
+    args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), Arg::Sig(st.stater_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, a.named("KpfBiStateBehind"), "state", args)?;
     d.lock(st.t0 as u64);
     d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
     keep_out(&mut d, script, 1, lid)?;
@@ -211,10 +212,11 @@ pub fn state_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript
     d.finish()
 }
 
-/// A close (kind 4) by `side`, or a liquidation (kind 3) on it, at the price `a` of `t0` (the model's `ends_by`).
+/// A close (kind 4) by `side`, or a liquidation (kind 3) on it, at the price `a` of `t0`, every leg's (they are of one
+/// market: the model's `ends_by`).
 #[allow(clippy::too_many_arguments)]
 pub fn end_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: i64, t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
-    let (st, tk, e) = position.s.ends_by(kind, side, &[a], t0, position.value as i64)?;
+    let (st, tk, e) = position.s.ends_by(kind, side, &vec![a; position.s.x.legs.len()], t0, position.value as i64)?;
     Ok((state_behind(lib, position, script, &st, &tk.said(), e.note.side, e.note.asked, p)?, st, tk, e))
 }
 
@@ -242,54 +244,66 @@ pub fn answer_close_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
     let mut args = head(0);
     args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind)]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerCloseBehind", "answer", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, on.named("KpfBiAnswerCloseBehind"), "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
 }
 
-/// `KpfBiAnswerPriceBehind.answer`: the point 2 (the one leg's price) of a disputed end on `on`, answered by a citation
-/// (input 2).
+/// `KpfBiAnswerPriceBehind.answer` (one leg) or `KpfBiAnswerPriceLegsBehind.answer` (several): the point 2i (the price
+/// of row i, its leg's) of a disputed end on `on`, answered by a citation (input 2).
 #[allow(clippy::too_many_arguments)]
 pub fn answer_price_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    if q.point != 2 || tk.rows.len() != 1 {
-        return invalid("the price of the one leg is the point 2");
+    let i = (q.point / 2) as usize;
+    if q.point % 2 != 0 || i == 0 || i > tk.rows.len() || tk.rows.len() != on.x.legs.len() {
+        return invalid("the price of row i, a row a leg, is the point 2i");
     }
-    let (l, nt) = (&on.x.legs[0], &cite.1.note);
+    let (l, nt) = (&on.x.legs[i - 1], &cite.1.note);
+    let prev = chain_of(&on.x.legs[..i - 1]);
     if nt.committee != l.committee || nt.market != l.market || nt.t0 != c.t0 {
         return invalid("the citation is not of the leg's committee and market and the statement's time");
     }
-    let right = force.unwrap_or_else(|| crate::thin::price_right(l, &tk.rows[0], nt.price, on.x.t.g_bps));
+    let right = force.unwrap_or_else(|| crate::thin::price_right(l, &tk.rows[i - 1], nt.price, on.x.t.g_bps));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind)];
-    args.extend(point_args(q, tk.said(), 2, rkey, right));
-    args.extend([bv([0u8; 32].to_vec()), bv(leg_bytes(l))]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerPriceBehind", "answer", args)?;
+    args.extend(point_args(q, tk.said(), q.point, rkey, right));
+    args.extend([bv(prev.to_vec()), bv(leg_bytes(l))]);
+    let (_, lid) = copy_in(&mut d, lib, script, on.named("KpfBiAnswerPriceBehind"), "answer", args)?;
     let (cat, _) = crate::thin_build::cite_in(&mut d, lib, cite.0, cite.1)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, Some((cite.0, cat)), p)?;
     Ok((d.finish()?, right))
 }
 
-/// `KpfResApplyLeftBilateral.apply` of the note `note` (input 2) to the reserve (input 0), the leg shown where the note has
-/// one. Output 0 the reserve, 1 the copy, then the payee's note, then the claim; a payment to a key is the last output.
-pub fn apply_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<EitherNote>, leg: Option<&XLeg>, script: &LibScript, p: Payer) -> Result<(OBuilt, Applied)> {
-    let a = apply(&reserve.s, &note.s, leg, note.value as i64)?;
-    Ok((apply_behind_as(lib, reserve, note, leg, &a, script, p)?, a))
+/// `KpfResApplyLeftBilateral.apply` (no leg or one) or `KpfResApplyLeftManyBilateral.apply` (two to six) of the note
+/// `note` (input 2) to the reserve (input 0), its legs shown. Output 0 the reserve, 1 the copy, then the payee's note,
+/// then the claim; a payment to a key is the last output.
+pub fn apply_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[XLeg], script: &LibScript, p: Payer) -> Result<(OBuilt, Applied)> {
+    let a = apply(&reserve.s, &note.s, legs, note.value as i64)?;
+    Ok((apply_behind_as(lib, reserve, note, legs, &a, script, p)?, a))
+}
+
+/// The payer of a note of `n` legs.
+pub fn payer_of(n: usize) -> &'static str {
+    if n >= 2 {
+        "KpfResApplyLeftManyBilateral"
+    } else {
+        "KpfResApplyLeftBilateral"
+    }
 }
 
 /// The same with what is written as given (a test's forgeries).
-pub fn apply_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<EitherNote>, leg: Option<&XLeg>, a: &Applied, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn apply_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[XLeg], a: &Applied, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let s = &reserve.s;
     let n = &note.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), bv(leg.map(leg_bytes).unwrap_or_default()), iv(a.row.unwrap_or(0) as i64), iv(n.side), bv(n.payee.to_vec()), bv(n.key.to_vec()), iv(n.asked)];
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfResApplyLeftBilateral", "apply", args)?;
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), bv(legs.iter().flat_map(leg_bytes).collect()), iv(a.row.unwrap_or(0) as i64), iv(n.side), bv(n.payee.to_vec()), bv(n.key.to_vec()), iv(n.asked)];
+    let (_, lid) = copy_in(&mut d, lib, script, payer_of(legs.len()), "apply", args)?;
     slot_in(&mut d, lib, note, &n.hash(), 1, 1, "note", 0)?;
     let value = (reserve.value as i64).checked_add(a.came).and_then(|v| v.checked_sub(a.paid)).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(value as u64, hash_spk(lib, &a.reserve.hash()), Some((0, id)), "reserve", None);
@@ -352,7 +366,7 @@ pub fn deposit_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
     let mut args = head(0);
-    args.extend([bv(a.x.fixed_hash().to_vec()), bv(a.moving()), iv(side), iv(delta), iv(f)]);
+    args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(side), iv(delta), iv(f)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiDepositBehind", "deposit", args)?;
     d.out(position.value + delta as u64, hash_spk(lib, &next.hash()), Some((0, id)), "position", None);
     keep_out(&mut d, script, 1, lid)?;
@@ -378,8 +392,8 @@ pub fn close_both_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
     let mut args = head(0);
     let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
-    args.extend([bv(a.x.fixed_hash().to_vec()), bv(a.moving()), bv(form), iv(ns), iv(asked), Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiCloseBothBehind", "close", args)?;
+    args.extend([bv(a.fixed().to_vec()), bv(a.moving()), bv(form), iv(ns), iv(asked), Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, a.named("KpfBiCloseBothBehind"), "close", args)?;
     d.out(note_value as u64, hash_spk(lib, &note.hash()), Some((0, id)), "note", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
@@ -390,4 +404,70 @@ pub fn close_both_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
         d.payout(to_b, &a.x.b_key, "side b");
     }
     Ok((d.finish()?, note))
+}
+
+// ---------------------------------------------------------------- several legs: a merge and a net
+
+/// The signature `by` asks of a side, or 65 bytes of nothing where it does not sign.
+fn sig_or_none(signs: bool, key: [u8; 32]) -> Arg {
+    if signs {
+        Arg::Sig(key)
+    } else {
+        bv(vec![0u8; 65])
+    }
+}
+
+/// `KpfBiMergeBehind.merge`: the positions `p1` (input 0) and `p2` (input 2) made one (`Either::merged`), signed as `by`
+/// says; the input shown landed is a funding input at or after every time (the last funding input). Output 0 the one
+/// position, 1 the copy; the leasts paid back are the last outputs (A's last).
+pub fn merge_behind(lib: &[u8; 32], p1: &OLive<Either>, p2: &OLive<Either>, script: &LibScript, by: By, p: Payer) -> Result<(OBuilt, Either)> {
+    let f_landed = p.funds.iter().map(|f| f.daa as i64).max().unwrap_or(0);
+    let (one, back) = Either::merged(&p1.s, p1.value as i64, p1.daa as i64, &p2.s, p2.value as i64, p2.daa as i64, f_landed, by)?;
+    let f = p.funds.iter().enumerate().max_by_key(|(_, c)| c.daa).map(|(i, _)| i as i64 + 3).unwrap_or(0);
+    let (a, b) = (&p1.s, &p2.s);
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, p1, &a.hash(), 1, 0, "first position", 0)?;
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let last = a.x.legs.last().ok_or_else(|| Error::Invalid("a position has a leg".into()))?;
+    let prev = chain_of(&a.x.legs[..a.x.legs.len() - 1]);
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.x.terms()), bv(leg_bytes(last)), bv(prev.to_vec()), bv(a.moving()), bv(b.x.legs.iter().flat_map(leg_bytes).collect()), bv(b.moving()), iv(f), sig_or_none(by.a_signs(), a.x.a_key), sig_or_none(by.b_signs(), a.x.b_key)];
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiMergeBehind", "merge", args)?;
+    slot_in(&mut d, lib, p2, &b.hash(), 1, 2, "second position", 0)?;
+    let paid: i64 = back.iter().map(|(_, v)| *v).sum();
+    d.out(p1.value + p2.value - paid as u64, hash_spk(lib, &one.hash()), Some((0, id)), "position", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    match back.as_slice() {
+        [] => {}
+        [(k, v)] => {
+            d.last(*v, k, "a side behind's least back", &p.change_to);
+        }
+        [(ka, va), (kb, vb)] => {
+            d.pad(0, &p.change_to);
+            d.payout(*vb, kb, "side b's least back");
+            d.payout(*va, ka, "side a's least back");
+        }
+        _ => return invalid("two sides at the most"),
+    }
+    Ok((d.finish()?, one))
+}
+
+/// `KpfBiNetBehind.net`: the legs at `ia < ib` of the position (input 0) set off (`Either::netted`), signed as `by` says;
+/// the input shown landed is the last funding input. Output 0 the position after, 1 the copy, 2 the note.
+#[allow(clippy::too_many_arguments)]
+pub fn net_behind(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, ia: usize, ib: usize, by: By, p: Payer) -> Result<(OBuilt, Either, EitherNote, i64)> {
+    let f_landed = p.funds.iter().map(|f| f.daa as i64).max().unwrap_or(0);
+    let (after, note, least, moved) = pos.s.netted(pos.value as i64, ia, ib, pos.daa as i64, f_landed, by)?;
+    let f = p.funds.iter().enumerate().max_by_key(|(_, c)| c.daa).map(|(i, _)| i as i64 + 2).unwrap_or(0);
+    let a = &pos.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, pos, &a.hash(), 1, 0, "position", 0)?;
+    let mut args = head(0);
+    args.extend([bv(a.x.terms()), bv(a.x.legs.iter().flat_map(leg_bytes).collect()), bv(a.moving()), iv(ia as i64), iv(ib as i64), iv(f), sig_or_none(by.a_signs(), a.x.a_key), sig_or_none(by.b_signs(), a.x.b_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiNetBehind", "net", args)?;
+    d.out(pos.value - moved as u64, hash_spk(lib, &after.hash()), Some((0, id)), "position", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.out(least as u64, hash_spk(lib, &note.hash()), Some((0, id)), "note", None);
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, after, note, least))
 }

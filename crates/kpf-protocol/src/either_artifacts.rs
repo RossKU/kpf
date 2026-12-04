@@ -3,7 +3,9 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned: `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 919,
 //! `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 2,427, `KpfOrderMatchBehind` 3,155, `KpfBiStateBehind` 1,688,
-//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,218, `KpfResWithdrawBilateral` 723, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776, `either_engine.rs`
+//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,218, `KpfResWithdrawBilateral` 1,290, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776; of several legs
+//! `KpfBiStateLegsBehind` 1,701, `KpfBiAnswerCloseLegsBehind` 2,961, `KpfBiAnswerPriceLegsBehind` 1,612,
+//! `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 3,354, `KpfBiMergeBehind` 2,902, `KpfBiNetBehind` 2,869. `either_engine.rs`
 //! holds them to these numbers.
 
 use std::collections::BTreeMap;
@@ -11,13 +13,14 @@ use std::sync::OnceLock;
 
 use silverscript_abi::SilAbiArtifact;
 
-/// The twelve, in the order a library's genesis writes them after the bilateral family's: the reserve, the order, its
+/// The nineteen, in the order a library's genesis writes them after the bilateral family's: the reserve, the order, its
 /// cancel, the take (whose address the match holds), the match, the statement, its two answers, the payer, the owner's
-/// withdrawal (a reserve of this form takes no statement), an addition and a close by both.
-pub const EITHER: [&str; 12] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind"];
+/// withdrawal (a reserve of this form takes no statement), an addition, a close by both; then of several legs the
+/// statement's, the two answers' and the close by both's twins, the payer of several legs, the merge and the net.
+pub const EITHER: [&str; 19] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
-const TEXTS: [(&str, &str); 12] = [
+const TEXTS: [(&str, &str); 19] = [
     ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
     ("KpfOrderPlaceBehind", include_str!("../../../contracts/artifacts/either/KpfOrderPlaceBehind.json")),
     ("KpfOrderCancelBehind", include_str!("../../../contracts/artifacts/either/KpfOrderCancelBehind.json")),
@@ -30,6 +33,13 @@ const TEXTS: [(&str, &str); 12] = [
     ("KpfResWithdrawBilateral", include_str!("../../../contracts/artifacts/either/KpfResWithdrawBilateral.json")),
     ("KpfBiDepositBehind", include_str!("../../../contracts/artifacts/either/KpfBiDepositBehind.json")),
     ("KpfBiCloseBothBehind", include_str!("../../../contracts/artifacts/either/KpfBiCloseBothBehind.json")),
+    ("KpfBiStateLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiStateLegsBehind.json")),
+    ("KpfBiAnswerCloseLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerCloseLegsBehind.json")),
+    ("KpfBiAnswerPriceLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerPriceLegsBehind.json")),
+    ("KpfBiCloseBothLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiCloseBothLegsBehind.json")),
+    ("KpfResApplyLeftManyBilateral", include_str!("../../../contracts/artifacts/either/KpfResApplyLeftManyBilateral.json")),
+    ("KpfBiMergeBehind", include_str!("../../../contracts/artifacts/either/KpfBiMergeBehind.json")),
+    ("KpfBiNetBehind", include_str!("../../../contracts/artifacts/either/KpfBiNetBehind.json")),
 ];
 
 pub fn manifest_text() -> &'static str {

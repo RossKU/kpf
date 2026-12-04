@@ -360,9 +360,9 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
     let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&st_key);
     let f = coin(who, n);
-    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script("KpfBiStateBehind"), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
+    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
-    w.note_stack("KpfBiStateBehind", &sg, 1);
+    w.note_stack(pos.s.named("KpfBiStateBehind"), &sg, 1);
     let live = nth(&sg, 0, st, LANDED);
     let f = coin(&w.f, n + 1);
     let sa = ok("a statement applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
@@ -373,9 +373,19 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
 
 fn apply(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, leg: Option<&kpf_protocol::cross::XLeg>, n: u32) -> (OSigned, Applied) {
     let f = coin(&w.f, n);
-    let (b, a) = eb::apply_behind(&w.lib, r, note, leg, &w.script("KpfResApplyLeftBilateral"), w.payer(&w.f, &f)).expect("a note applied");
+    let legs: Vec<kpf_protocol::cross::XLeg> = leg.into_iter().copied().collect();
+    let (b, a) = eb::apply_behind(&w.lib, r, note, &legs, &w.script(eb::payer_of(legs.len())), w.payer(&w.f, &f)).expect("a note applied");
     let sg = ok("a note applied", &b, &w.keys);
-    w.note_stack("KpfResApplyLeftBilateral", &sg, 1);
+    w.note_stack(eb::payer_of(legs.len()), &sg, 1);
+    (sg, a)
+}
+
+/// A note of its legs applied by the payer of their number.
+fn apply_legs(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[kpf_protocol::cross::XLeg], n: u32) -> (OSigned, Applied) {
+    let f = coin(&w.f, n);
+    let (b, a) = eb::apply_behind(&w.lib, r, note, legs, &w.script(eb::payer_of(legs.len())), w.payer(&w.f, &f)).expect("a note applied");
+    let sg = ok("a note of its legs applied", &b, &w.keys);
+    w.note_stack(eb::payer_of(legs.len()), &sg, 1);
     (sg, a)
 }
 
@@ -799,7 +809,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 1_290), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 1_290), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_701), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 3_354), ("KpfBiMergeBehind", 2_902), ("KpfBiNetBehind", 2_869)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -935,4 +945,119 @@ fn a_part_withdrawn_while_legs_are_open() {
     let (_, a) = apply(&w, &rn, &note, Some(&w.tpl().leg(n, P10)), 956);
     assert_eq!((a.to_key, a.claim), (90 * KAS, None), "paid in full");
     println!("KpfResWithdrawBilateral: {} bytes, stack at its deepest {:?} of 244", code_of("KpfResWithdrawBilateral").unwrap().len(), w.most.borrow().get("KpfResWithdrawBilateral"));
+}
+
+// ---------------------------------------------------------------- several legs
+
+/// Several legs in one position of this form (docs/DESIGN-RESERVE-EITHER-SIDE.md, "Several legs"). A behind its reserve
+/// and B in the position enter three positions: A long 10 at 10, A long 5 at 11, and A short 8 at 12 with A's key as
+/// side B. Merged by nobody's signature into one of three legs (the third read turned), A's second least back to its
+/// key. The legs 0 and 2 set off by 8 units: A gains 16 KAS between the entries, which B's margin pays into the note of
+/// A's reserve, and the note's two pieces leave A's row by the payer of several legs. B's close of the two legs left at
+/// 10 stated with a false amount asked is answered WRONG by the end's twin, its price answered RIGHT by the price's twin;
+/// B's true close applied, its note applied by the payer of several legs: A's rows empty, B paid. A close by both of a
+/// merged position by its twin.
+#[test]
+fn several_legs_merged_netted_and_ended() {
+    let w = world();
+    let u = |k: i64| k * SC;
+    let (p10, p11, p12) = (P10, P10 * 11 / 10, P10 * 12 / 10);
+    let oa = open(&w, &w.a, 300 * KAS, 1_200);
+    let l1 = place(&w, &order(&w, &w.a, Some(&oa), 1, u(10), p10, 0, true), 1_201);
+    let s1 = place(&w, &order(&w, &w.b, None, 2, u(10), p10, 30 * KAS, true), 1_202);
+    let e1 = enter(&w, &l1, &s1, Some(&oa), None, u(10), p10);
+    let o2 = Opened { r: e1.ra.clone().unwrap(), seed: oa.seed };
+    let l2 = place(&w, &order(&w, &w.a, Some(&o2), 1, u(5), p11, 0, true), 1_203);
+    let s2 = place(&w, &order(&w, &w.b, None, 2, u(5), p11, 20 * KAS, true), 1_204);
+    let e2 = enter(&w, &l2, &s2, Some(&o2), None, u(5), p11);
+    let o3 = Opened { r: e2.ra.clone().unwrap(), seed: oa.seed };
+    let l3 = place(&w, &order(&w, &w.b, None, 1, u(8), p12, 30 * KAS, true), 1_205);
+    let s3 = place(&w, &order(&w, &w.a, Some(&o3), 2, u(8), p12, 0, true), 1_206);
+    let e3 = enter(&w, &l3, &s3, None, Some(&o3), u(8), p12);
+    let r = e3.rb.clone().unwrap();
+    assert_eq!((r.s.rows[0].net, r.s.rows[0].gross), (u(7), u(23)), "each leg in A's row");
+    // The merge of the first two, by nobody: one position of two legs, A's second least back.
+    let f = coin(&w.f, 1_210);
+    let (b, m12) = eb::merge_behind(&w.lib, &e1.pos, &e2.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
+    let sg = ok("two positions merged", &b, &w.keys);
+    w.note_stack("KpfBiMergeBehind", &sg, 1);
+    assert_eq!((m12.x.legs.len(), m12.x.b_margin, m12.x.a_margin), (2, 50 * KAS, 0));
+    assert_eq!(sg.tx.outputs.last().map(|o| o.value), Some(BEHIND_LEAST as u64), "A's second least back");
+    let p12m = find(&w, &sg, &m12.hash(), m12.clone(), 6_100);
+    assert_eq!(p12m.value, e1.pos.value + e2.pos.value - BEHIND_LEAST as u64);
+    assert_ne!(m12.fixed(), m12.x.fixed_hash(), "the fixed part of several legs is not a one-leg position's");
+    // The third, its keys the other way round: read turned. A later coin (the merged position's cooldown).
+    let f = vec![fund_at(xk(&w.f), 1_212, 6_400)];
+    let (b, m3) = eb::merge_behind(&w.lib, &p12m, &e3.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge, turned");
+    let sg = ok("the third merged, turned", &b, &w.keys);
+    w.note_stack("KpfBiMergeBehind", &sg, 1);
+    assert_eq!((m3.x.legs.len(), m3.x.legs[2].dir, m3.x.b_margin), (3, kpf_protocol::state::SHORT, 80 * KAS));
+    let p3 = find(&w, &sg, &m3.hash(), m3.clone(), 6_500);
+    // A forged merge: a position of another reserve's id refused.
+    let mut bad = m12.clone();
+    bad.x.b_margin += 1;
+    let f = vec![fund_at(xk(&w.f), 1_213, 6_400)];
+    let (b, _) = eb::merge_behind(&w.lib, &p12m, &e3.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).unwrap();
+    refused_at("a merge writing another position", &set_object(&w, &b, 0, &bad.hash()), &w.keys, 1);
+    // The net of legs 0 and 2: 8 units at 10 against 8 at 12, A gains 16 KAS, from B's margin.
+    let f = vec![fund_at(xk(&w.f), 1_214, 6_800)];
+    let (b, after, note, least) = eb::net_behind(&w.lib, &p3, &w.script("KpfBiNetBehind"), 0, 2, By::Nobody, w.payer(&w.f, &f)).expect("a net");
+    let sg = ok("two legs set off", &b, &w.keys);
+    w.note_stack("KpfBiNetBehind", &sg, 1);
+    assert_eq!((note.asked, least, after.x.b_margin, after.x.legs.len()), (0, NOTE_MIN + 16 * KAS, 64 * KAS, 2));
+    assert!(m3.netted(p3.value as i64, 0, 1, 6_500, 6_800, By::Nobody).is_err(), "two long legs are not set off");
+    let pn = find(&w, &sg, &after.hash(), after.clone(), 6_900);
+    let nn = find(&w, &sg, &note.hash(), note, 6_900);
+    let pieces = p3.s.net_pieces(0, 2).unwrap();
+    let (sg, a) = apply_legs(&w, &r, &nn, &pieces, 1_216);
+    let ra = find(&w, &sg, &a.reserve.hash(), a.reserve, 6_000);
+    assert_eq!((ra.s.rows[0].net, ra.s.rows[0].gross, ra.s.held), (u(7), u(7), 316 * KAS), "the pieces left A's row, B's 16 KAS came in");
+    // B's close at 10 asking 30 KAS where the rule asks 5: stated by the twin, its end answered WRONG by the twin.
+    let (right, tk, e) = pn.s.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[p10, p10], T0, pn.value as i64).expect("a close");
+    assert_eq!(e.note.asked, 5 * KAS);
+    let lie = EitherNote { asked: 30 * KAS, ..e.note };
+    let mut entries = vec![Out { key: false, to: lie.hash(), value: e.note_value }];
+    entries.extend(right.outs.list().into_iter().skip(1));
+    let st = Statement { outs: Outs::of(&entries).unwrap(), ..right };
+    let f = coin(&w.b, 1_218);
+    let sg = ok("a false close stated", &eb::state_behind(&w.lib, &pn, &w.script("KpfBiStateLegsBehind"), &st, &tk.said(), lie.side, lie.asked, w.payer(&w.b, &f)).unwrap(), &w.keys);
+    w.note_stack("KpfBiStateLegsBehind", &sg, 1);
+    let live = nth(&sg, 0, st, LANDED);
+    let bound = pn.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
+    let f = coin(&w.w, 1_219);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 0, w.payer(&w.w, &f)).unwrap();
+    let q = nth(&ok("its end disputed", &bp, &w.keys), 0, q, DISPUTED);
+    let f = coin(&w.c, 1_220);
+    let (ba, verdict) = eb::answer_close_behind(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerCloseLegsBehind"), xk(&w.c), w.payer(&w.c, &f), None).unwrap();
+    assert!(!verdict, "the end is answered WRONG");
+    let sa = ok("the end of several legs answered", &ba, &w.keys);
+    w.note_stack("KpfBiAnswerCloseLegsBehind", &sa, 1);
+    let (bw, _) = eb::answer_close_behind(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerCloseLegsBehind"), xk(&w.c), w.payer(&w.c, &f), Some(true)).unwrap();
+    refused_at("the lie answered RIGHT", &bw, &w.keys, 1);
+    // Its second row's price (point 4) answered RIGHT by the price's twin.
+    let f = coin(&w.w, 1_221);
+    let (bp, q4) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 4, w.payer(&w.w, &f)).unwrap();
+    let q4 = nth(&ok("a price disputed", &bp, &w.keys), 0, q4, DISPUTED);
+    let cited = w.cited(p10);
+    let f = coin(&w.c, 1_222);
+    let (bpa, r4) = eb::answer_price_behind(&w.lib, &q4, &bound, &tk, &w.script("KpfBiAnswerPriceLegsBehind"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &f), None).unwrap();
+    assert!(r4, "the price is the committee's");
+    let sp = ok("a price of row 2 answered", &bpa, &w.keys);
+    w.note_stack("KpfBiAnswerPriceLegsBehind", &sp, 1);
+    // B's true close, applied; its note applied by the payer of several legs: B paid 5 KAS, A's rows empty.
+    let (note, e, _) = end(&w, &pn, KIND_POSITION_CLOSE, SIDE_B, p10, 1_224);
+    assert_eq!((note.s.asked, e.due.map(|d| d.1)), (5 * KAS, Some(64 * KAS)));
+    let (_, a) = apply_legs(&w, &ra, &note, &pn.s.x.legs, 1_226);
+    assert_eq!(a.to_key, 5 * KAS);
+    empty(&a.reserve);
+    // A close by both of the merged two-leg position, by its twin.
+    let f = vec![fund_at(xk(&w.a), 1_228, 6_900)];
+    let end2 = pn.s.both_at(p10, 0, pn.value as i64).unwrap();
+    let to_b = pn.value as i64 - end2.note_value;
+    let (b, _) = eb::close_both_behind(&w.lib, &pn, &w.script("KpfBiCloseBothLegsBehind"), end2.note.side, end2.note.asked, end2.note_value, 0, to_b, w.payer(&w.a, &f)).unwrap();
+    let sc = ok("a close by both of several legs", &b, &w.keys);
+    w.note_stack("KpfBiCloseBothLegsBehind", &sc, 1);
+    for name in ["KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResApplyLeftManyBilateral"] {
+        println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
+    }
 }

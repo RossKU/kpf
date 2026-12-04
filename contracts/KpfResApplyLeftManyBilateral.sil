@@ -1,0 +1,255 @@
+pragma silverscript ^0.1.0;
+
+// KpfResApplyLeftManyBilateral applies a note of several legs of a position of
+// 249 bytes to the reserve behind one of its sides. It is
+// KpfResApplyLeftBilateral of two to six legs of one market: the legs leave
+// the reserve's one row of that market from the side the reserve backs. What
+// the note holds beyond its least comes into the reserve. What it asks is paid
+// as far as the reserve holds: to its key, or into the payee's reserve by a
+// note of that reserve with the same legs. What is not paid is a claim to the
+// key, a note with no leg that KpfResApplyLeftBilateral applies later.
+//
+// Entries:
+//   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, r, side,
+//         payee, key, asked)
+//       Anyone applies it. `legs` are the note's legs, 111 bytes each, whose
+//       chain is its root. `r` is their row and `side` the side the reserve
+//       backs. `payee` is a reserve's id, or 32 zero bytes where `key` is paid.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a reserve and a note of this form. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.6, 9 and "Several legs".
+contract KpfResApplyLeftManyBilateral(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The kind of a note of this form.
+    int constant NOTE_BEHIND = 33;
+    int constant DIR_LONG = 1;
+    int constant DIR_SHORT = 2;
+    // The most legs a position has.
+    int constant LEGS_MAX = 6;
+    // The least a ledger note holds. It is whoever applies the note's.
+    int constant NOTE_MIN = 20000000;
+    // What a note to a reserve holds beside its coins.
+    int constant BEHIND_LEAST = 100000000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, byte[] legs, int r, int side, byte[32] payee, byte[32] key, int asked) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The first place of `who` names the reserve and the
+        // second names the note. The third place repeats the second, and the
+        // two are different inputs.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+
+        // The reserve. Its state is the one the object carries. Its second key
+        // is 32 zero bytes.
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+        require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        require(mv.slice(34, 66) == z32);
+
+        // The legs. Two to LEGS_MAX futures legs of 111 bytes, of one market,
+        // committee, scale and limit. The reserve's units in a leg are its
+        // size where the side it backs is long, below zero where short. What
+        // the legs were entered at moves the same way. Their chain is `root`.
+        byte[] lg = byte[](legs);
+        int k = lg.length / 111;
+        require(lg.length == 111 * k);
+        require(k >= 2);
+        require(k <= LEGS_MAX);
+        require(side == 1 || side == 2);
+        require(asked >= 0);
+        byte[] head = lg.slice(0, 84);
+        byte[32] root = byte[32](z32);
+        int u = 0;
+        int size = 0;
+        int we = 0;
+        for (i, 0, 6, 6) {
+            if (i < k) {
+                byte[] l1 = lg.slice(111 * i, 111 * i + 111);
+                require(l1.slice(0, 84) == head);
+                root = blake2b(byte[](root) + l1);
+                int sc = iAt(l1, 67);
+                int sz = iAt(l1, 85);
+                int dir = iAt(l1, 94);
+                int e = iAt(l1, 103);
+                require(dir == DIR_LONG || dir == DIR_SHORT);
+                require(sc > 0);
+                require(sz > 0);
+                require(e > 0);
+                int w = (sz / sc) * e + (sz % sc) * (e / sc) + ((sz % sc) * (e % sc)) / sc;
+                if ((side == 1) == (dir == DIR_LONG)) {
+                    u = u + sz;
+                    we = we + w;
+                } else {
+                    u = u - sz;
+                    we = we - w;
+                }
+                size = size + sz;
+            }
+        }
+
+        // The note. It is of the reserve's id, of this form, its root the
+        // legs' chain. What it asks is nothing or more.
+        require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(root) + i9(side) + p33(payee) + p33(key) + i9(asked)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // Stray guard. The note is of the reserve's id, and no other object of
+        // this id is spent.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(n) == id);
+        require(OpCovInputCount(id) == 2);
+
+        // The legs leave. Row `r` is their market's, of their scale and limit.
+        // It loses the reserve's units, its gross their sizes, not below
+        // nothing. A row left with nothing is the empty row. The ledger's sum
+        // of gross units loses the sizes, and what the legs were entered at
+        // leaves the basis.
+        require(r >= 0);
+        require(r <= 3);
+        byte[] z9 = byte[](0x08) + z8;
+        byte[] empty = byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9;
+        byte[] row = rw.slice(105 * r, 105 * r + 105);
+        require(row.slice(0, 60) == head.slice(0, 33) + empty.slice(33, 60));
+        require(row.slice(60, 78) == head.slice(66, 84));
+        int rn = iAt(row, 79) - u;
+        int rg = iAt(row, 88) - size;
+        require(rg >= 0);
+        byte[] hd = row.slice(0, 78);
+        if (rn == 0 && rg == 0 && row.slice(96, 105) == z9) { hd = empty; }
+        rw = rw.slice(0, 105 * r) + hd + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
+        gb = i9(iAt(gb, 1) - size) + gb.slice(9, 69);
+        int held = iAt(mv, 67);
+        int owed = iAt(mv, 76);
+        int basis = iAt(mv, 121) - we;
+        int v = tx.inputs[j].value;
+
+        // The coins. What the note holds comes into the reserve, less the
+        // least whoever applies it has, and less the least of the payee's note
+        // where a reserve is paid.
+        int pr = 0;
+        if (byte[](payee) != z32) { pr = 1; }
+        int came = tx.inputs[n].value - NOTE_MIN - pr * BEHIND_LEAST;
+        require(came >= 0);
+        held = held + came;
+        v = v + came;
+
+        // What is paid. What is asked is paid as far as the reserve holds,
+        // and the rest is a claim, counted in what it owes.
+        int pay = asked;
+        if (pay > held) { pay = held; }
+        int rest = asked - pay;
+        owed = owed + rest;
+        held = held - pay;
+        v = v - pay;
+
+        // The reserve goes on. Its first output of the id carries the new rows
+        // and ledger, and what it holds, owes and was entered at.
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= v);
+
+        // The payee. A key is paid at an output past the places of the inputs,
+        // counted from the last output, four for each place of the reserve. A
+        // reserve is paid by its note with the legs, of the other side, that
+        // asks nothing and holds what is paid and a least. It is the second
+        // output of the id.
+        if (pr == 0) {
+            if (pay > 0) {
+                int m = tx.outputs.length - 1 - 4 * j;
+                require(m >= tx.inputs.length);
+                require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(key))));
+                require(tx.outputs[m].value >= pay);
+            }
+        } else {
+            int c1 = OpCovOutputIdx(id, 1);
+            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(root) + i9(3 - side) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(0))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c1].value >= pay + BEHIND_LEAST);
+        }
+
+        // The rest. A claim to the key, a note with no leg, is the next output
+        // of the id, and it holds a ledger note's least. The id has those
+        // outputs and no other.
+        if (rest > 0) {
+            int c2 = OpCovOutputIdx(id, 1 + pr);
+            require(tx.outputs[c2].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(key) + i9(rest))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c2].value >= NOTE_MIN);
+            require(OpCovOutputCount(id) == 2 + pr);
+        } else {
+            require(OpCovOutputCount(id) == 1 + pr);
+        }
+
+        // The copy. It goes on with the fee.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

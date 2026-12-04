@@ -1729,7 +1729,7 @@ impl Bilateral {
     }
 
     /// The last leg's 84 bytes of market, committee, scale and limit.
-    fn head_of(l: &XLeg) -> Vec<u8> {
+    pub(crate) fn head_of(l: &XLeg) -> Vec<u8> {
         leg_bytes(l)[..84].to_vec()
     }
 }

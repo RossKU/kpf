@@ -104,7 +104,7 @@ fn a_buy_meets_a_fee_line_only_within_its_fee_bps() {
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit") && out.contains("a holding fee of"), "{out}");
 }
 
-/// What a test stands on: a committee and its market; a library of 106 and four anchors; the copies of the scripts.
+/// What a test stands on: a committee and its market; a library of 113 and four anchors; the copies of the scripts.
 struct World {
     market: String,
     lib: String,
@@ -128,7 +128,7 @@ impl World {
         let market = h.p("market.json");
         h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
         let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4"]);
-        assert!(out.contains("106 scripts"), "{out}");
+        assert!(out.contains("113 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let registry = txs[1].clone();
         let anchors = h.objs(&lib, "bilateral-anchor", 30_050);

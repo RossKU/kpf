@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 106 scripts (or 94, 93, 92 or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 113 scripts (or 94, 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -779,7 +779,7 @@ mod tests {
     fn a_library_of_the_89_is_held_to_the_89_exactly() {
         let key = [0x31u8; 32];
         let funds = [KeyUtxo { outpoint: TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([7; 32]), index: 0 }, amount: 2_000_000_000_000, daa: 1, key }];
-        let (g, _) = tb::bilateral_lib_genesis(1, 900_000_000, None, Payer { funds: &funds, change_to: key, rate: MIN_FEE_RATE }).expect("a genesis");
+        let (g, _) = tb::bilateral_lib_genesis(1, 1_100_000_000, None, Payer { funds: &funds, change_to: key, rate: MIN_FEE_RATE }).expect("a genesis");
         assert!(tb::bilateral_lib_check(&g.tx).is_ok());
         let mut bad = g.tx.clone();
         let cov = bad.outputs[1].covenant.expect("bound");

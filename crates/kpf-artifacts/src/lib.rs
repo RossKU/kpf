@@ -284,11 +284,11 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The twelve scripts of a reserve on either side, the first piece, its addition and its close by both (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9; the withdrawal stated while legs are open and its void retired by review T39),
+/// The nineteen scripts of a reserve on either side, the first piece, its addition, its close by both and several legs (the twins of a position of several legs, their payer, the merge and the net: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9 and "Several legs"),
 /// pinned under `contracts/artifacts/either/` with a manifest and `SHA256SUMS` of their own. Each is compiled as a
 /// library holds it (version 1); `KpfOrderMatchBehind` with the address of `KpfResTakeLeg` before it (the take is
 /// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`.
-pub const EITHER: [&str; 12] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind"];
+pub const EITHER: [&str; 19] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind"];
 
 fn generate_either(r: &Path) -> Vec<(String, String)> {
     let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
@@ -303,7 +303,7 @@ fn generate_either(r: &Path) -> Vec<(String, String)> {
         let take_spk = arts.iter().zip(EITHER.iter()).find(|(_, m)| **m == "KpfResTakeLeg").map(|(a, _)| spk_arg(&a.contracts.values().next().expect("one contract").compiled.bytecode));
         let ctor: Vec<ArtifactValue> = match *n {
             "KpfOrderMatchBehind" => take_spk.expect("KpfResTakeLeg is compiled before the match").to_vec(),
-            "KpfBiAnswerPriceBehind" => cite_spk.to_vec(),
+            "KpfBiAnswerPriceBehind" | "KpfBiAnswerPriceLegsBehind" => cite_spk.to_vec(),
             _ => vec![ArtifactValue::Int(1)],
         };
         arts.push(compile(n, s, &ctor));

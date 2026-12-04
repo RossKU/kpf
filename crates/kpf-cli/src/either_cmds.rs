@@ -56,8 +56,12 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
   reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond what every unit it
                    backs is worth at its market's limit, while it owes nothing (no gain of its own is counted).
                    Nobody states anything on such a reserve
+  position merge --position P --with Q [--alone | --both]   two positions of the same two keys and reserves made
+                   one, of several legs (KpfBiMergeBehind); who signs as for a bilateral merge
+  leg net --position P --legs I,J [--alone | --both]   two legs of opposite directions set off by the smaller's size
+                   (KpfBiNetBehind); the note of the two pieces is applied with `reserve apply-note`
   Not built, refused: a call on such a reserve, a hand-over, an offer, a
-  merge, a net, a holding fee, a withdrawal from the position, a mark, a refund of such an order.
+  holding fee, a withdrawal from the position, a mark, a refund of such an order.
 ";
 
 /// The one wording of what this piece does not build.
@@ -84,7 +88,9 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "position close" if k("position").is_some() => state(a, KIND_POSITION_CLOSE),
         "position liquidate" if k("position").is_some() => state(a, KIND_POSITION_LIQUIDATE),
         "position deposit" if k("position").is_some() => deposit(a),
-        "position withdraw" | "position hand-over" | "position merge" | "leg net" | "offer place" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
+        "position merge" if k("position").is_some() => merge(a),
+        "leg net" if k("position").is_some() => net_legs(a),
+        "position withdraw" | "position hand-over" | "offer place" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
         "statement apply" if k("statement").is_some() => apply(a),
         "statement dispute" if k("statement").is_some() => dispute(a),
         "statement answer" if k("statement").is_some() => answer(a),
@@ -174,9 +180,9 @@ fn statement_at(path: &str, node: &mut N, net: Network) -> R<(Got, Statement, Po
     Ok((g, st, tk, on, q, n))
 }
 
-fn note_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherNote, Option<XLeg>)> {
+fn note_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherNote, Vec<XLeg>)> {
     match got(path, node, net)? {
-        (g, EitherObj::Note { n, leg }) => Ok((g, n, leg)),
+        (g, EitherObj::Note { n, legs }) => Ok((g, n, legs)),
         _ => Err(format!("{path} is not the file of a note of this form")),
     }
 }
@@ -219,7 +225,7 @@ enum Made {
     Position(usize, Either),
     Statement(usize, Statement, Vec<u8>, Either, EitherNote),
     Pointed(usize, Pointed, Vec<u8>, Either, EitherNote),
-    Note(usize, EitherNote, Option<XLeg>),
+    Note(usize, EitherNote, Vec<XLeg>),
 }
 
 /// The files of what `tx` made, written as every bilateral object's are (`bilateral_cmds::write_bilateral`).
@@ -233,7 +239,7 @@ fn write_made(tx: &Transaction, made: &[Made], lib: &[u8; 32], net: Network, dir
             Made::Position(i, p) => Made2::Obj(*i, x(EitherObj::Position(p.clone())), None),
             Made::Statement(i, st, said, on, n) => Made2::Obj(*i, x(EitherObj::Statement { on: on.clone(), st: *st, said: said.clone(), note: *n }), None),
             Made::Pointed(i, q, said, on, n) => Made2::Obj(*i, x(EitherObj::Pointed { on: on.clone(), q: *q, said: said.clone(), note: *n }), None),
-            Made::Note(i, n, leg) => Made2::Obj(*i, x(EitherObj::Note { n: *n, leg: *leg }), None),
+            Made::Note(i, n, legs) => Made2::Obj(*i, x(EitherObj::Note { n: *n, legs: legs.clone() }), None),
         })
         .collect();
     bc::write_bilateral(tx, &m2, lib, net, dir)
@@ -501,7 +507,7 @@ fn state(a: &Args, kind: i64) -> R<()> {
     let side = side_of(a)?;
     let t0 = int_or(a, "t0", 0)?;
     let x = price(a, "price")?;
-    let s = bc::script_in(a, &g.lib, "KpfBiStateBehind", &mut node, net)?;
+    let s = bc::script_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let stater = p.x.key_of(stater_of(kind, side)).ok_or("the side")?;
     if !keys.has(&stater) {
@@ -512,7 +518,7 @@ fn state(a: &Args, kind: i64) -> R<()> {
     println!("the end at {} KAS: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}; the fee {} KAS", fmt_kas(x as i128), if en.note.side == SIDE_A { "A" } else { "B" }, fmt_kas(en.note.asked as i128), if en.note.payee == NONE { " for the side in the position's key".to_string() } else { " into the other side's reserve".to_string() }, fmt_kas(en.note_value as i128), en.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()), fmt_kas(en.fee as i128));
     let sg = b.sign(&keys).map_err(e)?;
     let on = p.bound(kind, side, t0);
-    done(a, "statement (KpfBiStateBehind)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, en.note)], &[Made2::Script(1, "KpfBiStateBehind")]).map(|_| ())
+    done(a, "statement", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, en.note)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ())
 }
 
 fn apply(a: &Args) -> R<()> {
@@ -526,10 +532,10 @@ fn apply(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let b = tb::bilateral_apply(&g.lib, &g.live(st), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
-    // (The end's note is the first entry: its leg is the position's one leg.)
+    // (The end's note is the first entry: its legs are the position's.)
     let o0 = st.outs.list()[0];
     println!("applied: the note of side {}'s reserve, holding {} KAS; apply it to its reserve with `reserve apply-note`", if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(o0.value as i128));
-    done(a, "statement apply (KpfStmtApply)", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, Some(on.x.legs[0]))], &[Made2::Script(1, "KpfStmtApply")]).map(|_| ())
+    done(a, "statement apply (KpfStmtApply)", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, on.x.legs.clone())], &[Made2::Script(1, "KpfStmtApply")]).map(|_| ())
 }
 
 fn dispute(a: &Args) -> R<()> {
@@ -554,38 +560,39 @@ fn answer(a: &Args) -> R<()> {
     if q.point != 0 {
         return Err(not_built("the answer of a row or a price of a statement with a side behind, at the command line (KpfStmtAnswerRow and KpfBiAnswerPriceBehind serve it)"));
     }
-    let s = bc::script_in(a, &g.lib, "KpfBiAnswerCloseBehind", &mut node, net)?;
+    let s = bc::script_in(a, &g.lib, on.named("KpfBiAnswerCloseBehind"), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let right = on.end_right(st.kind, &tk, &st.stater_key, &st.outs, st.held);
     println!("the point 0 is {}", if right { "RIGHT: the statement stands again" } else { "WRONG: the position again, the disputer's bond back" });
     let (b, _) = eb::answer_close_behind(&g.lib, &g.live(q), &on, &tk, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }, None).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
+    let name = on.named("KpfBiAnswerCloseBehind");
     let made = if right { vec![Made::Statement(0, st.again(), tk.said(), on, note)] } else { vec![Made::Position(0, on)] };
-    done(a, "statement answer (KpfBiAnswerCloseBehind)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, "KpfBiAnswerCloseBehind")]).map(|_| ())
+    done(a, "statement answer", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, name)]).map(|_| ())
 }
 
 fn note_apply(a: &Args) -> R<()> {
     let net = net_of(a, &["note", "reserve", "script"])?;
     let mut node = connect(a)?;
-    let (gn, n, leg) = note_at(a.need("note")?, &mut node, net)?;
+    let (gn, n, legs) = note_at(a.need("note")?, &mut node, net)?;
     let (gr, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
     if r.sid != n.sid {
         return Err("REFUSED: the note is of another reserve".into());
     }
-    let s = bc::script_in(a, &gr.lib, "KpfResApplyLeftBilateral", &mut node, net)?;
+    let s = bc::script_in(a, &gr.lib, eb::payer_of(legs.len()), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, ap) = eb::apply_behind(&gr.lib, &gr.live(r), &gn.live(n), leg.as_ref(), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, ap) = eb::apply_behind(&gr.lib, &gr.live(r), &gn.live(n), &legs, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("applied{}: the reserve pays {} KAS{} and takes in {} KAS{}{}", if r.called != 0 { " to a called reserve (it shares nothing in the first piece)" } else { "" }, fmt_kas(ap.paid as i128), if n.payee == NONE { " to the note's key" } else { " into the payee's reserve, by its note with the leg" }, fmt_kas(ap.came as i128), ap.claim.map(|(c, _)| format!("; the rest, {} KAS, is a claim to the key (a stand-in for a claim owed to a reserve)", fmt_kas(c.asked as i128))).unwrap_or_default(), if ap.reserve.rows.iter().all(|x| x.gross == 0) { "; its rows are empty" } else { "" });
     let sg = b.sign(&keys).map_err(e)?;
     let mut made = vec![Made::Reserve(0, ap.reserve, seed)];
     let at = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&gr.lib, h));
     if let Some((pn, _)) = ap.payee_note {
-        made.push(Made::Note(at(&pn.hash()).ok_or("the payee's note")?, pn, leg));
+        made.push(Made::Note(at(&pn.hash()).ok_or("the payee's note")?, pn, legs.clone()));
     }
     if let Some((c, _)) = ap.claim {
-        made.push(Made::Note(at(&c.hash()).ok_or("the claim")?, c, None));
+        made.push(Made::Note(at(&c.hash()).ok_or("the claim")?, c, vec![]));
     }
-    done(a, "reserve apply-note (KpfResApplyLeftBilateral)", &sg, net, &mut node, &gr.lib, &made, &[Made2::Script(1, "KpfResApplyLeftBilateral")]).map(|_| ())
+    done(a, "reserve apply-note", &sg, net, &mut node, &gr.lib, &made, &[Made2::Script(1, eb::payer_of(legs.len()))]).map(|_| ())
 }
 
 fn show(a: &Args) -> R<()> {
@@ -611,8 +618,10 @@ fn show(a: &Args) -> R<()> {
             for (s, w) in [(SIDE_A, "A"), (SIDE_B, "B")] {
                 println!("side {w}: {}", if p.behind(s) { format!("behind reserve {} (its maintenance is that reserve's requirement; never liquidated in the position)", &to_hex(&p.sid_of(s))[..16]) } else { format!("in the position, margin {} KAS (measured with its whole gain)", fmt_kas(p.margin_of(s) as i128)) });
             }
-            let l = &p.x.legs[0];
-            println!("one leg: A long {} units at {} KAS; the position holds {} KAS", l.size, fmt_kas(l.entry as i128), fmt_kas(p.pot() as i128));
+            for (i, l) in p.x.legs.iter().enumerate() {
+                println!("leg {i}: A {} {} units at {} KAS", if l.dir == LONG { "long" } else { "short" }, l.size, fmt_kas(l.entry as i128));
+            }
+            println!("the position holds {} KAS", fmt_kas(p.pot() as i128));
         }
         "note" => {
             let (_, n, _) = note_at(path, &mut node, net)?;
@@ -684,7 +693,7 @@ fn close_both(a: &Args) -> R<()> {
         Some((_, d)) => (0, d),
         None => (0, 0),
     };
-    let s = bc::script_in(a, &g.lib, "KpfBiCloseBothBehind", &mut node, net)?;
+    let s = bc::script_in(a, &g.lib, p.named("KpfBiCloseBothBehind"), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if !keys.has(&p.x.a_key) || !keys.has(&p.x.b_key) {
         return Err("REFUSED: a close by both is signed by both sides' keys: give each (--funder, --key)".into());
@@ -692,7 +701,7 @@ fn close_both(a: &Args) -> R<()> {
     let (b, note) = eb::close_both_behind(&g.lib, &g.live(p.clone()), &s, end.note.side, end.note.asked, end.note_value, to_a, to_b, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("closed by both at {} KAS: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}", fmt_kas(x as i128), if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(note.asked as i128), if note.payee == NONE { " for the side in the position's key" } else { " into the other side's reserve" }, fmt_kas(end.note_value as i128), end.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()));
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "position close --both (KpfBiCloseBothBehind)", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, Some(p.x.legs[0]))], &[Made2::Script(1, "KpfBiCloseBothBehind")]).map(|_| ())
+    done(a, "position close --both", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, p.x.legs.clone())], &[Made2::Script(1, p.named("KpfBiCloseBothBehind"))]).map(|_| ())
 }
 
 /// `buy`/`sell --reserve MINE --dir DIR`: the best resting order of tag 32 in DIR that crosses the limit and takes a
@@ -848,3 +857,62 @@ fn reserve_file(dir: &str, sid: &[u8; 32], node: &mut N, net: Network) -> Option
     std::fs::read_dir(dir).ok()?.flatten().map(|en| en.path().display().to_string()).find(|p| kind_of(p).as_deref() == Some("reserve") && reserve_at(p, node, net).is_ok_and(|(_, r, _)| r.sid == *sid))
 }
 
+// ---------------------------------------------------------------- several legs
+
+/// Who signs a merge or a net: `--both` both keys, `--alone` the key given of the two, else nobody.
+fn by_flags(a: &Args, p: &Either, keys: &kpf_protocol::tx::KeySet) -> R<kpf_protocol::either::By> {
+    use kpf_protocol::either::By;
+    Ok(if a.has("both") {
+        if !(keys.has(&p.x.a_key) && keys.has(&p.x.b_key)) {
+            return Err("REFUSED: --both asks A's and B's keys (--funder, --key)".into());
+        }
+        By::Both
+    } else if a.has("alone") {
+        if keys.has(&p.x.a_key) {
+            By::A
+        } else if keys.has(&p.x.b_key) {
+            By::B
+        } else {
+            return Err("REFUSED: --alone signs with a side's key: neither was given (--key)".into());
+        }
+    } else {
+        By::Nobody
+    })
+}
+
+/// `position merge --position P --with Q` of two positions of this form of the same two keys and reserves
+/// (`KpfBiMergeBehind`): one of several legs, by nobody's signature where neither side stated on them, by a side's key
+/// alone (`--alone`) or both (`--both`) as a bilateral merge asks. Each side behind's second least is paid back to its key.
+fn merge(a: &Args) -> R<()> {
+    let net = net_of(a, &["position", "with", "alone", "both", "script"])?;
+    let mut node = connect(a)?;
+    let (g1, p1) = position_at(a.need("position")?, &mut node, net)?;
+    let (g2, p2) = position_at(a.need("with")?, &mut node, net)?;
+    let s = bc::script_in(a, &g1.lib, "KpfBiMergeBehind", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let by = by_flags(a, &p1, &keys)?;
+    let (b, one) = eb::merge_behind(&g1.lib, &g1.live(p1.clone()), &g2.live(p2), &s, by, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    println!("one position of {} legs; A's margin {} KAS, B's {} KAS; each side behind's second least back to its key", one.x.legs.len(), fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "position merge (KpfBiMergeBehind)", &sg, net, &mut node, &g1.lib, &[Made::Position(0, one)], &[Made2::Script(1, "KpfBiMergeBehind")]).map(|_| ())
+}
+
+/// `leg net --position P --legs I,J` of a position of this form of several legs (`KpfBiNetBehind`): two legs of
+/// opposite directions set off by the smaller's size, at their own entries; the note of the two pieces is applied to
+/// its reserve with `reserve apply-note`.
+fn net_legs(a: &Args) -> R<()> {
+    let net = net_of(a, &["position", "legs", "alone", "both", "script"])?;
+    let mut node = connect(a)?;
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    let v: Vec<usize> = a.need("legs")?.split(',').map(|x| x.trim().parse::<usize>()).collect::<Result<Vec<_>, _>>().map_err(|_| "--legs I,J: the two legs, counted from 0")?;
+    let [i, j] = v[..] else { return Err("--legs I,J: two legs, counted from 0".into()) };
+    let (ia, ib) = (i.min(j), i.max(j));
+    let s = bc::script_in(a, &g.lib, "KpfBiNetBehind", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let by = by_flags(a, &p, &keys)?;
+    let (b, after, note, least) = eb::net_behind(&g.lib, &g.live(p.clone()), &s, ia, ib, by, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let pieces = p.net_pieces(ia, ib).ok_or("the legs")?;
+    println!("set off {} unit(s) of legs {ia} and {ib}: the note of side {}'s reserve asks {} KAS and holds {} KAS; {} leg(s) left; apply the note with `reserve apply-note`", pieces[0].size, if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(note.asked as i128), fmt_kas(least as i128), after.x.legs.len());
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "leg net (KpfBiNetBehind)", &sg, net, &mut node, &g.lib, &[Made::Position(0, after), Made::Note(2, note, pieces.to_vec())], &[Made2::Script(1, "KpfBiNetBehind")]).map(|_| ())
+}

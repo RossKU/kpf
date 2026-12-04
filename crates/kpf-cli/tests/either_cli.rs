@@ -126,6 +126,58 @@ fn refusals_and_the_book() {
     assert!(out.contains("an order of tag 32") && out.contains("its side behind a reserve"), "{out}");
 }
 
+/// Several legs at the command line (docs/DESIGN-RESERVE-EITHER-SIDE.md, "Several legs"): A behind its reserve and B in
+/// the position enter three positions (A long 10 at 10, A long 5 at 11, A short 8 at 12); `position merge` makes one of
+/// two legs, then of three (the third turned); `leg net --legs 0,2` sets off 8 units, and `reserve apply-note` applies
+/// the note of its two pieces by the payer of several legs; B's close of the two legs left at 10 is stated by the twin
+/// of the statement and applied, and its note applied: A's reserve backs nothing.
+#[test]
+fn several_legs_merged_netted_and_closed() {
+    let mut h = H::new("legs");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market();
+    let lib = h.lib(&funder, 8);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let mut ra = h.obj(&d, "either-reserve", 30_100);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let mut pos = vec![];
+    for (k, (way_a, units, price, margin)) in [("long", "10", "10", "30"), ("long", "5", "11", "20"), ("short", "8", "12", "30")].into_iter().enumerate() {
+        let way_b = if way_a == "long" { "short" } else { "long" };
+        let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", way_a, "--market", &market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+        let oa = h.obj(&d, "either-order", 30_200);
+        let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", margin, "--direction", way_b, "--market", &market, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+        let ob = h.obj(&d, "either-order", 30_200);
+        let (l, sh) = if way_a == "long" { (oa, ob) } else { (ob, oa) };
+        let (d, _) = h.build(&funder, &["order", "match", "--long", &l, "--short", &sh, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+        ra = h.obj(&d, "either-reserve", 30_300);
+        pos.push(h.obj(&d, "either-position", 30_300));
+    }
+    let (d, out) = h.build(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")]);
+    assert!(out.contains("one position of 2 legs"), "{out}");
+    let p12 = h.obj(&d, "either-position", 30_400);
+    let err = h.refused(&funder, &["position", "merge", "--position", &p12, "--with", &pos[2], "--script", &s(&h, "KpfBiMergeBehind")]);
+    assert!(err.contains("REFUSED") && err.contains("cooldown"), "{err}");
+    let (d, out) = h.build_at(&funder, &["position", "merge", "--position", &p12, "--with", &pos[2], "--script", &s(&h, "KpfBiMergeBehind")], 30_700);
+    assert!(out.contains("one position of 3 legs"), "{out}");
+    let p3 = h.obj(&d, "either-position", 30_800);
+    let shown = h.ok(&["show", "--object", &p3]);
+    assert!(shown.contains("leg 2: A short"), "{shown}");
+    let (d, out) = h.build_at(&funder, &["leg", "net", "--position", &p3, "--legs", "0,2", "--script", &s(&h, "KpfBiNetBehind")], 31_100);
+    assert!(out.contains("asks 0 KAS and holds 16.2 KAS") && out.contains("2 leg(s) left"), "{out}");
+    let pn = h.obj(&d, "either-position", 31_200);
+    let note = h.obj(&d, "either-note", 31_200);
+    let (d, _) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftManyBilateral")]);
+    ra = h.obj(&d, "either-reserve", 31_300);
+    assert_eq!(read(&ra)["held"], json!(316 * KAS));
+    let (d, _) = h.build(&b, &["position", "close", "--position", &pn, "--side", "b", "--price", "10", "--t0", "31400", "--script", &s(&h, "KpfBiStateLegsBehind")]);
+    let st = h.obj(&d, "either-statement", 31_410);
+    let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
+    let n2 = h.obj(&d, "either-note", 32_100);
+    let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &n2, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftManyBilateral")]);
+    assert!(out.contains("its rows are empty"), "{out}");
+}
+
 struct H {
     dir: PathBuf,
     n: usize,
@@ -183,7 +235,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("106 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
+        assert!(out.contains("113 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
@@ -199,6 +251,16 @@ impl H {
     }
     fn build(&mut self, funder: &str, args: &[&str]) -> (String, String) {
         let fund = self.funding_at(100_000, 0);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        let stdout = self.ok(&a);
+        assert!(stdout.contains("not submitted"), "{stdout}");
+        (format!("{out}/dry-run"), stdout)
+    }
+    fn build_at(&mut self, funder: &str, args: &[&str], daa: u64) -> (String, String) {
+        let fund = self.funding_at(100_000, daa);
         self.n += 1;
         let out = self.p(&format!("out{}", self.n));
         let mut a: Vec<&str> = args.to_vec();

@@ -242,7 +242,7 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
     let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&st_key);
     let f = coin(who, n);
-    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script("KpfBiStateBehind"), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
+    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     let live = nth(&sg, 0, st, LANDED);
     let f = coin(&w.f, n + 1);
@@ -253,7 +253,8 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
 
 fn apply(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, leg: Option<&kpf_protocol::cross::XLeg>, n: u32) -> (OSigned, Applied, OLive<Reserve>) {
     let f = coin(&w.f, n);
-    let (b, a) = eb::apply_behind(&w.lib, r, note, leg, &w.script("KpfResApplyLeftBilateral"), w.payer(&w.f, &f)).expect("a note applied");
+    let legs: Vec<kpf_protocol::cross::XLeg> = leg.into_iter().copied().collect();
+    let (b, a) = eb::apply_behind(&w.lib, r, note, &legs, &w.script(eb::payer_of(legs.len())), w.payer(&w.f, &f)).expect("a note applied");
     let sg = ok("a note applied", &b, &w.keys);
     let after = find(w, &sg, &a.reserve.hash(), a.reserve, 6_000);
     (sg, a, after)
@@ -500,21 +501,21 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (106 names since the corrections of T39, 108 outputs at one copy) at 9 and 10 KAS
+/// Item 6: the genesis of the library (113 names with those of several legs, 115 outputs at one copy) at 10 and 11 KAS
 /// a copy, with and without the fee pool of a committee, and with one script more (a third copy of `KpfResTakeLeg`
-/// standing for a 107th): its bytes and storage mass, against a block's 500,000.
+/// standing for a 114th): its bytes and storage mass, against a block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 106);
+    assert_eq!(names.len(), 113);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("106", &names, None), ("106 and a fee pool", &names, cmt), ("107 and a fee pool", &more, cmt), ("107", &more, None)] {
-        for value in [9i64, 10] {
+    for (what, list, committee) in [("113", &names, None), ("113 and a fee pool", &names, cmt), ("114 and a fee pool", &more, cmt), ("114", &more, None)] {
+        for value in [10i64, 11] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));
             match &at {
@@ -528,8 +529,8 @@ fn library_genesis_masses() {
     }
     println!("the tool's least: {} sompi a copy", tb::bilateral_lib_copy_least(1));
     for (what, value, storage) in &seen {
-        if *value == 10 {
-            assert!(*storage < 500_000, "{what} at 10 KAS: {storage}");
+        if *value == 11 {
+            assert!(*storage < 500_000, "{what} at 11 KAS: {storage}");
         }
     }
 }
