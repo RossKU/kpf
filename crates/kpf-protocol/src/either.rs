@@ -458,6 +458,24 @@ pub fn leave(rs: &Reserve, side: i64, l: &XLeg) -> Result<(Reserve, usize)> {
     Ok((s, r))
 }
 
+/// `KpfResWithdrawBilateral`: the owner of a reserve of this form takes `amount` of what it holds, at once, while it
+/// backs no leg and owes nothing. A reserve of this form takes no statement (its dispute period is nothing).
+pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
+    if rs.dispute_period != 0 || rs.gross_sum() != 0 || rs.owed != 0 || rs.called != 0 {
+        return no("a reserve of a bilateral registry is withdrawn from while it backs no leg and owes nothing (close its legs, and apply their notes and claims, first)");
+    }
+    if amount <= 0 || amount > rs.held {
+        return no("the amount is above nothing and no more than the reserve holds");
+    }
+    Ok(Reserve { held: rs.held - amount, ..*rs })
+}
+
+/// A reserve of this form as `KpfResOpenBilateral` writes it: a dispute period of nothing, so that no statement is
+/// stated on it; its id of the terms' max delay and bond rate (`reserve_id` of the anchor it is opened through).
+pub fn reserve_opened(t: crate::cross::XTerms, owner: [u8; 32], held: i64, bond_bps: i64) -> Reserve {
+    Reserve::opened(t, owner, held, 0, 0, bond_bps, [0; 32])
+}
+
 // ---------------------------------------------------------------- the note
 
 /// A note of this form (kind 33): what `sid`'s reserve does when a leg it backs as `side` leaves (`root` its chain),

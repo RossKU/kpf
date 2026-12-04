@@ -36,7 +36,8 @@ pub const HELP: &str = "
 A reserve on either side, the first piece (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): THE SHAPE'S ENTRY AND END,
 UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin in it, or behind a reserve of its own.
   reserve open --form bilateral --market M --held KAS --lib GENESIS-tx.json --anchor F --registry R   a reserve in a
-                   bilateral registry (KpfResOpenBilateral); its periods are the terms' (--dispute-period, --bond-bps)
+                   bilateral registry (KpfResOpenBilateral); its max delay is the market's and its bond rate
+                   --bond-bps (1,000 by default); its dispute period is nothing
   order place --reserve MY-RESERVE.json --direction long|short --market M --units U --price P [--positions N]
                    [--coins-only] ...   my side behind that reserve of mine (its owner signs), whatever the other side
                    chose; it brings no margin and 1 KAS a position (--positions, 1 by default); --coins-only faces only a
@@ -48,7 +49,9 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
   position close|liquidate --position P --side a|b --price X --t0 T   a statement on a position with a side behind
   statement apply|dispute|answer --statement S   its application, its dispute, the answer of its point 0
   reserve apply-note --note N --reserve R   the note an end wrote, applied to its reserve
-  Not built, refused: a call on such a reserve, its withdrawal at the command line, a hand-over, an offer, a merge, a
+  reserve withdraw --reserve R [--amount KAS]   its owner takes what it holds while it backs no leg and owes nothing;
+                   a reserve of this form takes no statement: nobody calls it, nobody states a withdrawal of it
+  Not built, refused: a call on such a reserve, a deposit at the command line, a hand-over, an offer, a merge, a
   net, a holding fee, a withdrawal from the position, an addition, a mark, a close by both, a refund of such an order.
 ";
 
@@ -81,8 +84,9 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "statement answer" if k("statement").is_some() => answer(a),
         "statement lapse" | "statement void" | "statement dismiss" | "statement kill" if k("statement").is_some() => Err(not_built(&format!("`{cmd}` of a statement on a position with a side behind, at the command line (the built scripts serve it)"))),
         "reserve apply-note" if k("note").is_some() => note_apply(a),
-        "reserve call" | "reserve call-close" if k("reserve").is_some() => Err(not_built("a call on a reserve of positions with a side behind (KpfStmtState would state it; the take then refuses the reserve and the payer applies its notes as any; nothing shares)")),
-        "reserve withdraw" | "reserve deposit" if k("reserve").is_some() => Err(not_built(&format!("`{cmd}` of a reserve of a bilateral registry at the command line (the built scripts serve its withdrawal)"))),
+        "reserve call" | "reserve call-close" if k("reserve").is_some() => Err(not_built("a call on a reserve of a bilateral registry (it takes no statement: KpfStmtState refuses it)")),
+        "reserve withdraw" if k("reserve").is_some() => withdraw(a),
+        "reserve deposit" if k("reserve").is_some() => Err(not_built("`reserve deposit` of a reserve of a bilateral registry at the command line")),
         "show" if k("object").is_some() => show(a),
         _ => return None,
     };
@@ -317,16 +321,17 @@ pub(crate) fn told(behind: bool, faces_behind: bool) -> Vec<String> {
 // ---------------------------------------------------------------- the commands
 
 fn reserve_open(a: &Args) -> R<()> {
-    let net = net_of(a, &["market", "held", "lib", "lib-unchecked", "dispute-period", "bond-bps", "anchor", "registry", "registry-unchecked", "script"])?;
+    let net = net_of(a, &["market", "held", "lib", "lib-unchecked", "bond-bps", "anchor", "registry", "registry-unchecked", "script"])?;
     let mut node = connect(a)?;
     let lib = bc::lib_of(a)?;
     let (t, _market, committee, _scale, _pmax) = crate::ccmds::market_parts(a.need("market")?)?;
     let anchor = bc::anchor_bilateral_of(a, &lib, &mut node, net)?;
     let s = bc::script_in(a, &lib, "KpfResOpenBilateral", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, r) = eb::reserve_open_bilateral(&lib, &anchor, &s, t, committee, fk, price(a, "held")?, int_or(a, "dispute-period", 600)?, int_or(a, "bond-bps", 1_000)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, r) = eb::reserve_open_bilateral(&lib, &anchor, &s, t, committee, fk, price(a, "held")?, int_or(a, "bond-bps", 1_000)?, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let seed = kpf_protocol::thin_build::reserve_seed(&anchor);
     println!("a reserve of a bilateral registry: it backs a side of positions of 249 bytes, never one of 171; id {}, holding {} KAS; its owner is the funder", &to_hex(&r.sid)[..16], fmt_kas(r.held as i128));
+    println!("it takes no statement (its dispute period is nothing): nobody calls it and nobody states a withdrawal of it; its owner withdraws at once while it backs no leg and owes nothing (`reserve withdraw`)");
     let sg = b.sign(&keys).map_err(e)?;
     done(a, "reserve open (KpfResOpenBilateral)", &sg, net, &mut node, &lib, &[Made::Reserve(0, r, seed)], &[Made2::Script(1, "KpfResOpenBilateral"), Made2::Obj(2, BilateralObj::Anchor, None)]).map(|_| ())
 }
@@ -390,9 +395,28 @@ fn place(a: &Args, buy: Option<bool>) -> R<()> {
     Ok(())
 }
 
-/// The max delay, dispute period and bond rate as a position's moving part has them (27 bytes).
+/// The max delay, a dispute period of nothing and the bond rate, as a reserve of this form's id is of them (27 bytes).
 fn tpl_periods(t: &BilateralTerms) -> Vec<u8> {
-    [t.t.late_daa, t.dispute_period, t.bond_bps].iter().flat_map(|v| [&[0x08u8][..], &kpf_protocol::state::sm8(*v)].concat()).collect()
+    [t.t.late_daa, 0, t.bond_bps].iter().flat_map(|v| [&[0x08u8][..], &kpf_protocol::state::sm8(*v)].concat()).collect()
+}
+
+/// `reserve withdraw` of a reserve of this form: its owner takes `--amount` (all it holds by default) while it backs no
+/// leg and owes nothing (`KpfResWithdrawBilateral`).
+fn withdraw(a: &Args) -> R<()> {
+    let net = net_of(a, &["reserve", "amount", "script"])?;
+    let mut node = connect(a)?;
+    let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
+    let amount = if a.has("amount") { price(a, "amount")? } else { r.held };
+    kpf_protocol::either::withdrawn(&r, amount).map_err(|x| format!("REFUSED: {x}"))?;
+    let s = bc::script_in(a, &g.lib, "KpfResWithdrawBilateral", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if !keys.has(&r.owner) {
+        return Err("REFUSED: a reserve is withdrawn from by its owner alone: its key was not given (--key, or --funder)".into());
+    }
+    let (b, next) = eb::withdraw_behind(&g.lib, &g.live(r), &s, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the owner takes {} KAS; the reserve holds {} KAS", fmt_kas(amount as i128), fmt_kas(next.held as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "reserve withdraw (KpfResWithdrawBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
 }
 
 fn cancel(a: &Args) -> R<()> {

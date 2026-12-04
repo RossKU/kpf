@@ -1,0 +1,131 @@
+pragma silverscript ^0.1.0;
+
+// KpfResWithdrawBilateral pays coins of a reserve of a bilateral registry to
+// its owner, at once and by no statement, while the reserve backs no leg and
+// owes nothing. Such a reserve takes no statement, for its dispute period is
+// nothing (KpfResOpenBilateral), so no call and no stated withdrawal is ever
+// written of it. Nobody but its owner moves its coins out, and only once no
+// side faces it.
+//
+// Entries:
+//   withdraw(who, ageb, slotLen, terms, rows, gbook, moving, amount, s)
+//       The owner signs (s). `amount` is paid to its key, at the output past
+//       the places of the inputs counted from the last. The reserve goes on
+//       holding the rest.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a reserve of a bilateral registry. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.
+contract KpfResWithdrawBilateral(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry withdraw(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, int amount, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the reserve.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+
+        // The reserve. Its state is the one the object carries. It has no
+        // second key, and its dispute period is nothing: a reserve of a
+        // bilateral registry.
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] gb = byte[](gbook);
+        require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(byte[](rows))) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z8 = byte[](0 as byte[8]);
+        require(mv.slice(34, 66) == z8 + z8 + z8 + z8);
+        require(mv.slice(103, 111) == z8);
+
+        // Who signs. The owner signs the whole transaction (s).
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](mv.slice(1, 33)))));
+
+        // No side faces it. Its rows hold no unit, it owes nothing, and it is
+        // not called.
+        require(gb.slice(1, 9) == z8);
+        require(mv.slice(76, 84) == z8);
+        require(mv.slice(130, 138) == z8);
+
+        // The amount. It is above nothing and no more than the reserve holds.
+        int held = int(byte[8](mv.slice(67, 75)));
+        require(amount > 0);
+        require(amount <= held);
+
+        // The reserve goes on. It is the one output of its id, holding the
+        // rest, and its output holds the amount less.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(byte[](rows))) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[]((held - amount) as byte[8]) + mv.slice(75, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value - amount);
+
+        // The payment. The owner's key is paid the amount at an output past the
+        // places of the inputs, counted from the last output.
+        int m = tx.outputs.length - 1 - 4 * j;
+        require(m >= tx.inputs.length);
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](mv.slice(1, 33))))));
+        require(tx.outputs[m].value >= amount);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

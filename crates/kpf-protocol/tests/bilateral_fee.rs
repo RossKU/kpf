@@ -317,7 +317,7 @@ fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i6
 #[test]
 fn fee_library_of_93() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 102, "the 93 and the nine of a reserve on either side");
+    assert_eq!(bilateral_lib_names().len(), 103, "the 93 and the ten of a reserve on either side");
     assert_eq!(&BILATERAL[14..18], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 93"), w.lib);
     assert_eq!(bilateral_lib_copy_least(1), 10 * KAS as u64);
@@ -326,7 +326,7 @@ fn fee_library_of_93() {
         // (At 7 KAS the builder itself refuses it: its storage mass is above a block's.)
         let r = bilateral_lib_genesis(1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());
-        println!("a library of 102 at {kas} KAS a copy: {shown:?}");
+        println!("a library of 103 at {kas} KAS a copy: {shown:?}");
         assert_eq!(matches!(r, Ok(Ok((_, m))) if m <= 500_000), fits, "{kas} KAS a copy");
     }
     // A library of 89, written before the twins, is still a library of the family (its objects stay under it).

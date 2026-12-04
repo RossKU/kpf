@@ -106,10 +106,13 @@ fn refusals_and_the_book() {
     let err = h.refused(&b, &["order", "place", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
     assert!(err.contains("REFUSED: --reserve is a reserve of another key"), "{err}");
     // The one wording of what is not built.
-    for cmd in [vec!["reserve", "call", "--reserve", ra.as_str()], vec!["reserve", "withdraw", "--reserve", ra.as_str()]] {
-        let err = h.refused(&a, &cmd);
-        assert!(err.contains("is not built (docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.7)"), "{err}");
-    }
+    let err = h.refused(&a, &["reserve", "call", "--reserve", ra.as_str()]);
+    assert!(err.contains("is not built (docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.7)") && err.contains("it takes no statement"), "{err}");
+    // Its owner withdraws while it backs no leg; another key is refused.
+    let err = h.refused(&b, &["reserve", "withdraw", "--reserve", &ra, "--amount", "100", "--script", &s(&h, "KpfResWithdrawBilateral")]);
+    assert!(err.contains("REFUSED: a reserve is withdrawn from by its owner alone"), "{err}");
+    let (_, out) = h.build(&a, &["reserve", "withdraw", "--reserve", &ra, "--amount", "100", "--script", &s(&h, "KpfResWithdrawBilateral")]);
+    assert!(out.contains("the owner takes 100 KAS; the reserve holds 200 KAS"), "{out}");
     let err = h.refused(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "1", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
     assert!(err.contains("is not built (docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.7)"), "{err}");
     // `buy` with my reserve places an order of my side behind it; the book says its switch.
@@ -180,7 +183,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("102 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
+        assert!(out.contains("103 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);

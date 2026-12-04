@@ -44,8 +44,8 @@ pub fn either_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
 /// `KpfResOpenBilateral.open`: `owner` opens a reserve through a bilateral anchor (tag 28), holding `held`. Output 0 the
 /// reserve, 1 the copy, 2 the anchor again.
 #[allow(clippy::too_many_arguments)]
-pub fn reserve_open_bilateral(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, t: crate::cross::XTerms, committee: [u8; 32], owner: [u8; 32], held: i64, dispute_daa: i64, bond_bps: i64, p: Payer) -> Result<(OBuilt, Reserve)> {
-    let mut reserve = Reserve::opened(t, owner, held, 0, dispute_daa, bond_bps, [0; 32]);
+pub fn reserve_open_bilateral(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, t: crate::cross::XTerms, committee: [u8; 32], owner: [u8; 32], held: i64, bond_bps: i64, p: Payer) -> Result<(OBuilt, Reserve)> {
+    let mut reserve = reserve_opened(t, owner, held, bond_bps);
     reserve.sid = crate::thin_build::reserve_id(anchor, &committee, &reserve);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, anchor, &crate::bilateral::anchor_bilateral_hash(), 1, 0, "bilateral anchor", 0)?;
@@ -304,6 +304,28 @@ pub fn apply_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, note: &OLive<Ei
     if a.to_key > 0 {
         d.last(a.to_key, &n.key, "what the reserve pays", &p.change_to);
     }
+    d.finish()
+}
+
+/// `KpfResWithdrawBilateral.withdraw`: the owner takes `amount` of its reserve (input 0), which backs no leg and owes
+/// nothing; output 0 the reserve, 1 the copy; the amount to the owner is the last output.
+pub fn withdraw_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, amount: i64, p: Payer) -> Result<(OBuilt, Reserve)> {
+    let next = withdrawn(&reserve.s, amount)?;
+    Ok((withdraw_behind_as(lib, reserve, script, amount, &next, p)?, next))
+}
+
+/// The same, what is written as given (a test's forgeries).
+pub fn withdraw_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, amount: i64, next: &Reserve, p: Payer) -> Result<OBuilt> {
+    let s = &reserve.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
+    let mut args = head(0);
+    args.extend([bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), iv(amount), Arg::Sig(s.owner)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfResWithdrawBilateral", "withdraw", args)?;
+    d.out(reserve.value.saturating_sub(amount as u64), hash_spk(lib, &next.hash()), Some((0, id)), "reserve", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.last(amount, &s.owner, "the owner's withdrawal", &p.change_to);
     d.finish()
 }
 

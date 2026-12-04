@@ -287,7 +287,7 @@ struct Opened {
 fn open(w: &W, owner: &Keypair, held: i64, n: u32) -> Opened {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let f = coin(owner, n);
-    let (b, r) = eb::reserve_open_bilateral(&w.lib, &anchor, &w.script("KpfResOpenBilateral"), terms(), w.tpl().committee, xk(owner), held, 600, 1_000, w.payer(owner, &f)).expect("an opening");
+    let (b, r) = eb::reserve_open_bilateral(&w.lib, &anchor, &w.script("KpfResOpenBilateral"), terms(), w.tpl().committee, xk(owner), held, 1_000, w.payer(owner, &f)).expect("an opening");
     let sg = ok("a reserve opened", &b, &w.keys);
     w.note_stack("KpfResOpenBilateral", &sg, 1);
     Opened { r: find(w, &sg, &r.hash(), r, 6_000), seed: thb::reserve_seed(&anchor) }
@@ -660,6 +660,47 @@ fn payee_rule() {
     }
 }
 
+/// A reserve of this form takes no statement: `KpfStmtState` refuses a call on it and a withdrawal stated on it (its
+/// dispute period is nothing), so nobody writes it an output of any state. Its owner withdraws by
+/// `KpfResWithdrawBilateral`, refused while it backs a leg, made once its legs left.
+#[test]
+fn reserve_takes_no_statement() {
+    let w = world();
+    let n = 10 * SC;
+    let oa = open(&w, &w.a, 300 * KAS, 900);
+    // A withdrawal stated on it (kind 5): taken by `KpfStmtState` of the same reserve with a dispute period of 600,
+    // refused of this one, by the period alone. Every kind meets that check, a stranger's call (kind 11) among them.
+    let f = coin(&w.a, 901);
+    let shown = OLive { s: Reserve { dispute_period: 600, ..oa.r.s }, ..oa.r.clone() };
+    let (b, _, _) = thb::reserve_withdraw(&w.lib, &shown, &w.script("KpfStmtState"), 10 * KAS, [0, 0, 0, 0], T0, w.payer(&w.a, &f)).expect("a withdrawal stated of a reserve of 600 DAA");
+    ok("a statement on the same reserve with a dispute period of 600", &b, &w.keys);
+    refused_at("a statement on a reserve of this form", &set_object(&w, &b, 0, &oa.r.s.hash()), &w.keys, 1);
+    // The owner's withdrawal: made while it backs nothing.
+    let f = coin(&w.a, 902);
+    let (b, next) = eb::withdraw_behind(&w.lib, &oa.r, &w.script("KpfResWithdrawBilateral"), 100 * KAS, w.payer(&w.a, &f)).unwrap();
+    let sg = ok("the owner's withdrawal", &b, &w.keys);
+    w.note_stack("KpfResWithdrawBilateral", &sg, 1);
+    assert_eq!(next.held, 200 * KAS);
+    // While it backs a leg: refused at the script.
+    let ra = find(&w, &sg, &next.hash(), next, 6_000);
+    let oa2 = Opened { r: ra, seed: oa.seed };
+    let long = place(&w, &order(&w, &w.a, Some(&oa2), 1, n, P10, 0, true), 903);
+    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 904);
+    let e = enter(&w, &long, &short, Some(&oa2), None, n, P10);
+    let busy = e.ra.clone().unwrap();
+    assert!(withdrawn(&busy.s, KAS).is_err());
+    let f = coin(&w.a, 905);
+    let forged = eb::withdraw_behind_as(&w.lib, &busy, &w.script("KpfResWithdrawBilateral"), KAS, &Reserve { held: busy.s.held - KAS, ..busy.s }, w.payer(&w.a, &f)).unwrap();
+    refused_at("a withdrawal of a reserve that backs a leg", &forged, &w.keys, 1);
+    // Once its leg left: made, all it holds.
+    let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_B, P10, 906);
+    let (sg, a) = apply(&w, &busy, &note, Some(&w.tpl().leg(n, P10)), 908);
+    let empty_r = find(&w, &sg, &a.reserve.hash(), a.reserve, 6_000);
+    let f = coin(&w.a, 909);
+    let (b, _) = eb::withdraw_behind(&w.lib, &empty_r, &w.script("KpfResWithdrawBilateral"), empty_r.s.held, w.payer(&w.a, &f)).unwrap();
+    ok("the owner takes all once nothing faces its reserve", &b, &w.keys);
+}
+
 /// A called reserve: the take refuses it; the payer applies its note as it does one not called (9.6).
 #[test]
 fn called_reserve() {
@@ -757,7 +798,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_402), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 723)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }

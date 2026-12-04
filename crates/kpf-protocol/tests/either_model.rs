@@ -40,7 +40,7 @@ fn key(n: u8) -> [u8; 32] {
 }
 
 fn reserve(owner: u8, held: i64) -> Reserve {
-    let mut r = Reserve::opened(terms(), key(owner), held, 0, 600, 1_000, [0; 32]);
+    let mut r = reserve_opened(terms(), key(owner), held, 1_000);
     r = r.seeded(&[owner ^ 0x55; 32], &tpl().committee);
     r
 }
@@ -283,6 +283,20 @@ fn called_reserve() {
     let a = apply(&rb2, &note, Some(&leg), BEHIND_LEAST).expect("applied under the call");
     assert_eq!(a.to_key, 5 * KAS);
     assert!(a.reserve.rows.iter().all(|r| r.gross == 0));
+}
+
+/// A reserve of this form takes no statement (its dispute period is nothing); its owner withdraws while it backs no
+/// leg and owes nothing.
+#[test]
+fn owner_withdraws_when_nothing_faces_it() {
+    let t = tpl();
+    let r = reserve(1, 100 * KAS);
+    assert_eq!(r.dispute_period, 0);
+    assert_eq!(withdrawn(&r, 40 * KAS).unwrap().held, 60 * KAS);
+    assert!(withdrawn(&r, 101 * KAS).is_err(), "no more than it holds");
+    let with_leg = take(&r, SIDE_A, &t.leg(10 * SC, P10), 0).unwrap();
+    assert!(withdrawn(&with_leg, KAS).is_err(), "not while it backs a leg");
+    assert!(withdrawn(&Reserve { owed: 1, ..r }, KAS).is_err(), "not while it owes a claim");
 }
 
 #[test]

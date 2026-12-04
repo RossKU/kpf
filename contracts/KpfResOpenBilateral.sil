@@ -1,9 +1,11 @@
 pragma silverscript ^0.1.0;
 
 // KpfResOpenBilateral opens a reserve through an anchor of a bilateral
-// registry. It is KpfResOpen with that anchor's state. Its owner puts in what
-// the reserve first holds. Such a reserve backs a side of a position of 249
-// bytes, and no position of 171.
+// registry. It is KpfResOpen with that anchor's state, and a dispute period of
+// nothing. Its owner puts in what the reserve first holds. Such a reserve backs
+// a side of a position of 249 bytes, and no position of 171. It takes no
+// statement, so no call and no withdrawal whose outputs nobody holds is ever
+// written of it. Its owner withdraws by KpfResWithdrawBilateral.
 //
 // Entries:
 //   open(who, ageb, slotLen, terms, moving, committee, s)
@@ -41,9 +43,6 @@ contract KpfResOpenBilateral(int init_version) {
     int constant SHARD_CARRIER = 100000000;
     int constant MARGIN_MAX = 1152921504606846975;
     byte constant SIGHASH_ALL = 0x01;
-    // The least dispute period. KpfStmtState states nothing on an object of a
-    // shorter one.
-    int constant DISPUTE_MIN = 600;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -149,9 +148,9 @@ contract KpfResOpenBilateral(int init_version) {
         require(held > 0);
         require(held <= MARGIN_MAX);
 
-        // The dispute period. It is DISPUTE_MIN or more, so that the reserve
-        // and every position under it take statements.
-        require(int(byte[8](mv.slice(103, 111))) >= DISPUTE_MIN);
+        // The dispute period. It is nothing, so that KpfStmtState states
+        // nothing on the reserve. A position under it has its own.
+        require(mv.slice(103, 111) == byte[](0 as byte[8]));
 
         // The ledger. Four empty rows. The ledger's hash holds the sum of their
         // gross units, which is nothing, their hash, the root of a tree of

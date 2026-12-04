@@ -106,9 +106,10 @@ contract KpfResTakeLeg(int init_version) {
         byte[] z32 = z8 + z8 + z8 + z8;
 
         // The reserve. Its state is the one the object carries. It has no
-        // second key, and it is not called.
+        // second key, its dispute period is nothing, and it is not called.
         require(blake2b(p33(blake2b(t.slice(0, 90) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm) == byte[32](ss.slice(STATE_AT, STATE_AT + 32)));
         require(sm.slice(34, 66) == z32);
+        require(sm.slice(103, 111) == z8);
         require(sm.slice(130, 138) == z8);
 
         // The side. It is A or B. In the position written, its id is the
@@ -122,10 +123,11 @@ contract KpfResTakeLeg(int init_version) {
         if (mv.slice(250 - 33 * s, 282 - 33 * s) != z32) { nb = 2; }
 
         // The committee and the terms. The reserve's id is the hash of its
-        // opening, of the leg's committee, of the terms and of the position's
-        // periods. So the reserve takes no leg of another committee, and no
-        // position of other terms.
-        require(sm.slice(139, 171) == byte[](blake2b(byte[](seed) + t.slice(124, 156) + t.slice(0, 90) + mv.slice(93, 120))));
+        // opening, of the leg's committee, of the terms, and of the position's
+        // max delay and bond rate beside a dispute period of nothing. So the
+        // reserve takes no leg of another committee, and no position of other
+        // terms. The order of its owner chose the position's dispute period.
+        require(sm.slice(139, 171) == byte[](blake2b(byte[](seed) + t.slice(124, 156) + t.slice(0, 90) + mv.slice(93, 102) + byte[](0x08) + z8 + mv.slice(111, 120))));
 
         // The owner's leave. Input jo is an object of the reserve's id, and it
         // holds the side's order of these terms, placed by the reserve's
