@@ -2275,9 +2275,10 @@ differ: the tool does not read it as this library (none was sent to a node).
 ### Next, and how (after a reserve that cannot pay in full)
 
 This step was split where nothing is left that no script can end: every called reserve has its close, its notes'
-payers and its pay. What is not yet built, in the order to build it:
+payers and its pay. What was not yet built at the split, in the order to build it (the first is built: "The call at
+the command line, in the watch and in the Indexer", below):
 
-- **The call at the command line, in the watch and in the Indexer.** The commands: `reserve call --reserve R --price X`
+- **The call at the command line, in the watch and in the Indexer** (built after review T40). The commands: `reserve call --reserve R --price X`
   (`eb::state_short`, refused where no call is due), `statement dispute`/`answer`/`apply` of a call's file (the built
   builders of the 171 family), `reserve call-close --position P --call C`, `reserve call-pay --reserve R --claim C`,
   `reserve call-end --reserve R --call C` (`thin_build::end_call`), `reserve forgo --reserve R`. The readers (the
@@ -2290,6 +2291,44 @@ payers and its pay. What is not yet built, in the order to build it:
   applied; every position of a called reserve the folder holds closed; every claim of a watched key or reserve paid its
   share once the rows are empty; the call ended where it can be.
 - **Legs of several markets in one position of this form**: as written in "Next, and how (after the hand-over)".
+
+## The call at the command line, in the watch and in the Indexer (as built, 5 December 2026)
+
+The second part of "A reserve that cannot pay in full": what the chain holds of a call is rebuilt from it, the loop
+does its duties on it, and the commands make each step from files.
+
+- **The objects.** A call stated (`EitherObj::Call`: the reserve as it binds it, the seed of its id, the statement and
+  its trace), the same disputed (`CallPointed`), and the call itself (`Called`: its reserve, its time and its list of
+  prices, rebuilt by `either::called_of`), each a bilateral object of this form with a file of its own.
+- **The readers** (`bwatch_either::candidates`, which the Indexer and the watch share): a reserve spent by the statement
+  (the call, from its arguments: `short_said` of the prices its trace says), the call disputed, applied (the reserve
+  called and the call, `Reserve::called_at`), answered or voided (the reserve again or the call again); a position spent
+  by a call's close (its note, from `call_closed`, and the call again); a reserve and a claim spent by the call's pay
+  (`share_paid`: the reserve after, the note of coins to a payee reserve, the claim again); the built end of the call
+  (the reserve not called); the write-off (`forgone`). `named` and `watched` follow a call to the reserve it is of.
+- **The loop's duties** (`call_duties`, after the other objects'): a call on a reserve the watched keys own or face,
+  judged as it was said (review T39-2: point 0 the end and 1 to 4 the rows exactly, its prices against the loop's feed
+  beyond the tolerance and the margin), disputed at its first wrong point; a disputed point 0 answered by the built
+  `KpfResAnswerCall` where the call is wrong and not the watched keys', or right and theirs; a call that stood applied;
+  a position of a called reserve closed at the call's price, one a round a call (each close writes the call again); a
+  claim of a watched key or reserve paid its share once no row of its reserve has a unit, one a round a reserve; the
+  call ended where every claim is whole.
+- **The commands** (the existing names, no new one): `reserve call --reserve R --price X [--t0 T]` (refused where no
+  call is due), `statement dispute`, `statement answer` (point 0) and `statement apply` of the call's file, `reserve
+  call-close --position P --call C`, `reserve apply-note` (a note to a called reserve, a claim; and a claim of a called
+  reserve paid its share by `KpfResCallPayBilateral`), `reserve call-end --reserve R --call C`, `reserve withdraw
+  --forgo` (the write-off). The help says each.
+
+**Tested.** `either_cli::a_call_from_files` (A's reserve of 12 KAS short 10 at 10 against B in the position: a call at
+the entry's price refused, at 13 KAS stated and applied, the position closed at the call's price, B's 20 KAS back to its
+key, the note applied as a claim of 30 KAS with nothing paid first, the claim paid its share at B's key);
+`bwatch_either::tests::a_call_its_close_and_a_share_are_read` (the statement, a close and a share, each taken by the
+engine and read back from its transaction).
+
+**Not yet so.** The loop's duties on a call are built over the builders the engine tests run, and not run at the
+command line by a test of the loop (`either_watch_cli` has none of a call); the answers of a call's rows and prices are
+the built scripts', not the command line's (as for a position's); a dispute nobody answered is lapsed by nobody's loop
+here (the position's lapse is).
 
 ## Read at the engine (review T40; 4 December 2026; one reviewer; several legs, the holding fee, the hand-over and the offered side at `29f5ce8`; `auditT40_either.rs` of four tests)
 

@@ -77,9 +77,9 @@ kept is a party whose role is to clear for others.
   claims counted), its positions closed by anyone at the call's price, and every claim paid one share of all it held,
   never first come; a claim owed to a reserve is paid into it and counted there, and keeps its owner from withdrawing
   until it is paid or written off. Not built on it: a withdrawal from the position, marks, legs of several markets; at
-  the command line, a refund, a void, a lapse, the answers of a row or a price, and the call's commands; the call is
-  not yet followed by the loop, the watch and the Indexer. The loop, the watch and the Indexer follow the rest (a lie
-  disputed, a statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation).
+  the command line, a refund, a void, a lapse and the answers of a row or a price. The loop, the watch and the Indexer
+  follow it (a lie disputed, a statement that stood applied, its note applied to its reserve, the owner's addition; a
+  liquidation; a call judged and disputed, applied, its positions closed, its claims paid their share).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.
