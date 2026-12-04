@@ -938,3 +938,42 @@ impl EitherObj {
         }
     }
 }
+
+// ---------------------------------------------------------------- an addition, and a close by both
+
+impl Either {
+    /// `KpfBiDepositBehind`: `delta` added to the margin of `side`, a side in the position, its time written as
+    /// `KpfBiDeposit` writes it (`Bilateral::added`: the input `f_landed` shown landed at or after the cooldown).
+    pub fn deposited(&self, side: i64, delta: i64, landed: i64, f_landed: i64) -> Result<Either> {
+        if (side != SIDE_A && side != SIDE_B) || self.behind(side) {
+            return no("a margin is added to a side in the position: a side behind keeps none there, its reserve backs it");
+        }
+        Ok(Either { x: self.x.added(side, delta, landed, f_landed)?, ..self.clone() })
+    }
+
+    /// `KpfBiCloseBothBehind`'s note: of the side `ns`, behind, asking `asked`; its reserve, root, payee and key the
+    /// position's, as an end's are.
+    pub fn closed_both(&self, ns: i64, asked: i64) -> Result<EitherNote> {
+        if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || asked < 0 {
+            return no("a close by both writes the note of a side behind, asking nothing or more");
+        }
+        let o = 3 - ns;
+        let key = self.x.key_of(o).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
+        Ok(EitherNote { sid: self.sid_of(ns), root: self.x.legs_root(), side: ns, payee: self.sid_of(o), key, asked })
+    }
+
+    /// The least that note holds: a note's least, and a side's least more where it pays into the other side's reserve.
+    pub fn both_least(&self, ns: i64) -> i64 {
+        NOTE_MIN + if self.behind(3 - ns) { BEHIND_LEAST } else { 0 }
+    }
+
+    /// A close by both at the price `a` of `t0` as an end of a side behind writes it (no fee): the note, what it holds,
+    /// and the due of the side in the position.
+    pub fn both_at(&self, a: i64, t0: i64, held: i64) -> Result<EitherEnd> {
+        self.check()?;
+        let ns = if self.behind(SIDE_A) { SIDE_A } else { SIDE_B };
+        let key = self.x.key_of(ns).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
+        let rows = self.x.trace_without_at(&[a], 1, t0);
+        self.bound(KIND_POSITION_CLOSE, ns, t0).ended(KIND_POSITION_CLOSE, ns, 1, &rows, &key, held).ok_or_else(|| Error::Invalid("the end at that price is not one the rule writes".into()))
+    }
+}

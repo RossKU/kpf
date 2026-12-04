@@ -798,7 +798,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 723)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 723), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -819,3 +819,82 @@ fn built_scripts_unchanged() {
 
 const DEFAULT_MANIFEST: &str = "c19c169b0d702e4337b202315a8dd7ca82910cd7ce0a43b79045c264a081ece4";
 const BILATERAL_MANIFEST: &str = "421e0861c840fe9aaa5fe9065fee910661cd53a0c349debe595c261f8627e46f";
+
+// ---------------------------------------------------------------- an addition, and a close by both
+
+/// A side in the position adds margin (`KpfBiDepositBehind`, nobody signs): the position holds the addition, its time
+/// written; a side behind is refused at the script (its reserve's id at its place), as is an addition below a note's
+/// least. Its size and deepest stack.
+#[test]
+fn a_side_in_the_position_adds_margin() {
+    let w = world();
+    let n = 10 * SC;
+    let oa = open(&w, &w.a, 300 * KAS, 900);
+    let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, BEHIND_LEAST, true), 902);
+    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 903);
+    let e = enter(&w, &long, &short, Some(&oa), None, n, P10);
+    let s = w.script("KpfBiDepositBehind");
+    let f = coin(&w.f, 904);
+    let (b, next) = eb::deposit_behind(&w.lib, &e.pos, &s, SIDE_B, 5 * KAS, w.payer(&w.f, &f)).expect("an addition");
+    let sg = ok("an addition by the side in the position", &b, &w.keys);
+    w.note_stack("KpfBiDepositBehind", &sg, 1);
+    assert_eq!(next.x.b_margin, e.pos.s.x.b_margin + 5 * KAS);
+    let after = find(&w, &sg, &next.hash(), next.clone(), 6_100);
+    assert_eq!(after.value, e.pos.value + 5 * KAS as u64, "the position holds the addition");
+    assert!(e.pos.s.deposited(SIDE_A, 5 * KAS, 6_000, 6_000).is_err(), "the model refuses a side behind");
+    assert!(e.pos.s.deposited(SIDE_B, KAS / 10, 6_000, 6_000).is_err(), "and an addition below a note's least");
+    // The script refuses side A (behind), shown with the state it would write.
+    let forged = Either { x: e.pos.s.x.added(SIDE_A, 5 * KAS, 6_000, i64::MAX).unwrap(), ..e.pos.s.clone() };
+    let bad = eb::deposit_behind_as(&w.lib, &e.pos, &s, SIDE_A, 5 * KAS, &forged, w.payer(&w.f, &f)).expect("built");
+    refused_at("an addition to a side behind", &bad, &w.keys, 1);
+    println!("KpfBiDepositBehind: {} bytes", code_of("KpfBiDepositBehind").unwrap().len());
+}
+
+/// A close by both: the two sides sign, the note an end writes is the one object under the id (the leg leaves each
+/// reserve behind a side when it is applied), the rest paid as the two agreed. In each cell; a note of another reserve,
+/// or holding less than its least, refused at the script; a signature of one side alone refused.
+#[test]
+fn a_close_by_both_writes_the_note() {
+    let w = world();
+    let n = 10 * SC;
+    for (k, (ba, bb)) in [(true, false), (false, true), (true, true)].into_iter().enumerate() {
+        let k = 920 + 20 * k as u32;
+        let oa = ba.then(|| open(&w, &w.a, 300 * KAS, k));
+        let ob = bb.then(|| open(&w, &w.b, 300 * KAS, k + 1));
+        let long = place(&w, &order(&w, &w.a, oa.as_ref(), 1, n, P10, 20 * KAS, true), k + 2);
+        let short = place(&w, &order(&w, &w.b, ob.as_ref(), 2, n, P10, 20 * KAS, true), k + 3);
+        let e = enter(&w, &long, &short, oa.as_ref(), ob.as_ref(), n, P10);
+        let held = e.pos.value as i64;
+        let end_ = e.pos.s.both_at(P10 * 11 / 10, T0, held).expect("an end at 11 KAS");
+        let (to_a, to_b) = match end_.due {
+            Some((key, d)) if key == xk(&w.a) => (d, 0),
+            Some((_, d)) => (0, d),
+            None => (0, 0),
+        };
+        let s = w.script("KpfBiCloseBothBehind");
+        let f = coin(&w.f, k + 4);
+        let (b, note) = eb::close_both_behind(&w.lib, &e.pos, &s, end_.note.side, end_.note.asked, end_.note_value, to_a, to_b, w.payer(&w.f, &f)).expect("a close by both");
+        assert_eq!(note, end_.note, "the note an end at that price writes");
+        let sg = ok("a close by both", &b, &w.keys);
+        w.note_stack("KpfBiCloseBothBehind", &sg, 1);
+        let live = find(&w, &sg, &note.hash(), note, 6_200);
+        let leg = w.tpl().leg(n, P10);
+        let r = if note.side == SIDE_A { e.ra.as_ref().unwrap() } else { e.rb.as_ref().unwrap() };
+        let (sg2, a) = apply(&w, r, &live, Some(&leg), k + 5);
+        empty(&a.reserve);
+        if let Some((pn, _)) = a.payee_note {
+            let other = if note.side == SIDE_A { e.rb.as_ref().unwrap() } else { e.ra.as_ref().unwrap() };
+            let (_, b2) = apply(&w, other, &find(&w, &sg2, &pn.hash(), pn, 6_300), Some(&leg), k + 6);
+            empty(&b2.reserve);
+        }
+        // Refused: the note of another reserve (the other side's id at its place), one holding less than its least.
+        let wrong = EitherNote { sid: [0x77; 32], ..note };
+        let mut bad = b.clone();
+        bad.tx.outputs[0].script_public_key = kpf_protocol::thin_build::hash_spk(&w.lib, &wrong.hash());
+        refused_at("a note of another reserve", &bad, &w.keys, 1);
+        let mut bad = b.clone();
+        bad.tx.outputs[0].value = (e.pos.s.both_least(note.side) - 1) as u64;
+        refused_at("a note below its least", &bad, &w.keys, 1);
+    }
+    println!("KpfBiCloseBothBehind: {} bytes", code_of("KpfBiCloseBothBehind").unwrap().len());
+}

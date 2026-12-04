@@ -39,18 +39,23 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
   order place --reserve MY-RESERVE.json --direction long|short --market M --units U --price P [--positions N]
                    [--coins-only] ...   my side behind that reserve of mine (its owner signs), whatever the other side
                    chose; it brings no margin and 1 KAS a position (--positions, 1 by default); --coins-only faces only a
-                   side in the position. `buy`/`sell --reserve MY-RESERVE.json` place the same, and match nothing
+                   side in the position
+  buy|sell --reserve MY-RESERVE.json --dir BOOK --units U --price LIMIT --take T [--scripts DIR] ...   the best
+                   resting order of tag 32 in BOOK that crosses LIMIT and takes a side behind is met at once: your order
+                   behind your reserve at THAT order's limit, then the match (with no --dir: your order at your limit)
   order place --takes-behind --margin KAS ...   my side in the position, taking a side behind (an order of tag 32);
                    without --takes-behind an order is of tag 26: coins only, never facing a side behind
   order match --long F --short G [--reserve R]... [--take T]... [--units U] [--price P]   two orders of tag 32, a
                    copy of KpfResTakeLeg (--take) and the reserve's file (--reserve) for each side behind
   position close|liquidate --position P --side a|b --price X --t0 T   a statement on a position with a side behind
+  position deposit --position P --side a|b --amount KAS   anyone adds to the margin of a side in the position
+  position close --both --position P --price X --key OTHER   the two sides sign; the note an end at X writes
   statement apply|dispute|answer --statement S   its application, its dispute, the answer of its point 0
   reserve apply-note --note N --reserve R   the note an end wrote, applied to its reserve
   reserve withdraw --reserve R [--amount KAS]   its owner takes what it holds while it backs no leg and owes nothing;
                    a reserve of this form takes no statement: nobody calls it, nobody states a withdrawal of it
-  Not built, refused: a call on such a reserve, a deposit at the command line, a hand-over, an offer, a merge, a
-  net, a holding fee, a withdrawal from the position, an addition, a mark, a close by both, a refund of such an order.
+  Not built, refused: a call on such a reserve, a deposit to a reserve at the command line, a hand-over, an offer, a
+  merge, a net, a holding fee, a withdrawal from the position, a mark, a refund of such an order.
 ";
 
 /// The one wording of what this piece does not build.
@@ -68,15 +73,16 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
     let k = |flag: &str| a.get(flag).and_then(kind_of);
     let r = match cmd {
         "reserve open" if a.get("form") == Some("bilateral") => reserve_open(&without_form(a)),
-        "order place" if a.has("reserve") || a.has("takes-behind") => place(a, None),
-        "buy" | "sell" if k("reserve").as_deref() == Some("reserve") => place(a, Some(cmd == "buy")),
+        "order place" if a.has("reserve") || a.has("takes-behind") => place(a, None).map(|_| ()),
+        "buy" | "sell" if k("reserve").as_deref() == Some("reserve") => trade(a, cmd == "buy"),
         "order match" if k("long").is_some() || k("short").is_some() => match_cmd(a),
         "order cancel" if k("order").is_some() => cancel(a),
         "order refund" if k("order").is_some() => Err(not_built("a refund of an order of tag 32 at the command line (KpfOrderCancelBehind serves it; its owner cancels it)")),
-        "position close" if k("position").is_some() && a.has("both") => Err(not_built("a close by both of a position with a side behind")),
+        "position close" if k("position").is_some() && a.has("both") => close_both(a),
         "position close" if k("position").is_some() => state(a, KIND_POSITION_CLOSE),
         "position liquidate" if k("position").is_some() => state(a, KIND_POSITION_LIQUIDATE),
-        "position deposit" | "position withdraw" | "position hand-over" | "position merge" | "leg net" | "offer place" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
+        "position deposit" if k("position").is_some() => deposit(a),
+        "position withdraw" | "position hand-over" | "position merge" | "leg net" | "offer place" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
         "statement apply" if k("statement").is_some() => apply(a),
         "statement dispute" if k("statement").is_some() => dispute(a),
         "statement answer" if k("statement").is_some() => answer(a),
@@ -286,7 +292,7 @@ fn reserve_open(a: &Args) -> R<()> {
 }
 
 /// `order place --reserve MINE` / `--takes-behind`, and `buy`/`sell --reserve MINE` (`buy` some: the direction).
-fn place(a: &Args, buy: Option<bool>) -> R<()> {
+fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let net = net_of(a, &["market", "direction", "units", "price", "margin", "tip", "counter-margin-bps", "margin-cap-bps", "min-fill", "expiry", "positions", "coins-only", "takes-behind", "reserve", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "dispute-period", "bond-bps", "fee-bps", "market-only", "apart"])?;
     if a.has("fee-bps") || a.has("market-only") || a.has("apart") {
         return Err(not_built("a holding fee, a mark or a key apart on an order of tag 32"));
@@ -337,11 +343,11 @@ fn place(a: &Args, buy: Option<bool>) -> R<()> {
     let s = bc::script_in(a, &lib, "KpfOrderPlaceBehind", &mut node, net)?;
     let b = eb::place_behind(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "order place (KpfOrderPlaceBehind)", &sg, net, &mut node, &lib, &[Made::Order(0, o, tpl)], &[Made2::Script(1, "KpfOrderPlaceBehind"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
+    let paths = done(a, "order place (KpfOrderPlaceBehind)", &sg, net, &mut node, &lib, &[Made::Order(0, o, tpl)], &[Made2::Script(1, "KpfOrderPlaceBehind"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
     if buy.is_some() {
-        println!("NOTE: in the first piece `{}` with your reserve places this order and matches nothing: `order match` matches it with an order of tag 32", if buy == Some(true) { "buy" } else { "sell" });
+        println!("NOTE: with no --dir (the book) `{}` with your reserve places this order at your limit and matches nothing: `order match` matches it with an order of tag 32", if buy == Some(true) { "buy" } else { "sell" });
     }
-    Ok(())
+    Ok(paths)
 }
 
 /// The max delay, a dispute period of nothing and the bond rate, as a reserve of this form's id is of them (27 bytes).
@@ -614,4 +620,193 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
         }
     }
     Ok(())
+}
+
+/// `position deposit` of a position of this form: anyone adds to the margin of a side in the position
+/// (`KpfBiDepositBehind`); a side behind keeps none there, its reserve backs it.
+fn deposit(a: &Args) -> R<()> {
+    let net = net_of(a, &["position", "side", "amount", "script"])?;
+    let mut node = connect(a)?;
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    let side = side_of(a)?;
+    if p.behind(side) {
+        return Err(format!("REFUSED: side {} is behind reserve {}: it keeps no margin in the position (its reserve backs it: `reserve deposit` is not built at the command line, the reserve's owner holds it)", if side == SIDE_A { "A" } else { "B" }, &to_hex(&p.sid_of(side))[..16]));
+    }
+    let delta = price(a, "amount")?;
+    let s = bc::script_in(a, &g.lib, "KpfBiDepositBehind", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, next) = eb::deposit_behind(&g.lib, &g.live(p.clone()), &s, side, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("side {}'s margin in the position: {} KAS, {} KAS more; the position holds {} KAS", if side == SIDE_A { "A" } else { "B" }, fmt_kas(next.margin_of(side) as i128), fmt_kas(delta as i128), fmt_kas((g.f.amount as i64 + delta) as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "position deposit (KpfBiDepositBehind)", &sg, net, &mut node, &g.lib, &[Made::Position(0, next)], &[Made2::Script(1, "KpfBiDepositBehind")]).map(|_| ())
+}
+
+/// `position close --both` of a position of this form: the two sides sign; at `--price` the note an end of a side behind
+/// writes there (no fee), and the rest to the side in the position (`KpfBiCloseBothBehind`).
+fn close_both(a: &Args) -> R<()> {
+    let net = net_of(a, &["position", "both", "price", "t0", "script"])?;
+    let mut node = connect(a)?;
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    let x = price(a, "price")?;
+    let end = p.both_at(x, int_or(a, "t0", 0)?, g.f.amount as i64).map_err(e)?;
+    let (to_a, to_b) = match end.due {
+        Some((k, d)) if k == p.x.a_key => (d, 0),
+        Some((_, d)) => (0, d),
+        None => (0, 0),
+    };
+    let s = bc::script_in(a, &g.lib, "KpfBiCloseBothBehind", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if !keys.has(&p.x.a_key) || !keys.has(&p.x.b_key) {
+        return Err("REFUSED: a close by both is signed by both sides' keys: give each (--funder, --key)".into());
+    }
+    let (b, note) = eb::close_both_behind(&g.lib, &g.live(p.clone()), &s, end.note.side, end.note.asked, end.note_value, to_a, to_b, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("closed by both at {} KAS: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}", fmt_kas(x as i128), if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(note.asked as i128), if note.payee == NONE { " for the side in the position's key" } else { " into the other side's reserve" }, fmt_kas(end.note_value as i128), end.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()));
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "position close --both (KpfBiCloseBothBehind)", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, Some(p.x.legs[0]))], &[Made2::Script(1, "KpfBiCloseBothBehind")]).map(|_| ())
+}
+
+/// `buy`/`sell --reserve MINE --dir DIR`: the best resting order of tag 32 in DIR that crosses the limit and takes a
+/// side behind is met by an order of mine behind my reserve at THAT order's limit (its least fill its whole size), and
+/// at once a match of the two, as a bilateral `buy` meets a resting order (`order place`, `order match`): never one
+/// order at my limit, which anyone could match anywhere up to it. With a node my order is waited for in a block, and
+/// the next crossing order is met after; without one, the first alone (its copies' files are those given). What is
+/// left is said; with `--rest` it is placed at the limit, and matches nothing.
+fn trade(a: &Args, buy: bool) -> R<()> {
+    let Some(dir) = a.get("dir") else { return place(a, Some(buy)).map(|_| ()) };
+    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry"])?;
+    let mut node = connect(a)?;
+    let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
+    let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
+    let (_, mine, _) = reserve_at(a.need("reserve")?, &mut node, net)?;
+    let limit = price(a, "price")?;
+    let mut want = parse_amount(a.need("units")?, scale)?;
+    let (other, word) = if buy { (SHORT, "bought") } else { (LONG, "sold") };
+    let crosses = |p: i64| if buy { p <= limit } else { p >= limit };
+    // The book: orders of tag 32 of the other side, of these terms, that cross and take a side behind, best first.
+    let mut found: Vec<(String, EitherOrder)> = vec![];
+    let mut passed: Vec<String> = vec![];
+    for f in std::fs::read_dir(dir).map_err(|x| format!("--dir {dir}: {x}"))?.flatten() {
+        let path = f.path().display().to_string();
+        if kind_of(&path).as_deref() != Some("order") {
+            continue;
+        }
+        let Ok((_, o, ot)) = order_at(&path, &mut node, net) else { continue };
+        if o.side_way() != other || !crosses(o.price) {
+            continue;
+        }
+        let at = format!("a resting {} order of tag 32 at {} KAS for {} unit(s)", if other == LONG { "long" } else { "short" }, fmt_kas(o.price as i128), fmt_units(o.left as i128, scale as i128));
+        if ot != tpl {
+            passed.push(format!("{at}: of other terms"));
+        } else if !o.takes_behind() {
+            passed.push(format!("{at}: it takes no side behind (coins only)"));
+        } else if o.owner == mine.owner || o.sid == mine.sid {
+            passed.push(format!("{at}: your own"));
+        } else {
+            found.push((path, o));
+        }
+    }
+    found.sort_by_key(|(_, o)| if buy { o.price } else { -o.price });
+    for p in &passed {
+        println!("passed over: {p}");
+    }
+    let mut met = 0;
+    for (path, o) in found {
+        if want <= 0 {
+            break;
+        }
+        let n = want.min(o.left);
+        println!("at {} KAS: your order behind reserve {} of {} unit(s), its least fill all of it; then the match", fmt_kas(o.price as i128), &to_hex(&mine.sid)[..16], fmt_units(n as i128, scale as i128));
+        let mut b = a.clone();
+        b.command = "order place".into();
+        for k in ["dir", "rest", "take", "scripts"] {
+            b.unset(k);
+        }
+        b.set("direction", if buy { "long" } else { "short" });
+        b.set("units", &fmt_units(n as i128, scale as i128));
+        b.set("min-fill", &fmt_units(n as i128, scale as i128));
+        b.set("price", &fmt_kas(o.price as i128));
+        if let Some(f) = script_from(a, "KpfOrderPlaceBehind") {
+            b.set("script", &f);
+        }
+        let placed = place(&b, None)?;
+        let Some(mine_order) = placed.first().cloned() else {
+            println!("the order's file was not written (--no-save): its match is not sent");
+            break;
+        };
+        if a.has("submit") && node.is_some() {
+            let at = kpf_protocol::network::p2sh_address(&ObjFile::load(&mine_order)?.redeem, net);
+            let landed = crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |node| Ok(got(&mine_order, node, net).is_ok_and(|(g, _)| g.f.daa.is_some())))?;
+            if !landed {
+                println!("your order ({mine_order}) is in no block after thirty seconds: its match is not sent. Match it (`order match`) or cancel it (`order cancel --order FILE`)");
+                break;
+            }
+        }
+        let mut m = a.with_only(&["funder", "funding", "key", "node", "network", "fee-rate", "fee-max", "out-dir", "no-save", "submit"]);
+        m.command = "order match".into();
+        m.set(if buy { "long" } else { "short" }, &mine_order);
+        m.set(if buy { "short" } else { "long" }, &path);
+        m.set("units", &fmt_units(n as i128, scale as i128));
+        m.set("price", &fmt_kas(o.price as i128));
+        m.add("reserve", a.need("reserve")?);
+        if o.behind() {
+            match reserve_file(dir, &o.sid, &mut node, net) {
+                Some(f) => m.add("reserve", &f),
+                None => {
+                    println!("the reserve {} behind the resting order is not in --dir: your order rests at {} KAS ({mine_order}) until you match or cancel it", &to_hex(&o.sid)[..16], fmt_kas(o.price as i128));
+                    break;
+                }
+            }
+        }
+        for t in a.all("take") {
+            m.add("take", t);
+        }
+        if let Some(f) = script_from(a, "KpfOrderMatchBehind") {
+            m.set("script", &f);
+        }
+        match match_cmd(&m) {
+            Ok(()) => {
+                met += n;
+                want -= n;
+                println!("{word} {} unit(s) at {} KAS, behind your reserve", fmt_units(n as i128, scale as i128), fmt_kas(o.price as i128));
+            }
+            Err(x) => {
+                println!("the match was not sent: {x}");
+                println!("YOUR ORDER RESTS at {} KAS ({mine_order}): `order cancel --order {mine_order}` takes it off", fmt_kas(o.price as i128));
+                break;
+            }
+        }
+        if !(a.has("submit") && node.is_some()) {
+            break;
+        }
+    }
+    if met == 0 {
+        println!("no resting order of tag 32 that takes a side behind crosses {} KAS", fmt_kas(limit as i128));
+    }
+    if want > 0 {
+        if a.has("rest") && met == 0 {
+            let mut b = a.clone();
+            b.command = "order place".into();
+            for k in ["dir", "rest", "take", "scripts"] {
+                b.unset(k);
+            }
+            b.set("direction", if buy { "long" } else { "short" });
+            b.set("units", &fmt_units(want as i128, scale as i128));
+            place(&b, None)?;
+        } else {
+            println!("{} unit(s) are left{}", fmt_units(want as i128, scale as i128), if a.has("rest") { " (--rest places what is left once nothing crosses: run it again)" } else { ": --rest places them as your order at the limit" });
+        }
+    }
+    Ok(())
+}
+
+/// The copy of `name` among `--scripts DIR`'s files, the newest by name.
+fn script_from(a: &Args, name: &str) -> Option<String> {
+    let dir = a.get("scripts")?;
+    let want = format!("-script-{name}.json");
+    std::fs::read_dir(dir).ok()?.flatten().map(|en| en.path().display().to_string()).filter(|f| f.ends_with(&want)).max()
+}
+
+/// The file in `dir` of the reserve `sid`.
+fn reserve_file(dir: &str, sid: &[u8; 32], node: &mut N, net: Network) -> Option<String> {
+    std::fs::read_dir(dir).ok()?.flatten().map(|en| en.path().display().to_string()).find(|p| kind_of(p).as_deref() == Some("reserve") && reserve_at(p, node, net).is_ok_and(|(_, r, _)| r.sid == *sid))
 }

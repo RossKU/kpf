@@ -166,6 +166,13 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfBiStateBehind") {
                 v.extend(stated(x, p, l.f.amount as i64).map(either));
             }
+            // (An addition to a side in the position; a close by both, its note.)
+            if let Some((side, delta)) = args_of("KpfBiDepositBehind").and_then(|p| Some((num(p.get(5)?)?, num(p.get(6)?)?))) {
+                v.extend(x.deposited(side, delta, l.f.daa.unwrap_or(0) as i64, i64::MAX).ok().map(|y| either(EitherObj::Position(y))));
+            }
+            if let Some((ns, asked)) = args_of("KpfBiCloseBothBehind").and_then(|p| Some((num(p.get(6)?)?, num(p.get(7)?)?))) {
+                v.extend(x.closed_both(ns, asked).ok().map(|n| either(EitherObj::Note { n, leg: x.x.legs.first().copied() })));
+            }
         }
         EitherObj::Statement { on, st, said, note } => {
             // (Applied: its note, with the leg; a late void writes the position again as `Bilateral::voided` does.)

@@ -1,0 +1,144 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiCloseBothBehind ends a position of 249 bytes as its two sides sign. It
+// is KpfBiCloseBoth of that form. The two signatures cover every output, so the
+// position is paid out as the two agreed. What is written under its id is the
+// one note an end writes, so that the leg leaves each reserve behind a side.
+//
+// Entries:
+//   close(who, ageb, slotLen, fixed, moving, form, ns, asked, sa, sb)
+//       A signs (sa) and B signs (sb), each the whole transaction. The note is
+//       of the side `ns`, which is behind, asking `asked`, nothing or more. Its
+//       reserve, root, payee and key are the position's, as an end's are.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a position of 249 bytes. `form` is its terms and the root of its
+// legs, 122 bytes. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.
+contract KpfBiCloseBothBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    byte constant SIGHASH_ALL = 0x01;
+    // The first number of every ledger note, and the kind of a note of this
+    // form.
+    int constant NOTE_TAG = 12;
+    int constant NOTE_BEHIND = 33;
+    // The least a note holds, and what a side behind keeps in the position.
+    int constant NOTE_MIN = 20000000;
+    int constant BEHIND_LEAST = 100000000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    entry close(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[249] moving, byte[] form, int ns, int asked, sig sa, sig sb) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The position. Its state is the one the object carries.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The form. The position is shown by its terms and the root of its
+        // legs, which close its fixed part.
+        require(form.length == 122);
+        require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, 122)) == fixed);
+
+        // Who signs. A's key and B's key each sign the whole transaction.
+        signedBy(sa, mv.slice(1, 33));
+        signedBy(sb, mv.slice(34, 66));
+
+        // The note. It is of the side `ns`, which is behind. Its reserve, its
+        // root, its side, its payee and its key are the position's: the other
+        // side's reserve, nothing where it is in the position, and the other
+        // side's key. What it asks is the two sides', nothing or more.
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        require(ns == 1 || ns == 2);
+        require(mv.slice(151 + 33 * ns, 183 + 33 * ns) != z32);
+        require(asked >= 0);
+        int o = 3 - ns;
+        byte[32] note = blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * ns, 183 + 33 * ns) + i9(NOTE_BEHIND) + p33(byte[32](form.slice(90, 122))) + i9(ns) + mv.slice(150 + 33 * o, 183 + 33 * o) + mv.slice(33 * o - 33, 33 * o) + i9(asked));
+
+        // The end. The position is the one object of its id here, and the note
+        // is the one written under it. It holds a note's least, and a side's
+        // least more where it pays into the other side's reserve, so that it
+        // can be applied.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](note) + rs.slice(STATE_AT + 32, slotLen))));
+        int least = NOTE_MIN;
+        if (mv.slice(151 + 33 * o, 183 + 33 * o) != z32) { least = NOTE_MIN + BEHIND_LEAST; }
+        require(tx.outputs[c].value >= least);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

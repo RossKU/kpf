@@ -61,12 +61,12 @@ kept is a party whose role is to clear for others.
   or behind its own reserve (249 bytes; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9). The 171 family stays until the
   249 form has what it has (options, token legs, bids, offers, marks, parts, the holding fee, calls): it retires when
   each is rebuilt on 249, and no new 171-byte position is made where 249 serves the cell.
-- The 249 form is the shape's entry and end alone, uncalled, with part payments to a key: it is entered by a match
-  and ended by a close or a liquidation, in all three cells (A behind, B behind, both). A reserve of this form takes no
+- The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (or a
+  `buy` with a reserve that meets a resting order at once), added to by a side in the position, and ended by a close,
+  a liquidation or a close by both, in all three cells (A behind, B behind, both). A reserve of this form takes no
   statement: nothing calls it, and its owner withdraws at once while nothing faces it. Not built on it: a part
   withdrawn while legs are open, a call, hand-overs, offers, merges, nets, a holding fee, a withdrawal from the
-  position, an addition, marks, a close by both; at the command line, a refund, a void, a lapse and the answers of a
-  row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in. The loop, the watch and the
+  position, marks; at the command line, a refund, a void, a lapse and the answers of a row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in. The loop, the watch and the
   Indexer follow it (a lie disputed, a statement that stood applied, its note applied to its reserve); the loop does
   not liquidate on it.
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral

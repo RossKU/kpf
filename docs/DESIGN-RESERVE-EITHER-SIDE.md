@@ -1386,3 +1386,35 @@ statement's note not its first entry and a note's leg not its root refused.
 **Not yet so.** The loop does not liquidate a side in the position of this form, nor answer a row or a price of its
 own statement (it alarms, as for a bilateral position); a note whose reserve's file the folder does not hold waits for
 it (an alarm says so); a claim waits while its reserve holds nothing (a line says so).
+
+### An addition, a close by both, and a buy that matches at once
+
+**What works.**
+
+- **An addition** (`KpfBiDepositBehind`, 589 bytes, deepest stack 34 of 244): `KpfBiDeposit` of the 249-byte form.
+  Anyone adds, nobody signs; the margin of a side in the position is raised and the position holds the addition, its
+  time written as a bilateral addition writes it. A side behind is refused at the script: the place of its reserve's
+  id holds 32 bytes that are not zero (its reserve backs it, and nothing it keeps in the position is a margin).
+- **A close by both** (`KpfBiCloseBothBehind`, 776 bytes, deepest stack 49): `KpfBiCloseBoth` of the 249-byte
+  form. The two sides sign every output, and the one object it writes under the id is the note an end writes: of the
+  side `ns`, which is behind, its reserve, root, payee and key rebuilt from the position, asking what the two agreed,
+  holding a note's least and a side's least more where it pays into the other side's reserve. So the leg leaves each
+  reserve behind a side when the note is applied, as after an end; nothing else is written under the id. The tool's
+  `position close --both --price X` writes the note an end of a side behind at X writes, with no fee, and the rest to
+  the side in the position; both keys sign (`--key`).
+- **`buy` and `sell --reserve MINE --dir BOOK` match at once**, as a bilateral `buy` meets a resting order: the best
+  resting order of tag 32 in the book that crosses the limit and takes a side behind is met by an order of mine behind
+  my reserve at THAT order's limit, its least fill all of it, then the match with my take (and the other side's reserve
+  where it is behind too). With a node my order is waited for in a block before its match, and the next crossing order
+  is met after; with none, the first alone. Orders of other terms, of tag 26 or that take no side behind, and my own,
+  are passed over and said. With no `--dir` my order rests at my limit, and matches nothing.
+
+**Tested.** `either_engine::a_side_in_the_position_adds_margin` (the addition taken, the position holding it; the side
+behind refused at the script); `either_engine::a_close_by_both_writes_the_note` (in each cell, the note applied and
+every row empty, the winner behind paid into its reserve; a note of another reserve and one below its least refused at
+the script); `either_cli::an_addition_a_close_by_both_and_a_buy_that_matches` (B adds 5 KAS, A's side refused; a close
+by both refused with one key, made with two: A's note asks nothing, B is paid 15 KAS; then A's `buy` meets B's
+resting order at 12 KAS at once, and with no crossing order matches nothing and says so).
+
+**The library**: 106 names, 108 outputs at one copy; still 10 KAS a copy (9.69 KAS at the tool's rule), a
+genesis at 9 KAS one a block takes and at 8 KAS not; every pin of the count moved.

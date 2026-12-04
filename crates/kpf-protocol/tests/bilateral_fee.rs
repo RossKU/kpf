@@ -92,7 +92,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
-    // (A library of the ten of a reserve on either side too: 1,060 KAS at 10 KAS a copy.)
+    // (A library of the twelve of a reserve on either side too: 1,080 KAS at 10 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
     let (g, lib) = bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
@@ -310,24 +310,24 @@ fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i6
 
 // ============================================================================ the library of 94
 
-/// The library of both of 94 (B.9): the 75, the fourteen, the three twins, the merge's and the net's, and with them the ten of a
-/// reserve on either side (104), `bilateral_lib_check` over it; a genesis of one copy each at 9 KAS is a transaction a block takes,
+/// The library of both of 94 (B.9): the 75, the fourteen, the three twins, the merge's and the net's, and with them the twelve of a
+/// reserve on either side (106), `bilateral_lib_check` over it; a genesis of one copy each at 9 KAS is a transaction a block takes,
 /// at 8 and 7 KAS it is not (its storage mass; the tool's least is 10 KAS); libraries of 89, 92, 93 and 94 written before are still
 /// read, and one with the net's twin and not the merge's is refused; the twins' sizes, arguments and heads as the pins say; the
 /// fourteen's sizes as they were.
 #[test]
 fn fee_library_of_94() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 104, "the 94 and the ten of a reserve on either side");
+    assert_eq!(bilateral_lib_names().len(), 106, "the 94 and the twelve of a reserve on either side");
     assert_eq!(&BILATERAL[14..19], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 104"), w.lib);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 106"), w.lib);
     assert_eq!(bilateral_lib_copy_least(1), 10 * KAS as u64);
     let funds = vec![fund_at(xk(&w.f), 1_800, 6_000)];
     for (kas, fits) in [(9u64, true), (8, false), (7, false)] {
         // (At 7 KAS the builder itself refuses it: its storage mass is above a block's.)
         let r = bilateral_lib_genesis(1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());
-        println!("a library of 104 at {kas} KAS a copy: {shown:?}");
+        println!("a library of 106 at {kas} KAS a copy: {shown:?}");
         assert_eq!(matches!(r, Ok(Ok((_, m))) if m <= 500_000), fits, "{kas} KAS a copy");
     }
     // A library of 89, written before the twins, is still a library of the family (its objects stay under it).
@@ -336,7 +336,7 @@ fn fee_library_of_94() {
     let (g89, lib89) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 89");
     let s89 = ok("a library of 89", &g89, &w.keys);
     assert_eq!(bilateral_lib_check(&s89.tx).expect("a library of 89 is read"), lib89);
-    // A library of 94, written before the ten of a reserve on either side, is still read.
+    // A library of 94, written before the twelve of a reserve on either side, is still read.
     let either = |n: &&str| kpf_protocol::either_artifacts::EITHER.contains(n);
     let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !either(n)).collect();
     assert_eq!(names.len(), 94);

@@ -183,7 +183,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("104 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
+        assert!(out.contains("106 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
@@ -234,3 +234,54 @@ fn read(f: &str) -> Value {
 }
 
 const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: the price at the DAA score t0, mapped to the accepting block's timestamp\nsessions: always open\n";
+
+/// An addition, a close by both and a `buy` with a reserve that matches at once (docs/DESIGN-RESERVE-EITHER-SIDE.md,
+/// "As built, the next steps"). B, in the position, adds 5 KAS (an addition to A's side, behind, refused); A and B close
+/// by both at 11 KAS: the note of A's reserve, B's due to its key; the note applied, A's rows empty. Then B's resting
+/// order of tag 32 at 12 KAS is met by A's `buy --reserve` at once: A's order at that limit, its least fill all of it,
+/// and the match with A's take; with no crossing order the same buy matches nothing and says so.
+#[test]
+fn an_addition_a_close_by_both_and_a_buy_that_matches() {
+    let mut h = H::new("both");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market();
+    let lib = h.lib(&funder, 6);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let ra = h.obj(&d, "either-reserve", 30_100);
+    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let long = h.obj(&d, "either-order", 30_200);
+    let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let short = h.obj(&d, "either-order", 30_200);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+    let pos = h.obj(&d, "either-position", 30_300);
+    let ra2 = h.obj(&d, "either-reserve", 30_300);
+    // An addition by anyone to B's margin; none to A's side, behind.
+    let (d, out) = h.build(&funder, &["position", "deposit", "--position", &pos, "--side", "b", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
+    assert!(out.contains("side B's margin in the position: 25 KAS, 5 KAS more"), "{out}");
+    let pos = h.obj(&d, "either-position", 30_400);
+    let err = h.refused(&funder, &["position", "deposit", "--position", &pos, "--side", "a", "--amount", "5", "--script", &s(&h, "KpfBiDepositBehind")]);
+    assert!(err.contains("keeps no margin in the position"), "{err}");
+    // A close by both at 11 KAS: B pays A's gain of 10 KAS into A's reserve, and is paid the rest of its margin.
+    let err = h.refused(&a, &["position", "close", "--both", "--position", &pos, "--price", "11", "--script", &s(&h, "KpfBiCloseBothBehind")]);
+    assert!(err.contains("signed by both sides' keys"), "{err}");
+    let (d, out) = h.build(&a, &["position", "close", "--both", "--position", &pos, "--price", "11", "--key", &b, "--script", &s(&h, "KpfBiCloseBothBehind")]);
+    assert!(out.contains("closed by both at 11 KAS: the note of side A's reserve asks 0 KAS") && out.contains("the side in the position is paid 15 KAS"), "{out}");
+    let note = h.obj(&d, "either-note", 30_500);
+    let (d, out) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &ra2, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
+    assert!(out.contains("its rows are empty"), "{out}");
+    let ra3 = h.obj(&d, "either-reserve", 30_600);
+    // B's resting order at 12 KAS, met by A's buy at once.
+    let book = h.p("book");
+    std::fs::create_dir_all(&book).unwrap();
+    let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "12", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let resting = h.obj(&d, "either-order", 30_700);
+    std::fs::copy(&resting, format!("{book}/{}", PathBuf::from(&resting).file_name().unwrap().to_string_lossy())).unwrap();
+    let (d, out) = h.build(&a, &["buy", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "13", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0]]);
+    assert!(out.contains("at 12 KAS: your order behind reserve") && out.contains("bought 10 unit(s) at 12 KAS, behind your reserve"), "{out}");
+    assert_eq!(h.objs(&d, "either-position", 30_800).len(), 1, "the position of the match: {out}");
+    let fund = h.funding_at(100_000, 0);
+    let out = h.ok(&["buy", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "11", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0], "--funder", &a, "--funding", &fund]);
+    assert!(out.contains("no resting order of tag 32 that takes a side behind crosses 11 KAS") && out.contains("10 unit(s) are left"), "{out}");
+}

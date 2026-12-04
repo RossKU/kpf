@@ -333,3 +333,61 @@ pub fn withdraw_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &Lib
 pub fn id_of<T>(o: &OLive<T>) -> Result<Hash> {
     o.id.ok_or_else(|| Error::Invalid("the object carries no covenant id".into()))
 }
+
+/// `KpfBiDepositBehind.deposit`: `delta` added to the margin of `side`, a side in the position (input 0); the input
+/// shown to have landed at or after its cooldown is the position's or a funding input's. Output 0 the position, 1 the
+/// copy.
+pub fn deposit_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, delta: i64, p: Payer) -> Result<(OBuilt, Either)> {
+    let a = &position.s;
+    let f = crate::bilateral_build::landed_at_or_after(a.x.cooldown, position.daa, p.funds, 2)?;
+    let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
+    let next = a.deposited(side, delta, position.daa as i64, f_landed as i64)?;
+    Ok((deposit_behind_as(lib, position, script, side, delta, &next, p)?, next))
+}
+
+/// The same, what is written as given (a test's forgeries).
+pub fn deposit_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, delta: i64, next: &Either, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    let f = crate::bilateral_build::landed_at_or_after(a.x.cooldown, position.daa, p.funds, 2)?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
+    let mut args = head(0);
+    args.extend([bv(a.x.fixed_hash().to_vec()), bv(a.moving()), iv(side), iv(delta), iv(f)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiDepositBehind", "deposit", args)?;
+    d.out(position.value + delta as u64, hash_spk(lib, &next.hash()), Some((0, id)), "position", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// `KpfBiCloseBothBehind.close`: A and B sign; the position (input 0) ends, its note (output 0: of the side `ns`, behind,
+/// asking `asked`, holding `note_value`) and the copy (output 1), then `to_a` to A and `to_b` to B. The note and the two
+/// parts are all the position holds, so that nothing of it goes to the payer.
+#[allow(clippy::too_many_arguments)]
+pub fn close_both_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, ns: i64, asked: i64, note_value: i64, to_a: i64, to_b: i64, p: Payer) -> Result<(OBuilt, EitherNote)> {
+    let a = &position.s;
+    let note = a.closed_both(ns, asked)?;
+    if note_value < a.both_least(ns) {
+        return invalid("the note holds a note's least, and a side's least more where it pays into the other side's reserve");
+    }
+    let parts = [note_value, to_a, to_b];
+    if parts.iter().any(|v| *v < 0) || parts.iter().sum::<i64>() != position.value as i64 {
+        return invalid("the note and the two parts are all the position holds, none below nothing");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
+    let mut args = head(0);
+    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
+    args.extend([bv(a.x.fixed_hash().to_vec()), bv(a.moving()), bv(form), iv(ns), iv(asked), Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiCloseBothBehind", "close", args)?;
+    d.out(note_value as u64, hash_spk(lib, &note.hash()), Some((0, id)), "note", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    if to_a > 0 {
+        d.payout(to_a, &a.x.a_key, "side a");
+    }
+    if to_b > 0 {
+        d.payout(to_b, &a.x.b_key, "side b");
+    }
+    Ok((d.finish()?, note))
+}

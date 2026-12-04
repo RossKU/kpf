@@ -75,7 +75,7 @@ fn world() -> W {
         keys.add_keypair(*k);
     }
     let funds = vec![fund(xk(&f), 1)];
-    // (A library of the ten of a reserve on either side too: 1,060 KAS at 10 KAS a copy.)
+    // (A library of the twelve of a reserve on either side too: 1,080 KAS at 10 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
     let (g, lib) = bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
@@ -1474,8 +1474,8 @@ fn bilateral_library() {
     // legs grow it to 87: docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; `two3_library` holds the two. The offered
     // side grows it to 89: docs/DESIGN-STEP3-OFFERED.md 2.6; `offer_library` holds its two; the three twins of a
     // holding fee to 92: docs/DESIGN-SWITCHES.md, B.9; `fee_library_of_92` holds them.)
-    assert_eq!(bilateral_lib_names().len(), 104);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 104"), w.lib);
+    assert_eq!(bilateral_lib_names().len(), 106);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 106"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     let funds = vec![fund(xk(&w.f), 50)];
     let (g, _) = kpf_protocol::thin_build::lib_genesis(1, 10 * KAS as u64, w.payer(&w.f, &funds)).expect("a default library");

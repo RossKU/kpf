@@ -49,11 +49,11 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
 /// The scripts of a library with bilateral positions, in the order its genesis writes them: the default library's 75,
 /// then the fourteen (89; 87 before the offered side's two: docs/DESIGN-STEP3-OFFERED.md 2.6).
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    // (And the ten of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
+    // (And the twelve of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
     SCRIPTS.iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
 }
 
-/// Whether a library (by the scripts its genesis wrote) has the ten of a reserve on either side; one written before
+/// Whether a library (by the scripts its genesis wrote) has the twelve of a reserve on either side; one written before
 /// them has none, and its objects stay under it.
 pub fn lib_has_either(scripts: &[LibScript]) -> bool {
     crate::either_artifacts::EITHER.iter().all(|n| scripts.iter().any(|s| s.s == *n))
@@ -174,7 +174,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     if no_merge && !no_net {
         return invalid("the library has the net's twin of a holding fee and not the merge's: an object in it could not be merged");
     }
-    // (A library written before the ten of a reserve on either side has none of them; of the ten, all or none, and
+    // (A library written before the twelve of a reserve on either side has none of them; of the twelve, all or none, and
     // two copies of the take where they are: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9 and RE-10.)
     let either = |n: &&str| crate::either_artifacts::EITHER.contains(n);
     let none_of_either = !seen.iter().any(either);
@@ -266,7 +266,7 @@ pub(crate) fn keep_out(d: &mut ODraft, script: &LibScript, at: usize, lid: Hash)
 
 /// The input of a transaction that landed at or after `time`: one of the payer's coins (inputs from `first` on),
 /// or the object itself (input 0).
-fn landed_at_or_after(time: i64, object_daa: u64, funds: &[KeyUtxo], first: usize) -> Result<i64> {
+pub(crate) fn landed_at_or_after(time: i64, object_daa: u64, funds: &[KeyUtxo], first: usize) -> Result<i64> {
     if let Some(i) = funds.iter().position(|c| c.daa as i64 >= time) {
         Ok((first + i) as i64)
     } else if object_daa as i64 >= time {

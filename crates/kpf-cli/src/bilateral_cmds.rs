@@ -57,8 +57,8 @@ of both forms read the form from the file; these are the bilateral form's flags
     unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
     counts at --fee-rate (the relay floor of 100 where it is not said).
   library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   a library of the default
-                   library's 75 scripts, the fourteen, five twins of a holding fee and the ten of a reserve on either
-                   side (104, and a second take; 10 KAS a copy unless --carrier),
+                   library's 75 scripts, the fourteen, five twins of a holding fee and the twelve of a reserve on
+                   either side (106, and a second take; 10 KAS a copy unless --carrier),
                    and a bilateral registry
                    of it, anchors of tag 28 (with --lib: a registry of that library alone). It has no fee pool: the
                    oracle fee of each operation stays in the copy it used
@@ -338,8 +338,8 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 104 scripts (or the 89, 92, 93 or 94 of a library written before the twins of a holding fee or the ten of a reserve on
-/// either side) and nothing else
+/// 106 scripts (or the 89, 92, 93 or 94 of a library written before the twins of a holding fee or the twelve of a reserve
+/// on either side) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
 pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let v = a.need("lib")?;
@@ -354,9 +354,9 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
     let id = tb::bilateral_lib_check(&tx).map_err(|x| format!("{v}: {x}"))?;
     let made = tb::bilateral_lib_scripts(&tx, 0);
     let (fee, merge, net_fee) = (tb::lib_has_fee(&made), made.iter().any(|s| s.s == tb::MERGE_TWIN), tb::lib_has_net_fee(&made));
-    // (A library with the ten of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
-    let ten = if tb::lib_has_either(&made) { kpf_protocol::either_artifacts::EITHER.len() } else { 0 };
-    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{}", to_hex(&id), ten + if net_fee { 94 } else if merge { 93 } else if fee { 92 } else { 89 }, if net_fee { "" } else if merge { " (written before the net's twin: a position with a holding fee is not netted in it)" } else if fee { " (written before the merge's twin: a position with a holding fee is not merged in it)" } else { " (written before the twins of a holding fee: no fee book is of it)" });
+    // (A library with the twelve of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
+    let either_n = if tb::lib_has_either(&made) { kpf_protocol::either_artifacts::EITHER.len() } else { 0 };
+    println!("library {}: its genesis writes the {} scripts of a library with bilateral positions and nothing else under its id{}", to_hex(&id), either_n + if net_fee { 94 } else if merge { 93 } else if fee { 92 } else { 89 }, if net_fee { "" } else if merge { " (written before the net's twin: a position with a holding fee is not netted in it)" } else if fee { " (written before the merge's twin: a position with a holding fee is not merged in it)" } else { " (written before the twins of a holding fee: no fee book is of it)" });
     Ok(id)
 }
 
@@ -623,7 +623,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts and a second copy of KpfResTakeLeg: the ten of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts and a second copy of KpfResTakeLeg: the twelve of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)

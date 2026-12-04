@@ -15,6 +15,20 @@
       "source": "contracts/KpfBiAnswerPriceBehind.sil",
       "source_sha256": "8dfff07f7c43188c317c23f096e8138aa94f913501dac3dcb0a6c380b43f2017"
     },
+    "KpfBiCloseBothBehind": {
+      "artifact": "KpfBiCloseBothBehind.json",
+      "artifact_sha256": "c3fe0a1264fb88aa08877387c91c3b31990e20b7877819f025aed0b91dae80ab",
+      "script_len": 776,
+      "source": "contracts/KpfBiCloseBothBehind.sil",
+      "source_sha256": "835357cb2bca9f829daa9565d9707cc88ad3382724dc5742c1fff64c1f190c68"
+    },
+    "KpfBiDepositBehind": {
+      "artifact": "KpfBiDepositBehind.json",
+      "artifact_sha256": "fc5f4dcb511680dcda71250ea2d11e981ab019b7a766e0532f512af8feb133ba",
+      "script_len": 589,
+      "source": "contracts/KpfBiDepositBehind.sil",
+      "source_sha256": "e2ca552d6cd8ad6f1a1ab3466ef3a9848fc1f633d7b698ac9093a359fdef5f95"
+    },
     "KpfBiStateBehind": {
       "artifact": "KpfBiStateBehind.json",
       "artifact_sha256": "f011024d2414ff9f315f9c43bd05088c906719f78dcecab3185392cbe7aca921",
