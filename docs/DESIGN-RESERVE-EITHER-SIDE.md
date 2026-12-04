@@ -2290,6 +2290,9 @@ the command line, in the watch and in the Indexer", below):
   what was said, `Reserve::trace_wrong_point`, point 0 the end, 1 to 4 the rows, 5 on the prices); a call that stood
   applied; every position of a called reserve the folder holds closed; every claim of a watched key or reserve paid its
   share once the rows are empty; the call ended where it can be.
+- **The loop's call duties run by a test of the loop** (`either_watch_cli`: a call on a reserve the delegate faces,
+  judged at its feed, disputed or applied, its positions closed, the claims paid, the call ended), and a lapse of a
+  call's point nobody answered by the loop.
 - **Legs of several markets in one position of this form**: as written in "Next, and how (after the hand-over)".
 
 ## The call at the command line, in the watch and in the Indexer (as built, 5 December 2026)
