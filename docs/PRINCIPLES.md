@@ -67,8 +67,10 @@ kept is a party whose role is to clear for others.
   statement: nothing calls it; its owner adds to it, and withdraws at once while it owes nothing, keeping what every
   unit it backs is worth at its market's limit, no gain of its own counted (review T39: a withdrawal stated at prices
   counted gains a side in the position could not pay; on a market whose limit is the price cap, the owner closes its
-  legs first). Its positions hold one to six legs of one market, merged and netted (two opposite legs set off, the
-  pieces leaving each reserve by a note), with a holding fee or without (thirty days of a fee a reserve pays held in
+  legs first). Its positions hold one to six legs, of one market, or of up to four markets where every order behind
+  them carried the mark (the tool's default; `--market-only` keeps one market), merged (across markets only between
+  marked positions) and netted within a market (two opposite legs set off, the pieces leaving each reserve by a note),
+  stated at a price a leg, each its market's at one grid time, with a holding fee or without (thirty days of a fee a reserve pays held in
   it; beyond them a fee is paid as far as that reserve holds). A side is handed over or offered and taken (the side that stays signing
   wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) in the four
   cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
@@ -76,10 +78,11 @@ kept is a party whose role is to clear for others.
   (the statement's outputs written by its script, answered by the built answers of a call, what the reserve owes on
   claims counted), its positions closed by anyone at the call's price, and every claim paid one share of all it held,
   never first come; a claim owed to a reserve is paid into it and counted there, and keeps its owner from withdrawing
-  until it is paid or written off. Not built on it: a withdrawal from the position, marks, legs of several markets; at
-  the command line, a refund, a void, a lapse and the answers of a row or a price. The loop, the watch and the Indexer
-  follow it (a lie disputed, a statement that stood applied, its note applied to its reserve, the owner's addition; a
-  liquidation; a call judged and disputed, applied, its positions closed, its claims paid their share).
+  until it is paid or written off. Not built on it: a withdrawal from the position; at the command line, a refund, a
+  void, a lapse and the answers of a row or a price. The loop, the watch and the Indexer follow it (a lie disputed, a
+  statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
+  market; a call judged and disputed, a dispute past its time lapsed, a call applied, its positions closed, its claims
+  paid their share, the call ended).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.

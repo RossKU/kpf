@@ -213,14 +213,16 @@ contract KpfOrderMatchBehindFee(byte[37] TAKE_SPK, int init_version) {
         }
 
         // The directions. The long order is 1 or 21 and the short one 2 or
-        // 22. A side in the position takes a side behind (21 or 22), and a
-        // side that faces a side behind takes one.
+        // 22, each 10 more with the mark. A side in the position takes a side
+        // behind (21 or 22), and a side that faces a side behind takes one.
         int ld = int(byte[8](l.slice(1, 9)));
         int sd = int(byte[8](s.slice(1, 9)));
-        require(ld == 1 || ld == 21);
-        require(sd == 2 || sd == 22);
-        if (ba == 0 || bb == 1) { require(ld == 21); }
-        if (bb == 0 || ba == 1) { require(sd == 22); }
+        require(ld % 10 == 1);
+        require(ld <= 31);
+        require(sd % 10 == 2);
+        require(sd <= 32);
+        if (ba == 0 || bb == 1) { require(ld > 20); }
+        if (bb == 0 || ba == 1) { require(sd > 20); }
 
         // Stray guard. The two are under one id, and the other objects of it
         // spent are the reserves, one a side behind.
@@ -360,7 +362,7 @@ contract KpfOrderMatchBehindFee(byte[37] TAKE_SPK, int init_version) {
 
             int ao = OpCovOutputIdx(id, nb);
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(z32 + t.slice(90, 174) + i9(n) + i9(1) + i9(x) + i9(fee) + i9(from))));
-            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + MARK * FEE_FLAG + K_A * (ld / 21) + K_B * (sd / 22)) + i9(0) + i9(0) + p33(lsid) + p33(ssid);
+            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + MARK * (FEE_FLAG + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(0) + i9(0) + p33(lsid) + p33(ssid);
             require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + mv), slotLen));
             require(tx.outputs[ao].value >= am + bm + BEHIND_LEAST * nb);
         }

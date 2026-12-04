@@ -242,11 +242,20 @@ pub fn state_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript
     d.finish()
 }
 
-/// A close (kind 4) by `side`, or a liquidation (kind 3) on it, at the price `a` of `t0`, every leg's (they are of one
-/// market: the model's `ends_by`).
+/// A close (kind 4) by `side`, or a liquidation (kind 3) on it, at the price `a` of `t0`, every leg's (the model's
+/// `ends_by`).
 #[allow(clippy::too_many_arguments)]
 pub fn end_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: i64, t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
-    let (st, tk, e) = position.s.ends_by(kind, side, &vec![a; position.s.x.legs.len()], t0, position.value as i64)?;
+    end_behind_at(lib, position, script, kind, side, &vec![a; position.s.x.legs.len()], t0, p)
+}
+
+/// `end_behind` at a price a leg, `a`, each of its market's at `t0` (a position of several markets).
+#[allow(clippy::too_many_arguments)]
+pub fn end_behind_at(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    if a.len() != position.s.x.legs.len() {
+        return invalid("a price a leg");
+    }
+    let (st, tk, e) = position.s.ends_by(kind, side, a, t0, position.value as i64)?;
     Ok((state_behind(lib, position, script, &st, &tk.said(), e.note.side, e.note.asked, p)?, st, tk, e))
 }
 

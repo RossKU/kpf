@@ -51,9 +51,14 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
                    meet that book alone; `order match` of a fee book takes copies of KpfResTakeLegFee (--take)
   order match --long F --short G [--reserve R]... [--take T]... [--units U] [--price P]   two orders of tag 32, a
                    copy of KpfResTakeLeg (--take) and the reserve's file (--reserve) for each side behind
-  position close|liquidate --position P --side a|b --price X --t0 T   a statement on a position with a side behind
+  order place ... [--market-only]   an order of tag 32 carries the mark (its direction 10 more) unless --market-only:
+                   its position is merged across markets with positions of the same two keys and reserves whose orders
+                   all carried it; a position of several markets is stated at a price a leg (--prices)
+  position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T   a statement on a position
+                   with a side behind; --prices one a leg, each its market's at T (`show` lists the legs)
   position deposit --position P --side a|b --amount KAS   anyone adds to the margin of a side in the position
-  position close --both --position P --price X --key OTHER   the two sides sign; the note an end at X writes
+  position close --both --position P (--price X | --prices X,Y,...) --key OTHER   the two sides sign; the note an
+                   end at those prices writes
   statement apply|dispute|answer --statement S   its application, its dispute, the answer of its point 0
   reserve apply-note --note N --reserve R   the note an end wrote, applied to its reserve
   reserve deposit --reserve R --amount KAS   its owner adds to what it holds (KpfBackedDeposit, its signature)
@@ -87,7 +92,7 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
                    where every claim is whole
   reserve withdraw --reserve R --forgo   the owner writes off what claims owe its reserve (they keep it from
                    withdrawing until paid or written off)
-  Not built, refused: a withdrawal from the position, a mark, a refund of such an order.
+  Not built, refused: a withdrawal from the position, a key apart, a refund of such an order.
 ";
 
 /// The one wording of what this piece does not build.
@@ -341,9 +346,12 @@ fn reserve_open(a: &Args) -> R<()> {
 /// `order place --reserve MINE` / `--takes-behind`, and `buy`/`sell --reserve MINE` (`buy` some: the direction).
 fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let net = net_of(a, &["market", "direction", "units", "price", "margin", "tip", "counter-margin-bps", "margin-cap-bps", "min-fill", "expiry", "positions", "coins-only", "takes-behind", "reserve", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "dispute-period", "bond-bps", "fee-bps", "market-only", "apart"])?;
-    if a.has("market-only") || a.has("apart") {
-        return Err(not_built("a mark or a key apart on an order of tag 32"));
+    if a.has("apart") {
+        return Err(not_built("a key apart on an order of tag 32"));
     }
+    // The mark by default, as an order of tag 26 has it (docs/DESIGN-STEP2-LEGS.md 3.1): 10 more on the direction;
+    // --market-only keeps its position to this market.
+    let marked = !a.has("market-only");
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
@@ -382,8 +390,13 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let margin = if behind { BEHIND_LEAST * int_or(a, "positions", 1)?.max(1) } else { price(a, "margin")? };
     let tip = if a.has("tip") { price(a, "tip")? } else { 0 };
     let min_fill = if a.has("min-fill") { parse_amount(a.need("min-fill")?, scale)? } else { 0 };
-    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry: int_or(a, "expiry", 0)? };
+    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 } + if marked { ORDER_MARK } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry: int_or(a, "expiry", 0)? };
     o.check().map_err(e)?;
+    if marked {
+        println!("MARKED: its position may be merged with others of the same two keys and reserves in every market whose orders were marked too (--market-only keeps it to this market)");
+    } else {
+        println!("in this market alone (--market-only): its position is merged only with positions of this market");
+    }
     if behind {
         println!("your side behind reserve {}: it brings {} KAS, one least of 1 KAS for each position it enters, and no margin", &to_hex(&o.sid)[..16], fmt_kas(margin as i128));
     }
@@ -594,13 +607,32 @@ fn side_of(a: &Args) -> R<i64> {
     }
 }
 
+/// The price of each leg of `p`: `--prices X,Y,...` one a leg, or `--price X` for every leg of a position of one
+/// market. A position of several markets is stated at a price a leg, each its market's at the one grid time.
+fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
+    let n = p.x.legs.len();
+    if let Some(list) = a.get("prices") {
+        let v: Vec<i64> = list.split(',').map(|x| parse_amount(x.trim(), 100_000_000)).collect::<R<Vec<i64>>>()?;
+        if v.len() != n {
+            return Err(format!("--prices gives one price a leg: the position has {n} leg(s)"));
+        }
+        return Ok(v);
+    }
+    let head = |l: &XLeg| (l.market, l.committee, l.scale, l.price_max);
+    if p.x.legs.iter().any(|l| head(l) != head(&p.x.legs[0])) {
+        return Err("REFUSED: the position's legs are of several markets: give --prices X,Y,... one a leg, each its market's price at the one grid time (`show` lists the legs)".into());
+    }
+    Ok(vec![price(a, "price")?; n])
+}
+
 fn state(a: &Args, kind: i64) -> R<()> {
-    let net = net_of(a, &["position", "side", "price", "t0", "script"])?;
+    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
     let t0 = int_or(a, "t0", 0)?;
-    let x = price(a, "price")?;
+    let xs = leg_prices(a, &p)?;
+    let x = xs[0];
     let s = bc::script_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let stater = p.x.key_of(stater_of(kind, side)).ok_or("the side")?;
@@ -608,8 +640,9 @@ fn state(a: &Args, kind: i64) -> R<()> {
         return Err(format!("REFUSED: a {} is stated by side {}'s key: no such key was given (--key)", if kind == KIND_POSITION_CLOSE { "close" } else { "liquidation" }, if stater_of(kind, side) == SIDE_A { "A" } else { "B" }));
     }
     let pos = g.live(p.clone());
-    let (b, st, tk, en) = eb::end_behind(&g.lib, &pos, &s, kind, side, x, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the end at {} KAS: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}; the fee {} KAS", fmt_kas(x as i128), if en.note.side == SIDE_A { "A" } else { "B" }, fmt_kas(en.note.asked as i128), if en.note.payee == NONE { " for the side in the position's key".to_string() } else { " into the other side's reserve".to_string() }, fmt_kas(en.note_value as i128), en.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()), fmt_kas(en.fee as i128));
+    let (b, st, tk, en) = eb::end_behind_at(&g.lib, &pos, &s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let at = if xs.iter().all(|y| *y == x) { format!("{} KAS", fmt_kas(x as i128)) } else { xs.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", ") };
+    println!("the end at {at}: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}; the fee {} KAS", if en.note.side == SIDE_A { "A" } else { "B" }, fmt_kas(en.note.asked as i128), if en.note.payee == NONE { " for the side in the position's key".to_string() } else { " into the other side's reserve".to_string() }, fmt_kas(en.note_value as i128), en.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()), fmt_kas(en.fee as i128));
     let sg = b.sign(&keys).map_err(e)?;
     let on = p.bound(kind, side, t0);
     done(a, "statement", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, en.note)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ())
@@ -720,7 +753,7 @@ fn show(a: &Args) -> R<()> {
                 println!("side {w}: {}", if p.behind(s) { format!("behind reserve {} (its maintenance is that reserve's requirement; never liquidated in the position)", &to_hex(&p.sid_of(s))[..16]) } else { format!("in the position, margin {} KAS (measured with its whole gain)", fmt_kas(p.margin_of(s) as i128)) });
             }
             for (i, l) in p.x.legs.iter().enumerate() {
-                println!("leg {i}: A {} {} units at {} KAS{}", if l.dir == LONG { "long" } else { "short" }, l.size, fmt_kas(l.entry as i128), p.x.fee_of(i).map(|f| format!("; a holding fee of {} sompi a unit a day, the {} pays (the long pays where the fee is above zero, the short where it is below), counted from DAA {}", f.fee.abs(), if f.a_pays(l) { "side A" } else { "side B" }, f.from)).unwrap_or_default());
+                println!("leg {i}: A {} {} units at {} KAS, market {}{}", if l.dir == LONG { "long" } else { "short" }, l.size, fmt_kas(l.entry as i128), &to_hex(&l.market)[..16], p.x.fee_of(i).map(|f| format!("; a holding fee of {} sompi a unit a day, the {} pays (the long pays where the fee is above zero, the short where it is below), counted from DAA {}", f.fee.abs(), if f.a_pays(l) { "side A" } else { "side B" }, f.from)).unwrap_or_default());
             }
             if p.flagged() {
                 println!("a position with a holding fee: merged by both keys (KpfBiMergeHoldingFeeBehind), netted by KpfBiNetHoldingFeeBehind");
@@ -787,11 +820,12 @@ fn deposit(a: &Args) -> R<()> {
 /// `position close --both` of a position of this form: the two sides sign; at `--price` the note an end of a side behind
 /// writes there (no fee), and the rest to the side in the position (`KpfBiCloseBothBehind`).
 fn close_both(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "both", "price", "t0", "script"])?;
+    let net = net_of(a, &["position", "both", "price", "prices", "t0", "script"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
-    let x = price(a, "price")?;
-    let end = p.both_at(x, int_or(a, "t0", 0)?, g.f.amount as i64).map_err(e)?;
+    let xs = leg_prices(a, &p)?;
+    let x = xs[0];
+    let end = p.both_at_prices(&xs, int_or(a, "t0", 0)?, g.f.amount as i64).map_err(e)?;
     let (to_a, to_b) = match end.due {
         Some((k, d)) if k == p.x.a_key => (d, 0),
         Some((_, d)) => (0, d),
@@ -816,7 +850,7 @@ fn close_both(a: &Args) -> R<()> {
 /// left is said; with `--rest` it is placed at the limit, and matches nothing.
 fn trade(a: &Args, buy: bool) -> R<()> {
     let Some(dir) = a.get("dir") else { return place(a, Some(buy)).map(|_| ()) };
-    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force"])?;
+    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only"])?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = bc::Book { terms: BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? }, k: FeeTerms::k_of(buy, crate::entrance::fee_bps_signed(a, true)?.unwrap_or(0)) };

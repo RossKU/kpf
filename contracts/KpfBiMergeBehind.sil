@@ -5,9 +5,10 @@ pragma silverscript ^0.1.0;
 // that form: the legs stand side by side, each margin and each counter margin
 // is the sum, and nobody signs, one side or both as KpfBiMerge asks. No
 // reserve is shown: each leg is already in its reserve's row, and rows are by
-// market. The legs are of one market. The one position has the fixed part of
-// several legs. Each side behind had a least in each position; the one
-// position keeps one, and the other is paid back to that side's key.
+// market. The legs are of one market, or both positions carry the mark (every
+// order behind them let its position be merged across markets). The one
+// position has the fixed part of several legs. Each side behind had a least in
+// each position: one stays, the other is paid back to that side's key.
 //
 // Entries:
 //   merge(who, ageb, slotLen, terms, last1, prev1, moving1, legs2, moving2,
@@ -157,9 +158,10 @@ contract KpfBiMergeBehind(int init_version) {
         require(m1.slice(93, 120) == m2.slice(93, 120));
 
         // The counts. Each has one leg or more, and the two together LEGS_MAX
-        // at the most. Neither carries the mark. Above it each says which
-        // side took a side behind; the one position says so of a side where
-        // both did. The second's legs are shown, 111 bytes each.
+        // at the most. The marks are equal, 0 or 1, and no flag of a fee.
+        // Above it each says which side took a side behind; the one position
+        // says so of a side where both did. The second's legs are shown, 111
+        // bytes each.
         int c1 = iAt(m1, 157);
         int c2 = iAt(m2, 157);
         int n1 = c1 % MARK;
@@ -167,8 +169,10 @@ contract KpfBiMergeBehind(int init_version) {
         require(n1 >= 1);
         require(n2 >= 1);
         require(n1 + n2 <= LEGS_MAX);
-        require(c1 % K_A == n1);
-        require(c2 % K_A == n2);
+        int mk = (c1 % K_A) / MARK;
+        require(mk <= 1);
+        require(c1 % K_A == n1 + MARK * mk);
+        require(c2 % K_A == n2 + MARK * mk);
         int b1 = c1 / K_A;
         int b2 = c2 / K_A;
         require(b1 <= 3);
@@ -186,8 +190,8 @@ contract KpfBiMergeBehind(int init_version) {
         // The chains. The first position's is its last leg after the chain
         // before it. The second's folds its legs. The one position's goes on
         // from the first's with the second's legs, each turned where the second
-        // is. Each of the second's legs is of the first's last leg's market,
-        // committee, scale and limit.
+        // is. Without the mark, each of the second's legs is of the first's
+        // last leg's market, committee, scale and limit.
         byte[] z8 = byte[](0 as byte[8]);
         byte[32] g1 = blake2b(byte[](prev1) + byte[](last1));
         byte[32] g2 = byte[32](z8 + z8 + z8 + z8);
@@ -197,7 +201,7 @@ contract KpfBiMergeBehind(int init_version) {
             if (i < n2) {
                 byte[] lg = legs2.slice(111 * i, 111 * i + 111);
                 g2 = blake2b(byte[](g2) + lg);
-                require(lg.slice(0, 84) == head);
+                if (mk == 0) { require(lg.slice(0, 84) == head); }
                 if (tn == 1) {
                     lg = lg.slice(0, 94) + byte[]((3 - iAt(lg, 94)) as byte[8]) + lg.slice(102, 111);
                 }
@@ -298,7 +302,7 @@ contract KpfBiMergeBehind(int init_version) {
         // the first's reserves. It holds what both held but the leasts paid
         // back.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g) + i9(LEGS_TAG))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + K_A * (ka + 2 * kb)) + i9(later(ta, ua)) + i9(later(tbs, ub)) + m1.slice(183, 249))) + r1.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g) + i9(LEGS_TAG))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + MARK * mk + K_A * (ka + 2 * kb)) + i9(later(ta, ua)) + i9(later(tbs, ub)) + m1.slice(183, 249))) + r1.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value - BEHIND_LEAST * nb);
 
         // The copy goes on.

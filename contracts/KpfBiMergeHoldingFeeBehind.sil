@@ -3,7 +3,8 @@ pragma silverscript ^0.1.0;
 // KpfBiMergeHoldingFeeBehind is KpfBiMergeBehind of positions of 249 bytes
 // where either carries the flag of a holding fee: two positions of the same
 // two keys, the same two reserves and the same terms made one, their legs side
-// by side, each leg keeping its fee and its clock. The flag says that a fee is
+// by side (of one market, or of several where both carry the mark), each leg
+// keeping its fee and its clock. The flag says that a fee is
 // there, not who pays it, so both keys sign. No reserve is shown: each leg and
 // its fee's bound are already in its reserve. Each side behind had a least in
 // each position; the one keeps one, and the other is paid back to its key.
@@ -161,9 +162,9 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
         require(m1.slice(93, 120) == m2.slice(93, 120));
 
         // The counts. Each has one leg or more, and the two together LEGS_MAX
-        // at the most. Neither carries the mark, and one carries the flag at
-        // the least. Above them each says which side took a side behind; the
-        // one position says so of a side where both did.
+        // at the most. Their marks are equal, and one carries the flag at the
+        // least. Above them each says which side took a side behind; the one
+        // position says so of a side where both did.
         int c1 = iAt(m1, 157);
         int c2 = iAt(m2, 157);
         int n1 = c1 % MARK;
@@ -173,9 +174,11 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
         require(n1 + n2 <= LEGS_MAX);
         int f1 = (c1 % K_A) / MARK;
         int f2 = (c2 % K_A) / MARK;
-        require(f1 == 0 || f1 == FEE_FLAG);
-        require(f2 == 0 || f2 == FEE_FLAG);
-        require(f1 + f2 > 0);
+        require(f1 <= FEE_FLAG + 1);
+        require(f2 <= FEE_FLAG + 1);
+        int mk = f1 % 2;
+        require(f2 % 2 == mk);
+        require(f1 / FEE_FLAG + f2 / FEE_FLAG > 0);
         int b1 = c1 / K_A;
         int b2 = c2 / K_A;
         require(b1 <= 3);
@@ -194,8 +197,8 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
         // of `mask2` says, and they are all of `legs2`. The one position's goes
         // on from the first's with the second's legs, each turned where the
         // second is: its direction becomes the other, its fee and clock kept.
-        // Each of the second's legs is of the first's last leg's market,
-        // committee, scale and limit.
+        // Without the mark, each of the second's legs is of the first's last
+        // leg's market, committee, scale and limit.
         require(last1.length == LEG || last1.length == FEE_LEG);
         require(mask2 >= 0);
         byte[] z8 = byte[](0 as byte[8]);
@@ -212,7 +215,7 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
                 byte[] lg = legs2.slice(at, at + ln);
                 at = at + ln;
                 g2 = blake2b(byte[](g2) + lg);
-                require(lg.slice(0, 84) == head);
+                if (mk == 0) { require(lg.slice(0, 84) == head); }
                 if (tn == 1) {
                     lg = lg.slice(0, 94) + byte[]((3 - iAt(lg, 94)) as byte[8]) + lg.slice(102, ln);
                 }
@@ -296,7 +299,7 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
         // later time, and the first's reserves. It holds what both held but
         // the leasts paid back.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g) + i9(LEGS_TAG))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + MARK * FEE_FLAG + K_A * (ka + 2 * kb)) + i9(later(ta, ua)) + i9(later(tbs, ub)) + m1.slice(183, 249))) + r1.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g) + i9(LEGS_TAG))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + MARK * (FEE_FLAG + mk) + K_A * (ka + 2 * kb)) + i9(later(ta, ua)) + i9(later(tbs, ub)) + m1.slice(183, 249))) + r1.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value - BEHIND_LEAST * nb);
 
         // The copy goes on.

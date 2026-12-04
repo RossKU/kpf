@@ -279,6 +279,14 @@ impl H {
         self.ok(&["market", "create", "--committee", &committee, "--feed", &feed, "--out", &market]);
         market
     }
+    /// A second market of the committee `market` made: another feed.
+    fn market2(&mut self) -> String {
+        let feed = self.p("feed2.txt");
+        std::fs::write(&feed, FEED.replace("example underlying", "a second underlying")).unwrap();
+        let market = self.p("market2.json");
+        self.ok(&["market", "create", "--committee", &self.p("committee.json"), "--feed", &feed, "--out", &market]);
+        market
+    }
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
@@ -524,4 +532,65 @@ fn a_call_from_files() {
     let claim = h.obj(&d, "either-note", 31_300);
     let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &claim, "--reserve", &rc2, "--script", &s(&h, "KpfResCallPayBilateral")]);
     assert!(out.contains("the claim is paid") && out.contains("at its key"), "{out}");
+}
+
+/// Legs of several markets from files (docs/DESIGN-RESERVE-EITHER-SIDE.md, "Legs of several markets"): two markets of
+/// one committee. An order carries the mark unless placed `--market-only`. A behind its reserve and B in the position
+/// enter a position in each market, merged into one position of two markets; a position one of whose orders was placed
+/// `--market-only` is not merged with it. B closes the two markets at a price each (`--prices`), and the note, applied,
+/// leaves both of A's rows; the third position is closed alone, and A's rows are empty.
+#[test]
+fn legs_of_two_markets_from_files() {
+    let mut h = H::new("markets");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let m1 = h.market();
+    let m2 = h.market2();
+    let lib = h.lib(&funder, 8);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &m1, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let mut ra = h.obj(&d, "either-reserve", 30_100);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let mut pos = vec![];
+    for (k, (market, way_a, units, price, only)) in [(&m1, "long", "10", "10", false), (&m2, "short", "5", "20", false), (&m2, "short", "5", "20", true)].into_iter().enumerate() {
+        let way_b = if way_a == "long" { "short" } else { "long" };
+        let mut args = vec!["order", "place", "--reserve", ra.as_str(), "--direction", way_a, "--market", market.as_str(), "--units", units, "--price", price, "--anchor", lib.anchors[1 + 2 * k].as_str(), "--registry", lib.registry.as_str()];
+        if only {
+            args.push("--market-only");
+        }
+        let place = s(&h, "KpfOrderPlaceBehind");
+        args.extend(["--script", place.as_str()]);
+        let (d, out) = h.build(&a, &args);
+        assert!(out.contains(if only { "in this market alone" } else { "MARKED" }), "{out}");
+        let oa = h.obj(&d, "either-order", 30_200);
+        let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "40", "--direction", way_b, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+        let ob = h.obj(&d, "either-order", 30_200);
+        let (l, sh) = if way_a == "long" { (oa, ob) } else { (ob, oa) };
+        let (d, _) = h.build(&funder, &["order", "match", "--long", &l, "--short", &sh, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+        ra = h.obj(&d, "either-reserve", 30_300);
+        pos.push(h.obj(&d, "either-position", 30_300));
+    }
+    let (d, out) = h.build(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")]);
+    assert!(out.contains("one position of 2 legs"), "{out}");
+    let p12 = h.obj(&d, "either-position", 30_400);
+    let shown = h.ok(&["show", "--object", &p12]);
+    assert!(shown.contains("leg 1: A short"), "{shown}");
+    let err = h.refused(&funder, &["position", "merge", "--position", &p12, "--with", &pos[2], "--script", &s(&h, "KpfBiMergeBehind")]);
+    assert!(err.contains("REFUSED") && err.contains("marks"), "{err}");
+    // B closes at 12 KAS in the first market and 18 in the second: one price a leg.
+    let err = h.refused(&b, &["position", "close", "--position", &p12, "--side", "b", "--price", "12", "--t0", "31400", "--script", &s(&h, "KpfBiStateLegsBehind")]);
+    assert!(err.contains("--prices"), "{err}");
+    let (d, out) = h.build(&b, &["position", "close", "--position", &p12, "--side", "b", "--prices", "12,18", "--t0", "31400", "--script", &s(&h, "KpfBiStateLegsBehind")]);
+    assert!(out.contains("12 KAS") && out.contains("18 KAS"), "{out}");
+    let st = h.obj(&d, "either-statement", 31_410);
+    let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
+    let n2 = h.obj(&d, "either-note", 32_100);
+    let (d, out) = h.build(&funder, &["reserve", "apply-note", "--note", &n2, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftManyBilateral")]);
+    assert!(out.contains("the reserve pays 0 KAS") && out.contains("takes in 30.8 KAS"), "A wins 20 and 10: {out}");
+    ra = h.obj(&d, "either-reserve", 32_200);
+    let (d, _) = h.build(&b, &["position", "close", "--position", &pos[2], "--side", "a", "--price", "20", "--t0", "32300", "--script", &s(&h, "KpfBiStateBehind")]);
+    let st = h.obj(&d, "either-statement", 32_310);
+    let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
+    let n3 = h.obj(&d, "either-note", 33_000);
+    let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &n3, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
+    assert!(out.contains("its rows are empty"), "{out}");
 }

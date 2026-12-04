@@ -26,6 +26,9 @@ pub const NOTE_BEHIND: i64 = 33;
 const NOTE_TAG: i64 = 12;
 /// What a direction adds where the order takes a side behind (21 long, 22 short).
 pub const TAKES_BEHIND: i64 = 20;
+/// What a direction adds with the mark (11 long, 12 short; 31 and 32 taking a side behind): its position may be merged
+/// across markets with others of the same two keys and reserves whose orders all carried it.
+pub const ORDER_MARK: i64 = 10;
 /// The moving part of a position of this form.
 pub const EITHER_MOVING_LEN: usize = 249;
 /// What the count adds where side A's order took a side behind, and where side B's did.
@@ -102,9 +105,14 @@ impl EitherOrder {
         self.direction % 10
     }
 
-    /// Whether it takes a side behind (21 or 22).
+    /// Whether it takes a side behind (21 or 22, 31 or 32).
     pub fn takes_behind(&self) -> bool {
         self.direction > TAKES_BEHIND
+    }
+
+    /// Whether it carries the mark (10 more: 11, 12, 31, 32): its position may be merged across markets.
+    pub fn marked(&self) -> bool {
+        (self.direction / ORDER_MARK) % 2 == 1
     }
 
     /// What a new order holds at the least: its margin and its tip, a note's least at the least.
@@ -130,11 +138,11 @@ impl EitherOrder {
         }
     }
 
-    /// `KpfOrderPlaceBehind`'s checks: a direction of 1, 2, 21 or 22; a side in the position takes a side behind (an
-    /// order that does not is of tag 26); the ranges.
+    /// `KpfOrderPlaceBehind`'s checks: a direction of 1, 2, 21 or 22, each 10 more with the mark; a side in the
+    /// position takes a side behind (an order that does not is of tag 26); the ranges.
     pub fn check(&self) -> Result<()> {
-        if ![1, 2, 21, 22].contains(&self.direction) {
-            return no("an order of this form is long (1) or short (2), or long (21) or short (22) taking a side behind");
+        if ![1, 2, 11, 12, 21, 22, 31, 32].contains(&self.direction) {
+            return no("an order of this form is long (1) or short (2), or long (21) or short (22) taking a side behind, each 10 more with the mark");
         }
         if !self.behind() && !self.takes_behind() {
             return no("an order of a side in the position that takes no side behind is an order of tag 26 (coins only)");
@@ -224,8 +232,8 @@ impl Either {
         self.x.a_margin + self.x.b_margin + BEHIND_LEAST * self.nb()
     }
 
-    /// The form's own rules: one or two ids, not the same; no margin of a side behind; one to six legs of one market, as
-    /// many as its count says, no mark.
+    /// The form's own rules: one or two ids, not the same; no margin of a side behind; one to six legs, as many as its
+    /// count says, of one market unless the count carries the mark.
     pub fn check(&self) -> Result<()> {
         if self.nb() == 0 {
             return no("a position with no side behind is the 183-byte form");
@@ -240,21 +248,22 @@ impl Either {
         if !(1..=LEGS_MAX).contains(&n) || self.x.count % MARK != n as i64 {
             return no("a position of this form has one to six legs, as many as its count says");
         }
-        // (The count's flag of a holding fee, `2 MARK`, and no mark: a leg with a fee stands under the flag, and the flag
-        // stays once the position had a fee leg. docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee".)
+        // (The count's flag of a holding fee, `2 MARK`, and the mark, `MARK`: a leg with a fee stands under the flag, and
+        // the flag stays once the position had a fee leg. docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee" and
+        // "Legs of several markets".)
         let flag = (self.x.count % K_A) / MARK;
-        if flag != 0 && flag != FEE_FLAG {
-            return no("a position of this form carries no mark, and the flag of a holding fee or nothing");
+        if flag > FEE_FLAG + 1 {
+            return no("a position of this form carries the mark or not, and the flag of a holding fee or not");
         }
-        if (!self.x.fees.is_empty() && self.x.fees.len() != n) || (self.x.has_fee() && flag != FEE_FLAG) {
+        if (!self.x.fees.is_empty() && self.x.fees.len() != n) || (self.x.has_fee() && flag < FEE_FLAG) {
             return no("its fees are one a leg or none, and a leg with a fee stands under the count's flag");
         }
         if (0..n).any(|i| self.x.fee_of(i).is_some_and(|f| !fee_leg_ok(&self.x.legs[i], &f))) {
             return no("a leg's holding fee is out of its bounds");
         }
         let head = crate::bilateral::Bilateral::head_of(&self.x.legs[0]);
-        if self.x.legs.iter().any(|l| crate::bilateral::Bilateral::head_of(l) != head) {
-            return no("the legs of a position of this form are of one market");
+        if !self.marked() && self.x.legs.iter().any(|l| crate::bilateral::Bilateral::head_of(l) != head) {
+            return no("the legs of a position of this form without the mark are of one market");
         }
         Ok(())
     }
@@ -383,8 +392,8 @@ pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &E
     if long.owner == short.owner {
         return no("the two orders are of two keys");
     }
-    if ![1, 21].contains(&long.direction) || ![2, 22].contains(&short.direction) {
-        return no("the long order is of direction 1 or 21 and the short one of 2 or 22");
+    if ![1, 11, 21, 31].contains(&long.direction) || ![2, 12, 22, 32].contains(&short.direction) {
+        return no("the long order is of direction 1 or 21 and the short one of 2 or 22, each 10 more with the mark");
     }
     if !long.behind() && !short.behind() {
         return no("one side at least is behind a reserve: two sides in the position match by KpfOrderMatch, with orders of tag 26");
@@ -425,7 +434,8 @@ pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &E
     if qb > long.margin_cap.max(mmr) || qa > short.margin_cap.max(mmr) {
         return no("a side is held to more counter margin than its order accepts");
     }
-    let count = 1 + K_A * long.takes_behind() as i64 + K_B * short.takes_behind() as i64;
+    // (The mark only where both orders carry it: docs/DESIGN-STEP2-LEGS.md 3.1.)
+    let count = 1 + MARK * (long.marked() && short.marked()) as i64 + K_A * long.takes_behind() as i64 + K_B * short.takes_behind() as i64;
     let x183 = Bilateral {
         t: tpl.t,
         legs: vec![tpl.leg(n, x)],
@@ -696,6 +706,7 @@ pub fn chain_fee(legs: &[XLeg], fees: &[Option<HoldingFee>]) -> [u8; 32] {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Applied {
     pub reserve: Reserve,
+    /// The row each leg left, two bits a leg, the first leg's lowest (one leg: its row); none with no leg.
     pub row: Option<usize>,
     pub paid: i64,
     pub to_key: i64,
@@ -737,16 +748,18 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         }
         (*rs, None)
     } else {
-        let head = crate::bilateral::Bilateral::head_of(&legs[0]);
-        if chain_fee(legs, fees) != n.root || (n.side != SIDE_A && n.side != SIDE_B) || legs.iter().any(|l| (l.dir != LONG && l.dir != SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0 || crate::bilateral::Bilateral::head_of(l) != head) {
-            return no("its legs are the root's, futures legs of one market, of side a (1) or b (2)");
+        if chain_fee(legs, fees) != n.root || (n.side != SIDE_A && n.side != SIDE_B) || legs.iter().any(|l| (l.dir != LONG && l.dir != SHORT) || l.size <= 0 || l.scale <= 0 || l.entry <= 0) {
+            return no("its legs are the root's, futures legs, of side a (1) or b (2)");
         }
+        // (Each leg leaves its market's row; the payers are shown the rows two bits a leg, the first leg's lowest.)
         let mut s = *rs;
-        let mut r = 0;
+        let mut packed = 0usize;
         for (i, l) in legs.iter().enumerate() {
-            (s, r) = leave_fee(&s, n.side, l, fees.get(i).copied().flatten().as_ref())?;
+            let (next, r) = leave_fee(&s, n.side, l, fees.get(i).copied().flatten().as_ref())?;
+            s = next;
+            packed += r << (2 * i);
         }
-        (s, Some(r))
+        (s, Some(packed))
     };
     let to_reserve = n.payee != NONE;
     let with_leg = !legs.is_empty();
@@ -870,29 +883,32 @@ pub fn short_said(rs: &Reserve, p: impl Into<crate::reserve::Places<i64>>, t0: i
 }
 
 impl Either {
-    /// `KpfResCallCloseBehind`: this position closed at the price of the call `call` of the reserve behind `side`, by
-    /// anyone and by no statement. Each leg leaves at that price (one market a position); a holding fee is counted to
-    /// the call's time. What it writes is what an end at that price writes (9.5), with no fee. Also the entry of the
-    /// call's list it is priced by, and the price.
-    pub fn call_closed(&self, call: &crate::reserve::Called, side: i64) -> Result<(EitherEnd, usize, i64)> {
+    /// `KpfResCallCloseBehind`: this position closed at the prices of the call `call` of the reserve behind `side`, by
+    /// anyone and by no statement. Each leg leaves at the call's price of its market; a holding fee is counted to the
+    /// call's time. What it writes is what an end at those prices writes (9.5), with no fee. Also the entry of the call's
+    /// list each leg is priced by (two bits a leg, the first leg's lowest), and each leg's price.
+    pub fn call_closed(&self, call: &crate::reserve::Called, side: i64) -> Result<(EitherEnd, usize, Vec<i64>)> {
         self.check()?;
         if (side != SIDE_A && side != SIDE_B) || !self.behind(side) || self.sid_of(side) != call.sid {
             return no("a call closes a position a side of which is behind the called reserve");
         }
-        let l0 = &self.x.legs[0];
-        let market = RowHead::of(l0).key.market;
         let list = call.list();
-        let Some(e) = list.iter().position(|p| p.market == market && p.limit == l0.price_max && p.day == 0) else {
-            return no("the call has no price of the position's market");
-        };
-        let price = list[e].price;
-        if price <= 0 || self.x.legs.iter().any(|l| RowHead::of(l).key.market != market || l.price_max != l0.price_max) {
-            return no("one price of the position's one market, above nothing");
+        let mut packed = 0usize;
+        let mut a = vec![];
+        for (i, l) in self.x.legs.iter().enumerate() {
+            let market = RowHead::of(l).key.market;
+            let Some(e) = list.iter().position(|p| p.market == market && p.limit == l.price_max && p.day == 0) else {
+                return no("the call has no price of a leg's market");
+            };
+            if list[e].price <= 0 || e > 3 {
+                return no("a price of each leg's market, above nothing");
+            }
+            packed += e << (2 * i);
+            a.push(list[e].price);
         }
-        let a = vec![price; self.x.legs.len()];
         let rows = self.x.trace_without_at(&a, 0, call.time);
         let g = rows.last().map(|r| r.gain).ok_or_else(|| Error::Invalid("no leg".into()))?;
-        Ok((self.end_of_gain(g, 0)?, e, price))
+        Ok((self.end_of_gain(g, 0)?, packed, a))
     }
 
     /// What an end writes where side A gains `g` and the fee is `fee` (9.5): with both sides behind the loser's note
@@ -1474,14 +1490,22 @@ impl Either {
         NOTE_MIN + if self.behind(3 - ns) { BEHIND_LEAST } else { 0 }
     }
 
-    /// A close by both at the price `a` of `t0` (every leg's, of one market) as an end of a side behind writes it (no
-    /// fee): the note, what it holds, and the due of the side in the position.
+    /// A close by both at the price `a` of `t0` (every leg's) as an end of a side behind writes it (no fee): the note,
+    /// what it holds, and the due of the side in the position.
     pub fn both_at(&self, a: i64, t0: i64, held: i64) -> Result<EitherEnd> {
+        self.both_at_prices(&vec![a; self.x.legs.len()], t0, held)
+    }
+
+    /// `both_at` at a price a leg, `a` (a position of several markets).
+    pub fn both_at_prices(&self, a: &[i64], t0: i64, held: i64) -> Result<EitherEnd> {
         self.check()?;
+        if a.len() != self.x.legs.len() {
+            return no("a price a leg");
+        }
         let ns = if self.behind(SIDE_A) { SIDE_A } else { SIDE_B };
         let key = self.x.key_of(ns).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
         let named = (self.x.legs.len() == 1) as i64;
-        let rows = self.x.trace_without_at(&vec![a; self.x.legs.len()], named, t0);
+        let rows = self.x.trace_without_at(a, named, t0);
         self.bound(KIND_POSITION_CLOSE, ns, t0).ended(KIND_POSITION_CLOSE, ns, named, &rows, &key, held).ok_or_else(|| Error::Invalid("the end at that price is not one the rule writes".into()))
     }
 }
@@ -1634,7 +1658,13 @@ impl Either {
 
     /// Whether the count carries the flag of a holding fee (its legs then go to the fee's twins).
     pub fn flagged(&self) -> bool {
-        (self.x.count % K_A) / MARK == FEE_FLAG
+        (self.x.count % K_A) / MARK >= FEE_FLAG
+    }
+
+    /// Whether the count carries the mark: its legs may be of several markets, and it is merged across markets with
+    /// another that carries it.
+    pub fn marked(&self) -> bool {
+        ((self.x.count % K_A) / MARK) % 2 == 1
     }
 
     /// The fees of the legs, one a leg (none where no leg carries one).
@@ -1658,9 +1688,12 @@ impl Either {
         if held1 < e1.pot() || held2 < e2.pot() {
             return no("KpfBiMergeHoldingFeeBehind refuses it: each position holds its margins and a least a side behind");
         }
+        if e1.marked() != e2.marked() {
+            return no("KpfBiMergeHoldingFeeBehind refuses it: the two marks differ (only positions of equal marks are merged)");
+        }
         let head = Bilateral::head_of(&e1.x.legs[0]);
-        if e2.x.legs.iter().any(|l| Bilateral::head_of(l) != head) {
-            return no("KpfBiMergeHoldingFeeBehind refuses it: the legs are of one market");
+        if !e1.marked() && e2.x.legs.iter().any(|l| Bilateral::head_of(l) != head) {
+            return no("KpfBiMergeHoldingFeeBehind refuses it: the legs are of one market, without the mark");
         }
         let strip = |e: &Either| Bilateral { count: e.x.count % K_A, ..e.x.clone() };
         let (b1, b2) = (strip(e1), strip(e2));

@@ -126,10 +126,10 @@ contract KpfBiNetHoldingFeeBehind(int init_version) {
 
         // The legs. They are all the position's, two or more, as many as its
         // count says, each of the length its bit of `mask` says. The count
-        // carries the flag of a holding fee. Their chain closes its fixed part
-        // with the mark of several legs.
+        // carries the flag of a holding fee, with the mark or without. Their
+        // chain closes its fixed part with the mark of several legs.
         int n = iAt(mv, 157) % MARK;
-        require((iAt(mv, 157) % K_A) / MARK == FEE_FLAG);
+        require((iAt(mv, 157) % K_A) / MARK / FEE_FLAG == 1);
         require(n >= 2);
         require(mask >= 0);
         require(ia >= 0);

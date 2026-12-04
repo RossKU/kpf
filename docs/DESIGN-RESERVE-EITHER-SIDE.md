@@ -1825,8 +1825,8 @@ still one transaction a block takes (storage mass 460,002) and at 9 KAS is not (
 KAS locked at 11 KAS a copy with a fee pool.
 
 **Unsafe as built, of several legs.** Between a net and its note's application the reserve's row still counts the two
-pieces (its requirement over-counted, never under). A position's legs are of one market (a merge across markets is not
-built here). The rounding of a net's pieces leaves at most a sompi a piece in a reserve's basis, high and never low (a short leg leaves rounded up: review T40-2). The liquidation fee of
+pieces (its requirement over-counted, never under). A position's legs were of one market here (a merge across markets
+of positions that carry the mark is built since: "Legs of several markets (as built)"). The rounding of a net's pieces leaves at most a sompi a piece in a reserve's basis, high and never low (a short leg leaves rounded up: review T40-2). The liquidation fee of
 an end of several legs is the rate of the greater notional of all of them (the 183 form's lower fee of the largest leg
 alone is not built).
 
@@ -2148,8 +2148,9 @@ called twins, and the built `KpfResCallPay.end` for the end; item 7 is the next 
    1 to 4 the rows, 5 on the prices), `reserve call-close --position P`, `reserve call-pay --reserve R --claims ...`;
    the readers of the six; the loop's duties: dispute, apply, close a called reserve's positions, pay the share.
 
-**Legs of several markets in one position of this form** (the bilateral form's rule for two markets, DESIGN-STEP2-LEGS
-3.4): a mark in the order (directions 11 and 12 of the bilateral form, refused today by `KpfOrderPlaceBehind`), a
+**Legs of several markets in one position of this form** (built: "Legs of several markets (as built)", the last
+section; the bilateral form's rule for two markets, DESIGN-STEP2-LEGS
+3.4): a mark in the order (directions 11 and 12 of the bilateral form, refused then by `KpfOrderPlaceBehind`), a
 position marked only where both orders are, a merge of two marked positions of other markets (`KpfBiMergeBehind`
 asks one market today), an end priced by one price note of one grid time a market, and payers that take legs out of
 up to four rows (`KpfResApplyLeftManyBilateral` reads one market's row today). A reserve has four rows, so four
@@ -2291,7 +2292,7 @@ the command line, in the watch and in the Indexer", below):
   applied; every position of a called reserve the folder holds closed; every claim of a watched key or reserve paid its
   share once the rows are empty; the call ended where it can be.
 - **The loop's call duties run by a test of the loop**: built ("The loop's duties on a call, run from the chain").
-- **Legs of several markets in one position of this form**: as written in "Next, and how (after the hand-over)".
+- **Legs of several markets in one position of this form**: built ("Legs of several markets (as built)").
 
 ## The call at the command line, in the watch and in the Indexer (as built, 5 December 2026)
 
@@ -2592,3 +2593,98 @@ names, 128 outputs, 12 KAS a copy.
 entry: the tool shows the market's reading beside it, and nothing on chain does. A leaver and a newcomer that collude
 still pay the leaver's key beside the transaction (5.4's class). The fee a leg owes so far goes with the leg to whoever
 holds the side.
+
+## Legs of several markets (as built, 5 December 2026)
+
+**What works.** A position of this form holds legs of up to four markets of one committee, by the bilateral form's rule
+for two markets (DESIGN-STEP2-LEGS 3.1 to 3.4): every order behind it carried the mark. A participant behind its reserve
+is so netted with one counterparty across markets in one position (principle 8), while its reserve keeps each market in
+a row of its own and asks the sum of the rows' requirements (no netting across markets in the requirement).
+
+- **The mark in the order.** An order of tag 32 carries the mark in its direction, 10 more: 11 and 12, 31 and 32
+  where it takes a side behind (`KpfOrderPlaceBehind`, `EitherOrder::marked`). The tool marks by default, as it marks an
+  order of tag 26, and `--market-only` places one without it (`order place`, `buy`, `sell`); it says which before the
+  order is placed. A take (`KpfResTakeLeg`, `KpfResTakeLegFee`) reads the side's way as the direction's last digit, so
+  the owner's leave holds with or without the mark.
+- **A position marked only where both orders are.** `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee` write the count
+  `1 + 1000 m + 2000 f + 10000 kA + 20000 kB`, `m` 1 where both orders carry the mark; the count's place of 1000 is the
+  mark and its place of 2000 the flag of a holding fee, as in the bilateral form. Only a match writes a mark of 1; a
+  merge, a net, an addition, a hand-over and a taking carry it.
+- **A merge across markets.** `KpfBiMergeBehind` and `KpfBiMergeHoldingFeeBehind` merge two positions of equal marks;
+  without the mark the legs are of the first's last leg's market, with it of any market. `KpfBiNetHoldingFeeBehind` reads
+  the flag with or without the mark. A net sets off two legs of one head (market, committee, scale, limit) only, as
+  built: legs of two markets are never set off.
+- **One price a market at one grid time.** A statement on a position of several markets is made at a price a leg, each
+  its market's at the statement's `t0` (`eb::end_behind_at`, `position close|liquidate --prices X,Y,...`, `position
+  close --both --prices`); `--price X` alone is refused where the legs are of several markets. The end's answers, the
+  rows' and the prices' are the built ones: each row is its leg's, each price answered by its market's committee note
+  (`KpfBiAnswerPriceLegsBehind` reads leg i's market).
+- **The payers take legs out of several rows.** `KpfResApplyLeftManyBilateral` and `KpfResApplyLeftFeeBilateral` are
+  shown, in place of one row, the row of each leg two bits a leg (the first leg's lowest), and take each leg out of its
+  own market's row, a row left with nothing written empty; an `r` with bits beyond the legs refused (no more
+  than two bits a leg). The one-leg payer is as built (one row is the same number).
+- **The call's close at a price a market.** `KpfResCallCloseBehind` is shown, in place of one entry of the call's list,
+  the entry of each leg's market two bits a leg, and prices each leg at its own market's price of the call (no later
+  day, above nothing); `Either::call_closed` returns them.
+- **The withdrawal's rule and the gate** count each market's row as built: the owner's withdrawal keeps its basis and
+  each row's short units at that row's limit, and a take's gate reads the row of its leg's market.
+- **The loop, the Indexer and the tool.** The chain's readers rebuild a match, a merge, an end, a call's close and a
+  payment through the model, which follows the mark (`Either::check`: one market unless marked; `merged`,
+  `merged_fee`, `apply_fees`, `call_closed`). The loop judges a price a leg against its market's feed, as built, and
+  liquidates at a price a market: the newest grid reading of the first leg's market and each other market's reading at
+  that grid time, or nothing this round where one is missing. `show` names each leg's market.
+
+**Tested.** `either_engine::legs_of_several_markets` (two markets of one committee: A behind its reserve and B in the
+position enter a position in each from marked orders, A's reserve keeping each market in its own row; a match of one
+unmarked order makes an unmarked position, refused by the merge with a marked one; the two merged across markets by
+nobody's signature; B's close at 12 KAS in the first market and 18 in the second, the end the rule's, applied, and its
+note leaving both rows of A's reserve by the payer of several legs, A's rows empty and B's 30 KAS in; C's reserve behind
+two markets merged, called at 12 and 25 KAS: the call's close the end at each market's price, a sompi less refused and
+both legs at the first market's price refused at the script, its note a claim of 45 KAS under the call, C's rows empty).
+`either_cli::legs_of_two_markets_from_files` (the commands: marked orders by default and one `--market-only`, the merge
+across markets, the unmarked position's merge refused, `position close --price` refused on two markets and `--prices
+12,18` stated, applied, the note leaving both rows; the third position closed alone, the rows empty).
+`either_watch_cli::the_loop_liquidates_at_a_price_a_market` (no liquidation with a reading of one market alone; at 13
+and 20 KAS A's loop states B's liquidation at both prices). Every earlier test of this form passes with the tool's
+orders now marked.
+
+| Script (changed) | Bytes, before and after | Deepest stack of 244 (m) |
+|---|---|---|
+| `KpfOrderPlaceBehind` | 919 to 916 | 70 |
+| `KpfOrderMatchBehind` | 3,155 to 3,178 | 128 |
+| `KpfOrderMatchBehindFee` | 3,298 to 3,317 | 139 |
+| `KpfResTakeLeg` | 2,427 to 2,425 | 147 |
+| `KpfResTakeLegFee` | 2,575 to 2,573 | 154 |
+| `KpfBiMergeBehind` | 2,902 to 2,970 | 188 |
+| `KpfBiMergeHoldingFeeBehind` | 3,061 to 3,111 | 197 |
+| `KpfBiNetHoldingFeeBehind` | 4,545 to 4,547 | 153 |
+| `KpfResApplyLeftManyBilateral` | 3,599 to 4,907 | 121 |
+| `KpfResApplyLeftFeeBilateral` | 5,095 to 6,397 | 124 |
+| `KpfResCallCloseBehind` | 4,952 to 5,530 | 114 |
+
+The payers grew by the row written once a leg (six unrolled), the call's close by an entry read once a leg. A call close
+of two legs: 7,404 bytes, compute mass 10,534, storage mass 123,356
+(`sizes_and_masses`, `a_call_closes_every_form`, printed). No other built script's bytes changed. **The library**: 125
+names, 128 outputs at one copy, 12 KAS a copy, as before (the genesis writes the same outputs: its mass does not change
+with the scripts' sizes); a library written before this step holds these eleven as they were, and the tool does not read
+it as this library.
+
+**Unsafe as built, of several markets.**
+- **A loss in one market is carried by a gain in another** within the one position (F13 of the bilateral form, accepted
+  there with the mark): a side in the position is liquidated on the whole, and a winner in one market is paid less where
+  the same counterparty lost more in another. Said to both sides before they sign (the mark's line).
+- **The end's answers are the built ones**: each price is answered by its own market's committee note, one note a market
+  at one grid time; a statement whose markets' notes do not all exist at that time can only be answered for the ones
+  that do (the stater picks a grid time where they do).
+- **The loop's liquidation needs every market's reading at one grid time**: a market whose feed lags delays it.
+- **The gate reads one row** (SC-2, as before): a reserve already short in another market's row takes entries.
+
+### Next, and how (after several markets)
+
+- **Short pages of this form's scripts** (step (l) of the brief): one page a script or a group of twins under
+  `docs/spec/scripts/`, and `docs/spec/forms.md`'s layout of the 249 bytes, the notes of kind 33 and the reserve of this
+  form (its basis' three uses, its bytes 84..93), from the scripts' headers and this paper.
+- **A review at the engine** of the call and several markets (as T40 was of the steps before), then testnet-10.
+
+**What only a node can show**: whether a node relays a call close of several markets (7,404 bytes) and a note of six
+legs applied by the grown payers (about 6,400 bytes of script), and their masses as measured.

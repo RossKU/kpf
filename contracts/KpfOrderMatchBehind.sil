@@ -52,8 +52,9 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     // second.
     int constant DISPUTE_MIN = 600;
     int constant WINDOW_MAX = 864000;
-    // What the count adds where side A's order takes a side behind, and
-    // where side B's does.
+    // What the count adds where both orders carry the mark, where side A's
+    // order takes a side behind, and where side B's does.
+    int constant MARK = 1000;
     int constant K_A = 10000;
     int constant K_B = 20000;
     // Where the terms have the maintenance rate, the terms' max delay, the
@@ -201,14 +202,16 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         }
 
         // The directions. The long order is 1 or 21 and the short one 2 or
-        // 22. A side in the position takes a side behind (21 or 22), and a
-        // side that faces a side behind takes one.
+        // 22, each 10 more with the mark. A side in the position takes a side
+        // behind (21 or 22), and a side that faces a side behind takes one.
         int ld = int(byte[8](l.slice(1, 9)));
         int sd = int(byte[8](s.slice(1, 9)));
-        require(ld == 1 || ld == 21);
-        require(sd == 2 || sd == 22);
-        if (ba == 0 || bb == 1) { require(ld == 21); }
-        if (bb == 0 || ba == 1) { require(sd == 22); }
+        require(ld % 10 == 1);
+        require(ld <= 31);
+        require(sd % 10 == 2);
+        require(sd <= 32);
+        if (ba == 0 || bb == 1) { require(ld > 20); }
+        if (bb == 0 || ba == 1) { require(sd > 20); }
 
         // Stray guard. The two are under one id, and the other objects of it
         // spent are the reserves, one a side behind.
@@ -321,8 +324,9 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         // The position. It is the output of the id after the reserves, with
         // one leg, A long n at x, and the two ids after the 183 bytes of a
         // bilateral position. It holds the margins and a least a side behind.
-        // Nothing is promised in it. Its count is one leg and each side's
-        // switch of what it faces. An order rests where it has units left.
+        // Nothing is promised in it. Its count is one leg, the mark where both
+        // orders carry it, and each side's switch of what it faces. An order
+        // rests where it has units left.
         int lr = 0;
         if (ll - n > 0) { lr = 1; }
         int sr = 0;
@@ -331,7 +335,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         {
             int ao = OpCovOutputIdx(id, nb);
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(z32 + t.slice(90, 174) + i9(n) + i9(1) + i9(x))));
-            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + K_A * (ld / 21) + K_B * (sd / 22)) + i9(0) + i9(0) + p33(lsid) + p33(ssid);
+            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + MARK * (((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(0) + i9(0) + p33(lsid) + p33(ssid);
             require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + mv), slotLen));
             require(tx.outputs[ao].value >= am + bm + BEHIND_LEAST * nb);
         }

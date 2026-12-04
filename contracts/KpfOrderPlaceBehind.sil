@@ -7,7 +7,8 @@ pragma silverscript ^0.1.0;
 // and:
 //   - the hash of its terms, its owner's key and the reserve behind its side
 //   - its direction: 1 long and 2 short where the other side is in the
-//     position, 21 and 22 the same where the other side may be behind
+//     position, 21 and 22 the same where the other side may be behind; 10
+//     more with the mark, which lets its position be merged across markets
 //   - left, its limit price, its margin and its tip
 //   - its counter margin, its margin cap, its min fill and its expiry
 // A side behind brings no margin. Its margin holds a least for each position
@@ -120,9 +121,11 @@ contract KpfOrderPlaceBehind(int init_version) {
         signedBy(s, byte[](owner));
 
         // The direction and the units. The order is long or short, 1 or 2, or
-        // 21 or 22 where it takes a side behind. It is of 1 to SIZE_MAX units,
-        // and its limit is above zero.
-        require(direction == 1 || direction == 2 || direction == 21 || direction == 22);
+        // 21 or 22 where it takes a side behind; 10 more with the mark. It is
+        // of 1 to SIZE_MAX units, and its limit is above zero.
+        require(direction % 10 >= 1);
+        require(direction % 10 <= 2);
+        require(direction <= 32);
         require(left > 0);
         require(left <= SIZE_MAX);
         require(price > 0);

@@ -2,8 +2,8 @@ pragma silverscript ^0.1.0;
 
 // KpfResCallCloseBehind closes a position of 249 bytes a side of which is
 // behind a called reserve. Anyone closes it, in one transaction and by no
-// statement, at the call's price of its market: one price for every position
-// of that reserve. It writes what an end of the position at that price
+// statement, each leg at the call's price of its market: one price a market
+// for every position of that reserve. It writes what an end at those prices
 // writes, with no fee: the note of the side behind, or of the side that loses
 // where both are behind, and the due of a side in the position to its key.
 // A holding fee is counted to the call's time. Under the call the note is a
@@ -15,7 +15,8 @@ pragma silverscript ^0.1.0;
 //       and 2. `form` is the position's terms and the root of its legs.
 //       `legs` are its legs, of 129 bytes where bit i of `mask` is set, else
 //       of 111. `s` is the side behind the called reserve. The call shows its
-//       time and its list of prices; `r` is the entry of the legs' market.
+//       time and its list of prices; `r` says the entry of each leg's market,
+//       two bits a leg from the first.
 //       The call is written again as it is.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
@@ -133,15 +134,12 @@ contract KpfResCallCloseBehind(int init_version) {
         require(cb.length <= 224);
         require(blake2b(i9(NOTE_TAG) + p33(byte[32](sid)) + i9(CALL) + i9(ctime) + p33(blake2b(cb))) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
         require(r >= 0);
-        require(56 * r + 56 <= cb.length);
-        byte[] en = cb.slice(56 * r, 56 * r + 56);
-        require(en.slice(40, 48) == z8);
-        int p = iAt(en, 48);
-        require(p > 0);
+        int rr = r;
 
-        // The legs. Their chain is the root. Each is of the entry's market
-        // and limit. Side A's gain at the call's price is what a long leg's
-        // units are worth at it less at its entry, the reverse for a short.
+        // The legs. Their chain is the root. Each is of its entry's market
+        // and limit, a price above nothing of no later day. Side A's gain at
+        // the call's prices is what a long leg's units are worth at its
+        // market's less at its entry, the reverse for a short.
         // A leg's holding fee is counted to the call's time: a day's fee by
         // the whole ticks from its clock, a million at the most, over a
         // thousand, rounded up; less to side A where it pays, more where it
@@ -156,6 +154,13 @@ contract KpfResCallCloseBehind(int init_version) {
             if (o < lg.length) {
                 int ln = 111 + 18 * ((mask / bit) % 2);
                 byte[] l1 = lg.slice(o, o + ln);
+                int q = rr % 4;
+                rr = rr / 4;
+                require(56 * q + 56 <= cb.length);
+                byte[] en = cb.slice(56 * q, 56 * q + 56);
+                require(en.slice(40, 48) == z8);
+                int p = iAt(en, 48);
+                require(p > 0);
                 require(l1.slice(1, 33) == en.slice(0, 32));
                 require(l1.slice(76, 84) == en.slice(32, 40));
                 root = blake2b(byte[](root) + l1);
@@ -186,6 +191,7 @@ contract KpfResCallCloseBehind(int init_version) {
             }
         }
         require(o == lg.length);
+        require(rr == 0);
         require(mask < bit);
         require(k == nl);
         require(root == byte[32](fm.slice(90, 122)));

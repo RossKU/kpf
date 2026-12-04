@@ -2,8 +2,8 @@ pragma silverscript ^0.1.0;
 
 // KpfResApplyLeftManyBilateral applies a note of several legs of a position of
 // 249 bytes to the reserve behind one of its sides. It is
-// KpfResApplyLeftBilateral of two to six legs of one market: the legs leave
-// the reserve's one row of that market from the side the reserve backs. What
+// KpfResApplyLeftBilateral of two to six legs: each leaves the reserve's row
+// of its market from the side the reserve backs, up to four rows. What
 // the note holds beyond its least comes into the reserve. What it asks is paid
 // as far as the reserve holds, nothing while it is called: to its key, or into
 // the payee's reserve by a note of that reserve with the same legs. What is
@@ -14,8 +14,9 @@ pragma silverscript ^0.1.0;
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, r, side,
 //         payee, key, asked)
 //       Anyone applies it. `legs` are the note's legs, 111 bytes each, whose
-//       chain is its root. `r` is their row and `side` the side the reserve
-//       backs. `payee` is a reserve's id, or 32 zero bytes where `key` is paid.
+//       chain is its root. `r` says each leg's row, two bits a leg from the
+//       first, and `side` the side the reserve backs. `payee` is a reserve's
+//       id, or 32 zero bytes where `key` is paid.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -105,10 +106,13 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         byte[] z32 = z8 + z8 + z8 + z8;
         require(mv.slice(34, 66) == z32);
 
-        // The legs. Two to LEGS_MAX futures legs of 111 bytes, of one market,
-        // committee, scale and limit. The reserve's units in a leg are its
-        // size where the side it backs is long, below zero where short. What
-        // the legs were entered at moves the same way. Their chain is `root`.
+        // The legs. Two to LEGS_MAX futures legs of 111 bytes. The reserve's
+        // units in a leg are its size where the side it backs is long, below
+        // zero where short. What the legs were entered at moves the same way.
+        // Their chain is `root`. Each leaves the row of its market, of its
+        // scale and limit: the row `r` says, two bits a leg from the first. It
+        // loses the reserve's units, its gross the size, not below nothing. A
+        // row left with nothing is the empty row.
         byte[] lg = byte[](legs);
         int k = lg.length / 111;
         require(lg.length == 111 * k);
@@ -116,15 +120,16 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         require(k <= LEGS_MAX);
         require(side == 1 || side == 2);
         require(asked >= 0);
-        byte[] head = lg.slice(0, 84);
+        require(r >= 0);
+        byte[] z9 = byte[](0x08) + z8;
+        byte[] empty = byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9;
         byte[32] root = byte[32](z32);
-        int u = 0;
+        int rr = r;
         int size = 0;
         int we = 0;
         for (i, 0, 6, 6) {
             if (i < k) {
                 byte[] l1 = lg.slice(111 * i, 111 * i + 111);
-                require(l1.slice(0, 84) == head);
                 root = blake2b(byte[](root) + l1);
                 int sc = iAt(l1, 67);
                 int sz = iAt(l1, 85);
@@ -136,17 +141,29 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
                 require(e > 0);
                 int fr = (sz % sc) * (e % sc);
                 int w = (sz / sc) * e + (sz % sc) * (e / sc) + fr / sc;
+                int du = sz;
                 if ((side == 1) == (dir == DIR_LONG)) {
-                    u = u + sz;
                     we = we + w;
                 } else {
-                    u = u - sz;
+                    du = 0 - sz;
                     if (fr % sc != 0) { w = w + 1; }
                     we = we - w;
                 }
                 size = size + sz;
+                int q = rr % 4;
+                rr = rr / 4;
+                byte[] row = rw.slice(105 * q, 105 * q + 105);
+                require(row.slice(0, 60) == l1.slice(0, 33) + empty.slice(33, 60));
+                require(row.slice(60, 78) == l1.slice(66, 84));
+                int rn = iAt(row, 79) - du;
+                int rg = iAt(row, 88) - sz;
+                require(rg >= 0);
+                byte[] hd = row.slice(0, 78);
+                if (rn == 0 && rg == 0 && row.slice(96, 105) == z9) { hd = empty; }
+                rw = rw.slice(0, 105 * q) + hd + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * q + 105, 420);
             }
         }
+        require(rr == 0);
 
         // The note. It is of the reserve's id, of this form, its root the
         // legs' chain. What it asks is nothing or more.
@@ -158,24 +175,8 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         require(OpInputCovenantId(n) == id);
         require(OpCovInputCount(id) == 2);
 
-        // The legs leave. Row `r` is their market's, of their scale and limit.
-        // It loses the reserve's units, its gross their sizes, not below
-        // nothing. A row left with nothing is the empty row. The ledger's sum
-        // of gross units loses the sizes, and what the legs were entered at
-        // leaves the basis.
-        require(r >= 0);
-        require(r <= 3);
-        byte[] z9 = byte[](0x08) + z8;
-        byte[] empty = byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9;
-        byte[] row = rw.slice(105 * r, 105 * r + 105);
-        require(row.slice(0, 60) == head.slice(0, 33) + empty.slice(33, 60));
-        require(row.slice(60, 78) == head.slice(66, 84));
-        int rn = iAt(row, 79) - u;
-        int rg = iAt(row, 88) - size;
-        require(rg >= 0);
-        byte[] hd = row.slice(0, 78);
-        if (rn == 0 && rg == 0 && row.slice(96, 105) == z9) { hd = empty; }
-        rw = rw.slice(0, 105 * r) + hd + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
+        // The ledger's sum of gross units loses the sizes, and what the legs
+        // were entered at leaves the basis.
         gb = i9(iAt(gb, 1) - size) + gb.slice(9, 69);
         int held = iAt(mv, 67);
         int owed = iAt(mv, 76);

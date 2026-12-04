@@ -131,9 +131,10 @@ contract KpfResTakeLegFee(int init_version) {
 
         // The owner's leave. Input jo is an object of the reserve's id, and it
         // holds the side's order of these terms, placed by the reserve's
-        // owner and naming this reserve. Its direction is the side's, taking a
-        // side behind where the other is behind. The units are within what it
-        // has left and its min fill, and the price within its limit.
+        // owner and naming this reserve. Its direction is the side's, with the
+        // mark or without, taking a side behind where the other is behind. The
+        // units are within what it has left and its min fill, and the price
+        // within its limit.
         byte[32] id = OpInputCovenantId(k);
         {
             require(jo != k);
@@ -142,8 +143,9 @@ contract KpfResTakeLegFee(int init_version) {
             byte[] f = byte[](of);
             require(byte[32](os.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(ORDER_TAG) + p33(blake2b(t)) + sm.slice(0, 33) + sm.slice(138, 171) + f));
             int od = iAt(f, 1);
-            require(od == s || od == s + 20);
-            if (nb == 2) { require(od == s + 20); }
+            require(od % 10 == s);
+            require(od <= s + 30);
+            if (nb == 2) { require(od > 20); }
             require(n > 0);
             require(n <= iAt(f, 10));
             require(n >= iAt(f, 64) || n == iAt(f, 10));

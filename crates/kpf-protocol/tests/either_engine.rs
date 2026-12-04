@@ -840,7 +840,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_660), ("KpfResWithdrawBilateral", 1_855), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_701), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 3_599), ("KpfBiMergeBehind", 2_902), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_575), ("KpfOrderMatchBehindFee", 3_298), ("KpfBiAnswerPriceHoldingFeeBehind", 1_636), ("KpfResApplyLeftFeeBilateral", 5_095), ("KpfBiMergeHoldingFeeBehind", 3_061), ("KpfBiNetHoldingFeeBehind", 4_545), ("KpfResTakeHandOver", 2_465), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResStateShortBilateral", 1_264), ("KpfResCallCloseBehind", 4_952), ("KpfResCallPayBilateral", 1_591)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_425), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_660), ("KpfResWithdrawBilateral", 1_855), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_701), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 4_907), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_573), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_636), ("KpfResApplyLeftFeeBilateral", 6_397), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 2_465), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResStateShortBilateral", 1_264), ("KpfResCallCloseBehind", 5_530), ("KpfResCallPayBilateral", 1_591)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -1905,4 +1905,114 @@ fn a_call_answered() {
     let f = coin(&w.c, 9_133);
     let b = eb::state_short_as(&w.lib, &other, &w.script("KpfResStateShortBilateral"), &st, &t.said(), w.payer(&w.c, &f)).unwrap();
     refused_at("a call on a reserve of the other form", &b, &w.keys, 1);
+}
+
+// ---------------------------------------------------------------- legs of several markets
+
+/// The match of `long` and `short` of the terms `tpl`, each reserve behind taking the leg in its row `row`: run.
+#[allow(clippy::too_many_arguments)]
+fn enter_in(w: &W, tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, row: usize, n: i64, x: i64) -> Entered {
+    let (t1, t2) = w.takes();
+    let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row, take: &t1 });
+    let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row, take: if a.is_some() { &t2 } else { &t1 } });
+    let f = coin(&w.f, 41);
+    let (bt, mb) = eb::match_behind(&w.lib, tpl, long, short, ba.as_ref(), bb.as_ref(), &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f)).expect("a match");
+    let sg = ok("a match", &bt, &w.keys);
+    w.note_stack("KpfOrderMatchBehind", &sg, 2);
+    let pos = find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000);
+    let ra = mb.a.map(|r| find(w, &sg, &r.hash(), r, 6_000));
+    let rb = mb.b.map(|r| find(w, &sg, &r.hash(), r, 6_000));
+    Entered { pos, ra, rb, sg }
+}
+
+/// Legs of several markets in one position of this form (docs/DESIGN-RESERVE-EITHER-SIDE.md, "Legs of several
+/// markets"), two markets of one committee. A behind its reserve against B in the position, a position in each market
+/// from orders that both carry the mark (an order without it makes a position without it): A's reserve keeps each
+/// market in its own row. The two are merged across markets; a position without the mark is not merged with them.
+/// B's close at a price a market is answered RIGHT and applied, and its note leaves both rows by the payer of several
+/// legs. A second reserve, C's, behind two markets merged, is called at a price a market: the call closes the position
+/// at each market's price, and its note leaves both of C's rows, a claim under the call.
+#[test]
+fn legs_of_several_markets() {
+    let w = world();
+    let n = 10 * SC;
+    let m2 = CMarket::testnet(w.cid.as_bytes(), [0xc1; 32]);
+    let t2 = BilateralTerms { market: m2.id(), price_max: m2.p.price_max, ..w.tpl() };
+    let marked = |o: EitherOrder| EitherOrder { direction: o.direction + 10, ..o };
+    let in2 = |o: EitherOrder| EitherOrder { tpl: t2.hash(), ..o };
+    let mut r = open(&w, &w.a, 300 * KAS, 9_400);
+    // The first market: A long 10 at 10 behind its reserve, B short in the position with 60 KAS.
+    let long = place(&w, &marked(order(&w, &w.a, Some(&r), 1, n, P10, 0, false)), 9_401);
+    let short = place(&w, &marked(order(&w, &w.b, None, 2, n, P10, 60 * KAS, true)), 9_402);
+    let e1 = enter(&w, &long, &short, Some(&r), None, n, P10);
+    assert_eq!(e1.pos.s.x.count % 10_000, 1_001, "both orders marked: the position carries the mark");
+    r = Opened { r: e1.ra.clone().unwrap(), seed: r.seed };
+    // The second market: B long 5 at 20 in the position with 40 KAS, A short behind the same reserve, in its second row.
+    let long = place(&w, &marked(in2(order(&w, &w.b, None, 1, n / 2, 2 * P10, 40 * KAS, true))), 9_403);
+    let short = place(&w, &marked(in2(order(&w, &w.a, Some(&r), 2, n / 2, 2 * P10, 0, false))), 9_404);
+    let e2 = enter_in(&w, &t2, &long, &short, None, Some(&r), 1, n / 2, 2 * P10);
+    r = Opened { r: e2.rb.clone().unwrap(), seed: r.seed };
+    assert_eq!((r.r.s.rows[0].gross, r.r.s.rows[1].gross), (n, n / 2), "each market in its own row of A's reserve");
+    // An order without the mark makes a position without it, which no merge joins to another market.
+    let plenty = i64::MAX / 4;
+    let ul = in2(order(&w, &w.b, None, 1, n / 2, 2 * P10, 40 * KAS, true));
+    let us = marked(in2(order(&w, &w.a, Some(&r), 2, n / 2, 2 * P10, 0, false)));
+    let m3 = either_match(&t2, &ul, plenty, &us, plenty, n / 2, 2 * P10).expect("a match").position;
+    assert_eq!(m3.x.count % 10_000, 1, "one order unmarked: the position unmarked");
+    assert!(Either::merged(&e1.pos.s, e1.pos.value as i64, 6_000, &m3, m3.pot(), 6_000, 6_000, By::Nobody).is_err(), "an unmarked position is not merged with a marked one");
+    // The merge across markets, by nobody: A long 10 at 10 in the first market and short 5 at 20 in the second.
+    let f = coin(&w.f, 9_410);
+    let (b, m) = eb::merge_behind(&w.lib, &e1.pos, &e2.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge across markets");
+    let sg = ok("two markets merged", &b, &w.keys);
+    w.note_stack("KpfBiMergeBehind", &sg, 1);
+    assert_eq!(m.x.count % 10_000, 1_002, "two legs, the mark kept");
+    let pos = find(&w, &sg, &m.hash(), m, 6_000);
+    // B closes at 12 KAS in the first market and 18 in the second: A gains 20 and 10.
+    let prices = [P10 * 12 / 10, P10 * 18 / 10];
+    let fb = coin(&w.b, 9_411);
+    let (b, st, tk, en) = eb::end_behind_at(&w.lib, &pos, &w.script(pos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_B, &prices, T0, w.payer(&w.b, &fb)).expect("a close at a price a market");
+    let sg = ok("a close of two markets", &b, &w.keys);
+    w.note_stack(pos.s.named("KpfBiStateBehind"), &sg, 1);
+    assert!(pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0).end_right(KIND_POSITION_CLOSE, &tk, &st.stater_key, &st.outs, st.held), "the end the rule writes at a price a market");
+    assert_eq!(en.note.asked, 0, "A wins: its note asks nothing");
+    let live = nth(&sg, 0, st, LANDED);
+    let f = coin(&w.f, 9_412);
+    let sa = ok("the close applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
+    let note = find(&w, &sa, &en.note.hash(), en.note, 6_600);
+    let held = r.r.s.held;
+    let (_, ap) = apply_legs(&w, &r.r, &note, &pos.s.x.legs, 9_413);
+    empty(&ap.reserve);
+    assert_eq!(ap.reserve.held, held + 30 * KAS + BEHIND_LEAST - NOTE_MIN, "B's loss in both markets, into A's reserve");
+    // C's reserve behind two markets, merged, called at 12 KAS in the first market and 25 in the second.
+    let mut c = open(&w, &w.c, 30 * KAS, 9_420);
+    let long = place(&w, &marked(order(&w, &w.b, None, 1, n, P10, 30 * KAS, true)), 9_421);
+    let short = place(&w, &marked(order(&w, &w.c, Some(&c), 2, n, P10, 0, false)), 9_422);
+    let c1 = enter(&w, &long, &short, None, Some(&c), n, P10);
+    c = Opened { r: c1.rb.clone().unwrap(), seed: c.seed };
+    let long = place(&w, &marked(in2(order(&w, &w.b, None, 1, n / 2, 2 * P10, 30 * KAS, true))), 9_423);
+    let short = place(&w, &marked(in2(order(&w, &w.c, Some(&c), 2, n / 2, 2 * P10, 0, false))), 9_424);
+    let c2 = enter_in(&w, &t2, &long, &short, None, Some(&c), 1, n / 2, 2 * P10);
+    c = Opened { r: c2.rb.clone().unwrap(), seed: c.seed };
+    let f = coin(&w.f, 9_425);
+    let (b, m) = eb::merge_behind(&w.lib, &c1.pos, &c2.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge across markets");
+    let sg = ok("C's two markets merged", &b, &w.keys);
+    let cpos = find(&w, &sg, &m.hash(), m, 6_000);
+    let call_at = [P10 * 12 / 10, P10 * 25 / 10];
+    let (cr, call) = c.r.s.called_at([call_at[0], call_at[1], 0, 0], T0, 0);
+    let rl = OLive { s: cr, op: op(9_430), ..c.r.clone() };
+    let cl = OLive { s: call, value: kpf_protocol::reserve::CALL_HOLD as u64, id: c.r.id, op: op(9_431), daa: 6_700 };
+    let f = coin(&w.f, 9_432);
+    let (b, e) = eb::call_close_behind(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, w.payer(&w.f, &f)).expect("a call close of two markets");
+    let g = cpos.s.x.trace_without_at(&call_at, 0, T0).last().unwrap().gain;
+    assert_eq!(e, cpos.s.end_of_gain(g, 0).unwrap(), "the end at the call's price of each market");
+    assert_eq!(e.note.asked, 45 * KAS, "B's gain: 20 KAS in the first market and 25 in the second");
+    let sg = ok("a call close of two markets", &b, &w.keys);
+    w.note_stack("KpfResCallCloseBehind", &sg, 1);
+    let forged = EitherEnd { note: EitherNote { asked: e.note.asked - 1, ..e.note }, ..e };
+    refused_at("a call close asking a sompi less", &eb::call_close_behind_as(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, 4, &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    refused_at("a call close of both legs at the first market's price", &eb::call_close_behind_as(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, 0, &e, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    let note = find(&w, &sg, &e.note.hash(), e.note, 6_800);
+    let (_, ap) = apply_legs(&w, &rl, &note, &cpos.s.x.legs, 9_433);
+    empty(&ap.reserve);
+    assert!(ap.paid == 0 && ap.claim.is_some_and(|(cl, _)| cl.asked == 45 * KAS), "under the call the note is a claim, nothing paid first");
 }

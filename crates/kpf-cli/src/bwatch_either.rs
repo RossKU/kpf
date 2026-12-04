@@ -935,7 +935,17 @@ fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
     if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(mine).unwrap_or(0) {
         return Ok(());
     }
-    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &vec![price; p.x.legs.len()], t0, en.l.f.amount as i64).is_err() {
+    // (A price a leg, each its market's reading at the one grid time: a position of several markets.)
+    let mut prices = vec![];
+    for l in &p.x.legs {
+        if l.market == p.x.legs[0].market {
+            prices.push(price);
+            continue;
+        }
+        let Some(x) = lines(w, &l.market, l.price_max, t0).and_then(|ls| ls.first().copied()) else { return Ok(()) };
+        prices.push(x);
+    }
+    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, en.l.f.amount as i64).is_err() {
         return Ok(());
     }
     if p.x.bond_of(mine) > w.bond_max {
@@ -946,7 +956,7 @@ fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
     b.command = "position liquidate".into();
     b.set("position", &en.path);
     b.set("side", if other == SIDE_A { "a" } else { "b" });
-    b.set("price", &fmt_kas(price as i128));
+    b.set("prices", &prices.iter().map(|x| fmt_kas(*x as i128)).collect::<Vec<_>>().join(","));
     b.set("t0", &t0.to_string());
     if let Some(d) = w.a.get("scripts") {
         if let Ok(Some(f)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with(&format!("script-{}.json", p.named("KpfBiStateBehind")))).max()) {
