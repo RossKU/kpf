@@ -692,19 +692,19 @@ fn reserve_takes_no_statement() {
     let sg = ok("the owner's withdrawal", &b, &w.keys);
     w.note_stack("KpfResWithdrawBilateral", &sg, 1);
     assert_eq!(next.held, 200 * KAS);
-    // While it backs a leg it keeps ten units at the price cap: refused at the script.
+    // While it backs a short leg it keeps ten units at the price cap less their entry: refused at the script.
     let ra = find(&w, &sg, &next.hash(), next, 6_000);
     let oa2 = Opened { r: ra, seed: oa.seed };
-    let long = place(&w, &order(&w, &w.a, Some(&oa2), 1, n, P10, 0, true), 903);
-    let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 904);
-    let e = enter(&w, &long, &short, Some(&oa2), None, n, P10);
-    let busy = e.ra.clone().unwrap();
+    let long = place(&w, &order(&w, &w.b, None, 1, n, P10, 20 * KAS, true), 903);
+    let short = place(&w, &order(&w, &w.a, Some(&oa2), 2, n, P10, 0, true), 904);
+    let e = enter(&w, &long, &short, None, Some(&oa2), n, P10);
+    let busy = e.rb.clone().unwrap();
     assert!(withdrawn(&busy.s, KAS).is_err());
     let f = coin(&w.a, 905);
     let forged = eb::withdraw_behind_as(&w.lib, &busy, &w.script("KpfResWithdrawBilateral"), KAS, &Reserve { held: busy.s.held - KAS, ..busy.s }, w.payer(&w.a, &f)).unwrap();
     refused_at("a withdrawal of a reserve that backs a leg", &forged, &w.keys, 1);
     // Once its leg left: made, all it holds.
-    let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_B, P10, 906);
+    let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, P10, 906);
     let (sg, a) = apply(&w, &busy, &note, Some(&w.tpl().leg(n, P10)), 908);
     let empty_r = find(&w, &sg, &a.reserve.hash(), a.reserve, 6_000);
     let f = coin(&w.a, 909);
@@ -809,7 +809,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 1_290), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_701), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 3_354), ("KpfBiMergeBehind", 2_902), ("KpfBiNetBehind", 2_869)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 919), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_427), ("KpfOrderMatchBehind", 3_155), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_218), ("KpfResWithdrawBilateral", 1_454), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_701), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 3_354), ("KpfBiMergeBehind", 2_902), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_575), ("KpfOrderMatchBehindFee", 3_298), ("KpfBiAnswerPriceHoldingFeeBehind", 1_636), ("KpfResApplyLeftFeeBilateral", 4_797), ("KpfBiMergeHoldingFeeBehind", 3_061), ("KpfBiNetHoldingFeeBehind", 4_545)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -928,7 +928,7 @@ fn a_part_withdrawn_while_legs_are_open() {
     let e = enter(&w, &long, &short, Some(&oa), None, n, P10);
     let r = e.ra.clone().expect("A's reserve");
     let keep = kept(&r.s).expect("counted");
-    assert_eq!(keep, 200 * KAS, "ten units at the limit of 20 KAS");
+    assert_eq!(keep, 100 * KAS, "a long leg's entry: its other side gains at most that, at a price of nothing");
     let most = r.s.held - keep;
     assert!(withdrawn(&r.s, most + 1).is_err());
     let f = coin(&w.a, 953);
@@ -1060,4 +1060,289 @@ fn several_legs_merged_netted_and_ended() {
     for name in ["KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResApplyLeftManyBilateral"] {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
+}
+
+// ---------------------------------------------------------------- the holding fee (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee")
+
+/// The fee book of `k` hundredths of a basis point a day (above nothing the long pays) of the world's terms.
+fn ft(w: &W, k: i64) -> FeeTerms {
+    FeeTerms { terms: w.tpl(), k }
+}
+
+/// The two copies of the fee's take.
+fn fee_takes(w: &W) -> (LibScript, LibScript) {
+    let v: Vec<&LibScript> = w.scripts.iter().filter(|s| s.s == "KpfResTakeLegFee").collect();
+    assert_eq!(v.len(), 2, "the library holds two copies of KpfResTakeLegFee");
+    (v[0].clone(), v[1].clone())
+}
+
+/// An order of the fee book `k`, landed at `daa` (its clock's part).
+#[allow(clippy::too_many_arguments)]
+fn place_fee(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64, k: i64, n: u32, daa: u64) -> OLive<EitherOrder> {
+    let o = EitherOrder { tpl: ft(w, k).hash(), ..order(w, owner, r, way, units, limit, margin, true) };
+    OLive { daa, ..place(w, &o, n) }
+}
+
+fn match_fee_built(w: &W, k: i64, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, n: i64, x: i64) -> kpf_protocol::error::Result<(OBuilt, eb::MatchedBehind)> {
+    let (t1, t2) = fee_takes(w);
+    let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
+    let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
+    let f = coin(&w.f, 40);
+    eb::match_behind_fee(&w.lib, &ft(w, k), long, short, ba.as_ref(), bb.as_ref(), &w.script("KpfOrderMatchBehindFee"), n, x, w.payer(&w.f, &f))
+}
+
+fn enter_fee(w: &W, k: i64, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, n: i64, x: i64) -> Entered {
+    let (bt, mb) = match_fee_built(w, k, long, short, a, b, n, x).expect("a fee match");
+    let sg = ok("a fee match", &bt, &w.keys);
+    w.note_stack("KpfOrderMatchBehindFee", &sg, 2);
+    for i in [4usize, 6].into_iter().filter(|i| *i < sg.tx.inputs.len() && sg.input_labels[*i] == "KpfResTakeLegFee") {
+        w.note_stack("KpfResTakeLegFee", &sg, i);
+    }
+    let pos = find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000);
+    let ra = mb.a.map(|r| find(w, &sg, &r.hash(), r, 6_000));
+    let rb = mb.b.map(|r| find(w, &sg, &r.hash(), r, 6_000));
+    Entered { pos, ra, rb, sg }
+}
+
+fn apply_fee(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[kpf_protocol::cross::XLeg], fees: &[Option<HoldingFee>], n: u32) -> (OSigned, Applied) {
+    let f = coin(&w.f, n);
+    let name = eb::payer_of_fees(legs.len(), fees);
+    let (b, a) = eb::apply_behind_fees(&w.lib, r, note, legs, fees, &w.script(name), w.payer(&w.f, &f)).expect("a note applied");
+    let sg = ok("a note of fee legs applied", &b, &w.keys);
+    w.note_stack(name, &sg, 1);
+    (sg, a)
+}
+
+/// Each cell entered on a fee book (either payer) and ended by each side: the fee counted to the end's time in its rows
+/// and paid in its note, the bound of the fee a reserve pays in its basis from the take to the leaving, every reserve
+/// back to empty.
+#[test]
+fn fee_cells_entered_and_ended() {
+    let w = world();
+    let n = 10 * SC;
+    let mut m = 4_000u32;
+    for k in [5_000i64, -5_000] {
+        for (ba, bb) in [(true, false), (false, true), (true, true)] {
+            for (side, p) in [(SIDE_A, P10 * 104 / 100), (SIDE_B, P10 * 97 / 100)] {
+                m += 20;
+                let oa = ba.then(|| open(&w, &w.a, 300 * KAS, m));
+                let ob = bb.then(|| open(&w, &w.b, 300 * KAS, m + 1));
+                // (The orders landed six ticks before the end's time.)
+                let long = place_fee(&w, &w.a, oa.as_ref(), 1, n, P10, 20 * KAS, k, m + 2, 500);
+                let short = place_fee(&w, &w.b, ob.as_ref(), 2, n, P10, 20 * KAS, k, m + 3, 495);
+                let e = enter_fee(&w, k, &long, &short, oa.as_ref(), ob.as_ref(), n, P10);
+                let f = e.pos.s.x.fee_of(0).expect("a fee leg");
+                assert_eq!(f.from, 500, "its clock is the later landing");
+                let leg = w.tpl().leg(n, P10);
+                for (s, r, o) in [(SIDE_A, e.ra.as_ref(), oa.as_ref()), (SIDE_B, e.rb.as_ref(), ob.as_ref())] {
+                    let (Some(r), Some(o)) = (r, o) else { continue };
+                    let pays = (s == SIDE_A) == (k > 0);
+                    let bound = if pays { f.day(&leg) * FEE_HELD_DAYS } else { 0 };
+                    let entered = if s == SIDE_A { worth(n, P10, SC) } else { -worth(n, P10, SC) };
+                    assert_eq!(r.s.basis, o.r.s.basis + entered + bound, "the basis holds the entry and the bound of the fee the reserve pays");
+                }
+                let (note, en, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, side, p, m + 4);
+                // (The end's gain counts the fee to its time: six ticks of the day's fee.)
+                let owed = f.paid_to(&leg, T0).0;
+                assert!(owed > 0);
+                let r = if en.note.side == SIDE_A { e.ra.as_ref().unwrap() } else { e.rb.as_ref().unwrap() };
+                let (_, a) = apply_fee(&w, r, &note, &[leg], &e.pos.s.x.fees, m + 6);
+                empty(&a.reserve);
+                if let Some((pn, pv)) = a.payee_note {
+                    let other = if en.note.side == SIDE_A { e.rb.as_ref().unwrap() } else { e.ra.as_ref().unwrap() };
+                    let sg = ok("the note again", &eb::apply_behind_fees(&w.lib, r, &note, &[leg], &e.pos.s.x.fees, &w.script("KpfResApplyLeftFeeBilateral"), w.payer(&w.f, &coin(&w.f, m + 6))).unwrap().0, &w.keys);
+                    let live = find(&w, &sg, &pn.hash(), pn, 6_700);
+                    let _ = en.fee;
+                    assert_eq!(live.value, pv as u64);
+                    let (_, b2) = apply_fee(&w, other, &live, &[leg], &e.pos.s.x.fees, m + 7);
+                    empty(&b2.reserve);
+                }
+            }
+        }
+    }
+}
+
+/// The fee a reserve pays is asked by its gate (its bound beside the row's requirement), and the one it is paid is not;
+/// its owner's withdrawal keeps the bound, the most each leg's other side can gain, to the sompi.
+#[test]
+fn fee_gate_and_withdrawal() {
+    let w = world();
+    let n = 10 * SC;
+    let leg = w.tpl().leg(n, P10);
+    let need = rate_up(worth(n, P10, SC), 500 + 50) + rate_up(worth(n, P10, SC), kpf_protocol::reserve::gross_rate_up(&terms()));
+    let day = HoldingFee { fee: ft(&w, 5_000).unit_at(P10).unwrap(), from: 0 }.day(&leg);
+    // A pays (long, a fee above nothing): its reserve holds the requirement and the bound less a sompi, then exactly.
+    for (held, takes) in [(need + day * FEE_HELD_DAYS - 1, false), (need + day * FEE_HELD_DAYS, true)] {
+        let oa = open(&w, &w.a, held, 4_600 + takes as u32 * 10);
+        let long = place_fee(&w, &w.a, Some(&oa), 1, n, P10, 0, 5_000, 4_602 + takes as u32 * 10, 6_000);
+        let short = place_fee(&w, &w.b, None, 2, n, P10, 20 * KAS, 5_000, 4_603 + takes as u32 * 10, 6_000);
+        if takes {
+            let e = enter_fee(&w, 5_000, &long, &short, Some(&oa), None, n, P10);
+            // The withdrawal keeps the leg's entry (a long's other side gains at most that) and the fee's bound: more
+            // than this reserve holds, so nothing is withdrawn.
+            let keep = kept(&e.ra.as_ref().unwrap().s).unwrap();
+            assert_eq!(keep, worth(n, P10, SC) + day * FEE_HELD_DAYS);
+            assert!(withdrawn(&e.ra.as_ref().unwrap().s, 1).is_err());
+            // A reserve of 300 KAS: what is above what it keeps is withdrawn, a sompi more refused at the script.
+            let oc = open(&w, &w.a, 300 * KAS, 4_640);
+            let l2 = place_fee(&w, &w.a, Some(&oc), 1, n, P10, 0, 5_000, 4_642, 6_000);
+            let s2 = place_fee(&w, &w.b, None, 2, n, P10, 20 * KAS, 5_000, 4_643, 6_000);
+            let r = enter_fee(&w, 5_000, &l2, &s2, Some(&oc), None, n, P10).ra.unwrap();
+            let keep = kept(&r.s).unwrap();
+            let f = coin(&w.a, 4_650);
+            let all = r.s.held - keep;
+            assert!(eb::withdraw_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), all + 1, w.payer(&w.a, &f)).is_err(), "the model refuses a sompi more");
+            let next = Reserve { held: r.s.held - all - 1, ..r.s };
+            refused_at("a sompi beyond what the reserve keeps", &eb::withdraw_behind_as(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), all + 1, &next, w.payer(&w.a, &f)).unwrap(), &w.keys, 1);
+            if all > 0 {
+                let (b, _) = eb::withdraw_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), all, w.payer(&w.a, &f)).unwrap();
+                let sg = ok("the withdrawal of what is above what it keeps", &b, &w.keys);
+                w.note_stack("KpfResWithdrawBilateral", &sg, 1);
+            }
+        } else {
+            assert!(match_fee_built(&w, 5_000, &long, &short, Some(&oa), None, n, P10).is_err(), "the model refuses the gate");
+            // Written as the model would with the gate passed: the engine refuses it at the take.
+            let (t1, _) = fee_takes(&w);
+            let ba = Behind { reserve: &oa.r, seed: oa.seed, row: 0, take: &t1 };
+            let m = either_match_fee(&ft(&w, 5_000), &long.s, long.value as i64, &short.s, short.value as i64, n, P10, 6_000).unwrap();
+            let mut ra = oa.r.s;
+            ra.rows[0] = kpf_protocol::reserve::ReserveRow::of(kpf_protocol::reserve::RowHead::of(&leg), n, n);
+            ra.basis = worth(n, P10, SC) + day * FEE_HELD_DAYS;
+            let f = coin(&w.f, 41);
+            let b = eb::match_built(&w.lib, &ft(&w, 5_000).bytes(), &long, &short, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), n, P10, &m, Some(&ra), None, Some((m.position.x.fee_of(0).unwrap().fee, 6_000)), w.payer(&w.f, &f)).unwrap();
+            refused_at("the gate of a fee the reserve pays", &b, &w.keys, 4);
+        }
+    }
+    // B is paid (short, a fee above nothing): its reserve's gate asks the requirement alone.
+    let ob = open(&w, &w.b, need, 4_700);
+    let long = place_fee(&w, &w.a, None, 1, n, P10, 20 * KAS, 5_000, 4_702, 6_000);
+    let short = place_fee(&w, &w.b, Some(&ob), 2, n, P10, 0, 5_000, 4_703, 6_000);
+    let e = enter_fee(&w, 5_000, &long, &short, None, Some(&ob), n, P10);
+    let rb = e.rb.unwrap();
+    assert_eq!(rb.s.basis, -worth(n, P10, SC), "a fee the reserve is paid is not counted");
+    assert_eq!(kept(&rb.s).unwrap(), worth(n, w.tpl().price_max, SC) - worth(n, P10, SC), "a short keeps its units at the limit less its entry");
+}
+
+/// The forms apart: the no-fee match does not open an order of a fee book, nor the fee's match one of no fee; the no-fee
+/// payer cannot show a fee leg; the no-fee merge refuses a position under the flag.
+#[test]
+fn fee_forms_apart() {
+    let w = world();
+    let n = 10 * SC;
+    let oa = open(&w, &w.a, 300 * KAS, 4_800);
+    let long = place_fee(&w, &w.a, Some(&oa), 1, n, P10, 0, 5_000, 4_802, 6_000);
+    let short = place_fee(&w, &w.b, None, 2, n, P10, 20 * KAS, 5_000, 4_803, 6_000);
+    assert!(either_match(&w.tpl(), &long.s, long.value as i64, &short.s, short.value as i64, n, P10).is_err(), "the no-fee match's model refuses a fee book's orders");
+    let plain_long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0, true), 4_804);
+    let plain_short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 4_805);
+    assert!(match_fee_built(&w, 5_000, &plain_long, &plain_short, Some(&oa), None, n, P10).is_err(), "the fee match's model refuses orders of no fee");
+    // The no-fee match shown the fee book's 210 bytes: refused at the match (its terms are typed 201).
+    let e = enter_fee(&w, 5_000, &long, &short, Some(&oa), None, n, P10);
+    assert!(e.pos.s.flagged() && e.pos.s.check().is_ok());
+    // The end's note of a fee leg: the no-fee payer cannot open its root.
+    let (note, _, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_B, P10 * 97 / 100, 4_810);
+    let leg = w.tpl().leg(n, P10);
+    assert!(kpf_protocol::either::apply(&e.ra.as_ref().unwrap().s, &note.s, &[leg], note.value as i64).is_err(), "the model refuses a fee leg shown as 111 bytes");
+    // Two fee positions: the no-fee merge refuses them by the count's flag, the fee's twin merges them, both signing.
+    let opened2 = Opened { r: e.ra.clone().unwrap(), seed: oa.seed };
+    let long2 = place_fee(&w, &w.a, Some(&opened2), 1, n, P10, 0, 5_000, 4_812, 6_000);
+    let short2 = place_fee(&w, &w.b, None, 2, n, P10, 20 * KAS, 5_000, 4_813, 6_000);
+    let e2 = enter_fee(&w, 5_000, &long2, &short2, Some(&opened2), None, n, P10);
+    let p1 = OLive { daa: 6_000, ..e.pos.clone() };
+    let f = coin(&w.f, 4_820);
+    assert!(eb::merge_behind(&w.lib, &p1, &e2.pos, &w.script("KpfBiMergeBehind"), By::Both, w.payer(&w.f, &f)).is_err(), "the no-fee merge's model refuses the flag");
+    let (b, one) = eb::merge_behind_fee(&w.lib, &p1, &e2.pos, &w.script("KpfBiMergeHoldingFeeBehind"), w.payer(&w.f, &f)).expect("the fee merge");
+    let sg = ok("two fee positions merged by both keys", &b, &w.keys);
+    w.note_stack("KpfBiMergeHoldingFeeBehind", &sg, 1);
+    assert_eq!(one.x.legs.len(), 2);
+    assert!(one.flagged() && one.x.fees.iter().all(|f| f.is_some()));
+}
+
+/// A merged fee position netted: the fees of the units that cancel paid at the net (the same signed fee: nothing on
+/// balance, no time read), the pieces' note applied by the fee's payer with their bounds, the rest of the position
+/// ended and every reserve empty; a row of a fee leg and its price answered by the twins.
+#[test]
+fn fee_net_rows_and_prices() {
+    let w = world();
+    let n = 10 * SC;
+    let oa = open(&w, &w.a, 400 * KAS, 4_900);
+    let k = 5_000;
+    let long = place_fee(&w, &w.a, Some(&oa), 1, n, P10, 0, k, 4_902, 500);
+    let short = place_fee(&w, &w.b, None, 2, n, P10, 30 * KAS, k, 4_903, 500);
+    let e1 = enter_fee(&w, k, &long, &short, Some(&oa), None, n, P10);
+    let ra1 = e1.ra.clone().unwrap();
+    // The second: A short (B long), A behind the same reserve.
+    let opened = Opened { r: ra1.clone(), seed: oa.seed };
+    let l2 = place_fee(&w, &w.b, None, 1, n / 2, P10, 30 * KAS, k, 4_905, 3_000);
+    let s2 = place_fee(&w, &w.a, Some(&opened), 2, n / 2, P10, 0, k, 4_906, 3_000);
+    let e2 = enter_fee(&w, k, &l2, &s2, None, Some(&opened), n / 2, P10);
+    let r_after = e2.rb.clone().unwrap();
+    let f = coin(&w.f, 4_910);
+    let p1 = OLive { daa: 6_000, ..e1.pos.clone() };
+    let (b, one) = eb::merge_behind_fee(&w.lib, &p1, &e2.pos, &w.script("KpfBiMergeHoldingFeeBehind"), w.payer(&w.f, &f)).expect("the fee merge, turned");
+    let sm = ok("merged, the second turned", &b, &w.keys);
+    let pos = find(&w, &sm, &one.hash(), one.clone(), 6_100);
+    // Opposite legs of the same signed fee (the long pays): nothing on balance, so no time is read; the earlier clock's
+    // units pay their fee to the later clock at the net.
+    let f = vec![KeyUtxo { daa: 6_300, ..fund_at(xk(&w.f), 4_911, 6_300) }];
+    let (b, after, note, least) = eb::net_behind_fee(&w.lib, &pos, &w.script("KpfBiNetHoldingFeeBehind"), 0, 1, 0, By::Nobody, w.payer(&w.f, &f)).expect("the fee net");
+    let sn = ok("a fee net", &b, &w.keys);
+    w.note_stack("KpfBiNetHoldingFeeBehind", &sn, 1);
+    assert_eq!(after.x.legs.len(), 1);
+    let nl = find(&w, &sn, &note.hash(), note, 6_300);
+    assert_eq!(nl.value, least as u64);
+    let pieces = pos.s.net_pieces(0, 1).unwrap();
+    let (sp, a) = apply_fee(&w, &r_after, &nl, &pieces, &pos.s.net_piece_fees(0, 1), 4_912);
+    let r_live = find(&w, &sp, &a.reserve.hash(), a.reserve, 6_400);
+    // (The leg left: the long's other half, its bound still in the basis.)
+    let left = after.x.legs[0];
+    let fl = after.x.fee_of(0).unwrap();
+    assert_eq!(a.reserve.rows[0].gross, left.size);
+    assert!(a.reserve.basis >= worth(left.size, left.entry, SC) + fl.day(&left) * FEE_HELD_DAYS, "the basis holds the leg left and its bound");
+    // A lie on the leg left: a close of B stated at the true price with A's gain raised; its row answered wrong by the
+    // fee's row twin, a right row's answer refused; the price answered right by the fee's price twin.
+    let pos2 = find(&w, &sn, &after.hash(), after.clone(), 6_300);
+    let (st, tk, en) = pos2.s.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, pos2.value as i64).unwrap();
+    let mut rows = tk.rows.clone();
+    rows[0].gain += 3 * KAS;
+    let tk2 = PosWithdraw { rows, ..tk.clone() };
+    let bound = pos2.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
+    let st2 = Statement { arg: tk2.arg(), ..st };
+    let fb = coin(&w.b, 4_920);
+    let bs = eb::state_behind(&w.lib, &pos2, &w.script("KpfBiStateBehind"), &st2, &tk2.said(), en.note.side, en.note.asked, w.payer(&w.b, &fb)).unwrap();
+    let ss = ok("a close with a row lied", &bs, &w.keys);
+    let live = nth(&ss, 0, st2, LANDED);
+    let fw = coin(&w.w, 4_921);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 1, w.payer(&w.w, &fw)).unwrap();
+    let sq = ok("its row disputed", &bp, &w.keys);
+    let q = nth(&sq, 0, q, DISPUTED);
+    let fc = coin(&w.c, 4_922);
+    let (ba, right) = eb::answer_row_fee_behind(&w.lib, &q, &bound, &tk2, 1, &w.script("KpfBiAnswerRowHoldingFee"), xk(&w.c), w.payer(&w.c, &fc), None).unwrap();
+    assert!(!right);
+    ok("the row of a fee leg answered wrong", &ba, &w.keys);
+    let (bf, _) = eb::answer_row_fee_behind(&w.lib, &q, &bound, &tk2, 1, &w.script("KpfBiAnswerRowHoldingFee"), xk(&w.c), w.payer(&w.c, &fc), Some(true)).unwrap();
+    refused_at("the lied row answered right", &bf, &w.keys, 1);
+    // The true close: its price disputed and answered right by the citation, through the fee's price twin.
+    let (note2, _, _) = end(&w, &pos2, KIND_POSITION_CLOSE, SIDE_B, P10, 4_930);
+    let live_st = {
+        let fb = coin(&w.b, 4_932);
+        let (b, st, tk, _) = eb::end_behind(&w.lib, &pos2, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_B, P10, T0, w.payer(&w.b, &fb)).unwrap();
+        let s = ok("the close again", &b, &w.keys);
+        (nth(&s, 0, st, LANDED), tk)
+    };
+    let fw = coin(&w.w, 4_933);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live_st.0, &w.script("KpfStmtDisputePoint"), xk(&w.w), 2, w.payer(&w.w, &fw)).unwrap();
+    let sq = ok("its price disputed", &bp, &w.keys);
+    let q = nth(&sq, 0, q, DISPUTED);
+    let cited = w.cited(P10);
+    let fc = coin(&w.c, 4_934);
+    let name = eb::price_twin_of(&bound, 0);
+    assert_eq!(name, "KpfBiAnswerPriceHoldingFeeBehind");
+    let (bc, right) = eb::answer_price_behind(&w.lib, &q, &bound, &live_st.1, &w.script(name), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &fc), None).unwrap();
+    assert!(right);
+    let sc = ok("the price of a fee leg answered right", &bc, &w.keys);
+    w.note_stack("KpfBiAnswerPriceHoldingFeeBehind", &sc, 1);
+    // The true close's note applied: A's reserve empty.
+    let (_, a2) = apply_fee(&w, &r_live, &note2, &after.x.legs, &after.x.fees, 4_940);
+    empty(&a2.reserve);
 }

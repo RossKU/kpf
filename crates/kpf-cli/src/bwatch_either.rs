@@ -11,7 +11,7 @@
 //! once on its change; a disputed point answered, lapsed or dismissed; a statement that stood applied (never one judged
 //! wrong); a note of the watched keys, or of a reserve of theirs, applied to its reserve.
 
-use kpf_protocol::bilateral::BilateralTerms;
+use kpf_protocol::bilateral::{BilateralTerms, FeeTerms, HoldingFee};
 use kpf_protocol::either::{self as ei, Either, EitherNote, EitherObj, EitherOrder, EitherRest};
 use kpf_protocol::either_build as eb;
 use kpf_protocol::reserve::Reserve;
@@ -58,6 +58,46 @@ pub(crate) fn match_made(p: &[Vec<u8>]) -> Option<(crate::bilateral_cmds::Book, 
     Some((crate::bilateral_cmds::Book::of(tpl), v))
 }
 
+/// What `KpfOrderMatchBehindFee` made, from its arguments (the terms' 210 bytes and the rest as `match_made`) and the
+/// fee's clock `from` (the takes beside it show it): the position with its fee leg and what rests of each order.
+pub(crate) fn match_made_fee(p: &[Vec<u8>], from: i64) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+    if p.len() < 14 {
+        return None;
+    }
+    let ft = FeeTerms::from_bytes(&p[3]).ok()?;
+    let th = ft.hash();
+    let long = EitherOrder::from_parts(th, b32(&p[4])?, b32(&p[5])?, &p[6]).ok()?;
+    let short = EitherOrder::from_parts(th, b32(&p[7])?, b32(&p[8])?, &p[9]).ok()?;
+    let plenty = i64::MAX / 4;
+    let m = ei::either_match_fee(&ft, &long, plenty, &short, plenty, num(&p[10])?, num(&p[11])?, from).ok()?;
+    let mut v = vec![either(EitherObj::Position(m.position))];
+    for r in [m.long_rest, m.short_rest] {
+        if let EitherRest::Order(o, _) = r {
+            v.push(either(EitherObj::Order(o)));
+        }
+    }
+    Some((crate::bilateral_cmds::Book::of(ft.terms), v))
+}
+
+/// The fee's clock a fee match's takes show (`KpfResTakeLegFee`'s last argument), any take of `tx`.
+pub(crate) fn fee_clock(tx: &Transaction) -> Option<i64> {
+    tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeLegFee").and_then(|(_, p)| num(p.get(16)?)))
+}
+
+/// Who signed a merge or a net of this form: each of its last two arguments a signature of the whole (its last byte 1)
+/// or 65 bytes of nothing.
+fn signers(p: &[Vec<u8>]) -> Option<ei::By> {
+    let n = p.len();
+    let signed = |b: &Vec<u8>| b.len() == 65 && b[64] == 1;
+    let (a, b) = (signed(p.get(n.checked_sub(2)?)?), signed(p.get(n - 1)?));
+    Some(match (a, b) {
+        (true, true) => ei::By::Both,
+        (false, false) => ei::By::Nobody,
+        (true, false) => ei::By::A,
+        (false, true) => ei::By::B,
+    })
+}
+
 /// What `KpfBiStateBehind` stated on `x` (its arguments `p`, the position holding `held`): the statement, the position
 /// as it binds it, what it says and the note its first entry writes (of the side `ns` its arguments name, asking `asked`).
 fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
@@ -82,28 +122,34 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
 /// the note, else the folder's.
 fn applied(p: &[Vec<u8>], l: &Loaded, items: &[&Loaded]) -> Vec<BilateralObj> {
     let mut v = vec![];
+    // (KpfResApplyLeftFeeBilateral shows its mask after the legs: one argument more.)
+    let o = (p.len() == 14) as usize;
     if p.len() < 13 {
         return v;
     }
     let Some(rs) = ei::reserve_of_parts(&p[3], &p[4], &p[5], &p[6]) else { return v };
-    if p[7].len() % 111 != 0 {
-        return v;
-    }
-    let Some(legs) = p[7].chunks(111).map(kpf_protocol::thin::leg_read).collect::<Option<Vec<_>>>() else { return v };
-    let (Some(side), Some(payee), Some(key), Some(asked)) = (num(&p[9]), b32(&p[10]), b32(&p[11]), num(&p[12])) else { return v };
-    let n = EitherNote { sid: rs.sid, root: if legs.is_empty() { ei::NONE } else { ei::chain_of(&legs) }, side, payee, key, asked };
+    let (legs, fees) = if p[7].is_empty() {
+        (vec![], vec![])
+    } else {
+        match (1..=ei::LEGS_MAX).find_map(|k| ei::legs_read(&p[7], k).filter(|(_, _, at)| *at == p[7].len())) {
+            Some((l, f, _)) => (l, if f.iter().any(|x| x.is_some()) { f } else { vec![] }),
+            None => return v,
+        }
+    };
+    let (Some(side), Some(payee), Some(key), Some(asked)) = (num(&p[9 + o]), b32(&p[10 + o]), b32(&p[11 + o]), num(&p[12 + o])) else { return v };
+    let n = EitherNote { sid: rs.sid, root: if legs.is_empty() { ei::NONE } else { ei::chain_fee(&legs, &fees) }, side, payee, key, asked };
     let h = n.hash();
     let value = std::iter::once(l).chain(items.iter().copied()).find(|x| matches!(&x.obj, BilateralObj::Either(EitherObj::Note { n: m, .. }) if m.hash() == h)).map(|x| x.f.amount as i64);
     let Some(value) = value else { return v };
     let mut all: Vec<&Loaded> = vec![l];
     all.extend(items.iter().copied());
-    let Ok(ap) = ei::apply(&rs, &n, &legs, value) else { return v };
+    let Ok(ap) = ei::apply_fees(&rs, &n, &legs, &fees, value) else { return v };
     v.push(either(EitherObj::Reserve { r: ap.reserve, seed: seed_of(&rs.sid, &all) }));
     if let Some((pn, _)) = ap.payee_note {
-        v.push(either(EitherObj::Note { n: pn, legs }));
+        v.push(either(EitherObj::Note { n: pn, legs, fees }));
     }
     if let Some((c, _)) = ap.claim {
-        v.push(either(EitherObj::Note { n: c, legs: vec![] }));
+        v.push(either(EitherObj::Note { n: c, legs: vec![], fees: vec![] }));
     }
     v
 }
@@ -137,6 +183,14 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
                 }
             }
         }
+        "KpfResTakeLegFee" if p.len() >= 17 => {
+            if let (Ok(ft), Some(seed), Some(side), Some(r), Some(n), Some(x), Some(fee), Some(from), Some(terms)) = (FeeTerms::from_bytes(&p[3]), b32(&p[7]), num(&p[9]), num(&p[10]), num(&p[13]), num(&p[14]), num(&p[15]), num(&p[16]), p[3].get(..90)) {
+                let f = HoldingFee { fee, from };
+                if let Some(after) = ei::reserve_of_parts(terms, &p[4], &p[5], &p[6]).and_then(|rs| ei::take_fee(&rs, side, &ft.terms.leg(n, x), Some(&f), r.max(0) as usize).ok()) {
+                    v.push(either(EitherObj::Reserve { r: after, seed }));
+                }
+            }
+        }
         "KpfResWithdrawBilateral" if p.len() >= 8 => {
             if let (Some(rs), Some(amount)) = (ei::reserve_of_parts(&p[3], &p[4], &p[5], &p[6]), num(&p[7])) {
                 if let Ok(after) = ei::withdrawn(&rs, amount) {
@@ -153,11 +207,11 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
 /// names its input (`name`, its arguments `args`) and the folder's objects `others`. A match spends the two orders and
 /// each reserve behind by its take: what every such copy of `tx` shows is a candidate of each.
 pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str, args: Option<&Vec<Vec<u8>>>, others: &[&Loaded]) -> Vec<BilateralObj> {
-    let args_of = |want: &str| args.filter(|_| name == want || name == want.replace("Behind", "LegsBehind") || name == want.replace("ApplyLeftBilateral", "ApplyLeftManyBilateral"));
+    let args_of = |want: &str| args.filter(|_| name == want || name == want.replace("Behind", "LegsBehind") || name == want.replace("ApplyLeftBilateral", "ApplyLeftManyBilateral") || name == want.replace("ApplyLeftBilateral", "ApplyLeftFeeBilateral"));
     let mut v = vec![];
     // (A merge of two positions of several legs: the one position of any two the folder holds, as KpfBiMergeBehind
     // writes it; the transaction's outputs say which.)
-    if name == "KpfBiMergeBehind" {
+    if name == "KpfBiMergeBehind" || name == "KpfBiMergeHoldingFeeBehind" {
         let ps: Vec<(&Either, i64, i64)> = std::iter::once(l).chain(others.iter().copied()).filter_map(|x| match &x.obj {
             BilateralObj::Either(EitherObj::Position(p)) => Some((p, x.f.amount as i64, x.f.daa.unwrap_or(0) as i64)),
             _ => None,
@@ -165,7 +219,8 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         for (i, a) in ps.iter().enumerate() {
             for (k, b) in ps.iter().enumerate() {
                 if i != k {
-                    if let Ok((one, _)) = Either::merged(a.0, a.1, a.2, b.0, b.1, b.2, i64::MAX, ei::By::Both) {
+                    let one = if name == "KpfBiMergeBehind" { Either::merged(a.0, a.1, a.2, b.0, b.1, b.2, i64::MAX, ei::By::Both) } else { Either::merged_fee(a.0, a.1, a.2, b.0, b.1, b.2, i64::MAX) };
+                    if let Ok((one, _)) = one {
                         v.push(either(EitherObj::Position(one)));
                     }
                 }
@@ -173,12 +228,15 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         }
         return v;
     }
-    if name == "KpfOrderMatchBehind" || name == "KpfResTakeLeg" {
+    if ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfOrderMatchBehindFee", "KpfResTakeLegFee"].contains(&name) {
         let mut items = vec![l];
         items.extend(others.iter().copied());
         for i in &tx.inputs {
-            if let Some((n, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfOrderMatchBehind" || *n == "KpfResTakeLeg") {
+            if let Some((n, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, _)| ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfResTakeLegFee"].contains(n)) {
                 v.extend(from_args(n, &p, &i.previous_outpoint, &items));
+            }
+            if let (Some((_, p)), Some(from)) = (spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfOrderMatchBehindFee"), fee_clock(tx)) {
+                v.extend(match_made_fee(&p, from).map(|(_, x)| x).unwrap_or_default());
             }
         }
         return v;
@@ -193,20 +251,30 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
                 v.extend(x.deposited(side, delta, l.f.daa.unwrap_or(0) as i64, i64::MAX).ok().map(|y| either(EitherObj::Position(y))));
             }
             if let Some((ns, asked)) = args_of("KpfBiCloseBothBehind").and_then(|p| Some((num(p.get(6)?)?, num(p.get(7)?)?))) {
-                v.extend(x.closed_both(ns, asked).ok().map(|n| either(EitherObj::Note { n, legs: x.x.legs.clone() })));
+                v.extend(x.closed_both(ns, asked).ok().map(|n| either(EitherObj::Note { n, legs: x.x.legs.clone(), fees: x.x.fees.clone() })));
             }
             // (Two legs set off: the position after, and the note of the two pieces.)
             if let Some((ia, ib)) = args_of("KpfBiNetBehind").and_then(|p| Some((num(p.get(6)?)?, num(p.get(7)?)?))) {
                 let (ia, ib) = (ia.max(0) as usize, ib.max(0) as usize);
                 if let (Ok((after, n, _, _)), Some(pieces)) = (x.netted(l.f.amount as i64, ia, ib, l.f.daa.unwrap_or(0) as i64, i64::MAX, ei::By::Both), x.net_pieces(ia, ib)) {
                     v.push(either(EitherObj::Position(after)));
-                    v.push(either(EitherObj::Note { n, legs: pieces.to_vec() }));
+                    v.push(either(EitherObj::Note { n, legs: pieces.to_vec(), fees: vec![] }));
+                }
+            }
+            // (The same of a position with a holding fee: who signed and `t` read from its arguments.)
+            if let Some(p) = args.filter(|_| name == "KpfBiNetHoldingFeeBehind") {
+                if let (Some(ia), Some(ib), Some(t), Some(by)) = (p.get(7).and_then(|b| num(b)), p.get(8).and_then(|b| num(b)), p.get(9).and_then(|b| num(b)), signers(p)) {
+                    let (ia, ib) = (ia.max(0) as usize, ib.max(0) as usize);
+                    if let (Ok((after, n, _, _)), Some(pieces)) = (x.netted_fee(l.f.amount as i64, ia, ib, t, l.f.daa.unwrap_or(0) as i64, i64::MAX, by), x.net_pieces(ia, ib)) {
+                        v.push(either(EitherObj::Position(after)));
+                        v.push(either(EitherObj::Note { n, legs: pieces.to_vec(), fees: x.net_piece_fees(ia, ib) }));
+                    }
                 }
             }
         }
         EitherObj::Statement { on, st, said, note } => {
             // (Applied: its note, with the leg; a late void writes the position again as `Bilateral::voided` does.)
-            v.push(either(EitherObj::Note { n: *note, legs: on.x.legs.clone() }));
+            v.push(either(EitherObj::Note { n: *note, legs: on.x.legs.clone(), fees: on.x.fees.clone() }));
             if let Some(d) = l.f.daa {
                 v.push(either(EitherObj::Position(Either { x: on.x.voided(st, d), ..on.clone() })));
             }
@@ -233,7 +301,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(delta) = args_of("KpfBackedDeposit").and_then(|p| num(p.get(6)?)) {
                 v.push(either(EitherObj::Reserve { r: Reserve { held: r.held + delta, ..*r }, seed: *seed }));
             }
-            for n in ["KpfResTakeLeg", "KpfResWithdrawBilateral"] {
+            for n in ["KpfResTakeLeg", "KpfResTakeLegFee", "KpfResWithdrawBilateral"] {
                 if let Some(p) = args_of(n) {
                     let mut items = vec![l];
                     items.extend(others.iter().copied());
@@ -244,6 +312,9 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         EitherObj::Order(_) => {
             if let Some(p) = args_of("KpfOrderMatchBehind") {
                 v.extend(match_made(p).map(|(_, x)| x).unwrap_or_default());
+            }
+            if let (Some(p), Some(from)) = (args.filter(|_| name == "KpfOrderMatchBehindFee"), fee_clock(tx)) {
+                v.extend(match_made_fee(p, from).map(|(_, x)| x).unwrap_or_default());
             }
         }
     }
@@ -280,7 +351,7 @@ pub(super) fn named_reserve(o: &BilateralObj, sids: &HashSet<[u8; 32]>) -> bool 
 /// it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
 fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
     let own: Vec<i64> = tk.rows.iter().map(|r| r.a).collect();
-    if let Some(pt) = on.wrong_point(st.kind, tk, &st.stater_key, &st.outs, st.held, &own).filter(|p| *p == 0 || p % 2 == 1) {
+    if let Some(pt) = on.wrong_point_at(st.kind, tk, &st.stater_key, &st.outs, st.held, &own, st.t0).filter(|p| *p == 0 || p % 2 == 1) {
         return Ok(Some((pt, if pt == 0 { "its end is not the rule's at its own price: undisputed, it takes from a reserve behind a side".into() } else { format!("its row {} is not the rule's", (pt + 1) / 2) })));
     }
     let g = on.x.t.g_bps + w.margin_bps;
@@ -420,7 +491,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                         let s = script(w, &en.l.lib, "KpfStmtApply", node)?;
                         let b = tb::bilateral_apply(&en.l.lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, payer(w, &c)).map_err(e)?;
                         println!("apply: {} stood its dispute period: its note of reserve {} written, to be applied to that reserve", en.path, &to_hex(&note.sid)[..16]);
-                        send(w, node, "statement apply", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Note { n: *note, legs: on.x.legs.clone() }), None), Made2::Script(1, "KpfStmtApply")]).map(|_| ())
+                        send(w, node, "statement apply", b, None, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Note { n: *note, legs: on.x.legs.clone(), fees: on.x.fees.clone() }), None), Made2::Script(1, "KpfStmtApply")]).map(|_| ())
                     });
                     if let Err(x) = r {
                         alarms.push(format!("{} was not applied: {x}", en.path));
@@ -473,13 +544,13 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 }
             }
             // ---- 5: a note that pays a watched key, or one into a reserve of theirs, applied to its reserve.
-            EitherObj::Note { n, legs } if keep && (w.me.contains(&n.key) || mine_reserve(&n.sid)) => {
+            EitherObj::Note { n, legs, fees } if keep && (w.me.contains(&n.key) || mine_reserve(&n.sid)) => {
                 let Some((ren, rs, seed)) = reserve_in(all, &n.sid) else {
                     alarms.push(format!("the note {} is of the reserve {}, whose file the folder does not hold: it is applied once the reserve is learnt (`--sync-dir`) or its file given", en.path, &to_hex(&n.sid)[..16]));
                     continue;
                 };
                 let value = en.l.f.amount as i64;
-                let ap = match ei::apply(&rs, n, legs, value) {
+                let ap = match ei::apply_fees(&rs, n, legs, fees, value) {
                     Ok(ap) => ap,
                     Err(x) => {
                         if n.is_claim() {
@@ -491,22 +562,22 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     }
                 };
                 let r = one_coin(pool).and_then(|c| {
-                    let s = script(w, &ren.l.lib, eb::payer_of(legs.len()), node)?;
-                    let b = eb::apply_behind_as(&ren.l.lib, &live(&ren.l, rs), &live(&en.l, *n), legs, &ap, &s, payer(w, &c)).map_err(e)?;
+                    let s = script(w, &ren.l.lib, eb::payer_of_fees(legs.len(), fees), node)?;
+                    let b = eb::apply_behind_fees_as(&ren.l.lib, &live(&ren.l, rs), &live(&en.l, *n), legs, fees, &ap, &s, payer(w, &c)).map_err(e)?;
                     println!("apply-note: {} to the reserve {}: it pays {} KAS{}", en.path, &to_hex(&n.sid)[..16], fmt_kas(ap.paid as i128), ap.claim.map(|(c, _)| format!("; the rest, {} KAS, a claim to the key", fmt_kas(c.asked as i128))).unwrap_or_default());
                     let sg_tx_at = |b: &kpf_protocol::oracle_build::OBuilt, h: &[u8; 32]| b.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&ren.l.lib, h));
                     let mut made = vec![Made2::Obj(sg_tx_at(&b, &ap.reserve.hash()).unwrap_or(0), either(EitherObj::Reserve { r: ap.reserve, seed }), None)];
                     if let Some((pn, _)) = ap.payee_note {
                         if let Some(i) = sg_tx_at(&b, &pn.hash()) {
-                            made.push(Made2::Obj(i, either(EitherObj::Note { n: pn, legs: legs.clone() }), None));
+                            made.push(Made2::Obj(i, either(EitherObj::Note { n: pn, legs: legs.clone(), fees: fees.clone() }), None));
                         }
                     }
                     if let Some((cl, _)) = ap.claim {
                         if let Some(i) = sg_tx_at(&b, &cl.hash()) {
-                            made.push(Made2::Obj(i, either(EitherObj::Note { n: cl, legs: vec![] }), None));
+                            made.push(Made2::Obj(i, either(EitherObj::Note { n: cl, legs: vec![], fees: vec![] }), None));
                         }
                     }
-                    made.push(Made2::Script(1, eb::payer_of(legs.len())));
+                    made.push(Made2::Script(1, eb::payer_of_fees(legs.len(), fees)));
                     send(w, node, "reserve apply-note", b, None, &ren.l.lib, &made).map(|_| ())
                 });
                 if let Err(x) = r {
@@ -727,7 +798,7 @@ mod tests {
         let made = made_of(&sn.tx, &loaded(&o3), &[], &[]).expect("its spender is read");
         let pieces = one.net_pieces(0, 1).unwrap().to_vec();
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Position(p)) if *p == after)), "the position after: {made:?}");
-        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Note { n, legs }) if *n == note && *legs == pieces)), "the note of the pieces: {made:?}");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Note { n, legs, .. }) if *n == note && *legs == pieces)), "the note of the pieces: {made:?}");
         assert_eq!(after.fixed(), after.x.fixed_hash(), "one leg left: the fixed part of one leg");
     }
 }

@@ -4,9 +4,11 @@ pragma silverscript ^0.1.0;
 // its owner, at once and by no statement, while it owes nothing. Such a
 // reserve takes no statement, for its dispute period is nothing
 // (KpfResOpenBilateral), so no call and no stated withdrawal is ever written
-// of it. While it backs legs it keeps what every unit it backs is worth at its
-// market's limit: no price is entered or stated above that limit, so no side
-// facing it can gain more. No gain of the reserve is counted, so nothing it
+// of it. While it backs legs it keeps the most every leg's other side can
+// gain: what a leg it is long was entered at, and what a leg it is short is
+// worth at its market's limit less its entry. No price is entered or stated
+// above that limit. Its basis holds the entries and the bound of each fee it
+// pays, so it keeps both. No gain of the reserve is counted, so nothing it
 // would collect from a side that cannot pay lets a coin out.
 //
 // Entries:
@@ -89,24 +91,30 @@ contract KpfResWithdrawBilateral(int init_version) {
         require(mv.slice(76, 84) == z8);
         require(mv.slice(130, 138) == z8);
 
-        // What it keeps. Each row's gross units are worth at most this much at
-        // the market's limit. The ledger's sum of gross units is the rows', so
-        // no unit is counted elsewhere.
+        // What it keeps. The basis is what its legs were entered at, a long
+        // leg's above nothing and a short's below, and the bounds of the fees
+        // it pays. To it each row adds its short units worth at the market's
+        // limit, half of its gross less its net. The ledger's sum of gross
+        // units is the rows', so no unit is counted elsewhere.
         byte[] rw = byte[](rows);
-        int keep = 0;
+        int keep = int(byte[8](mv.slice(121, 129)));
         int gs = 0;
         for (i, 0, 4, 4) {
             int sc = int(byte[8](rw.slice(105 * i + 61, 105 * i + 69)));
             int pm = int(byte[8](rw.slice(105 * i + 70, 105 * i + 78)));
+            int nt = int(byte[8](rw.slice(105 * i + 79, 105 * i + 87)));
             int g = int(byte[8](rw.slice(105 * i + 88, 105 * i + 96)));
             require(g >= 0);
+            require(g - nt >= 0);
             gs = gs + g;
-            if (g > 0) {
+            int sh = (g - nt) / 2;
+            if (sh > 0) {
                 require(sc > 0);
-                keep = keep + (g / sc) * pm + (g % sc) * (pm / sc) + ((g % sc) * (pm % sc)) / sc;
+                keep = keep + (sh / sc) * pm + (sh % sc) * (pm / sc) + ((sh % sc) * (pm % sc)) / sc;
             }
         }
         require(int(byte[8](gb.slice(1, 9))) == gs);
+        if (keep < 0) { keep = 0; }
 
         // The amount. It is above nothing, and the reserve holds what it keeps
         // after it.

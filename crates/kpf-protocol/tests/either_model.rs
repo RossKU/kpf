@@ -369,8 +369,8 @@ fn objects_read_back() {
         EitherObj::Position(p.clone()),
         EitherObj::Statement { on: on.clone(), st, said: tk.said(), note: e.note },
         EitherObj::Pointed { on: on.clone(), q: kpf_protocol::thin::Pointed { st, disputer: key(9), point: 2 }, said: tk.said(), note: e.note },
-        EitherObj::Note { n: e.note, legs: vec![p.x.legs[0]] },
-        EitherObj::Note { n: EitherNote { sid: ra.sid, root: NONE, side: 0, payee: NONE, key: key(2), asked: KAS }, legs: vec![] },
+        EitherObj::Note { n: e.note, legs: vec![p.x.legs[0]], fees: vec![] },
+        EitherObj::Note { n: EitherNote { sid: ra.sid, root: NONE, side: 0, payee: NONE, key: key(2), asked: KAS }, legs: vec![], fees: vec![] },
     ];
     for o in &objs {
         let b = o.encode();
@@ -382,6 +382,6 @@ fn objects_read_back() {
     let other = EitherNote { asked: e.note.asked + 1, ..e.note };
     let wrong = EitherObj::Statement { on, st, said: tk.said(), note: other }.encode();
     assert!(EitherObj::decode(&wrong[1..]).is_err(), "a note that is not the statement's first entry");
-    let stray = EitherObj::Note { n: e.note, legs: vec![kpf_protocol::cross::XLeg { size: 3, ..p.x.legs[0] }] }.encode();
+    let stray = EitherObj::Note { n: e.note, legs: vec![kpf_protocol::cross::XLeg { size: 3, ..p.x.legs[0] }], fees: vec![] }.encode();
     assert!(EitherObj::decode(&stray[1..]).is_err(), "a leg that is not the note's root");
 }

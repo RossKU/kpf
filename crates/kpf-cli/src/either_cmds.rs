@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use kaspa_consensus_core::tx::Transaction;
-use kpf_protocol::bilateral::{stater_of, BilateralObj, BilateralTerms, PosWithdraw, Pointed, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
+use kpf_protocol::bilateral::{stater_of, BilateralObj, BilateralTerms, FeeTerms, HoldingFee, PosWithdraw, Pointed, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
 use kpf_protocol::either::*;
@@ -45,6 +45,10 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
                    behind your reserve at THAT order's limit, then the match (with no --dir: your order at your limit)
   order place --takes-behind --margin KAS ...   my side in the position, taking a side behind (an order of tag 32);
                    without --takes-behind an order is of tag 26: coins only, never facing a side behind
+  order place ... --fee-bps N   either side, in a fee book: N basis points of the entry's notional a day is what this
+                   side pays (below zero, what it is paid); a side behind that pays keeps in its reserve, while the leg
+                   is open, thirty days of the fee from the leg's clock; `buy`/`sell --fee-bps N`
+                   meet that book alone; `order match` of a fee book takes copies of KpfResTakeLegFee (--take)
   order match --long F --short G [--reserve R]... [--take T]... [--units U] [--price P]   two orders of tag 32, a
                    copy of KpfResTakeLeg (--take) and the reserve's file (--reserve) for each side behind
   position close|liquidate --position P --side a|b --price X --t0 T   a statement on a position with a side behind
@@ -53,15 +57,17 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
   statement apply|dispute|answer --statement S   its application, its dispute, the answer of its point 0
   reserve apply-note --note N --reserve R   the note an end wrote, applied to its reserve
   reserve deposit --reserve R --amount KAS   its owner adds to what it holds (KpfBackedDeposit, its signature)
-  reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond what every unit it
-                   backs is worth at its market's limit, while it owes nothing (no gain of its own is counted).
-                   Nobody states anything on such a reserve
+  reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond the most each leg's
+                   other side can gain (a short leg at its market's limit) and thirty days of every fee it pays, while
+                   it owes nothing (no gain of its own is counted). Nobody states anything on such a reserve
   position merge --position P --with Q [--alone | --both]   two positions of the same two keys and reserves made
-                   one, of several legs (KpfBiMergeBehind); who signs as for a bilateral merge
+                   one, of several legs (KpfBiMergeBehind); who signs as for a bilateral merge; with a holding fee
+                   both sign (KpfBiMergeHoldingFeeBehind)
   leg net --position P --legs I,J [--alone | --both]   two legs of opposite directions set off by the smaller's size
-                   (KpfBiNetBehind); the note of the two pieces is applied with `reserve apply-note`
-  Not built, refused: a call on such a reserve, a hand-over, an offer, a
-  holding fee, a withdrawal from the position, a mark, a refund of such an order.
+                   (KpfBiNetBehind; with a holding fee KpfBiNetHoldingFeeBehind, the fees of the units that cancel paid
+                   at the net); the note of the two pieces is applied with `reserve apply-note`
+  Not built, refused: a call on such a reserve, a hand-over, an offer, a withdrawal
+  from the position, a mark, a refund of such an order.
 ";
 
 /// The one wording of what this piece does not build.
@@ -149,12 +155,12 @@ fn reserve_at(path: &str, node: &mut N, net: Network) -> R<(Got, Reserve, [u8; 3
     }
 }
 
-fn order_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherOrder, BilateralTerms)> {
+fn order_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherOrder, bc::Book)> {
     let v = read_json(path)?;
     let (g, o) = got(path, node, net)?;
     let EitherObj::Order(o) = o else { return Err(format!("{path} is not the file of an order of tag 32")) };
     let hex = v.get("template").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `template`: the terms of the order's hash are not known (`registry sync --market FILE` keeps them)"))?;
-    let t = BilateralTerms::from_bytes(&from_hex(hex).map_err(e)?).map_err(e)?;
+    let t = bc::Book::read(&from_hex(hex).map_err(e)?).map_err(e)?;
     if t.hash() != o.tpl {
         return Err(format!("{path}: the terms are not the order's"));
     }
@@ -180,9 +186,9 @@ fn statement_at(path: &str, node: &mut N, net: Network) -> R<(Got, Statement, Po
     Ok((g, st, tk, on, q, n))
 }
 
-fn note_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherNote, Vec<XLeg>)> {
+fn note_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherNote, Vec<XLeg>, Vec<Option<HoldingFee>>)> {
     match got(path, node, net)? {
-        (g, EitherObj::Note { n, legs }) => Ok((g, n, legs)),
+        (g, EitherObj::Note { n, legs, fees }) => Ok((g, n, legs, fees)),
         _ => Err(format!("{path} is not the file of a note of this form")),
     }
 }
@@ -221,11 +227,11 @@ pub(crate) fn file_fields(o: &EitherObj, v: &mut Value) {
 /// What a transaction made of this form, written as a file.
 enum Made {
     Reserve(usize, Reserve, [u8; 32]),
-    Order(usize, EitherOrder, BilateralTerms),
+    Order(usize, EitherOrder, bc::Book),
     Position(usize, Either),
     Statement(usize, Statement, Vec<u8>, Either, EitherNote),
     Pointed(usize, Pointed, Vec<u8>, Either, EitherNote),
-    Note(usize, EitherNote, Vec<XLeg>),
+    Note(usize, EitherNote, Vec<XLeg>, Vec<Option<HoldingFee>>),
 }
 
 /// The files of what `tx` made, written as every bilateral object's are (`bilateral_cmds::write_bilateral`).
@@ -235,11 +241,11 @@ fn write_made(tx: &Transaction, made: &[Made], lib: &[u8; 32], net: Network, dir
         .iter()
         .map(|m| match m {
             Made::Reserve(i, r, seed) => Made2::Obj(*i, x(EitherObj::Reserve { r: *r, seed: *seed }), None),
-            Made::Order(i, o, t) => Made2::Obj(*i, x(EitherObj::Order(*o)), Some(bc::Book::of(*t))),
+            Made::Order(i, o, t) => Made2::Obj(*i, x(EitherObj::Order(*o)), Some(*t)),
             Made::Position(i, p) => Made2::Obj(*i, x(EitherObj::Position(p.clone())), None),
             Made::Statement(i, st, said, on, n) => Made2::Obj(*i, x(EitherObj::Statement { on: on.clone(), st: *st, said: said.clone(), note: *n }), None),
             Made::Pointed(i, q, said, on, n) => Made2::Obj(*i, x(EitherObj::Pointed { on: on.clone(), q: *q, said: said.clone(), note: *n }), None),
-            Made::Note(i, n, legs) => Made2::Obj(*i, x(EitherObj::Note { n: *n, legs: legs.clone() }), None),
+            Made::Note(i, n, legs, fees) => Made2::Obj(*i, x(EitherObj::Note { n: *n, legs: legs.clone(), fees: fees.clone() }), None),
         })
         .collect();
     bc::write_bilateral(tx, &m2, lib, net, dir)
@@ -302,8 +308,8 @@ fn reserve_open(a: &Args) -> R<()> {
 /// `order place --reserve MINE` / `--takes-behind`, and `buy`/`sell --reserve MINE` (`buy` some: the direction).
 fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let net = net_of(a, &["market", "direction", "units", "price", "margin", "tip", "counter-margin-bps", "margin-cap-bps", "min-fill", "expiry", "positions", "coins-only", "takes-behind", "reserve", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "dispute-period", "bond-bps", "fee-bps", "market-only", "apart"])?;
-    if a.has("fee-bps") || a.has("market-only") || a.has("apart") {
-        return Err(not_built("a holding fee, a mark or a key apart on an order of tag 32"));
+    if a.has("market-only") || a.has("apart") {
+        return Err(not_built("a mark or a key apart on an order of tag 32"));
     }
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
@@ -314,6 +320,11 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
         (Some(false), _) | (None, Some("short")) => SHORT,
         (None, w) => return Err(format!("--direction is long or short, not `{}`", w.unwrap_or(""))),
     };
+    // (A fee book: what this side pays a day, the one reader of `--fee-bps`; the books the market names, unless --force.)
+    let book = bc::Book { terms: tpl, k: FeeTerms::k_of(way == LONG, crate::entrance::fee_bps_signed(a, true)?.unwrap_or(0)) };
+    if book.k != 0 && !a.has("force") && !bc::market_books(a.need("market")?)?.contains(&book.k) {
+        return Err(format!("REFUSED: the market names no fee book of {} bp a day (`fee_book_bps` in its file). --force places it all the same", crate::entrance::bp2(book.k.abs())));
+    }
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let reserve = match a.get("reserve") {
         Some(p) => Some(reserve_at(p, &mut node, net)?),
@@ -338,10 +349,13 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let margin = if behind { BEHIND_LEAST * int_or(a, "positions", 1)?.max(1) } else { price(a, "margin")? };
     let tip = if a.has("tip") { price(a, "tip")? } else { 0 };
     let min_fill = if a.has("min-fill") { parse_amount(a.need("min-fill")?, scale)? } else { 0 };
-    let o = EitherOrder { tpl: tpl.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry: int_or(a, "expiry", 0)? };
+    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry: int_or(a, "expiry", 0)? };
     o.check().map_err(e)?;
     if behind {
         println!("your side behind reserve {}: it brings {} KAS, one least of 1 KAS for each position it enters, and no margin", &to_hex(&o.sid)[..16], fmt_kas(margin as i128));
+    }
+    for line in fee_told(&book, way == LONG, behind, left, o.price) {
+        println!("{line}");
     }
     let lib = match &reserve {
         Some((g, _, _)) => g.lib,
@@ -351,11 +365,28 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let s = bc::script_in(a, &lib, "KpfOrderPlaceBehind", &mut node, net)?;
     let b = eb::place_behind(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
-    let paths = done(a, "order place (KpfOrderPlaceBehind)", &sg, net, &mut node, &lib, &[Made::Order(0, o, tpl)], &[Made2::Script(1, "KpfOrderPlaceBehind"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
+    let paths = done(a, "order place (KpfOrderPlaceBehind)", &sg, net, &mut node, &lib, &[Made::Order(0, o, book)], &[Made2::Script(1, "KpfOrderPlaceBehind"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
     if buy.is_some() {
         println!("NOTE: with no --dir (the book) `{}` with your reserve places this order at your limit and matches nothing: `order match` matches it with an order of tag 32", if buy == Some(true) { "buy" } else { "sell" });
     }
     Ok(paths)
+}
+
+/// What a side of a fee book is told before it signs (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee"): what it
+/// pays or is paid a day at its limit, when the fee is paid, and where it is behind and pays, what its reserve keeps.
+fn fee_told(book: &bc::Book, long: bool, behind: bool, units: i64, limit: i64) -> Vec<String> {
+    let Some(ft) = book.fee() else { return vec![] };
+    let mine = book.mine(long);
+    let unit = ft.unit_at(limit).map(|u| u.abs()).unwrap_or(0);
+    let day = kpf_protocol::bilateral::worth(units, unit, ft.terms.scale);
+    let mut v = vec![format!("A HOLDING FEE (a fee book of {} bp a day): you {} {} bp of the entry's notional a day, {} KAS a day at your limit for these units (the match's price sets it), counted from the later order's landing; it is paid where the leg leaves (a close, a liquidation, a close by both, a net), in the end's gain; one signed number the two sides agree, the same rule whoever keeps a reserve", crate::entrance::bp2(ft.k.abs()), if mine > 0 { "pay" } else { "are paid" }, crate::entrance::bp2(mine.abs()), fmt_kas(day as i128))];
+    if behind && mine > 0 {
+        v.push(format!("  your reserve keeps, while the leg is open, thirty days of the fee, about {} KAS (its gate asks it at the entry, and your withdrawal leaves it); the fee counts on after them", fmt_kas((day as i128) * kpf_protocol::either::FEE_HELD_DAYS as i128)));
+    }
+    if mine < 0 {
+        v.push("  what you are paid is in your gain: from a reserve behind the other side as far as it holds, thirty days of it held there from the leg's clock (beyond them it is paid as far as that reserve holds, and its owner's withdrawal can take what would pay it: close and enter again to have thirty days held anew); from a side in the position as far as its margin goes".into());
+    }
+    v
 }
 
 /// The max delay, a dispute period of nothing and the bond rate, as a reserve of this form's id is of them (27 bytes).
@@ -372,7 +403,7 @@ fn withdraw(a: &Args) -> R<()> {
     let keep = kpf_protocol::either::kept(&r).ok_or("REFUSED: the reserve's rows are beyond what is counted")?;
     let amount = if a.has("amount") { price(a, "amount")? } else { r.held - keep };
     if keep > 0 {
-        println!("the reserve backs legs: it keeps {} KAS, what every unit it backs is worth at its market's limit (no gain of its own is counted)", fmt_kas(keep as i128));
+        println!("the reserve backs legs: it keeps {} KAS, the most each leg's other side can gain (a leg it is long, its entry; one it is short, its worth at its market's limit less its entry) and thirty days of every fee it pays; no gain of its own is counted", fmt_kas(keep as i128));
     }
     kpf_protocol::either::withdrawn(&r, amount).map_err(|x| format!("REFUSED: {x}"))?;
     let s = bc::script_in(a, &g.lib, "KpfResWithdrawBilateral", &mut node, net)?;
@@ -425,11 +456,14 @@ fn cancel(a: &Args) -> R<()> {
 fn match_cmd(a: &Args) -> R<()> {
     let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script"])?;
     let mut node = connect(a)?;
-    let (gl, long, tl) = order_at(a.need("long")?, &mut node, net)?;
+    let (gl, long, bl) = order_at(a.need("long")?, &mut node, net)?;
     let (gs, short, ts) = order_at(a.need("short")?, &mut node, net)?;
-    if tl != ts {
-        return Err("REFUSED: the two orders are of other terms".into());
+    if bl != ts {
+        return Err("REFUSED: the two orders are of other terms, or of two fee books".into());
     }
+    let tl = bl.terms;
+    let fee = bl.fee();
+    let (mname, tname) = if fee.is_some() { ("KpfOrderMatchBehindFee", "KpfResTakeLegFee") } else { ("KpfOrderMatchBehind", "KpfResTakeLeg") };
     let lib = gl.lib;
     let n = if a.has("units") { parse_amount(a.need("units")?, tl.scale)? } else { long.left.min(short.left) };
     // (The price: the limit of the order that landed first, as a bilateral match takes it.)
@@ -443,11 +477,11 @@ fn match_cmd(a: &Args) -> R<()> {
         let mut b = a.clone();
         b.unset("script");
         b.set("script", p);
-        takes.push(bc::script_in(&b, &lib, "KpfResTakeLeg", &mut node, net)?);
+        takes.push(bc::script_in(&b, &lib, tname, &mut node, net)?);
     }
     let need = long.behind() as usize + short.behind() as usize;
     if takes.len() < need {
-        return Err(format!("a side behind is taken by a copy of KpfResTakeLeg: give --take FILE for each ({need})"));
+        return Err(format!("a side behind is taken by a copy of {tname}: give --take FILE for each ({need})"));
     }
     let leg = tl.leg(n, x);
     let lives: Vec<(OLive<Reserve>, [u8; 32], usize)> = reserves.iter().map(|(g, r, seed)| (g.live(*r), *seed, r.row_for(&kpf_protocol::reserve::RowHead::of(&leg)).unwrap_or(usize::MAX))).collect();
@@ -463,9 +497,18 @@ fn match_cmd(a: &Args) -> R<()> {
     };
     let ba = behind_of(&long, 0)?;
     let bb = behind_of(&short, long.behind() as usize)?;
-    let ms = bc::script_in(a, &lib, "KpfOrderMatchBehind", &mut node, net)?;
+    let ms = bc::script_in(a, &lib, mname, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, mb) = eb::match_behind(&lib, &tl, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, mb) = match &fee {
+        Some(ft) => {
+            if gl.f.daa.is_none() || gs.f.daa.is_none() {
+                return Err("a match of a fee book reads each order's landing (its clock): an order's file says none (give --node, or the orders' files of the chain)".into());
+            }
+            eb::match_behind_fee(&lib, ft, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, pay).map_err(e)?
+        }
+        None => eb::match_behind(&lib, &tl, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, pay).map_err(e)?,
+    };
     let sg = b.sign(&keys).map_err(e)?;
     let p = &mb.m.position;
     println!("a position of 249 bytes: A {} , B {}; {} units at {} KAS; it holds {} KAS", if p.behind(SIDE_A) { format!("behind reserve {}", &to_hex(&p.sid_a)[..16]) } else { format!("in the position with {} KAS", fmt_kas(p.x.a_margin as i128)) }, if p.behind(SIDE_B) { format!("behind reserve {}", &to_hex(&p.sid_b)[..16]) } else { format!("in the position with {} KAS", fmt_kas(p.x.b_margin as i128)) }, fmt_units(n as i128, tl.scale as i128), fmt_kas(x as i128), fmt_kas(mb.m.value as i128));
@@ -480,16 +523,19 @@ fn match_cmd(a: &Args) -> R<()> {
     made.push(Made::Position(at(&p.hash()).ok_or("the position's output")?, p.clone()));
     for r in [&mb.m.long_rest, &mb.m.short_rest] {
         if let EitherRest::Order(o, _) = r {
-            made.push(Made::Order(at(&o.hash()).ok_or("a rest's output")?, *o, tl));
+            made.push(Made::Order(at(&o.hash()).ok_or("a rest's output")?, *o, bl));
         }
     }
-    let mut scripts = vec![Made2::Script(2, "KpfOrderMatchBehind")];
+    if let Some(f) = p.x.fee_of(0) {
+        println!("its holding fee: {} sompi a unit a day, {} pays, counted from DAA {}", f.fee.abs(), if f.fee > 0 { "the long (A)" } else { "the short (B)" }, f.from);
+    }
+    let mut scripts = vec![Made2::Script(2, mname)];
     for i in [4usize, 6] {
-        if i < sg.tx.inputs.len() && sg.input_labels[i] == "KpfResTakeLeg" {
-            scripts.push(Made2::Script(i, "KpfResTakeLeg"));
+        if i < sg.tx.inputs.len() && sg.input_labels[i] == tname {
+            scripts.push(Made2::Script(i, tname));
         }
     }
-    done(a, "order match (KpfOrderMatchBehind, KpfResTakeLeg)", &sg, net, &mut node, &lib, &made, &scripts).map(|_| ())
+    done(a, &format!("order match ({mname}, {tname})"), &sg, net, &mut node, &lib, &made, &scripts).map(|_| ())
 }
 
 fn side_of(a: &Args) -> R<i64> {
@@ -535,7 +581,7 @@ fn apply(a: &Args) -> R<()> {
     // (The end's note is the first entry: its legs are the position's.)
     let o0 = st.outs.list()[0];
     println!("applied: the note of side {}'s reserve, holding {} KAS; apply it to its reserve with `reserve apply-note`", if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(o0.value as i128));
-    done(a, "statement apply (KpfStmtApply)", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, on.x.legs.clone())], &[Made2::Script(1, "KpfStmtApply")]).map(|_| ())
+    done(a, "statement apply (KpfStmtApply)", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, on.x.legs.clone(), on.x.fees.clone())], &[Made2::Script(1, "KpfStmtApply")]).map(|_| ())
 }
 
 fn dispute(a: &Args) -> R<()> {
@@ -574,25 +620,29 @@ fn answer(a: &Args) -> R<()> {
 fn note_apply(a: &Args) -> R<()> {
     let net = net_of(a, &["note", "reserve", "script"])?;
     let mut node = connect(a)?;
-    let (gn, n, legs) = note_at(a.need("note")?, &mut node, net)?;
+    let (gn, n, legs, fees) = note_at(a.need("note")?, &mut node, net)?;
     let (gr, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
     if r.sid != n.sid {
         return Err("REFUSED: the note is of another reserve".into());
     }
-    let s = bc::script_in(a, &gr.lib, eb::payer_of(legs.len()), &mut node, net)?;
+    let payer_name = eb::payer_of_fees(legs.len(), &fees);
+    let s = bc::script_in(a, &gr.lib, payer_name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, ap) = eb::apply_behind(&gr.lib, &gr.live(r), &gn.live(n), &legs, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, ap) = eb::apply_behind_fees(&gr.lib, &gr.live(r), &gn.live(n), &legs, &fees, &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    if r.basis != ap.reserve.basis && fees.iter().any(|f| f.is_some()) {
+        println!("the legs leave with the bound of every fee the reserve pays on them: its basis {} sompi, from {}", ap.reserve.basis, r.basis);
+    }
     println!("applied{}: the reserve pays {} KAS{} and takes in {} KAS{}{}", if r.called != 0 { " to a called reserve (it shares nothing in the first piece)" } else { "" }, fmt_kas(ap.paid as i128), if n.payee == NONE { " to the note's key" } else { " into the payee's reserve, by its note with the leg" }, fmt_kas(ap.came as i128), ap.claim.map(|(c, _)| format!("; the rest, {} KAS, is a claim to the key (a stand-in for a claim owed to a reserve)", fmt_kas(c.asked as i128))).unwrap_or_default(), if ap.reserve.rows.iter().all(|x| x.gross == 0) { "; its rows are empty" } else { "" });
     let sg = b.sign(&keys).map_err(e)?;
     let mut made = vec![Made::Reserve(0, ap.reserve, seed)];
     let at = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&gr.lib, h));
     if let Some((pn, _)) = ap.payee_note {
-        made.push(Made::Note(at(&pn.hash()).ok_or("the payee's note")?, pn, legs.clone()));
+        made.push(Made::Note(at(&pn.hash()).ok_or("the payee's note")?, pn, legs.clone(), fees.clone()));
     }
     if let Some((c, _)) = ap.claim {
-        made.push(Made::Note(at(&c.hash()).ok_or("the claim")?, c, vec![]));
+        made.push(Made::Note(at(&c.hash()).ok_or("the claim")?, c, vec![], vec![]));
     }
-    done(a, "reserve apply-note", &sg, net, &mut node, &gr.lib, &made, &[Made2::Script(1, eb::payer_of(legs.len()))]).map(|_| ())
+    done(a, "reserve apply-note", &sg, net, &mut node, &gr.lib, &made, &[Made2::Script(1, payer_name)]).map(|_| ())
 }
 
 fn show(a: &Args) -> R<()> {
@@ -604,14 +654,14 @@ fn show(a: &Args) -> R<()> {
     match kind {
         "reserve" => {
             let (_, r, _) = reserve_at(path, &mut node, net)?;
-            println!("a reserve of a bilateral registry {}: owner {}, holds {} KAS, owes {} KAS (claims of this form), legs entered at {} sompi, {}", &to_hex(&r.sid)[..16], &to_hex(&r.owner)[..16], fmt_kas(r.held as i128), fmt_kas(r.owed as i128), r.basis, if r.called != 0 { "CALLED (a call on such a reserve is not built: it shares nothing)" } else { "not called" });
+            println!("a reserve of a bilateral registry {}: owner {}, holds {} KAS, owes {} KAS (claims of this form), its basis {} sompi (what its legs were entered at and the bound of each fee it pays), it keeps {} KAS while its legs are open, {}", &to_hex(&r.sid)[..16], &to_hex(&r.owner)[..16], fmt_kas(r.held as i128), fmt_kas(r.owed as i128), r.basis, fmt_kas(kpf_protocol::either::kept(&r).unwrap_or(0) as i128), if r.called != 0 { "CALLED (a call on such a reserve is not built: it shares nothing)" } else { "not called" });
             for (i, row) in r.rows.iter().take(4).enumerate().filter(|(_, x)| x.gross != 0) {
                 println!("  row {i}: net {} units, gross {} units", row.net, row.gross);
             }
         }
         "order" => {
             let (_, o, t) = order_at(path, &mut node, net)?;
-            println!("an order of tag 32: {} {} units at {} KAS; its side {}; {}", if o.side_way() == LONG { "long" } else { "short" }, fmt_units(o.left as i128, t.scale as i128), fmt_kas(o.price as i128), if o.behind() { format!("behind reserve {}", &to_hex(&o.sid)[..16]) } else { format!("in the position with {} KAS", fmt_kas(o.margin as i128)) }, if o.takes_behind() { "it takes a side behind" } else { "it faces a side in the position only" });
+            println!("an order of tag 32: {} {} units at {} KAS; its side {}; {}", if o.side_way() == LONG { "long" } else { "short" }, fmt_units(o.left as i128, t.terms.scale as i128), fmt_kas(o.price as i128), if o.behind() { format!("behind reserve {}", &to_hex(&o.sid)[..16]) } else { format!("in the position with {} KAS", fmt_kas(o.margin as i128)) }, if o.takes_behind() { "it takes a side behind" } else { "it faces a side in the position only" });
         }
         "position" => {
             let (_, p) = position_at(path, &mut node, net)?;
@@ -619,12 +669,15 @@ fn show(a: &Args) -> R<()> {
                 println!("side {w}: {}", if p.behind(s) { format!("behind reserve {} (its maintenance is that reserve's requirement; never liquidated in the position)", &to_hex(&p.sid_of(s))[..16]) } else { format!("in the position, margin {} KAS (measured with its whole gain)", fmt_kas(p.margin_of(s) as i128)) });
             }
             for (i, l) in p.x.legs.iter().enumerate() {
-                println!("leg {i}: A {} {} units at {} KAS", if l.dir == LONG { "long" } else { "short" }, l.size, fmt_kas(l.entry as i128));
+                println!("leg {i}: A {} {} units at {} KAS{}", if l.dir == LONG { "long" } else { "short" }, l.size, fmt_kas(l.entry as i128), p.x.fee_of(i).map(|f| format!("; a holding fee of {} sompi a unit a day, the {} pays (the long pays where the fee is above zero, the short where it is below), counted from DAA {}", f.fee.abs(), if f.a_pays(l) { "side A" } else { "side B" }, f.from)).unwrap_or_default());
+            }
+            if p.flagged() {
+                println!("a position with a holding fee: merged by both keys (KpfBiMergeHoldingFeeBehind), netted by KpfBiNetHoldingFeeBehind");
             }
             println!("the position holds {} KAS", fmt_kas(p.pot() as i128));
         }
         "note" => {
-            let (_, n, _) = note_at(path, &mut node, net)?;
+            let (_, n, _, _) = note_at(path, &mut node, net)?;
             println!("a note of reserve {}: {}; asks {} KAS {}", &to_hex(&n.sid)[..16], if n.is_claim() { "a claim (no leg)" } else { "its leg leaves" }, fmt_kas(n.asked as i128), if n.payee == NONE { "for a key" } else { "into a reserve" });
         }
         _ => println!("a statement on a position with a side behind ({kind})"),
@@ -651,8 +704,8 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
                 unit: o.price as i128,
                 units: o.left,
                 reserve: o.behind().then(|| format!("behind {}{}", &to_hex(&o.sid)[..8], if reserve_owner(dir, &o.sid, &mut None).is_none() { " (its reserve not in the folder)" } else { "" })),
-                fee: None,
-                what: format!("an order of tag 32 (scale {}): its side {}; the other side {}", t.scale, if o.behind() { "behind a reserve" } else { "in the position" }, if o.takes_behind() { "in the position or behind a reserve" } else { "in the position only" }),
+                fee: (t.k != 0).then(|| crate::entrance::fee_words(t.mine(o.side_way() != LONG))),
+                what: format!("an order of tag 32 (scale {}): its side {}; the other side {}", t.terms.scale, if o.behind() { "behind a reserve" } else { "in the position" }, if o.takes_behind() { "in the position or behind a reserve" } else { "in the position only" }),
                 landed: g.f.daa,
             }),
             Err(x) => aside.push(format!("{p}: {x}")),
@@ -701,7 +754,7 @@ fn close_both(a: &Args) -> R<()> {
     let (b, note) = eb::close_both_behind(&g.lib, &g.live(p.clone()), &s, end.note.side, end.note.asked, end.note_value, to_a, to_b, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("closed by both at {} KAS: the note of side {}'s reserve asks {} KAS{} and holds {} KAS; {}", fmt_kas(x as i128), if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(note.asked as i128), if note.payee == NONE { " for the side in the position's key" } else { " into the other side's reserve" }, fmt_kas(end.note_value as i128), end.due.map(|d| format!("the side in the position is paid {} KAS", fmt_kas(d.1 as i128))).unwrap_or("nothing to a key".into()));
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "position close --both", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, p.x.legs.clone())], &[Made2::Script(1, p.named("KpfBiCloseBothBehind"))]).map(|_| ())
+    done(a, "position close --both", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, p.x.legs.clone(), p.x.fees.clone())], &[Made2::Script(1, p.named("KpfBiCloseBothBehind"))]).map(|_| ())
 }
 
 /// `buy`/`sell --reserve MINE --dir DIR`: the best resting order of tag 32 in DIR that crosses the limit and takes a
@@ -712,10 +765,10 @@ fn close_both(a: &Args) -> R<()> {
 /// left is said; with `--rest` it is placed at the limit, and matches nothing.
 fn trade(a: &Args, buy: bool) -> R<()> {
     let Some(dir) = a.get("dir") else { return place(a, Some(buy)).map(|_| ()) };
-    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry"])?;
+    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force"])?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
-    let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
+    let tpl = bc::Book { terms: BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? }, k: FeeTerms::k_of(buy, crate::entrance::fee_bps_signed(a, true)?.unwrap_or(0)) };
     let (_, mine, _) = reserve_at(a.need("reserve")?, &mut node, net)?;
     let limit = price(a, "price")?;
     let mut want = parse_amount(a.need("units")?, scale)?;
@@ -735,7 +788,7 @@ fn trade(a: &Args, buy: bool) -> R<()> {
         }
         let at = format!("a resting {} order of tag 32 at {} KAS for {} unit(s)", if other == LONG { "long" } else { "short" }, fmt_kas(o.price as i128), fmt_units(o.left as i128, scale as i128));
         if ot != tpl {
-            passed.push(format!("{at}: of other terms"));
+            passed.push(format!("{at}: of other terms or another fee book{}", if ot.terms == tpl.terms { format!(" (it pays {} bp a day where you would: --fee-bps of its book)", crate::entrance::bp2(ot.mine(buy))) } else { String::new() }));
         } else if !o.takes_behind() {
             passed.push(format!("{at}: it takes no side behind (coins only)"));
         } else if o.owner == mine.owner || o.sid == mine.sid {
@@ -800,7 +853,7 @@ fn trade(a: &Args, buy: bool) -> R<()> {
         for t in a.all("take") {
             m.add("take", t);
         }
-        if let Some(f) = script_from(a, "KpfOrderMatchBehind") {
+        if let Some(f) = script_from(a, if tpl.k != 0 { "KpfOrderMatchBehindFee" } else { "KpfOrderMatchBehind" }) {
             m.set("script", &f);
         }
         match match_cmd(&m) {
@@ -888,13 +941,23 @@ fn merge(a: &Args) -> R<()> {
     let mut node = connect(a)?;
     let (g1, p1) = position_at(a.need("position")?, &mut node, net)?;
     let (g2, p2) = position_at(a.need("with")?, &mut node, net)?;
-    let s = bc::script_in(a, &g1.lib, "KpfBiMergeBehind", &mut node, net)?;
+    let fee = p1.flagged() || p2.flagged();
+    let name = if fee { "KpfBiMergeHoldingFeeBehind" } else { "KpfBiMergeBehind" };
+    let s = bc::script_in(a, &g1.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let by = by_flags(a, &p1, &keys)?;
-    let (b, one) = eb::merge_behind(&g1.lib, &g1.live(p1.clone()), &g2.live(p2), &s, by, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
-    println!("one position of {} legs; A's margin {} KAS, B's {} KAS; each side behind's second least back to its key", one.x.legs.len(), fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128));
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, one) = if fee {
+        if !(keys.has(&p1.x.a_key) && keys.has(&p1.x.b_key)) {
+            return Err("REFUSED: a merge of a position with a holding fee is signed by both keys (KpfBiMergeHoldingFeeBehind): give each (--funder, --key)".into());
+        }
+        eb::merge_behind_fee(&g1.lib, &g1.live(p1.clone()), &g2.live(p2), &s, pay).map_err(|x| format!("REFUSED: {x}"))?
+    } else {
+        let by = by_flags(a, &p1, &keys)?;
+        eb::merge_behind(&g1.lib, &g1.live(p1.clone()), &g2.live(p2), &s, by, pay).map_err(|x| format!("REFUSED: {x}"))?
+    };
+    println!("one position of {} legs; A's margin {} KAS, B's {} KAS; each side behind's second least back to its key{}", one.x.legs.len(), fmt_kas(one.x.a_margin as i128), fmt_kas(one.x.b_margin as i128), if fee { "; each leg keeps its fee and its clock" } else { "" });
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "position merge (KpfBiMergeBehind)", &sg, net, &mut node, &g1.lib, &[Made::Position(0, one)], &[Made2::Script(1, "KpfBiMergeBehind")]).map(|_| ())
+    done(a, &format!("position merge ({name})"), &sg, net, &mut node, &g1.lib, &[Made::Position(0, one)], &[Made2::Script(1, name)]).map(|_| ())
 }
 
 /// `leg net --position P --legs I,J` of a position of this form of several legs (`KpfBiNetBehind`): two legs of
@@ -907,12 +970,24 @@ fn net_legs(a: &Args) -> R<()> {
     let v: Vec<usize> = a.need("legs")?.split(',').map(|x| x.trim().parse::<usize>()).collect::<Result<Vec<_>, _>>().map_err(|_| "--legs I,J: the two legs, counted from 0")?;
     let [i, j] = v[..] else { return Err("--legs I,J: two legs, counted from 0".into()) };
     let (ia, ib) = (i.min(j), i.max(j));
-    let s = bc::script_in(a, &g.lib, "KpfBiNetBehind", &mut node, net)?;
+    let name = if p.flagged() { "KpfBiNetHoldingFeeBehind" } else { "KpfBiNetBehind" };
+    let s = bc::script_in(a, &g.lib, name, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let by = by_flags(a, &p, &keys)?;
-    let (b, after, note, least) = eb::net_behind(&g.lib, &g.live(p.clone()), &s, ia, ib, by, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, after, note, least) = if p.flagged() {
+        // (The time the cancelled units' balance is paid to: the input shown's landing, where one is read at all.)
+        let latest = fu.iter().map(|c| c.daa as i64).max().unwrap_or(0);
+        let t = p.x.net_fee_time(ia, ib, latest);
+        if t != 0 {
+            println!("the cancelled units owe each other a fee on balance: it is paid to DAA {t}, the side it is paid to signing");
+        }
+        eb::net_behind_fee(&g.lib, &g.live(p.clone()), &s, ia, ib, t, by, pay).map_err(|x| format!("REFUSED: {x}"))?
+    } else {
+        eb::net_behind(&g.lib, &g.live(p.clone()), &s, ia, ib, by, pay).map_err(|x| format!("REFUSED: {x}"))?
+    };
     let pieces = p.net_pieces(ia, ib).ok_or("the legs")?;
     println!("set off {} unit(s) of legs {ia} and {ib}: the note of side {}'s reserve asks {} KAS and holds {} KAS; {} leg(s) left; apply the note with `reserve apply-note`", pieces[0].size, if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(note.asked as i128), fmt_kas(least as i128), after.x.legs.len());
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "leg net (KpfBiNetBehind)", &sg, net, &mut node, &g.lib, &[Made::Position(0, after), Made::Note(2, note, pieces.to_vec())], &[Made2::Script(1, "KpfBiNetBehind")]).map(|_| ())
+    done(a, &format!("leg net ({name})"), &sg, net, &mut node, &g.lib, &[Made::Position(0, after), Made::Note(2, note, pieces.to_vec(), p.net_piece_fees(ia, ib))], &[Made2::Script(1, name)]).map(|_| ())
 }

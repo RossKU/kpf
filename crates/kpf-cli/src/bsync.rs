@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 113 scripts (or 94, 93, 92 or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 119 scripts (or 113, 94, 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -411,6 +411,13 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             }
             "KpfOrderMatchBehind" => {
                 if let Some((tpl, v)) = crate::bwatch::either_match_made(&p).filter(|(_, v)| !cands.contains(&v[0])) {
+                    matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0)));
+                    cands.extend(v);
+                }
+            }
+            // (Of a fee book: its clock is the one its takes show.)
+            "KpfOrderMatchBehindFee" => {
+                if let Some((tpl, v)) = crate::bwatch::either_fee_clock(tx).and_then(|from| crate::bwatch::either_match_made_fee(&p, from)).filter(|(_, v)| !cands.contains(&v[0])) {
                     matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0)));
                     cands.extend(v);
                 }

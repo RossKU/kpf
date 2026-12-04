@@ -381,7 +381,7 @@ fn t39_3_a_withdrawal_against_a_gain_the_other_side_cannot_pay() {
 
 /// T39-4 (medium), turned: withdrawals stated back to back held every note of a reserve. Corrected: a withdrawal is
 /// never stated on this form; the owner's at once holds nothing. On a market whose limit is 20 KAS a unit, A's reserve
-/// of 300 KAS backs A long 10 at 10 (it keeps 200 KAS): two withdrawals of 10 KAS back to back, and B's note is applied
+/// of 300 KAS backs A long 10 at 10 (it keeps 100 KAS, the leg's entry): two withdrawals of 10 KAS back to back, and B's note is applied
 /// at once after them.
 #[test]
 fn t39_4_withdrawals_hold_no_note() {
@@ -393,7 +393,7 @@ fn t39_4_withdrawals_hold_no_note() {
     let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS), 3_982);
     let e = enter(&w, &long, &short, Some(&oa), None, n, P10, 3_983);
     let mut r = e.ra.clone().unwrap();
-    assert_eq!(kept(&r.s), Some(200 * KAS));
+    assert_eq!(kept(&r.s), Some(100 * KAS));
     for k in 0..2u32 {
         let f = coin(&w.a, 3_984 + k);
         let (b, next) = eb::withdraw_behind(&w.lib, &r, &w.script("KpfResWithdrawBilateral"), 10 * KAS, w.payer(&w.a, &f)).expect("a withdrawal at once");
@@ -501,20 +501,20 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (113 names with those of several legs, 115 outputs at one copy) at 10 and 11 KAS
-/// a copy, with and without the fee pool of a committee, and with one script more (a third copy of `KpfResTakeLeg`
-/// standing for a 114th): its bytes and storage mass, against a block's 500,000.
+/// Item 6: the genesis of the library (119 names with those of several legs and of the holding fee, 122 outputs at one
+/// copy) at 10 and 11 KAS a copy, with and without the fee pool of a committee, and with one script more (a third copy of
+/// `KpfResTakeLeg` standing for a 120th): its bytes and storage mass, against a block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 113);
+    assert_eq!(names.len(), 119);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("113", &names, None), ("113 and a fee pool", &names, cmt), ("114 and a fee pool", &more, cmt), ("114", &more, None)] {
+    for (what, list, committee) in [("119", &names, None), ("119 and a fee pool", &names, cmt), ("120 and a fee pool", &more, cmt), ("120", &more, None)] {
         for value in [10i64, 11] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));

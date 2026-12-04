@@ -84,8 +84,9 @@ pub fn lib_has_fee(scripts: &[LibScript]) -> bool {
 /// The least each copy of a library with the fourteen holds for its genesis to be one transaction a block takes (as
 /// `lib_copy_least`, for its 89 scripts: 9 KAS, docs/DESIGN-STEP3-OFFERED.md 2.6; `--carrier 8` is within a block too).
 pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
-    // (The copies, a second of KpfPriceCite and of KpfResTakeLeg where there is one of each, and a fee pool.)
-    let outputs = (copies * bilateral_lib_names().len() + 2 + (copies == 1) as usize) as u64;
+    // (The copies, a second of KpfPriceCite, of KpfResTakeLeg and of KpfResTakeLegFee where there is one of each, and a fee
+    // pool.)
+    let outputs = (copies * bilateral_lib_names().len() + 2 + 2 * (copies == 1) as usize) as u64;
     let sompi = outputs * 4_000_000_000_000 / 450_000;
     (sompi.div_ceil(100_000_000) * 100_000_000).max(SCRIPT_VALUE_MIN)
 }
@@ -120,6 +121,9 @@ pub fn bilateral_lib_genesis_of(names: &[&'static str], copies: usize, script_va
         if names.contains(&"KpfResTakeLeg") {
             d.genesis_script(bilateral_script_spk("KpfResTakeLeg")?, script_value, 0, true, "KpfResTakeLeg");
         }
+        if names.contains(&"KpfResTakeLegFee") {
+            d.genesis_script(bilateral_script_spk("KpfResTakeLegFee")?, script_value, 0, true, "KpfResTakeLegFee");
+        }
     }
     if let Some(r) = committee {
         d.genesis_script(fee_pool_spk(&FeePoolOf { committee: r, floor: script_value as i64 }), script_value, 0, true, FEE_POOL);
@@ -145,7 +149,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
         return invalid("the transaction writes outputs under more than one covenant id: not a library's genesis alone");
     }
     let mut seen = std::collections::BTreeSet::new();
-    let (mut cites, mut takes) = (0, 0);
+    let (mut cites, mut takes, mut fee_takes) = (0, 0, 0);
     let said = genesis_fee_pool(tx);
     let fee_pool = said.as_ref().map(fee_pool_spk);
     let mut fee_pools = 0;
@@ -155,6 +159,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
                 seen.insert(n);
                 cites += (n == "KpfPriceCite") as usize;
                 takes += (n == "KpfResTakeLeg") as usize;
+                fee_takes += (n == "KpfResTakeLegFee") as usize;
                 if said.as_ref().is_some_and(|of| (o.value as i64) < of.floor) {
                     return invalid(format!("output {i}, a copy of {n}, holds less than the floor the genesis says a sweep leaves in a copy"));
                 }
@@ -176,13 +181,20 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     }
     // (A library written before the nineteen of a reserve on either side has none of them; of the nineteen, all or none, and
     // two copies of the take where they are: docs/DESIGN-RESERVE-EITHER-SIDE.md, 9 and RE-10.)
+    // (A library of 113 written before the six twins of a holding fee on that form has none of them; of the six, all or
+    // none, and two copies of the fee's take where they are: docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee".)
     let either = |n: &&str| crate::either_artifacts::EITHER.contains(n);
+    let either_fee = |n: &&str| crate::either_artifacts::FEE_TWINS_BEHIND.contains(n);
     let none_of_either = !seen.iter().any(either);
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n))) {
+    let none_of_either_fee = !seen.iter().any(either_fee);
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {
         return invalid("the library has one copy of KpfResTakeLeg: a match of two sides behind runs two");
+    }
+    if !none_of_either_fee && fee_takes < 2 {
+        return invalid("the library has one copy of KpfResTakeLegFee: a match of two sides behind on a fee book runs two");
     }
     if cites < 2 {
         return invalid("the library has one copy of KpfPriceCite");

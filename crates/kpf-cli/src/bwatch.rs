@@ -67,7 +67,7 @@ use crate::tcmds::N;
 // (A reserve on either side: its reading and the loop's duties on it. docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
 #[path = "bwatch_either.rs"]
 mod either;
-pub(crate) use either::{from_args as either_from_args, match_made as either_match_made};
+pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, match_made_fee as either_match_made_fee};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;

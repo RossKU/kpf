@@ -3,24 +3,32 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned: `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 919,
 //! `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 2,427, `KpfOrderMatchBehind` 3,155, `KpfBiStateBehind` 1,688,
-//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,218, `KpfResWithdrawBilateral` 1,290, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776; of several legs
+//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,218, `KpfResWithdrawBilateral` 1,454, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776; of several legs
 //! `KpfBiStateLegsBehind` 1,701, `KpfBiAnswerCloseLegsBehind` 2,961, `KpfBiAnswerPriceLegsBehind` 1,612,
-//! `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 3,354, `KpfBiMergeBehind` 2,902, `KpfBiNetBehind` 2,869. `either_engine.rs`
-//! holds them to these numbers.
+//! `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 3,354, `KpfBiMergeBehind` 2,902, `KpfBiNetBehind` 2,869; of the
+//! holding fee `KpfResTakeLegFee` 2,575, `KpfOrderMatchBehindFee` 3,298, `KpfBiAnswerPriceHoldingFeeBehind` 1,636,
+//! `KpfResApplyLeftFeeBilateral` 4,797, `KpfBiMergeHoldingFeeBehind` 3,061, `KpfBiNetHoldingFeeBehind` 4,545.
+//! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use silverscript_abi::SilAbiArtifact;
 
-/// The nineteen, in the order a library's genesis writes them after the bilateral family's: the reserve, the order, its
-/// cancel, the take (whose address the match holds), the match, the statement, its two answers, the payer, the owner's
-/// withdrawal (a reserve of this form takes no statement), an addition, a close by both; then of several legs the
-/// statement's, the two answers' and the close by both's twins, the payer of several legs, the merge and the net.
-pub const EITHER: [&str; 19] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind"];
+/// The twenty-five, in the order a library's genesis writes them after the bilateral family's: the reserve, the order,
+/// its cancel, the take (whose address the match holds), the match, the statement, its two answers, the payer, the
+/// owner's withdrawal (a reserve of this form takes no statement), an addition, a close by both; then of several legs
+/// the statement's, the two answers' and the close by both's twins, the payer of several legs, the merge and the net;
+/// then of a holding fee (`FEE_TWINS_BEHIND`) the take (before the match that holds its address), the match, the price's
+/// answer, the payer, the merge and the net.
+pub const EITHER: [&str; 25] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind"];
+
+/// The six twins of a holding fee on this form (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee"): a library of
+/// 113 written before them has none, and its objects stay under it.
+pub const FEE_TWINS_BEHIND: [&str; 6] = ["KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
-const TEXTS: [(&str, &str); 19] = [
+const TEXTS: [(&str, &str); 25] = [
     ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
     ("KpfOrderPlaceBehind", include_str!("../../../contracts/artifacts/either/KpfOrderPlaceBehind.json")),
     ("KpfOrderCancelBehind", include_str!("../../../contracts/artifacts/either/KpfOrderCancelBehind.json")),
@@ -40,13 +48,19 @@ const TEXTS: [(&str, &str); 19] = [
     ("KpfResApplyLeftManyBilateral", include_str!("../../../contracts/artifacts/either/KpfResApplyLeftManyBilateral.json")),
     ("KpfBiMergeBehind", include_str!("../../../contracts/artifacts/either/KpfBiMergeBehind.json")),
     ("KpfBiNetBehind", include_str!("../../../contracts/artifacts/either/KpfBiNetBehind.json")),
+    ("KpfResTakeLegFee", include_str!("../../../contracts/artifacts/either/KpfResTakeLegFee.json")),
+    ("KpfOrderMatchBehindFee", include_str!("../../../contracts/artifacts/either/KpfOrderMatchBehindFee.json")),
+    ("KpfBiAnswerPriceHoldingFeeBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerPriceHoldingFeeBehind.json")),
+    ("KpfResApplyLeftFeeBilateral", include_str!("../../../contracts/artifacts/either/KpfResApplyLeftFeeBilateral.json")),
+    ("KpfBiMergeHoldingFeeBehind", include_str!("../../../contracts/artifacts/either/KpfBiMergeHoldingFeeBehind.json")),
+    ("KpfBiNetHoldingFeeBehind", include_str!("../../../contracts/artifacts/either/KpfBiNetHoldingFeeBehind.json")),
 ];
 
 pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of the nine.
+/// (name, the artifact's text) of the twenty-five.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }

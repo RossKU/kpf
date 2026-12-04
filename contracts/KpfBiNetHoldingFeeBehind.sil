@@ -1,0 +1,388 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiNetHoldingFeeBehind is KpfBiNetBehind of a position of 249 bytes under
+// the flag of a holding fee: two legs of opposite directions are set off by
+// the smaller's size, each piece at its entry with its fee and clock, and the
+// fees of the units that cancel are paid at the net as KpfBiNetHoldingFee
+// pays them. With two fee legs, the earlier clock's pays to the later clock.
+// What the cancelled units still owe each other a day on balance is paid
+// from the later clock to `t`, which only the side it is paid to signs. Each
+// sum is rounded against its payer unless its payee signs. What A gains so
+// moves as KpfBiNetBehind moves it, into or out of the note of the pieces.
+//
+// Entries:
+//   net(who, ageb, slotLen, terms, legs, mask, moving, ia, ib, t, f, sa, sb)
+//       Anyone sends it, and pays the note's least. The legs shown are all the
+//       position's, leg i of 129 bytes where bit i of `mask` is set; those at
+//       ia < ib are set off. Input f landed at or after the position cooldown
+//       and both fee legs' clocks, and two max delays after the position
+//       unless both sign. `sa` is A's signature of the whole and `sb` B's, or
+//       65 bytes of nothing.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// One leg or more is left; where one is, the position has the fixed part of
+// one leg. Reads: a position of 249 bytes of several legs.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.8 and "The holding fee".
+contract KpfBiNetHoldingFeeBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    // The mark in the count of legs, the flag of a holding fee, twice it, and
+    // what the count adds where side A's order took a side behind.
+    int constant MARK = 1000;
+    int constant FEE_FLAG = 2;
+    int constant K_A = 10000;
+    // A leg with a holding fee, a tick of a fee, and the most ticks counted.
+    int constant FEE_LEG = 129;
+    int constant FEE_TICK = 864;
+    int constant TICKS_MAX = 1000000;
+    int constant NOTE_TAG = 12;
+    // The kind of a note of this form.
+    int constant NOTE_BEHIND = 33;
+    // The least a ledger note holds. It is whoever applies the note's.
+    int constant NOTE_MIN = 20000000;
+    // What a note to a reserve holds beside its coins.
+    int constant BEHIND_LEAST = 100000000;
+    // The mark of the fixed part of a position of several legs: its terms,
+    // the root of its legs and this, so that no script of a position of one
+    // leg rebuilds it.
+    int constant LEGS_TAG = 34;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // What n units are worth at the price x of a market of the scale sc.
+    function worth(int n, int x, int sc) : int {
+        int q = n / sc;
+        int m = n % sc;
+        return q * x + m * (x / sc) + (m * (x % sc)) / sc;
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    entry net(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs, int mask, byte[249] moving, int ia, int ib, int t, int f, sig sa, sig sb) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the position.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        byte[] lg = byte[](legs);
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+
+        // The legs. They are all the position's, two or more, as many as its
+        // count says, each of the length its bit of `mask` says. The count
+        // carries the flag of a holding fee. Their chain closes its fixed part
+        // with the mark of several legs.
+        int n = iAt(mv, 157) % MARK;
+        require((iAt(mv, 157) % K_A) / MARK == FEE_FLAG);
+        require(n >= 2);
+        require(mask >= 0);
+        require(ia >= 0);
+        require(ia < ib);
+        require(ib < n);
+        byte[32] g = byte[32](z32);
+        byte[] la = z8;
+        byte[] lb = z8;
+        int off = 0;
+        int bits = mask;
+        for (i, 0, 6, 6) {
+            if (i < n) {
+                int ln = 111 + 18 * (bits % 2);
+                bits = bits / 2;
+                byte[] l1 = lg.slice(off, off + ln);
+                g = blake2b(byte[](g) + l1);
+                if (i == ia) { la = l1; }
+                if (i == ib) { lb = l1; }
+                off = off + ln;
+            }
+        }
+        require(bits == 0);
+        require(off == lg.length);
+        require(blake2b(p33(blake2b(tb + p33(g) + i9(LEGS_TAG))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The two legs. They are of one market, committee, scale and limit,
+        // and of opposite directions. `u` units of each leave, the smaller's
+        // size. A is long the long leg's units at its entry and short the
+        // short's: `gain` is what A gains between the two entries.
+        require(la.slice(0, 84) == lb.slice(0, 84));
+        int da = iAt(la, 94);
+        require(da == 1 || da == 2);
+        require(iAt(lb, 94) == 3 - da);
+        int u = iAt(la, 85);
+        if (iAt(lb, 85) < u) { u = iAt(lb, 85); }
+        int sc = iAt(la, 67);
+        int el = iAt(la, 103);
+        int es = iAt(lb, 103);
+        if (da == 2) {
+            el = iAt(lb, 103);
+            es = iAt(la, 103);
+        }
+        int gain = worth(u, es, sc) - worth(u, el, sc);
+
+        // Who signs. A side signs where its place holds a signature of the
+        // whole, its last byte 1. A side's time is nothing or even unless the
+        // other side signs.
+        int asg = 0;
+        int bsg = 0;
+        byte[] s1 = byte[](sa);
+        byte[] s2 = byte[](sb);
+        if (s1[64] == SIGHASH_ALL) {
+            signedBy(sa, mv.slice(1, 33));
+            asg = 1;
+        } else {
+            require(iAt(mv, 175) % 2 == 0);
+        }
+        if (s2[64] == SIGHASH_ALL) {
+            signedBy(sb, mv.slice(34, 66));
+            bsg = 1;
+        } else {
+            require(iAt(mv, 166) % 2 == 0);
+        }
+        require(f >= 0);
+        require(f < tx.inputs.length);
+        int fl = OpTxInputDaaScore(f);
+
+        // The fees. Each leg's fee a unit a day and its clock, nothing where
+        // it has none; input f landed at or after each clock. What each
+        // charges a day of the u units, above nothing where A pays: A pays a
+        // leg where it is long and the fee is above nothing, or short and the
+        // fee below. `rl` is the later clock.
+        {
+            int fa = 0;
+            int ka = 0;
+            if (la.length == FEE_LEG) {
+                fa = iAt(la, 112);
+                ka = iAt(la, 121);
+            }
+            int fb = 0;
+            int kb = 0;
+            if (lb.length == FEE_LEG) {
+                fb = iAt(lb, 112);
+                kb = iAt(lb, 121);
+            }
+            require(fl >= ka);
+            require(fl >= kb);
+            int afa = fa;
+            if (afa < 0) { afa = 0 - afa; }
+            int afb = fb;
+            if (afb < 0) { afb = 0 - afb; }
+            int qa = worth(u, afa, sc);
+            if ((da == 2) == (fa > 0)) { qa = 0 - qa; }
+            int qb = worth(u, afb, sc);
+            if ((da == 1) == (fb > 0)) { qb = 0 - qb; }
+            int rl = ka;
+            if (kb > rl) { rl = kb; }
+
+            // The earlier clock. Where both legs carry a fee, the leg of the
+            // earlier clock pays what its units owe from it to the later
+            // clock, the ticks and the sum rounded up unless its payee signs.
+            if (la.length == FEE_LEG && lb.length == FEE_LEG) {
+                int qe = qa;
+                int gap = kb - ka;
+                if (kb < ka) {
+                    qe = qb;
+                    gap = ka - kb;
+                }
+                int ue = 1;
+                if ((qe > 0 && bsg == 1) || (qe < 0 && asg == 1)) { ue = 0; }
+                int gk = (gap + (FEE_TICK - 1) * ue) / FEE_TICK;
+                require(gk <= TICKS_MAX);
+                int aq = qe;
+                if (aq < 0) { aq = 0 - aq; }
+                int h = (aq / 1000) * gk + ((aq % 1000) * gk + 999 * ue) / 1000;
+                if (qe > 0) { gain = gain - h; } else { gain = gain + h; }
+            }
+
+            // The balance. What the cancelled units owe each other a day is
+            // paid from the later clock to t, rounded down, only where the side
+            // it is paid to signs. With none on balance no time is read.
+            int qc = qa + qb;
+            if (qc == 0) {
+                require(t == 0);
+            } else {
+                require(t >= rl);
+                require(t <= fl);
+                if (qc > 0) { require(bsg == 1); } else { require(asg == 1); }
+                int tk = (t - rl) / FEE_TICK;
+                if (tk > TICKS_MAX) { tk = TICKS_MAX; }
+                int ac = qc;
+                if (ac < 0) { ac = 0 - ac; }
+                int jj = (ac / 1000) * tk + ((ac % 1000) * tk) / 1000;
+                if (qc > 0) { gain = gain - jj; } else { gain = gain + jj; }
+            }
+        }
+
+        // The pieces. Each leg's `u` units at its own entry, with its fee and
+        // clock; their chain is the root of the note.
+        byte[] pa = la.slice(0, 85) + byte[](u as byte[8]) + la.slice(93, la.length);
+        byte[] pb = lb.slice(0, 85) + byte[](u as byte[8]) + lb.slice(93, lb.length);
+        byte[32] root = blake2b(byte[](blake2b(z32 + pa)) + pb);
+
+        // What is left. Each of the two less `u`, gone where nothing is left
+        // of it; the others as they were. One leg or more is left.
+        byte[32] g2 = byte[32](z32);
+        int left = 0;
+        off = 0;
+        bits = mask;
+        for (i, 0, 6, 6) {
+            if (i < n) {
+                int ln = 111 + 18 * (bits % 2);
+                bits = bits / 2;
+                byte[] l1 = lg.slice(off, off + ln);
+                off = off + ln;
+                int z = iAt(l1, 85);
+                if (i == ia || i == ib) {
+                    z = z - u;
+                    l1 = l1.slice(0, 85) + byte[](z as byte[8]) + l1.slice(93, ln);
+                }
+                if (z > 0) {
+                    g2 = blake2b(byte[](g2) + l1);
+                    left = left + 1;
+                }
+            }
+        }
+        require(left >= 1);
+
+        // The note. Both behind, it is the side's that loses, B's where A's
+        // gain is nothing or more, and it asks the gain, paid into the other's
+        // reserve. One behind, it is that side's: the side in the position
+        // that gains is asked its gain, and one that loses pays it from its
+        // margin into the note, its margin not below nothing.
+        int ba = 0;
+        if (mv.slice(184, 216) != z32) { ba = 1; }
+        int bb = 0;
+        if (mv.slice(217, 249) != z32) { bb = 1; }
+        int am = iAt(mv, 67);
+        int bm = iAt(mv, 76);
+        int q = 2;
+        int asked = gain;
+        int moved = 0;
+        if (ba + bb == 2) {
+            if (gain < 0) {
+                q = 1;
+                asked = 0 - gain;
+            }
+        } else {
+            if (ba == 1) { q = 1; }
+            int gp = gain;
+            if (q == 1) { gp = 0 - gain; }
+            asked = gp;
+            if (gp < 0) {
+                asked = 0;
+                moved = 0 - gp;
+                if (q == 1) {
+                    bm = bm - moved;
+                } else {
+                    am = am - moved;
+                }
+            }
+        }
+        require(am >= 0);
+        require(bm >= 0);
+        int o = 3 - q;
+        byte[32] note = blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * q, 183 + 33 * q) + i9(NOTE_BEHIND) + p33(root) + i9(q) + mv.slice(150 + 33 * o, 183 + 33 * o) + mv.slice(33 * o - 33, 33 * o) + i9(asked));
+
+        // The time. Input f landed at or after the position cooldown, and
+        // unless both sign two max delays after a position that carries a
+        // position cooldown did. The time written is the later of it and the
+        // position's landing and two max delays.
+        int will = iAt(mv, 85);
+        require(fl >= will);
+        int w2 = OpTxInputDaaScore(j) + iAt(mv, 94) + iAt(mv, 94);
+        if (asg + bsg < 2) {
+            if (will != 0) { require(fl >= w2); }
+        }
+        if (w2 > will) { will = w2; }
+
+        // The outputs. The id has the position and the note. The position
+        // goes on with what is left, its margins and its time, its count less
+        // the legs gone; its fixed part is of one leg where one is left. It
+        // holds what it held less what moved into the note. The note holds its
+        // least, what moved, and both behind a side's least for the note its
+        // payer writes.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 2);
+        byte[] more = z8.slice(0, 0);
+        if (left >= 2) { more = i9(LEGS_TAG); }
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g2) + more)) + mv.slice(0, 66) + i9(am) + i9(bm) + i9(will) + mv.slice(93, 156) + i9(iAt(mv, 157) - n + left) + mv.slice(165, 249))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value - moved);
+        int c1 = OpCovOutputIdx(id, 1);
+        require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](note) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c1].value >= NOTE_MIN + moved + BEHIND_LEAST * (ba + bb - 1));
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}
