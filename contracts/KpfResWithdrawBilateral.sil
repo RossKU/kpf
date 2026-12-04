@@ -89,10 +89,11 @@ contract KpfResWithdrawBilateral(int init_version) {
         require(sb[64] == SIGHASH_ALL);
         require(checkSig(s, pubkey(byte[32](mv.slice(1, 33)))));
 
-        // It owes nothing, it is owed nothing, and it is not called. What a
-        // claim owes it is written off by `forgo` alone.
+        // It owes nothing, it is owed nothing (the count at 85 is nothing or
+        // below, where coins came before the note that counted them), and it
+        // is not called. What a claim owes it is written off by `forgo` alone.
         require(mv.slice(76, 84) == z8);
-        require(mv.slice(85, 93) == z8);
+        require(int(byte[8](mv.slice(85, 93))) <= 0);
         require(mv.slice(130, 138) == z8);
 
         // What it keeps. The basis is what its legs were entered at, a long

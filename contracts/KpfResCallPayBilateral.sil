@@ -9,15 +9,16 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   pay(who, ageb, slotLen, terms, rows, gbook, moving, paid, payee, key,
-//       amount)
-//       Anyone pays, and nobody signs. The reserve is at place 0 and the
-//       claim at places 1 and 2. The claim asks `amount` and has been paid
-//       `paid`, which its side's place holds. Its share is the amount times
-//       what the reserve has held for its claims over what it owes, rounded
-//       down. A key is paid at its output; a reserve, by a note of it with no
-//       key and no leg that brings what is paid. The claim is spent where it
-//       is whole, and written again with what it has been paid otherwise.
-//       KpfResCallPay.end ends the call once every claim is whole.
+//       amount, s)
+//       Anyone pays; nobody signs, or the claim's key ends it (s). The
+//       reserve is at place 0 and the claim at places 1 and 2. The claim asks
+//       `amount` and has been paid `paid`, which its side's place holds. Its
+//       share is the amount times what the reserve has held for its claims
+//       over what it owes, rounded down. A key is paid at its output; a
+//       reserve, by a note of it with no key and no leg that brings what is
+//       paid. The claim is spent where it is whole or ended, and written
+//       again with what it has been paid otherwise. KpfResCallPay.end ends
+//       the call once every claim is whole or ended.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -40,6 +41,7 @@ contract KpfResCallPayBilateral(int init_version) {
     int constant NOTE_BEHIND = 33;
     // The least a ledger note holds. A part below it waits.
     int constant NOTE_MIN = 20000000;
+    byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -81,7 +83,7 @@ contract KpfResCallPayBilateral(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, int paid, byte[32] payee, byte[32] key, int amount) {
+    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, int paid, byte[32] payee, byte[32] key, int amount, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -147,17 +149,36 @@ contract KpfResCallPayBilateral(int init_version) {
         int p = e - paid;
         if (p > held) { p = held; }
         if (p > owed - d1) { p = owed - d1; }
-        require(p > 0);
+        if (p < 0) { p = 0; }
         int whole = 0;
         if (paid + p == amount) { whole = 1; }
-        if (whole == 0) { require(p >= NOTE_MIN); }
+
+        // The end of a claim. Its key, signing the whole transaction, takes
+        // its part with the claim's own coins, however small, the claim spent,
+        // and writes off the rest of it: what the reserve owes is that much
+        // less (so that a part below a note's least never holds
+        // a called reserve for good). Otherwise a part is paid where it is
+        // above nothing, and a ledger note's least where the claim stays.
+        int ends = 0;
+        byte[] sg = byte[](s);
+        require(sg.length == 65);
+        if (sg[64] == SIGHASH_ALL) {
+            require(checkSig(s, pubkey(key)));
+            require(byte[](payee) == z32);
+            ends = 1;
+        } else {
+            require(p > 0);
+            if (whole == 0) { require(p >= NOTE_MIN); }
+        }
+        int off = 0;
+        if (ends == 1) { off = amount - paid - p; }
 
         // The reserve again. It holds the part less, it has paid its claims
-        // the part more, and its basis, which holds what it still owes them,
-        // the part less. What it owes is as it is.
+        // the part more, it owes what was written off less, and its basis,
+        // which holds what it still owes them, both less.
         gb = gb.slice(0, 9) + i9(d1 + p) + gb.slice(18, 69);
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[]((held - p) as byte[8]) + mv.slice(75, 121) + byte[]((iAt(mv, 121) - p) as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[]((held - p) as byte[8]) + mv.slice(75, 76) + byte[]((owed - off) as byte[8]) + mv.slice(84, 121) + byte[]((iAt(mv, 121) - p - off) as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value - p);
 
         // The payment. A key is paid at an output past the places of the
@@ -168,7 +189,7 @@ contract KpfResCallPayBilateral(int init_version) {
         int pr = 0;
         if (byte[](payee) == z32) {
             int due = p;
-            if (whole == 1) { due = p + tx.inputs[n].value; }
+            if (whole + ends > 0) { due = p + tx.inputs[n].value; }
             int m = tx.outputs.length - 1 - 4 * j;
             require(m >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(key))));
@@ -180,9 +201,9 @@ contract KpfResCallPayBilateral(int init_version) {
             require(tx.outputs[c1].value >= p + NOTE_MIN);
         }
 
-        // The claim again. Where it is whole it is spent. Otherwise it is
-        // written again with what it has been paid, holding what it held.
-        if (whole == 1) {
+        // The claim again. Where it is whole or ended it is spent. Otherwise it
+        // is written again with what it has been paid, holding what it held.
+        if (whole + ends > 0) {
             require(OpCovOutputCount(id) == 1 + pr);
         } else {
             require(OpCovOutputCount(id) == 2 + pr);

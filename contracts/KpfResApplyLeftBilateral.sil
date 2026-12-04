@@ -190,7 +190,9 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // What is paid. A note with no key is of another reserve's payer: it
         // pays nobody. With a leg what it asks is owed to this reserve, and
         // with none it brings coins towards what is owed, both counted apart
-        // at 85. Another note asks this reserve, as far as it holds and
+        // at 85, below nothing where the coins come first (applied in either
+        // order, the count ends where it should). Another note asks this
+        // reserve, as far as it holds and
         // nothing while it is called. The rest is a claim, counted in what it
         // owes and in its basis. A claim is paid as far as the reserve holds,
         // while it is not called, and what it pays is owed no more. A claim of
@@ -204,7 +206,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
             require(pr == 0);
             pay = 0;
             if (lg.length == 0) {
-                if (asked > owedTo) { owedTo = 0; } else { owedTo = owedTo - asked; }
+                owedTo = owedTo - asked;
             } else {
                 owedTo = owedTo + asked;
             }

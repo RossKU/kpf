@@ -10,14 +10,16 @@ pragma silverscript ^0.1.0;
 // claim where it asks the called reserve, and comes in where it pays it.
 //
 // Entries:
-//   close(who, ageb, slotLen, form, moving, legs, mask, s, ctime, body, r)
-//       Nobody signs. The position is at place 0 and the call at places 1
-//       and 2. `form` is the position's terms and the root of its legs.
-//       `legs` are its legs, of 129 bytes where bit i of `mask` is set, else
-//       of 111. `s` is the side behind the called reserve. The call shows its
-//       time and its list of prices; `r` says the entry of each leg's market,
-//       two bits a leg from the first.
-//       The call is written again as it is.
+//   close(who, ageb, slotLen, form, moving, legs, mask, s, ctime, body, r,
+//         oh, om)
+//       Nobody signs. The position is at place 0 and the call at place 1;
+//       place 2 repeats it, or names the other side's reserve where both
+//       sides are behind (`oh` the hash of its terms and books, `om` its 171
+//       bytes), written again as it is. `form` is the position's terms and
+//       the root of its legs. `legs` are of 129 bytes where bit i of `mask` is
+//       set, else of 111. `s` is the side behind the called reserve. The call
+//       shows its time and its list; `r` says the entry of each leg's market,
+//       two bits a leg. The call is written again as it is.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -93,21 +95,21 @@ contract KpfResCallCloseBehind(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry close(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, byte[] legs, int mask, int s, int ctime, byte[] body, int r) {
+    entry close(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, byte[] legs, int mask, int s, int ctime, byte[] body, int r, byte[32] oh, byte[171] om) {
         require(version == 1);
         require(int(ageb) >= 0);
 
-        // Two objects. The position is at place 0, and the call at places 1
-        // and 2. They are different inputs of one id, and the only ones.
+        // The objects. The position is at place 0 and the call at place 1,
+        // different inputs of one id. Place 2 is the other side's reserve
+        // where both sides are behind, else it repeats place 1.
         int j = int(byte[8](who.slice(0, 8)));
         int n = int(byte[8](who.slice(8, 16)));
-        require(who.slice(16, 24) == who.slice(8, 16));
+        int jo = int(byte[8](who.slice(16, 24)));
         require(n != j);
         byte[] rs = slotOf(j, slotLen);
         byte[] ns = slotOf(n, slotLen);
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
-        require(OpCovInputCount(id) == 2);
 
         // The position. Its fixed part closes the terms and the root of its
         // legs, and the mark where it has several. Its state is the one the
@@ -237,7 +239,35 @@ contract KpfResCallCloseBehind(int init_version) {
         // The outputs of the id: the note, then the call again as it is. The
         // due is paid at an output past the places of the inputs, counted from
         // the last.
-        require(OpCovOutputCount(id) == 2);
+        //
+        // Two calls. Where both sides are behind, the other
+        // side's reserve is shown and written again as it is, the third
+        // object of the id. Where it is called too, its call is no earlier
+        // than this one, or at the same time this is side A's: of two calls,
+        // the earlier's prices close the position, whoever sends it.
+        int no = 2;
+        if (mv.slice(151 + 33 * q, 183 + 33 * q) != z32) {
+            require(jo != j);
+            require(jo != n);
+            byte[] os = slotOf(jo, slotLen);
+            require(OpInputCovenantId(jo) == id);
+            byte[] ob = byte[](om);
+            require(blake2b(p33(oh) + ob) == byte[32](os.slice(STATE_AT, STATE_AT + 32)));
+            require(ob.slice(138, 171) == mv.slice(150 + 33 * q, 183 + 33 * q));
+            int oc = iAt(ob, 130);
+            if (oc != 0) {
+                require(oc >= ctime);
+                if (oc == ctime) { require(s == 1); }
+            }
+            int c3 = OpCovOutputIdx(id, 2);
+            require(tx.outputs[c3].scriptPubKey == tx.inputs[jo].scriptPubKey);
+            require(tx.outputs[c3].value >= tx.inputs[jo].value);
+            no = 3;
+        } else {
+            require(jo == n);
+        }
+        require(OpCovInputCount(id) == no);
+        require(OpCovOutputCount(id) == no);
         int c = OpCovOutputIdx(id, 0);
         require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + nt + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= nv);

@@ -81,7 +81,7 @@ kept is a party whose role is to clear for others.
   until it is paid or written off. Not built on it: a withdrawal from the position; at the command line, a refund, a
   void, a lapse and the answers of a row or a price. The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
-  market; a call judged and disputed, a dispute past its time lapsed, a call applied, its positions closed, its claims
+  market; a call read from the bytes it said, judged and disputed, its end and rows answered, a dispute past its time lapsed, a call applied, its positions closed, its claims
   paid their share, the call ended).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag

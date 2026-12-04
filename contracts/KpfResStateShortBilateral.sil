@@ -63,6 +63,22 @@ contract KpfResStateShortBilateral(int init_version) {
         return int(byte[8](b.slice(at, at + 8)));
     }
 
+    // 1 where the market a comes before the market b in a list's order: its
+    // 32 bytes as four numbers of 8 bytes, the first that differs deciding.
+    function before(byte[] a, byte[] b) : int {
+        int r = 0;
+        int eq = 1;
+        for (k, 0, 4, 4) {
+            int x = iAt(a, 8 * k);
+            int y = iAt(b, 8 * k);
+            if (eq == 1) {
+                if (x < y) { r = 1; }
+                if (x != y) { eq = 0; }
+            }
+        }
+        return r;
+    }
+
     // The object at input j. Its redeem script is the last slotLen bytes of the
     // input's signature script, and the input pays to its hash.
     function slotOf(int j, int slotLen) : byte[] {
@@ -136,6 +152,29 @@ contract KpfResStateShortBilateral(int init_version) {
         require(sd.slice(0, 8) == z8);
         require(iAt(sd, 8) == ne);
         require(iAt(sd, 16 + 56 * ne) == 4);
+
+        // No byte of the trace is free: what no answer reads is
+        // held to one form, so that every reader rebuilds the statement. Each
+        // entry of the list is of no later day, and the entries stand in the
+        // list's order, no market twice: two prices of one market would let
+        // whoever closes choose. A row that adds nothing to the worth of the
+        // gross units (no market, or no unit) names the first entry: the place
+        // of its price, which no answer reads, is 0.
+        for (e, 1, 4, 3) {
+            if (e < ne) {
+                require(before(sd.slice(56 * e - 40, 56 * e - 8), sd.slice(56 * e + 16, 56 * e + 48)) == 1);
+            }
+        }
+        for (e, 0, 4, 4) {
+            if (e < ne) { require(sd.slice(56 * e + 56, 56 * e + 64) == z8); }
+        }
+        int pg = 0;
+        for (i, 0, 4, 4) {
+            int ra = 24 + 56 * ne + 40 * i;
+            int cg = iAt(sd, ra + 24);
+            if (cg == pg) { require(sd.slice(ra + 8, ra + 16) == z8); }
+            pg = cg;
+        }
 
         // The keeper's fee. The stater has the terms' least fee of a keeper
         // out of what the reserve holds, where it holds that much. The call

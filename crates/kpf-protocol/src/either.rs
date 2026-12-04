@@ -646,7 +646,7 @@ pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
         return no("a reserve of a bilateral registry is withdrawn from while it owes nothing and is not called (apply its claims first)");
     }
-    if rs.cooldown != 0 {
+    if rs.cooldown > 0 {
         return no("claims owe the reserve: its owner withdraws once they are paid, or writes them off first (`reserve forgo`)");
     }
     let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
@@ -779,7 +779,7 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         if with_leg {
             s.cooldown = s.cooldown.checked_add(n.asked).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
         } else {
-            s.cooldown -= n.asked.min(s.cooldown);
+            s.cooldown = s.cooldown.checked_sub(n.asked).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
         }
         return Ok(nothing(s));
     }
@@ -882,6 +882,80 @@ pub fn short_said(rs: &Reserve, p: impl Into<crate::reserve::Places<i64>>, t0: i
     Ok((st, d, t))
 }
 
+/// The list of prices a call's trace `said` carries (56 bytes a price), where its shape is a call's.
+pub fn call_list(said: &[u8]) -> Option<&[u8]> {
+    if said.len() < 184 || said.len() > 408 || (said.len() - 184) % 56 != 0 {
+        return None;
+    }
+    Some(&said[16..16 + 56 * ((said.len() - 184) / 56)])
+}
+
+/// What `KpfResStateShortBilateral` took of a call on `rs`, read from the bytes `said` it was shown (review T41-2): the
+/// statement binds `blake2b(said)`, and its outputs are the reserve called and the call of the list said, as the script
+/// writes them, whatever the rows say. Refused where the script refuses it: the trace's shape, and what no answer reads
+/// held to one form (each price of no later day, the markets in the list's order and none twice, a row that adds
+/// nothing to the worth of the gross units naming the first entry). Also the call it writes, where the list is one a
+/// call object holds (`called_of`). So a reader rebuilds every call the script takes, and judges what was said.
+pub fn short_read(rs: &Reserve, said: &[u8], t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, Option<crate::reserve::Called>)> {
+    if rs.dispute_period != 0 || rs.called != 0 || rs.dgross != 0 || rs.root != Reserve::root_opened() {
+        return no("a call of this form is of a reserve of a bilateral registry that is not called and has no option row");
+    }
+    if t0 <= 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
+        return no("a call's time is above nothing and of the price grid");
+    }
+    let list = call_list(said).ok_or_else(|| Error::Invalid("a call's trace is a list of up to four prices and four rows".into()))?;
+    let ne = list.len() / 56;
+    let n = |at: usize| crate::state::int8(&said[at..at + 8]);
+    let z8 = [0u8; 8];
+    if said[0..8] != z8 || n(8) != ne as i64 || n(16 + 56 * ne) != 4 {
+        return no("a call's trace says no amount, its list's length and four rows");
+    }
+    let market = |e: usize| [0usize, 1, 2, 3].map(|k| n(16 + 56 * e + 8 * k));
+    for e in 0..ne {
+        if said[56 * e + 56..56 * e + 64] != z8 || (e >= 1 && market(e - 1) >= market(e)) {
+            return no("each price of a call is of no later day, and the markets stand in the list's order, none twice");
+        }
+    }
+    let mut pg = 0;
+    for i in 0..4 {
+        let ra = 24 + 56 * ne + 40 * i;
+        let cg = n(ra + 24);
+        if cg == pg && said[ra + 8..ra + 16] != z8 {
+            return no("a row of a call that adds nothing to the worth of the gross units names the first entry");
+        }
+        pg = cg;
+    }
+    short_written(rs, said, t0, held, stater_key)
+}
+
+/// The statement `KpfResStateShortBilateral` writes of the bytes `said`, by its shape alone (`short_read` holds what no
+/// answer reads as well): `blake2b(said)` and the outputs of the list said.
+pub fn short_written(rs: &Reserve, said: &[u8], t0: i64, held: i64, stater_key: [u8; 32]) -> Result<(Statement, Option<crate::reserve::Called>)> {
+    use crate::reserve::{CALL_HOLD, KIND_CALL};
+    let list = call_list(said).ok_or_else(|| Error::Invalid("a call's trace is a list of up to four prices and four rows".into()))?;
+    let fee = rs.t.keeper_fee_min.max(0);
+    let pay = if rs.held < fee { 0 } else { fee };
+    if held - pay - CALL_HOLD < CALL_HOLD {
+        return no("the reserve's output holds too little beside the call");
+    }
+    let next = Reserve { held: rs.held - pay, called: t0, ..*rs };
+    let mut v = vec![(Out { key: false, to: next.hash(), value: held - pay - CALL_HOLD }, false), (Out { key: false, to: crate::reserve::Called::hash_of(&rs.sid, t0, list), value: CALL_HOLD }, true)];
+    if pay > 0 {
+        v.push((Out { key: true, to: stater_key, value: pay }, false));
+    }
+    let outs = Outs::with_notes(&v).ok_or_else(|| Error::Invalid("the call's outputs".into()))?;
+    let st = Statement { position: rs.hash(), dispute_period: SHORT_DISPUTE, max_delay: rs.t.late_daa, kind: KIND_CALL, t0, arg: blake2b(said), outs, bond: rs.call_bond(), stater_key, held };
+    Ok((st, called_of(rs.sid, t0, list)))
+}
+
+/// What a call's application writes, of the call as it was said: the reserve called and the call of the list said
+/// (`None` for the call where the list is not one a call object holds).
+pub fn call_applied(rs: &Reserve, st: &Statement, said: &[u8]) -> (Reserve, Option<crate::reserve::Called>) {
+    let fee = rs.t.keeper_fee_min.max(0);
+    let pay = if rs.held < fee { 0 } else { fee };
+    (Reserve { held: rs.held - pay, called: st.t0, ..*rs }, call_list(said).and_then(|l| called_of(rs.sid, st.t0, l)))
+}
+
 impl Either {
     /// `KpfResCallCloseBehind`: this position closed at the prices of the call `call` of the reserve behind `side`, by
     /// anyone and by no statement. Each leg leaves at the call's price of its market; a holding fee is counted to the
@@ -909,6 +983,21 @@ impl Either {
         let rows = self.x.trace_without_at(&a, 0, call.time);
         let g = rows.last().map(|r| r.gain).ok_or_else(|| Error::Invalid("no leg".into()))?;
         Ok((self.end_of_gain(g, 0)?, packed, a))
+    }
+
+    /// `KpfResCallCloseBehind`'s rule of two calls (review T41-4): where both sides are behind, the other side's reserve
+    /// `other` is shown, and where it is called too its call is no earlier than `call` (at one time, side A's reserve's
+    /// call closes): the earlier call's prices close the position, whoever sends the close.
+    pub fn closed_by_earlier(&self, call: &crate::reserve::Called, side: i64, other: Option<&Reserve>) -> Result<()> {
+        let q = 3 - side;
+        match (self.behind(q), other) {
+            (false, None) => Ok(()),
+            (false, Some(_)) => no("one side is behind: no other reserve is shown"),
+            (true, None) => no("both sides are behind: the other side's reserve is shown (its call, where it has one, is no earlier)"),
+            (true, Some(o)) if o.sid != self.sid_of(q) => no("the reserve shown is not the other side's"),
+            (true, Some(o)) if o.called != 0 && (o.called < call.time || (o.called == call.time && side != SIDE_A)) => no("the other side's reserve was called earlier: the position closes at that call's prices"),
+            _ => Ok(()),
+        }
     }
 
     /// What an end writes where side A gains `g` and the fee is `fee` (9.5): with both sides behind the loser's note
@@ -961,7 +1050,43 @@ pub fn claim_of(sid: [u8; 32], paid: i64, payee: [u8; 32], key: [u8; 32], amount
 /// is held down), less what it has been paid; no more than the reserve holds or its claims are still owed. A part below
 /// a note's least waits, unless it makes the claim whole. Never first come: every claim's share is of the same sum.
 pub fn share_paid(rs: &Reserve, c: &EitherNote, value: i64) -> Result<SharePaid> {
+    share_of_claim(rs, c, value, false)
+}
+
+/// `KpfResCallPayBilateral.pay` signed by the claim's key (review T41-6): its part now, however small, with the claim's
+/// own coins, the claim spent and the rest written off (what the reserve owes, and its basis, that much less). A claim
+/// to a key alone.
+pub fn share_ended(rs: &Reserve, c: &EitherNote, value: i64) -> Result<SharePaid> {
+    share_of_claim(rs, c, value, true)
+}
+
+fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool) -> Result<SharePaid> {
     let no = |why: &str| Err(Error::Invalid(format!("the claim is not paid: {why}")));
+    if ends {
+        if c.payee != NONE {
+            return no("a claim to a reserve is not ended by a key");
+        }
+        if rs.dispute_period != 0 || rs.called == 0 || rs.gross_sum() != 0 || c.sid != rs.sid || !c.is_claim() || c.key == NONE || c.side < 0 || c.side >= c.asked || c.asked > rs.owed {
+            return no("a claim is ended by its key once its reserve, called, has no unit in a row");
+        }
+        let (paid, amount, owed, d1, held) = (c.side, c.asked, rs.owed, rs.claims.paid1, rs.held);
+        let w = held.checked_add(d1).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+        let e = if w >= owed {
+            amount
+        } else {
+            let u = [(3_000_000_000_000_000_000i64, 1_000_000_000_000i64), (3_000_000_000_000_000, 1_000_000_000), (3_000_000_000_000, 1_000_000), (3_000_000_000, 1_000)].iter().find(|(at, _)| owed >= *at).map(|(_, u)| *u).unwrap_or(1);
+            let (h, o) = (w / u, (owed - 1) / u + 1);
+            (amount / o) * h + (amount % o) * h / o
+        };
+        let p = (e - paid).min(held).min(owed - d1).max(0);
+        let off = amount - paid - p;
+        let mut s = *rs;
+        s.held -= p;
+        s.claims.paid1 += p;
+        s.owed -= off;
+        s.basis -= p + off;
+        return Ok(SharePaid { reserve: s, paid: p, to_key: p + value, coins: None, again: None });
+    }
     if rs.dispute_period != 0 || rs.called == 0 || rs.gross_sum() != 0 || c.sid != rs.sid || !c.is_claim() || c.key == NONE {
         return no("a claim is paid its share by its reserve of this form, called, once no row of it has a unit");
     }

@@ -64,18 +64,28 @@ fn t41_1_a_call_disputed_at_a_row_is_answered_and_lapsed_by_nobody() {
     // Point 1 disputed by A.
     let (d1, _) = h.build(&a, &["statement", "dispute", "--statement", &st, "--point", "1", "--script", &dispute_s]);
     let p1 = h.obj(&d1, "either-call-pointed", 30_460);
-    let err = h.refused(&c, &["statement", "answer", "--statement", &p1, "--script", &s(&h, "KpfResAnswerRow")]);
-    assert!(err.contains("the answer of a row or a price of a call at the command line") && err.contains("is not built"), "{err}");
-    let err = h.refused(&a, &["statement", "lapse", "--statement", &p1, "--script", &dispute_s]);
-    assert!(err.contains("is not built"), "{err}");
+    // CORRECTED: the row answered at the command line (RIGHT: the call stands again), and a lapse built there too.
+    let (_, out) = h.build(&c, &["statement", "answer", "--statement", &p1, "--script", &s(&h, "KpfResAnswerRow")]);
+    assert!(out.contains("the point 1 is RIGHT"), "{out}");
+    let (_, out) = h.build(&a, &["statement", "lapse", "--statement", &p1, "--script", &dispute_s]);
+    assert!(out.contains("lapses"), "{out}");
+    // CORRECTED: within the period the caller's loop and the creditor's answer the row RIGHT; the disputer's does not.
+    // Past it, a point still unanswered is lapsed by any of them.
     for (name, who, files) in [("wc", &c, vec![p1.as_str()]), ("wb", &b, vec![p1.as_str(), pos.as_str()]), ("wa", &a, vec![p1.as_str(), ra2.as_str()])] {
-        let w = folder(&h, name, &files);
         for daa in ["30500", "31200", "40000"] {
+            let w = folder(&h, &format!("{name}{daa}"), &files);
             let out = round(&h, &w, who, daa);
             println!("the loop of {name} at DAA {daa}:\n{out}");
-            assert!(!out.contains("answer: ") && !out.contains("lapse: "), "AS FOUND: nobody's loop answers or lapses point 1 ({name}, DAA {daa}): {out}");
             let made: Vec<String> = std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-tx.json")).collect()).unwrap_or_default();
-            assert!(made.is_empty(), "AS FOUND: no transaction on the disputed call ({name}, DAA {daa}): {made:?}");
+            if daa == "30500" && name != "wa" {
+                assert!(out.contains("answer: the row of point 1 of a call on reserve") && out.contains("RIGHT"), "{name} answers the row: {out}");
+                assert_eq!(made.len(), 1, "{name}: {made:?}");
+            } else if daa == "30500" {
+                assert!(!out.contains("answer: ") && made.is_empty(), "the disputer's loop does not answer its own dispute: {out}");
+            } else {
+                assert!(out.contains("lapse: nobody answered the point 1"), "{name} lapses the point past its period: {out}");
+                assert_eq!(made.len(), 1, "{name}: {made:?}");
+            }
         }
     }
     let _ = KAS;
@@ -88,7 +98,8 @@ fn t41_1_a_call_disputed_at_a_row_is_answered_and_lapsed_by_nobody() {
 /// tolerance, and disputes point 5 (the price), the right point (review T39-2). The caller does not answer; no loop and
 /// no command answers a price of a call or lapses its point, so after the dispute period, and long after, the reserve
 /// stays a disputed point: every note on it, every entry and every withdrawal waits. The cost to C: one bond, held
-/// (C ends it when it likes, answering its own price WRONG by hand, for half of it). As found; to turn when corrected.
+/// (C ends it when it likes, answering its own price WRONG by hand, for half of it). CORRECTED: past the period the
+/// loop lapses it, and the command line too.
 #[test]
 fn t41_1c_a_healthy_reserve_called_at_a_false_price_waits_for_good() {
     let mut h = H::new("t41c");
@@ -132,15 +143,15 @@ fn t41_1c_a_healthy_reserve_called_at_a_false_price_waits_for_good() {
         std::fs::rename(&f, format!("{w}/spent/{}", f.file_name().unwrap().to_string_lossy())).unwrap();
     }
     std::fs::remove_dir_all(format!("{w}/dry-run")).unwrap();
-    for daa in ["30500", "31200", "40000", "900000"] {
-        let out = round(&h, daa);
-        println!("A's loop at DAA {daa}:\n{out}");
-        assert!(!out.contains("answer: ") && !out.contains("lapse: "), "AS FOUND: the disputed price is neither answered nor lapsed (DAA {daa}): {out}");
-        let made: Vec<String> = std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-tx.json")).collect()).unwrap_or_default();
-        assert!(made.is_empty(), "AS FOUND: nothing sent on the reserve's disputed call (DAA {daa}): {made:?}");
-    }
-    let err = h.refused(&a, &["statement", "lapse", "--statement", &format!("{w}/{}", PathBuf::from(&pointed[0]).file_name().unwrap().to_string_lossy()), "--script", &s(&h, "KpfStmtDisputePoint")]);
-    assert!(err.contains("is not built"), "the owner cannot lapse it at the command line either: {err}");
+    // CORRECTED: within the period the loop waits for an answer; past it, unanswered, the loop lapses the point: the
+    // reserve again, the caller's bond lost (half to the disputer). The command line lapses it too.
+    let out = round(&h, "30500");
+    let made: Vec<String> = std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-tx.json")).collect()).unwrap_or_default();
+    assert!(made.is_empty() && !out.contains("lapse: "), "within the period: {out}");
+    let out = round(&h, "31200");
+    assert!(out.contains("lapse: nobody answered the point 5"), "past the period the loop lapses it: {out}");
+    let (_, out) = h.build(&a, &["statement", "lapse", "--statement", &format!("{w}/{}", PathBuf::from(&pointed[0]).file_name().unwrap().to_string_lossy()), "--script", &s(&h, "KpfStmtDisputePoint")]);
+    assert!(out.contains("lapses"), "the owner lapses it at the command line too: {out}");
     drop(h);
 }
 

@@ -2264,19 +2264,26 @@ differ: the tool does not read it as this library (none was sent to a node).
   reads the reserve. Under a call a close by both sets what the note asks or brings, and the reserve's owner can give
   its winning legs away from its claimants. Next: the called payer refuses a note written after the call by any script
   but an end and the call's close (a mark in the note), or the two scripts show the reserve.
-- **Both called**: whoever closes first chooses which call's price a position of two called reserves closes at (RE-13's
-  "the earlier call" is not enforced: the close cannot see that the other reserve is not called).
+- **Both called**: corrected since (review T41-4): where both sides are behind the close shows the other side's reserve
+  and the earlier call's prices close the position.
 - **No band for legs entered just before the call** (the 171 family's young legs): the owner's own order chose their
   price.
-- **The keeper's fee to the caller** is the built rule of `KpfResAnswerCall` (a role paid, against principle 5); a
-  statement without it would be answered wrong by that script.
-- **A chain of defaults** (5.1) is unbounded; under the call a reserve owed by a called reserve waits on its share, and
-  its owner on a write-off.
+- **The keeper's fee to the caller** is the built rule of `KpfResAnswerCall`: an Executor's pay for work anyone may do
+  (principle 5 as written; review T41-7), paid out of what the called reserve holds for its creditors; a statement
+  without it would be answered wrong by that script.
+- **A chain of defaults** (5.1) is unbounded, counted by review T41-3: a hedged reserve is called by its
+  counterparty's call (its gain on the called reserve is a claim, counted as nothing), and its own counterparty in the
+  position, which faced only the hedged reserve, was paid 27.2 KAS of 50. Under the call a reserve owed by a called
+  reserve waits on its share, and its owner on a write-off.
+- **A call is only as safe as the watches that read and dispute it** (review T41-2, corrected: every reader rebuilds a
+  call from the bytes it said, and the script holds what no answer reads to one form); a call nobody disputes within its
+  600 DAA stands, whatever it says.
 
 ### Next, and how (after a reserve that cannot pay in full)
 
-This step was split where nothing is left that no script can end: every called reserve has its close, its notes'
-payers and its pay. What was not yet built at the split, in the order to build it (the first is built: "The call at
+This step was split where every called reserve has its close, its notes' payers and its pay (a share below a note's
+least was left that no script paid: review T41-6, corrected since by the claim's key ending its claim). What was not
+yet built at the split, in the order to build it (the first is built: "The call at
 the command line, in the watch and in the Indexer", below):
 
 - **The call at the command line, in the watch and in the Indexer** (built after review T40). The commands: `reserve call --reserve R --price X`
@@ -3026,3 +3033,37 @@ paid" (T41-7).
 - Registered in both `Cargo.toml` files. Nothing committed.
 - The whole suite with them (`cargo test --workspace --jobs 2`): **1,372 passed**, 0 failed, 0 ignored (137 suites;
   1,362 before and these 10).
+
+## Corrections of review T41 (as built, 5 December 2026)
+
+**The answer in one line.** Every reader now rebuilds a call from the bytes it said, as the script took them, and the
+script holds every byte no answer reads to one form: a call the script takes is a call every watch reads, judges and
+disputes at its first wrong point; and the loop and the command line answer, lapse and dismiss every point of a call,
+so no disputed call waits for good.
+
+| # | What was done | Shown by |
+|---|---|---|
+| T41-2 (critical) | (a) The readers build a call's statement from the bytes said (`either::short_read`: `arg = blake2b(said)`, the outputs from the list said, as `KpfResStateShortBilateral` writes them, whatever the rows say), and its application's call from the list said (`either::call_applied`), in the watch, the Indexer and the command line; no reader rebuilds it from its prices any more. The other readers of a statement of this form and of the bilateral form already bind `blake2b(said)`. An output under the registry that no reader rebuilds is said every round, by `registry sync` and by a loop that keeps a registry's folder. (b) `KpfResStateShortBilateral` leaves no byte unjudged: a trace row that adds nothing to the worth of the gross units names the first entry (its price's place, which no answer reads, is 0); each entry is of no later day; the entries stand in the list's order, no market twice (two prices of one market would let whoever closes choose). Every other byte is read by an answer: the amount, the list's length and the four rows by the script; each row's place, its price's place where it adds, and its three sums by `KpfResAnswerRow`; each price, its order and day by `KpfResAnswerPrice`; the end by `KpfResAnswerCall`. (c) Every byte of a right call changed, one at a time | `auditT41_either::t41_2_...` turned (the free byte refused at the script and by the model; the call at 100 with the rule's trace read, judged at its price, disputed, lapsed: the reserve again, the caller's bond lost); `t41_2c_every_byte_of_a_call_is_refused_or_read_and_convicted` (240 bytes: 56 refused at the script, 183 read and convicted, the end or a row answered WRONG at the engine or the price lapsed unanswerable, 1 the rule's own call at a price within the tolerance) |
+| T41-1 (high) | The loop answers a disputed row of a call by `KpfResAnswerRow` within the period (RIGHT where it is the rule's and the watched keys stated the call or face its reserve and did not dispute it; WRONG where it is not and the call is another's), as it answered the end; it lapses any point of a call it states, faces or disputed once the period is past, dismisses a dispute that landed late, voids a call that landed out of its time, and says to the stater and the creditors every round that a disputed price waits for the committee's note of its market at the call's time. At the command line: `statement answer --point N` of a call (a row by `KpfResAnswerRow`; a price by `KpfResAnswerPrice` with `--price-note` and `--node`, or with none where the entry is out of its order or of a later day), `statement lapse`, `dismiss` and `void` of a call's file | `auditT41_cli::t41_1_...` turned (the row answered RIGHT at the command line; the caller's and the creditor's loops answer it within the period, the disputer's does not; past it any of them lapses it); `t41_1c_...` turned (the price disputed by the owner's loop; past the period the loop lapses it, and the command line too); `either_watch_cli::the_loop_on_a_call_from_the_chain` |
+| T41-4 (medium) | Where both sides are behind, `KpfResCallCloseBehind` shows the other side's reserve (place 2 of `who`, its 171 bytes and its head), writes it again as it is, and refuses where that reserve was called earlier (at one time, side A's reserve's call closes): the earlier call's prices close the position, whoever sends it. The model (`Either::closed_by_earlier`), the builder, the loop (the other reserve from its folder), the readers (the reserve again) and `reserve call-close --reserve OTHER` | `auditT41_either::t41_4_...` turned (the close by the earlier call taken, the later refused by the model and at the script, one showing no reserve refused); `either_engine::a_call_closes_every_form` (both behind: the other reserve shown, one not shown refused) |
+| T41-3 (medium) | Words: "Unsafe as built, of a call" counts it. Next, how: a claim a reserve is owed by a called reserve counted in its equity at what that reserve's share will pay (nothing until the called reserve's rows are empty and its share is known, then the share), so that the second call waits for the first's share and counts it; or a reserve whose count at 84..93 is not nothing is not called while the reserve that owes it has rows. Not built (hardening) | the paper |
+| T41-5 (low) | The count of what claims owe a reserve (84..93) may go below nothing: a note of coins applied before the note of legs that counted its claim leaves it below, and the note of legs brings it back; the withdrawal refuses only where it is above nothing (`KpfResApplyLeftBilateral`, `KpfResWithdrawBilateral`, `either::apply_fees`, `withdrawn`) | `auditT41_either::t41_5_...` turned (in either order W ends owed nothing, and withdraws) |
+| T41-6 (low) | A claim's key may end its claim (`KpfResCallPayBilateral.pay` with its signature): its part now, however small, paid with the claim's own coins, the claim spent and its rest written off, what the reserve owes and its basis that much less; so the claims of a called reserve can always be paid out and its call ended by the built end. `reserve apply-note --note CLAIM --reserve R --end`; the loop says when a part is below a note's least and its key may end it | `auditT41_either::t41_6_...` turned (a part of 0.15 KAS taken with the claim's 0.2 KAS; ten claims ended leave the reserve owing what it paid, emptied but for rounding) |
+| T41-7 (low) | Words: the keeper's fee is an Executor's pay for work anyone may do (principle 5 as written), paid from the creditors' pool | the paper |
+| T41-8 (low) | `order place` of a fee order gives it an expiry a day after the present (`--daa` or a node) unless `--expiry` says otherwise, and says so; where the present is not known it says the order has none | the command line |
+| T41-9 (low) | The lists brought to what is built: "Unsafe as built, of a call", the split's sentence | the paper |
+
+**Sizes** (m). `KpfResStateShortBilateral` 1,264 to 3,254 bytes (the list's order read market by market, unrolled), its
+deepest stack 106 of 244; `KpfResCallCloseBehind` 5,530 to 5,808, 117; `KpfResCallPayBilateral` 1,591 to 1,710, 118;
+`KpfResApplyLeftBilateral` 2,660 to 2,647, 116; `KpfResWithdrawBilateral` 1,855 to 1,854, 50. A call close of both sides
+behind with the other reserve shown: 8,079 bytes, compute mass 11,219. No other built script's bytes changed. **The
+library**: 125 names, 128 outputs, 12 KAS a copy, as before; a library written before these corrections holds the five
+as they were, and the tool does not read it as this library.
+
+**Unsafe as built, still, of a call.** A call nobody disputes within its 600 DAA stands: the watches must run. A
+disputed price is answered with the committee's note of that market at the call's time, which the loop does not hold
+(the stater sends it); unanswered, it lapses. One default still calls the next (T41-3). The keeper's fee comes out of
+the creditors' pool.
+
+**Next, and how.** The short pages of this form's scripts (`docs/spec/scripts/`) and `docs/spec/forms.md`'s layout of
+the 249 bytes; then a review at the engine of several markets and these corrections; then testnet-10.

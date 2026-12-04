@@ -125,7 +125,7 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "offer place" if k("position").is_some() => offer_place(a),
         "offer take" if k("position").is_some() => offer_take(a),
         "position withdraw" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
-        "statement apply" | "statement dispute" | "statement answer" if matches!(k("statement").as_deref(), Some("call") | Some("call-pointed")) => call_statement(a, cmd.trim_start_matches("statement ")),
+        "statement apply" | "statement dispute" | "statement answer" | "statement lapse" | "statement dismiss" | "statement void" if matches!(k("statement").as_deref(), Some("call") | Some("call-pointed")) => call_statement(a, cmd.trim_start_matches("statement ")),
         "statement apply" if k("statement").is_some() => apply(a),
         "statement dispute" if k("statement").is_some() => dispute(a),
         "statement answer" if k("statement").is_some() => answer(a),
@@ -345,7 +345,7 @@ fn reserve_open(a: &Args) -> R<()> {
 
 /// `order place --reserve MINE` / `--takes-behind`, and `buy`/`sell --reserve MINE` (`buy` some: the direction).
 fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
-    let net = net_of(a, &["market", "direction", "units", "price", "margin", "tip", "counter-margin-bps", "margin-cap-bps", "min-fill", "expiry", "positions", "coins-only", "takes-behind", "reserve", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "dispute-period", "bond-bps", "fee-bps", "market-only", "apart"])?;
+    let net = net_of(a, &["market", "direction", "units", "price", "margin", "tip", "counter-margin-bps", "margin-cap-bps", "min-fill", "expiry", "positions", "coins-only", "takes-behind", "reserve", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "dispute-period", "bond-bps", "fee-bps", "market-only", "apart", "daa"])?;
     if a.has("apart") {
         return Err(not_built("a key apart on an order of tag 32"));
     }
@@ -390,7 +390,24 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let margin = if behind { BEHIND_LEAST * int_or(a, "positions", 1)?.max(1) } else { price(a, "margin")? };
     let tip = if a.has("tip") { price(a, "tip")? } else { 0 };
     let min_fill = if a.has("min-fill") { parse_amount(a.need("min-fill")?, scale)? } else { 0 };
-    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 } + if marked { ORDER_MARK } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry: int_or(a, "expiry", 0)? };
+    // (A fee order expires a day after its placement unless --expiry says otherwise: a match held back starts the
+    // leg's fee from the later order's landing, and the thirty days a reserve that pays holds are an amount fixed at
+    // the take. Review T41-8.)
+    let expiry = if a.has("expiry") || book.k == 0 {
+        int_or(a, "expiry", 0)?
+    } else {
+        match crate::ocmds::now(a, &mut node) {
+            Ok(now) => {
+                println!("a fee order: it expires a day from now, at DAA {} (--expiry to say otherwise), so that nobody matches it late", now as i64 + 864_000);
+                now as i64 + 864_000
+            }
+            Err(_) => {
+                println!("a fee order WITH NO EXPIRY (the present is not known: give --daa or --node, or --expiry): a match held back starts its fee from its landing");
+                0
+            }
+        }
+    };
+    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 } + if marked { ORDER_MARK } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry };
     o.check().map_err(e)?;
     if marked {
         println!("MARKED: its position may be merged with others of the same two keys and reserves in every market whose orders were marked too (--market-only keeps it to this market)");
@@ -699,7 +716,7 @@ fn answer(a: &Args) -> R<()> {
 }
 
 fn note_apply(a: &Args) -> R<()> {
-    let net = net_of(a, &["note", "reserve", "script"])?;
+    let net = net_of(a, &["note", "reserve", "script", "end"])?;
     let mut node = connect(a)?;
     let (gn, n, legs, fees) = note_at(a.need("note")?, &mut node, net)?;
     let (gr, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
@@ -850,7 +867,7 @@ fn close_both(a: &Args) -> R<()> {
 /// left is said; with `--rest` it is placed at the limit, and matches nothing.
 fn trade(a: &Args, buy: bool) -> R<()> {
     let Some(dir) = a.get("dir") else { return place(a, Some(buy)).map(|_| ()) };
-    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only"])?;
+    let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"])?;
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = bc::Book { terms: BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? }, k: FeeTerms::k_of(buy, crate::entrance::fee_bps_signed(a, true)?.unwrap_or(0)) };
@@ -1334,12 +1351,10 @@ fn call_prices(a: &Args, r: &Reserve) -> R<[i64; 4]> {
     Ok(p)
 }
 
-/// The reserve and the call a call's application writes, of the call as stated.
+/// The reserve and the call a call's application writes, of the call as said (the list said: review T41-2).
 fn applied_call(r: &Reserve, st: &Statement, said: &[u8]) -> R<(Reserve, kpf_protocol::reserve::Called)> {
-    let d = kpf_protocol::reserve::Draw::read(said).ok_or("the call's trace")?;
-    let fee = r.t.keeper_fee_min.max(0);
-    let pay = if r.held < fee { 0 } else { fee };
-    Ok(r.called_at(d.prices, st.t0, pay))
+    let (cr, call) = call_applied(r, st, said);
+    Ok((cr, call.ok_or("the call's list is not one a call object holds")?))
 }
 
 /// `reserve call --reserve R --price X [--t0 T]`: anyone calls a reserve of this form below its lower level at the
@@ -1372,11 +1387,72 @@ fn call_state(a: &Args) -> R<()> {
 /// `statement dispute|answer|apply --statement CALL` of a call: the built scripts of a call (`KpfStmtDisputePoint`,
 /// `KpfResAnswerCall` at point 0, `KpfStmtApply`).
 fn call_statement(a: &Args, what: &str) -> R<()> {
-    let net = net_of(a, &["statement", "point", "script"])?;
+    let net = net_of(a, &["statement", "point", "price-note", "script"])?;
     let mut node = connect(a)?;
     let (g, r, seed, st, q, said) = call_file(a.need("statement")?, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    // (A row or a price answered, a point lapsed or dismissed, a call out of its time voided: review T41-1.)
+    if what == "answer" && q.is_some_and(|q| q.point != 0) {
+        let q = q.expect("a point");
+        let t = kpf_protocol::reserve::Traced::read(&said).ok_or("the call's trace")?;
+        let point = int_or(a, "point", q.point)?;
+        if point != q.point {
+            return Err(format!("the point disputed is {}: it is the one answered", q.point));
+        }
+        let (b, right, name, cited) = if point < kpf_protocol::reserve::trace_price_point(0) {
+            let s = bc::script_in(a, &g.lib, "KpfResAnswerRow", &mut node, net)?;
+            let (b, right) = kpf_protocol::thin_build::reserve_answer_row_t(&g.lib, &g.live(q), &r, &t, point, &s, fk, pay, None).map_err(e)?;
+            (b, right, "KpfResAnswerRow", false)
+        } else {
+            let s = bc::script_in(a, &g.lib, "KpfResAnswerPrice", &mut node, net)?;
+            let e_at = (point - 4) as usize;
+            let in_order = t.list.get(e_at - 1).is_some_and(|x| (e_at < 2 || t.list[e_at - 2].below(x)) && x.day == 0);
+            if in_order {
+                let n = node.as_mut().ok_or("a price of a call is answered with the committee's: --price-note FILE (a price note of the entry's market at the call's time) and --node URL")?;
+                let (cited, commit) = crate::ncmds::cited_of(a.need("price-note")?, n)?;
+                kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
+                let copy = crate::ncmds::copy_at(&g.lib, "KpfPriceCite", &mut node, net, &[])?;
+                let (b, right) = kpf_protocol::thin_build::reserve_answer_price_t(&g.lib, &g.live(q), &r, seed, &t, point, &s, Some((&copy, &cited)), fk, pay, None).map_err(e)?;
+                (b, right, "KpfResAnswerPrice", true)
+            } else {
+                let (b, right) = kpf_protocol::thin_build::reserve_answer_price_t(&g.lib, &g.live(q), &r, seed, &t, point, &s, None, fk, pay, None).map_err(e)?;
+                (b, right, "KpfResAnswerPrice", false)
+            }
+        };
+        println!("the point {point} is {}", if right { "RIGHT: the call stands again" } else { "WRONG: the reserve again, the disputer's bond back" });
+        let sg = b.sign(&keys).map_err(e)?;
+        let made = if right { vec![Made::Call(0, r, seed, st.again(), said)] } else { vec![Made::Reserve(0, r, seed)] };
+        let mut scripts = vec![Made2::Script(1, name)];
+        if cited {
+            scripts.push(Made2::Script(2, "KpfPriceCite"));
+        }
+        return done(a, &format!("statement answer ({name})"), &sg, net, &mut node, &g.lib, &made, &scripts).map(|_| ());
+    }
+    if what == "lapse" || what == "dismiss" {
+        let q = q.ok_or("a lapse or a dismissal is of a disputed call")?;
+        let s = bc::script_in(a, &g.lib, "KpfStmtDisputePoint", &mut node, net)?;
+        let obj = g.live(q);
+        let (b, made) = if what == "lapse" {
+            println!("the point {} lapses: nobody answered it within the period; the reserve again, the caller's bond lost (half to the disputer)", q.point);
+            (tb::bilateral_lapse(&g.lib, &obj, &s, pay).map_err(|x| format!("REFUSED: {x}"))?, Made::Reserve(0, r, seed))
+        } else {
+            println!("the dispute is dismissed: it landed after the last time to dispute; the call again");
+            (tb::bilateral_dismiss(&g.lib, &obj, &s, fk, pay).map_err(|x| format!("REFUSED: {x}"))?, Made::Call(0, r, seed, st.again(), said))
+        };
+        let sg = b.sign(&keys).map_err(e)?;
+        return done(a, &format!("statement {what} (KpfStmtDisputePoint)"), &sg, net, &mut node, &g.lib, &[made], &[Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ());
+    }
+    if what == "void" {
+        if q.is_some() {
+            return Err("a disputed call is answered, lapsed or dismissed, not voided".into());
+        }
+        let s = bc::script_in(a, &g.lib, "KpfStmtVoid", &mut node, net)?;
+        let b = kpf_protocol::thin_build::stated_void(&g.lib, &g.live(st), &s, fk, pay).map_err(|x| format!("REFUSED: {x}"))?;
+        println!("the call is voided: it landed out of its time; the reserve again");
+        let sg = b.sign(&keys).map_err(e)?;
+        return done(a, "statement void (KpfStmtVoid)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, r, seed)], &[Made2::Script(1, "KpfStmtVoid")]).map(|_| ());
+    }
     match what {
         "dispute" => {
             if q.is_some() {
@@ -1389,9 +1465,6 @@ fn call_statement(a: &Args, what: &str) -> R<()> {
         }
         "answer" => {
             let q = q.ok_or("an answer is of a disputed call")?;
-            if q.point != 0 {
-                return Err(not_built("the answer of a row or a price of a call at the command line (KpfResAnswerRow and KpfResAnswerPrice serve it)"));
-            }
             let t = kpf_protocol::reserve::Traced::read(&said).ok_or("the call's trace")?;
             let s = bc::script_in(a, &g.lib, "KpfResAnswerCall", &mut node, net)?;
             let (b, right) = kpf_protocol::thin_build::answer_call_t(&g.lib, &g.live(q), &r, &t, &s, fk, pay, None).map_err(e)?;
@@ -1419,29 +1492,51 @@ fn call_statement(a: &Args, what: &str) -> R<()> {
 /// `reserve call-close --position P --call C`: anyone closes a position of this form a side of which is behind the
 /// called reserve, at the call's price (`KpfResCallCloseBehind`).
 fn call_close(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "call", "script"])?;
+    let net = net_of(a, &["position", "call", "script", "reserve"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let (gc, c) = called_file(a.need("call")?, &mut node, net)?;
     let side = [SIDE_A, SIDE_B].into_iter().find(|s| p.behind(*s) && p.sid_of(*s) == c.sid).ok_or("REFUSED: no side of the position is behind the called reserve")?;
+    // (Both sides behind: the other side's reserve is shown, and the earlier call closes: review T41-4.)
+    let other = match a.get("reserve") {
+        Some(f) => Some(reserve_at(f, &mut node, net)?),
+        None if p.behind(3 - side) => return Err("REFUSED: both sides of the position are behind: give the other side's reserve (--reserve FILE); where it was called earlier, the position closes at that call's prices".into()),
+        None => None,
+    };
     let s = bc::script_in(a, &g.lib, "KpfResCallCloseBehind", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, en) = eb::call_close_behind(&g.lib, &g.live(p.clone()), &gc.live(c), &s, side, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let ol = other.as_ref().map(|(go, o, _)| go.live(*o));
+    let (b, en) = eb::call_close_behind(&g.lib, &g.live(p.clone()), &gc.live(c), &s, side, ol.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     println!("closed at the call's price: the note of reserve {} asks {} KAS and holds {} KAS{}; apply it with `reserve apply-note` (a claim where it asks the called reserve)", &to_hex(&en.note.sid)[..16], fmt_kas(en.note.asked as i128), fmt_kas(en.note_value as i128), en.due.map(|(_, d)| format!("; the side in the position is paid {} KAS of its margin", fmt_kas(d as i128))).unwrap_or_default());
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "reserve call-close (KpfResCallCloseBehind)", &sg, net, &mut node, &g.lib, &[Made::Note(0, en.note, p.x.legs.clone(), p.x.fees.clone()), Made::Called(2, c)], &[Made2::Script(1, "KpfResCallCloseBehind")]).map(|_| ())
+    let mut made = vec![Made::Note(0, en.note, p.x.legs.clone(), p.x.fees.clone()), Made::Called(2, c)];
+    if let Some((_, o, oseed)) = other {
+        made.push(Made::Reserve(3, o, oseed));
+    }
+    done(a, "reserve call-close (KpfResCallCloseBehind)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, "KpfResCallCloseBehind")]).map(|_| ())
 }
 
 /// `reserve apply-note --note CLAIM --reserve R` of a claim of a called reserve: anyone pays a claim of a called reserve its share, once no row of the
 /// reserve has a unit (`KpfResCallPayBilateral`).
 fn call_pay(a: &Args) -> R<()> {
-    let net = net_of(a, &["note", "reserve", "script"])?;
+    let net = net_of(a, &["note", "reserve", "script", "end"])?;
     let mut node = connect(a)?;
     let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
     let (gn, n, _, _) = note_at(a.need("note")?, &mut node, net)?;
     let s = bc::script_in(a, &g.lib, "KpfResCallPayBilateral", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
-    let (b, sp) = eb::call_pay_behind(&g.lib, &g.live(r), &gn.live(n), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    // (--end: the claim's key takes its part now, however small, with the claim's own coins, and writes off the rest.)
+    if a.has("end") {
+        if !keys.has(&n.key) {
+            return Err("REFUSED: a claim is ended by its key's signature (--funder, or --key)".into());
+        }
+        let (b, sp) = eb::call_end_claim_behind(&g.lib, &g.live(r), &gn.live(n), &s, pay).map_err(|x| format!("REFUSED: {x}"))?;
+        println!("the claim is ended by its key: paid {} KAS now and its own {} KAS; {} KAS of it written off (what the reserve owes is that much less)", fmt_kas(sp.paid as i128), fmt_kas(gn.f.amount as i128), fmt_kas((n.asked - n.side - sp.paid) as i128));
+        let sg = b.sign(&keys).map_err(e)?;
+        return done(a, "reserve apply-note --end (KpfResCallPayBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, sp.reserve, seed)], &[Made2::Script(1, "KpfResCallPayBilateral")]).map(|_| ());
+    }
+    let (b, sp) = eb::call_pay_behind(&g.lib, &g.live(r), &gn.live(n), &s, pay).map_err(|x| format!("REFUSED: {x}"))?;
     println!("the claim is paid {} KAS, its share{}; {}", fmt_kas(sp.paid as i128), if n.payee == NONE { " at its key" } else { ", into the payee's reserve by a note of coins" }, if sp.again.is_some() { "it stands with what it was paid, and is paid more as more comes into the reserve" } else { "it is whole" });
     let sg = b.sign(&keys).map_err(e)?;
     let at = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, h));

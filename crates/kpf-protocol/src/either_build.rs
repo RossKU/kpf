@@ -493,26 +493,39 @@ pub fn state_short_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScri
 /// `KpfResCallCloseBehind.close`: the position (input 0) closed by anyone at the price of the call (input 2) of the
 /// reserve behind `side`. Output 0 the note, 1 the copy, 2 the call again; the due of a side in the position is the
 /// last output.
-pub fn call_close_behind(lib: &[u8; 32], position: &OLive<Either>, call: &OLive<crate::reserve::Called>, script: &LibScript, side: i64, p: Payer) -> Result<(OBuilt, EitherEnd)> {
+pub fn call_close_behind(lib: &[u8; 32], position: &OLive<Either>, call: &OLive<crate::reserve::Called>, script: &LibScript, side: i64, other: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, EitherEnd)> {
     let (e, r, _) = position.s.call_closed(&call.s, side)?;
-    Ok((call_close_behind_as(lib, position, call, script, side, r, &e, p)?, e))
+    position.s.closed_by_earlier(&call.s, side, other.map(|o| &o.s))?;
+    Ok((call_close_behind_as(lib, position, call, script, side, r, &e, other, p)?, e))
 }
 
 /// The same, of the end as given (a test's forgeries).
 #[allow(clippy::too_many_arguments)]
-pub fn call_close_behind_as(lib: &[u8; 32], position: &OLive<Either>, call: &OLive<crate::reserve::Called>, script: &LibScript, side: i64, r: usize, e: &EitherEnd, p: Payer) -> Result<OBuilt> {
+#[allow(clippy::too_many_arguments)]
+pub fn call_close_behind_as(lib: &[u8; 32], position: &OLive<Either>, call: &OLive<crate::reserve::Called>, script: &LibScript, side: i64, r: usize, e: &EitherEnd, other: Option<&OLive<Reserve>>, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
     let fees = a.fees();
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
-    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    // (Both sides behind: the other side's reserve at place 2, shown and written again: review T41-4.)
+    let who: Vec<u8> = [0i64, 2, if other.is_some() { 3 } else { 2 }].iter().flat_map(|w| sm8(*w)).collect();
     let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(form), bv(a.moving()), bv(legs_bytes(&a.x.legs, &fees)), iv(fee_mask_of(&fees)), iv(side), iv(call.s.time), bv(call.s.body()), iv(r as i64)];
+    let (oh, om) = match other {
+        Some(o) => (o.s.fixed_hash().to_vec(), o.s.moving()),
+        None => (vec![0; 32], vec![0; 171]),
+    };
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(form), bv(a.moving()), bv(legs_bytes(&a.x.legs, &fees)), iv(fee_mask_of(&fees)), iv(side), iv(call.s.time), bv(call.s.body()), iv(r as i64), bv(oh), bv(om)];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfResCallCloseBehind", "close", args)?;
     slot_in(&mut d, lib, call, &call.s.hash(), 1, 1, "call", 0)?;
+    if let Some(o) = other {
+        slot_in(&mut d, lib, o, &o.s.hash(), 1, 2, "the other side's reserve", 0)?;
+    }
     d.out(e.note_value as u64, hash_spk(lib, &e.note.hash()), Some((0, id)), "the note", None);
     keep_out(&mut d, script, 1, lid)?;
     d.out(call.value, hash_spk(lib, &call.s.hash()), Some((0, id)), "the call", None);
+    if let Some(o) = other {
+        d.out(o.value, hash_spk(lib, &o.s.hash()), Some((0, id)), "the other side's reserve, as it is", None);
+    }
     d.fund(p.funds, &p.change_to);
     if let Some((k, due)) = e.due {
         d.last(due, &k, "the due of the side in the position", &p.change_to);
@@ -528,6 +541,16 @@ pub fn call_pay_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLive<E
     Ok((call_pay_behind_as(lib, reserve, claim, script, &sp, p)?, sp))
 }
 
+/// `KpfResCallPayBilateral.pay` ended by the claim's key (`either::share_ended`): its part with its own coins, the rest
+/// written off. The transaction is signed by that key.
+pub fn call_end_claim_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLive<EitherNote>, script: &LibScript, p: Payer) -> Result<(OBuilt, SharePaid)> {
+    let sp = share_ended(&reserve.s, &claim.s, claim.value as i64)?;
+    if claim.s.side + sp.paid == claim.s.asked {
+        return invalid("the claim is whole with its part: it is paid, not ended (`call_pay_behind`)");
+    }
+    Ok((call_pay_behind_as(lib, reserve, claim, script, &sp, p)?, sp))
+}
+
 /// The same, of what is written as given (a test's forgeries).
 pub fn call_pay_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLive<EitherNote>, script: &LibScript, sp: &SharePaid, p: Payer) -> Result<OBuilt> {
     let s = &reserve.s;
@@ -535,7 +558,10 @@ pub fn call_pay_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLiv
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), iv(c.side), bv(c.payee.to_vec()), bv(c.key.to_vec()), iv(c.asked)];
+    // (Ended by its key where the claim is spent with a part that does not make it whole: review T41-6.)
+    let ends = sp.again.is_none() && c.side + sp.paid != c.asked;
+    let sig = if ends { Arg::Sig(c.key) } else { bv(vec![0; 65]) };
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(s.terms()), bv(s.rows_bytes()), bv(s.books_head()), bv(s.moving()), iv(c.side), bv(c.payee.to_vec()), bv(c.key.to_vec()), iv(c.asked), sig];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfResCallPayBilateral", "pay", args)?;
     slot_in(&mut d, lib, claim, &c.hash(), 1, 1, "claim", 0)?;
     d.out(reserve.value.saturating_sub(sp.paid as u64), hash_spk(lib, &sp.reserve.hash()), Some((0, id)), "reserve", None);

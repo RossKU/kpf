@@ -840,7 +840,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_425), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_660), ("KpfResWithdrawBilateral", 1_855), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_701), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 4_907), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_573), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_636), ("KpfResApplyLeftFeeBilateral", 6_397), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 2_465), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResStateShortBilateral", 1_264), ("KpfResCallCloseBehind", 5_530), ("KpfResCallPayBilateral", 1_591)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_425), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 1_688), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_647), ("KpfResWithdrawBilateral", 1_854), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_701), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 4_907), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_573), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_636), ("KpfResApplyLeftFeeBilateral", 6_397), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 2_465), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResStateShortBilateral", 3_254), ("KpfResCallCloseBehind", 5_808), ("KpfResCallPayBilateral", 1_710)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -1650,8 +1650,12 @@ fn call_book(w: &W, k: u32, held: i64, legs: &[(i64, i64, u8)], jump: i64, forge
     let mut claims: Vec<OLive<EitherNote>> = vec![];
     for fc in &faced {
         let f = coin(&w.f, n);
-        let (b, e) = eb::call_close_behind(&w.lib, &fc.pos, &cl, &w.script("KpfResCallCloseBehind"), fc.r_side, w.payer(&w.f, &f)).expect("a call close");
+        let ow = fc.pos.s.behind(3 - fc.r_side).then(|| rwl.clone());
+        let (b, e) = eb::call_close_behind(&w.lib, &fc.pos, &cl, &w.script("KpfResCallCloseBehind"), fc.r_side, ow.as_ref(), w.payer(&w.f, &f)).expect("a call close");
         let sg = ok("a position closed at the call's price", &b, &w.keys);
+        if ow.is_some() {
+            rwl = find(w, &sg, &rwl.s.hash(), rwl.s, rwl.daa);
+        }
         w.note_stack("KpfResCallCloseBehind", &sg, 1);
         cl = find(w, &sg, &cl.s.hash(), cl.s, 6_800);
         let other = 3 - fc.r_side;
@@ -1824,16 +1828,19 @@ fn a_call_closes_every_form() {
     let mut k = 9_330u32;
     for (pos, side) in &forms {
         let f = coin(&w.f, k);
-        let (b, e) = eb::call_close_behind(&w.lib, pos, &cl, &w.script("KpfResCallCloseBehind"), *side, w.payer(&w.f, &f)).expect("a call close");
+        let ow = (pos.s.nb() == 2).then(|| rwl.clone());
+        let (b, e) = eb::call_close_behind(&w.lib, pos, &cl, &w.script("KpfResCallCloseBehind"), *side, ow.as_ref(), w.payer(&w.f, &f)).expect("a call close");
         let g = pos.s.x.trace_without_at(&vec![p; pos.s.x.legs.len()], 0, T0).last().unwrap().gain;
         assert_eq!(e, pos.s.end_of_gain(g, 0).unwrap(), "the end at the call's price, a fee counted to its time, no fee of a close");
         let sg = ok("a call close", &b, &w.keys);
         w.note_stack("KpfResCallCloseBehind", &sg, 1);
         println!("a call close of {} legs, {} behind: {} bytes, compute mass {}, storage mass {}", pos.s.x.legs.len(), pos.s.nb(), sg.mass.size, sg.mass.compute, sg.mass.storage);
         let forged = EitherEnd { note: EitherNote { asked: e.note.asked + 1, ..e.note }, ..e };
-        refused_at("a call close asking a sompi more", &eb::call_close_behind_as(&w.lib, pos, &cl, &w.script("KpfResCallCloseBehind"), *side, 0, &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+        refused_at("a call close asking a sompi more", &eb::call_close_behind_as(&w.lib, pos, &cl, &w.script("KpfResCallCloseBehind"), *side, 0, &forged, ow.as_ref(), w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
         if pos.s.nb() == 2 {
-            refused_at("a call close naming a reserve not called", &eb::call_close_behind_as(&w.lib, pos, &cl, &w.script("KpfResCallCloseBehind"), 3 - side, 0, &e, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+            refused_at("a call close naming a reserve not called", &eb::call_close_behind_as(&w.lib, pos, &cl, &w.script("KpfResCallCloseBehind"), 3 - side, 0, &e, Some(&rl), w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+            refused_at("a call close of both sides behind showing no other reserve", &eb::call_close_behind_as(&w.lib, pos, &cl, &w.script("KpfResCallCloseBehind"), *side, 0, &e, None, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+            rwl = find(&w, &sg, &rwl.s.hash(), rwl.s, rwl.daa);
         }
         cl = find(&w, &sg, &cl.s.hash(), cl.s, 6_800);
         let note = find(&w, &sg, &e.note.hash(), e.note, 6_800);
@@ -2002,15 +2009,15 @@ fn legs_of_several_markets() {
     let rl = OLive { s: cr, op: op(9_430), ..c.r.clone() };
     let cl = OLive { s: call, value: kpf_protocol::reserve::CALL_HOLD as u64, id: c.r.id, op: op(9_431), daa: 6_700 };
     let f = coin(&w.f, 9_432);
-    let (b, e) = eb::call_close_behind(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, w.payer(&w.f, &f)).expect("a call close of two markets");
+    let (b, e) = eb::call_close_behind(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, None, w.payer(&w.f, &f)).expect("a call close of two markets");
     let g = cpos.s.x.trace_without_at(&call_at, 0, T0).last().unwrap().gain;
     assert_eq!(e, cpos.s.end_of_gain(g, 0).unwrap(), "the end at the call's price of each market");
     assert_eq!(e.note.asked, 45 * KAS, "B's gain: 20 KAS in the first market and 25 in the second");
     let sg = ok("a call close of two markets", &b, &w.keys);
     w.note_stack("KpfResCallCloseBehind", &sg, 1);
     let forged = EitherEnd { note: EitherNote { asked: e.note.asked - 1, ..e.note }, ..e };
-    refused_at("a call close asking a sompi less", &eb::call_close_behind_as(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, 4, &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
-    refused_at("a call close of both legs at the first market's price", &eb::call_close_behind_as(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, 0, &e, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    refused_at("a call close asking a sompi less", &eb::call_close_behind_as(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, 4, &forged, None, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    refused_at("a call close of both legs at the first market's price", &eb::call_close_behind_as(&w.lib, &cpos, &cl, &w.script("KpfResCallCloseBehind"), SIDE_B, 0, &e, None, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
     let note = find(&w, &sg, &e.note.hash(), e.note, 6_800);
     let (_, ap) = apply_legs(&w, &rl, &note, &cpos.s.x.legs, 9_433);
     empty(&ap.reserve);
