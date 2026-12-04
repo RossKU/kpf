@@ -7,7 +7,7 @@
 //! the note an end writes (kind 33) and of its payer (`KpfResApplyLeftBilateral`). Every amount a script checks is
 //! computed here with the scripts' integer arithmetic, so that a test holds the two to each other.
 
-use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, worth, Bilateral, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, MARK, PAY_MIN, RATE_MAX};
+use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, MARK, PAY_MIN, RATE_MAX};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -1400,5 +1400,206 @@ impl Either {
         let x = Bilateral { fees: if fees.iter().any(|f| f.is_some()) { fees } else { vec![] }, count: after.x.count + MARK * FEE_FLAG, ..after.x };
         let root = chain_fee(&self.net_pieces(ia, ib).expect("two legs"), &self.net_piece_fees(ia, ib));
         Ok((Either { x, ..after }, EitherNote { root, ..note }, least, moved))
+    }
+}
+
+// ---------------------------------------------------------------- a hand-over and an offered side
+
+/// What a hand-over or the taking of an offered side writes (docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an
+/// offered side"): the position after and what it holds; a leaver behind's note (of its reserve, the position's legs and
+/// its side, to no reserve, asking nothing: the legs leave its row at their entries) and what it holds, the side's
+/// least and what the leaver is paid; what a leaver in the position is paid at its key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Handed {
+    pub position: Either,
+    pub value: i64,
+    pub note: Option<(EitherNote, i64)>,
+    pub to_leaver: i64,
+}
+
+impl Either {
+    /// The counter margin the other side asked of `side` (in sompi at the match): what a newcomer in the position after a
+    /// side behind brings at the least.
+    pub fn ask_of(&self, side: i64) -> i64 {
+        if side == SIDE_A {
+            self.x.b_counter_margin
+        } else {
+            self.x.a_counter_margin
+        }
+    }
+
+    /// Whether the side that stays when `side` leaves took a side behind (its bit of the count: 1 for A, 2 for B).
+    pub fn stayer_takes_behind(&self, side: i64) -> bool {
+        let hi = self.x.count / K_A;
+        if side == SIDE_A {
+            hi / 2 == 1
+        } else {
+            hi % 2 == 1
+        }
+    }
+
+    /// The rules `KpfBiHandOverBehind` and `KpfOfferTakeBehind` share of a newcomer `to` at `side`, behind `to_sid`
+    /// (`NONE`: in the position): neither key of the position; behind, a reserve that is not the other side's, only where
+    /// the side that stays took a side behind (RE-3: a side that took coins only never faces a reserve unasked), and of a
+    /// position of one leg (the reserve's take holds one); in the position, facing a side behind (the position keeps
+    /// one: a 249-byte position never becomes 183).
+    fn newcomer_ok(&self, side: i64, to: [u8; 32], to_sid: [u8; 32]) -> Result<()> {
+        let bad = |why: &str| no(format!("the side is not handed so: {why}"));
+        if side != SIDE_A && side != SIDE_B {
+            return bad("a side is 1 (A) or 2 (B)");
+        }
+        if to == self.x.a_key || to == self.x.b_key {
+            return bad("the newcomer is neither key of the position");
+        }
+        let o = 3 - side;
+        if to_sid != NONE {
+            if to_sid == self.sid_of(o) {
+                return bad("the newcomer's reserve is the other side's");
+            }
+            if !self.stayer_takes_behind(side) {
+                return bad("the side that stays took no side behind (its order faced coins only): a newcomer behind a reserve is refused");
+            }
+            if self.x.legs.len() != 1 {
+                return bad("a newcomer behind a reserve takes a position of one leg (KpfResTakeHandOver takes one); a position of several is handed to a newcomer in the position, or closed");
+            }
+        } else if !self.behind(o) {
+            return bad("a newcomer in the position faces a side behind: the position keeps one");
+        }
+        Ok(())
+    }
+
+    /// The position after `side` passes to `to` behind `to_sid` with the margin `nm` (the time as `Bilateral::passed`
+    /// writes it), and what is written beside it: `pay` into a leaver behind's note, or to a leaver in the position.
+    #[allow(clippy::too_many_arguments)]
+    fn passed_to(&self, side: i64, to: [u8; 32], to_sid: [u8; 32], nm: i64, landed: i64, f_landed: i64, held: i64, pay: i64) -> Result<Handed> {
+        if held < self.pot() {
+            return no("the position holds less than its margins and a least a side behind: it is handed to nobody");
+        }
+        let mut x = self.x.passed(side, to, landed, f_landed, held)?;
+        if side == SIDE_A {
+            x.a_margin = nm;
+        } else {
+            x.b_margin = nm;
+        }
+        let mut p = Either { x, ..self.clone() };
+        if side == SIDE_A {
+            p.sid_a = to_sid;
+        } else {
+            p.sid_b = to_sid;
+        }
+        p.check()?;
+        let key = self.x.key_of(side).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
+        let lb = self.behind(side);
+        let m = self.margin_of(side);
+        let value = held - m + nm + BEHIND_LEAST * ((to_sid != NONE) as i64 - lb as i64);
+        let note = lb.then(|| (EitherNote { sid: self.sid_of(side), root: self.x.legs_root(), side, payee: NONE, key, asked: 0 }, BEHIND_LEAST + pay));
+        Ok(Handed { position: p, value, note, to_leaver: if lb { 0 } else { pay } })
+    }
+
+    /// `KpfBiHandOverBehind`: `side` handed to `to`, behind its reserve `to_sid` (`NONE`: in the position), both keys
+    /// signing. A newcomer behind keeps no margin in the position, and a leaver in the position is paid its margin back;
+    /// a newcomer in the position after a side behind brings `margin`, the counter margin the other side asked of the
+    /// side or more; after a side in the position the margin stays. A leaver behind is paid `paid` into its reserve (RE-5);
+    /// where the leaver is in the position what the two pay each other is theirs, and `paid` is nothing. `landed` is
+    /// when the position's input landed, `f_landed` the input shown, `held` what the position holds.
+    #[allow(clippy::too_many_arguments)]
+    pub fn handed(&self, side: i64, to: [u8; 32], to_sid: [u8; 32], margin: i64, paid: i64, landed: i64, f_landed: i64, held: i64) -> Result<Handed> {
+        self.check()?;
+        self.newcomer_ok(side, to, to_sid).map_err(|x| Error::Invalid(format!("KpfBiHandOverBehind refuses it: {x}")))?;
+        let lb = self.behind(side);
+        if !(0..=MARGIN_MAX).contains(&paid) || (!lb && paid != 0) {
+            return no("KpfBiHandOverBehind refuses it: what the newcomer pays is said only into a leaver behind's reserve, 0 to MARGIN_MAX (a leaver in the position is paid beside the transaction)");
+        }
+        let m = self.margin_of(side);
+        let nm = if to_sid != NONE {
+            0
+        } else if lb {
+            if margin < self.ask_of(side) || margin > MARGIN_MAX {
+                return no(format!("KpfBiHandOverBehind refuses it: a newcomer in the position after a side behind brings the counter margin the other side asked of the side, {} sompi, or more", self.ask_of(side)));
+            }
+            margin
+        } else {
+            m
+        };
+        let pay = if lb { paid } else if to_sid != NONE { m } else { 0 };
+        self.passed_to(side, to, to_sid, nm, landed, f_landed, held, pay)
+    }
+
+    /// The hash an offer of `side` of this position names: `blake2b(push(fixed) + m)`, `m` the 249 bytes with both
+    /// margins (67, 76), the position cooldown (85) and the other side's time (175 where the side is A, 166 where B)
+    /// written as zeros (`Bilateral::offer_hash` of this form: its reserves stay in it).
+    pub fn offer_hash(&self, side: i64) -> Result<[u8; 32]> {
+        let other = match side {
+            SIDE_A => 175,
+            SIDE_B => 166,
+            _ => return no("a side is 1 (A) or 2 (B)"),
+        };
+        let mut m = self.moving();
+        for k in [67usize, 76, 85, other] {
+            m[k..k + 8].fill(0);
+        }
+        Ok(blake2b(&[p33(&self.fixed()), m].concat()))
+    }
+
+    /// The note that offers `side` of this position (`KpfOfferPlaceBilateral`, which never reads the position): its base
+    /// the side's margin now (nothing for a side behind).
+    pub fn offered(&self, side: i64, price: i64, gift: i64, to: [u8; 32], expiry: i64) -> Result<BilateralOffer> {
+        let key = self.x.key_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+        let o = BilateralOffer { h: self.offer_hash(side)?, key, side, base: self.margin_of(side), price, gift, to, expiry };
+        o.check()?;
+        Ok(o)
+    }
+
+    /// Whether the note `o` is of this position: its hash is this position's at its side, and its key the side's.
+    pub fn offer_of(&self, o: &BilateralOffer) -> bool {
+        self.x.key_of(o.side) == Some(o.key) && self.offer_hash(o.side).is_ok_and(|h| h == o.h)
+    }
+
+    /// What the leaver of `o` is paid, the note holding `note_held`: the price, the side's margin above the base and the
+    /// note's coins less the gift (`None` where the margin is below the base or out of range).
+    pub fn offer_pay(&self, o: &BilateralOffer, note_held: i64) -> Option<i64> {
+        let m = self.margin_of(o.side);
+        if m < o.base {
+            return None;
+        }
+        o.price.checked_add(m - o.base)?.checked_add(note_held.checked_sub(o.gift)?)
+    }
+
+    /// `KpfOfferTakeBehind`: the side `o` offers taken by `n`, behind its reserve `n_sid` (`NONE`: in the position, adding
+    /// `delta`; after a leaver behind, the counter margin asked of the side or more). A newcomer behind adds nothing and
+    /// takes the side only at a price of the base or more: the leaver's margin leaves the position to the leaver. The
+    /// leaver is paid the price, the margin above the base and the note's coins less the gift: into its reserve where it
+    /// is behind (RE-5), at its key where it is in the position.
+    #[allow(clippy::too_many_arguments)]
+    pub fn offer_taken(&self, o: &BilateralOffer, n: [u8; 32], n_sid: [u8; 32], delta: i64, landed: i64, f_landed: i64, held: i64, note_held: i64) -> Result<Handed> {
+        let bad = |why: String| no(format!("KpfOfferTakeBehind refuses it: {why}"));
+        self.check()?;
+        if !self.offer_of(o) {
+            return bad("the note is not of this position: its hash leaves out the two margins, the position cooldown and the other side's time, and nothing else".into());
+        }
+        if !o.anyone() && o.to != n {
+            return bad("the note names another taker".into());
+        }
+        self.newcomer_ok(o.side, n, n_sid).map_err(|x| Error::Invalid(format!("KpfOfferTakeBehind refuses it: {x}")))?;
+        let m = self.margin_of(o.side);
+        if m < o.base {
+            return bad("the side's margin is below what the note read".into());
+        }
+        if !(0..=MARGIN_MAX).contains(&delta) || m.checked_add(delta).is_none_or(|v| v > MARGIN_MAX) {
+            return bad("the margin the taker adds is below nothing or takes the side's margin past MARGIN_MAX".into());
+        }
+        let nm = if n_sid != NONE {
+            if delta != 0 || o.price < o.base {
+                return bad("a newcomer behind adds nothing to the position, and takes the side at a price of the base or more (the leaver's margin leaves the position to it)".into());
+            }
+            0
+        } else {
+            if self.behind(o.side) && delta < self.ask_of(o.side) {
+                return bad(format!("a newcomer in the position after a side behind adds the counter margin the other side asked of the side, {} sompi, or more", self.ask_of(o.side)));
+            }
+            m + delta
+        };
+        let pay = self.offer_pay(o, note_held).ok_or_else(|| Error::Invalid("KpfOfferTakeBehind refuses it: what the leaver is paid is beyond what is counted".into()))?;
+        self.passed_to(o.side, n, n_sid, nm, landed, f_landed, held, pay)
     }
 }

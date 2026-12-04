@@ -9,7 +9,7 @@ use kaspa_consensus_core::tx::Transaction;
 use kaspa_consensus_core::Hash;
 use silverscript_abi::ArtifactValue;
 
-use crate::bilateral::{fee_leg_bytes, BilateralTerms, FeeTerms, HoldingFee, PosWithdraw, Pointed, Statement};
+use crate::bilateral::{fee_leg_bytes, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, PosWithdraw, Pointed, Statement};
 use crate::bilateral_build::{copy_in, head, keep_out, point_args, point_ends, slot_in};
 use crate::cross::XLeg;
 use crate::either::*;
@@ -624,4 +624,147 @@ pub fn net_behind(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, ia: u
     d.out(least as u64, hash_spk(lib, &note.hash()), Some((0, id)), "note", None);
     d.fund(p.funds, &p.change_to);
     Ok((d.finish()?, after, note, least))
+}
+
+// ---------------------------------------------------------------- a hand-over and an offered side
+
+/// A newcomer behind its reserve: the reserve, the seed its id is of, the row it takes the leg in, and the copy of
+/// `KpfResTakeHandOver` that takes it.
+#[derive(Clone, Debug)]
+pub struct Newcomer<'a> {
+    pub reserve: &'a OLive<Reserve>,
+    pub seed: [u8; 32],
+    pub row: usize,
+    pub take: &'a LibScript,
+}
+
+/// The newcomer's reserve after its take of the position's one leg at the leg's entry (`take_fee`: the gate of an
+/// entry, and thirty days of a fee the side pays held in its basis).
+pub fn newcomer_takes(p: &Either, side: i64, nc: &Newcomer) -> Result<Reserve> {
+    let [l] = p.x.legs.as_slice() else { return invalid("a newcomer behind a reserve takes a position of one leg") };
+    take_fee(&nc.reserve.s, side, l, p.x.fee_of(0).as_ref(), nc.row)
+}
+
+/// What a hand-over or a taking writes under the id, in its order (the position, the leaver behind's note, the
+/// newcomer's reserve), laid in the places that are not the copies' (`copies`: index, script, id), plain fillers
+/// between where a copy's place is further on.
+fn lay(d: &mut ODraft, lib: &[u8; 32], idp: Hash, copies: &[(usize, LibScript, Hash)], under: Vec<(u64, [u8; 32], &str)>, filler_to: &[u8; 32]) -> Result<()> {
+    let mut under: std::collections::VecDeque<(u64, [u8; 32], &str)> = under.into();
+    let last = copies.iter().map(|(i, _, _)| *i).max().unwrap_or(0);
+    for i in 0..=last {
+        if let Some((_, s, l)) = copies.iter().find(|(c, _, _)| *c == i) {
+            keep_out(d, s, i, *l)?;
+        } else if let Some((v, h, label)) = under.pop_front() {
+            d.out(v, hash_spk(lib, &h), Some((0, idp)), label, None);
+        } else {
+            d.payout(crate::bilateral::PAY_MIN, filler_to, "a filler");
+        }
+    }
+    while let Some((v, h, label)) = under.pop_front() {
+        d.out(v, hash_spk(lib, &h), Some((0, idp)), label, None);
+    }
+    Ok(())
+}
+
+/// The take's arguments: the reserve at input `k`, the position spent at input 0 (`before`) and written (`after`).
+fn take_args(nc: &Newcomer, k: i64, before: &Either, after: &Either, side: i64) -> Vec<Arg> {
+    let who: Vec<u8> = [k; 3].iter().flat_map(|w| sm8(*w)).collect();
+    let r = &nc.reserve.s;
+    vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(before.x.terms()), bv(before.x.leg_bytes_at(0)), bv(r.rows_bytes()), bv(r.books_head()), bv(r.moving()), bv(nc.seed.to_vec()), bv(before.moving()), bv(after.moving()), iv(side), iv(nc.row as i64), iv(0), Arg::Sig(r.owner)]
+}
+
+/// `KpfBiHandOverBehind.handOver`: `side` of the position (input 0) handed to `to`, behind the newcomer's reserve
+/// (`nc`: its reserve at input 2, its take at 3) or in the position bringing `margin` where the leaver is behind; a
+/// leaver behind is paid `paid` into its reserve's note, a leaver in the position its margin back where the newcomer is
+/// behind, and `price` beside (plain coins, its own output) where it is in the position. Both keys sign; the newcomer
+/// funds. Returns the transaction, what the model writes, and the newcomer's reserve after its take.
+#[allow(clippy::too_many_arguments)]
+pub fn hand_over_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, to: [u8; 32], nc: Option<&Newcomer>, margin: i64, paid: i64, price: i64, p: Payer) -> Result<(OBuilt, Handed, Option<Reserve>)> {
+    let a = &position.s;
+    let to_sid = nc.map(|n| n.reserve.s.sid).unwrap_or(NONE);
+    let first = if nc.is_some() { 4 } else { 2 };
+    let t = a.x.time_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+    let f = crate::bilateral_build::landed_at_or_after(t, position.daa, p.funds, first)?;
+    let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - first].daa };
+    let h = a.handed(side, to, to_sid, margin, paid, position.daa as i64, f_landed as i64, position.value as i64)?;
+    let after = nc.map(|n| newcomer_takes(a, side, n)).transpose()?;
+    if price < 0 || (a.behind(side) && price != 0) {
+        return invalid("what the newcomer pays a leaver in the position beside is not below zero; a leaver behind is paid into its reserve (`paid`)");
+    }
+    let b = hand_over_behind_as(lib, position, script, side, to, nc, margin, paid, price, &h, after.as_ref(), f, p)?;
+    Ok((b, h, after))
+}
+
+/// The same with what is written as given (a test's forgeries), the input shown landed at `f`: nothing is checked here.
+#[allow(clippy::too_many_arguments)]
+pub fn hand_over_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, to: [u8; 32], nc: Option<&Newcomer>, margin: i64, paid: i64, price: i64, h: &Handed, after: Option<&Reserve>, f: i64, p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    let to_sid = nc.map(|n| n.reserve.s.sid).unwrap_or(NONE);
+    let leaver = a.x.key_of(side).ok_or_else(|| Error::Invalid("a position has two keys".into()))?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let idp = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
+    let mut args = head(0);
+    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
+    args.extend([bv(form), bv(a.moving()), iv(side), bv(to.to_vec()), bv(to_sid.to_vec()), iv(margin), iv(paid), iv(if nc.is_some() { 3 } else { 0 }), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiHandOverBehind", "handOver", args)?;
+    let mut copies = vec![(1usize, script.clone(), lid)];
+    let mut under = vec![(h.value as u64, h.position.hash(), "position")];
+    if let Some((n, v)) = h.note {
+        under.push((v as u64, n.hash(), "the leaver's note"));
+    }
+    if let (Some(n), Some(r)) = (nc, after) {
+        slot_in(&mut d, lib, n.reserve, &n.reserve.s.hash(), 3, 0, "newcomer's reserve", 0)?;
+        let (ti, tl) = copy_in(&mut d, lib, n.take, "KpfResTakeHandOver", "take", take_args(n, 2, a, &h.position, side))?;
+        copies.push((ti, n.take.clone(), tl));
+        under.push((n.reserve.value, r.hash(), "newcomer's reserve"));
+    }
+    lay(&mut d, lib, idp, &copies, under, &p.change_to)?;
+    d.fund(p.funds, &p.change_to);
+    let pay = h.to_leaver + price;
+    if pay > 0 {
+        d.last(pay, &leaver, "the leaver: its margin back, and what the newcomer pays it", &p.change_to);
+    }
+    d.finish()
+}
+
+/// `KpfOfferTakeBehind.take`: the side `note` offers of the position (input 0; the note at input 2) taken by `n`, behind
+/// the newcomer's reserve (`nc`: its reserve at input 3, its take at 4) or in the position adding `delta`. The newcomer
+/// signs alone and funds. The leaver is paid the price, the margin above the base and the note's coins less the gift:
+/// into its reserve's note where it is behind, at the last output where it is in the position. Returns the
+/// transaction, what the model writes, and the newcomer's reserve after its take.
+#[allow(clippy::too_many_arguments)]
+pub fn offer_take_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<BilateralOffer>, script: &LibScript, n: [u8; 32], nc: Option<&Newcomer>, delta: i64, p: Payer) -> Result<(OBuilt, Handed, Option<Reserve>)> {
+    let (a, o) = (&position.s, &note.s);
+    let n_sid = nc.map(|x| x.reserve.s.sid).unwrap_or(NONE);
+    let first = if nc.is_some() { 5 } else { 3 };
+    let t = a.x.time_of(o.side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+    let f = crate::bilateral_build::landed_at_or_after(t, position.daa, p.funds, first)?;
+    let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - first].daa };
+    let h = a.offer_taken(o, n, n_sid, delta, position.daa as i64, f_landed as i64, position.value as i64, note.value as i64)?;
+    let after = nc.map(|x| newcomer_takes(a, o.side, x)).transpose()?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let idp = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(form), bv(a.moving())];
+    args.extend([iv(o.side), iv(o.base), iv(o.price), iv(o.gift), bv(o.to.to_vec()), iv(o.expiry), iv(delta), bv(n.to_vec()), bv(n_sid.to_vec()), iv(if nc.is_some() { 4 } else { 0 }), iv(f), Arg::Sig(n)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOfferTakeBehind", "take", args)?;
+    slot_in(&mut d, lib, note, &o.hash(), 1, 1, "offered side", 0)?;
+    let mut copies = vec![(1usize, script.clone(), lid)];
+    let mut under = vec![(h.value as u64, h.position.hash(), "position")];
+    if let Some((x, v)) = h.note {
+        under.push((v as u64, x.hash(), "the leaver's note"));
+    }
+    if let (Some(x), Some(r)) = (nc, after.as_ref()) {
+        slot_in(&mut d, lib, x.reserve, &x.reserve.s.hash(), 4, 0, "newcomer's reserve", 0)?;
+        let (ti, tl) = copy_in(&mut d, lib, x.take, "KpfResTakeHandOver", "take", take_args(x, 3, a, &h.position, o.side))?;
+        copies.push((ti, x.take.clone(), tl));
+        under.push((x.reserve.value, r.hash(), "newcomer's reserve"));
+    }
+    lay(&mut d, lib, idp, &copies, under, &p.change_to)?;
+    d.fund(p.funds, &p.change_to);
+    if h.to_leaver > 0 {
+        d.last(h.to_leaver, &o.key, "the leaver: the price, the margin added since the offer and the note's coins less the gift", &p.change_to);
+    }
+    Ok((d.finish()?, h, after))
 }

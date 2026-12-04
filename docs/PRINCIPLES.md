@@ -69,8 +69,10 @@ kept is a party whose role is to clear for others.
   counted gains a side in the position could not pay; on a market whose limit is the price cap, the owner closes its
   legs first). Its positions hold one to six legs of one market, merged and netted (two opposite legs set off, the
   pieces leaving each reserve by a note), with a holding fee or without (thirty days of a fee a reserve pays held in
-  it; beyond them a fee is paid as far as that reserve holds). Not built on it: a call, hand-overs, offers, a
-  withdrawal from the position, marks, legs of several markets; at the command line, a refund, a void, a lapse and the answers of a row or a price. A claim owed to
+  it; beyond them a fee is paid as far as that reserve holds). A side is handed over or offered and taken in the four
+  cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
+  position of one leg; a leaver behind paid into its reserve). Not built on it: a call (a reserve that cannot pay in
+  full pays first come), a withdrawal from the position, marks, legs of several markets; at the command line, a refund, a void, a lapse and the answers of a row or a price. A claim owed to
   a reserve is paid to its owner's key, a stand-in. The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral

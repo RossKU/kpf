@@ -128,7 +128,7 @@ impl World {
         let market = h.p("market.json");
         h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
         let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4"]);
-        assert!(out.contains("119 scripts"), "{out}");
+        assert!(out.contains("122 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let registry = txs[1].clone();
         let anchors = h.objs(&lib, "bilateral-anchor", 30_050);

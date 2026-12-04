@@ -163,9 +163,9 @@ fn world() -> W {
     let m1 = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let m2 = CMarket::testnet(cid.as_bytes(), [0xc7; 32]);
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
-    // (A library of the nineteen of a reserve on either side too: 1,276 KAS at 11 KAS a copy.)
+    // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, n, f, w, keys, lib, genesis: gs.tx, scripts, oid: Hash::from_bytes([0x52; 32]), m1, m2 }
@@ -1057,17 +1057,17 @@ fn offer_forms_apart() {
 #[test]
 fn offer_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 119);
+    assert_eq!(bilateral_lib_names().len(), 122);
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 11 * KAS as u64, "(119 + 4) x 4 x 10^12 / 450,000 is 10.93 KAS: 11 KAS a copy");
+    assert_eq!(bilateral_lib_copy_least(1), 12 * KAS as u64, "(122 + 4) x 4 x 10^12 / 450,000 is 11.2 KAS: 12 KAS a copy");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
-    for (value, within) in [(10, true), (9, false), (8, false)] {
+    for (value, within) in [(11, true), (10, false), (9, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));
         let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         match &at {
-            Ok(Ok((size, storage))) => println!("a library of 113 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
-            other => println!("a library of 113 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
+            Ok(Ok((size, storage))) => println!("a library of 122 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
+            other => println!("a library of 122 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
         }
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }

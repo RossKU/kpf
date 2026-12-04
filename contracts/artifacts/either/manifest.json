@@ -57,6 +57,13 @@
       "source": "contracts/KpfBiDepositBehind.sil",
       "source_sha256": "e2ca552d6cd8ad6f1a1ab3466ef3a9848fc1f633d7b698ac9093a359fdef5f95"
     },
+    "KpfBiHandOverBehind": {
+      "artifact": "KpfBiHandOverBehind.json",
+      "artifact_sha256": "53a0b30459d6d88b6d59cd82f8593588f6363a42e47402fec6bf1c7371b0e1ec",
+      "script_len": 1637,
+      "source": "contracts/KpfBiHandOverBehind.sil",
+      "source_sha256": "166e2b77b0c5f0aef6427eabbd3fc205009192e12332c63e080b55afb2e8c500"
+    },
     "KpfBiMergeBehind": {
       "artifact": "KpfBiMergeBehind.json",
       "artifact_sha256": "92ff2c045609c2e91224345c8eefe3cd5914aa838d70c74edff644f6c24afaf3",
@@ -98,6 +105,13 @@
       "script_len": 1701,
       "source": "contracts/KpfBiStateLegsBehind.sil",
       "source_sha256": "975e5ddf3e638cea0bf8e0faaaaa154b2067d288ab7ab101cfd535c891b0dc44"
+    },
+    "KpfOfferTakeBehind": {
+      "artifact": "KpfOfferTakeBehind.json",
+      "artifact_sha256": "ba0d373c7dec7726f8a836396b7e84d918066f4b8e5082d26969b8c50c631936",
+      "script_len": 1960,
+      "source": "contracts/KpfOfferTakeBehind.sil",
+      "source_sha256": "e726a8c825134cd9fee9fc23307308e3035adfcb3dc86bb8ddd90be57b4cc956"
     },
     "KpfOrderCancelBehind": {
       "artifact": "KpfOrderCancelBehind.json",
@@ -154,6 +168,13 @@
       "script_len": 802,
       "source": "contracts/KpfResOpenBilateral.sil",
       "source_sha256": "7f4e3b81785be6fa870073582f8c5a6f792088fab26dd552c9959a12ee3b811c"
+    },
+    "KpfResTakeHandOver": {
+      "artifact": "KpfResTakeHandOver.json",
+      "artifact_sha256": "f142daf1ad52fb10775c336067ea6dae26d0c7f763ea0b4fd1d757e6298c45b6",
+      "script_len": 2465,
+      "source": "contracts/KpfResTakeHandOver.sil",
+      "source_sha256": "f9d2ccd24665aca5e8c877a626bb757c3a9d4eb5f4890e6b2d475d371a76be2a"
     },
     "KpfResTakeLeg": {
       "artifact": "KpfResTakeLeg.json",

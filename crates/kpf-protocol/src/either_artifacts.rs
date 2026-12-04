@@ -7,7 +7,8 @@
 //! `KpfBiStateLegsBehind` 1,701, `KpfBiAnswerCloseLegsBehind` 2,961, `KpfBiAnswerPriceLegsBehind` 1,612,
 //! `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 3,354, `KpfBiMergeBehind` 2,902, `KpfBiNetBehind` 2,869; of the
 //! holding fee `KpfResTakeLegFee` 2,575, `KpfOrderMatchBehindFee` 3,298, `KpfBiAnswerPriceHoldingFeeBehind` 1,636,
-//! `KpfResApplyLeftFeeBilateral` 4,797, `KpfBiMergeHoldingFeeBehind` 3,061, `KpfBiNetHoldingFeeBehind` 4,545.
+//! `KpfResApplyLeftFeeBilateral` 4,797, `KpfBiMergeHoldingFeeBehind` 3,061, `KpfBiNetHoldingFeeBehind` 4,545; of a
+//! hand-over and an offered side `KpfResTakeHandOver` 2,465, `KpfBiHandOverBehind` 1,637, `KpfOfferTakeBehind` 1,960.
 //! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;
@@ -21,14 +22,18 @@ use silverscript_abi::SilAbiArtifact;
 /// the statement's, the two answers' and the close by both's twins, the payer of several legs, the merge and the net;
 /// then of a holding fee (`FEE_TWINS_BEHIND`) the take (before the match that holds its address), the match, the price's
 /// answer, the payer, the merge and the net.
-pub const EITHER: [&str; 25] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind"];
+pub const EITHER: [&str; 28] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfResTakeHandOver", "KpfBiHandOverBehind", "KpfOfferTakeBehind"];
 
 /// The six twins of a holding fee on this form (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee"): a library of
 /// 113 written before them has none, and its objects stay under it.
+/// The three of a hand-over and an offered side on this form (docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an
+/// offered side"): a library of 119 written before them has none, and its objects stay under it.
+pub const HAND_OVER_BEHIND: [&str; 3] = ["KpfResTakeHandOver", "KpfBiHandOverBehind", "KpfOfferTakeBehind"];
+
 pub const FEE_TWINS_BEHIND: [&str; 6] = ["KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
-const TEXTS: [(&str, &str); 25] = [
+const TEXTS: [(&str, &str); 28] = [
     ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
     ("KpfOrderPlaceBehind", include_str!("../../../contracts/artifacts/either/KpfOrderPlaceBehind.json")),
     ("KpfOrderCancelBehind", include_str!("../../../contracts/artifacts/either/KpfOrderCancelBehind.json")),
@@ -54,13 +59,16 @@ const TEXTS: [(&str, &str); 25] = [
     ("KpfResApplyLeftFeeBilateral", include_str!("../../../contracts/artifacts/either/KpfResApplyLeftFeeBilateral.json")),
     ("KpfBiMergeHoldingFeeBehind", include_str!("../../../contracts/artifacts/either/KpfBiMergeHoldingFeeBehind.json")),
     ("KpfBiNetHoldingFeeBehind", include_str!("../../../contracts/artifacts/either/KpfBiNetHoldingFeeBehind.json")),
+    ("KpfResTakeHandOver", include_str!("../../../contracts/artifacts/either/KpfResTakeHandOver.json")),
+    ("KpfBiHandOverBehind", include_str!("../../../contracts/artifacts/either/KpfBiHandOverBehind.json")),
+    ("KpfOfferTakeBehind", include_str!("../../../contracts/artifacts/either/KpfOfferTakeBehind.json")),
 ];
 
 pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of the twenty-five.
+/// (name, the artifact's text) of the twenty-eight.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }

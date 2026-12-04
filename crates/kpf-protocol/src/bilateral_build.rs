@@ -187,7 +187,11 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     let either_fee = |n: &&str| crate::either_artifacts::FEE_TWINS_BEHIND.contains(n);
     let none_of_either = !seen.iter().any(either);
     let none_of_either_fee = !seen.iter().any(either_fee);
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n))) {
+    // (A library of 119 written before the three of a hand-over and an offered side on that form has none of them; of
+    // the three, all or none: docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an offered side".)
+    let either_hand = |n: &&str| crate::either_artifacts::HAND_OVER_BEHIND.contains(n);
+    let none_of_either_hand = !seen.iter().any(either_hand);
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {

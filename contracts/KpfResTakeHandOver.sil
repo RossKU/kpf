@@ -1,0 +1,270 @@
+pragma silverscript ^0.1.0;
+
+// KpfResTakeHandOver puts the one leg of a position that changes hands into
+// the ledger of the reserve behind its newcomer. It runs beside
+// KpfBiHandOverBehind or KpfOfferTakeBehind, and spends the reserve only with
+// its owner's leave: the owner signs the whole transaction. The position is
+// spent at input jp, of one leg, and its side is not behind this reserve. It
+// is written again as the first output of the id, the side behind this
+// reserve under the owner's key, with no margin. The row's gate is that of an
+// entry, at the leg's entry: what the reserve holds covers the row with the
+// leg, or the leg asks no more of it. Where the side pays the leg's holding
+// fee, thirty days of it are held in the reserve's basis.
+//
+// Entries:
+//   take(who, ageb, slotLen, terms, leg, rows, gbook, smoving, seed, before,
+//        after, s, r, jp, o)
+//       The reserve's owner signs (o). `who` names the reserve. `terms` are
+//       the position's and `leg` its one leg, of 111 bytes or of 129 with a
+//       fee. `before` is the position spent at input jp and `after` the one
+//       written. `s` is the side handed on and `r` the reserve's row.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// It holds no other script's address. The two that spend the position count
+// the objects of the id, and hold this script's address.
+// Reads: a reserve and a position of 249 bytes. Writes: the reserve with the
+// leg. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.8 and "A hand-over".
+contract KpfResTakeHandOver(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant BPS = 10000;
+    int constant MARGIN_MAX = 1152921504606846975;
+    int constant DIR_LONG = 1;
+    int constant DIR_SHORT = 2;
+    // The days of a fee held in the basis of the reserve that pays it.
+    int constant FEE_DAYS = 30;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    // `floor(u x / sc)` for u and x within a leg's bound.
+    function wof(int u, int x, int sc) : int {
+        int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+        return w;
+    }
+
+    // `ceil(w q / BPS)`.
+    function up(int w, int q) : int {
+        int c = (w / BPS) * q + ((w % BPS) * q + BPS - 1) / BPS;
+        return c;
+    }
+
+    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] leg, byte[420] rows, byte[69] gbook, byte[171] smoving, byte[32] seed, byte[249] before, byte[249] after, int s, int r, int jp, sig o) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the reserve.
+        int k = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] ss = slotOf(k, slotLen);
+        byte[] tb = byte[](terms);
+        byte[] lg = byte[](leg);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+        byte[] sm = byte[](smoving);
+        byte[] bf = byte[](before);
+        byte[] mv = byte[](after);
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+
+        // The reserve. Its state is the one the object carries. It has no
+        // second key, its dispute period is nothing, and it is not called.
+        require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm) == byte[32](ss.slice(STATE_AT, STATE_AT + 32)));
+        require(sm.slice(34, 66) == z32);
+        require(sm.slice(103, 111) == z8);
+        require(sm.slice(130, 138) == z8);
+
+        // The owner's leave. The reserve's owner signs the whole transaction.
+        signedBy(o, sm.slice(1, 33));
+
+        // The leg. It is one futures leg of 111 bytes, or of 129 with its
+        // holding fee a unit a day and its clock.
+        require(lg.length == 111 || lg.length == 129);
+        int sc = iAt(lg, 67);
+        int size = iAt(lg, 85);
+        int dir = iAt(lg, 94);
+        int e = iAt(lg, 103);
+        require(dir == DIR_LONG || dir == DIR_SHORT);
+        require(sc > 0);
+        require(size > 0);
+        require(e > 0);
+
+        // The position. It is spent at input jp, an object of the reserve's
+        // id, of these terms and this one leg, and its side s is not behind
+        // this reserve. It is written again as the id's first output, of the
+        // same terms and leg: its side s is behind this reserve, under the
+        // owner's key, with no margin. The script that spends it holds the
+        // rest of it.
+        require(s == 1 || s == 2);
+        byte[32] id = OpInputCovenantId(k);
+        require(jp != k);
+        byte[] ps = slotOf(jp, slotLen);
+        require(OpInputCovenantId(jp) == id);
+        byte[] fx = p33(blake2b(tb + p33(blake2b(z32 + lg))));
+        require(blake2b(fx + bf) == byte[32](ps.slice(STATE_AT, STATE_AT + 32)));
+        require(bf.slice(150 + 33 * s, 183 + 33 * s) != sm.slice(138, 171));
+        require(mv.slice(150 + 33 * s, 183 + 33 * s) == sm.slice(138, 171));
+        require(mv.slice(33 * s - 33, 33 * s) == sm.slice(0, 33));
+        require(iAt(mv, 58 + 9 * s) == 0);
+        require(OpCovInputCount(id) >= 2);
+        require(OpCovOutputCount(id) >= 2);
+        require(tx.outputs[OpCovOutputIdx(id, 0)].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(fx + mv)) + ss.slice(STATE_AT + 32, slotLen))));
+
+        // The committee and the terms. The reserve's id is the hash of its
+        // opening, of the leg's committee, of the terms, and of the position's
+        // max delay and bond rate beside a dispute period of nothing.
+        require(sm.slice(139, 171) == byte[](blake2b(byte[](seed) + lg.slice(34, 66) + tb + mv.slice(93, 102) + byte[](0x08) + z8 + mv.slice(111, 120))));
+
+        // The row. It is the futures row of the leg's market, with the leg's
+        // scale and price limit, or one of no market where the market has no
+        // row. A market of nothing has no row.
+        require(r >= 0);
+        require(r <= 3);
+        byte[] z9 = byte[](0x08) + z8;
+        byte[] name = lg.slice(0, 33) + z9 + z9 + z9;
+        byte[] head = name + lg.slice(66, 84);
+        byte[] row = rw.slice(105 * r, 105 * r + 105);
+        if (row.slice(0, 78) != head) {
+            require(row == byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9 + z9 + z9 + z9);
+            for (q, 0, 4, 4) {
+                require(rw.slice(105 * q, 105 * q + 60) != name);
+            }
+            // The market is one. The four numbers of its id, written as
+            // numbers are, are its bytes.
+            require(byte[](int(byte[8](lg.slice(1, 9))) as byte[8]) + byte[](int(byte[8](lg.slice(9, 17))) as byte[8]) + byte[](int(byte[8](lg.slice(17, 25))) as byte[8]) + byte[](int(byte[8](lg.slice(25, 33))) as byte[8]) == lg.slice(1, 33));
+        }
+
+        // The row takes the leg. The reserve's units are its size where the
+        // side it backs is long in it, and below zero where short. What the
+        // legs were entered at takes the leg's notional at its entry, signed
+        // the same way.
+        int un = size;
+        if ((s == 1) != (dir == DIR_LONG)) { un = 0 - size; }
+        int rn = iAt(row, 79) + un;
+        int rg = iAt(row, 88) + size;
+        int we = wof(size, e, sc);
+        int basis = iAt(sm, 121) + we;
+        if (un < 0) { basis = iAt(sm, 121) - we; }
+        require(rg <= MARGIN_MAX);
+        require(rn <= MARGIN_MAX);
+        require(rn >= 0 - MARGIN_MAX);
+
+        // The fee's bound. The long pays where the fee is above nothing, and
+        // the short where it is below. Where the side this reserve backs
+        // pays, the leg's fee of FEE_DAYS is held in the basis.
+        int bound = 0;
+        if (lg.length == 129) {
+            int fee = iAt(lg, 112);
+            if ((un > 0) == (fee > 0)) {
+                int af = fee;
+                if (af < 0) { af = 0 - af; }
+                bound = wof(size, af, sc) * FEE_DAYS;
+            }
+        }
+        basis = basis + bound;
+
+        // The row's gate. What the reserve holds, less what it owes, is at
+        // least the upper requirement of this row with the leg at the leg's
+        // entry, and the fee's bound. Or the row is asked no more with the leg
+        // and its bound than without them. See docs/ARCHITECTURE.md, 17.8c
+        // and 17.8f.
+        {
+            int gt = iAt(tb, 19);
+            int gn = iAt(tb, 10) + gt;
+            int gg = (iAt(tb, 10) - 3 * gt) / 2;
+            if (gg < 0) { gg = 0; }
+            if (gn - gt - gt >= gg + gt + gt) { gg = (gg + gn - gt - gt + 1) / 2; } else { gg = gg + gt; }
+            int an = rn;
+            if (an < 0) { an = 0 - an; }
+            int an0 = iAt(row, 79);
+            if (an0 < 0) { an0 = 0 - an0; }
+            int gneed = up(wof(an, e, sc), gn) + up(wof(rg, e, sc), gg);
+            int gneed0 = up(wof(an0, e, sc), gn) + up(wof(iAt(row, 88), e, sc), gg);
+            require(iAt(sm, 67) - iAt(sm, 76) >= gneed + bound || gneed + bound <= gneed0);
+        }
+
+        // The ledger. The row is written with the leg. The sum of the rows'
+        // gross units grows by its size. See docs/ARCHITECTURE.md, 17.8a.
+        rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * r + 105, 420);
+        gb = i9(iAt(gb, 1) + size) + gb.slice(9, 69);
+
+        // The reserve goes on. It is the last output of the id, after the
+        // position and the leaver's note. Its rows, its ledger and its basis
+        // are written, its time is as it was, and it holds at least what it
+        // held.
+        int c = OpCovOutputIdx(id, OpCovOutputCount(id) - 1);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm.slice(0, 121) + byte[](basis as byte[8]) + sm.slice(129, 171))) + ss.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[k].value);
+
+        // The copy. It goes on and gains the fee.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

@@ -154,6 +154,37 @@ fn applied(p: &[Vec<u8>], l: &Loaded, items: &[&Loaded]) -> Vec<BilateralObj> {
     v
 }
 
+/// What `KpfBiHandOverBehind` (its arguments `p`) made of the position `x` that held `held` and landed at `landed`: the
+/// position after, and the leaver behind's note with the position's legs.
+fn handed_of(x: &Either, p: &[Vec<u8>], held: i64, landed: i64) -> Vec<BilateralObj> {
+    let mut v = vec![];
+    let (Some(side), Some(to), Some(to_sid), Some(margin), Some(paid)) = (p.get(5).and_then(|b| num(b)), p.get(6).and_then(|b| b32(b)), p.get(7).and_then(|b| b32(b)), p.get(8).and_then(|b| num(b)), p.get(9).and_then(|b| num(b))) else { return v };
+    if let Ok(h) = x.handed(side, to, to_sid, margin, paid, landed, i64::MAX, held) {
+        v.push(either(EitherObj::Position(h.position)));
+        if let Some((n, _)) = h.note {
+            v.push(either(EitherObj::Note { n, legs: x.x.legs.clone(), fees: x.x.fees.clone() }));
+        }
+    }
+    v
+}
+
+/// What `KpfOfferTakeBehind` (its arguments `p`: the note's fields, the newcomer and its reserve) made of the position
+/// `x`: the position after, and the leaver behind's note. The note's coins decide only what the leaver's note holds.
+fn taken_of(x: &Either, p: &[Vec<u8>], held: i64, landed: i64) -> Vec<BilateralObj> {
+    let mut v = vec![];
+    let g = |i: usize| p.get(i).and_then(|b| num(b));
+    let (Some(side), Some(base), Some(price), Some(gift), Some(to), Some(expiry), Some(delta), Some(n), Some(n_sid)) = (g(5), g(6), g(7), g(8), p.get(9).and_then(|b| b32(b)), g(10), g(11), p.get(12).and_then(|b| b32(b)), p.get(13).and_then(|b| b32(b))) else { return v };
+    let (Ok(h), Some(key)) = (x.offer_hash(side), x.x.key_of(side)) else { return v };
+    let o = kpf_protocol::bilateral::BilateralOffer { h, key, side, base, price, gift, to, expiry };
+    if let Ok(t) = x.offer_taken(&o, n, n_sid, delta, landed, i64::MAX, held, i64::MAX / 4) {
+        v.push(either(EitherObj::Position(t.position)));
+        if let Some((m, _)) = t.note {
+            v.push(either(EitherObj::Note { n: m, legs: x.x.legs.clone(), fees: x.x.fees.clone() }));
+        }
+    }
+    v
+}
+
 /// What the copies of this form's scripts show whole by their arguments `p` (the copy of `name`, naming the input that
 /// spent `op`): a reserve opened (its seed of the anchor it spent), an order placed, a match's position and rests, a
 /// reserve that took a leg (its seed shown), a reserve withdrawn from (its seed the folder's, `items`).
@@ -187,6 +218,13 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
             if let (Ok(ft), Some(seed), Some(side), Some(r), Some(n), Some(x), Some(fee), Some(from), Some(terms)) = (FeeTerms::from_bytes(&p[3]), b32(&p[7]), num(&p[9]), num(&p[10]), num(&p[13]), num(&p[14]), num(&p[15]), num(&p[16]), p[3].get(..90)) {
                 let f = HoldingFee { fee, from };
                 if let Some(after) = ei::reserve_of_parts(terms, &p[4], &p[5], &p[6]).and_then(|rs| ei::take_fee(&rs, side, &ft.terms.leg(n, x), Some(&f), r.max(0) as usize).ok()) {
+                    v.push(either(EitherObj::Reserve { r: after, seed }));
+                }
+            }
+        }
+        "KpfResTakeHandOver" if p.len() >= 13 => {
+            if let (Some(seed), Some(side), Some(r), Some(rs), Some((legs, fees, _))) = (b32(&p[8]), num(&p[11]), num(&p[12]), ei::reserve_of_parts(&p[3], &p[5], &p[6], &p[7]), ei::legs_read(&p[4], 1).filter(|(_, _, at)| *at == p[4].len())) {
+                if let Ok(after) = ei::take_fee(&rs, side, &legs[0], fees.first().copied().flatten().as_ref(), r.max(0) as usize) {
                     v.push(either(EitherObj::Reserve { r: after, seed }));
                 }
             }
@@ -238,6 +276,29 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let (Some((_, p)), Some(from)) = (spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfOrderMatchBehindFee"), fee_clock(tx)) {
                 v.extend(match_made_fee(&p, from).map(|(_, x)| x).unwrap_or_default());
             }
+        }
+        return v;
+    }
+    // (A hand-over or a taking of an offered side: the position after and the leaver behind's note, from the copy that
+    // spends the position (the folder's position, by its outpoint); the newcomer's reserve after its take, from the take.
+    // Each object it spends has every one of them as a candidate.)
+    if ["KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResTakeHandOver"].contains(&name) {
+        let mut items = vec![l];
+        items.extend(others.iter().copied());
+        for i in &tx.inputs {
+            let Some((n, p)) = spender_of(tx, &i.previous_outpoint) else { continue };
+            if n == "KpfResTakeHandOver" {
+                v.extend(from_args(n, &p, &i.previous_outpoint, &items));
+            }
+            if n != "KpfBiHandOverBehind" && n != "KpfOfferTakeBehind" {
+                continue;
+            }
+            let Some((x, f)) = items.iter().find_map(|it| match &it.obj {
+                BilateralObj::Either(EitherObj::Position(x)) if it.f.op == i.previous_outpoint => Some((x, &it.f)),
+                _ => None,
+            }) else { continue };
+            let (held, landed) = (f.amount as i64, f.daa.unwrap_or(0) as i64);
+            v.extend(if n == "KpfBiHandOverBehind" { handed_of(x, &p, held, landed) } else { taken_of(x, &p, held, landed) });
         }
         return v;
     }
@@ -685,7 +746,7 @@ mod tests {
             keys.add_keypair(*k);
         }
         let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
-        let (g, lib) = tb::bilateral_lib_genesis(1, 10 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
         let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
@@ -742,7 +803,7 @@ mod tests {
         for k in [&a, &f] {
             keys.add_keypair(*k);
         }
-        let (g, lib) = tb::bilateral_lib_genesis(1, 10 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
         let gs = g.sign(&keys).expect("signed");
         let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
         let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
@@ -800,5 +861,64 @@ mod tests {
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Position(p)) if *p == after)), "the position after: {made:?}");
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Note { n, legs, .. }) if *n == note && *legs == pieces)), "the note of the pieces: {made:?}");
         assert_eq!(after.fixed(), after.x.fixed_hash(), "one leg left: the fixed part of one leg");
+    }
+
+    /// A hand-over to a newcomer behind, a hand-over of a side behind to a newcomer in the position and a taking of an
+    /// offered side, each built and taken by the engine and read from its transaction: the position after, the
+    /// newcomer's reserve after its take, the leaver behind's note.
+    #[test]
+    fn hand_overs_and_a_taking_are_read() {
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &c, &f] {
+            keys.add_keypair(*k);
+        }
+        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let (g, lib) = tb::bilateral_lib_genesis(1, 12 * KAS as u64, None, payer(xk(&f), &[KeyUtxo { amount: 3_000 * KAS as u64, ..coin(xk(&f), 1) }])).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
+        let rc = ei::reserve_opened(terms, xk(&c), 300 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 30 * KAS, ..long };
+        let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 30 * KAS, 10 * 100_000_000, P10).expect("a match").position;
+        let id = Hash::from_bytes([0x84; 32]);
+        let on = |x: &Either, n: u32, value: u64| OLive { value, s: x.clone(), id: Some(id), op: op(n), daa: 6_000 };
+        let loaded = |o: &OLive<Either>| Loaded { f: crate::files::ObjFile { op: o.op, amount: o.value, daa: Some(o.daa), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &o.s.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Position(o.s.clone())), v: serde_json::json!({}) };
+        let p1 = on(&x, 600, x.pot() as u64);
+        // B's side, in the position, to C behind its reserve.
+        let rc_on = OLive { value: (rc.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: rc, id: Some(id), op: op(601), daa: 6_000 };
+        let take = script("KpfResTakeHandOver");
+        let nc = eb::Newcomer { reserve: &rc_on, seed: [0x32; 32], row: 0, take: &take };
+        let (bh, h, after) = eb::hand_over_behind(&lib, &p1, &script("KpfBiHandOverBehind"), SIDE_B, xk(&c), Some(&nc), 0, 0, 0, payer(xk(&c), &[coin(xk(&c), 2)])).expect("a hand-over");
+        let sg = bh.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
+        let made = made_of(&sg.tx, &loaded(&p1), &[], &[]).expect("its spender is read");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Position(p)) if *p == h.position)), "the position after: {made:?}");
+        let lr = Loaded { f: crate::files::ObjFile { op: rc_on.op, amount: rc_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &rc.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r: rc, seed: [0x32; 32] }), v: serde_json::json!({}) };
+        let made = made_of(&sg.tx, &lr, &[&loaded(&p1)], &[]).expect("its spender is read");
+        let after = after.expect("C's reserve after its take");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Reserve { r, .. }) if *r == after)), "C's reserve with the leg: {made:?}");
+        // A's side, behind, to B in the position, who brings 30 KAS; A paid 2 KAS into its reserve.
+        let p2 = on(&h.position, 602, h.value as u64);
+        let (bh, h2, _) = eb::hand_over_behind(&lib, &p2, &script("KpfBiHandOverBehind"), SIDE_A, xk(&b), None, 30 * KAS, 2 * KAS, 0, payer(xk(&b), &[coin(xk(&b), 3)])).expect("a hand-over");
+        let sg = bh.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
+        let made = made_of(&sg.tx, &loaded(&p2), &[], &[]).expect("its spender is read");
+        let (n, _) = h2.note.expect("A's note");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Position(p)) if *p == h2.position)), "the position after: {made:?}");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Note { n: m, legs, .. }) if *m == n && *legs == x.x.legs)), "A's note with the leg: {made:?}");
+        // B's side A, in the position, offered and taken by A in the position.
+        let p3 = on(&h2.position, 603, h2.value as u64);
+        let o = p3.s.offered(SIDE_A, KAS, 0, ei::NONE, 0).expect("an offer");
+        let note = OLive { value: o.least() as u64, s: o, id: Some(id), op: op(604), daa: 6_000 };
+        let (bt, t, _) = eb::offer_take_behind(&lib, &p3, &note, &script("KpfOfferTakeBehind"), xk(&a), None, KAS, payer(xk(&a), &[KeyUtxo { daa: 6_200, ..coin(xk(&a), 4) }])).expect("a taking");
+        let st = bt.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&st.tx, &st.entries).is_ok(), "the taking is taken");
+        let made = made_of(&st.tx, &loaded(&p3), &[], &[]).expect("its spender is read");
+        assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Position(p)) if *p == t.position)), "the position after the taking: {made:?}");
     }
 }

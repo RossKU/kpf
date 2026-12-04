@@ -66,7 +66,16 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
   leg net --position P --legs I,J [--alone | --both]   two legs of opposite directions set off by the smaller's size
                    (KpfBiNetBehind; with a holding fee KpfBiNetHoldingFeeBehind, the fees of the units that cancel paid
                    at the net); the note of the two pieces is applied with `reserve apply-note`
-  Not built, refused: a call on such a reserve, a hand-over, an offer, a withdrawal
+  position hand-over --position P --side a|b --to KEY [--reserve MINE --take T | --margin KAS] [--paid KAS]
+                   the side to a newcomer, behind its reserve (KpfResTakeHandOver takes the leg at its entry, a
+                   position of one leg) or in the position; both keys sign (--key); a leaver behind is paid into
+                   its reserve by its note (--paid), a leaver in the position its margin back; a newcomer behind
+                   only where the side that stays took a side behind
+  offer place --position P --side a|b --price KAS [--gift KAS] [--to KEY]   a side offered (KpfOfferPlaceBilateral)
+  offer take --offer O --position P [--reserve MINE --take T | --delta KAS]   the side taken (KpfOfferTakeBehind):
+                   the leaver paid the price, the margin added since and the note's coins less the gift, into its
+                   reserve where it is behind; a fee owed so far is shown, and taken over
+  Not built, refused: a call on such a reserve, a withdrawal
   from the position, a mark, a refund of such an order.
 ";
 
@@ -96,7 +105,10 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "position deposit" if k("position").is_some() => deposit(a),
         "position merge" if k("position").is_some() => merge(a),
         "leg net" if k("position").is_some() => net_legs(a),
-        "position withdraw" | "position hand-over" | "offer place" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
+        "position hand-over" if k("position").is_some() => hand_over(a),
+        "offer place" if k("position").is_some() => offer_place(a),
+        "offer take" if k("position").is_some() => offer_take(a),
+        "position withdraw" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
         "statement apply" if k("statement").is_some() => apply(a),
         "statement dispute" if k("statement").is_some() => dispute(a),
         "statement answer" if k("statement").is_some() => answer(a),
@@ -990,4 +1002,166 @@ fn net_legs(a: &Args) -> R<()> {
     println!("set off {} unit(s) of legs {ia} and {ib}: the note of side {}'s reserve asks {} KAS and holds {} KAS; {} leg(s) left; apply the note with `reserve apply-note`", pieces[0].size, if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(note.asked as i128), fmt_kas(least as i128), after.x.legs.len());
     let sg = b.sign(&keys).map_err(e)?;
     done(a, &format!("leg net ({name})"), &sg, net, &mut node, &g.lib, &[Made::Position(0, after), Made::Note(2, note, pieces.to_vec(), p.net_piece_fees(ia, ib))], &[Made2::Script(1, name)]).map(|_| ())
+}
+
+// ---------------------------------------------------------------- a hand-over and an offered side
+
+/// The newcomer's reserve behind it (`--reserve MINE`, of the key `to`) and the copy of `KpfResTakeHandOver` that takes
+/// it (`--take FILE`): its file, the reserve, its seed and the row the position's one leg goes into.
+#[allow(clippy::type_complexity)]
+fn newcomer_of(a: &Args, lib: &[u8; 32], p: &Either, to: [u8; 32], node: &mut N, net: Network) -> R<Option<(Got, Reserve, [u8; 32], usize, kpf_protocol::thin_build::LibScript)>> {
+    let Some(path) = a.get("reserve") else { return Ok(None) };
+    let (g, r, seed) = reserve_at(path, node, net)?;
+    if r.owner != to {
+        return Err("REFUSED: --reserve is a reserve of another key: a newcomer is behind a reserve of its own alone (KpfResTakeHandOver asks its owner's signature)".into());
+    }
+    let [l] = p.x.legs.as_slice() else { return Err("REFUSED: a newcomer behind a reserve takes a position of one leg; a position of several is handed to a newcomer in the position, or closed".into()) };
+    let row = r.row_for(&kpf_protocol::reserve::RowHead::of(l)).ok_or("the reserve has no row for the leg's market: its four are other markets'")?;
+    let mut b = a.clone();
+    b.unset("script");
+    b.set("script", a.need("take").map_err(|_| "a newcomer behind is taken by a copy of KpfResTakeHandOver: give --take FILE".to_string())?);
+    let take = bc::script_in(&b, lib, "KpfResTakeHandOver", node, net)?;
+    Ok(Some((g, r, seed, row, take)))
+}
+
+/// What the newcomer of `side` takes over of each leg's holding fee to `now` (a fee owed is counted in what a taker is
+/// shown: the clock does not start again at a hand-over).
+fn fees_told(p: &Either, side: i64, now: i64) {
+    for (i, l) in p.x.legs.iter().enumerate() {
+        if let Some(f) = p.x.fee_of(i) {
+            let pays = (side == SIDE_A) == f.a_pays(l);
+            println!("you take over leg {}'s holding fee: you {} {} sompi a unit a day ({} KAS a day); {} KAS owed from its clock to DAA {now} is yours {} at the end, beside what the price says", i + 1, if pays { "pay" } else { "are paid" }, f.fee.abs(), fmt_kas(f.day(l) as i128), fmt_kas(f.paid_to(l, now).0 as i128), if pays { "to pay" } else { "to be paid" });
+        }
+    }
+}
+
+/// What the side that stays is, and what a newcomer is let in as (RE-3), said before a hand-over or a taking.
+fn stayer_told(p: &Either, side: i64) {
+    let o = 3 - side;
+    println!("the side that stays: {}; it {}", if p.behind(o) { format!("behind reserve {}", &to_hex(&p.sid_of(o))[..16]) } else { "in the position".to_string() }, if p.stayer_takes_behind(side) { "took a side behind: a newcomer may be in the position or behind its reserve" } else { "took coins only: a newcomer behind a reserve is refused, one in the position is let in" });
+}
+
+/// `position hand-over --position P --side a|b --to KEY [--reserve MINE --take T | --margin KAS] [--paid KAS] [--price
+/// KAS]` of a position of this form (`KpfBiHandOverBehind`): both keys sign (`--funder`, `--key`); the newcomer funds.
+fn hand_over(a: &Args) -> R<()> {
+    let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script"])?;
+    let mut node = connect(a)?;
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    let side = side_of(a)?;
+    let to = crate::keys::party(a.need("to")?, net)?;
+    let nc = newcomer_of(a, &g.lib, &p, to, &mut node, net)?;
+    stayer_told(&p, side);
+    let now = if a.has("daa") || node.is_some() { crate::ocmds::now(a, &mut node)? as i64 } else { 0 };
+    if p.x.has_fee() && now == 0 {
+        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --daa N or --node URL. Nothing is sent".into());
+    }
+    fees_told(&p, side, now);
+    let margin = if a.has("margin") { price(a, "margin")? } else { 0 };
+    let paid = if a.has("paid") { price(a, "paid")? } else { 0 };
+    let price_beside = if a.has("price") { price(a, "price")? } else { 0 };
+    let s = bc::script_in(a, &g.lib, "KpfBiHandOverBehind", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let leaver = p.x.key_of(side).ok_or("a side is a or b")?;
+    if !keys.has(&leaver) || !keys.has(&to) {
+        return Err("REFUSED: a hand-over is signed by the side's key and the newcomer's: give each (--funder, --key)".into());
+    }
+    let lives = nc.as_ref().map(|(gr, r, seed, row, take)| (gr.live(*r), *seed, *row, take.clone()));
+    let newcomer = lives.as_ref().map(|(rl, seed, row, take)| eb::Newcomer { reserve: rl, seed: *seed, row: *row, take });
+    let (b, h, after) = eb::hand_over_behind(&g.lib, &g.live(p.clone()), &s, side, to, newcomer.as_ref(), margin, paid, price_beside, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    println!("side {} handed to {}: {}; the position holds {} KAS", if side == SIDE_A { "A" } else { "B" }, &to_hex(&to)[..16], if newcomer.is_some() { format!("behind its reserve {}, which takes the leg at its entry", &to_hex(&h.position.sid_of(side))[..16]) } else { format!("in the position with {} KAS", fmt_kas(h.position.margin_of(side) as i128)) }, fmt_kas(h.value as i128));
+    if let Some((n, v)) = h.note {
+        println!("the leaver was behind its reserve: it is paid into it (RE-5), by its note that takes the legs out at their entries and holds {} KAS (the side's least and {} KAS paid); apply it with `reserve apply-note`", fmt_kas(v as i128), fmt_kas(paid as i128));
+        let _ = n;
+    } else if h.to_leaver + price_beside > 0 {
+        println!("the leaver, in the position, is paid {} KAS at its key", fmt_kas((h.to_leaver + price_beside) as i128));
+    }
+    let sg = b.sign(&keys).map_err(e)?;
+    let at = |x: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, x));
+    let mut made = vec![Made::Position(0, h.position.clone())];
+    if let Some((n, _)) = h.note {
+        made.push(Made::Note(at(&n.hash()).ok_or("the leaver's note")?, n, p.x.legs.clone(), p.x.fees.clone()));
+    }
+    let mut scripts = vec![Made2::Script(1, "KpfBiHandOverBehind")];
+    if let (Some(r), Some((_, _, seed, _, _))) = (after, nc.as_ref()) {
+        made.push(Made::Reserve(at(&r.hash()).ok_or("the newcomer's reserve")?, r, *seed));
+        scripts.push(Made2::Script(3, "KpfResTakeHandOver"));
+    }
+    done(a, "position hand-over (KpfBiHandOverBehind)", &sg, net, &mut node, &g.lib, &made, &scripts).map(|_| ())
+}
+
+/// `offer place --position P --side a|b --price KAS [--gift KAS] [--to KEY] [--expiry DAA]` of a position of this form:
+/// the note of `KpfOfferPlaceBilateral` (which never reads the position), its hash of the 249 bytes; the side's key
+/// signs and funds.
+fn offer_place(a: &Args) -> R<()> {
+    let net = net_of(a, &["position", "side", "price", "gift", "to", "expiry", "offer-coins", "anchor", "registry", "registry-unchecked", "script", "daa"])?;
+    let mut node = connect(a)?;
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    let side = side_of(a)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let key = p.x.key_of(side).ok_or("a side is a or b")?;
+    if !keys.has(&key) {
+        return Err("REFUSED: a side is offered by its own key (--funder, or --key)".into());
+    }
+    let now = if a.has("daa") || node.is_some() { crate::ocmds::now(a, &mut node)? as i64 } else { 0 };
+    let expiry = if a.has("expiry") { int_or(a, "expiry", 0)? } else { now + kpf_protocol::bilateral::OFFER_EXPIRY_DEFAULT };
+    let to = if a.has("to") { crate::keys::party(a.need("to")?, net)? } else { NONE };
+    let gift = if a.has("gift") { price(a, "gift")? } else { 0 };
+    let o = p.offered(side, price(a, "price")?, gift, to, expiry).map_err(e)?;
+    let value = if a.has("offer-coins") { price(a, "offer-coins")? } else { o.least() };
+    let anchor = bc::anchor_bilateral_of(a, &g.lib, &mut node, net)?;
+    if anchor.id != Some(g.f.covenant_id) {
+        return Err("REFUSED: the anchor is not of the position's registry: the note would stand under another id, and no taking reads it".into());
+    }
+    let s = bc::script_in(a, &g.lib, "KpfOfferPlaceBilateral", &mut node, net)?;
+    let b = tb::bilateral_offer_place(&g.lib, &anchor, &s, &o, value as u64, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    stayer_told(&p, side);
+    println!("offered: side {} of the position for {} KAS, to {}; the taker keeps {} KAS of the note's {} KAS; expiry DAA {expiry}", if side == SIDE_A { "A" } else { "B" }, fmt_kas(o.price as i128), if o.anyone() { "anyone".to_string() } else { to_hex(&o.to)[..16].to_string() }, fmt_kas(gift as i128), fmt_kas(value as i128));
+    println!("at the taking you are paid the price, the margin added to your side after this offer, and the note's coins less the gift{}", if p.behind(side) { ": into your reserve, by its note that takes the legs out at their entries (RE-5)" } else { ": at your key" });
+    let sg = b.sign(&keys).map_err(e)?;
+    let made = [Made2::Obj(0, BilateralObj::Offer(o), None), Made2::Script(1, "KpfOfferPlaceBilateral"), Made2::Obj(2, BilateralObj::Anchor, None)];
+    done(a, "offer place (KpfOfferPlaceBilateral)", &sg, net, &mut node, &g.lib, &[], &made).map(|_| ())
+}
+
+/// `offer take --offer O --position P [--reserve MINE --take T | --delta KAS]` of a position of this form
+/// (`KpfOfferTakeBehind`): the funder, the newcomer, signs alone.
+fn offer_take(a: &Args) -> R<()> {
+    let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script"])?;
+    let mut node = connect(a)?;
+    let l = bc::load(a.need("offer")?, &mut node, net)?;
+    let BilateralObj::Offer(o) = l.obj else { return Err("--offer is not the file of the note of an offered side".into()) };
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    if l.lib != g.lib || l.f.covenant_id != g.f.covenant_id {
+        return Err("REFUSED: the note does not stand under the position's id in its library: no taking reads it".into());
+    }
+    if !p.offer_of(&o) {
+        return Err("REFUSED: the note is not of this position: its hash leaves out the two margins, the position cooldown and the other side's time, and nothing else (the position changed since it was offered)".into());
+    }
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let nc = newcomer_of(a, &g.lib, &p, fk, &mut node, net)?;
+    stayer_told(&p, o.side);
+    let now = if a.has("daa") || node.is_some() { crate::ocmds::now(a, &mut node)? as i64 } else { 0 };
+    if p.x.has_fee() && now == 0 {
+        return Err("REFUSED: the position carries a holding fee, and what it owes is counted at the present: give --daa N or --node URL. Nothing is sent".into());
+    }
+    fees_told(&p, o.side, now);
+    let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
+    let s = bc::script_in(a, &g.lib, "KpfOfferTakeBehind", &mut node, net)?;
+    let lives = nc.as_ref().map(|(gr, r, seed, row, take)| (gr.live(*r), *seed, *row, take.clone()));
+    let newcomer = lives.as_ref().map(|(rl, seed, row, take)| eb::Newcomer { reserve: rl, seed: *seed, row: *row, take });
+    let note = OLive { s: o, value: l.f.amount, id: Some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) };
+    let (b, h, after) = eb::offer_take_behind(&g.lib, &g.live(p.clone()), &note, &s, fk, newcomer.as_ref(), delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let pay = p.offer_pay(&o, l.f.amount as i64).unwrap_or(0);
+    println!("taken: side {} is yours, {}; the leaver is paid {} KAS {}", if o.side == SIDE_A { "A" } else { "B" }, if newcomer.is_some() { "behind your reserve, which takes the leg at its entry".to_string() } else { format!("in the position with {} KAS", fmt_kas(h.position.margin_of(o.side) as i128)) }, fmt_kas(pay as i128), if h.note.is_some() { "into its reserve, by its note (apply it with `reserve apply-note`)" } else { "at its key" });
+    let sg = b.sign(&keys).map_err(e)?;
+    let at = |x: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, x));
+    let mut made = vec![Made::Position(0, h.position.clone())];
+    if let Some((n, _)) = h.note {
+        made.push(Made::Note(at(&n.hash()).ok_or("the leaver's note")?, n, p.x.legs.clone(), p.x.fees.clone()));
+    }
+    let mut scripts = vec![Made2::Script(1, "KpfOfferTakeBehind")];
+    if let (Some(r), Some((_, _, seed, _, _))) = (after, nc.as_ref()) {
+        made.push(Made::Reserve(at(&r.hash()).ok_or("the newcomer's reserve")?, r, *seed));
+        scripts.push(Made2::Script(4, "KpfResTakeHandOver"));
+    }
+    done(a, "offer take (KpfOfferTakeBehind)", &sg, net, &mut node, &g.lib, &made, &scripts).map(|_| ())
 }

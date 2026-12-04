@@ -120,7 +120,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, w, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]) }
@@ -501,21 +501,21 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (119 names with those of several legs and of the holding fee, 122 outputs at one
-/// copy) at 10 and 11 KAS a copy, with and without the fee pool of a committee, and with one script more (a third copy of
-/// `KpfResTakeLeg` standing for a 120th): its bytes and storage mass, against a block's 500,000.
+/// Item 6: the genesis of the library (122 names with those of several legs, of the holding fee and of a hand-over, 125
+/// outputs at one copy) at 11 and 12 KAS a copy, with and without the fee pool of a committee, and with one script more (a
+/// third copy of `KpfResTakeLeg` standing for a 123rd): its bytes and storage mass, against a block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 119);
+    assert_eq!(names.len(), 122);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("119", &names, None), ("119 and a fee pool", &names, cmt), ("120 and a fee pool", &more, cmt), ("120", &more, None)] {
-        for value in [10i64, 11] {
+    for (what, list, committee) in [("122", &names, None), ("122 and a fee pool", &names, cmt), ("123 and a fee pool", &more, cmt), ("123", &more, None)] {
+        for value in [11i64, 12] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));
             match &at {
@@ -529,8 +529,8 @@ fn library_genesis_masses() {
     }
     println!("the tool's least: {} sompi a copy", tb::bilateral_lib_copy_least(1));
     for (what, value, storage) in &seen {
-        if *value == 11 {
-            assert!(*storage < 500_000, "{what} at 11 KAS: {storage}");
+        if *value == 12 {
+            assert!(*storage < 500_000, "{what} at 12 KAS: {storage}");
         }
     }
 }

@@ -282,7 +282,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("119 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
+        assert!(out.contains("122 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
@@ -425,4 +425,49 @@ fn a_part_withdrawn_while_a_leg_is_open() {
     assert!(out.contains("the reserve holds 305 KAS"), "{out}");
     let after = h.obj(&d, "either-reserve", 30_400);
     assert_eq!(read(&after)["held"], json!(305 * KAS));
+}
+
+/// A hand-over and an offered side at the command line (docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an offered
+/// side"): A behind its reserve and B in the position; B hands its side to C behind C's reserve (`position hand-over
+/// --reserve --take`, both keys): B's margin back to B, C's reserve takes the leg. C offers its side (`offer place`) and
+/// B takes it again in the position adding 20 KAS (`offer take --delta`): C is paid into its reserve by its note, which
+/// `reserve apply-note` applies, C's rows empty.
+#[test]
+fn a_hand_over_and_an_offer_from_files() {
+    let mut h = H::new("hand");
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let market = h.market();
+    let lib = h.lib(&funder, 6);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let ra = h.obj(&d, "either-reserve", 30_100);
+    let (d, _) = h.build(&c, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let rc = h.obj(&d, "either-reserve", 30_100);
+    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let long = h.obj(&d, "either-order", 30_200);
+    let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let short = h.obj(&d, "either-order", 30_200);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+    let pos = h.obj(&d, "either-position", 30_300);
+    // B's side to C behind C's reserve: both keys sign.
+    let take = s(&h, "KpfResTakeHandOver");
+    let args = ["position", "hand-over", "--position", pos.as_str(), "--side", "b", "--to", c.as_str(), "--reserve", rc.as_str(), "--take", take.as_str()];
+    let hs = s(&h, "KpfBiHandOverBehind");
+    let err = h.refused(&b, &[&args[..], &["--script", hs.as_str()]].concat());
+    assert!(err.contains("signed by the side's key and the newcomer's"), "{err}");
+    let (d, out) = h.build(&b, &[&args[..], &["--script", hs.as_str(), "--key", c.as_str()]].concat());
+    assert!(out.contains("the side that stays: behind reserve") && out.contains("behind its reserve") && out.contains("the leaver, in the position, is paid 20 KAS"), "{out}");
+    let p1 = h.obj(&d, "either-position", 30_400);
+    let rc2 = h.obj(&d, "either-reserve", 30_400);
+    assert!(h.ok(&["show", "--object", &p1]).contains("side B: behind reserve"));
+    // C offers its side for 2 KAS; B takes it in the position with 20 KAS: C is paid into its reserve.
+    let (d, out) = h.build(&c, &["offer", "place", "--position", &p1, "--side", "b", "--price", "2", "--daa", "30500", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
+    assert!(out.contains("into your reserve, by its note"), "{out}");
+    let offer = h.obj(&d, "offered-side", 30_500);
+    let (d, out) = h.build_at(&b, &["offer", "take", "--offer", &offer, "--position", &p1, "--delta", "20", "--script", &s(&h, "KpfOfferTakeBehind")], 30_600);
+    assert!(out.contains("in the position with 20 KAS") && out.contains("into its reserve, by its note"), "{out}");
+    let note = h.obj(&d, "either-note", 30_700);
+    let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &rc2, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
+    assert!(out.contains("its rows are empty"), "{out}");
 }
