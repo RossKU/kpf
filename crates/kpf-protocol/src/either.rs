@@ -500,6 +500,18 @@ fn basis_as(side: i64, l: &XLeg) -> Option<i64> {
     Some(if units_as(side, l) > 0 { we } else { we.checked_neg()? })
 }
 
+/// What the leg takes off a reserve's basis as it leaves: its entry's worth, signed as `basis_as`, a leg the reserve
+/// is short of rounded up, so that a leg that leaves in pieces (a net) leaves the basis never low (review T40-2): high
+/// by a sompi a piece at the most.
+fn basis_out(side: i64, l: &XLeg) -> Option<i64> {
+    let we = worth(l.size, l.entry, l.scale);
+    if units_as(side, l) > 0 {
+        return Some(we);
+    }
+    let up = (l.size % l.scale) as i128 * (l.entry % l.scale) as i128 % l.scale as i128 != 0;
+    we.checked_add(up as i64)?.checked_neg()
+}
+
 /// The upper requirement of a row of `net` and `gross` units at the price `p` (`KpfBackedOpenLeg`'s gate).
 fn need_up(net: i64, gross: i64, l: &XLeg, t: &crate::cross::XTerms) -> i64 {
     let wn = worth(net.abs(), l.entry, l.scale);
@@ -586,7 +598,7 @@ pub fn leave_fee(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>) -> R
     if row.net == 0 && row.gross == 0 && row.entered == 0 {
         *row = ReserveRow::EMPTY;
     }
-    s.basis -= basis_as(side, l).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
+    s.basis -= basis_out(side, l).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
     s.basis -= bound_of(side, l, f).ok_or_else(|| Error::Invalid("beyond what is counted".into()))?;
     Ok((s, r))
 }
@@ -689,6 +701,8 @@ pub struct Applied {
     pub to_key: i64,
     pub payee_note: Option<(EitherNote, i64)>,
     pub claim: Option<(EitherNote, i64)>,
+    /// What the applier keeps of the note's coins, below nothing where it brings a least of its own (a claim paid in part
+    /// into a payee reserve: the note of coins and the claim again each hold one).
     pub to_applier: i64,
     /// What came into the reserve of the note's coins.
     pub came: i64,
@@ -791,7 +805,7 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         }
     });
     let claim = (rest > 0).then(|| (EitherNote { sid: rs.sid, root: NONE, side: 0, payee: n.payee, key: n.key, asked: rest }, NOTE_MIN));
-    Ok(Applied { reserve: s, row, paid, to_key: if to_reserve { 0 } else { paid }, payee_note, claim, to_applier: if rest > 0 || (to_reserve && !with_leg) { 0 } else { NOTE_MIN }, came })
+    Ok(Applied { reserve: s, row, paid, to_key: if to_reserve { 0 } else { paid }, payee_note, claim, to_applier: NOTE_MIN - if to_reserve && !with_leg { NOTE_MIN } else { 0 } - if rest > 0 { NOTE_MIN } else { 0 }, came })
 }
 
 /// What claims owe a reserve of this form (`KpfResApplyLeftBilateral` and its twins count it where such a reserve keeps
@@ -1717,6 +1731,15 @@ impl Either {
     }
 
     /// Whether the side that stays when `side` leaves took a side behind (its bit of the count: 1 for A, 2 for B).
+    /// Whether a hand-over or a taking of `side` changes what backs it (review T40-1): a leaver behind a reserve, or a
+    /// newcomer behind one. There the side that stays signs too: the new backing is measured at the leg's entry, not
+    /// at the market, and what the leaver owes since the entry is settled by nobody else. Without that signature the
+    /// plain form serves: the leaver closes the leg (an end, at a price of the grid, disputable) and the newcomer
+    /// enters at the market.
+    pub fn backing_changes(&self, side: i64, newcomer_behind: bool) -> bool {
+        self.behind(side) || newcomer_behind
+    }
+
     pub fn stayer_takes_behind(&self, side: i64) -> bool {
         let hi = self.x.count / K_A;
         if side == SIDE_A {

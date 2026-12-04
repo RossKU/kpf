@@ -6,12 +6,14 @@ pragma silverscript ^0.1.0;
 // place, the side's time is written again, and the side's reserve becomes
 // `nSid`, or nothing for a newcomer in the position. The leaver is paid the
 // price, the margin added since the offer and the note's coins less the
-// gift. No price is read, and the side that stays is not asked.
+// gift. No price is read. The side that stays is asked where the side's
+// backing changes, a leaver or a newcomer behind a reserve.
 //
 // Entries:
 //   take(who, ageb, slotLen, form, moving, side, base, price, gift, to,
-//        expiry, delta, n, nSid, ta, f, t)
-//       The newcomer n signs (t). The position is at who[0] and the note at
+//        expiry, delta, n, nSid, ta, f, t, u)
+//       The newcomer n signs (t). Where the side's backing changes, the side
+//       that stays signs too (u). The position is at who[0] and the note at
 //       who[1], as KpfOfferPlaceBilateral writes it. `form` is the terms and
 //       the root of the legs. A newcomer behind its reserve has it spent by
 //       KpfResTakeHandOver at input ta. A newcomer in the position adds
@@ -114,7 +116,7 @@ contract KpfOfferTakeBehind(byte[37] TAKE_SPK, int init_version) {
         require(OpInputCovenantId(r) == id);
     }
 
-    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, int side, int base, int price, int gift, byte[32] to, int expiry, int delta, byte[32] n, byte[32] nSid, int ta, int f, sig t) {
+    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, int side, int base, int price, int gift, byte[32] to, int expiry, int delta, byte[32] n, byte[32] nSid, int ta, int f, sig t, sig u) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -223,8 +225,11 @@ contract KpfOfferTakeBehind(byte[37] TAKE_SPK, int init_version) {
         if (w > wt) { wt = w; }
         if ((wt - iAt(mv, tAt)) % 2 != 0) { wt = wt + 1; }
 
-        // Who signs. The newcomer signs the whole transaction (t).
+        // Who signs. The newcomer signs the whole transaction (t). Where the
+        // side's backing changes, the side that stays signs too (u): a new
+        // backing is measured at the leg's entry here, not at the market.
         signedBy(t, byte[](n));
+        if (lb + nb > 0) { signedBy(u, mv.slice(35 - at, 67 - at)); }
 
         // The objects of the id. In: the position, the note, and the
         // newcomer's reserve where it is behind, which its take spends. Out:

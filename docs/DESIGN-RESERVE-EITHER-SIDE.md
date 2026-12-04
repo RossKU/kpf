@@ -1826,7 +1826,7 @@ KAS locked at 11 KAS a copy with a fee pool.
 
 **Unsafe as built, of several legs.** Between a net and its note's application the reserve's row still counts the two
 pieces (its requirement over-counted, never under). A position's legs are of one market (a merge across markets is not
-built here). The rounding of a net's pieces leaves at most a sompi a piece in a reserve's basis. The liquidation fee of
+built here). The rounding of a net's pieces leaves at most a sompi a piece in a reserve's basis, high and never low (a short leg leaves rounded up: review T40-2). The liquidation fee of
 an end of several legs is the rate of the greater notional of all of them (the 183 form's lower fee of the largest leg
 alone is not built).
 
@@ -2006,7 +2006,8 @@ hand-over carried it further ("Next, and how (after the hand-over)", the last se
 
 ## A hand-over and an offered side (as built, 4 December 2026)
 
-**What works.** A side of a position of this form changes hands, by a hand-over both keys sign or by the taking of an
+**What works.** A side of a position of this form changes hands, by a hand-over the leaver and the newcomer sign (and,
+since review T40, the side that stays wherever the side's backing changes) or by the taking of an
 offered side its newcomer signs alone, in each of the four cells of leaver and newcomer. The switch changes hands with
 the side: the newcomer brings its margin or its reserve, whatever the leaver had.
 
@@ -2026,7 +2027,8 @@ the side: the newcomer brings its margin or its reserve, whatever the leaver had
   inputs of the id exactly; the two below hold its address (`TAKE_SPK`) and count them.
 - **`KpfBiHandOverBehind(TAKE_SPK)`**: `KpfBiHandOver` of the 249 bytes, its fixed part from the terms and the root of
   the legs (and the mark of several legs where the count says so), so a leaver in the position hands over a position of
-  several legs; a newcomer behind takes one leg (the take holds one). Both keys sign. The id's inputs are the position
+  several legs; a newcomer behind takes one leg (the take holds one). The leaver and the newcomer sign, and, since
+  review T40, the side that stays wherever the side's backing changes. The id's inputs are the position
   and the newcomer's reserve where it is behind; its outputs the position, the leaver behind's note, the newcomer's
   reserve.
 - **`KpfOfferTakeBehind(TAKE_SPK)`**: `KpfOfferTakeBilateral` of the 249 bytes in the same four cells. The note is
@@ -2079,7 +2081,8 @@ not at 10 KAS (the builder refuses it: its storage mass is above a block's) (m: 
 So one genesis still serves; the test fixtures that wrote it at 10 KAS a copy now write it at 11. About 1,500 KAS locked at 12 KAS a copy with a fee pool. A
 library of 119 written before the three still reads: of the three, all or none.
 
-**Unsafe as built, of a hand-over and an offer.**
+**Unsafe as built, of a hand-over and an offer.** (Review T40-1 found the worst of it: the side that stays lost, unasked,
+what the leaver owed since the entry; corrected in "Corrections of review T40": it signs, or the plain form settles first.)
 - A leaver behind and a newcomer that collude pay the leaver's key beside the transaction and its reserve's note
   nothing (5.4's class): the price a hand-over says is the two's.
 - A newcomer behind is gated at the leg's entry, not at the market: its reserve takes a leg whose loss may already be
@@ -2287,3 +2290,243 @@ payers and its pay. What is not yet built, in the order to build it:
   applied; every position of a called reserve the folder holds closed; every claim of a watched key or reserve paid its
   share once the rows are empty; the call ended where it can be.
 - **Legs of several markets in one position of this form**: as written in "Next, and how (after the hand-over)".
+
+## Read at the engine (review T40; 4 December 2026; one reviewer; several legs, the holding fee, the hand-over and the offered side at `29f5ce8`; `auditT40_either.rs` of four tests)
+
+The two lines held: no reserve is spent or written without its owner's signature, and a participant who never chose a
+reserve is as before. The withdrawal's rule as corrected keeps the right count; the mark of several legs keeps the
+one-leg scripts and their twins apart in both directions; over 6,240 random steps every coin is accounted for and
+every reserve's rows equal what it backs. To correct: the side that stays is not asked where the other side's backing
+is replaced by a hand-over or a taking, and the new backing is measured at the leg's entry and not at the market, so
+a losing side hands itself to a key of its own and leaves (T40-1, high: the side that stays was paid 5 KAS of 50 owed).
+Three low findings.
+
+One reviewer, at the engine, 4 December 2026. Read: docs/PRINCIPLES.md; docs/DESIGN-RESERVE-EITHER-SIDE.md whole
+(section 9, "Corrections of review T39", "Several legs", "The holding fee", "A hand-over and an offered side" and every
+"Unsafe as built"); `git diff 6198047 29f5ce8 -- contracts crates` for the sixteen new scripts and the changed
+`KpfResWithdrawBilateral`; `either.rs` (the take, the payers, `kept`, the end, merge, net, hand-over, offer),
+`either_build.rs` (merge, net, hand-over, offer, withdrawal), `bwatch_either.rs` (the readers of the hand-over, the
+offer, the merge and the take). No node, no network. Nothing changed but one new test file and its `[[test]]` entry.
+
+Words as PRINCIPLES.md asks: "a side in the position", "a side behind a reserve", "side A", "side B", "the reserve's
+owner".
+
+### Summary
+
+| # | Sev. | One line | Shown |
+|---|---|---|---|
+| T40-1 | high | A hand-over (leaver and newcomer sign) or the taking of an offered side (the newcomer signs alone) replaces the leaving side's backing with one gated at the leg's entry, or with the counter margin asked at the match, and the side that stays is never asked: a losing side hands itself to its own second key and walks away with its margin or its reserve, and the side that stays is paid 5 KAS (or 9.8 KAS) of the 50 KAS it was owed | engine (two cells) |
+| T40-2 | low | A net's rounding reads a reserve's basis LOW (a sompi a piece the reserve is short): rows empty, basis -1 sompi at the engine; -2 to +4 sompi over the random sequence. The paper's "reads high, never low" is of the fee's bound only | engine and model |
+| T40-3 | low | A fee leg's clock is the later of the two orders' landings: a match held back by whoever matches backdates it, and on this form the thirty days held are an amount fixed at the take, so a leg matched more than thirty days after its later order landed is owed beyond what is held from its first block | reading |
+| T40-4 | low | The paper's words: "by a hand-over both keys sign" reads as the position's two keys (it is the leaver's and the newcomer's); "Unsafe as built" names the gate at the entry, not that the side that stays loses through it unasked | reading |
+
+The two things that are not "later" held: (i) nobody's reserve is spent or written without its owner's leave (the
+take of a hand-over asks its owner's signature of the whole transaction, SIGHASH_ALL, so it cannot be replayed on
+another position, price or leg; no script of the sixteen writes a reserve otherwise); (ii) a participant who never chose
+a reserve is as before (every new script is typed 249; a newcomer behind is refused where the side that stays took
+coins only, at the script). T40-1 is a loss of a participant who did choose to face a reserve (its order of direction
+21 or 22), through a transaction it does not sign.
+
+---
+
+### Shown at the engine
+
+#### T40-1 (high): the side that stays is not asked, and the leaving side's backing is replaced at the entry
+
+**What happens.** Two of the four cells, each with the leaver's own second key as newcomer (C):
+
+1. **Behind to in the position, by a hand-over** (`t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position`).
+   A's reserve (300 KAS) backs A long 10 at 10 against B behind its reserve (300 KAS). The price falls to 5. B's close
+   at 5 would have A's reserve pay B's reserve 50 KAS, in full (the model's end and payer). Instead A hands side A to C
+   in the position: `KpfBiHandOverBehind` takes A's and C's signatures; C brings the counter margin B asked at the
+   match, 5 KAS (5 % of the notional at the entry). A's note takes the leg out of A's reserve asking nothing; once
+   applied, A's reserve backs nothing, `kept` is 0, and A's owner withdraws all 300.8 KAS at once
+   (`KpfResWithdrawBilateral`, at the engine). B liquidates C at 5: B's reserve is paid C's 5 KAS. **B is paid 5 KAS
+   of the 50 KAS it was owed; A has left 45 KAS of its loss on B.** No lie, nothing to dispute, nothing B signs.
+2. **In the position to behind, by an offered side** (`t40_1b_a_losing_side_in_the_position_offered_to_a_reserve_gated_at_entry`).
+   A is long 10 at 10 in the position with 60 KAS against B behind its reserve (300 KAS; B's order took a side behind,
+   so a newcomer behind may come in on A's side). The price falls to 5: B's close would pay B's reserve 50 KAS of A's
+   margin and A 10 KAS. A offers side A at its base (60 KAS). C takes it behind a reserve of 9 KAS:
+   `KpfResTakeHandOver` gates it at the leg's entry (8.63 KAS asked: 5.5 % net and 3.13 % gross of 100 KAS at 10;
+   8 KAS refused, 8.63 taken), not at the market where the leg already lost 50 KAS. `KpfOfferTakeBehind` takes C's
+   signature alone; **A is paid its 60 KAS back** (and the note's coins). B closes at 5: C's reserve pays 9.8 KAS into
+   B's reserve and writes **B a claim of 40.2 KAS on a reserve that holds nothing**. A and C together are about 40 KAS
+   better off than A's close would have left A (60 KAS back where 10 were due, less C's 9 KAS and a least).
+
+The third cell with a change of backing, behind to behind, is the same (the newcomer's reserve gated at the entry, the
+leaver's note asking nothing). Only the cell in the position to in the position keeps what the side that stays faced
+(the margin stays, as in the 183-byte form). A fee the leaver owes so far goes with the leg (its clock is kept): it is
+left on the newcomer, and so escapes with the leaver the same way.
+
+Why this is not the 183 form's rule: there a hand-over or a taking keeps the leaver's margin in the position, so the
+side that stays faces the same coins whoever holds the other side. Here the leaver's margin leaves the position, or its
+reserve's leg leaves by a note that asks nothing, and the coins that replace them are counted at the entry. It also
+undoes step A: the corrected withdrawal keeps the worst case of every leg the reserve backs, and the hand-over takes
+the leg out of the reserve without paying it, after which the withdrawal is of everything.
+
+The paper's "Unsafe as built, of a hand-over and an offer" says "a newcomer behind is gated at the leg's entry ... its
+other counterparties rely on its requirement at that entry" and "a newcomer in the position after a side behind brings
+the counter margin asked at the match": the causes, not that the side that stays loses through a transaction it does
+not sign, nor that a losing leaver escapes by its own second key.
+
+**Where (29f5ce8).** `contracts/KpfBiHandOverBehind.sil` 202-204 (the leaver's and the newcomer's signatures only),
+173-179 (a newcomer in the position after a side behind: the ask at 139 - 9 s), 228-238 (the leaver behind's note
+asking nothing; a leaver in the position paid its margin back); `contracts/KpfOfferTakeBehind.sil` 9 ("the side that
+stays is not asked"), 199-206 (a newcomer behind adds nothing, price at the base or more, the leaver's margin out; a
+newcomer in the position after a side behind brings the ask), 226-227 (the newcomer alone signs), 250-254;
+`contracts/KpfResTakeHandOver.sil` 219-237 (the gate priced at the leg's entry `e`); `crates/kpf-protocol/src/either.rs`
+1446-1469 (`newcomer_ok`), 1506-1526 (`handed`), 1574-1604 (`offer_taken`).
+
+**Tests.** `crates/kpf-protocol/tests/auditT40_either.rs`: `t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position`,
+`t40_1b_a_losing_side_in_the_position_offered_to_a_reserve_gated_at_entry` (faults as found, "to turn when corrected").
+
+**Smallest fix.** Ask the side that stays wherever the leaving side's backing changes: in `KpfBiHandOverBehind`, where
+`lb == 1 || nb == 1`, a third signature, the other side's key (`mv.slice(33 * o - 32, 33 * o)`, `o = 3 - side`); in `KpfOfferTakeBehind`,
+refuse `lb == 1 || nb == 1` (a taking alone is of the cell in the position to in the position, where the margin
+stays). The cells stay open by a hand-over the three sign. (Keeping them open unasked needs the price: the newcomer's
+reserve gated, and a newcomer in the position held to its maintenance, at a cited price with the leg's loss there
+counted, and a leaver behind's note asking its loss at that price; larger.) The watch could then say to the side that
+stays what it signs (the newcomer's reserve's holdings against the leg's loss at the feed).
+
+#### T40-2 (low): a net's rounding reads the basis low
+
+**What happens** (`t40_2_a_net_leaves_the_basis_a_sompi_low`). A's reserve backs A long 0.75 at 10 and A short 1.5 at
+10.00000001 against B in the position (two positions, the second's keys the other way round, merged by nobody). Its
+basis is 7.5 KAS less 15.00000001 KAS (`worth` rounds down: 1,500,000,001 sompi). The net of 0.75 units takes out each
+piece at its own entry, 750,000,000 sompi each (the short piece's 0.75 x 10.00000001 rounds down); B's close takes out
+the rest of the short, 750,000,000. Every row is empty and **the basis is -1 sompi**. A take adds `floor(s e)` and the
+payers remove `floor(u e) + floor((s - u) e)`, which is less or equal: for a leg the reserve is long the basis reads
+high, for one it is short, low. Over the random sequence of E (136 nets) a reserve's basis read from -2 to +4 sompi
+against what it backs. What it costs: `kept` a sompi a short piece below each leg's worst case. The paper's "Unsafe as
+built, of several legs" says "at most a sompi a piece" with no sign; "the basis reads high, never low" is said of the
+fee's bound alone (which is right: the bound is a long count, removed by pieces rounded down).
+
+**Where.** `contracts/KpfBiNetBehind.sil` 158-162 (the pieces, each leg's `u` at its entry);
+`contracts/KpfResApplyLeftManyBilateral.sil` 136-143 and 179, `contracts/KpfResApplyLeftBilateral.sil` (the same
+`worth` removed); `crates/kpf-protocol/src/either.rs` 498-501 (`basis_as`), 589 (`leave_fee`).
+
+**Test.** `auditT40_either.rs`: `t40_2_a_net_leaves_the_basis_a_sompi_low` (as found, "to turn when corrected"); the
+bounds in `e_one_long_random_sequence_in_the_model`.
+
+**Smallest fix.** Words: "a sompi a piece, either way" in the paper (the amounts do not matter). If the basis is to
+read never low: the payer removes a short
+piece's worth rounded up (`ceil(u e / sc)`), which leaves a long reading where the take rounded down; or the net
+refuses a cut whose pieces round (`worth(u) + worth(s - u) != worth(s)`), which can stop a net the two cannot change.
+
+---
+
+### Shown in the model (E): one long random sequence
+
+`e_one_long_random_sequence_in_the_model`: 24 seeds x 260 steps (6,240 steps): 1,319 entries (726 A behind, 452 B
+behind, 141 both), 347 merges, 136 nets, 183 hand-overs in the four cells (113 in to in, 20 in to behind, 19 behind to
+in, 31 behind to behind), 949 closes and 23 liquidations at random prices from 5 to 20, notes applied in random order
+(payee notes and claims), 182 withdrawals to what `kept` allows; then everything closed and every note and claim
+applied. After every step: every coin accounted for (reserves, positions, notes; what came in and left to keys); each
+reserve's net and gross units and what it owes equal exactly what the positions and the unapplied notes back (a payee
+note's legs counted in the payee's row until written); its basis within two sompi a net. At the end every row empty;
+a claim waits only on a reserve that holds nothing. **No finding but T40-2.** The hand-over's coins checked each time:
+what the newcomer brings (a side's least behind, the ask or more after a side behind, what it pays a leaver behind)
+equals the position's change plus the leaver's note plus what the leaver is paid. Not run: fee legs at random (the fee's
+own tests cover the bound), and at the engine (the model's equality with the scripts is the builders' and the other
+tests' claim).
+
+---
+
+### By reading
+
+#### T40-3 (low): a fee leg's clock can be backdated by holding the match
+
+`KpfOrderMatchBehindFee` 358-359 writes the leg's clock as the later of the two orders' landings (as
+`KpfOrderMatchHoldingFee` does in the 183 form). Whoever matches chooses when: two crossing orders matched D days after
+the later landed start owing D days of fee at the first block. On this form the reserve that pays holds thirty days of
+the fee, an amount fixed at the take (`KpfResTakeLegFee`, `bound_of`), not thirty days from the take: for D above 30
+the leg is owed beyond what is held from its first block, and the owner's `kept` does not count it. Numbers: a fee of
+1 bp a day on 100 KAS (0.01 KAS a day), D = 90: 0.9 KAS owed at the entry, 0.3 KAS held. The payer's guard is its
+order's expiry (an order that cannot be matched late). Fix: the tool gives a fee order behind a reserve an expiry by
+default and says the backdating before it signs (not checked here whether it does).
+
+#### T40-4 (low): the paper's words of the hand-over
+
+- "A side of a position of this form changes hands, by a hand-over both keys sign" (paper, "A hand-over and an offered
+  side"): the two keys are the leaver's and the newcomer's (`KpfBiHandOverBehind` 203-204), not the position's; read
+  with principle 2 it says the side that stays agrees.
+- "Unsafe as built, of a hand-over and an offer" should say T40-1 as a loss of the side that stays, unasked, and that a
+  losing leaver escapes by its own second key (5.4's class names only two reserves of one participant facing each
+  other).
+- "Next, and how (after the holding fee)" still says the newcomer "brings the counter margin asked of the side or more"
+  as a rule, where the as-built section lists it as unsafe.
+
+---
+
+### Checked, no finding
+
+- **A. The owner's withdrawal (1,454 bytes).** `keep = basis + sum over rows of short units at the row's limit`
+  (`KpfResWithdrawBilateral` 99-117) is the sum of each leg's worst alone (a leg it is long: its entry; short: the limit
+  less its entry) and every fee bound it pays; each leg's worst can be paid in turn (the price at 0 for one, then at the
+  limit for another), so the sum, not the max, is the right count, and it is what is kept. The row's limit and scale are
+  the leg's (the take holds the row's head to the leg's 66..84). Long legs, short legs, netted rows, legs facing
+  different counterparties: covered by the sum. After a net and before its note: the pieces are still counted (over).
+  After an end stated and before its note: the leg is still counted. After a part payment: `owed` is not nothing,
+  refused. Two withdrawals in a block: serial on one output. `g - nt` is always even (each take moves both by a size).
+  What leaves the books without paying is T40-1 (a leaver's note asking nothing), not the withdrawal.
+- **B. Several legs.** The mark separates the twins: `KpfBiStateBehind` 127-128 binds `blake2b(form)` and
+  `KpfBiStateLegsBehind` 133 `blake2b(form + i9(34))`, the same in the close by both and the end's and price's answers;
+  every writer keeps the mark with the count (`KpfBiNetBehind` 262-265 drops it at one leg left; the hand-over and the
+  taking choose it by `count % 1000`). A position that goes back to one leg by a net is a one-leg position again (the
+  one-leg scripts take it, the twins refuse it). The rows' and the prices' answers are typed by the leg (`byte[111]`,
+  `byte[129]`), so neither twin answers the other's leg. Merge and net leave every reserve's books exactly what it backs
+  (E). The second least goes back once, from the second position, to that side's key. Who signs a merge and a net is
+  `KpfBiMerge`'s and `KpfBiNet`'s rule; a merge by nobody voids the offers of both positions and makes a one-leg
+  position one a newcomer behind cannot take (the 183 form's merge does the first too). The liquidation fee over several
+  legs (the greater of the two notionals) is as the paper says.
+- **C. The holding fee.** The bound is added where the side the reserve backs pays (`KpfResTakeLegFee`,
+  `KpfResTakeHandOver` 205-217) and removed by the payers by the same rule; the turn of a merge keeps who pays (the
+  direction and the side both flip). The pieces of a fee net round the bound down, so it reads high (up to thirty sompi
+  a piece). A net's `t` is at or after the later clock and not after the input shown (`bilateral::net_fees`), signed
+  by the side paid. "Beyond thirty days not held": the uncovered part is only the fee beyond thirty days at a leg's
+  worst price (a long payer at a price of nothing), since `kept` holds the leg's whole worst case beside the bound;
+  documented. A net paying the earlier clock's fee to the later clock at once is fee truly owed; it is paid first come
+  from a reserve whose `kept` still counted both pieces' worst cases.
+- **D. A hand-over and an offered side.** The take's leave is the owner's SIGHASH_ALL signature (`KpfResTakeHandOver`
+  131), so it binds this transaction's position, leg, price and outputs; the take checks the position before (one leg,
+  its side not this reserve) and after (its side this reserve, this owner, no margin) and the reserve's id of the leg's
+  committee and the position's periods; the spenders count the id's inputs and outputs exactly and find the take by its
+  address. RE-3: every script typed 249, the staying side's bit read at the script. RE-5: the leaver behind's note
+  carries the position's legs and side, so the leaver's reserve counts the leg until it is applied (anyone applies it)
+  and loses it by no other way (E). The offer's hash leaves out only the two margins, the position cooldown and the
+  other side's time: a merge, a net or a hand-over of the other side voids it; the leaver's margin below the base is
+  refused.
+- **F. The watch and the Indexer.** The end of several legs and of fee legs is judged as the scripts judge what was
+  said (`Either::end_right` from the rows said, then `rows_wrong_point` or `rows_wrong_point_fee` at the statement's
+  time; points 2i - 1 the rows, 2i the prices, as the twins answer them). The readers rebuild a hand-over and a taking
+  from the copy's arguments and the folder's position (its landing), the newcomer's reserve from the take's, a merge
+  from any two positions the folder holds (its state does not depend on who signed). Nothing tells the side that stays
+  of a hand-over or a taking (see T40-1's fix); its loop's liquidation then takes only the newcomer's margin.
+
+### Tests added
+
+- `crates/kpf-protocol/tests/auditT40_either.rs` (4): `t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position`,
+  `t40_1b_a_losing_side_in_the_position_offered_to_a_reserve_gated_at_entry`, `t40_2_a_net_leaves_the_basis_a_sompi_low`
+  (faults as found, "to turn when corrected"), `e_one_long_random_sequence_in_the_model`.
+- Registered in `crates/kpf-protocol/Cargo.toml`. No CLI test (F by reading). Nothing committed.
+- The whole suite with them (`cargo test --workspace --jobs 2`): **1,357 passed**, 0 failed, 0 ignored (135 suites;
+  1,353 before and these 4).
+
+## Corrections of review T40 (as built, 5 December 2026)
+
+| # | What was done | Shown by |
+|---|---|---|
+| T40-1 | **Both ways, so that "any counterparty" holds.** (a) At once, with the side that stays: `KpfBiHandOverBehind` and `KpfOfferTakeBehind` ask a third signature, the other side's key (`u`), wherever the side's backing changes (a leaver behind a reserve, or a newcomer behind one); the cell in the position to in the position, where the margin itself stays, is as before. The tool says what the side that stays signs: who backs the other side after, with what, and with `--mark X` what the leaving side owes or is owed at the market since the entry, which the change does not settle. (b) Without the side that stays, the change of backing is the plain form, two steps of scripts this form already has: the leaver closes its legs by its own key at a price of the grid (an end, disputed where it is not the market's, which pays the side that stays all it is owed), and the newcomer enters at the market against a resting order. No new script: `position hand-over` without the side that stays' key refuses and says the two steps, and with `--close-at X --t0 T` states the first (`position close`); `offer take` refuses and says them | `auditT40_either::t40_1_...` and `t40_1b_...` turned: each refused at the script without the side that stays' signature, taken with it; the plain form (the leaver's close at 5) pays B's reserve the 50 KAS in full in each cell; `either_cli::a_hand_over_and_an_offer_from_files` (each refused without A's key, made with it, what A signs said) |
+| T40-2 | A leg the reserve is short of leaves the basis rounded up (the three payers, `either::basis_out`): a leg left in pieces leaves the basis high by a sompi a piece at the most, never low | `auditT40_either::t40_2_...` turned: the basis 1 sompi high after the net and the end |
+| T40-3 | **CHOSEN HERE: the tool's bound.** No script sees the present (a transaction can be sent later than its inputs landed), so neither the match nor the take can bound the clock's age. `order match` of a fee book reads the present (`--daa` or a node, else refused) and refuses where the later order landed more than a day (864,000 DAA) before it: the thirty days a reserve that pays holds are then twenty-nine at the least from the leg's first block. Each side places its order again | `either_cli::a_holding_fee_from_files` (the match given the present) |
+| T40-4 | The words: "by a hand-over both keys sign" is now the leaver, the newcomer and, where the side's backing changes, the side that stays; "Unsafe as built, of a hand-over and an offer" says what is left of T40-1 | this section, "A hand-over and an offered side" |
+
+**Sizes.** `KpfBiHandOverBehind` 1,637 to 1,710 bytes, `KpfOfferTakeBehind` 1,960 to 2,033 (the third signature);
+`KpfResApplyLeftBilateral` 2,642 to 2,660, `KpfResApplyLeftManyBilateral` 3,485 to 3,599, `KpfResApplyLeftFeeBilateral`
+4,927 to 5,095 (the rounding, in loops of six). No other built script's bytes changed. The library is as before: 125
+names, 128 outputs, 12 KAS a copy.
+
+**Unsafe as built, still, of a hand-over.** Where the side that stays signs, it signs a backing measured at the leg's
+entry: the tool shows the market's reading beside it, and nothing on chain does. A leaver and a newcomer that collude
+still pay the leaver's key beside the transaction (5.4's class). The fee a leg owes so far goes with the leg to whoever
+holds the side.

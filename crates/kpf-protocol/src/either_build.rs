@@ -544,6 +544,16 @@ pub fn call_pay_behind_as(lib: &[u8; 32], reserve: &OLive<Reserve>, claim: &OLiv
     d.finish()
 }
 
+/// The signature of the side that stays, where a hand-over or a taking changes the side's backing (a leaver or a
+/// newcomer behind a reserve: review T40-1); else 65 bytes of nothing, which the script does not read.
+pub fn stayer_sig(a: &Either, side: i64, newcomer_behind: bool) -> Result<Arg> {
+    if a.backing_changes(side, newcomer_behind) {
+        Ok(Arg::Sig(a.x.key_of(3 - side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?))
+    } else {
+        Ok(bv(vec![0; 65]))
+    }
+}
+
 /// The id of the registry an object is under (for a test's forgeries).
 pub fn id_of<T>(o: &OLive<T>) -> Result<Hash> {
     o.id.ok_or_else(|| Error::Invalid("the object carries no covenant id".into()))
@@ -806,7 +816,7 @@ pub fn hand_over_behind_as(lib: &[u8; 32], position: &OLive<Either>, script: &Li
     let idp = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
     let mut args = head(0);
     let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
-    args.extend([bv(form), bv(a.moving()), iv(side), bv(to.to_vec()), bv(to_sid.to_vec()), iv(margin), iv(paid), iv(if nc.is_some() { 3 } else { 0 }), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
+    args.extend([bv(form), bv(a.moving()), iv(side), bv(to.to_vec()), bv(to_sid.to_vec()), iv(margin), iv(paid), iv(if nc.is_some() { 3 } else { 0 }), iv(f), Arg::Sig(leaver), Arg::Sig(to), stayer_sig(a, side, nc.is_some())?]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiHandOverBehind", "handOver", args)?;
     let mut copies = vec![(1usize, script.clone(), lid)];
     let mut under = vec![(h.value as u64, h.position.hash(), "position")];
@@ -848,7 +858,7 @@ pub fn offer_take_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(form), bv(a.moving())];
-    args.extend([iv(o.side), iv(o.base), iv(o.price), iv(o.gift), bv(o.to.to_vec()), iv(o.expiry), iv(delta), bv(n.to_vec()), bv(n_sid.to_vec()), iv(if nc.is_some() { 4 } else { 0 }), iv(f), Arg::Sig(n)]);
+    args.extend([iv(o.side), iv(o.base), iv(o.price), iv(o.gift), bv(o.to.to_vec()), iv(o.expiry), iv(delta), bv(n.to_vec()), bv(n_sid.to_vec()), iv(if nc.is_some() { 4 } else { 0 }), iv(f), Arg::Sig(n), stayer_sig(a, o.side, nc.is_some())?]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOfferTakeBehind", "take", args)?;
     slot_in(&mut d, lib, note, &o.hash(), 1, 1, "offered side", 0)?;
     let mut copies = vec![(1usize, script.clone(), lid)];

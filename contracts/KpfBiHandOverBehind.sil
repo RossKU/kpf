@@ -9,8 +9,11 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   handOver(who, ageb, slotLen, form, moving, side, to, toSid, margin,
-//            paid, ta, f, s, t)
-//       The side's key signs (s), and so does the newcomer (t). `form` is the
+//            paid, ta, f, s, t, u)
+//       The leaver's key signs (s), and so does the newcomer (t). Where the
+//       side's backing changes, a leaver or a newcomer behind a reserve, the
+//       side that stays signs too (u): it is asked whom it faces after, and
+//       with what. `form` is the
 //       terms and the root of the legs. A newcomer behind its reserve has it
 //       spent by KpfResTakeHandOver at input ta. A newcomer in the position
 //       after a side behind brings `margin`. Input f landed at or after the
@@ -110,7 +113,7 @@ contract KpfBiHandOverBehind(byte[37] TAKE_SPK, int init_version) {
         require(OpInputCovenantId(r) == id);
     }
 
-    entry handOver(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, int side, byte[32] to, byte[32] toSid, int margin, int paid, int ta, int f, sig s, sig t) {
+    entry handOver(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, int side, byte[32] to, byte[32] toSid, int margin, int paid, int ta, int f, sig s, sig t, sig u) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -199,9 +202,13 @@ contract KpfBiHandOverBehind(byte[37] TAKE_SPK, int init_version) {
         if (w > wt) { wt = w; }
         if ((wt - iAt(mv, tAt)) % 2 != 0) { wt = wt + 1; }
 
-        // Who signs. The side's key signs, and so does the newcomer.
+        // Who signs. The leaver's key signs, and so does the newcomer. Where
+        // the side's backing changes, the side that stays signs too: a new
+        // backing is measured at the leg's entry here, not at the market, and
+        // what the leaver owes since the entry is settled by nobody else.
         signedBy(s, mv.slice(at, at + 32));
         signedBy(t, byte[](to));
+        if (lb + nb > 0) { signedBy(u, mv.slice(35 - at, 67 - at)); }
 
         // The objects of the id. In: the position, and the newcomer's reserve
         // where it is behind, which its take spends. Out: the position, the

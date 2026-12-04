@@ -384,6 +384,10 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     Ok(paths)
 }
 
+/// The most a fee order's landing may stand before its match (review T40-3): a day, so that the thirty days of the
+/// fee a reserve that pays holds are twenty-nine at the least from the leg's first block.
+pub(crate) const FEE_CLOCK_AGE_MAX: i64 = 864_000;
+
 /// What a side of a fee book is told before it signs (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee"): what it
 /// pays or is paid a day at its limit, when the fee is paid, and where it is behind and pays, what its reserve keeps.
 fn fee_told(book: &bc::Book, long: bool, behind: bool, units: i64, limit: i64) -> Vec<String> {
@@ -466,7 +470,7 @@ fn cancel(a: &Args) -> R<()> {
 }
 
 fn match_cmd(a: &Args) -> R<()> {
-    let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script"])?;
+    let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script", "daa"])?;
     let mut node = connect(a)?;
     let (gl, long, bl) = order_at(a.need("long")?, &mut node, net)?;
     let (gs, short, ts) = order_at(a.need("short")?, &mut node, net)?;
@@ -516,6 +520,17 @@ fn match_cmd(a: &Args) -> R<()> {
         Some(ft) => {
             if gl.f.daa.is_none() || gs.f.daa.is_none() {
                 return Err("a match of a fee book reads each order's landing (its clock): an order's file says none (give --node, or the orders' files of the chain)".into());
+            }
+            // (Review T40-3: the leg's clock is the later order's landing, and a reserve that pays holds thirty days of
+            // the fee from it: an order that landed long before the match would owe more than is held from the leg's
+            // first block. No script sees the present, so the tool refuses it.)
+            if !a.has("daa") && node.is_none() {
+                return Err(format!("REFUSED: a match of a fee book reads the present (--daa N or --node URL): the leg's clock is the later order's landing, and an order that landed more than {FEE_CLOCK_AGE_MAX} DAA (a day) before the match is not matched (review T40-3). Nothing is sent"));
+            }
+            let now = crate::ocmds::now(a, &mut node)? as i64;
+            let clock = gl.f.daa.unwrap_or(0).max(gs.f.daa.unwrap_or(0)) as i64;
+            if now - clock > FEE_CLOCK_AGE_MAX {
+                return Err(format!("REFUSED: the later order of this fee book landed at DAA {clock}, more than {FEE_CLOCK_AGE_MAX} DAA (a day) before the present {now}: its leg would start owing the fee from then, beyond the thirty days a reserve that pays holds from its first block (review T40-3). Each side places its order again. Nothing is sent"));
             }
             eb::match_behind_fee(&lib, ft, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, pay).map_err(e)?
         }
@@ -1044,7 +1059,7 @@ fn stayer_told(p: &Either, side: i64) {
 /// `position hand-over --position P --side a|b --to KEY [--reserve MINE --take T | --margin KAS] [--paid KAS] [--price
 /// KAS]` of a position of this form (`KpfBiHandOverBehind`): both keys sign (`--funder`, `--key`); the newcomer funds.
 fn hand_over(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script"])?;
+    let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script", "mark", "close-at", "t0"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
@@ -1064,6 +1079,16 @@ fn hand_over(a: &Args) -> R<()> {
     let leaver = p.x.key_of(side).ok_or("a side is a or b")?;
     if !keys.has(&leaver) || !keys.has(&to) {
         return Err("REFUSED: a hand-over is signed by the side's key and the newcomer's: give each (--funder, --key)".into());
+    }
+    let stayer = p.x.key_of(3 - side).ok_or("a side is a or b")?;
+    if p.backing_changes(side, nc.is_some()) {
+        if !keys.has(&stayer) {
+            if a.has("close-at") {
+                return plain_close(a, side);
+            }
+            return Err(plain_form(side, "hand-over"));
+        }
+        stayer_signs(a, &p, side, nc.as_ref().map(|x| &x.1), if nc.is_some() { 0 } else { margin })?;
     }
     let lives = nc.as_ref().map(|(gr, r, seed, row, take)| (gr.live(*r), *seed, *row, take.clone()));
     let newcomer = lives.as_ref().map(|(rl, seed, row, take)| eb::Newcomer { reserve: rl, seed: *seed, row: *row, take });
@@ -1087,6 +1112,47 @@ fn hand_over(a: &Args) -> R<()> {
         scripts.push(Made2::Script(3, "KpfResTakeHandOver"));
     }
     done(a, "position hand-over (KpfBiHandOverBehind)", &sg, net, &mut node, &g.lib, &made, &scripts).map(|_| ())
+}
+
+/// A change of what backs a side, by a hand-over or a taking, without the side that stays (review T40-1): refused, and
+/// the plain form said, which the side that stays need not sign: the leaver closes its legs at a price of the grid (an
+/// end, disputed where it is not the market's, that pays the side that stays all it is owed) and the newcomer enters at
+/// the market against a resting order.
+fn plain_form(side: i64, cmd: &str) -> String {
+    let s = if side == SIDE_A { "a" } else { "b" };
+    format!("REFUSED: this {cmd} changes what backs side {s} (a reserve for coins, coins for a reserve, or one reserve for another), and the side that stays has not signed (give its key, --key): a new backing is measured at the leg's entry, not at the market, and what the leaver owes since the entry would be paid by nobody (review T40-1). Without its signature the plain form serves, in two steps: the leaver closes its legs by its own key at a price of the grid (`position close --position P --side {s} --price X --t0 T`, or this command with --close-at X --t0 T: an end, disputed where it is not the market's, that pays the side that stays all it is owed), then the newcomer enters at the market against a resting order (`buy`/`sell`). Nothing is sent")
+}
+
+/// What the side that stays signs where a side's backing changes (review T40-1): who backs the other side after, with
+/// what, and the leg's loss or gain at the market's last reading (`--mark X`) that nobody pays at this change.
+fn stayer_signs(a: &Args, p: &Either, side: i64, newcomer: Option<&Reserve>, margin: i64) -> R<()> {
+    let after = match newcomer {
+        Some(r) => format!("behind reserve {} holding {} KAS, gated at the leg's entry", &to_hex(&r.sid)[..16], fmt_kas(r.held as i128)),
+        None => format!("in the position with {} KAS", fmt_kas(margin as i128)),
+    };
+    println!("THE SIDE THAT STAYS SIGNS (review T40-1): after this, side {} is backed {after}, not by what backs it now", if side == SIDE_A { "A" } else { "B" });
+    if a.has("mark") {
+        let m = price(a, "mark")?;
+        let g: i64 = p.x.legs.iter().map(|l| { let (w, we) = (l.worth(m), l.worth(l.entry)); if l.dir == LONG { w - we } else { we - w } }).sum();
+        let mine = if side == SIDE_A { g } else { -g };
+        println!("  at {} KAS (--mark) the leaving side {} {} KAS since the entry, which this change does not settle", fmt_kas(m as i128), if mine < 0 { "owes" } else { "is owed" }, fmt_kas(mine.unsigned_abs() as i128));
+    } else {
+        println!("  give --mark X to see what the leaving side owes or is owed at the market since the entry, which this change does not settle");
+    }
+    Ok(())
+}
+
+/// The plain form's first step under `position hand-over` or `offer take` where the side that stays has not signed:
+/// the leaver's close of its legs at `--close-at X` of `--t0 T` (`position close`).
+fn plain_close(a: &Args, side: i64) -> R<()> {
+    let mut c = a.clone();
+    for k in ["to", "reserve", "take", "margin", "paid", "price", "daa", "mark", "close-at", "script", "side"] {
+        c.unset(k);
+    }
+    c.add("side", if side == SIDE_A { "a" } else { "b" });
+    c.add("price", a.need("close-at")?);
+    println!("the side that stays has not signed: the plain form, step 1: the leaver closes its legs at {} KAS (an end, disputable, that pays the side that stays all it is owed); step 2, once it is applied: the newcomer enters at the market (`buy`/`sell` against a resting order)", a.need("close-at")?);
+    state(&c, KIND_POSITION_CLOSE)
 }
 
 /// `offer place --position P --side a|b --price KAS [--gift KAS] [--to KEY] [--expiry DAA]` of a position of this form:
@@ -1125,7 +1191,7 @@ fn offer_place(a: &Args) -> R<()> {
 /// `offer take --offer O --position P [--reserve MINE --take T | --delta KAS]` of a position of this form
 /// (`KpfOfferTakeBehind`): the funder, the newcomer, signs alone.
 fn offer_take(a: &Args) -> R<()> {
-    let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script"])?;
+    let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script", "mark"])?;
     let mut node = connect(a)?;
     let l = bc::load(a.need("offer")?, &mut node, net)?;
     let BilateralObj::Offer(o) = l.obj else { return Err("--offer is not the file of the note of an offered side".into()) };
@@ -1145,6 +1211,12 @@ fn offer_take(a: &Args) -> R<()> {
     }
     fees_told(&p, o.side, now);
     let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
+    if p.backing_changes(o.side, nc.is_some()) {
+        if !keys.has(&p.x.key_of(3 - o.side).ok_or("a side is a or b")?) {
+            return Err(plain_form(o.side, "taking of an offered side"));
+        }
+        stayer_signs(a, &p, o.side, nc.as_ref().map(|x| &x.1), p.margin_of(o.side) + delta)?;
+    }
     let s = bc::script_in(a, &g.lib, "KpfOfferTakeBehind", &mut node, net)?;
     let lives = nc.as_ref().map(|(gr, r, seed, row, take)| (gr.live(*r), *seed, *row, take.clone()));
     let newcomer = lives.as_ref().map(|(rl, seed, row, take)| eb::Newcomer { reserve: rl, seed: *seed, row: *row, take });

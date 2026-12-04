@@ -3,12 +3,12 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned: `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 919,
 //! `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 2,427, `KpfOrderMatchBehind` 3,155, `KpfBiStateBehind` 1,688,
-//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,642, `KpfResWithdrawBilateral` 1,855, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776; of several legs
+//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,660, `KpfResWithdrawBilateral` 1,855, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776; of several legs
 //! `KpfBiStateLegsBehind` 1,701, `KpfBiAnswerCloseLegsBehind` 2,961, `KpfBiAnswerPriceLegsBehind` 1,612,
-//! `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 3,485, `KpfBiMergeBehind` 2,902, `KpfBiNetBehind` 2,869; of the
+//! `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 3,599, `KpfBiMergeBehind` 2,902, `KpfBiNetBehind` 2,869; of the
 //! holding fee `KpfResTakeLegFee` 2,575, `KpfOrderMatchBehindFee` 3,298, `KpfBiAnswerPriceHoldingFeeBehind` 1,636,
-//! `KpfResApplyLeftFeeBilateral` 4,927, `KpfBiMergeHoldingFeeBehind` 3,061, `KpfBiNetHoldingFeeBehind` 4,545; of a
-//! hand-over and an offered side `KpfResTakeHandOver` 2,465, `KpfBiHandOverBehind` 1,637, `KpfOfferTakeBehind` 1,960; of a reserve that
+//! `KpfResApplyLeftFeeBilateral` 5,095, `KpfBiMergeHoldingFeeBehind` 3,061, `KpfBiNetHoldingFeeBehind` 4,545; of a
+//! hand-over and an offered side `KpfResTakeHandOver` 2,465, `KpfBiHandOverBehind` 1,710, `KpfOfferTakeBehind` 2,033; of a reserve that
 //! cannot pay in full `KpfResStateShortBilateral` 1,264, `KpfResCallCloseBehind` 4,952, `KpfResCallPayBilateral` 1,591.
 //! `either_engine.rs` holds them to these numbers.
 

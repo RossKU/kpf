@@ -140,7 +140,8 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
                 require(sc > 0);
                 require(sz > 0);
                 require(e > 0);
-                int w = (sz / sc) * e + (sz % sc) * (e / sc) + ((sz % sc) * (e % sc)) / sc;
+                int fr = (sz % sc) * (e % sc);
+                int w = (sz / sc) * e + (sz % sc) * (e / sc) + fr / sc;
                 int longs = 0;
                 if ((side == 1) == (dir == DIR_LONG)) { longs = 1; }
                 if (ln == 129) {
@@ -155,6 +156,7 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
                     we = we + w;
                 } else {
                     u = u - sz;
+                    if (fr % sc != 0) { w = w + 1; }
                     we = we - w;
                 }
                 size = size + sz;

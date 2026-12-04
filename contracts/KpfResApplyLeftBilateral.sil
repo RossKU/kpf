@@ -135,7 +135,9 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // of its scale and price limit. The reserve's units in it are its size
         // where the side it backs is long, below zero where short. The row
         // loses them, its gross the size, not below nothing, and what the legs
-        // were entered at the leg's notional at entry, signed the same way. A
+        // were entered at the leg's notional at entry, signed the same way, a
+        // short leg's rounded up so that a leg left in pieces leaves it never
+        // low. A
         // row left with nothing is the empty row, and the ledger's sum of gross
         // units loses the size.
         if (lg.length == 111) {
@@ -159,10 +161,12 @@ contract KpfResApplyLeftBilateral(int init_version) {
             int rn = iAt(row, 79) - u;
             int rg = iAt(row, 88) - size;
             require(rg >= 0);
-            int we = (size / sc) * e + (size % sc) * (e / sc) + ((size % sc) * (e % sc)) / sc;
+            int fr = (size % sc) * (e % sc);
+            int we = (size / sc) * e + (size % sc) * (e / sc) + fr / sc;
             if (u > 0) {
                 basis = basis - we;
             } else {
+                if (fr % sc != 0) { we = we + 1; }
                 basis = basis + we;
             }
             byte[] hd = row.slice(0, 78);

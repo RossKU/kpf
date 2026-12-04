@@ -69,7 +69,8 @@ kept is a party whose role is to clear for others.
   counted gains a side in the position could not pay; on a market whose limit is the price cap, the owner closes its
   legs first). Its positions hold one to six legs of one market, merged and netted (two opposite legs set off, the
   pieces leaving each reserve by a note), with a holding fee or without (thirty days of a fee a reserve pays held in
-  it; beyond them a fee is paid as far as that reserve holds). A side is handed over or offered and taken in the four
+  it; beyond them a fee is paid as far as that reserve holds). A side is handed over or offered and taken (the side that stays signing
+  wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) in the four
   cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
   position of one leg; a leaver behind paid into its reserve). A reserve that cannot pay in full is called by anyone
   (the statement's outputs written by its script, answered by the built answers of a call, what the reserve owes on

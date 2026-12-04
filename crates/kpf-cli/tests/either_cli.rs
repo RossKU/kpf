@@ -115,7 +115,7 @@ fn a_holding_fee_from_files() {
     // The no-fee match is not the fee book's: the fee's twins are asked.
     let takes = h.objs(&lib.dir, "script-KpfResTakeLegFee", 30_050);
     assert_eq!(takes.len(), 2, "the library holds two copies of the fee's take");
-    let (d, out) = h.build(&funder, &["order", "match", "--long", &oa, "--short", &ob, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehindFee")]);
+    let (d, out) = h.build(&funder, &["order", "match", "--long", &oa, "--short", &ob, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehindFee"), "--daa", "30300"]);
     assert!(out.contains("a position of 249 bytes") && out.contains("its holding fee: 100000 sompi a unit a day, the long (A) pays, counted from DAA 20000"), "{out}");
     let pos = h.obj(&d, "either-position", 30_300);
     let r_after = h.obj(&d, "either-reserve", 30_300);
@@ -456,7 +456,11 @@ fn a_hand_over_and_an_offer_from_files() {
     let hs = s(&h, "KpfBiHandOverBehind");
     let err = h.refused(&b, &[&args[..], &["--script", hs.as_str()]].concat());
     assert!(err.contains("signed by the side's key and the newcomer's"), "{err}");
-    let (d, out) = h.build(&b, &[&args[..], &["--script", hs.as_str(), "--key", c.as_str()]].concat());
+    // The hand-over changes what backs side B (coins for a reserve): A, the side that stays, signs too (review T40-1).
+    let err = h.refused(&b, &[&args[..], &["--script", hs.as_str(), "--key", c.as_str()]].concat());
+    assert!(err.contains("the side that stays has not signed") && err.contains("the plain form"), "{err}");
+    let (d, out) = h.build(&b, &[&args[..], &["--script", hs.as_str(), "--key", c.as_str(), "--key", a.as_str(), "--mark", "10"]].concat());
+    assert!(out.contains("THE SIDE THAT STAYS SIGNS") && out.contains("since the entry, which this change does not settle"), "{out}");
     assert!(out.contains("the side that stays: behind reserve") && out.contains("behind its reserve") && out.contains("the leaver, in the position, is paid 20 KAS"), "{out}");
     let p1 = h.obj(&d, "either-position", 30_400);
     let rc2 = h.obj(&d, "either-reserve", 30_400);
@@ -465,7 +469,12 @@ fn a_hand_over_and_an_offer_from_files() {
     let (d, out) = h.build(&c, &["offer", "place", "--position", &p1, "--side", "b", "--price", "2", "--daa", "30500", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
     assert!(out.contains("into your reserve, by its note"), "{out}");
     let offer = h.obj(&d, "offered-side", 30_500);
-    let (d, out) = h.build_at(&b, &["offer", "take", "--offer", &offer, "--position", &p1, "--delta", "20", "--script", &s(&h, "KpfOfferTakeBehind")], 30_600);
+    let take_args = ["offer", "take", "--offer", offer.as_str(), "--position", p1.as_str(), "--delta", "20", "--script", "TAKE"];
+    let ts = s(&h, "KpfOfferTakeBehind");
+    let ta: Vec<&str> = take_args.iter().map(|x| if *x == "TAKE" { ts.as_str() } else { *x }).collect();
+    let err = h.refused(&b, &ta);
+    assert!(err.contains("the side that stays has not signed"), "{err}");
+    let (d, out) = h.build_at(&b, &[&ta[..], &["--key", a.as_str()]].concat(), 30_600);
     assert!(out.contains("in the position with 20 KAS") && out.contains("into its reserve, by its note"), "{out}");
     let note = h.obj(&d, "either-note", 30_700);
     let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &rc2, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
