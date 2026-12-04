@@ -179,3 +179,7 @@ path = "tests/fee_cli.rs"
 [[test]]
 name = "either_cli"
 path = "tests/either_cli.rs"
+
+[[test]]
+name = "either_watch_cli"
+path = "tests/either_watch_cli.rs"

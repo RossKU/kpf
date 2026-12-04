@@ -409,7 +409,17 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
                     None => {}
                 }
             }
-            _ => {}
+            "KpfOrderMatchBehind" => {
+                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p).filter(|(_, v)| !cands.contains(&v[0])) {
+                    matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0)));
+                    cands.extend(v);
+                }
+            }
+            // (A reserve on either side: what its copies show whole by their arguments.)
+            n => {
+                let items: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
+                cands.extend(crate::bwatch::either_from_args(n, &p, &i.previous_outpoint, &items));
+            }
         }
     }
     // (What the folder's objects it spent and the arguments of their copies show.)
@@ -433,7 +443,11 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     }
     let mut m2: Vec<Made2> = vec![];
     for (i, o) in &made {
-        let terms = if let BilateralObj::Order(x) = o { f.terms_of(&x.tpl) } else { None };
+        let terms = match o {
+            BilateralObj::Order(x) => f.terms_of(&x.tpl),
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Order(x)) => f.terms_of(&x.tpl),
+            _ => None,
+        };
         m2.push(Made2::Obj(*i, o.clone(), terms));
     }
     let paths = write_bilateral(tx, &m2, &f.lib, f.net, &f.dir)?;
@@ -462,7 +476,8 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     }
     // (A match is a trade, at its price, of its units: of each position it made.)
     for (tpl, units, price) in &matches {
-        if made.iter().any(|(_, o)| matches!(o, BilateralObj::Position(x) if x.legs.len() == 1 && x.legs[0].market == tpl.terms.market)) {
+        let one_leg = |x: &kpf_protocol::bilateral::Bilateral| x.legs.len() == 1 && x.legs[0].market == tpl.terms.market;
+        if made.iter().any(|(_, o)| matches!(o, BilateralObj::Position(x) if one_leg(x)) || matches!(o, BilateralObj::Either(kpf_protocol::either::EitherObj::Position(p)) if one_leg(&p.x))) {
             use std::io::Write;
             let line = json!({ "daa": t.daa, "txid": tx.id().to_string(), "market": to_hex(&tpl.terms.market), "price": price.to_string(), "units": units, "scale": tpl.terms.scale, "fee_k": tpl.k, "side": "match", "kind": "match" });
             let mut file = std::fs::OpenOptions::new().create(true).append(true).open(f.dir.join("trades.jsonl")).map_err(e)?;
@@ -729,7 +744,7 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
     let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).collect();
     let owing = if owes.keep.is_empty() { "it owes nothing".to_string() } else { format!("it OWES {} (said above: read on, `registry sync` again in a moment; a loop that keeps it reads on in a round soon)", owes.keep.len()) };
     println!(
-        "{}: the bilateral registry's folder: {} position(s), {} order(s), {} statement(s), {} disputed, {} offered side(s), {} anchor(s); {}; {} copies of the library's scripts (in {}); {owing}",
+        "{}: the bilateral registry's folder: {} position(s), {} order(s), {} statement(s), {} disputed, {} offered side(s), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); {}; {} copies of the library's scripts (in {}); {owing}",
         f.dir.display(),
         count("bilateral position"),
         count("bilateral order"),
@@ -737,6 +752,11 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
         count("disputed bilateral statement"),
         count("offered side"),
         count("bilateral anchor"),
+        count("either reserve"),
+        count("either order"),
+        count("either position"),
+        count("either statement") + count("either pointed"),
+        count("either note"),
         settled_said(&landed, daa),
         seen.copies.len(),
         f.dir.join("scripts").display()

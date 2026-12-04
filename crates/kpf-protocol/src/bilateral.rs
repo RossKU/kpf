@@ -787,6 +787,9 @@ pub enum BilateralObj {
     Pointed { on: Bilateral, q: Pointed, said: Vec<u8> },
     /// The note of an offered side (step 3: docs/DESIGN-STEP3-OFFERED.md 2.1, `KpfOfferPlaceBilateral`).
     Offer(BilateralOffer),
+    /// An object of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): its reserves, orders of
+    /// tag 32, positions of 249 bytes, statements on them and notes of kind 33.
+    Either(crate::either::EitherObj),
 }
 
 /// A position's bytes in a file: its 90 bytes of terms, a count of legs, 111 bytes a leg (129 with a holding fee:
@@ -840,6 +843,7 @@ impl BilateralObj {
             BilateralObj::Statement { st, .. } => st.hash(),
             BilateralObj::Pointed { q, .. } => q.hash(),
             BilateralObj::Offer(o) => o.hash(),
+            BilateralObj::Either(o) => o.hash(),
         }
     }
 
@@ -851,6 +855,7 @@ impl BilateralObj {
             BilateralObj::Statement { .. } => "bilateral statement",
             BilateralObj::Pointed { .. } => "disputed bilateral statement",
             BilateralObj::Offer(_) => "offered side",
+            BilateralObj::Either(o) => o.kind(),
         }
     }
 
@@ -869,6 +874,7 @@ impl BilateralObj {
             BilateralObj::Statement { on, st, said } => [vec![29], position_bytes(on), stated_bytes(st), said.clone()].concat(),
             BilateralObj::Pointed { on, q, said } => [vec![30], position_bytes(on), stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), said.clone()].concat(),
             BilateralObj::Offer(o) => [vec![OFFER_TAG as u8], o.h.to_vec(), o.key.to_vec(), o.to.to_vec(), [o.side, o.base, o.price, o.gift, o.expiry].iter().flat_map(|v| i9(*v)).collect()].concat(),
+            BilateralObj::Either(o) => o.encode(),
         }
     }
 
@@ -925,6 +931,7 @@ impl BilateralObj {
                     None => BilateralObj::Statement { on, st, said },
                 })
             }
+            t if *t == crate::either::EITHER_OBJ_TAG => Ok(BilateralObj::Either(crate::either::EitherObj::decode(rest)?)),
             _ => Err(bad("unknown kind")),
         }
     }
@@ -1582,12 +1589,12 @@ impl Bilateral {
 
 /// The bytes a statement's file keeps of a `Statement`: the position, the kind, the time, the hash of what is said, the
 /// count and bytes of the outputs, the bond, the stater, the dispute period, the max delay and what was held.
-fn stated_bytes(s: &Statement) -> Vec<u8> {
+pub(crate) fn stated_bytes(s: &Statement) -> Vec<u8> {
     let o = s.outs.bytes();
     [s.position.to_vec(), sm8(s.kind).to_vec(), sm8(s.t0).to_vec(), s.arg.to_vec(), vec![(o.len() / 41) as u8], o, sm8(s.bond).to_vec(), s.stater_key.to_vec(), sm8(s.dispute_period).to_vec(), sm8(s.max_delay).to_vec(), sm8(s.held).to_vec()].concat()
 }
 
-fn stated_read(b: &[u8]) -> Option<(Statement, usize)> {
+pub(crate) fn stated_read(b: &[u8]) -> Option<(Statement, usize)> {
     if b.len() < 81 {
         return None;
     }

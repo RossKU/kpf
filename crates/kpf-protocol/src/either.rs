@@ -13,7 +13,7 @@ use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
 use crate::reserve::{gross_rate_up, Reserve, ReserveRow, RowHead, NOTE_MIN, RESERVE_ROWS};
 use crate::state::{sm8, BPS, LOCK_TIME_THRESHOLD, LONG, SHORT};
-use crate::thin::{leg_bytes, Out, Outs, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, ORDER_SIZE_MAX};
+use crate::thin::{leg_bytes, Out, Outs, Pointed, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, ORDER_SIZE_MAX};
 
 /// What the position holds for each side behind, and what a side behind's order takes for each match: the least of the
 /// note its end writes (RE-8: at 0.2 KAS a match of two sides behind with both orders resting is not minable).
@@ -738,5 +738,203 @@ impl Either {
         }
         let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: self.x.bond_of(stater_of(kind, side)), stater_key, held };
         Ok((st, tk, e))
+    }
+}
+
+// ---------------------------------------------------------------- a reserve as a script shows it
+
+/// A reserve as a script shows it by its parts: its terms (90 bytes), its four rows (420), the 69 bytes of its books
+/// (`Reserve::books_head`) and its moving part (171). `None` where they are not one reserve's.
+pub fn reserve_of_parts(terms: &[u8], rows: &[u8], books: &[u8], moving: &[u8]) -> Option<Reserve> {
+    if terms.len() != 90 || rows.len() != 420 || books.len() != 69 || moving.len() != 171 || books[0] != 0x08 {
+        return None;
+    }
+    // (The parts of a reserve with no claims and no option rows, read as its object's bytes; then its books.)
+    let b = [&[21u8][..], terms, rows, moving].concat();
+    let crate::posobj::PosObj::Reserve(mut r) = crate::posobj::PosObj::decode(&b).ok()? else { return None };
+    let n = |at: usize| (books[at] == 0x08).then(|| crate::state::int8(&books[at + 1..at + 9]));
+    r.claims = crate::reserve::Claims { paid1: n(9)?, owed2: n(18)?, paid2: n(27)? };
+    r.root = books.get(37..69)?.try_into().ok()?;
+    let rows_gross: i64 = r.rows.iter().take(RESERVE_ROWS).map(|x| x.gross).sum();
+    r.dgross = n(0)? - rows_gross;
+    (r.books_head() == books && r.rows_bytes() == rows && r.terms() == terms && r.moving() == moving).then_some(r)
+}
+
+/// The reserve `KpfResOpenBilateral` writes of the terms and the moving part it shows: no rows, no claims, the opened
+/// root of option rows.
+pub fn reserve_opened_of(terms: &[u8], moving: &[u8]) -> Option<Reserve> {
+    let rows: Vec<u8> = (0..RESERVE_ROWS).flat_map(|_| ReserveRow::EMPTY.bytes()).collect();
+    let books = [i9(0), crate::reserve::Claims::default().bytes(), p33(&Reserve::root_opened())].concat();
+    reserve_of_parts(terms, &rows, &books, moving)
+}
+
+// ---------------------------------------------------------------- the objects a folder keeps
+
+/// The first byte of an object of this form among a bilateral registry's objects (`BilateralObj::Either`).
+pub const EITHER_OBJ_TAG: u8 = 0xE5;
+
+/// An object of this form as a folder keeps it, the watch follows it and the Indexer rebuilds it: a reserve of a
+/// bilateral registry (with the seed of its id), an order of tag 32, a position of 249 bytes, a statement on one (with
+/// the note its first entry writes), the same disputed at a point, a note of kind 33 (with its leg; none: a claim).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum EitherObj {
+    Reserve { r: Reserve, seed: [u8; 32] },
+    Order(EitherOrder),
+    Position(Either),
+    Statement { on: Either, st: Statement, said: Vec<u8>, note: EitherNote },
+    Pointed { on: Either, q: Pointed, said: Vec<u8>, note: EitherNote },
+    Note { n: EitherNote, leg: Option<XLeg> },
+}
+
+fn note_bytes(n: &EitherNote) -> Vec<u8> {
+    [&n.sid[..], &n.root, &sm8(n.side), &n.payee, &n.key, &sm8(n.asked)].concat()
+}
+
+fn note_read(b: &[u8]) -> Option<EitherNote> {
+    if b.len() < 144 {
+        return None;
+    }
+    let k = |at: usize| -> [u8; 32] { b[at..at + 32].try_into().expect("32") };
+    Some(EitherNote { sid: k(0), root: k(32), side: crate::state::int8(&b[64..72]), payee: k(72), key: k(104), asked: crate::state::int8(&b[136..144]) })
+}
+
+impl EitherObj {
+    pub fn hash(&self) -> [u8; 32] {
+        match self {
+            EitherObj::Reserve { r, .. } => r.hash(),
+            EitherObj::Order(o) => o.hash(),
+            EitherObj::Position(p) => p.hash(),
+            EitherObj::Statement { st, .. } => st.hash(),
+            EitherObj::Pointed { q, .. } => q.hash(),
+            EitherObj::Note { n, .. } => n.hash(),
+        }
+    }
+
+    /// The word a file says of it (`either`).
+    pub fn word(&self) -> &'static str {
+        match self {
+            EitherObj::Reserve { .. } => "reserve",
+            EitherObj::Order(_) => "order",
+            EitherObj::Position(_) => "position",
+            EitherObj::Statement { .. } => "statement",
+            EitherObj::Pointed { .. } => "pointed",
+            EitherObj::Note { .. } => "note",
+        }
+    }
+
+    pub fn kind(&self) -> &'static str {
+        match self {
+            EitherObj::Reserve { .. } => "either reserve",
+            EitherObj::Order(_) => "either order",
+            EitherObj::Position(_) => "either position",
+            EitherObj::Statement { .. } => "either statement",
+            EitherObj::Pointed { .. } => "either pointed",
+            EitherObj::Note { .. } => "either note",
+        }
+    }
+
+    /// The position it is of: a position, a statement on one, a disputed statement.
+    pub fn position(&self) -> Option<&Either> {
+        match self {
+            EitherObj::Position(p) | EitherObj::Statement { on: p, .. } | EitherObj::Pointed { on: p, .. } => Some(p),
+            _ => None,
+        }
+    }
+
+    /// The least its output holds, as its state says.
+    pub fn least(&self) -> i64 {
+        match self {
+            EitherObj::Reserve { r, .. } => r.held,
+            EitherObj::Order(o) => o.margin + o.tip,
+            EitherObj::Position(p) => p.pot(),
+            EitherObj::Statement { st, .. } => st.held + st.bond,
+            EitherObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
+            EitherObj::Note { .. } => NOTE_MIN,
+        }
+    }
+
+    /// Its tag, then: a reserve, the length of its object's bytes, those bytes and its seed; an order, its terms' hash,
+    /// its owner, its reserve and its nine numbers; a position, its 450 bytes of a file; a statement, the position as it
+    /// binds it, the statement, its note and what it says; a disputed one, the disputer and the point before the note; a
+    /// note, its six fields and its leg's 111 bytes (none: a claim).
+    pub fn encode(&self) -> Vec<u8> {
+        let body = match self {
+            EitherObj::Reserve { r, seed } => {
+                let b = crate::posobj::PosObj::Reserve(*r).encode();
+                [vec![1], (b.len() as u16).to_le_bytes().to_vec(), b, seed.to_vec()].concat()
+            }
+            EitherObj::Order(o) => [vec![2], o.tpl.to_vec(), o.owner.to_vec(), o.sid.to_vec(), o.numbers()].concat(),
+            EitherObj::Position(p) => [vec![3], p.file_bytes()].concat(),
+            EitherObj::Statement { on, st, said, note } => [vec![4], on.file_bytes(), crate::bilateral::stated_bytes(st), note_bytes(note), said.clone()].concat(),
+            EitherObj::Pointed { on, q, said, note } => [vec![5], on.file_bytes(), crate::bilateral::stated_bytes(&q.st), q.disputer.to_vec(), sm8(q.point).to_vec(), note_bytes(note), said.clone()].concat(),
+            EitherObj::Note { n, leg } => [vec![6], note_bytes(n), leg.map(|l| leg_bytes(&l)).unwrap_or_default()].concat(),
+        };
+        [vec![EITHER_OBJ_TAG], body].concat()
+    }
+
+    /// Read back from what follows the tag; refused where the parts are not of one another.
+    pub fn decode(b: &[u8]) -> Result<EitherObj> {
+        let bad = |why: &str| Error::Decode(format!("not an object of a reserve on either side: {why}"));
+        let (sub, rest) = b.split_first().ok_or_else(|| bad("empty"))?;
+        let k = |at: usize| -> [u8; 32] { rest[at..at + 32].try_into().expect("32") };
+        match sub {
+            1 => {
+                if rest.len() < 2 {
+                    return Err(bad("a reserve's length"));
+                }
+                let n = u16::from_le_bytes([rest[0], rest[1]]) as usize;
+                if rest.len() != 2 + n + 32 {
+                    return Err(bad("a reserve's length"));
+                }
+                let crate::posobj::PosObj::Reserve(r) = crate::posobj::PosObj::decode(&rest[2..2 + n])? else { return Err(bad("not a reserve")) };
+                Ok(EitherObj::Reserve { r, seed: k(2 + n) })
+            }
+            2 => {
+                if rest.len() != 96 + 81 {
+                    return Err(bad("an order's length"));
+                }
+                let o = EitherOrder::from_parts(k(0), k(32), k(64), &rest[96..])?;
+                o.check()?;
+                Ok(EitherObj::Order(o))
+            }
+            3 => Ok(EitherObj::Position(Either::from_file_bytes(rest)?)),
+            4 | 5 => {
+                let on = Either::from_file_bytes(rest.get(..450).ok_or_else(|| bad("a position"))?)?;
+                let (st, n) = crate::bilateral::stated_read(&rest[450..]).ok_or_else(|| bad("a statement"))?;
+                let mut at = 450 + n;
+                let q = if *sub == 5 {
+                    if rest.len() < at + 40 {
+                        return Err(bad("a disputed point"));
+                    }
+                    let q = Pointed { st, disputer: k(at), point: crate::state::int8(&rest[at + 32..at + 40]) };
+                    at += 40;
+                    Some(q)
+                } else {
+                    None
+                };
+                let note = note_read(&rest[at..]).ok_or_else(|| bad("a note"))?;
+                let said = rest[at + 144..].to_vec();
+                if st.position != on.hash() || st.arg != blake2b(&said) || PosWithdraw::read(&said).is_none() || st.outs.list().first().map(|o| o.to) != Some(note.hash()) {
+                    return Err(bad("the statement is not of the position, the words and the note its file gives"));
+                }
+                Ok(match q {
+                    Some(q) => EitherObj::Pointed { on, q, said, note },
+                    None => EitherObj::Statement { on, st, said, note },
+                })
+            }
+            6 => {
+                let n = note_read(rest).ok_or_else(|| bad("a note"))?;
+                let leg = match rest.len() - 144 {
+                    0 => None,
+                    111 => Some(crate::thin::leg_read(&rest[144..]).ok_or_else(|| bad("a leg"))?),
+                    _ => return Err(bad("a note's length")),
+                };
+                if leg.is_some_and(|l| root_of(&l) != n.root) || (leg.is_none() && !n.is_claim()) {
+                    return Err(bad("a note's leg is its root's, and a note with no leg a claim"));
+                }
+                Ok(EitherObj::Note { n, leg })
+            }
+            _ => Err(bad("unknown kind")),
+        }
     }
 }

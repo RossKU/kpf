@@ -405,6 +405,7 @@ pub(crate) fn load(path: &str, node: &mut N, net: Network) -> R<Loaded> {
         BilateralObj::Statement { st, .. } => st.held + st.bond,
         BilateralObj::Pointed { q, .. } => q.st.held + 2 * q.st.bond,
         BilateralObj::Offer(o) => o.least(),
+        BilateralObj::Either(o) => o.least(),
     };
     if (f.amount as i64) < least {
         return Err(format!("{path}: REFUSED: the object holds {} KAS and its state says at least {}", fmt_kas(f.amount as i128), fmt_kas(least as i128)));
@@ -558,6 +559,9 @@ pub(crate) fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], 
                     v["template"] = Value::from(to_hex(&t.bytes()));
                 }
                 v["state"] = Value::from(format!("{o:?}"));
+                if let BilateralObj::Either(x) = o {
+                    crate::either_cmds::file_fields(x, &mut v);
+                }
                 (*i, o.kind().replace(' ', "-"), v)
             }
             Made2::Script(i, n) => {
@@ -3318,6 +3322,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
         }
         BilateralObj::Offer(o) => println!("  side {} ({}) offered for {} KAS, the gift {} KAS, its margin read {} KAS, to {}; {}", side_word(o.side), p2pk_address(&o.key, net), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(o.base as i128), if o.anyone() { "anyone".to_string() } else { p2pk_address(&o.to, net) }, if o.expiry > 0 { format!("expiry DAA {} (soft)", o.expiry) } else { "no expiry".into() }),
         BilateralObj::Anchor => println!("  an anchor of a bilateral registry: orders and offered sides enter through it"),
+        BilateralObj::Either(o) => println!("  an object of a reserve on either side ({}): `show --object` of its file says it", o.word()),
         BilateralObj::Statement { .. } | BilateralObj::Pointed { .. } => {
             let (_, on, st, said, q) = stated_at(path, &mut node, net)?;
             let tk = PosWithdraw::read(&said).ok_or("the statement's words are not a withdrawal's or an end's")?;

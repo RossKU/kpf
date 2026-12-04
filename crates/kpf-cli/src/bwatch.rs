@@ -64,6 +64,11 @@ use crate::follow::{self, Store};
 use crate::node::{chain_tx, ChainTx};
 use crate::tcmds::N;
 
+// (A reserve on either side: its reading and the loop's duties on it. docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
+#[path = "bwatch_either.rs"]
+mod either;
+pub(crate) use either::{from_args as either_from_args, match_made as either_match_made};
+
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
 /// The least margin beyond the tolerance a price is disputed at (3.3): the most two readers of one feed differed over
@@ -655,6 +660,7 @@ fn position_of(o: &BilateralObj) -> Option<&Bilateral> {
     match o {
         BilateralObj::Position(x) => Some(x),
         BilateralObj::Statement { on, .. } | BilateralObj::Pointed { on, .. } => Some(on),
+        BilateralObj::Either(o) => o.position().map(|p| &p.x),
         _ => None,
     }
 }
@@ -1155,6 +1161,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             }
         }
     }
+    // ---- 1 to 5 on positions with a side behind a reserve, and their notes (`bwatch_either.rs`).
+    either::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 6: liquidations (the participant's own loop).
     if w.jobs.contains(&"liquidate") {
         for en in &watched {
@@ -1278,7 +1286,10 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         println!("no alarm");
     }
     // (A verdict is kept while its statement is in the folder.)
-    let here: HashSet<String> = all.iter().filter_map(|en| if let BilateralObj::Statement { st, .. } = &en.l.obj { Some(to_hex(&st.hash())) } else { None }).collect();
+    let here: HashSet<String> = all.iter().filter_map(|en| match &en.l.obj {
+        BilateralObj::Statement { st, .. } | BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { st, .. }) => Some(to_hex(&st.hash())),
+        _ => None,
+    }).collect();
     state.wrong.retain(|(s, _)| here.contains(s));
     state.voided.retain(|(s, _, _)| here.contains(s));
     state.write(&w.dir)?;
@@ -1295,10 +1306,10 @@ fn learn(w: &Watch, from: &Path, alarms: &mut Vec<String>) -> R<()> {
     let (mine, _) = folder(w);
     let have: HashSet<TransactionOutpoint> = mine.iter().map(|en| en.l.f.op).collect();
     let spent: HashSet<TransactionOutpoint> = std::fs::read_dir(from.join("spent")).map(|rd| rd.flatten().filter_map(|x| read_json(&x.path().display().to_string()).ok()).filter_map(|v| v.get("outpoint").and_then(|o| crate::files::outpoint_from(o).ok())).collect()).unwrap_or_default();
-    let watched = |o: &BilateralObj| match o {
-        BilateralObj::Offer(n) => w.me.contains(&n.key),
-        o => position_of(o).is_some_and(|x| ours(w, x)),
-    };
+    // (A reserve that a watched note or position of a reserve on either side names is learnt with it: the note is
+    // applied to it.)
+    let named: HashSet<[u8; 32]> = theirs.iter().chain(mine.iter()).filter(|en| is_watched(w, &en.l.obj)).flat_map(|en| either::named(&en.l.obj)).collect();
+    let watched = |o: &BilateralObj| is_watched(w, o) || either::named_reserve(o, &named);
     for en in &mine {
         if watched(&en.l.obj) && spent.contains(&en.l.f.op) {
             let p = Path::new(&en.path);
@@ -1681,6 +1692,10 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
     let args_of = |want: &str| args.clone().filter(|_| name == want);
     let landed = l.f.daa.unwrap_or(0) as i64;
     let mut cands: Vec<BilateralObj> = vec![];
+    // (A reserve on either side: `bwatch_either.rs`.)
+    if let BilateralObj::Either(o) = &l.obj {
+        return Ok((name, either::candidates(tx, l, o, name, args.as_ref(), others)));
+    }
     match &l.obj {
         BilateralObj::Position(x) => match name {
             "KpfBiState" => {
@@ -1925,6 +1940,7 @@ pub(crate) enum Chain {
 fn is_watched(w: &Watch, o: &BilateralObj) -> bool {
     match o {
         BilateralObj::Offer(n) => w.me.contains(&n.key),
+        BilateralObj::Either(x) => either::watched(w, x),
         o => position_of(o).is_some_and(|x| ours(w, x)),
     }
 }

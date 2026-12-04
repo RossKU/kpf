@@ -66,7 +66,9 @@ kept is a party whose role is to clear for others.
   statement: nothing calls it, and its owner withdraws at once while nothing faces it. Not built on it: a part
   withdrawn while legs are open, a call, hand-overs, offers, merges, nets, a holding fee, a withdrawal from the
   position, an addition, marks, a close by both; at the command line, a refund, a void, a lapse and the answers of a
-  row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in.
+  row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in. The loop, the watch and the
+  Indexer follow it (a lie disputed, a statement that stood applied, its note applied to its reserve); the loop does
+  not liquidate on it.
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.

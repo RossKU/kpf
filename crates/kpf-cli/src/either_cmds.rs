@@ -10,27 +10,25 @@
 use std::path::Path;
 
 use kaspa_consensus_core::tx::Transaction;
-use kpf_protocol::bilateral::{stater_of, BilateralObj, BilateralTerms, Outs, PosWithdraw, Pointed, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
+use kpf_protocol::bilateral::{stater_of, BilateralObj, BilateralTerms, PosWithdraw, Pointed, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
 use kpf_protocol::either::*;
 use kpf_protocol::either_build::{self as eb, Behind};
-use kpf_protocol::error::{from_hex, hex32, to_hex};
+use kpf_protocol::error::{from_hex, to_hex};
 use kpf_protocol::network::Network;
 use kpf_protocol::oracle_build::{OLive, OSigned};
-use kpf_protocol::posobj::PosObj;
 use kpf_protocol::reserve::Reserve;
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::Payer;
-use serde_json::{json, Value};
+use serde_json::Value;
 
 use crate::args::{fmt_kas, fmt_units, parse_amount, Args};
 use crate::bilateral_cmds::{self as bc, Made2};
-use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
-use crate::files::{read_json, write_json, ObjFile};
+use crate::cmds::{connect, e, int_or, price, R};
+use crate::files::{read_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, only, out_dir, rate};
-use crate::tcmds::{file_of, N};
+use crate::tcmds::N;
 
 pub const HELP: &str = "
 A reserve on either side, the first piece (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): THE SHAPE'S ENTRY AND END,
@@ -114,135 +112,96 @@ fn net_of(a: &Args, extra: &[&str]) -> R<Network> {
 struct Got {
     f: ObjFile,
     lib: [u8; 32],
-    v: Value,
-}
-
-fn got(path: &str, node: &mut N, net: Network) -> R<Got> {
-    let v = read_json(path)?;
-    let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
-    let lib = hex32(v.get("library").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `library`"))?).map_err(e)?;
-    Ok(Got { f, lib, v })
 }
 
 impl Got {
-    fn hex(&self, k: &str) -> R<Vec<u8>> {
-        from_hex(self.v.get(k).and_then(Value::as_str).ok_or_else(|| format!("the file has no `{k}`"))?).map_err(e)
-    }
-    fn b32(&self, k: &str) -> R<[u8; 32]> {
-        hex32(self.v.get(k).and_then(Value::as_str).ok_or_else(|| format!("the file has no `{k}`"))?).map_err(e)
-    }
-    fn int(&self, k: &str) -> R<i64> {
-        self.v.get(k).and_then(Value::as_i64).ok_or_else(|| format!("the file has no `{k}`"))
-    }
     fn live<T>(&self, s: T) -> OLive<T> {
         OLive { s, value: self.f.amount, id: Some(self.f.covenant_id), op: self.f.op, daa: self.f.daa.unwrap_or(0) }
     }
-    /// The state the file says is the one its script carries.
-    fn held_to(&self, h: &[u8; 32], path: &str) -> R<()> {
-        if pinned::kit().read(&self.f.redeem) != Some((self.lib, *h)) {
-            return Err(format!("{path}: the state in the file is not the one its script carries"));
-        }
-        Ok(())
-    }
+}
+
+/// The object of this form of the file at `path`, as every bilateral object's (`bilateral_cmds::load`: held to the
+/// script its output pays to and to the least its state says); the watch and the Indexer write and read the same files.
+fn got(path: &str, node: &mut N, net: Network) -> R<(Got, EitherObj)> {
+    let l = bc::load(path, node, net)?;
+    let BilateralObj::Either(o) = l.obj else { return Err(format!("{path} is not the file of an object of a reserve on either side")) };
+    Ok((Got { f: l.f, lib: l.lib }, o))
 }
 
 fn reserve_at(path: &str, node: &mut N, net: Network) -> R<(Got, Reserve, [u8; 32])> {
-    let g = got(path, node, net)?;
-    if g.v.get("either").and_then(Value::as_str) != Some("reserve") {
-        return Err(format!("{path} is not the file of a reserve of a bilateral registry"));
+    match got(path, node, net)? {
+        (g, EitherObj::Reserve { r, seed }) => Ok((g, r, seed)),
+        _ => Err(format!("{path} is not the file of a reserve of a bilateral registry")),
     }
-    let PosObj::Reserve(r) = PosObj::decode(&g.hex("reserve")?).map_err(e)? else { return Err(format!("{path}: not a reserve")) };
-    g.held_to(&r.hash(), path)?;
-    let seed = g.b32("seed")?;
-    Ok((g, r, seed))
 }
 
 fn order_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherOrder, BilateralTerms)> {
-    let g = got(path, node, net)?;
-    if g.v.get("either").and_then(Value::as_str) != Some("order") {
-        return Err(format!("{path} is not the file of an order of tag 32"));
-    }
-    let o = EitherOrder::from_parts(g.b32("tpl")?, g.b32("owner")?, g.b32("sid")?, &g.hex("numbers")?).map_err(e)?;
-    let t = BilateralTerms::from_bytes(&g.hex("template")?).map_err(e)?;
+    let v = read_json(path)?;
+    let (g, o) = got(path, node, net)?;
+    let EitherObj::Order(o) = o else { return Err(format!("{path} is not the file of an order of tag 32")) };
+    let hex = v.get("template").and_then(Value::as_str).ok_or_else(|| format!("{path}: no `template`: the terms of the order's hash are not known (`registry sync --market FILE` keeps them)"))?;
+    let t = BilateralTerms::from_bytes(&from_hex(hex).map_err(e)?).map_err(e)?;
     if t.hash() != o.tpl {
         return Err(format!("{path}: the terms are not the order's"));
     }
-    g.held_to(&o.hash(), path)?;
     Ok((g, o, t))
 }
 
 fn position_at(path: &str, node: &mut N, net: Network) -> R<(Got, Either)> {
-    let g = got(path, node, net)?;
-    if g.v.get("either").and_then(Value::as_str) != Some("position") {
-        return Err(format!("{path} is not the file of a position with a side behind"));
+    match got(path, node, net)? {
+        (g, EitherObj::Position(p)) => Ok((g, p)),
+        _ => Err(format!("{path} is not the file of a position with a side behind")),
     }
-    let p = Either::from_file_bytes(&g.hex("position")?).map_err(e)?;
-    g.held_to(&p.hash(), path)?;
-    Ok((g, p))
-}
-
-fn statement_json(st: &Statement) -> Value {
-    json!({ "position": to_hex(&st.position), "dispute_period": st.dispute_period, "max_delay": st.max_delay, "kind": st.kind, "t0": st.t0, "arg": to_hex(&st.arg), "outs": to_hex(&st.outs.bytes()), "bond": st.bond, "stater": to_hex(&st.stater_key), "held": st.held })
-}
-
-fn note_json(n: &EitherNote) -> Value {
-    json!({ "sid": to_hex(&n.sid), "root": to_hex(&n.root), "side": n.side, "payee": to_hex(&n.payee), "key": to_hex(&n.key), "asked": n.asked })
-}
-
-fn note_of(v: &Value) -> R<EitherNote> {
-    let s = |k: &str| -> R<[u8; 32]> { hex32(v.get(k).and_then(Value::as_str).ok_or_else(|| format!("the note has no `{k}`"))?).map_err(e) };
-    let i = |k: &str| v.get(k).and_then(Value::as_i64).ok_or_else(|| format!("the note has no `{k}`"));
-    Ok(EitherNote { sid: s("sid")?, root: s("root")?, side: i("side")?, payee: s("payee")?, key: s("key")?, asked: i("asked")? })
-}
-
-fn statement_of(v: &Value) -> R<Statement> {
-    let s = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("the statement has no `{k}`"));
-    let i = |k: &str| v.get(k).and_then(Value::as_i64).ok_or_else(|| format!("the statement has no `{k}`"));
-    let outs = Outs::read(&from_hex(s("outs")?).map_err(e)?).ok_or("the statement's outputs")?;
-    Ok(Statement { position: hex32(s("position")?).map_err(e)?, dispute_period: i("dispute_period")?, max_delay: i("max_delay")?, kind: i("kind")?, t0: i("t0")?, arg: hex32(s("arg")?).map_err(e)?, outs, bond: i("bond")?, stater_key: hex32(s("stater")?).map_err(e)?, held: i("held")? })
 }
 
 /// The statement (or its dispute) of the file at `path`: what it says, the position as it binds it, and the dispute.
 fn statement_at(path: &str, node: &mut N, net: Network) -> R<(Got, Statement, PosWithdraw, Either, Option<Pointed>, EitherNote)> {
-    let g = got(path, node, net)?;
-    let kind = g.v.get("either").and_then(Value::as_str).unwrap_or("");
-    if kind != "statement" && kind != "pointed" {
-        return Err(format!("{path} is not the file of a statement on a position with a side behind"));
-    }
-    let st = statement_of(g.v.get("statement").ok_or("no `statement`")?)?;
-    let tk = PosWithdraw::read(&g.hex("said")?).ok_or("the statement's said")?;
-    let on = Either::from_file_bytes(&g.hex("on")?).map_err(e)?;
-    if on.hash() != st.position || tk.arg() != st.arg {
-        return Err(format!("{path}: the position or what is said is not the statement's"));
-    }
-    let q = if kind == "pointed" { Some(Pointed { st, disputer: g.b32("disputer")?, point: g.int("point")? }) } else { None };
-    g.held_to(&q.as_ref().map(|q| q.hash()).unwrap_or_else(|| st.hash()), path)?;
-    let n = note_of(g.v.get("note").ok_or("no `note`")?)?;
-    if st.outs.list().first().map(|o| o.to) != Some(n.hash()) {
-        return Err(format!("{path}: the note is not the statement's first entry"));
-    }
+    let (g, o) = got(path, node, net)?;
+    let (on, st, said, q, n) = match o {
+        EitherObj::Statement { on, st, said, note } => (on, st, said, None, note),
+        EitherObj::Pointed { on, q, said, note } => (on, q.st, said, Some(q), note),
+        _ => return Err(format!("{path} is not the file of a statement on a position with a side behind")),
+    };
+    let tk = PosWithdraw::read(&said).ok_or("the statement's said")?;
     Ok((g, st, tk, on, q, n))
 }
 
 fn note_at(path: &str, node: &mut N, net: Network) -> R<(Got, EitherNote, Option<XLeg>)> {
-    let g = got(path, node, net)?;
-    if g.v.get("either").and_then(Value::as_str) != Some("note") {
-        return Err(format!("{path} is not the file of a note of this form"));
+    match got(path, node, net)? {
+        (g, EitherObj::Note { n, leg }) => Ok((g, n, leg)),
+        _ => Err(format!("{path} is not the file of a note of this form")),
     }
-    let n = EitherNote { sid: g.b32("sid")?, root: g.b32("root")?, side: g.int("side")?, payee: g.b32("payee")?, key: g.b32("key")?, asked: g.int("asked")? };
-    let leg = g.hex("leg")?;
-    let leg = if leg.is_empty() { None } else { Some(leg_of(&leg)?) };
-    g.held_to(&n.hash(), path)?;
-    Ok((g, n, leg))
 }
 
-fn leg_of(b: &[u8]) -> R<XLeg> {
-    if b.len() != 111 {
-        return Err("a leg is 111 bytes".into());
+/// What a file of this form says beside its object (`bilateral_cmds::write_bilateral`): its word (`either`), and for a
+/// reader by eye the ids, keys and amounts it carries.
+pub(crate) fn file_fields(o: &EitherObj, v: &mut Value) {
+    v["either"] = Value::from(o.word());
+    let mut set = |k: &str, x: Value| v[k] = x;
+    match o {
+        EitherObj::Reserve { r, seed } => {
+            set("sid", Value::from(to_hex(&r.sid)));
+            set("owner", Value::from(to_hex(&r.owner)));
+            set("held", Value::from(r.held));
+            set("seed", Value::from(to_hex(seed)));
+        }
+        EitherObj::Order(o) => {
+            set("sid", Value::from(to_hex(&o.sid)));
+            set("owner", Value::from(to_hex(&o.owner)));
+        }
+        EitherObj::Note { n, .. } => {
+            set("sid", Value::from(to_hex(&n.sid)));
+            set("payee", Value::from(to_hex(&n.payee)));
+            set("key", Value::from(to_hex(&n.key)));
+            set("asked", Value::from(n.asked));
+        }
+        o => {
+            if let Some(p) = o.position() {
+                set("sid_a", Value::from(to_hex(&p.sid_a)));
+                set("sid_b", Value::from(to_hex(&p.sid_b)));
+            }
+        }
     }
-    let v = |at: usize| kpf_protocol::state::int8(&b[at..at + 8]);
-    let k = |at: usize| -> [u8; 32] { b[at..at + 32].try_into().expect("32") };
-    Ok(XLeg { market: k(1), committee: k(34), scale: v(67), price_max: v(76), size: v(85), dir: v(94), entry: v(103) })
 }
 
 /// What a transaction made of this form, written as a file.
@@ -255,31 +214,21 @@ enum Made {
     Note(usize, EitherNote, Option<XLeg>),
 }
 
+/// The files of what `tx` made, written as every bilateral object's are (`bilateral_cmds::write_bilateral`).
 fn write_made(tx: &Transaction, made: &[Made], lib: &[u8; 32], net: Network, dir: &Path) -> R<Vec<String>> {
-    let tag: String = tx.id().to_string().chars().take(8).collect();
-    let mut paths = vec![];
-    for m in made {
-        let (i, h, kind, fields) = match m {
-            Made::Reserve(i, r, seed) => (*i, r.hash(), "reserve", json!({ "reserve": to_hex(&PosObj::Reserve(*r).encode()), "seed": to_hex(seed), "sid": to_hex(&r.sid), "owner": to_hex(&r.owner), "held": r.held })),
-            Made::Order(i, o, t) => (*i, o.hash(), "order", json!({ "tpl": to_hex(&o.tpl), "owner": to_hex(&o.owner), "sid": to_hex(&o.sid), "numbers": to_hex(&o.numbers()), "template": to_hex(&t.bytes()), "state": format!("{o:?}") })),
-            Made::Position(i, p) => (*i, p.hash(), "position", json!({ "position": to_hex(&p.file_bytes()), "sid_a": to_hex(&p.sid_a), "sid_b": to_hex(&p.sid_b) })),
-            Made::Statement(i, st, said, on, n) => (*i, st.hash(), "statement", json!({ "statement": statement_json(st), "said": to_hex(said), "on": to_hex(&on.file_bytes()), "note": note_json(n) })),
-            Made::Pointed(i, q, said, on, n) => (*i, q.hash(), "pointed", json!({ "statement": statement_json(&q.st), "said": to_hex(said), "on": to_hex(&on.file_bytes()), "disputer": to_hex(&q.disputer), "point": q.point, "note": note_json(n) })),
-            Made::Note(i, n, leg) => (*i, n.hash(), "note", json!({ "sid": to_hex(&n.sid), "root": to_hex(&n.root), "side": n.side, "payee": to_hex(&n.payee), "key": to_hex(&n.key), "asked": n.asked, "leg": leg.map(|l| to_hex(&kpf_protocol::thin::leg_bytes(&l))).unwrap_or_default() })),
-        };
-        let mut v = file_of(tx.id(), None, tx, i, pinned::kit().object(lib, &h), net);
-        v["either"] = Value::from(kind);
-        v["kind"] = Value::from(format!("either {kind}"));
-        v["library"] = Value::from(to_hex(lib));
-        for (k, x) in fields.as_object().expect("an object") {
-            v[k] = x.clone();
-        }
-        let p = dir.join(format!("{tag}-out{i}-either-{kind}.json"));
-        write_json(&p, &v)?;
-        println!("written: {}", p.display());
-        paths.push(p.display().to_string());
-    }
-    Ok(paths)
+    let x = BilateralObj::Either;
+    let m2: Vec<Made2> = made
+        .iter()
+        .map(|m| match m {
+            Made::Reserve(i, r, seed) => Made2::Obj(*i, x(EitherObj::Reserve { r: *r, seed: *seed }), None),
+            Made::Order(i, o, t) => Made2::Obj(*i, x(EitherObj::Order(*o)), Some(bc::Book::of(*t))),
+            Made::Position(i, p) => Made2::Obj(*i, x(EitherObj::Position(p.clone())), None),
+            Made::Statement(i, st, said, on, n) => Made2::Obj(*i, x(EitherObj::Statement { on: on.clone(), st: *st, said: said.clone(), note: *n }), None),
+            Made::Pointed(i, q, said, on, n) => Made2::Obj(*i, x(EitherObj::Pointed { on: on.clone(), q: *q, said: said.clone(), note: *n }), None),
+            Made::Note(i, n, leg) => Made2::Obj(*i, x(EitherObj::Note { n: *n, leg: *leg }), None),
+        })
+        .collect();
+    bc::write_bilateral(tx, &m2, lib, net, dir)
 }
 
 /// Verifies, prints, saves and (with `--submit`) sends; then the files of what it made (under `dry-run/` unless the node

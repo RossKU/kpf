@@ -339,3 +339,49 @@ fn refusals() {
     let stray = Outs::of(&[Out { key: false, to: e.note.hash(), value: e.note_value }, Out { key: true, to: key(9), value: PAY_MIN }]).unwrap();
     assert!(pos.position.state_refusal(KIND_POSITION_CLOSE, 6_500, &tk, &stray, SIDE_B, e.note.asked, &key(1), pos.value).is_some(), "a payment to a key that is not the side in the position's");
 }
+
+/// The objects a folder keeps, read back (the watch's and the Indexer's): a reserve as a script shows it by its parts,
+/// as opened and with a leg; each object's encoding read back to the same object and hash; a statement's note that is
+/// not its first entry, or a note's leg not its root, refused.
+#[test]
+fn objects_read_back() {
+    let t = tpl();
+    let ra = reserve(1, 300 * KAS);
+    let parts = |r: &Reserve| reserve_of_parts(&r.terms(), &r.rows_bytes(), &r.books_head(), &r.moving());
+    assert_eq!(parts(&ra), Some(ra), "a reserve read from the parts a script shows");
+    assert_eq!(reserve_opened_of(&ra.terms(), &ra.moving()), Some(ra), "as KpfResOpenBilateral writes it");
+    let long = order(&t, 1, Some(&ra), 1, 10 * SC, P10, 0, true);
+    let short = order(&t, 2, None, 2, 10 * SC, P10, 20 * KAS, true);
+    let m = either_match(&t, &long, BEHIND_LEAST, &short, 20 * KAS, 10 * SC, P10).expect("a match");
+    let p = m.position.clone();
+    let taken = take(&ra, SIDE_A, &p.x.legs[0], 0).expect("a take");
+    assert_eq!(parts(&taken), Some(taken), "with a leg in a row");
+    assert_eq!(parts(&Reserve { held: 7, ..taken }).map(|r| r.held), Some(7));
+    let mut bad = taken.books_head();
+    bad[9] = 0x07;
+    assert_eq!(reserve_of_parts(&taken.terms(), &taken.rows_bytes(), &bad, &taken.moving()), None, "books not written as pushes");
+    assert_eq!(reserve_of_parts(&taken.terms(), &taken.rows_bytes()[1..], &taken.books_head(), &taken.moving()), None, "rows of another length");
+    let (st, tk, e) = p.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P10 * 11 / 10], 6_500, p.pot()).expect("a close");
+    let on = p.bound(KIND_POSITION_CLOSE, SIDE_B, 6_500);
+    let objs = [
+        EitherObj::Reserve { r: taken, seed: [5; 32] },
+        EitherObj::Order(long),
+        EitherObj::Position(p.clone()),
+        EitherObj::Statement { on: on.clone(), st, said: tk.said(), note: e.note },
+        EitherObj::Pointed { on: on.clone(), q: kpf_protocol::thin::Pointed { st, disputer: key(9), point: 2 }, said: tk.said(), note: e.note },
+        EitherObj::Note { n: e.note, leg: Some(p.x.legs[0]) },
+        EitherObj::Note { n: EitherNote { sid: ra.sid, root: NONE, side: 0, payee: NONE, key: key(2), asked: KAS }, leg: None },
+    ];
+    for o in &objs {
+        let b = o.encode();
+        assert_eq!(b[0], EITHER_OBJ_TAG);
+        assert_eq!(EitherObj::decode(&b[1..]).ok().as_ref(), Some(o), "{}", o.kind());
+        let x = kpf_protocol::bilateral::BilateralObj::Either(o.clone());
+        assert_eq!(kpf_protocol::bilateral::BilateralObj::decode(&x.encode()).ok().map(|y| y.hash()), Some(o.hash()));
+    }
+    let other = EitherNote { asked: e.note.asked + 1, ..e.note };
+    let wrong = EitherObj::Statement { on, st, said: tk.said(), note: other }.encode();
+    assert!(EitherObj::decode(&wrong[1..]).is_err(), "a note that is not the statement's first entry");
+    let stray = EitherObj::Note { n: e.note, leg: Some(kpf_protocol::cross::XLeg { size: 3, ..p.x.legs[0] }) }.encode();
+    assert!(EitherObj::decode(&stray[1..]).is_err(), "a leg that is not the note's root");
+}

@@ -1338,3 +1338,51 @@ them.
 
 Whether a node relays and a block takes the 13,347-byte entry of two reserves and its masses as measured; how the two
 copies of the take and each reserve's one output queue under load; the time each step takes to be accepted.
+
+## As built, the next steps (4 December 2026)
+
+After the first piece, in this order: the loop, the watch and the Indexer follow this form; then an addition, a close
+by both and a `buy` or `sell` with a reserve that matches at once; then a part withdrawn by a reserve's owner while
+legs are open. Calls, hand-overs, offers, merges, nets and the holding fee on this form come after a review.
+
+### The loop, the watch and the Indexer follow this form
+
+**What works.** A lie on a position with a side behind is disputed by the watch as on any position, and what the
+chain holds of this form is rebuilt from it as a bilateral object is:
+
+- **The objects are bilateral objects.** An object of this form is a bilateral object of a kind of its own
+  (`BilateralObj::Either`, its first byte 0xE5): a reserve with the seed of its id, an order of tag 32, a position of
+  249 bytes, a statement on one with the note its first entry writes, the same disputed, a note of kind 33 with its
+  leg or none. Its file is a bilateral object's file (`bilateral_cmds::load` holds it to its script, `write_bilateral`
+  writes it), with `either` and, for a reader by eye, its ids, keys and amounts. The command line reads and writes
+  the same files, so the loop and the Indexer read what it wrote and it reads what they rebuilt.
+- **Rebuilt from the chain** (`bwatch_either.rs`, by `made_of` and `bsync::apply` as every bilateral object): a reserve
+  opened (its seed of the anchor it spent), an order placed, a match's position and rests and each reserve that took
+  the leg (every copy of the match's transaction read, so that the orders' and the reserves' readers each find every
+  output under the id), a statement (its note from the side and the amount the stater said), its dispute, answer,
+  lapse and dismiss, the note it wrote when applied, a note applied to its reserve (the reserve after, the payee's note,
+  the claim; the note's value the folder's), a withdrawal. A reserve is read from the 90, 420, 69 and 171 bytes a
+  script shows (`either::reserve_of_parts`). The Indexer says the objects of this form in its count, and a match is a
+  trade line as a bilateral match is.
+- **The loop's duties on this form** (`either::duties`, after a bilateral position's): the other side's wrong end, row
+  or price disputed on its own coin, the end's dispute answered at once on its change (half the liar's bond to the
+  funder); a disputed end answered (the other side's wrong one, the watched keys' right one disputed by another); a
+  dispute past its time dismissed, a point nobody answered lapsed (the position again); a statement that stood applied,
+  the counterparty's too, never one judged wrong (the verdict kept across rounds); a note that pays a watched key, or
+  one into a reserve of theirs, applied to its reserve where the folder holds that reserve's file. A watched key's
+  reserve and the reserves its notes and positions name are watched and learnt with them.
+
+**Tested.** `either_watch_cli.rs`: the chain built at the command line (a reserve, two orders, the match with the
+take, B's close at 7 KAS while the market is at 10); the Indexer, against a node of a script, rebuilds every object
+(the reserve as opened and after its take, the two orders, the position, the statement; the match a trade); A's
+delegate, begun from that folder, judges the close WRONG at its price and disputes it; unanswered, the point lapses:
+the position again; B's close at the market's price once its time after the lie came is applied by A's delegate when
+it stood, and its note applied to A's reserve, which pays B's 10 KAS. `bwatch_either::tests`: a lie on the end itself
+(B's note asks 30 KAS where the rule asks nothing) taken by `KpfBiStateBehind`, read from its transaction with its
+note, judged WRONG at point 0, its dispute and the answer chained on it taken by the engine, the position again.
+`either_model::objects_read_back`: each object's bytes read back to the same object, a reserve from its parts, a
+statement's note not its first entry and a note's leg not its root refused.
+
+**Not yet so.** The loop does not liquidate a side in the position of this form, nor answer a row or a price of its
+own statement (it alarms, as for a bilateral position); a note whose reserve's file the folder does not hold waits for
+it (an alarm says so); a claim waits while its reserve holds nothing (a line says so).
