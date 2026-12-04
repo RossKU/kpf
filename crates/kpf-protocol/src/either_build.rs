@@ -391,3 +391,29 @@ pub fn close_both_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
     }
     Ok((d.finish()?, note))
 }
+
+/// `KpfResStateBilateral.state`: the owner of a reserve of this form (input 0) states that it withdraws `amount` at the
+/// prices `prices` (one a row) of `t0` while its legs are open (`either::withdraw_stated`). Disputed, answered and
+/// applied as any withdrawal (`KpfStmtDisputePoint`, `reserve_answer_withdraw`, `KpfStmtApply`). Output 0 the statement,
+/// 1 the copy.
+pub fn withdraw_stated_behind(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, amount: i64, prices: [i64; 4], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::reserve::Draw)> {
+    let s = &reserve.s;
+    let (st, d) = withdraw_stated(s, amount, prices, t0, reserve.value as i64)?;
+    let said = s.traced(&d, false).ok_or_else(|| Error::Invalid("the rows at these prices are beyond what is counted".into()))?.said();
+    Ok((withdraw_stated_as(lib, reserve, script, &st, &said, p)?, st, d))
+}
+
+/// The same, the statement and what it says as given (a test's forgeries).
+pub fn withdraw_stated_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
+    let s = &reserve.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, reserve, &s.hash(), 1, 0, "reserve", 0)?;
+    let mut args = head(0);
+    args.extend([bv(s.fixed_hash().to_vec()), bv(s.moving()), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), Arg::Sig(s.owner)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfResStateBilateral", "state", args)?;
+    d.lock(st.t0 as u64);
+    d.out(reserve.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}

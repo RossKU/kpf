@@ -1418,3 +1418,46 @@ resting order at 12 KAS at once, and with no crossing order matches nothing and 
 
 **The library**: 106 names, 108 outputs at one copy; still 10 KAS a copy (9.69 KAS at the tool's rule), a
 genesis at 9 KAS one a block takes and at 8 KAS not; every pin of the count moved.
+
+### A part withdrawn by the owner while legs are open
+
+**What works.** A reserve of this form keeps its dispute period of nothing, so `KpfStmtState` still takes no statement
+on it and nothing it would write is ever applied (RE-6, X15 stay closed). A twin states the one statement such a
+reserve needs, a withdrawal, with its outputs held when it is stated:
+
+- **`KpfResStateBilateral`** (1,071 bytes, deepest stack 110 of 244): the owner signs; the reserve has no second key, a
+  dispute period of nothing, and no call; its time has come (the pause a withdrawal writes); what it says is a
+  withdrawal's (an amount and a price a row, no option rows); and its outputs are exactly what the rule writes, the
+  reserve again holding the amount less with its time written, then the amount to the owner. The statement's dispute
+  period is 600 DAA (`WITHDRAW_PERIOD`) and its bond a withdrawal's, as `KpfStmtState` writes them, so that the built
+  scripts read it: `KpfStmtDisputePoint` disputes it, the built `KpfResAnswerWithdraw` answers its end (the rule at its
+  prices: what the reserve holds after it, with what its net units are worth, covers its requirement), `KpfResAnswerRow`
+  and `KpfResAnswerPrice` its rows and prices, `KpfStmtApply` applies it. No answer twin was needed: the rule and the
+  outputs the built answer computes are the ones the twin holds.
+- **The model and the builder**: `either::withdraw_stated` (`Reserve::draw` with the period of 600 DAA),
+  `either_build::withdraw_stated_behind`. **The objects**: a withdrawal stated, and the same disputed, are objects of
+  this form (`EitherObj::Stated`), read from the chain (a reserve spent by the twin; the statement applied, the reserve
+  with the amount less; disputed; answered, lapsed or dismissed).
+- **The watch**: the watched keys whose positions or notes name the reserve are its counterparties; their watch judges a
+  withdrawal stated on it (its end at its own prices by the rule, `Reserve::draw_end_right`; a row's price against the
+  feed), disputes one it judges wrong and answers the end at once; a dispute past its time is dismissed, an unanswered
+  point lapses (the reserve again); the owner's loop applies it once it stood, never one judged wrong.
+- **The tool**: `reserve withdraw --reserve R --amount KAS` of a reserve that backs a leg asks `--t0 T --price P[,P...]`
+  (one a row), refuses a withdrawal beyond the rule at those prices, and states it; `statement apply`, `dispute` and
+  `answer` (its end) serve it; `show` says it.
+
+**Tested.** `either_engine::a_part_withdrawn_while_legs_are_open`: stated while A's reserve backs a leg, taken by the
+engine; applied after its period, the reserve holding 100 KAS less with its leg still in its row, the owner paid; a
+withdrawal beyond the rule at its own prices, its outputs the rule's, taken by the twin, disputed at its end and
+answered WRONG by the built `KpfResAnswerWithdraw` (the reserve again, whole); outputs other than the rule's, and a
+reserve with a dispute period of its own, refused at the script. `bwatch_either::tests::a_withdrawal_beyond_the_rule_is_read_and_judged_wrong`:
+read from its transaction as a withdrawal stated, judged WRONG at point 0 by the counterparty's watch.
+`either_cli::a_part_withdrawn_while_a_leg_is_open`: refused with no prices and beyond the rule; stated, shown, applied.
+
+**Unsafe as built, and next.** While a withdrawal is stated the reserve is the statement: no leg is taken and no note
+applied on it until it is applied, answered or lapsed (600 DAA and the time to apply). An owner who states one after
+another keeps it so but for the pause between them (twice the max delay): its counterparties' notes wait, and nothing
+is taken. Next: a note's applier voids a withdrawal stated on its reserve, as `KpfResVoidWithdrawByNote` does in the
+171 family (a twin of it for this registry), so that no owner holds its counterparties' notes.
+
+**The library**: 107 names, 109 outputs at one copy; 10 KAS a copy (9.78 KAS at the tool's rule).

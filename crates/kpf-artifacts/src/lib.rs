@@ -284,11 +284,11 @@ pub fn generate() -> Vec<(String, String)> {
     files
 }
 
-/// The twelve scripts of a reserve on either side, the first piece and its addition and close by both (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9),
+/// The thirteen scripts of a reserve on either side, the first piece, its addition, its close by both and its withdrawal stated while legs are open (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9),
 /// pinned under `contracts/artifacts/either/` with a manifest and `SHA256SUMS` of their own. Each is compiled as a
 /// library holds it (version 1); `KpfOrderMatchBehind` with the address of `KpfResTakeLeg` before it (the take is
 /// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`.
-pub const EITHER: [&str; 12] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind"];
+pub const EITHER: [&str; 13] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfResStateBilateral"];
 
 fn generate_either(r: &Path) -> Vec<(String, String)> {
     let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();

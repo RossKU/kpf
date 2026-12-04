@@ -71,6 +71,13 @@
       "source": "contracts/KpfResOpenBilateral.sil",
       "source_sha256": "7c2824304290cab8416b82d1c3f6ff3db609bb716ee710a3eb257c7577d15a97"
     },
+    "KpfResStateBilateral": {
+      "artifact": "KpfResStateBilateral.json",
+      "artifact_sha256": "47e6877306e9ca179f9b75982ac251a49c531f3d6538a8bdf19e66a67fce4021",
+      "script_len": 1071,
+      "source": "contracts/KpfResStateBilateral.sil",
+      "source_sha256": "605050cc2c85f383ba3e9dae96566fbaa3239a57dfe06c926441a90d81e1810b"
+    },
     "KpfResTakeLeg": {
       "artifact": "KpfResTakeLeg.json",
       "artifact_sha256": "5e05efd96799c48f47de45d9e07c668f0bce09522e7d9f729cef5283f821fcec",

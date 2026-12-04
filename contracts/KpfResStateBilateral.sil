@@ -1,0 +1,184 @@
+pragma silverscript ^0.1.0;
+
+// KpfResStateBilateral states a withdrawal (kind 5) from a reserve of a
+// bilateral registry while it backs legs. It is KpfStmtState of that reserve,
+// whose own dispute period is nothing: the statement's is DISPUTE_MIN, and its
+// outputs are held when it is stated, so that nothing but the reserve again
+// and the amount to its owner is ever applied under the registry. The rule,
+// its rows and its prices are answered as any withdrawal's are
+// (KpfResAnswerWithdraw, KpfResAnswerRow, KpfResAnswerPrice).
+//
+// Entries:
+//   state(who, ageb, slotLen, fixed, moving, t0, said, outs, s)
+//       The owner signs (s). `said` is a withdrawal's: an amount and a price
+//       a row. `outs` is the reserve again, holding the amount less with its
+//       time written, then the amount to the owner, as the rule writes them.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a reserve of 171 bytes with no second key and a dispute period of
+// nothing. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, "As built, the next steps".
+contract KpfResStateBilateral(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    byte constant SIGHASH_ALL = 0x01;
+    int constant BPS = 10000;
+    int constant LOCK_TIME_THRESHOLD = 500000000000;
+    int constant GRID = 100;
+    // The dispute period of the statement, and the least bond of a withdrawal.
+    int constant DISPUTE_MIN = 600;
+    int constant DRAW_BOND_MIN = 100000000;
+    // Where the moving part has what the reserve holds, what it owes, its
+    // time, its max delay, its dispute period, its bond rate and its call.
+    int constant HELD_AT = 67;
+    int constant OWED_AT = 76;
+    int constant TIME_AT = 85;
+    int constant LATE_AT = 94;
+    int constant DISPUTE_AT = 103;
+    int constant BOND_AT = 112;
+    int constant CALL_AT = 130;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The state of an object that holds a statement, as KpfStmtState writes
+    // it, so that the answers, the dispute and the application read it.
+    function changeHash(byte[32] position, int kind, int t0, byte[32] arg, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : byte[32] {
+        return blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(arg) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held));
+    }
+
+    // The object goes on under the hash h, and holds at least v.
+    function becomes(int j, byte[] rs, int slotLen, byte[32] h, int v) {
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= v);
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[171] moving, int t0, byte[] said, byte[] outs, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The reserve. Its state is the one the object carries. It has no
+        // second key and a dispute period of nothing: a reserve of a bilateral
+        // registry, which KpfStmtState does not take. It is not called.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        byte[32] position = blake2b(p33(fixed) + mv);
+        require(position == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        byte[] z8 = byte[](0 as byte[8]);
+        require(mv.slice(34, 66) == z8 + z8 + z8 + z8);
+        require(iAt(mv, DISPUTE_AT) == 0);
+        require(iAt(mv, CALL_AT) == 0);
+
+        // The owner. Its key signs the whole transaction.
+        byte[32] stater = byte[32](mv.slice(1, 33));
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(stater)));
+
+        // The time. It is of the price grid, below LOCK_TIME_THRESHOLD, and not
+        // before the reserve's own time, written by its last withdrawal.
+        require(t0 >= iAt(mv, TIME_AT));
+        require(t0 < LOCK_TIME_THRESHOLD);
+        require(t0 % GRID == 0);
+
+        // What is stated. A withdrawal says an amount and a price a row: 184
+        // bytes, then 56 bytes for each price of its list, four at the most. A
+        // reserve of this form has no option rows.
+        require(said.length >= 184);
+        require(said.length <= 408);
+        require((said.length - 184) % 56 == 0);
+        int amount = iAt(said, 0);
+        require(amount > 0);
+
+        // The outputs, held now. The reserve again, holding the amount less,
+        // its time written as the rule writes it (its own time plus twice the
+        // max delay and two dispute periods, of nothing here), then the amount
+        // to the owner. A withdrawal the rule does not allow is answered wrong.
+        int held = tx.inputs[j].value;
+        int has = iAt(mv, HELD_AT) - amount;
+        require(has >= 0);
+        require(held - amount >= 0);
+        int next = t0 + 2 * iAt(mv, LATE_AT);
+        require(outs == byte[](0x00) + byte[](blake2b(p33(fixed) + mv.slice(0, 67) + byte[](has as byte[8]) + mv.slice(75, 85) + byte[](next as byte[8]) + mv.slice(93, 171))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]));
+
+        // The bond. What the reserve holds and owes at its bond rate, in parts
+        // of BPS, rounded down, and a withdrawal's least at the least.
+        int pot = iAt(mv, HELD_AT) + iAt(mv, OWED_AT);
+        int bond = (pot / BPS) * iAt(mv, BOND_AT) + ((pot % BPS) * iAt(mv, BOND_AT)) / BPS;
+        if (bond < DRAW_BOND_MIN) { bond = DRAW_BOND_MIN; }
+
+        // The change. The object goes on under the hash of the statement, its
+        // dispute period DISPUTE_MIN, and it holds the bond more. The copy goes
+        // on.
+        becomes(j, rs, slotLen, changeHash(position, 5, t0, blake2b(said), blake2b(outs), bond, stater, DISPUTE_MIN, iAt(mv, LATE_AT), held), held + bond);
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}
