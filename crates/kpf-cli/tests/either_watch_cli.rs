@@ -371,3 +371,39 @@ fn read(f: &str) -> Value {
 }
 
 const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: KAS per whole unit\nsources: median of three named public sources\ntime: the price at the DAA score t0, mapped to the accepting block's timestamp\nsessions: always open\n";
+
+/// The loop liquidates on this form (kind 3) as on a bilateral position: A long 10 at 10 behind its reserve, B short in
+/// the position with 20 KAS; the feed reads 13 KAS a unit at 31,000, where B's margin and its whole gain (30 KAS lost)
+/// stand below its maintenance less the tolerance. A's own loop states B's liquidation by A's key; at 10 KAS it states
+/// nothing.
+#[test]
+fn the_loop_liquidates_a_side_in_the_position() {
+    let mut h = H::new("liq");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market();
+    let lib = h.lib(&funder, 3);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let ra = h.obj(&d, "either-reserve", 30_100);
+    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let long = h.obj(&d, "either-order", 30_200);
+    let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let short = h.obj(&d, "either-order", 30_200);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+    let pos = h.obj(&d, "either-position", 30_300);
+    let w = h.p("loop");
+    std::fs::create_dir_all(&w).unwrap();
+    std::fs::copy(&pos, format!("{w}/{}", PathBuf::from(&pos).file_name().unwrap().to_string_lossy())).unwrap();
+    let feed = h.p("feed.log");
+    let feed_arg = format!("{market}={feed}");
+    let coins = h.funding_at(1_000, 30_000);
+    let round = |h: &H| h.ok(&["executor", "run", "--dir", &w, "--keys", &a, "--jobs", "liquidate", "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31020", "--rounds", "1", "--funder", &a, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg]);
+    std::fs::write(&feed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
+    let out = round(&h);
+    assert!(!out.contains("liquidate: side B"), "B stands above its line at 10 KAS: {out}");
+    std::fs::write(&feed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 13}))).unwrap();
+    let out = round(&h);
+    assert!(out.contains("liquidate: side B of") && out.contains("at 13 KAS, its whole gain counted"), "{out}");
+    assert_eq!(files(&format!("{w}/dry-run"), "either-statement").len(), 1, "the liquidation stated: {out}");
+}

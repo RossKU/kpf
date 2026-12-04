@@ -56,6 +56,8 @@ UNCALLED, WITH PART PAYMENTS TO A KEY. Each side of a position keeps its margin 
                    while it backs legs, --t0 T --price P[,P...] states a part withdrawn at those prices, one a row
                    (KpfResStateBilateral): it stands 600 DAA, its counterparties dispute it where it is not the rule's,
                    and `statement apply|dispute|answer` serve it. Nobody else states anything on such a reserve
+  reserve void-withdrawal --statement S --note N | --order O   a withdrawal that holds a reserve ended by a note of
+                   it or its owner's order behind it, which then is applied or matched (KpfResVoidWithdrawBilateral)
   Not built, refused: a call on such a reserve, a deposit to a reserve at the command line, a hand-over, an offer, a
   merge, a net, a holding fee, a withdrawal from the position, a mark, a refund of such an order.
 ";
@@ -93,6 +95,7 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "reserve apply-note" if k("note").is_some() => note_apply(a),
         "reserve call" | "reserve call-close" if k("reserve").is_some() => Err(not_built("a call on a reserve of a bilateral registry (it takes no statement: KpfStmtState refuses it)")),
         "reserve withdraw" if k("reserve").is_some() => withdraw(a),
+        "reserve void-withdrawal" if k("statement").as_deref() == Some("stated") => void_withdrawal(a),
         "reserve deposit" if k("reserve").is_some() => Err(not_built("`reserve deposit` of a reserve of a bilateral registry at the command line")),
         "show" if k("object").is_some() => show(a),
         _ => return None,
@@ -900,4 +903,33 @@ fn stated_cmd(a: &Args, what: &str) -> R<()> {
         ("answer", None) => Err("an answer is of a disputed statement".into()),
         _ => Err("a disputed statement is answered, not applied or disputed again".into()),
     }
+}
+
+/// `reserve void-withdrawal --statement S (--note N | --order O)`: a withdrawal stated on a reserve of this form, which
+/// holds it, ended by a note of kind 33 of that reserve or an order of tag 32 of its owner behind it
+/// (`KpfResVoidWithdrawBilateral`); the reserve again, and the note or the order as it is, applied or matched next.
+pub(crate) fn void_withdrawal(a: &Args) -> R<()> {
+    let net = net_of(a, &["statement", "note", "order", "script"])?;
+    let mut node = connect(a)?;
+    let (g, r, seed, st, _, point) = stated_at(a.need("statement")?, &mut node, net)?;
+    let s = bc::script_in(a, &g.lib, "KpfResVoidWithdrawBilateral", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let stated = g.live(st);
+    let (b, made, landed) = match (a.get("note"), a.get("order")) {
+        (Some(f), None) => {
+            let (gn, n, leg) = note_at(f, &mut node, net)?;
+            let live = gn.live(n);
+            (eb::void_withdraw_behind(&g.lib, &stated, point, &r, eb::VoidShown::Note(&live), &s, fk, p).map_err(e)?, Made::Note(2, n, leg), live.daa)
+        }
+        (None, Some(f)) => {
+            let (go, o, t) = order_at(f, &mut node, net)?;
+            let live = go.live(o);
+            (eb::void_withdraw_behind(&g.lib, &stated, point, &r, eb::VoidShown::Order(&live), &s, fk, p).map_err(e)?, Made::Order(2, o, t), live.daa)
+        }
+        _ => return Err("give --note FILE (a note of kind 33 of the reserve) or --order FILE (an order of its owner behind it)".into()),
+    };
+    println!("the withdrawal is voided: the reserve again; {}", if (landed as i64) < st.t0 { "what you showed landed before its time: half the owner's bond to you, half to the copy" } else { "what you showed landed after its time: the owner has its bond back" });
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "reserve void-withdrawal (KpfResVoidWithdrawBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, r, seed), made], &[Made2::Script(1, "KpfResVoidWithdrawBilateral")]).map(|_| ())
 }

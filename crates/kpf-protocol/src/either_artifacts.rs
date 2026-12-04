@@ -3,7 +3,7 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned: `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 919,
 //! `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 2,427, `KpfOrderMatchBehind` 3,155, `KpfBiStateBehind` 1,688,
-//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,218, `KpfResWithdrawBilateral` 723, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776, `KpfResStateBilateral` 1,071. `either_engine.rs`
+//! `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind` 1,599, `KpfResApplyLeftBilateral` 2,218, `KpfResWithdrawBilateral` 723, `KpfBiDepositBehind` 589, `KpfBiCloseBothBehind` 776, `KpfResStateBilateral` 1,071, `KpfResVoidWithdrawBilateral` 1,134. `either_engine.rs`
 //! holds them to these numbers.
 
 use std::collections::BTreeMap;
@@ -11,13 +11,13 @@ use std::sync::OnceLock;
 
 use silverscript_abi::SilAbiArtifact;
 
-/// The thirteen, in the order a library's genesis writes them after the bilateral family's: the reserve, the order, its
+/// The fourteen, in the order a library's genesis writes them after the bilateral family's: the reserve, the order, its
 /// cancel, the take (whose address the match holds), the match, the statement, its two answers, the payer, the owner's
-/// withdrawal (a reserve of this form takes no statement), an addition, a close by both, and a withdrawal stated while legs are open.
-pub const EITHER: [&str; 13] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfResStateBilateral"];
+/// withdrawal (a reserve of this form takes no statement), an addition, a close by both, a withdrawal stated while legs are open, and its void by what waits for the reserve.
+pub const EITHER: [&str; 14] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfResStateBilateral", "KpfResVoidWithdrawBilateral"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
-const TEXTS: [(&str, &str); 13] = [
+const TEXTS: [(&str, &str); 14] = [
     ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
     ("KpfOrderPlaceBehind", include_str!("../../../contracts/artifacts/either/KpfOrderPlaceBehind.json")),
     ("KpfOrderCancelBehind", include_str!("../../../contracts/artifacts/either/KpfOrderCancelBehind.json")),
@@ -31,6 +31,7 @@ const TEXTS: [(&str, &str); 13] = [
     ("KpfBiDepositBehind", include_str!("../../../contracts/artifacts/either/KpfBiDepositBehind.json")),
     ("KpfBiCloseBothBehind", include_str!("../../../contracts/artifacts/either/KpfBiCloseBothBehind.json")),
     ("KpfResStateBilateral", include_str!("../../../contracts/artifacts/either/KpfResStateBilateral.json")),
+    ("KpfResVoidWithdrawBilateral", include_str!("../../../contracts/artifacts/either/KpfResVoidWithdrawBilateral.json")),
 ];
 
 pub fn manifest_text() -> &'static str {

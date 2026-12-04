@@ -85,6 +85,13 @@
       "source": "contracts/KpfResTakeLeg.sil",
       "source_sha256": "b83cbc3c11db9343322dee6722028f6912c9154b1f3cf1c6018adefd097071d2"
     },
+    "KpfResVoidWithdrawBilateral": {
+      "artifact": "KpfResVoidWithdrawBilateral.json",
+      "artifact_sha256": "2368b3a2292e842ba0d2b282ab9d706cc85c4c915b63a47ab2a155cdab2cab1d",
+      "script_len": 1134,
+      "source": "contracts/KpfResVoidWithdrawBilateral.sil",
+      "source_sha256": "7d741d2d15c4aaac33b284a023cee0c8ae5d0fe011e5d6f01a610b8d985a039e"
+    },
     "KpfResWithdrawBilateral": {
       "artifact": "KpfResWithdrawBilateral.json",
       "artifact_sha256": "1b40202ce5e0a83691671009c024ca95b33447a19dd954f04b82cb9e404252b2",

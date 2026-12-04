@@ -66,11 +66,11 @@ kept is a party whose role is to clear for others.
   a liquidation or a close by both, in all three cells (A behind, B behind, both). A reserve of this form takes no
   statement but its owner's withdrawal, stated with its outputs held (`KpfResStateBilateral`): nothing calls it; its
   owner withdraws at once while nothing faces it, and by that statement while legs are open (meanwhile the reserve
-  takes no leg and applies no note). Not built on it: a call, hand-overs, offers, merges, nets, a holding fee, a
-  withdrawal from the position, marks, a void of a stated withdrawal by a note; at the command line, a refund, a void,
-  a lapse and the answers of a row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in. The
+  takes no leg and applies no note until a note or an order that waits for it voids it). Not built on it: a call,
+  hand-overs, offers, merges, nets, a holding fee, a withdrawal from the position, marks; at the command line, a
+  refund, a void, a lapse and the answers of a row or a price. A claim owed to a reserve is paid to its owner's key, a stand-in. The
   loop, the watch and the Indexer follow it (a lie disputed, a statement that stood applied, its note applied to its
-  reserve, a withdrawal stated judged by the reserve's counterparties); the loop does not liquidate on it.
+  reserve, a withdrawal stated judged by the reserve's counterparties and voided by a note that waits; a liquidation).
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.

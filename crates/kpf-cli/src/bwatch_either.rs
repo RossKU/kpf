@@ -151,6 +151,17 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
 pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str, args: Option<&Vec<Vec<u8>>>, others: &[&Loaded]) -> Vec<BilateralObj> {
     let args_of = |want: &str| args.filter(|_| name == want);
     let mut v = vec![];
+    // (A withdrawal voided by what waits for its reserve: the reserve again, and the note or the order as it is.)
+    if name == "KpfResVoidWithdrawBilateral" {
+        for x in std::iter::once(l).chain(others.iter().copied()) {
+            match &x.obj {
+                BilateralObj::Either(EitherObj::Stated { r, seed, .. }) => v.push(either(EitherObj::Reserve { r: *r, seed: *seed })),
+                BilateralObj::Either(o @ (EitherObj::Note { .. } | EitherObj::Order(_))) => v.push(either(o.clone())),
+                _ => {}
+            }
+        }
+        return v;
+    }
     if name == "KpfOrderMatchBehind" || name == "KpfResTakeLeg" {
         let mut items = vec![l];
         items.extend(others.iter().copied());
@@ -500,7 +511,16 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     unfinished.push(format!("the note {}", en.path));
                 }
             }
-            EitherObj::Stated { .. } => stated_duties(w, node, state, pool, en, now, alarms, unfinished, wrong),
+            EitherObj::Stated { .. } => {
+                if !void_by_note(w, node, pool, all, en, alarms, unfinished) {
+                    stated_duties(w, node, state, pool, en, now, alarms, unfinished, wrong);
+                }
+            }
+            EitherObj::Position(p) if w.jobs.contains(&"liquidate") && ours(w, &p.x) => {
+                if let Err(x) = liquidate(w, en, p, now) {
+                    alarms.push(format!("the liquidation of {} was not sent: {x}", en.path));
+                }
+            }
             _ => {}
         }
     }
@@ -679,6 +699,72 @@ fn answer_withdrawal(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8
     println!("answer: the withdrawal from the reserve {} is {}", &to_hex(&r.sid)[..16], if right { "RIGHT: it stands again" } else { "WRONG: the reserve again; half the owner's bond to the funder" });
     let made = if right { EitherObj::Stated { r: *r, seed, st: st.again(), said: said.to_vec(), point: None } } else { EitherObj::Reserve { r: *r, seed } };
     send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + st.dispute_period)), lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, "KpfResAnswerWithdraw")]).map(|_| ())
+}
+
+// ---------------------------------------------------------------- a withdrawal voided, and a liquidation
+
+/// A withdrawal stated on a reserve (`en`) that a note of the watched keys waits for is voided by that note
+/// (`KpfResVoidWithdrawBilateral`): the reserve again, the note as it is, applied at the next round. Whether it was
+/// tried.
+#[allow(clippy::too_many_arguments)]
+fn void_by_note(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], en: &Entry, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) -> bool {
+    let BilateralObj::Either(EitherObj::Stated { r, seed, st, point, .. }) = &en.l.obj else { return false };
+    if !w.jobs.contains(&"keep") {
+        return false;
+    }
+    let Some((nen, n, leg)) = all.iter().find_map(|x| match &x.l.obj {
+        BilateralObj::Either(EitherObj::Note { n, leg }) if n.sid == r.sid && w.me.contains(&n.key) => Some((x, *n, *leg)),
+        _ => None,
+    }) else {
+        return false;
+    };
+    let lib = en.l.lib;
+    let res = one_coin(pool).and_then(|c| {
+        let s = script(w, &lib, "KpfResVoidWithdrawBilateral", node)?;
+        let stated = live(&en.l, *st);
+        let b = eb::void_withdraw_behind(&lib, &stated, *point, r, eb::VoidShown::Note(&live(&nen.l, n)), &s, w.funder, payer(w, &c)).map_err(e)?;
+        println!("void: the withdrawal stated on the reserve {} holds it while your note {} waits: voided by the note, applied next", &to_hex(&r.sid)[..16], nen.path);
+        send(w, node, "reserve void-withdrawal", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Reserve { r: *r, seed: *seed }), None), Made2::Script(1, "KpfResVoidWithdrawBilateral"), Made2::Obj(2, either(EitherObj::Note { n, leg }), None)]).map(|_| ())
+    });
+    if let Err(x) = res {
+        alarms.push(format!("the withdrawal on the reserve {} was not voided by your note: {x}", &to_hex(&r.sid)[..16]));
+        unfinished.push(format!("the void of {}", en.path));
+    }
+    true
+}
+
+/// Duty 6 on a position of this form: the other side, in the position, liquidated where it stands below its
+/// maintenance less the tolerance at the newest grid reading of its market (its whole gain counted), and the watched
+/// side's own time passed (`position liquidate`, the watched side's key).
+fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
+    let Some(mine) = [SIDE_A, SIDE_B].into_iter().find(|s| p.x.key_of(*s).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k))) else { return Ok(()) };
+    let other = 3 - mine;
+    if p.behind(other) {
+        return Ok(());
+    }
+    let Some((t0, price, _)) = newest(w, &p.x.legs[0].market) else { return Ok(()) };
+    if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(mine).unwrap_or(0) {
+        return Ok(());
+    }
+    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &[price], t0, en.l.f.amount as i64).is_err() {
+        return Ok(());
+    }
+    if p.x.bond_of(mine) > w.bond_max {
+        return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(p.x.bond_of(mine) as i128)));
+    }
+    println!("liquidate: side {} of {} stands below its maintenance less the tolerance at {} KAS, its whole gain counted (grid time {t0}; now {now})", side_word(other), en.path, fmt_kas(price as i128));
+    let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
+    b.command = "position liquidate".into();
+    b.set("position", &en.path);
+    b.set("side", if other == SIDE_A { "a" } else { "b" });
+    b.set("price", &fmt_kas(price as i128));
+    b.set("t0", &t0.to_string());
+    if let Some(d) = w.a.get("scripts") {
+        if let Ok(Some(f)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with("script-KpfBiStateBehind.json")).max()) {
+            b.set("script", &f);
+        }
+    }
+    crate::either_cmds::route("position liquidate", &b).unwrap_or_else(|| Err("not a position of this form".into()))
 }
 
 #[cfg(test)]

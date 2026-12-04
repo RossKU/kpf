@@ -183,7 +183,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("107 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
+        assert!(out.contains("108 scripts and a second copy of KpfResTakeLeg") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
@@ -316,6 +316,14 @@ fn a_part_withdrawn_while_a_leg_is_open() {
     let st = h.obj(&d, "either-stated", 30_410);
     let shown = h.ok(&["show", "--object", &st]);
     assert!(shown.contains("stated"), "{shown}");
+    // While it stands the reserve takes no leg: A's own order behind it, placed after its time, voids it (the bond back
+    // to A), and is matched next.
+    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let waiting = h.obj(&d, "either-order", 30_500);
+    let (d, out) = h.build(&b, &["reserve", "void-withdrawal", "--statement", &st, "--order", &waiting, "--script", &s(&h, "KpfResVoidWithdrawBilateral")]);
+    assert!(out.contains("the withdrawal is voided") && out.contains("the owner has its bond back"), "{out}");
+    assert_eq!(h.objs(&d, "either-reserve", 30_510).len(), 1, "the reserve again");
+    assert_eq!(h.objs(&d, "either-order", 30_510).len(), 1, "the order as it is");
     let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
     assert!(out.contains("applied: the reserve holds 200 KAS, the owner is paid 100 KAS"), "{out}");
     let after = h.obj(&d, "either-reserve", 31_100);

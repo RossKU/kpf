@@ -417,3 +417,75 @@ pub fn withdraw_stated_as(lib: &[u8; 32], reserve: &OLive<Reserve>, script: &Lib
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
+
+// ---------------------------------------------------------------- a withdrawal voided by what waits for its reserve
+
+/// What a void of a withdrawal stated on a reserve of this form shows beside it: a note of kind 33 of that reserve, or
+/// an order of tag 32 of its owner behind it.
+pub enum VoidShown<'a> {
+    Note(&'a OLive<EitherNote>),
+    Order(&'a OLive<EitherOrder>),
+}
+
+/// `KpfResVoidWithdrawBilateral.void`: the withdrawal stated on `reserve` (input 0, `stated`; disputed where `point`
+/// gives the disputer and the point) ended by what is shown (input 2), as `rkey`. Output 0 the reserve again, 1 the
+/// copy, 2 what is shown as it is; at the end the disputer's bond, then the stater's bond (half of it to `rkey` where
+/// what is shown landed before the withdrawal's time, the other half kept in the copy).
+#[allow(clippy::too_many_arguments)]
+pub fn void_withdraw_behind(lib: &[u8; 32], stated: &OLive<Statement>, point: Option<([u8; 32], i64)>, reserve: &Reserve, shown: VoidShown, script: &LibScript, rkey: [u8; 32], p: Payer) -> Result<OBuilt> {
+    let st = &stated.s;
+    if st.position != reserve.hash() || st.kind != crate::thin::KIND_RESERVE_WITHDRAW {
+        return invalid("the statement is not a withdrawal of this reserve");
+    }
+    let h = point.map(|(d, k)| Pointed { st: *st, disputer: d, point: k }.hash()).unwrap_or_else(|| st.hash());
+    let (kind, bytes, sh, sv, sd) = match &shown {
+        VoidShown::Note(n) => {
+            if n.s.sid != reserve.sid {
+                return invalid("the note is of another reserve");
+            }
+            let b = [p33v(&n.s.root), i9v(n.s.side), p33v(&n.s.payee), p33v(&n.s.key), i9v(n.s.asked)].concat();
+            (NOTE_BEHIND, b, n.s.hash(), n.value, n.daa)
+        }
+        VoidShown::Order(o) => {
+            if o.s.owner != reserve.owner || o.s.sid != reserve.sid {
+                return invalid("the order is not of the reserve's owner behind it");
+            }
+            (ORDER_BEHIND_TAG, [p33v(&o.s.tpl), o.s.numbers()].concat(), o.s.hash(), o.value, o.daa)
+        }
+    };
+    let disputed = point.is_some() as i64;
+    let lost = (sd as i64) < st.t0;
+    let (paid, keep) = if lost { (st.bond / 2, st.bond - st.bond / 2) } else { (st.bond, 0) };
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, stated, &h, 1, 0, "withdrawal", 0)?;
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let (dkey, pt) = point.unwrap_or(([0; 32], 0));
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(reserve.fixed_hash().to_vec()), bv(reserve.moving()), iv(st.t0), bv(st.arg.to_vec()), bv(crate::committee::blake2b(&st.outs.bytes()).to_vec()), iv(st.bond), iv(st.dispute_period), iv(st.max_delay), iv(st.held), iv(disputed), bv(dkey.to_vec()), iv(pt), iv(kind), bv(bytes), bv(rkey.to_vec())];
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfResVoidWithdrawBilateral", "void", args)?;
+    match &shown {
+        VoidShown::Note(n) => slot_in(&mut d, lib, *n, &sh, 1, 1, "note", 0)?,
+        VoidShown::Order(o) => slot_in(&mut d, lib, *o, &sh, 1, 1, "order", 0)?,
+    };
+    d.out(stated.value - ((1 + disputed) * st.bond) as u64, hash_spk(lib, &reserve.hash()), Some((0, id)), "reserve", None);
+    crate::bilateral_build::keep_with(&mut d, script, lid, keep)?;
+    d.out(sv, hash_spk(lib, &sh), Some((0, id)), "what was shown", None);
+    d.fund(p.funds, &p.change_to);
+    let to = if lost { rkey } else { reserve.owner };
+    if disputed == 1 {
+        d.last(st.bond, &dkey, "the disputer's bond", &p.change_to);
+        if paid > 0 {
+            d.payout(paid, &to, "the stater's bond");
+        }
+    } else if paid > 0 {
+        d.last(paid, &to, "the stater's bond", &p.change_to);
+    }
+    d.finish()
+}
+
+fn p33v(h: &[u8; 32]) -> Vec<u8> {
+    [&[0x20u8][..], h].concat()
+}
+
+fn i9v(v: i64) -> Vec<u8> {
+    [&[0x08u8][..], &sm8(v)].concat()
+}

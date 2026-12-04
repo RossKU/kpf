@@ -1461,3 +1461,69 @@ is taken. Next: a note's applier voids a withdrawal stated on its reserve, as `K
 171 family (a twin of it for this registry), so that no owner holds its counterparties' notes.
 
 **The library**: 107 names, 109 outputs at one copy; 10 KAS a copy (9.78 KAS at the tool's rule).
+
+### A withdrawal voided by what waits for its reserve, and the loop's liquidation
+
+**What works.**
+
+- **`KpfResVoidWithdrawBilateral`** (1,134 bytes, deepest stack 73 of 244), the twin of `KpfResVoidWithdrawByNote`: a
+  withdrawal stated on a reserve of this form, disputed or not, is ended by a note of kind 33 of that reserve or by an
+  order of tag 32 of its owner behind it. Anyone sends it and nobody signs. The reserve is written again as it stood,
+  and the note or the order goes on as it is, to be applied or matched in the next transaction. So a withdrawal never
+  stops a reserve applying a note or taking a leg for its period: it is two transactions, said plainly, and between
+  them the owner may state again only by losing its bond again.
+- **The bond** follows the 171 family's rule: where what is shown landed before the withdrawal's time, its owner saw it
+  coming, and the bond is lost, half to whoever showed it and half to the copy; where it landed after, the owner has its
+  bond back. A disputer has its own back.
+- **The loop**: a note that pays a watched key waits for a reserve held by a withdrawal; the loop voids the withdrawal by
+  that note (job `keep`), and applies the note at the next round. The watch and the Indexer read the void: the reserve
+  again, the note or the order as it is. The tool: `reserve void-withdrawal --statement S --note N | --order O`.
+- **The loop liquidates on this form** (job `liquidate`, the participant's own loop) as on a bilateral position: the
+  other side, in the position, at the newest grid reading of its market where it stands below its maintenance less the
+  tolerance with its whole gain counted (`Either::ends_by`), the watched side's time passed, its bond within
+  `--bond-max`. A side behind is never liquidated in the position.
+
+**Tested.** `either_engine::a_withdrawal_is_voided_by_what_waits_for_its_reserve` (B's end wrote a note of A's reserve; A
+states a withdrawal after it; the note voids it, half the bond to who showed it; the note then applied, the rows empty;
+a second withdrawal, disputed, voided by A's order placed after it, the owner's bond and the disputer's back; the reserve
+written otherwise and an order of another key refused at the script). `either_cli::a_part_withdrawn_while_a_leg_is_open`
+(the void by A's order at the command line). `either_watch_cli::the_loop_liquidates_a_side_in_the_position` (nothing
+at 10 KAS; at 13 KAS A's loop states B's liquidation).
+
+**The library**: 108 names, 110 outputs at one copy, 10 KAS a copy (9.87 at the tool's rule); a genesis at 9 KAS is
+still one a block takes and at 8 KAS is not.
+
+### Next, and how (after the void and the liquidation)
+
+Each of these is a step of its own, the watch, the Indexer and the tool following it in the same step.
+
+- **Several legs in one position of this form** (merge, net, the many-leg end and payer). The model first: `Either`
+  takes one to four legs (a reserve has four rows), its count `k + K_A kA + K_B kB`; `Either::ended` already sums the
+  gain and the asked worth over the trace's rows, and asks `rows.len() == legs.len()` in place of one. Then four twins:
+  `KpfBiStateBehind` and `KpfBiAnswerCloseBehind` of `k` rows (the end's arithmetic over the trace, as
+  `KpfBiAnswerClose` does for 183 bytes; measure the stack and split the answer per row where it passes 244, as the
+  row's answers are split in the 183 form); `KpfBiMergeBehind` (two positions of the same two keys, the same two ids and
+  terms: the legs joined, the margins added, the reserves untouched, since each leg is already in its reserve's row;
+  by nobody's signature where both are of one way, by both otherwise, as `KpfBiMerge`); `KpfBiNetBehind` (two
+  opposite legs of one market in one position set off: where a side is behind, its reserve's row loses twice the
+  units set off in its gross, so the net spends that reserve beside the position, by the rules of `KpfBiNet`: who
+  signs, the hold and the turn; a lower gross only lowers what the reserve is asked, and the reserve's owner signs
+  the net or it is the turn's); and `KpfResApplyLeftManyBilateral` (a note of `k` legs, its root their chain, each leg
+  leaving its row). A merged position is never made before its end can be answered: the four go in one step.
+- **The holding fee on this form**: the 129-byte fee leg in a 249 position (`Either::file_bytes` with the fee's two
+  pushes, as `position_bytes` writes them), the fee books' match twin `KpfOrderMatchBehindFee` (the clock the later of
+  the two orders' landings), the end's gain with the fee owed to the stated time; where the payer is behind, the fee
+  is counted in its reserve as a bound in its basis (B.5); with either side free to close its own legs at any time,
+  the bound is the fee to the payer's next possible end, a stated close's dispute period and the max delay from now,
+  re-written at each entry and leaving with the leg, so no end of 30 days is needed. `--fee-bps` through the one
+  reader.
+- **A hand-over and an offered side** under RE-3 and RE-5: twins of `KpfBiHandOver`, `KpfOfferPlaceBilateral` and
+  `KpfOfferTakeBilateral` typed for 249 bytes; the incoming side's switch only as the staying side's order bit allows
+  (a side that took tag 26 faces only a side in the position); the leaver behind paid into its reserve by a note
+  with the leg (the reserve's row loses the leg, the incoming reserve's row gains it by its own take beside its
+  owner's order).
+- **A reserve below its requirement**: in place of a call, a statement of a shortfall by any counterparty (a twin of
+  `KpfResStateBilateral` for kind 11 whose outputs are held: the reserve again, called, and the call's object),
+  answered by `KpfResAnswerCall`; under it a winner's legs leave at the payer's note (RE-4), a claim owed to the
+  reserve voids its withdrawals (the void above, by a claim), and what it holds is shared by the call's rule
+  (`KpfResCallPay`'s pro rata of the 171 family) rather than first come.
