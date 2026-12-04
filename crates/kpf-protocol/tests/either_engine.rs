@@ -818,7 +818,7 @@ fn built_scripts_unchanged() {
     }
 }
 
-const DEFAULT_MANIFEST: &str = "c19c169b0d702e4337b202315a8dd7ca82910cd7ce0a43b79045c264a081ece4";
+const DEFAULT_MANIFEST: &str = "31565097064f283d863c178fcc774734231f78c497f4b4f2645ed361b8eeceeb";
 const BILATERAL_MANIFEST: &str = "421e0861c840fe9aaa5fe9065fee910661cd53a0c349debe595c261f8627e46f";
 
 // ---------------------------------------------------------------- an addition, and a close by both
