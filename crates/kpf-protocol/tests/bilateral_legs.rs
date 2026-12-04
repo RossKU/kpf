@@ -172,6 +172,8 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
+    // (A library of the nine of a reserve on either side too: 1,040 KAS at 10 KAS a copy.)
+    let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
     let (g, lib) = bilateral_lib_genesis(1, 10 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
@@ -1845,18 +1847,18 @@ fn legs_match_mark() {
 #[test]
 fn two3_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 93);
+    assert_eq!(bilateral_lib_names().len(), 102);
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 93"), w.lib);
     let funds = vec![fund_at(xk(&w.f), 1_800, 6_000)];
-    let (g8, _) = bilateral_lib_genesis(1, 8 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 8 KAS a copy");
-    let s8 = ok("a library at 8 KAS a copy", &g8, &w.keys);
-    println!("a library of 93 at 8 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
+    let (g8, _) = bilateral_lib_genesis(1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 9 KAS a copy");
+    let s8 = ok("a library at 9 KAS a copy", &g8, &w.keys);
+    println!("a library of 102 at 9 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
     assert!(s8.mass.storage <= 500_000);
-    let r7 = bilateral_lib_genesis(1, 7 * KAS as u64, None, w.payer(&w.f, &funds));
+    let r7 = bilateral_lib_genesis(1, 8 * KAS as u64, None, w.payer(&w.f, &funds));
     let at7 = r7.map(|(g, _)| run(&g, &w.keys).map(|s| s.mass.storage));
-    println!("at 7 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
-    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 7 KAS a copy the genesis of 93 is more storage mass than a block takes");
+    println!("at 8 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
+    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 8 KAS a copy the genesis of 102 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_919, 2_189, 3_298, 1_599, 701, 2_445, 3_843, 1_789, 1_196], "the compiled sizes of the fourteen, as they were");
     let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
@@ -1885,6 +1887,8 @@ fn two3_library() {
 fn one_attestation_two_libraries() {
     let w = world();
     let funds = vec![fund_at(xk(&w.f), 1_900, 6_000)];
+    // (A library of the nine of a reserve on either side too: 1,040 KAS at 10 KAS a copy.)
+    let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
     let (g2, lib2) = bilateral_lib_genesis(1, 10 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a second library");
     let gs2 = ok("the second library", &g2, &w.keys);
     assert_ne!(lib2, w.lib);

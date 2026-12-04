@@ -164,6 +164,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
     let (mut rows, mut aside): (Vec<BookRow>, Vec<String>) = (vec![], vec![]);
     if form != "reserve-backed" {
         crate::bilateral_cmds::book_rows(a, &mut rows, &mut aside)?;
+        crate::either_cmds::book_rows(a, &mut rows, &mut aside)?;
     }
     if form != "bilateral" {
         for r in &reserves {

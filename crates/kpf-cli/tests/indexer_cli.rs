@@ -230,7 +230,7 @@ fn the_indexer_keeps_a_bilateral_registry_and_the_delegate_learns_from_it() {
     let cursor: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/cursor.json")).unwrap()).unwrap();
     assert_eq!(cursor["hash"], "c0", "it begins at the present");
     assert_eq!(files(&d2, "bilateral-anchor").len(), 4, "the four anchors");
-    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 94, "a copy of each of the 93, two of KpfPriceCite");
+    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 104, "a copy of each of the 102, two of KpfPriceCite");
     // The node after the chain, accepted in `c1`; a delegate of A, begun with no file, listening, with the Indexer on its
     // connection.
     let mut all = genesis_txs.clone();

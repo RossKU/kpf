@@ -28,8 +28,11 @@ pub const FLAGS_TAKEN: &str = "(the help's test: every option given is one this 
 
 /// Whether `--name` takes no value.
 pub fn is_switch(name: &str) -> bool {
-    SWITCHES.contains(&name) || BILATERAL_SWITCHES.contains(&name)
+    SWITCHES.contains(&name) || BILATERAL_SWITCHES.contains(&name) || EITHER_SWITCHES.contains(&name)
 }
+
+/// The switches of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9).
+const EITHER_SWITCHES: &[&str] = &["takes-behind", "coins-only"];
 
 /// The switches of the bilateral form's commands.
 const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest"];

@@ -10,10 +10,9 @@ use kaspa_consensus_core::Hash;
 use silverscript_abi::ArtifactValue;
 
 use crate::bilateral::{BilateralTerms, PosWithdraw, Pointed, Statement};
-use crate::bilateral_build::{bilateral_lib_genesis_of, bilateral_lib_names, bilateral_script_spk, copy_in, head, keep_out, point_args, point_ends, slot_in};
+use crate::bilateral_build::{copy_in, head, keep_out, point_args, point_ends, slot_in};
 use crate::cross::XLeg;
 use crate::either::*;
-use crate::either_artifacts::EITHER;
 use crate::error::{invalid, Error, Result};
 use crate::oracle_build::{OBuilt, ODraft, OLive};
 use crate::reserve::Reserve;
@@ -31,31 +30,15 @@ fn bv(b: Vec<u8>) -> Arg {
     Arg::V(ArtifactValue::Bytes(b))
 }
 
-/// The scripts of a library with the bilateral family and the nine, in the order its genesis writes them, the take
-/// twice: a match of two sides behind runs two copies of it (RE-10).
-pub fn either_lib_names() -> Vec<&'static str> {
-    let mut v = bilateral_lib_names();
-    v.extend(EITHER);
-    v.push("KpfResTakeLeg");
-    v
-}
-
-/// Such a library's genesis (as `bilateral_lib_genesis`).
+/// The library of the bilateral family holds the nine (`bilateral_lib_names`), and with one copy of each, a second
+/// copy of the take: a match of two sides behind runs two (RE-10). Its genesis is `bilateral_lib_genesis`.
 pub fn either_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
-    bilateral_lib_genesis_of(&either_lib_names(), copies, script_value, committee, p)
+    crate::bilateral_build::bilateral_lib_genesis(copies, script_value, committee, p)
 }
 
-/// The copies of the scripts a genesis (or a copy) transaction wrote, the nine among them, as live UTXOs.
+/// The copies of the scripts a genesis (or a copy) transaction wrote, the nine among them (`bilateral_lib_scripts`).
 pub fn either_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
-    let mut names = either_lib_names();
-    names.dedup();
-    let spks: Vec<(&'static str, kaspa_consensus_core::tx::ScriptPublicKey)> = names.iter().filter_map(|n| bilateral_script_spk(n).ok().map(|s| (*n, s))).collect();
-    let mut v = vec![];
-    for (i, o) in b.outputs.iter().enumerate() {
-        let (Some(c), Some((name, _))) = (&o.covenant, spks.iter().find(|(_, s)| *s == o.script_public_key)) else { continue };
-        v.push(OLive { s: *name, value: o.value, id: Some(c.covenant_id), op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: b.id(), index: i as u32 }, daa });
-    }
-    v
+    crate::bilateral_build::bilateral_lib_scripts(b, daa)
 }
 
 /// `KpfResOpenBilateral.open`: `owner` opens a reserve through a bilateral anchor (tag 28), holding `held`. Output 0 the

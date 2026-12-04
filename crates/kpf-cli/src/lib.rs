@@ -19,6 +19,7 @@ pub mod node;
 pub mod report;
 pub mod tcmds;
 pub mod bilateral_cmds;
+mod either_cmds;
 pub mod bwatch;
 mod bsync;
 mod reserve_cmds;
@@ -515,6 +516,7 @@ fn run_one(a: &Args) -> Result<(), String> {
     if a.has("help") || a.command.is_empty() || a.command == "help" {
         print!("{HELP}");
         print!("{}", bilateral_cmds::HELP);
+        print!("{}", either_cmds::HELP);
         return Ok(());
     }
     let cmd = a.command.as_str();
@@ -530,6 +532,11 @@ fn run_one(a: &Args) -> Result<(), String> {
         } else {
             format!("unknown command `{cmd}` (try `kpf help`)")
         });
+    }
+    // (A file of a position with a side behind a reserve, and its orders, reserves and notes: the first piece of
+    // docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
+    if let Some(r) = either_cmds::route(cmd, a) {
+        return r;
     }
     match cmd {
         // The one entrance (docs/DESIGN-SWITCHES.md, Part A): `--reserve FILE` a reserve-backed position under that

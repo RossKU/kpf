@@ -232,6 +232,59 @@ impl Either {
         Either { x: self.x.bound(kind, side, t0), ..self.clone() }
     }
 
+    /// What a file keeps of it: the terms (90 bytes), the one leg (111) and the moving part (249).
+    pub fn file_bytes(&self) -> Vec<u8> {
+        [self.x.terms(), leg_bytes(&self.x.legs[0]), self.moving()].concat()
+    }
+
+    /// The position a file keeps, read back (refused where the bytes are not a position of this form).
+    pub fn from_file_bytes(b: &[u8]) -> Result<Either> {
+        let bad = |why: &str| Error::Decode(format!("not a position with a side behind a reserve: {why}"));
+        if b.len() != 90 + 111 + EITHER_MOVING_LEN {
+            return Err(bad("it is 450 bytes"));
+        }
+        let t = crate::bilateral::terms_read(&b[..90]).ok_or_else(|| bad("the terms"))?;
+        let v = |at: usize| crate::state::int8(&b[at..at + 8]);
+        let k = |at: usize| -> [u8; 32] { b[at..at + 32].try_into().expect("32") };
+        let leg = XLeg { market: k(91), committee: k(124), scale: v(157), price_max: v(166), size: v(175), dir: v(184), entry: v(193) };
+        let m = 201;
+        let x = Bilateral {
+            t,
+            legs: vec![leg],
+            a_key: k(m + 1),
+            b_key: k(m + 34),
+            a_margin: v(m + 67),
+            b_margin: v(m + 76),
+            cooldown: v(m + 85),
+            dispute_period: v(m + 103),
+            bond_bps: v(m + 112),
+            a_counter_margin: v(m + 121),
+            b_counter_margin: v(m + 130),
+            a_price: v(m + 139),
+            b_price: v(m + 148),
+            count: v(m + 157),
+            a_cooldown: v(m + 166),
+            b_cooldown: v(m + 175),
+            fees: vec![],
+        };
+        let p = Either { x, sid_a: k(m + 184), sid_b: k(m + 217) };
+        if p.file_bytes() != b || v(m + 94) != t.late_daa {
+            return Err(bad("its bytes"));
+        }
+        p.check()?;
+        Ok(p)
+    }
+}
+
+impl EitherOrder {
+    /// An order read back from its terms' hash, its owner, its reserve and its nine numbers (81 bytes).
+    pub fn from_parts(tpl: [u8; 32], owner: [u8; 32], sid: [u8; 32], numbers: &[u8]) -> Result<EitherOrder> {
+        if numbers.len() != 81 || (0..9).any(|i| numbers[9 * i] != 0x08) {
+            return no("an order's nine numbers are nine pushes of 8 bytes");
+        }
+        let v = |i: usize| crate::state::int8(&numbers[9 * i + 1..9 * i + 9]);
+        Ok(EitherOrder { tpl, owner, sid, direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8) })
+    }
 }
 
 // ---------------------------------------------------------------- the match
