@@ -280,6 +280,65 @@ it is `push(side B's key)` and nothing more.
 
 Other kinds are named in the script that writes them.
 
+## A position with a switch a side (249 bytes)
+
+Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md` (9.2 and its "As built" sections). The moving part is a bilateral
+position's 183 bytes and two pushes; "the form is the length", so every script typed 249 refuses 183 and the reverse.
+
+| Bytes | At | What |
+|---|---|---|
+| 0..66 | | `push(A key)`, `push(B key)`: the long order's owner and the short's (a side behind: its reserve's owner) |
+| 66..84 | 67, 76 | A's and B's margins; nothing for a side behind |
+| 84..120 | 85, 94, 103, 112 | the position cooldown, the max delay, the dispute period, the bond rate |
+| 120..138 | 121, 130 | A's and B's asks: the counter margin each asked of the other (the bond reads it where a side is behind) |
+| 138..156 | 139, 148 | the prices promised: always the sentinels, 0 for A and `MARGIN_MAX` for B |
+| 156..165 | 157 | the count: `n + 1000 m + 2000 f + 10000 kA + 20000 kB` (below) |
+| 165..183 | 166, 175 | A's and B's side cooldowns |
+| 183..216 | | `push(sid A)`: the reserve behind side A, or 32 zero bytes where A is in the position |
+| 216..249 | | `push(sid B)`: the same for side B |
+
+- **The count**: `n` the legs (1 to 6); `m` 1 where the position carries the mark (every order behind it let it be
+  merged across markets: its legs may then be of up to four markets of one committee); `f` 1 under the flag of a holding
+  fee (a leg of 129 bytes); `kA` (`kB`) 1 where side A's (B's) order took a side behind. Only a match writes `m`; the
+  flag stays once a fee leg was there.
+- **At least one id is not zero, and the two are not the same.** A side behind keeps no margin; the output holds the
+  margins and 1 KAS (`BEHIND_LEAST`) for each side behind, the least its end's note holds.
+- **The fixed part**: of one leg `blake2b(terms(90) + push(root))`, as a bilateral position; of several legs
+  `blake2b(terms + push(root) + i9(34))`, so that no script of one leg rebuilds a position of several, nor the reverse.
+
+**An order of tag 32**: `blake2b(i9(32) + push(tpl) + push(owner) + push(sid) + i9(direction) + i9(left) + i9(price) +
+i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry))`. `sid` the reserve behind its side
+or 32 zero bytes; the direction 1 or 2 (the other side in the position), 21 or 22 (the other side may be behind), 10
+more with the mark; a side behind's margin holds a least for each position it may enter. Through a bilateral anchor.
+
+**A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
+i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee), 32 zero bytes with
+no leg (a claim, or coins brought to a reserve); `side` 1 or 2, the side the reserve backs (0 with no leg); `payee` 32
+zero bytes (`asked` is paid to `key`) or the reserve `asked` is paid into; `key` the key paid, or the key a claim is to,
+or 32 zero bytes where what it asks is owed to this reserve by another reserve's payer. A claim's `side` holds what a
+call has paid of it. What the note's output holds beyond the applier's 0.2 KAS (and beyond a side's least where a
+reserve is paid) goes into the reserve.
+
+**A reserve of a bilateral registry**: a reserve's 171 bytes, 420 bytes of rows and 69 of ledger, opened by
+`KpfResOpenBilateral` with a dispute period of nothing (nothing is stated on it but its call, whose outputs the script
+writes). Where this form reads it otherwise than the 171 family:
+
+| Bytes | At | What |
+|---|---|---|
+| 84..93 | 85 | what claims owe this reserve (in the 171 family, its time): counted up by a payer that takes a winner's legs out with something still owed to it, down by a share paid in (below nothing where the coins come first); the owner's withdrawal refuses while it is above nothing, and `forgo` writes it off |
+| 121..129 | 121 | the basis, of three uses: what its legs were entered at (a long leg above nothing, a short below; a short leg leaves rounded up), thirty days of every holding fee it pays, and what it still owes on claims (what it owes less what a call paid them), so that the built answer of a call counts it |
+| 130..138 | 130 | the call time: not nothing while called (a take, the take of a hand-over and the withdrawal refuse it) |
+
+Its rows are four, one market each (market, scale, limit; their net and gross units, what their legs were entered at).
+The owner's withdrawal keeps the basis and each row's short units worth at its market's limit.
+
+**A call of such a reserve** (`KpfResStateShortBilateral`, kind 11) says a trace of 184 bytes and 56 a price: nothing
+for an amount, the list's length, the list (each price: its market, its limit, a day of nothing, the price; in the
+list's order, no market twice), the count 4, and four rows of 40 bytes (its place, its price's place, and the three sums
+up to it: what the net units are worth, what the gross units are worth, what side B's net units are worth, signed: a reserve reads itself as side B).
+A row that adds nothing to the gross worth names the first entry. The statement binds `blake2b(said)`; its outputs are
+the reserve called and `blake2b(i9(12) + push(sid) + i9(11) + i9(t0) + push(blake2b(list)))`, the call.
+
 ## What a script of positions does not open
 
 The scripts of a position are typed for a moving part of 138 bytes. A reserve-backed position is

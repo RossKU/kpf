@@ -1,0 +1,31 @@
+# KpfResApplyLeftBilateral, KpfResApplyLeftManyBilateral, KpfResApplyLeftFeeBilateral
+
+Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.6, 9.4 item 9, "Several legs", "The holding fee", "A reserve that
+cannot pay in full", "Corrections of review T40" (T40-2) and "Legs of several markets (as built)". Layouts:
+`docs/spec/forms.md` ("A note of kind 33", "A reserve of a bilateral registry").
+
+The payers: a note of kind 33 applied to the reserve it names, by anyone. One leg or a claim (no leg) by the first, two
+to six legs by the second, one to six legs of which one at the least carries a holding fee (129 bytes, bit i of `mask`)
+by the third. Each is shown the legs and holds them to the note's root.
+
+**The legs leave.** Each leg leaves its market's row of the reserve from the side the note names (`+size` where that
+side is long in the leg): its units leave the row's net, its size the row's gross (not below nothing), and what it was
+entered at leaves the basis (a short leg rounded up: review T40-2); a row left with nothing is written empty; the gross
+sum loses the sizes. The rows are shown two bits a leg, the first leg's lowest (one leg: its row), so a note of several
+markets leaves up to four rows. The fee twin takes each fee's thirty days out of the basis where the side the reserve
+backs pays it.
+
+**The coins.** What the note holds less 0.2 KAS (the applier's), and less a side's least where a reserve is paid, comes
+into the reserve. What it asks is paid as far as the reserve holds: to `key` at the output `outputs.length - 1 - 4j`, or
+into the payee's reserve by a note of that reserve with the same legs and the other side, no key, asking what is still
+owed it, so that the winner's legs leave at once (RE-4). The rest is a claim (a note with no leg) to the key or the
+payee, counted in what the reserve owes and in its basis (so a call counts it). **Under a call** a note that asks the
+reserve pays nothing and its whole ask is a claim; one that brings coins comes in as always. A note with no key is of
+another reserve's payer: with legs, what it asks is owed to this reserve (counted at 85, where a reserve of this form
+keeps its time, which keeps its owner from withdrawing while above nothing); with none, coins towards it, the count
+going below nothing where the coins come before the note that counted them (review T41-5: in either order it ends
+where it should). A claim of a reserve not called
+is applied by the first payer as far as the reserve holds; a claim of a called reserve is the call's pay's.
+
+**Sizes and stack.** `KpfResApplyLeftBilateral` 2,647 bytes, 116 of 244; `KpfResApplyLeftManyBilateral` 4,907 (3,599
+before the rows a leg), 121; `KpfResApplyLeftFeeBilateral` 6,397 (5,095), 124.

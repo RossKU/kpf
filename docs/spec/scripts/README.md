@@ -7,6 +7,16 @@ the reviews found, as it was written, with its review ids. A script links to its
 `KpfStmtDisputePoint.md`, `KpfBackedOpenLeg.md`, `KpfBackedAnswerRow.md`, `KpfBackedDepositToken.md`). The layouts every script
 opens are `docs/spec/forms.md`.
 
+**The position with a switch a side** (249 bytes, `docs/DESIGN-RESERVE-EITHER-SIDE.md`; its layouts in `forms.md`, "A
+position with a switch a side"): one page a script or a group of twins, written from the scripts' headers and the paper
+on 5 December 2026 (each script's header names the paper, not its page). `KpfResOpenBilateral.md`;
+`KpfOrderPlaceBehind.md` (and the cancel); `KpfOrderMatchBehind.md` (and its fee twin); `KpfResTakeLeg.md` (the take of
+a match, its fee twin, the take of a hand-over); `KpfBiStateBehind.md` (and the twin of several legs);
+`KpfBiAnswerCloseBehind.md` (the end's two answers and the price's three); `KpfBiCloseBothBehind.md` (the close by both,
+its twin, the addition); `KpfBiMergeBehind.md` (the merges and the nets); `KpfResApplyLeftBilateral.md` (the three
+payers); `KpfResWithdrawBilateral.md`; `KpfBiHandOverBehind.md` (and the taking of an offered side);
+`KpfResStateShortBilateral.md` (the call, its close and its pay).
+
 ## What the rewrite found
 
 The comments were rewritten against the code, by six readers, comment-only. Where an old

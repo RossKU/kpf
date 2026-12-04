@@ -3067,3 +3067,16 @@ the creditors' pool.
 
 **Next, and how.** The short pages of this form's scripts (`docs/spec/scripts/`) and `docs/spec/forms.md`'s layout of
 the 249 bytes; then a review at the engine of several markets and these corrections; then testnet-10.
+
+## The pages of this form's scripts (as built, 5 December 2026)
+
+A reader of the scripts' archive now meets this form's pages beside the earlier families': `docs/spec/scripts/`, twelve
+pages for the 31 scripts (one a script or a group of twins, listed in that folder's README), written from the scripts'
+headers and this paper, each with its measured size and deepest stack; and `docs/spec/forms.md`, "A position with a
+switch a side (249 bytes)": the moving part and its count, an order of tag 32, a note of kind 33, a reserve of a
+bilateral registry (its bytes 84..93, its basis of three uses, its call time) and a call's trace. Words only.
+
+**Next, and how.** A review at the engine of legs of several markets and the corrections of review T41; then testnet-10,
+where a node shows whether it relays the transactions measured here (a call close of both sides behind with the other
+reserve shown, 8,079 bytes; a call statement whose script is now 3,254 bytes; a note of six legs applied by the payers
+grown to 4,907 and 6,397 bytes).

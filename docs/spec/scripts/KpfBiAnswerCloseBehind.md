@@ -1,0 +1,27 @@
+# KpfBiAnswerCloseBehind, KpfBiAnswerCloseLegsBehind, KpfBiAnswerPriceBehind and its twins
+
+Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 9.4 items 7 and 8, 9.5, "Several legs", "The holding fee" and "Legs of
+several markets (as built)". Layouts: `docs/spec/forms.md`.
+
+The answers of a disputed statement on a position of 249 bytes. The rows (odd points) are the built `KpfStmtAnswerRow`'s
+and its fee twin's (they take the position's hash); the dispute, the application, the lapse and the void are the built
+ones.
+
+**The end (point 0).** `KpfBiAnswerClose`'s arguments with the 249 bytes; the verdict is 1 where the end of 9.5 is the
+stated one exactly (the outputs' hash). For a side `s` in the position: `mine = m_s + gain_s` (its **whole** gain,
+RE-2), `lo = rate_up(w_s, mmr - g) + e_s`, `line = rate_up(w_s, mmr + g) + e_s`; a close by a side in the position
+always stands, with the liquidation fee into the other side's reserve where `mine < line`; a close by a side behind
+always stands, for nothing; a liquidation of a side in the position stands where `mine < lo`; a side behind is never
+liquidated. One side behind: `asked = max(gain_p, 0)`, the note holds `L + c` (`c` what `p` pays, its loss and the fee,
+as far as its margin goes), `p`'s due to its key from 0.1 KAS. Both behind: the loser's note asks the gain, payee the
+winner's reserve, holding `2L` (side B's note where A's gain is nothing or more). The twin of several legs reads a trace
+of n rows, its last row summing every leg; the liquidation fee is the rate of the greater notional of all of them.
+
+**The prices (even points).** `KpfBiAnswerPrice` of a position of 249 bytes, typed 249 and read only to hash it, the
+citation's address a constant (`CITE_SPK`). Row i's price is answered against leg i's committee and market: a position
+of several markets is answered by one committee note a market at one grid time. Twins: of several legs (the mark 34 in
+the fixed part) and of a leg with a holding fee (129 bytes; one leg or several, chosen by the count).
+
+**Sizes and stack.** `KpfBiAnswerCloseBehind` 2,871 bytes, 112 of 244; `KpfBiAnswerCloseLegsBehind` 2,961, 121;
+`KpfBiAnswerPriceBehind` 1,599, 111; `KpfBiAnswerPriceLegsBehind` 1,612, 113; `KpfBiAnswerPriceHoldingFeeBehind`
+1,636, 112.
