@@ -1933,3 +1933,71 @@ A library of 113 written before the six twins still reads: of the six, all or no
 - **The rounding of a net's pieces** leaves at most thirty sompi of a fee's bound in the basis for good (a day's fee of
   the whole less the piece's and the rest's, rounded down, times thirty): the basis reads high, never low.
 
+
+### Next, and how (after the holding fee)
+
+Not started here: each is a step as large as the fee's, and its builder had not the room to finish one whole. What the
+builder of the fee worked out for them, to build as written or better:
+
+**A hand-over and an offered side** (RE-3, RE-5). Three new scripts, one leg where a reserve takes (3.8):
+
+| Leaver | Newcomer | The transaction |
+|---|---|---|
+| in the position | in the position | the key changes, the margin stays (`KpfBiHandOver`'s rule, typed 249) |
+| in the position | behind | the leaver's margin back to its key; the newcomer brings a side's least; its reserve takes the leg |
+| behind | in the position | the newcomer brings the counter margin asked of the side or more; the leaver's reserve's note (kind 33, the position's root, its side, no payee, its key, asking nothing) holds the side's least and what the leaver is paid |
+| behind | behind | both |
+
+- `KpfResTakeHandOver` (from `KpfResTakeLeg`): spends the newcomer's reserve by its owner's signature (its leave, as the
+  order is at an entry); shown the terms, the one leg (111 or 129 bytes: a fee leg adds thirty days to the basis where
+  the side pays it), the position spent (`before`, at an input `jp` under the id, its count one leg, the side's id not
+  this reserve) and the one written (`after`, the id's first output: the side's id this reserve, its key the owner, its
+  margin nothing); the reserve's id rebuilt from the leg's committee, the terms and the position's periods; the gate of
+  an entry at the leg's entry; the reserve written as the id's last output (after the position and the leaver's note).
+  It counts no inputs of the id exactly (the script that spends the position does), only two or more. It holds no
+  other script's address, so no cycle: the two below hold its address (`TAKE_SPK`) and find it as the match finds its
+  take (`takeAt`).
+- `KpfBiHandOverBehind(TAKE_SPK)`: `handOver(who, ageb, slotLen, form(122: terms and root), moving, side, to, toSid,
+  margin, paid, ta, f, s, t)`. The fixed part from `form` and the mark of several legs where the count says so; the
+  side's places `33 s - 32` (key), `58 + 9 s` (margin), `157 + 9 s` (time), `151 + 33 s` (id); the staying side's bit
+  (`count / 10000`, bit 1 for A, bit 2 for B) where `toSid` is not nothing; a newcomer in the position brings `margin`
+  of at least the ask at `139 - 9 s`; the time as `KpfBiHandOver` writes it; both sign; the id's inputs `1 + nb`,
+  outputs `1 + lb + nb`, the position first; the leaver behind's note at the id's output 1 holding `BEHIND_LEAST +
+  paid`, the leaver in the position paid its margin at the output counted from the end; the position written with the
+  newcomer's key, margin, time and id, holding what it held less the leaver's margin or least and the newcomer's more.
+- `KpfOfferTakeBehind(TAKE_SPK)`: `KpfOfferTakeBilateral` typed 249 with the same four cells: the offer's note hashes
+  the 249 bytes with both margins, the position cooldown and the other side's time written as zeros
+  (`Either::offer_hash`); the leaver is paid `price + (m - base) + (note - gift)`, to its key, or into its reserve's
+  note beside the side's least; a newcomer behind adds nothing, needs `price >= base`, and the leaver's margin leaves
+  the position to it. `KpfOfferPlaceBilateral` serves as built (it never reads the position).
+- The model (`Either::handed`, `Either::offer_taken`, `Either::offer_hash`, `Either::offered`; the take is `take_fee`
+  at the leg's entry), the builders (`hand_over_behind`, `offer_take_behind`, a `Newcomer` with the reserve, its seed,
+  its row and the take's copy), the readers (`candidates` for the two on a position and for the take on a reserve, from
+  their arguments), the commands (`position hand-over --to KEY [--reserve MINE --take T | --margin KAS] [--paid KAS]`,
+  `offer place --position P --side`, `offer take --offer O --position P [--reserve MINE --take T | --delta KAS]`).
+- The library: 122 names, 125 outputs at one copy (the take of a hand-over needs no second copy): the tool's rule asks
+  11.2 KAS, so 12 KAS a copy; a genesis at 12 KAS is about 418,000 of 500,000 (c: 125 x 4 x 10^12 / 1.2 x 10^9).
+- Unsafe, to say: a leaver behind and a newcomer that collude pay the leaver's key beside the transaction and the note
+  nothing (5.4's class); a newcomer behind is gated at the leg's entry, not at the market.
+
+**A reserve that cannot pay in full** (RE-4; order and share, never first come). What the builder of the fee found:
+- **The statement must hold its outputs** (review T39: a statement whose outputs are chosen let anyone write anything
+  under the registry). So a shortfall is not a statement of free outputs: it is a twin of `KpfStmtState` for kind 11 of
+  this registry whose outputs the script writes itself: the reserve again with its call time written (129..138) and
+  nothing else of it changed, and the call's object; no note and no order. Its trace is the reserve's rows at the
+  committee's prices (answered by `KpfResAnswerRow` and `KpfResAnswerPrice` as for the 171 family), and its end is
+  answered by a twin of `KpfResAnswerCall` that reads what the reserve owes (`owed`) and its basis: what it holds less
+  what it owes is below the lower level of its rows at those prices, every fee bound counted (the basis holds them).
+- **Once called** (the call stood its dispute period): the take refuses it (it does already), the owner's withdrawal
+  refuses it (it does already), and the payers apply its notes as claims at one share: a winner's legs leave at the
+  payer's note (RE-4), a note that asks the called reserve writes a claim and pays nothing, and the share is paid once
+  no row has a unit, by a twin of `KpfResCallPay` that reads the claims of kind 33 (each claim's `asked` counted in the
+  reserve's `owed`, which the call's books, `paid1`, `owed2`, `paid2` of the 69 bytes, share as the 171 family does).
+  A note that pays into the called reserve (its winner's side) comes in as always and raises the share.
+- **Who closes**: every counterparty closes its own legs at any time already (9.5); under the call a close's note of
+  the called reserve is a claim. A call close by anyone at the call's prices (3.7's `KpfResCallCloseBehind`) is what
+  makes the order "by share": until every leg is out, nothing is paid, so no counterparty is paid first.
+- **What the owner is held to**: a claim owed to a reserve (a note into it not yet applied) keeps its owner from
+  withdrawing; today `owed` counts claims it owes, not claims owed to it, and the withdrawal already refuses while it
+  owes; a claim owed to it needs a number the withdrawal reads, to be placed beside the call's books (paid1, owed2, paid2)
+  without taking theirs.
