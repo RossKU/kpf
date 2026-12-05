@@ -1,11 +1,13 @@
 pragma silverscript ^0.1.0;
 
 // KpfResCallPayBilateral pays a claim of a called reserve of a bilateral
-// registry its share. While such a reserve is called, a note that asks it pays
-// nothing and the whole ask is a claim (KpfResApplyLeftBilateral and its
-// twins). Once no row of it has a unit, no note can ask it more, and every
-// claim is paid the same share of all it has held for them: never first come.
-// What comes into it later raises the share, and a claim is paid again.
+// registry its share. A reserve is called by the note it cannot pay
+// (KpfResApplyLeftBilateral and its twins); from then a note that asks it pays
+// nothing and the whole ask is a claim. Once no row of it has a unit, no note
+// can ask it more, and every claim is paid the same share of all it has held
+// for them: never first come. What comes into it later raises the share. What
+// a claim writes off is counted apart, so no share depends on the order the
+// claims are paid. The last claim paid or ended ends the call.
 //
 // Entries:
 //   pay(who, ageb, slotLen, terms, rows, gbook, moving, paid, payee, key,
@@ -17,8 +19,9 @@ pragma silverscript ^0.1.0;
 //       over what it owes, rounded down. A key is paid at its output; a
 //       reserve, by a note of it with no key and no leg that brings what is
 //       paid. The claim is spent where it is whole or ended, and written
-//       again with what it has been paid otherwise. KpfResCallPay.end ends
-//       the call once every claim is whole or ended.
+//       again with what it has been paid otherwise. A part below a note's
+//       least ends the claim, unsigned, where nothing is owed to the
+//       reserve.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -131,9 +134,11 @@ contract KpfResCallPayBilateral(int init_version) {
         // and what it has paid them. A claim's share is its part of that over
         // what is owed, rounded down, and no more than its amount. The part to
         // pay is the share less what it has been paid, within what the reserve
-        // holds and what its claims are still owed.
+        // holds and what its claims are still owed: what they ask less what
+        // was paid them and what they wrote off, counted at 28.
         int held = iAt(mv, 67);
         int d1 = iAt(gb, 10);
+        int d2 = iAt(gb, 28);
         int w = held + d1;
         int e = amount;
         if (w < owed) {
@@ -148,17 +153,19 @@ contract KpfResCallPayBilateral(int init_version) {
         }
         int p = e - paid;
         if (p > held) { p = held; }
-        if (p > owed - d1) { p = owed - d1; }
+        if (p > owed - d1 - d2) { p = owed - d1 - d2; }
         if (p < 0) { p = 0; }
         int whole = 0;
         if (paid + p == amount) { whole = 1; }
 
         // The end of a claim. Its key, signing the whole transaction, takes
         // its part with the claim's own coins, however small, the claim spent,
-        // and writes off the rest of it: what the reserve owes is that much
-        // less (so that a part below a note's least never holds
-        // a called reserve for good). Otherwise a part is paid where it is
-        // above nothing, and a ledger note's least where the claim stays.
+        // and writes off the rest of it. Unsigned, a part below a note's least
+        // that does not make the claim whole ends it the same way, where
+        // nothing is owed to the reserve (the count at 85 nothing or below):
+        // its rows empty, nothing comes into it by any rule, so the share is
+        // final. Otherwise a part is paid, a ledger note's least or more where
+        // the claim stays.
         int ends = 0;
         byte[] sg = byte[](s);
         require(sg.length == 65);
@@ -167,25 +174,40 @@ contract KpfResCallPayBilateral(int init_version) {
             require(byte[](payee) == z32);
             ends = 1;
         } else {
-            require(p > 0);
-            if (whole == 0) { require(p >= NOTE_MIN); }
+            if (whole == 0 && p < NOTE_MIN) {
+                require(iAt(mv, 85) <= 0);
+                ends = 1;
+            }
         }
         int off = 0;
         if (ends == 1) { off = amount - paid - p; }
 
         // The reserve again. It holds the part less, it has paid its claims
-        // the part more, it owes what was written off less, and its basis,
-        // which holds what it still owes them, both less.
-        gb = gb.slice(0, 9) + i9(d1 + p) + gb.slice(18, 69);
+        // the part more and written off the rest more, and its basis, which
+        // holds what it still owes them, both less. Where what was paid and
+        // written off is what its claims ask, the call ends: it is not
+        // called, owes nothing, and both counts are nothing.
+        int nd1 = d1 + p;
+        int nd2 = d2 + off;
+        int nowed = owed;
+        byte[] cm = mv.slice(130, 138);
+        if (nd1 + nd2 == owed) {
+            nd1 = 0;
+            nd2 = 0;
+            nowed = 0;
+            cm = z8;
+        }
+        gb = gb.slice(0, 9) + i9(nd1) + gb.slice(18, 27) + i9(nd2) + gb.slice(36, 69);
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[]((held - p) as byte[8]) + mv.slice(75, 76) + byte[]((owed - off) as byte[8]) + mv.slice(84, 121) + byte[]((iAt(mv, 121) - p - off) as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[]((held - p) as byte[8]) + mv.slice(75, 76) + byte[](nowed as byte[8]) + mv.slice(84, 121) + byte[]((iAt(mv, 121) - p - off) as byte[8]) + mv.slice(129, 130) + cm + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j].value - p);
 
         // The payment. A key is paid at an output past the places of the
         // inputs, counted from the last, with what the claim held where it is
-        // whole. A reserve is paid by a note of it with no key and no leg,
-        // the second output of the id, holding the part and a ledger note's
-        // least.
+        // whole or ended. A reserve is paid by a note of it with no key and no
+        // leg, the second output of the id, holding the part and a ledger
+        // note's least, and asking the part and what was written off, so that
+        // what the payee counts it is owed falls by both.
         int pr = 0;
         if (byte[](payee) == z32) {
             int due = p;
@@ -197,7 +219,7 @@ contract KpfResCallPayBilateral(int init_version) {
         } else {
             pr = 1;
             int c1 = OpCovOutputIdx(id, 1);
-            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(p))) + ns.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ns.slice(0, STATE_AT) + byte[](blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(0) + p33(byte[32](z32)) + p33(byte[32](z32)) + i9(p + off))) + ns.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c1].value >= p + NOTE_MIN);
         }
 

@@ -3,27 +3,21 @@
 //! files, as `either_cli.rs` builds it (dry runs, `--funding FILE`), and the loop (`executor run`) is run a round at a
 //! time on a folder of files, as `auditT41_cli.rs` runs it. No node.
 //!
-//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected".
+//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected". T42-1 is TURNED by
+//! the call written again (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again").
 
 use std::path::PathBuf;
 use std::process::Command;
 
-use kpf_protocol::bilateral::BilateralObj;
-use kpf_protocol::either::{short_read, EitherObj};
-use kpf_protocol::error::{from_hex, hex32, to_hex};
-use kpf_protocol::reserve::{Priced, Traced};
 use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
 
-/// T42-1 (critical), the loop's part. R (A's reserve, 300 KAS) is short 10 at 10 against B in the position; the market
-/// is at 10. Control: C's call at 100 KAS by the stock command is judged by A's loop and disputed at its price (point 5).
-/// The same call with an entry of a market no row of R has put first in its list (32 bytes of 0xff, every number the
-/// least), R's row naming the second entry, is taken by the script and read by the reader (`auditT42_either::t42_1_...`);
-/// A's loop, whose feed has a log of R's market alone (the only market R trades), judges the end and the rows (the rule's
-/// as said), then gives up at the first entry, "no log of its own", and disputes nothing: within the period, at its end
-/// and after it, it only alarms. The call then stands and is applied by anyone, and B closes at 100 and is paid all R
-/// held (the engine's test). As found; to turn when corrected.
+/// T42-1 (critical), the loop's part, TURNED: no statement lists prices for a whole reserve, so no entry can be put
+/// first in a list a loop must judge. R (A's reserve, 300 KAS) is short 10 at 10 against B in the position; the market
+/// is at 10. `reserve call` is refused in one line; anyone's close of R's position is refused while R is not called.
+/// B's close of its own position at 100 KAS (a gain of 900 KAS, which would call R) states one price, its own leg's: A's
+/// loop, its feed of R's market at 10, judges it WRONG at that price and disputes it within the period.
 #[test]
 fn t42_1_a_call_with_a_first_entry_no_loop_has_a_log_of_is_not_disputed() {
     let mut h = H::new("t42");
@@ -39,63 +33,30 @@ fn t42_1_a_call_with_a_first_entry_no_loop_has_a_log_of_is_not_disputed() {
     let long = h.obj(&d, "either-order", 30_200);
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+    let pos = h.obj(&d, "either-position", 30_300);
     let ra2 = h.obj(&d, "either-reserve", 30_300);
-    let (d, out) = h.build(&c, &["reserve", "call", "--reserve", &ra2, "--price", "100", "--t0", "30400", "--script", &s(&h, "KpfResStateShortBilateral")]);
-    assert!(out.contains("a call on reserve"), "{out}");
-    let st = h.obj(&d, "either-call", 30_450);
-
-    // The same call, an entry of a market no row has put first in its list.
-    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&st).unwrap()).unwrap();
-    let obj = BilateralObj::decode(&from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap();
-    let BilateralObj::Either(EitherObj::Call { r, seed, st: s0, said }) = obj else { panic!("a call's file") };
-    let mut t = Traced::read(&said).expect("a trace");
-    t.list.insert(0, Priced { market: [0xff; 32], limit: 100_000 * KAS as i64, day: 0, price: 10 * KAS as i64 });
-    t.e = 2;
-    t.rows[0].at = 1;
-    let said2 = t.said();
-    let (st2, _) = short_read(&r, &said2, s0.t0, s0.held, s0.stater_key).expect("the reader rebuilds it");
-    let forged = BilateralObj::Either(EitherObj::Call { r, seed, st: st2, said: said2 });
-    let lib_id = hex32(v["library"].as_str().unwrap()).unwrap();
-    v["bilateral"] = json!(to_hex(&forged.encode()));
-    v["redeem"] = json!(to_hex(&kpf_protocol::thin_artifacts::kit().object(&lib_id, &forged.hash())));
-    v["amount"] = json!(st2.held + st2.bond);
-    v["outpoint"] = json!({"txid": format!("{:064x}", 0x7442_0001u64), "index": 0});
-    let forged_file = h.p("forged-either-call.json");
-    std::fs::write(&forged_file, serde_json::to_string_pretty(&v).unwrap()).unwrap();
-    h.ok(&["show", "--object", &forged_file]);
-
+    let err = h.refused(&c, &["reserve", "call", "--reserve", &ra2, "--price", "100", "--t0", "30400"]);
+    assert!(err.contains("called by the note it cannot pay"), "{err}");
+    let err = h.refused(&c, &["position", "close", "--position", &pos, "--side", "b", "--price", "100", "--t0", "30400", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(err.contains("REFUSED") && err.contains("called"), "anyone's close of a reserve not called: {err}");
+    let (d, out) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "100", "--t0", "30400", "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(out.contains("asks 900 KAS"), "{out}");
+    let st = h.obj(&d, "either-statement", 30_410);
     let feed = h.p("feed.log");
     std::fs::write(&feed, format!("{}\n", json!({"tick": 30400, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
     let feed_arg = format!("{market}={feed}");
     let coins = h.funding_at(1_000, 30_000);
-    let round = |h: &H, w: &str, daa: &str| -> String { h.ok(&["executor", "run", "--dir", w, "--watch-for", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", daa, "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", w, "--feed-log", &feed_arg]) };
-    let folder = |h: &H, name: &str, files: &[&str]| -> String {
-        let w = h.p(name);
-        std::fs::create_dir_all(&w).unwrap();
-        for f in files {
-            std::fs::copy(f, format!("{w}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
-        }
-        w
-    };
-    let made = |w: &str| -> usize { std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.filter(|e| e.as_ref().unwrap().path().display().to_string().ends_with("-tx.json")).count()).unwrap_or(0) };
-
-    // Control: the stock call at 100, disputed by A's loop at its price.
-    let wc = folder(&h, "wc", &[&st, &ra2]);
-    let out = round(&h, &wc, "30460");
-    assert!(out.contains("dispute: the point 5 of the call"), "the control: A's loop disputes the price: {out}");
-    assert_eq!(made(&wc), 1);
-
-    // The call with the first entry: within its period, at its last time to dispute and after it, A's loop disputes
-    // nothing; it alarms that the call's price is not judged.
-    for (name, daa) in [("wf1", "30460"), ("wf2", "30990"), ("wf3", "31200")] {
-        let w = folder(&h, name, &[&forged_file, &ra2]);
-        let out = round(&h, &w, daa);
-        println!("A's loop at DAA {daa}:\n{}", out.lines().filter(|l| l.contains("call") || l.contains("alarm") || l.contains("ALARM")).collect::<Vec<_>>().join("\n"));
-        assert!(out.contains("has no log of its own") && out.contains("the call's price is not judged"), "the alarm, every round: {out}");
-        assert!(!out.contains("dispute: ") && !out.contains("WRONG: a call"), "A's loop disputes nothing: {out}");
-        assert_eq!(made(&w), 0, "no transaction: {out}");
+    let w = h.p("wa");
+    std::fs::create_dir_all(&w).unwrap();
+    for f in [&st, &ra2] {
+        std::fs::copy(f, format!("{w}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
     }
-    drop(h);
+    let out = h.ok(&["executor", "run", "--dir", &w, "--watch-for", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "30460", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg]);
+    assert!(out.contains("WRONG") && out.contains("(point 2)"), "A's loop judges B's close at its own leg's price: {out}");
+    let made = std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.filter(|e| e.as_ref().unwrap().path().display().to_string().ends_with("-tx.json")).count()).unwrap_or(0);
+    assert!(made >= 1, "the dispute: {out}");
+    let _: Option<Value> = None;
+    let _ = KAS;
 }
 
 struct H {
@@ -114,6 +75,14 @@ struct Lib {
     anchors: Vec<String>,
 }
 impl H {
+    fn refused(&mut self, funder: &str, args: &[&str]) -> String {
+        let fund = self.funding_at(100_000, 0);
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund]);
+        let (ok, out, err) = self.run(&a);
+        assert!(!ok, "kpf {a:?} should have failed:\n{out}");
+        err
+    }
     fn new(tag: &str) -> H {
         let dir = std::env::temp_dir().join(format!("kpf-audit-t42-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);

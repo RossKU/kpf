@@ -442,107 +442,98 @@ impl Rounds {
     }
 }
 
-/// The loop's duties on a call, from the transactions alone (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call at the
-/// command line, in the watch and in the Indexer"): every object a loop meets is the Indexer's, rebuilt from the chain,
-/// and every transaction a loop makes is put in the chain before the next round. A's reserve of 36 KAS backs A short
-/// 10 at 10 against B long in the position with 20 KAS.
-/// (1) C calls it at 10 KAS (`--force`: no call is due): B's delegate judges its end WRONG and disputes its point 0,
-///     and the next round answers it: the reserve again.
-/// (2) C calls it at 13 KAS while B's feed reads 10: B's delegate disputes its price; nobody answers, and past the
-///     period B's delegate lapses it: the reserve again.
-/// (3) The feed reads 13 and C calls it at 13: B's delegate finds it right and applies it once it stood, closes the
-///     position at the call's price (B's 20 KAS back to its key), applies the note (a claim of 30 KAS, nothing paid
-///     first) and pays B's claim its share, whole; A's delegate ends the call.
+/// The loop's duties on a called reserve, from the transactions alone (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call,
+/// written again"): every object a loop meets is the Indexer's, rebuilt from the chain, and every transaction a loop
+/// makes is put in the chain before the next round. A's reserve of 25 KAS backs A short 10 at 10 against B, and short 10
+/// at 10 against C, both long in the position with 20 KAS; the feed reads 13.
+/// (1) B closes at 13 by its own key; B's delegate applies the close once it stood, then its note: 30 KAS asked of what
+///     A's reserve holds free, so nothing is paid, the whole ask a claim, and the reserve CALLED.
+/// (2) C's delegate closes C's position by anyone's close of A's side (the funder stating it, A's reserve shown), at the
+///     newest grid reading; once it stood, applies it and its note: a claim too, A's rows empty.
+/// (3) Each delegate pays its claim its share (13.3 KAS each, never first come), then sweeps what is below a note's least;
+///     the last claim ends the call.
 #[test]
 fn the_loop_on_a_call_from_the_chain() {
     let mut h = H::new("call");
     let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
     let market = h.market();
-    let lib = h.lib(&funder, 4);
+    let lib = h.lib(&funder, 6);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let mut ch = Chain::new(&h, &lib, &market);
     let mut first = vec![];
-    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "36", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "25", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     first.push(tx_in(&d));
-    let ra = h.obj(&d, "either-reserve", 31_000);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
-    first.push(tx_in(&d));
-    let short = h.obj(&d, "either-order", 31_000);
-    let place2 = h.obj(&d, "script-KpfOrderPlaceBehind", 31_000);
-    let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &place2]);
-    first.push(tx_in(&d));
-    let long = h.obj(&d, "either-order", 31_000);
+    let mut ra = h.obj(&d, "either-reserve", 31_000);
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
-    let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
-    first.push(tx_in(&d));
+    for (i, who) in [&b, &c].into_iter().enumerate() {
+        let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1 + 2 * i], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+        first.push(tx_in(&d));
+        let short = h.obj(&d, "either-order", 31_000);
+        let (d, _) = h.build(who, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2 + 2 * i], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+        first.push(tx_in(&d));
+        let long = h.obj(&d, "either-order", 31_000);
+        let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+        first.push(tx_in(&d));
+        ra = h.obj(&d, "either-reserve", 31_000);
+    }
     ch.block(31_000, first);
-    assert_eq!(files(&ch.dir, "either-position").len(), 1);
-    let taken = read(&ch.one("either-reserve"))["redeem"].clone();
+    let positions = files(&ch.dir, "either-position");
+    assert_eq!(positions.len(), 2);
+    let err = h.refused(&c, &["reserve", "call", "--reserve", &ch.one("either-reserve"), "--price", "13", "--t0", "31100"]);
+    assert!(err.contains("called by the note it cannot pay"), "no call is stated on this form: {err}");
     let feed = h.p("feed.log");
     let line = |tick: u64, p: u64| json!({"tick": tick, "t": 1_700_000_000_000u64 + (tick - 31_000) * 100, "p": p}).to_string();
-    std::fs::write(&feed, format!("{}\n{}\n{}\n", line(31_100, 10), line(31_600, 10), line(33_000, 13))).unwrap();
+    std::fs::write(&feed, [31_100u64, 31_800].iter().map(|t| line(*t, 13)).collect::<Vec<_>>().join("\n") + "\n").unwrap();
     let mut rounds = Rounds { scripts: lib.dir.clone(), funder: funder.clone(), coins: h.funding_at(1_000, 30_000), feed: format!("{market}={feed}"), n: 0 };
-    let call_s = s(&h, "KpfResStateShortBilateral");
-    // (1) A call at 10 KAS, where none is due: refused, unless forced; its end judged WRONG, disputed, then answered.
-    let err = h.refused(&c, &["reserve", "call", "--reserve", &ch.one("either-reserve"), "--price", "10", "--t0", "31100", "--script", &call_s]);
-    assert!(err.contains("no call is due"), "{err}");
-    let (d, out) = h.build(&c, &["reserve", "call", "--reserve", &ch.one("either-reserve"), "--price", "10", "--t0", "31100", "--force", "--script", &call_s]);
-    assert!(out.contains("FORCED"), "{out}");
-    ch.block(31_100, vec![tx_in(&d)]);
-    ch.one("either-call");
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_120);
-    assert!(out.contains("WRONG: a call on reserve") && out.contains("(point 0)") && out.contains("dispute: the point 0 of the call"), "{out}");
-    ch.block(31_130, txs);
-    ch.one("either-call-pointed");
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_140);
-    assert!(out.contains("answer: the end of a call on reserve") && out.contains("WRONG: the reserve again"), "{out}");
-    ch.block(31_150, txs);
-    assert!(files(&ch.dir, "either-call-pointed").is_empty() && files(&ch.dir, "either-called").is_empty());
-    let r0 = ch.one("either-reserve");
-    assert_eq!(read(&r0)["redeem"], taken, "the reserve again, as the match left it");
-    // (2) A call at 13 KAS while the feed reads 10: disputed at its price; nobody answers; lapsed: the reserve again.
-    let (d, _) = h.build(&c, &["reserve", "call", "--reserve", &r0, "--price", "13", "--t0", "31600", "--script", &call_s]);
-    ch.block(31_600, vec![tx_in(&d)]);
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_620);
-    assert!(out.contains("WRONG: a call on reserve") && out.contains("beyond the tolerance and the margin from the feed"), "{out}");
-    ch.block(31_630, txs);
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_700);
-    assert!(txs.is_empty() && !out.contains("lapse:"), "the period is not over: {out}");
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 32_300);
-    assert!(out.contains("lapse: nobody answered the point") && out.contains("again, the stater's bond lost"), "{out}");
-    ch.block(32_310, txs);
-    assert!(files(&ch.dir, "either-call-pointed").is_empty());
-    let r1 = ch.one("either-reserve");
-    assert_eq!(read(&r1)["redeem"], taken, "the reserve again");
-    // (3) The feed at 13 KAS: the call is right; applied once it stood; the position closed at its price; the note a
-    // claim; the claim paid its share; the call ended by the owner's delegate.
-    let (d, _) = h.build(&c, &["reserve", "call", "--reserve", &r1, "--price", "13", "--t0", "33000", "--script", &call_s]);
-    ch.block(33_000, vec![tx_in(&d)]);
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 33_020);
-    assert!(!out.contains("WRONG") && txs.is_empty(), "a right call, not yet stood: {out}");
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 33_700);
-    assert!(out.contains("apply: the call") && out.contains("is called"), "{out}");
-    ch.block(33_710, txs);
-    ch.one("either-called");
-    let called = read(&ch.one("either-reserve"))["redeem"].clone();
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 33_720);
-    assert!(out.contains("call-close: ") && out.contains("asks 30 KAS"), "{out}");
-    ch.block(33_730, txs);
-    assert!(files(&ch.dir, "either-position").is_empty(), "the position closed");
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 33_740);
+    // (1) B's close at 13, by its own key (B's position is the one whose side A is B's key).
+    let state_s = s(&h, "KpfBiStateBehind");
+    let probe = h.p("probe");
+    let mut b_pos = None;
+    for p in &positions {
+        let fund = h.funding_at(100_000, 0);
+        let (ok, _, _) = h.run(&["position", "close", "--position", p, "--side", "a", "--price", "13", "--t0", "31100", "--script", &state_s, "--funder", &b, "--funding", &fund, "--out-dir", &probe]);
+        if ok {
+            b_pos = Some(p.clone());
+        }
+    }
+    let b_pos = b_pos.expect("B's position: its side A is B's key");
+    let (d, out) = h.build(&b, &["position", "close", "--position", &b_pos, "--side", "a", "--price", "13", "--t0", "31100", "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(out.contains("asks 30 KAS"), "{out}");
+    ch.block(31_110, vec![tx_in(&d)]);
+    let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_800);
+    assert!(out.contains("apply: "), "B's close stood: applied: {out}");
+    ch.block(31_810, txs);
+    let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_820);
     assert!(out.contains("apply-note: ") && out.contains("it pays 0 KAS; the rest, 30 KAS, a claim to the key"), "{out}");
-    ch.block(33_750, txs);
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 33_760);
-    assert!(out.contains("call-pay: the claim") && out.contains("is paid 30 KAS, its share"), "{out}");
-    ch.block(33_770, txs);
-    assert!(files(&ch.dir, "either-note").is_empty(), "the claim whole");
-    let (out, txs) = rounds.run(&h, &ch.dir, &b, 33_780);
-    assert!(txs.is_empty(), "B faces the reserve no more: {out}");
-    let (out, txs) = rounds.run(&h, &ch.dir, &a, 33_780);
-    assert!(out.contains("call-end: the call of reserve") && out.contains("every claim whole"), "{out}");
-    ch.block(33_790, txs);
-    assert!(files(&ch.dir, "either-called").is_empty(), "the call ended");
-    assert_ne!(read(&ch.one("either-reserve"))["redeem"], called, "the reserve called no more");
+    ch.block(31_830, txs);
+    assert!(h.ok(&["show", "--object", &ch.one("either-reserve")]).contains("CALLED"), "A's reserve called by the note");
+    // (2) C's delegate closes C's position by anyone's close of A's side; applies it once it stood, and its note.
+    let (out, txs) = rounds.run(&h, &ch.dir, &c, 31_840);
+    assert!(out.contains("call: ") && out.contains("by anyone's close"), "{out}");
+    ch.block(31_850, txs);
+    assert_eq!(files(&ch.dir, "either-statement").len(), 1, "the statement of anyone's close: {:?}", files(&ch.dir, "either-statement"));
+    let (out, txs) = rounds.run(&h, &ch.dir, &c, 32_500);
+    assert!(out.contains("apply: "), "{out}");
+    ch.block(32_510, txs);
+    let (out, txs) = rounds.run(&h, &ch.dir, &c, 32_520);
+    assert!(out.contains("apply-note: ") && out.contains("a claim to the key"), "{out}");
+    ch.block(32_530, txs);
+    assert!(files(&ch.dir, "either-position").is_empty(), "both positions ended");
+    // (3) Each claim its share, then swept; the last ends the call.
+    let (out, txs) = rounds.run(&h, &ch.dir, &b, 32_540);
+    assert!(out.contains("call-pay: the claim") && out.contains("is paid 13.3 KAS, its share"), "{out}");
+    ch.block(32_550, txs);
+    let (out, txs) = rounds.run(&h, &ch.dir, &c, 32_560);
+    assert!(out.contains("is paid 13.3 KAS, its share"), "{out}");
+    ch.block(32_570, txs);
+    let (out, txs) = rounds.run(&h, &ch.dir, &b, 32_580);
+    assert!(out.contains("swept"), "{out}");
+    ch.block(32_590, txs);
+    let (out, txs) = rounds.run(&h, &ch.dir, &c, 32_600);
+    assert!(out.contains("swept") && out.contains("the last claim: the call ended"), "{out}");
+    ch.block(32_610, txs);
+    assert!(files(&ch.dir, "either-note").is_empty(), "every claim ended");
+    assert!(h.ok(&["show", "--object", &ch.one("either-reserve")]).contains("not called"), "the call ended");
 }
 
 /// A hand-over read from the chain, and a note that waits on its reserve (docs/DESIGN-RESERVE-EITHER-SIDE.md, "A

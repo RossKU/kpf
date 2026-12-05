@@ -181,6 +181,8 @@ Reserves (a reserve is one output that holds a margin for many reserve-backed po
   reserve call     --reserve FILE --prices FILE --t0 DAA   a reserve below its lower level is called (a margin call)
   reserve call-close --position FILE --call FILE   each position under the call closed at the call's prices
   reserve call-end --reserve FILE --call FILE   a call ended where no row has a unit and every claim is paid
+  reserve back     --reserve FILE   a called reserve of a bilateral registry, holding what its claims ask, not called
+                   again (anyone)
   reserve row      --reserve FILE --market M.json --expiry DAA --kind call|put --strike KAS [--remove [--by expiry|called]]
                    an option series in the reserve's ledger
   reserve expiry   --reserve FILE --market M.json (--price-note FILE --seed SEED | --expiry DAA)   an expiry's price
@@ -340,7 +342,7 @@ pub const COMMANDS: &[&str] = &[
     "statement end-by-note", "statement kill",
     "offer place", "offer take", "offer cancel", "offer sweep", "bid place", "bid hit", "bid match", "bid cancel",
     "reserve open", "reserve deposit", "reserve withdraw", "reserve apply-note", "reserve call", "reserve call-close",
-    "reserve call-end", "reserve row", "reserve expiry",
+    "reserve call-end", "reserve back", "reserve row", "reserve expiry",
     "executor run",
     "market create", "market check", "market risk", "market candles",
     "library create", "library copy", "library check", "library status",
@@ -667,6 +669,7 @@ fn run_one(a: &Args) -> Result<(), String> {
         "reserve call" => reserve_cmds::reserve_call_cmd(a),
         "reserve call-close" => reserve_cmds::call_close_cmd(a),
         "reserve call-end" => reserve_cmds::reserve_call_end_cmd(a),
+        "reserve back" => crate::ocmds::only(a, &["reserve", "script"]).and(Err("`reserve back` is of a reserve of a bilateral registry: --reserve FILE of that form".into())),
         "reserve row" => reserve_cmds::reserve_row_cmd(a),
         "reserve expiry" => reserve_cmds::reserve_expiry_cmd(a),
 

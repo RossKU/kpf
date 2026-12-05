@@ -4,7 +4,9 @@
 //! `either_build` and `thin_build`, as `either_engine.rs` runs them; the harness below is that file's (by way of
 //! `auditT41_either.rs`). The last tests are the model's alone.
 //!
-//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected".
+//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected". T42-1 to T42-3 are
+//! TURNED by the call written again (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again"): a reserve is called
+//! by the note it cannot pay and its positions end one by one, so no statement carries prices for a whole reserve.
 
 use std::cell::RefCell;
 
@@ -13,14 +15,15 @@ use kaspa_consensus_core::Hash;
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_build::{self as tb};
 use kpf_protocol::cmarket::CMarket;
-use kpf_protocol::committee::{CommitteeParams, EpochTable, Member, EMPTY_TABLE};
+use kpf_protocol::cite;
+use kpf_protocol::committee::{blake2b, sign_price, Attestation, CommitteeParams, EpochTable, Member, SignedPrice, EMPTY_TABLE};
 use kpf_protocol::cross::{XLeg, XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::either::*;
 use kpf_protocol::either_build::{self as eb, Behind};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
-use kpf_protocol::reserve::{trace_price_point, Called, Draw, Priced, Reserve, ReserveRow, Traced};
+use kpf_protocol::reserve::{Priced, Reserve, ReserveRow};
 use kpf_protocol::state::{LONG, SHORT};
-use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, LibScript, Payer};
+use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
 use kpf_protocol::tx::{KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
@@ -68,7 +71,8 @@ struct W {
     scripts: Vec<LibScript>,
     oid: Hash,
     market: CMarket,
-    #[allow(dead_code)]
+    members: [Keypair; 3],
+    table: OLive<EpochTable>,
     chain: RefCell<Vec<(Hash, Hash)>>,
 }
 
@@ -93,6 +97,24 @@ impl W {
     fn who_of(&self, key: &[u8; 32]) -> &Keypair {
         [&self.a, &self.b, &self.c, &self.f, &self.w].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
     }
+    /// The committee's price of the market for `T0`, written as a note and accepted by a chain block: its citation
+    /// (`either_engine.rs`'s).
+    fn cited(&self, price: i64) -> Cited {
+        let market = self.market.id();
+        let cid = Hash::from_bytes(CID);
+        let signed: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &cid.as_bytes(), &market, T0, price)).collect();
+        let att = Attestation::collect(&self.table.s, &cid.as_bytes(), &market, T0, &signed).expect("a quorum");
+        let funds = vec![fund_at(xk(&self.f), 90, 6_000)];
+        let (b, note) = thb::price_write(&self.lib, &self.script("KpfPriceWrite"), (&self.table, &att), xk(&self.f), self.payer(&self.f, &funds)).expect("a note");
+        let s = b.sign(&self.keys).expect("the note's transaction");
+        let h = |k: u64| Hash::from_bytes(blake2b(&[&s.tx.id().as_bytes()[..], &k.to_le_bytes()].concat()));
+        let lane: Vec<(Hash, u16, u32)> = (0..5).map(|k| (if k == 3 { s.tx.id() } else { h(k) }, 1u16, k as u32 + 1)).collect();
+        let (_, activity_path) = cite::merkle(&cite::activity_leaves(&lane), 3);
+        let wit = cite::Witness { block: h(100), merge_idx: 4, activity_path, lane_key: cite::native_lane_key(), parent_ref: h(101), context: cite::context(1_700_000_000_000, 6_600, 6_500), blue_score: 6_500, lanes_path: vec![(h(102), false), (h(103), true)], inactivity_shortcut: h(104), payload_and_ctx: h(105), parent_commitment: h(106) };
+        self.chain.borrow_mut().push((wit.block, wit.commitment(&s.tx.id(), 1)));
+        kpf_protocol::verify::set_chain_view(self.chain.borrow().clone());
+        Cited::of(&s.tx, &self.lib, note, wit).expect("a citation")
+    }
 }
 
 fn world() -> W {
@@ -109,12 +131,12 @@ fn world() -> W {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
     }
-    let _table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
     let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
-    W { a, b, c, f, w, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, chain: RefCell::new(vec![]) }
+    W { a, b, c, f, w, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, members, table, chain: RefCell::new(vec![]) }
 }
 
 fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
@@ -142,9 +164,6 @@ fn refused(what: &str, b: &OBuilt, keys: &KeySet, i: usize) {
     let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
     let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
     assert!(!v.input_ok(i), "{what}: ACCEPTED");
-}
-fn paid_to(sg: &OSigned, key: &[u8; 32]) -> u64 {
-    sg.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(key)).map(|o| o.value).sum()
 }
 
 // ---------------------------------------------------------------- the steps
@@ -227,14 +246,6 @@ fn apply_e(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[XLeg], n
     (sg, a, after)
 }
 
-/// A position of the called reserve closed at the call's price: the note, the call again, the transaction.
-fn call_close(w: &W, pos: &OLive<Either>, cl: &OLive<Called>, side: i64, n: u32) -> (OLive<EitherNote>, OSigned) {
-    let f = coin(&w.f, n);
-    let (b, e) = eb::call_close_behind(&w.lib, pos, cl, &w.script("KpfResCallCloseBehind"), side, None, w.payer(&w.f, &f)).expect("a call close");
-    let sg = ok("a position closed at the call's price", &b, &w.keys);
-    (find(w, &sg, &e.note.hash(), e.note, 6_800), sg)
-}
-
 /// R (A's reserve, 12 KAS) short 10 at 10 behind, against B long in the position with 20 KAS: as `either_cli`'s call.
 fn short_book(w: &W, k: u32) -> (Entered, OLive<Reserve>) {
     let n = 10 * SC;
@@ -252,87 +263,68 @@ fn first_of(a: &BilateralTerms, b: &BilateralTerms) -> bool {
     n(&a.market) < n(&b.market)
 }
 
-// ---------------------------------------------------------------- A: a call read, and not judged
+/// The end `kind` on `side` at the prices `a` (a price a leg), stated by that end's key, the statement as it landed.
+fn stated(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: &[i64], n: u32) -> (OLive<Statement>, PosWithdraw, EitherEnd) {
+    let key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
+    let who = w.who_of(&key);
+    let f = coin(who, n);
+    let (b, st, tk, e) = eb::end_behind_at(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, T0, w.payer(who, &f)).expect("a statement");
+    (nth(&ok("a statement", &b, &w.keys), 0, st, LANDED), tk, e)
+}
 
-/// T42-1 (critical). A's reserve R holds 300 KAS and backs A short 10 at 10 against B long in the position with 20 KAS;
-/// the market is at 10. B states a call on R at 100 KAS a unit whose list carries, first, an entry of a market no row
-/// of R has (its id 32 bytes of 0xff: every number the least, so it stands first in the list's order), and R's market
-/// second. Every byte the script holds to one form is in that form: the script takes it; the reader (`short_read`)
-/// rebuilds it, so the watch and the Indexer read it (the corrections of T41-2 hold); its end and its four rows are the
-/// rule's at the prices said. Its one wrong point is the price of R's market (point 6). But the loop judges the prices
-/// of a call entry by entry in the list's order and gives up at the first entry whose market has no feed log
-/// (`bwatch_either.rs` 763-765: "the call's price is not judged (no blind dispute)"), so no loop disputes it: it only
-/// alarms (`auditT42_cli::t42_1_...`). Applied after its 600 DAA, B closes its own position at 100 and is paid all R
-/// held. The same as T41-2, through the judge in place of the reader. As found; to turn when corrected.
+/// A statement that stood, applied: its note.
+fn applied(w: &W, live: &OLive<Statement>, e: &EitherEnd, n: u32) -> OLive<EitherNote> {
+    let f = coin(&w.f, n);
+    let sa = ok("a statement applied", &tb::bilateral_apply(&w.lib, live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
+    find(w, &sa, &e.note.hash(), e.note, 6_600)
+}
+
+// ---------------------------------------------------------------- A: no list of prices for a whole reserve
+
+/// T42-1 (critical), TURNED by the call written again (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again"):
+/// no statement carries prices for a whole reserve, so there is no list in which to hide an entry. A close states one
+/// price a leg of its own position, and its trace is held to those legs: R (A's reserve, 300 KAS) backs A short 10 at 10
+/// against B in the position. B's close at the market's price with a second trace row, of no leg, at 100, is taken by
+/// the statement and wrong at its end: disputed at point 0 by R's owner, answered WRONG by
+/// `KpfBiAnswerCloseBehind`, the position again. A stranger states nothing on R's positions while R is not called.
 #[test]
 fn t42_1_a_first_entry_of_a_market_no_row_has_hides_a_false_price() {
     let w = world();
     let n = 10 * SC;
-    let p100 = 10 * P10;
     let oa = open(&w, &w.a, 300 * KAS, 4_600);
     let long = place(&w, &order(&w, &w.b, None, 1, n, P10, 20 * KAS), 4_601);
     let short = place(&w, &order(&w, &w.a, Some(&oa), 2, n, P10, 0), 4_602);
     let e = enter(&w, &long, &short, None, Some(&oa), n, P10, 4_603);
     let rb = e.rb.clone().unwrap();
-    assert!(!rb.s.call_due([P10, 0, 0, 0]), "R is healthy at the market's price");
-    let (_, _, t) = short_said(&rb.s, [p100, 0, 0, 0], T0, rb.value as i64, xk(&w.b)).unwrap();
-    // The forgery: an entry of a market no row has, first in the list's order; R's row names the second entry.
-    let fm = [0xffu8; 32];
-    let mut lie = t.clone();
-    lie.list.insert(0, Priced { market: fm, limit: 1_000 * P10, day: 0, price: P10 });
-    lie.e = 2;
-    assert_eq!(lie.rows[0].at, 0);
-    lie.rows[0].at = 1;
-    let said = lie.said();
-    assert_eq!(Traced::read(&said).as_ref(), Some(&lie), "a trace as it is written");
-    let (st, call) = short_read(&rb.s, &said, T0, rb.value as i64, xk(&w.b)).expect("the reader rebuilds it (T41-2's correction holds)");
-    let call = call.expect("its call object is one the reader rebuilds");
-    assert!(rb.s.rows.iter().all(|r| r.key.market != fm), "no row of R is of the first entry's market");
-    // What the loop judges exactly (`judged_call`: the end and the rows as said) is the rule's.
-    let d = Draw::read(&said).unwrap();
-    assert_eq!(rb.s.trace_wrong_point(&lie, true, &xk(&w.b), &st.outs, st.held, T0, d.prices).filter(|p| *p < trace_price_point(0)), None, "the end and the rows are the rule's as said");
-    // At the market's prices its one wrong point is R's price, the second entry's (point 6), behind the first's.
-    assert_eq!(rb.s.trace_wrong_point(&lie, true, &xk(&w.b), &st.outs, st.held, T0, [P10, 0, 0, 0]), Some(trace_price_point(1)));
-    // The script takes it.
+    assert!(e.pos.s.closed_by_anyone(SIDE_B, &[10 * P10], T0, e.pos.value as i64, xk(&w.c), &rb.s).is_err(), "no stranger closes a position of a reserve not called");
+    let (st, tk, en) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, e.pos.value as i64).unwrap();
+    // The forgery: a second row, of no leg of the position, at 100.
+    let mut lie = tk.clone();
+    let mut extra = lie.rows.last().unwrap().clone();
+    extra.a = 10 * P10;
+    lie.rows.push(extra);
+    let on = e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    let st2 = Statement { arg: lie.arg(), ..st };
+    assert!(!on.end_right(KIND_POSITION_CLOSE, &lie, &st2.stater_key, &st2.outs, st2.held), "a trace of a row more than the legs is wrong at its end");
     let fb = coin(&w.b, 4_604);
-    let b = eb::state_short_as(&w.lib, &rb, &w.script("KpfResStateShortBilateral"), &st, &said, w.payer(&w.b, &fb)).unwrap();
-    let sg = ok("B's call at 100, a first entry of a market no row has", &b, &w.keys);
-    assert!(writes(&w, &sg, &st.hash()), "the output is the reader's");
-    // Undisputed (no loop judges past the first entry), it is applied after its 600 DAA.
-    let live = nth(&sg, 0, st, LANDED);
-    let ff = coin(&w.f, 4_605);
-    let sa = ok("the call applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
-    let (cr, c2) = call_applied(&rb.s, &st, &said);
-    assert_eq!(c2, Some(call));
-    let cr = find(&w, &sa, &cr.hash(), cr, 6_700);
-    let cl = find(&w, &sa, &call.hash(), call, 6_700);
-    // B closes its own position at the call's price of R's market: a gain of 900 KAS, a claim; its margin back.
-    let (note, sc) = call_close(&w, &e.pos, &cl, SIDE_B, 4_606);
-    assert_eq!(note.s.asked, 900 * KAS, "B's gain at 100 KAS a unit");
-    assert_eq!(paid_to(&sc, &xk(&w.b)) as i64, 20 * KAS, "B's margin back");
-    let (s1, a1, cr) = apply_e(&w, &cr, &note, &e.pos.s.x.legs, 4_607);
-    let (claim, _) = a1.claim.expect("B's claim of 900 KAS");
-    let claim = find(&w, &s1, &claim.hash(), claim, 6_900);
-    let fs = coin(&w.f, 4_608);
-    let (bs, sp) = eb::call_pay_behind(&w.lib, &cr, &claim, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &fs)).unwrap();
-    let ss = ok("B's claim paid its share", &bs, &w.keys);
-    println!("T42-1: R held {} sompi at the market; B, whose position was worth nothing there, is paid {} as its share", rb.s.held, sp.paid);
-    assert!(paid_to(&ss, &xk(&w.b)) as i64 >= sp.paid);
-    assert!(sp.paid >= rb.s.held - KAS, "B is paid all R held but the keeper's fee and the call's hold");
+    let b = eb::state_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), &st2, &lie.said(), en.note.side, en.note.asked, w.payer(&w.b, &fb)).unwrap();
+    let live = nth(&ok("B's close with a row more", &b, &w.keys), 0, st2, LANDED);
+    let fa = coin(&w.a, 4_605);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 0, w.payer(&w.a, &fa)).unwrap();
+    let q = nth(&ok("R's owner disputes its end", &bp, &w.keys), 0, q, DISPUTED);
+    let ff = coin(&w.f, 4_606);
+    let (ba, right) = eb::answer_close_behind(&w.lib, &q, &on, &lie, &w.script("KpfBiAnswerCloseBehind"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
+    assert!(!right);
+    let sa = ok("answered WRONG", &ba, &w.keys);
+    assert!(writes(&w, &sa, &e.pos.s.hash()) || writes(&w, &sa, &on.hash()), "the position again: R untouched");
 }
 
-// ---------------------------------------------------------------- A: a reserve no call can stand on
+// ---------------------------------------------------------------- A: a dust row stops nothing
 
-/// T42-2 (medium). The script's form for a row that adds nothing to the worth of the gross units (`KpfResStateShortBilateral`
-/// 171-177: it names the first entry) is read by the worth, not by the row: a row of a market WITH units whose gross is
-/// worth nothing at the call's price (one sub-unit of a market priced below one KAS a whole unit, at a scale of 10^8)
-/// must name the first entry, while `KpfResAnswerRow` 241-254 asks a row with units to name its own market's entry. Where
-/// that market is not first in the list's order no call of the reserve can stand: the rule's trace (`short_said`) is
-/// refused by the script and by the reader; the trace with that row naming the first entry is taken and answered WRONG
-/// at the row. R (A's reserve, 12 KAS) is short 10 at 10 in the market first in the order, against B in the position;
-/// anyone matches A's resting order in the other market for one sub-unit at 0.5 KAS (a min fill of nothing, the tool's
-/// default). At 13 KAS a call is due, and none stands: R's creditors are paid first come, and its losing legs stay open
-/// until its owner closes them. As found; to turn when corrected.
+/// T42-2 (medium), TURNED: a dust row keeps no reserve from its call, since the call reads no row. R (A's reserve, 12
+/// KAS) is short 10 at 10 in X against B in the position, and long one sub-unit in Y against C (a resting order of A's of
+/// min fill nothing). At 13 KAS in X B closes; its note asks 30 KAS of R's 12.8 and calls it. A stranger closes C's dust
+/// position at its own price in Y; its note leaves R's row of Y; R's rows are empty and B's claim is paid its share.
 #[test]
 fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
     let w = world();
@@ -342,82 +334,58 @@ fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
     let (tx, ty) = if first_of(&t1, &t2) { (t1, t2) } else { (t2, t1) };
     let half = P10 / 20;
     let mut r = open(&w, &w.a, 12 * KAS, 4_700);
-    // R short 10 at 10 in X (row 0), against B long in the position.
     let long = place(&w, &order_in(&tx, &w.b, None, 1, n, P10, 20 * KAS, true), 4_701);
     let short = place(&w, &order_in(&tx, &w.a, Some(&r), 2, n, P10, 0, true), 4_702);
     let e1 = enter_in(&w, &tx, &long, &short, None, Some(&r), 0, n, P10, 4_703);
     r = Opened { r: e1.rb.clone().unwrap(), seed: r.seed };
-    // A's resting order in Y, long 10 at 0.5 KAS, its min fill nothing; C matches one sub-unit of it (row 1).
     let long = place(&w, &order_in(&ty, &w.a, Some(&r), 1, n, half, 2 * BEHIND_LEAST, true), 4_704);
     let short = place(&w, &order_in(&ty, &w.c, None, 2, 1, half, KAS, true), 4_705);
     let e2 = enter_in(&w, &ty, &long, &short, Some(&r), None, 1, 1, half, 4_706);
     let rs = e2.ra.clone().unwrap();
     assert_eq!((rs.s.rows[0].gross, rs.s.rows[1].gross), (n, 1), "R: 10 units in X, one sub-unit in Y");
-    let prices = [P13, half, 0, 0];
-    assert!(rs.s.call_due(prices), "at 13 KAS in X a call of R is due");
-    // The rule's trace names Y's own entry for Y's row; the row adds nothing to the worth of the gross.
-    let (st, _, t) = short_said(&rs.s, prices, T0, rs.value as i64, xk(&w.c)).expect("the rule's call");
-    assert_eq!((t.rows[1].at, t.rows[1].wg), (1, t.rows[0].wg), "Y's row names Y's entry and adds nothing");
-    assert!(short_read(&rs.s, &t.said(), T0, rs.value as i64, xk(&w.c)).is_err(), "the reader refuses the rule's trace");
-    let fc = coin(&w.c, 4_707);
-    refused("the rule's call, its dust row naming its own entry", &eb::state_short_as(&w.lib, &rs, &w.script("KpfResStateShortBilateral"), &st, &t.said(), w.payer(&w.c, &fc)).unwrap(), &w.keys, 1);
-    // The only form the script takes: Y's row naming the first entry, X's. It is answered WRONG at that row.
-    let mut lie = t.clone();
-    lie.rows[1].at = 0;
-    let (st2, _) = short_read(&rs.s, &lie.said(), T0, rs.value as i64, xk(&w.c)).expect("the form the script holds");
-    assert_eq!(rs.s.trace_row_judged(&lie, 2, true), Some(false), "a row of units naming another market's entry is wrong");
-    let b = eb::state_short_as(&w.lib, &rs, &w.script("KpfResStateShortBilateral"), &st2, &lie.said(), w.payer(&w.c, &fc)).unwrap();
-    let sg = ok("the call in the form the script holds", &b, &w.keys);
-    let live = nth(&sg, 0, st2, LANDED);
-    let fa = coin(&w.a, 4_708);
-    let (bp, q) = thb::point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 2, w.payer(&w.a, &fa)).unwrap();
-    let sq = ok("the owner disputes Y's row", &bp, &w.keys);
-    let q = nth(&sq, 0, q, DISPUTED);
-    let ff = coin(&w.f, 4_709);
-    let (ba, right) = thb::reserve_answer_row_t(&w.lib, &q, &rs.s, &lie, 2, &w.script("KpfResAnswerRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
-    assert!(!right, "KpfResAnswerRow: the row names another market's entry");
-    let sa = ok("the row answered WRONG", &ba, &w.keys);
-    assert!(writes(&w, &sa, &rs.s.hash()), "R again, not called, the caller's bond lost");
+    let (live, _, en) = stated(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], 4_707);
+    let note = applied(&w, &live, &en, 4_708);
+    let (s1, a1, rl) = apply_e(&w, &rs, &note, &e1.pos.s.x.legs, 4_709);
+    assert_eq!((a1.paid, rl.s.called), (0, CALLED), "B's note calls R, its dust row read by nobody");
+    let (claim, _) = a1.claim.unwrap();
+    let claim = find(&w, &s1, &claim.hash(), claim, 6_900);
+    let fs = coin(&w.f, 4_710);
+    let (b, st, _, e) = eb::close_by_anyone(&w.lib, &e2.pos, &rl, &w.script("KpfBiStateBehind"), SIDE_A, &[half], T0, xk(&w.f), w.payer(&w.f, &fs)).expect("a stranger closes the dust position");
+    let sg = ok("the dust position closed by a stranger", &b, &w.keys);
+    let rl = find(&w, &sg, &rl.s.hash(), rl.s, 6_900);
+    let note2 = applied(&w, &nth(&sg, 0, st, LANDED), &e, 4_711);
+    let (_, _, rl) = apply_e(&w, &rl, &note2, &e2.pos.s.x.legs, 4_712);
+    assert!(rl.s.rows.iter().all(|x| x.gross == 0), "R's rows empty");
+    let fp = coin(&w.f, 4_713);
+    let (b, sp) = eb::call_pay_behind(&w.lib, &rl, &claim, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &fp)).expect("B's share");
+    ok("B's claim paid its share", &b, &w.keys);
+    assert_eq!(sp.paid, rl.s.held, "B, the one claim, is paid all R held");
 }
 
-// ---------------------------------------------------------------- C: a lapse, who gains
+// ---------------------------------------------------------------- C: nothing to lapse for profit
 
-/// T42-3 (high; the tool). A right call disputed at its price by the reserve's owner lapses in the owner's favour: no
-/// loop answers a price of a call (it says so, `bwatch_either.rs` 878-881), and the answer needs the committee's price
-/// note of that market at the call's time with a node's witness (`statement answer --price-note --node`), within 600 DAA
-/// (about a minute). R (A's, 12 KAS) is short 10 at 10 against B in the position; at 13 KAS a call is due. Twice: C
-/// calls it (the rule's call), A disputes its price (point 5), nobody answers, and the point lapses: R again, not called;
-/// A paid its bond and half of C's (the other half burned). Each round A gains half a bond and C loses a bond; R, short,
-/// is never called, its notes paid first come between rounds. As found; to turn when corrected.
+/// T42-3 (high), TURNED: a short reserve has no call to lapse; its note is a fact. R (A's, 12 KAS) is short 10 at 10
+/// against B in the position; at 13 B closes. R's owner disputes the close's price: B, the stater, answers it with the
+/// committee's price of 13, RIGHT; the close stands, is applied, and its note calls R. What stays (the paper's "Unsafe
+/// as built"): a price unanswered within the dispute period lapses, as for every end, and the loop answers rows, not
+/// prices.
 #[test]
 fn t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner() {
     let w = world();
-    let (_, rb) = short_book(&w, 4_800);
-    assert!(rb.s.call_due([P13, 0, 0, 0]), "R is short at 13 KAS");
-    let (mut a_gain, mut c_loss) = (0i64, 0i64);
-    let mut rb = rb;
-    for round in 0..2u32 {
-        let k = 4_810 + 10 * round;
-        let fc = coin(&w.c, k);
-        let (b, st, t) = eb::state_short(&w.lib, &rb, &w.script("KpfResStateShortBilateral"), [P13, 0, 0, 0], T0, xk(&w.c), w.payer(&w.c, &fc)).expect("a call is due");
-        assert_eq!(rb.s.trace_wrong_point(&t, true, &xk(&w.c), &st.outs, st.held, T0, [P13, 0, 0, 0]), None, "the rule's call at the market's price");
-        let sg = ok("C calls R at 13", &b, &w.keys);
-        let live = nth(&sg, 0, st, LANDED);
-        let fa = coin(&w.a, k + 1);
-        let (bp, q) = thb::point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), trace_price_point(0), w.payer(&w.a, &fa)).unwrap();
-        let sq = ok("the owner disputes the call's price", &bp, &w.keys);
-        let q = nth(&sq, 0, q, DISPUTED);
-        let ff = coin(&w.f, k + 2);
-        let sl = ok("unanswered, the point lapses", &thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
-        assert!(writes(&w, &sl, &rb.s.hash()), "R again, not called");
-        let to_a = paid_to(&sl, &xk(&w.a)) as i64;
-        assert_eq!(to_a, st.bond + st.bond / 2, "the owner: its bond back and half of the caller's");
-        a_gain += to_a - st.bond;
-        c_loss += st.bond;
-        rb = find(&w, &sl, &rb.s.hash(), rb.s, 6_900);
-    }
-    println!("T42-3: two rounds; the owner gained {a_gain} sompi, the caller lost {c_loss}; R is short and never called");
-    assert!(a_gain > 0 && c_loss > a_gain);
+    let (e, rb) = short_book(&w, 4_800);
+    let (live, tk, en) = stated(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], 4_801);
+    let fa = coin(&w.a, 4_802);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 2, w.payer(&w.a, &fa)).unwrap();
+    let q = nth(&ok("R's owner disputes the close's price", &bp, &w.keys), 0, q, DISPUTED);
+    let cited = w.cited(P13);
+    let fb = coin(&w.b, 4_803);
+    let (ba, right) = eb::answer_price_behind(&w.lib, &q, &e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0), &tk, &w.script("KpfBiAnswerPriceBehind"), (&w.script("KpfPriceCite"), &cited), xk(&w.b), w.payer(&w.b, &fb), None).unwrap();
+    assert!(right, "the committee's price");
+    let sa = ok("answered RIGHT by B", &ba, &w.keys);
+    let again = find(&w, &sa, &live.s.again().hash(), live.s.again(), LANDED);
+    let note = applied(&w, &again, &en, 4_804);
+    let (_, a, rl) = apply_e(&w, &rb, &note, &e.pos.s.x.legs, 4_805);
+    assert_eq!((a.paid, rl.s.called, rl.s.owed), (0, CALLED, 30 * KAS), "R called by the note, nothing paid first");
 }
 
 // ---------------------------------------------------------------- B: the payers' row map
@@ -447,17 +415,15 @@ fn t42_b_the_payers_row_map_forged() {
     let (b, m) = eb::merge_behind(&w.lib, &e1.pos, &e2.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge across markets");
     let sg = ok("two markets merged", &b, &w.keys);
     let pos = find(&w, &sg, &m.hash(), m, 6_000);
-    // T42-5: the model nets A's long leg in X against its short leg in Y (`Either::netted` has no check of one market);
-    // the script refuses it (`KpfBiNetBehind` 141: the two legs' 84 bytes of head equal). (A position as merged, its
-    // second leg of 3 units, so that the two do not cancel whole.)
+    // T42-5, CORRECTED: the model refuses a net of A's long leg in X against its short leg in Y, as the script does
+    // (`KpfBiNetBehind`: the two legs' 84 bytes of head equal). (A position as merged, its second leg of 3 units, so that
+    // the two do not cancel whole.)
     assert_ne!(pos.s.x.legs[0].market, pos.s.x.legs[1].market);
     let mut fx = pos.s.clone();
     fx.x.legs[1].size = 3 * SC;
     let fpos = OLive { s: fx, op: op(4_913), ..pos.clone() };
     let f = vec![fund_at(xk(&w.f), 4_912, 20_000)];
-    let (bn, _, _, _) = eb::net_behind(&w.lib, &fpos, &w.script("KpfBiNetBehind"), 0, 1, By::Both, w.payer(&w.f, &f)).expect("the model nets two markets");
-    let sn = bn.sign(&w.keys).unwrap();
-    assert!(!kpf_protocol::verify::verify(&sn.tx, &sn.entries).is_ok(), "the script refuses a net of two markets");
+    assert!(eb::net_behind(&w.lib, &fpos, &w.script("KpfBiNetBehind"), 0, 1, By::Both, w.payer(&w.f, &f)).is_err(), "CORRECTED: the model refuses a net of two markets");
     let fb = coin(&w.b, 4_908);
     let (b, st, _, en) = eb::end_behind_at(&w.lib, &pos, &w.script(pos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_B, &[P10, P10], T0, w.payer(&w.b, &fb)).expect("a close at a price a market");
     let sg = ok("B's close", &b, &w.keys);
@@ -678,11 +644,8 @@ impl M {
         let k = e.x.legs.len();
         let Some((ia, ib)) = (0..k).flat_map(|a| (a + 1..k).map(move |b| (a, b))).find(|(a, b)| e.x.legs[*a].dir != e.x.legs[*b].dir) else { return };
         let Ok((after, note, least, moved)) = e.netted(v, ia, ib, 0, 6_000, By::Both) else { return };
-        if e.x.legs[ia].market != e.x.legs[ib].market {
-            // T42-5, as found: the model nets two markets, which the script refuses (`t42_b_...`); not made here.
-            *self.done.entry("net of two markets the model takes").or_insert(0) += 1;
-            return;
-        }
+        // (T42-5, corrected: the model nets no two markets, as the script nets none.)
+        assert_eq!(e.x.legs[ia].market, e.x.legs[ib].market, "a net of one market");
         self.came += least - moved;
         *self.done.entry("net").or_insert(0) += 1;
         let pieces = e.net_pieces(ia, ib).unwrap().to_vec();

@@ -10,8 +10,9 @@ ones.
 **The end (point 0).** `KpfBiAnswerClose`'s arguments with the 249 bytes; the verdict is 1 where the end of 9.5 is the
 stated one exactly (the outputs' hash). For a side `s` in the position: `mine = m_s + gain_s` (its **whole** gain,
 RE-2), `lo = rate_up(w_s, mmr - g) + e_s`, `line = rate_up(w_s, mmr + g) + e_s`; a close by a side in the position
-always stands, with the liquidation fee into the other side's reserve where `mine < line`; a close by a side behind
-always stands, for nothing; a liquidation of a side in the position stands where `mine < lo`; a side behind is never
+always stands, by its own key, with the liquidation fee into the other side's reserve where `mine < line`; a close of a
+side behind always stands, for nothing, whoever states it (its statement lets a stranger state it only where that side's
+reserve is called); a liquidation of a side in the position stands where `mine < lo`; a side behind is never
 liquidated. One side behind: `asked = max(gain_p, 0)`, the note holds `L + c` (`c` what `p` pays, its loss and the fee,
 as far as its margin goes), `p`'s due to its key from 0.1 KAS. Both behind: the loser's note asks the gain, payee the
 winner's reserve, holding `2L` (side B's note where A's gain is nothing or more). The twin of several legs reads a trace

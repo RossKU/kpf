@@ -74,15 +74,18 @@ kept is a party whose role is to clear for others.
   it; beyond them a fee is paid as far as that reserve holds). A side is handed over or offered and taken (the side that stays signing
   wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) in the four
   cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
-  position of one leg; a leaver behind paid into its reserve). A reserve that cannot pay in full is called by anyone
-  (the statement's outputs written by its script, answered by the built answers of a call, what the reserve owes on
-  claims counted), its positions closed by anyone at the call's price, and every claim paid one share of all it held,
-  never first come; a claim owed to a reserve is paid into it and counted there, and keeps its owner from withdrawing
-  until it is paid or written off. Not built on it: a withdrawal from the position; at the command line, a refund, a
+  position of one leg; a leaver behind paid into its reserve). A reserve that cannot pay in full is called by the
+  note it cannot pay (no price is said for a whole reserve), its positions ended one by one at their own prices (by
+  either side, or once it is called by anyone, the reserve shown), and every claim paid one share of all it held, never
+  first come, a part below a note's least swept and the last claim ending the call; a reserve made whole before any
+  share is uncalled by anyone; a claim owed to a reserve is paid into it and counted there, and keeps its owner from
+  withdrawing until it is paid or written off. Until a note finds it short a reserve pays first come, and its take's
+  gate reads one row. Not built on it: a withdrawal from the position; at the command line, a refund, a
   void, a lapse and the answers of a row or a price. The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
-  market; a call read from the bytes it said, judged and disputed, its end and rows answered, a dispute past its time lapsed, a call applied, its positions closed, its claims
-  paid their share, the call ended).
+  market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed
+  by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions, its claims
+  paid their share and swept, a reserve made whole brought back). A disputed price is answered by hand alone.
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.

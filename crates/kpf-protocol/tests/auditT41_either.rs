@@ -4,7 +4,9 @@
 //! builders of `either_build` and `thin_build`, as `either_engine.rs` runs them; the harness below is that file's (by
 //! way of `auditT40_either.rs`). The last test is the model's alone.
 //!
-//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected".
+//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected". The tests of a
+//! call are TURNED by the call written again (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again"): a reserve
+//! is called by the note it cannot pay, its positions ended one by one, so no call is stated for a watch to read.
 
 use std::cell::RefCell;
 
@@ -19,7 +21,7 @@ use kpf_protocol::state::{LONG, SHORT};
 use kpf_protocol::either::*;
 use kpf_protocol::either_build::{self as eb, Behind};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
-use kpf_protocol::reserve::{Called, Reserve, NOTE_MIN};
+use kpf_protocol::reserve::{Reserve, NOTE_MIN};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, LibScript, Payer};
 use kpf_protocol::tx::{KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
@@ -229,26 +231,17 @@ fn apply_e(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[XLeg], n
     (sg, a, after)
 }
 
-/// The call of `r` at the price `p` stated by C and applied after its dispute period: the reserve called and the call.
-fn call(w: &W, r: &OLive<Reserve>, p: i64, n: u32) -> (OLive<Reserve>, OLive<Called>) {
-    let f = coin(&w.c, n);
-    let (b, st, _) = eb::state_short(&w.lib, r, &w.script("KpfResStateShortBilateral"), [p, 0, 0, 0], T0, xk(&w.c), w.payer(&w.c, &f)).expect("a call is due");
-    let sg = ok("a call stated", &b, &w.keys);
+/// A stranger's close (F's key) of `side`, behind the called reserve `r`, at `p`: stated (the reserve shown and written
+/// again), applied. The note, the end, the reserve again.
+fn close_any(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, side: i64, p: i64, n: u32) -> (OLive<EitherNote>, EitherEnd, OLive<Reserve>) {
+    let f = coin(&w.f, n);
+    let (b, st, _, e) = eb::close_by_anyone(&w.lib, pos, r, &w.script(pos.s.named("KpfBiStateBehind")), side, &vec![p; pos.s.x.legs.len()], T0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's close");
+    let sg = ok("a stranger's close", &b, &w.keys);
+    let again = find(w, &sg, &r.s.hash(), r.s, r.daa);
     let live = nth(&sg, 0, st, LANDED);
     let f = coin(&w.f, n + 1);
-    let sa = ok("the call applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).unwrap(), &w.keys);
-    let pay = if r.s.held >= terms().keeper_fee_min { terms().keeper_fee_min } else { 0 };
-    let (cr, cl) = r.s.called_at([p, 0, 0, 0], T0, pay);
-    (find(w, &sa, &cr.hash(), cr, 6_700), find(w, &sa, &cl.hash(), cl, 6_700))
-}
-
-/// A position of the called reserve closed at the call's price (the other side's reserve shown where both sides are
-/// behind): the note, the call again, the transaction.
-fn call_close(w: &W, pos: &OLive<Either>, cl: &OLive<Called>, side: i64, other: Option<&OLive<Reserve>>, n: u32) -> (OLive<EitherNote>, OLive<Called>, OSigned) {
-    let f = coin(&w.f, n);
-    let (b, e) = eb::call_close_behind(&w.lib, pos, cl, &w.script("KpfResCallCloseBehind"), side, other, w.payer(&w.f, &f)).expect("a call close");
-    let sg = ok("a position closed at the call's price", &b, &w.keys);
-    (find(w, &sg, &e.note.hash(), e.note, 6_800), find(w, &sg, &cl.s.hash(), cl.s, 6_800), sg)
+    let sa = ok("a stranger's close applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
+    (find(w, &sa, &e.note.hash(), e.note, 6_600), e, again)
 }
 
 /// A claim of a called reserve paid its share: the transaction, what is written, the reserve after.
@@ -271,277 +264,177 @@ fn short_book(w: &W, k: u32) -> (Entered, OLive<Reserve>) {
     (e, rb)
 }
 
-// ---------------------------------------------------------------- A1 and C: a call the reader cannot rebuild
+// ---------------------------------------------------------------- A1 and C: no call is said
 
-/// T41-2 (critical). A's reserve R holds 300 KAS and backs A short 10 at 10 against B long in the position with 20 KAS;
-/// the market is at 10, R far above its lower level. B calls R at 100 KAS a unit with a trace that is the model's at
-/// that price but for one byte no script reads: the price place of the fourth row, a row of no market (3 for 0).
-/// `KpfResStateShortBilateral` takes it (it judges no row) and writes its own outputs. The watch and the Indexer
-/// rebuild a call from the prices it says (`bwatch_either.rs` 386-389: `short_said` of `Draw::read`), which gives the
-/// honest trace and another statement: its hash is not the output's, and `bsync.rs` 443 leaves the output unread. So
-/// nobody disputes it. Applied after its 600 DAA, R is called at 100; B closes its own position at the call's price
-/// (a gain of 900 KAS, a claim) and is paid R's whole 300.7 KAS as its share, its margin back besides, its bond back
-/// and the keeper's fee. At the market B's position was worth nothing. As found; to turn when corrected.
+/// T41-2 (critical), TURNED by the call written again (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again"):
+/// nobody says a price for a whole reserve, so there is no trace for a reader to miss. A's reserve R holds 300 KAS and
+/// backs A short 10 at 10 against B long in the position with 20 KAS; the market is at 10. B's way to take R was a call
+/// at 100 a unit. Now: no script of the library states a call; a stranger's close of R's position is refused while R
+/// is not called; and B's own close at 100 (a gain of 900 KAS that would call R) is one position's end, disputed at its
+/// price by R's owner and, unanswered, lapsed: the position again, never applied, R never called.
 #[test]
 fn t41_2_a_call_the_reader_cannot_rebuild_takes_a_healthy_reserve() {
     let w = world();
     let n = 10 * SC;
-    let p100 = 10 * P10;
     let oa = open(&w, &w.a, 300 * KAS, 5_600);
     let long = place(&w, &order(&w, &w.b, None, 1, n, P10, 20 * KAS), 5_601);
     let short = place(&w, &order(&w, &w.a, Some(&oa), 2, n, P10, 0), 5_602);
     let e = enter(&w, &long, &short, None, Some(&oa), n, P10, 5_603);
     let rb = e.rb.clone().unwrap();
-    assert!(!rb.s.call_due([P10, 0, 0, 0]), "R is healthy at the market's price");
-    let (st, _, t) = short_said(&rb.s, [p100, 0, 0, 0], T0, rb.value as i64, xk(&w.b)).unwrap();
-    let mut lie = t.clone();
-    assert_eq!(lie.rows[3].at, 0);
-    lie.rows[3].at = 3;
-    let st2 = Statement { arg: lie.arg(), ..st };
-    // CORRECTED (b): the byte no answer reads is held to one form by the script, and by the reader's model.
-    assert!(short_read(&rb.s, &lie.said(), T0, rb.value as i64, xk(&w.b)).is_err(), "the model refuses the free byte");
-    let f = coin(&w.b, 5_604);
-    let b = eb::state_short_as(&w.lib, &rb, &w.script("KpfResStateShortBilateral"), &st2, &lie.said(), w.payer(&w.b, &f)).unwrap();
-    refused("B's call at 100, one byte nothing reads changed", &b, &w.keys, 1);
-    // CORRECTED (a): the call at 100 with the trace the rule writes is read from its bytes as the script took it, judged
-    // at the market's price (point 5, its price), disputed there, and unanswerable: past the period it lapses, the
-    // reserve again, B's bond lost.
-    let (read, _) = short_read(&rb.s, &t.said(), T0, rb.value as i64, xk(&w.b)).expect("the reader rebuilds it");
-    assert_eq!(read.hash(), st.hash(), "the reader's statement is the one written");
-    let f = coin(&w.b, 5_605);
-    let b = eb::state_short_as(&w.lib, &rb, &w.script("KpfResStateShortBilateral"), &st, &t.said(), w.payer(&w.b, &f)).unwrap();
-    let sg = ok("B's call at 100, as the rule writes it at that price", &b, &w.keys);
-    assert!(writes(&w, &sg, &read.hash()), "the output is the reader's");
-    assert_eq!(rb.s.trace_wrong_point(&t, true, &xk(&w.b), &st.outs, st.held, T0, [P10, 0, 0, 0]), Some(5), "judged at the market: its price");
-    let live = nth(&sg, 0, st, LANDED);
-    let f = coin(&w.a, 5_606);
-    let (bp, q) = thb::point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 5, w.payer(&w.a, &f)).unwrap();
-    let sq = ok("the price disputed", &bp, &w.keys);
-    let q = nth(&sq, 0, q, DISPUTED);
-    let f = coin(&w.f, 5_607);
-    let sl = ok("unanswered, the point lapses", &thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &f)).unwrap(), &w.keys);
-    assert!(writes(&w, &sl, &rb.s.hash()), "the reserve again, not called");
-    assert!(paid_to(&sl, &xk(&w.a)) as i64 >= st.bond + st.bond / 2, "the disputer: its bond and half of the caller's");
-    let _ = (p100, e, terms());
+    assert!(!w.scripts.iter().any(|s| s.s == "KpfResStateShortBilateral" || s.s == "KpfResCallCloseBehind"), "no script of the library states a call or closes at one");
+    assert!(e.pos.s.closed_by_anyone(SIDE_B, &[10 * P10], T0, e.pos.value as i64, xk(&w.b), &rb.s).is_err(), "a stranger's close of a reserve not called");
+    let fb = coin(&w.b, 5_604);
+    let (b, st, _, en) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, 10 * P10, T0, w.payer(&w.b, &fb)).unwrap();
+    assert_eq!(en.note.asked, 900 * KAS, "applied, it would call R");
+    let live = nth(&ok("B's close at 100", &b, &w.keys), 0, st, LANDED);
+    let fa = coin(&w.a, 5_605);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 2, w.payer(&w.a, &fa)).unwrap();
+    let q = nth(&ok("R's owner disputes its price", &bp, &w.keys), 0, q, DISPUTED);
+    let ff = coin(&w.f, 5_606);
+    let sl = ok("unanswered, the point lapses", &thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
+    let bound = e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    assert!(writes(&w, &sl, &e.pos.s.hash()) || writes(&w, &sl, &bound.hash()), "the position again: the lie never applied, R never called");
+    let _ = st;
 }
 
-/// T41-2 (c): every byte of a right call's trace changed, one at a time. Each mutant is refused by the script, or read
-/// by the reader (the statement it rebuilds from the bytes said is the output the script wrote), judged at the market's
-/// prices and disputed at its first wrong point, where the built answer is WRONG (an end, a row) or nobody can answer it
-/// (a price no committee note says: it lapses); or it is the rule's own call at prices within the tolerance. No mutant
-/// stands that no reader can read.
+/// T41-2 (c), TURNED: the statement of a call and its close are out of the library and of this form's list (their
+/// sources in `contracts/legacy/`), so no byte of a call is left for a reader to rebuild.
 #[test]
 fn t41_2c_every_byte_of_a_call_is_refused_or_read_and_convicted() {
-    let w = world();
-    let (_, rb) = short_book(&w, 5_700);
-    let market = [P13, 0, 0, 0];
-    let (st, _, t) = short_said(&rb.s, market, T0, rb.value as i64, xk(&w.c)).unwrap();
-    let honest = t.said();
-    let (mut refused_n, mut convicted, mut right_calls) = (0, 0, 0);
-    for i in 0..honest.len() {
-        let mut said = honest.clone();
-        said[i] ^= 0x01;
-        let f = coin(&w.c, 5_710);
-        let read = short_read(&rb.s, &said, T0, rb.value as i64, xk(&w.c));
-        // (Where the reader refuses it, the statement the script would write of it by its shape, if it took it.)
-        let st2 = match (read.as_ref().ok().map(|(s, _)| *s), short_written(&rb.s, &said, T0, rb.value as i64, xk(&w.c))) {
-            (Some(s), _) | (None, Ok((s, _))) => s,
-            (None, Err(_)) => Statement { arg: kpf_protocol::committee::blake2b(&said), ..st },
-        };
-        let b = eb::state_short_as(&w.lib, &rb, &w.script("KpfResStateShortBilateral"), &st2, &said, w.payer(&w.c, &f)).unwrap();
-        let sg = b.sign(&w.keys).unwrap();
-        let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
-        if !v.input_ok(1) {
-            refused_n += 1;
-            continue;
-        }
-        assert!(read.is_ok(), "byte {i}: the script took a call the reader cannot read");
-        let tm = kpf_protocol::reserve::Traced::read(&said).unwrap_or_else(|| panic!("byte {i}: a trace the script takes is one"));
-        match rb.s.trace_wrong_point(&tm, true, &xk(&w.c), &st2.outs, st2.held, T0, market) {
-            None => {
-                assert!((0..tm.list.len()).all(|e| rb.s.trace_price_right(&tm, e + 1, P13)), "byte {i}: judged right, so the rule's call at a price within the tolerance");
-                right_calls += 1;
-            }
-            Some(pt) => {
-                let live = nth(&sg, 0, st2, LANDED);
-                let f = coin(&w.a, 5_711);
-                let (bp, q) = thb::point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), pt, w.payer(&w.a, &f)).unwrap();
-                let sq = ok("a mutant disputed", &bp, &w.keys);
-                let q = nth(&sq, 0, q, DISPUTED);
-                let f = coin(&w.f, 5_712);
-                let (b, right) = if pt == 0 {
-                    thb::answer_call_t(&w.lib, &q, &rb.s, &tm, &w.script("KpfResAnswerCall"), xk(&w.f), w.payer(&w.f, &f), None).unwrap()
-                } else if pt < kpf_protocol::reserve::trace_price_point(0) {
-                    thb::reserve_answer_row_t(&w.lib, &q, &rb.s, &tm, pt, &w.script("KpfResAnswerRow"), xk(&w.f), w.payer(&w.f, &f), None).unwrap()
-                } else {
-                    (thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &f)).unwrap(), false)
-                };
-                assert!(!right, "byte {i}: the point {pt} the reader disputes is answered RIGHT");
-                let sa = ok("a mutant answered wrong, or lapsed", &b, &w.keys);
-                assert!(writes(&w, &sa, &rb.s.hash()), "byte {i}: the reserve again");
-                convicted += 1;
-            }
-        }
+    for name in ["KpfResStateShortBilateral", "KpfResCallCloseBehind"] {
+        assert!(!kpf_protocol::either_artifacts::EITHER.contains(&name), "{name} is not of this form's list");
+        assert!(!kpf_protocol::bilateral_build::bilateral_lib_names().contains(&name), "{name} is not of the library");
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../contracts/legacy").join(format!("{name}.sil"));
+        assert!(src.exists(), "{name}'s source kept in contracts/legacy/");
     }
-    println!("T41-2 (c): {} bytes; refused {refused_n}, read and convicted {convicted}, the rule's call within the tolerance {right_calls}", honest.len());
-    assert_eq!(refused_n + convicted + right_calls, honest.len());
 }
 
-// ---------------------------------------------------------------- C: a call's rows and prices, unanswered
+// ---------------------------------------------------------------- C: nothing for a watch to answer by hand
 
-/// T41-1 (high; the tool, not the scripts). A call that is the rule's, disputed by the called reserve's owner at a row
-/// (point 1): the built `KpfResAnswerRow` answers it RIGHT (anyone may send it), but no tool sends it (the loop answers
-/// point 0 alone, `bwatch_either.rs` 815; the command line refuses the answer of a row, `either_cmds.rs` 1349, and
-/// every lapse of this form, 126). Unanswered, the point lapses after the dispute period: the reserve again, not
-/// called, and the owner paid its bond and half of the caller's (the other half burned). CORRECTED in the tool: the
-/// loop of the caller and of every creditor of the reserve answers a disputed row by this answer within the period, and
-/// `statement answer --point N` sends it (`auditT41_cli`, turned); what follows is a point nobody answered.
+/// T41-1 (high), TURNED: a short reserve has no call to dispute. R (A's, 12 KAS) is short 10 at 10 against B in the
+/// position; at 13 B closes by its own key. Its owner disputes the close's row: the built `KpfStmtAnswerRow` answers it
+/// RIGHT (anyone sends it), the close stands again and is applied, and its note, applied by anyone, calls R: nothing
+/// paid, the whole 30 KAS a claim. Nothing of R waits on a disputed point; its owner's dispute bought it nothing.
 #[test]
 fn t41_1_a_right_call_disputed_at_its_row_lapses_unanswered() {
     let w = world();
-    let (_, rb) = short_book(&w, 5_000);
-    assert!(rb.s.call_due([P13, 0, 0, 0]), "R is short at 13 KAS: a call is due");
-    let f = coin(&w.c, 5_010);
-    let (b, st, t) = eb::state_short(&w.lib, &rb, &w.script("KpfResStateShortBilateral"), [P13, 0, 0, 0], T0, xk(&w.c), w.payer(&w.c, &f)).expect("a call is due");
-    let sg = ok("C calls R at 13", &b, &w.keys);
-    let live = nth(&sg, 0, st, LANDED);
-    assert_eq!(st.bond, rb.s.call_bond());
-    println!("the call's bond: {} sompi (R holds {})", st.bond, rb.s.held);
-    // The owner disputes the call's first row, which is the rule's.
-    let f = coin(&w.a, 5_011);
-    let (bp, q) = thb::point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 1, w.payer(&w.a, &f)).unwrap();
-    let sq = ok("the owner disputes the row (point 1)", &bp, &w.keys);
-    let q = nth(&sq, 0, q, DISPUTED);
-    // The built answer of a row would keep the call: RIGHT, the call standing again.
-    let f = coin(&w.f, 5_012);
-    let (ba, right) = thb::reserve_answer_row_t(&w.lib, &q, &rb.s, &t, 1, &w.script("KpfResAnswerRow"), xk(&w.f), w.payer(&w.f, &f), None).unwrap();
+    let (e, rb) = short_book(&w, 5_000);
+    let fb = coin(&w.b, 5_010);
+    let (b, st, tk, en) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, P13, T0, w.payer(&w.b, &fb)).unwrap();
+    let live = nth(&ok("B closes at 13", &b, &w.keys), 0, st, LANDED);
+    let fa = coin(&w.a, 5_011);
+    let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 1, w.payer(&w.a, &fa)).unwrap();
+    let q = nth(&ok("the owner disputes its row", &bp, &w.keys), 0, q, DISPUTED);
+    let ff = coin(&w.f, 5_012);
+    let (ba, right) = tb::bilateral_answer_row(&w.lib, &q, &tk, 1, &[0; 32], &e.pos.s.x.legs[0], &w.script("KpfStmtAnswerRow"), xk(&w.f), w.payer(&w.f, &ff), None).unwrap();
     assert!(right, "the row is the rule's");
-    let sa = ok("the row answered RIGHT by KpfResAnswerRow", &ba, &w.keys);
-    assert!(writes(&w, &sa, &st.again().hash()), "the call stands again");
-    // Nobody sends it: the point lapses. The reserve is written again uncalled, and the owner is paid its bond and
-    // half of the caller's.
-    let f = coin(&w.f, 5_013);
-    let bl = thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &f)).unwrap();
-    let sl = ok("the point lapses", &bl, &w.keys);
-    assert!(writes(&w, &sl, &rb.s.hash()), "the reserve again, not called");
-    assert_eq!(paid_to(&sl, &xk(&w.a)) as i64, st.bond + st.bond / 2, "the owner: its bond and half of the caller's");
+    let sa = ok("the row answered RIGHT", &ba, &w.keys);
+    let again = find(&w, &sa, &st.again().hash(), st.again(), LANDED);
+    let ff = coin(&w.f, 5_013);
+    let sp = ok("the close applied", &tb::bilateral_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &ff)).unwrap(), &w.keys);
+    let note = find(&w, &sp, &en.note.hash(), en.note, 6_700);
+    let (_, a, _) = apply_e(&w, &rb, &note, &e.pos.s.x.legs, 5_014);
+    assert_eq!((a.paid, a.reserve.called, a.claim.map(|c| c.0.asked)), (0, CALLED, Some(30 * KAS)), "the note calls R: nothing paid, the whole ask a claim");
 }
 
-/// T41-1, the other side of it: a call whose end is the rule's as said but whose first row is not (the reserve is not
-/// short). The watch judges it as said (review T39-2's lesson holds: point 0 would be answered RIGHT, and the watch
-/// disputes point 1, `trace_wrong_point`); the built `KpfResAnswerRow` answers point 1 WRONG (the reserve again, the
-/// caller's bond lost). No tool sends that answer or a lapse, so the reserve waits as a disputed point, every note on
-/// it, every entry and every withdrawal with it, until somebody builds one by hand. As found; to turn when corrected.
+/// T41-1 (b), TURNED: a called reserve waits on nothing. Once its note called R, a stranger's close of R's next position
+/// is stated, applied and its note applied at once; with no row left, the claims are paid their share. No disputed point
+/// holds R, its notes or its claims.
 #[test]
 fn t41_1b_a_wrong_row_is_disputed_and_waits() {
     let w = world();
     let n = 10 * SC;
-    let oa = open(&w, &w.a, 300 * KAS, 5_100);
-    let long = place(&w, &order(&w, &w.b, None, 1, n, P10, 20 * KAS), 5_101);
-    let short = place(&w, &order(&w, &w.a, Some(&oa), 2, n, P10, 0), 5_102);
-    let e = enter(&w, &long, &short, None, Some(&oa), n, P10, 5_103);
-    let rb = e.rb.unwrap();
-    assert!(!rb.s.call_due([P10, 0, 0, 0]));
-    let (st, _, t) = short_said(&rb.s, [P10, 0, 0, 0], T0, rb.value as i64, xk(&w.c)).unwrap();
-    // The forgery: every row's signed sum 400 KAS lower (rows 2 to 4 carry row 1's sums), so the end follows from what
-    // is said; the outputs are the script's and stay as they are.
-    let mut lie = t.clone();
-    for r in lie.rows.iter_mut() {
-        r.sn -= 400 * KAS;
+    let oa = open(&w, &w.a, 25 * KAS, 5_100);
+    let mut r = oa;
+    let mut ps = vec![];
+    for i in 0..2u32 {
+        let long = place(&w, &order(&w, if i == 0 { &w.b } else { &w.c }, None, 1, n, P10, 20 * KAS), 5_101 + 2 * i);
+        let short = place(&w, &order(&w, &w.a, Some(&r), 2, n, P10, 0), 5_102 + 2 * i);
+        let e = enter(&w, &long, &short, None, Some(&r), n, P10, 5_105 + i);
+        r = Opened { r: e.rb.clone().unwrap(), seed: r.seed };
+        ps.push(e.pos);
     }
-    let st2 = Statement { arg: lie.arg(), ..st };
-    assert!(rb.s.call_trace_end_right(&lie, &xk(&w.c), &st2.outs, st2.held, T0), "point 0 is the rule's as said");
-    assert_eq!(rb.s.trace_wrong_point(&lie, true, &xk(&w.c), &st2.outs, st2.held, T0, [P10, 0, 0, 0]), Some(1), "the watch disputes the row");
-    let f = coin(&w.c, 5_104);
-    let b = eb::state_short_as(&w.lib, &rb, &w.script("KpfResStateShortBilateral"), &st2, &lie.said(), w.payer(&w.c, &f)).unwrap();
-    let sg = ok("the lie stated (the script judges no row)", &b, &w.keys);
-    let live = nth(&sg, 0, st2, LANDED);
-    let f = coin(&w.a, 5_105);
-    let (bp, q) = thb::point_dispute(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 1, w.payer(&w.a, &f)).unwrap();
-    let sq = ok("the row disputed", &bp, &w.keys);
-    let q = nth(&sq, 0, q, DISPUTED);
-    let f = coin(&w.f, 5_106);
-    let (ba, right) = thb::reserve_answer_row_t(&w.lib, &q, &rb.s, &lie, 1, &w.script("KpfResAnswerRow"), xk(&w.f), w.payer(&w.f, &f), None).unwrap();
-    assert!(!right);
-    let sa = ok("the row answered WRONG (built, sent by no tool)", &ba, &w.keys);
-    assert!(writes(&w, &sa, &rb.s.hash()), "the reserve again");
+    let (note, _) = end(&w, &ps[0], KIND_POSITION_CLOSE, SIDE_A, P13, 5_110);
+    let (s1, a1, rl) = apply_e(&w, &r.r, &note, &ps[0].s.x.legs, 5_112);
+    assert_eq!(rl.s.called, CALLED);
+    let (c1, _) = a1.claim.unwrap();
+    let c1 = find(&w, &s1, &c1.hash(), c1, 6_900);
+    let (note2, _, rl) = close_any(&w, &ps[1], &rl, SIDE_B, P13, 5_113);
+    let (s2, a2, rl) = apply_e(&w, &rl, &note2, &ps[1].s.x.legs, 5_115);
+    let (c2, _) = a2.claim.unwrap();
+    let c2 = find(&w, &s2, &c2.hash(), c2, 6_900);
+    assert!(rl.s.rows.iter().all(|x| x.gross == 0));
+    let (_, sp1, rl) = share(&w, &rl, &c1, 5_116);
+    let (_, sp2, rl) = share(&w, &rl, &c2, 5_117);
+    assert_eq!(sp1.paid, sp2.paid, "two claims of 30 KAS, one share each");
+    assert!(rl.s.held < 3, "R emptied to its claims but rounding");
 }
 
 // ---------------------------------------------------------------- A: a chain of defaults, counted
 
-/// T41-3 (medium; the paper's 5.1, counted). X (A's reserve, 10 KAS) is short 10 at 10 against Y (W's reserve, 15
-/// KAS), both behind; Y is short 10 at 10 against Z (C) in the position with 30 KAS: Y is hedged, net nothing, and
-/// passed every gate. The price goes to 15. X is called; its position closed at the call's price writes Y a claim of
-/// 50 KAS and takes Y's long leg out, nothing paid. Y, hedged until then, is now short 10 with its gain a claim: it is
-/// called too, its position with Z closed at 15, and Z's 50 KAS gain is a claim on Y. X's share (all it held) goes into
-/// Y first, raising Z's share. Counted: Z, who faced only a hedged reserve, is paid what Y held; Y's owner loses all of
-/// its reserve; what X could not pay falls on both.
+/// T41-3 (medium; the paper's 5.1, counted), with the call written again: X (A's reserve, 10 KAS) is short 10 at 10
+/// against Y (W's reserve, 15 KAS), both behind; Y is short 10 at 10 against Z (C) in the position with 30 KAS: Y is
+/// hedged and passed every gate. The price goes to 15. Y's owner closes its position with X: X's note asks 50 KAS for Y,
+/// more than X holds, and calls X; Y's long leg leaves with 50 KAS owed to it. Z closes its position with Y: Y's note
+/// asks 50 KAS, more than Y holds free, and calls Y. X's share (all it held) goes into Y, then Z is paid Y's share.
+/// Counted, unchanged in kind: Z, who faced only a hedged reserve, is paid what Y held; Y is called at Z's note, not at
+/// once.
 #[test]
 fn t41_3_one_default_calls_the_next() {
     let w = world();
     let n = 10 * SC;
     let ox = open(&w, &w.a, 10 * KAS, 5_200);
     let oy = open(&w, &w.w, 15 * KAS, 5_201);
-    // P1: Y long (side A), X short (side B), both behind.
     let long = place(&w, &order(&w, &w.w, Some(&oy), 1, n, P10, 0), 5_202);
     let short = place(&w, &order(&w, &w.a, Some(&ox), 2, n, P10, 0), 5_203);
     let e1 = enter(&w, &long, &short, Some(&oy), Some(&ox), n, P10, 5_204);
     let oy = Opened { r: e1.ra.clone().unwrap(), seed: oy.seed };
     let x = e1.rb.clone().unwrap();
-    // P2: Z (C) long in the position with 30 KAS, Y short behind.
     let long = place(&w, &order(&w, &w.c, None, 1, n, P10, 30 * KAS), 5_205);
     let short = place(&w, &order(&w, &w.w, Some(&oy), 2, n, P10, 0), 5_206);
     let e2 = enter(&w, &long, &short, None, Some(&oy), n, P10, 5_207);
     let y = e2.rb.clone().unwrap();
     assert_eq!((y.s.rows[0].net, y.s.rows[0].gross), (0, 20 * SC), "Y is hedged: net nothing, gross 20 units");
-    assert!(!y.s.call_due([P15, 0, 0, 0]), "Y is not short at 15 while X pays");
-    assert!(x.s.call_due([P15, 0, 0, 0]), "X is short at 15");
-    // X called at 15; P1 closed at the call's price: X's note asks 50 KAS for Y's reserve.
-    let (xc, xcall) = call(&w, &x, P15, 5_210);
-    let (note, _, _) = call_close(&w, &e1.pos, &xcall, SIDE_B, Some(&y), 5_212);
+    // Y's owner closes with X at 15: X's note asks 50 KAS for Y, and calls X.
+    let (note, _) = end(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, P15, 5_210);
     assert_eq!((note.s.sid, note.s.payee, note.s.asked), (x.s.sid, y.s.sid, 50 * KAS));
     let legs1 = e1.pos.s.x.legs.clone();
-    let (s1, a1, xc) = apply_e(&w, &xc, &note, &legs1, 5_213);
-    assert_eq!(a1.paid, 0, "a called reserve pays nothing first");
+    let (s1, a1, xc) = apply_e(&w, &x, &note, &legs1, 5_213);
+    assert_eq!((a1.paid, xc.s.called), (0, CALLED), "X cannot pay: called by its note, nothing paid first");
     let (claim_x, _) = a1.claim.expect("a claim of 50 KAS for Y's reserve");
     let claim_x = find(&w, &s1, &claim_x.hash(), claim_x, 6_900);
     let (pn, _) = a1.payee_note.expect("Y's note: its long leg leaves, 50 KAS owed to it");
     let pn = find(&w, &s1, &pn.hash(), pn, 6_900);
     let (_, _, y) = apply_e(&w, &y, &pn, &legs1, 5_214);
-    assert_eq!(owed_to(&y.s), 50 * KAS);
-    // Y, hedged a moment ago, is now short 10 with its gain a claim on X.
-    assert!(y.s.call_due([P15, 0, 0, 0]), "Y is short at 15 once X's call has taken its gain");
-    // X's share goes into Y first (all X holds), then Y is called at 15 and P2 closed: Z's gain is a claim on Y.
+    assert_eq!((owed_to(&y.s), y.s.called), (50 * KAS, 0), "Y is owed 50 KAS, not called: no note has found it short");
+    // Z closes with Y at 15: Y's note asks 50 KAS of what Y holds free, and calls Y.
+    let (note2, _) = end(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_A, P15, 5_230);
+    assert_eq!((note2.s.sid, note2.s.key, note2.s.asked), (y.s.sid, xk(&w.c), 50 * KAS));
+    let legs2 = e2.pos.s.x.legs.clone();
+    let (s3, a3, yc) = apply_e(&w, &y, &note2, &legs2, 5_233);
+    assert_eq!((a3.paid, yc.s.called), (0, CALLED), "Y, hedged until X was called, is called by Z's note");
+    let (claim_z, _) = a3.claim.expect("Z's claim on Y");
+    let claim_z = find(&w, &s3, &claim_z.hash(), claim_z, 6_900);
+    // X's share (all it holds) into Y; then Z's share of Y.
     let (s2, sp, _) = share(&w, &xc, &claim_x, 5_220);
     let (coins, _) = sp.coins.expect("a share to a reserve is paid into it");
     let coins = find(&w, &s2, &coins.hash(), coins, 7_000);
-    let (_, _, y) = apply_e(&w, &y, &coins, &[], 5_221);
+    let (_, _, yc) = apply_e(&w, &yc, &coins, &[], 5_221);
     let x_paid = sp.paid;
-    assert!(y.s.call_due([P15, 0, 0, 0]), "Y is still short with X's share in");
-    let (yc, ycall) = call(&w, &y, P15, 5_230);
-    let (note2, _, sc2) = call_close(&w, &e2.pos, &ycall, SIDE_B, None, 5_232);
-    assert_eq!((note2.s.sid, note2.s.key, note2.s.asked), (y.s.sid, xk(&w.c), 50 * KAS));
-    assert_eq!(paid_to(&sc2, &xk(&w.c)) as i64, 30 * KAS, "Z's margin back");
-    let legs2 = e2.pos.s.x.legs.clone();
-    let (s3, a3, yc) = apply_e(&w, &yc, &note2, &legs2, 5_233);
-    let (claim_z, _) = a3.claim.expect("Z's claim on Y");
-    let claim_z = find(&w, &s3, &claim_z.hash(), claim_z, 6_900);
     let (s4, sp4, _) = share(&w, &yc, &claim_z, 5_240);
     let z_paid = sp4.paid;
     assert!(paid_to(&s4, &xk(&w.c)) as i64 >= z_paid);
-    println!("T41-3 (sompi): X held {} and paid Y {}; Y held {} and paid Z {} of {} owed; Z lost {}; Y is still owed {} by X", 10 * KAS, x_paid, 15 * KAS, z_paid, 50 * KAS, 50 * KAS - z_paid, owed_to(&y.s));
+    println!("T41-3 (sompi): X held {} and paid Y {}; Y held {} and paid Z {} of {} owed; Z lost {}", 10 * KAS, x_paid, 15 * KAS, z_paid, 50 * KAS, 50 * KAS - z_paid);
     assert!(z_paid < 30 * KAS, "Z, who faced only a hedged reserve that met every gate, is paid less than 30 of 50 KAS");
     assert!(x_paid < 12 * KAS);
 }
 
 // ---------------------------------------------------------------- A: both reserves called
 
-/// T41-4 (medium; the paper says it). A position of two reserves both called: whoever closes it first chooses which
-/// call's price it closes at. X long 10 at 10 (A's reserve) against Y short (W's reserve); X called at 15, Y at 10. The
-/// close by X's call writes Y's note asking 50 KAS for X; the close by Y's call writes B's note asking nothing. Both are
-/// taken by the engine: the choice is worth 50 KAS (|15 - 10| x 10 units) between the two reserves' creditors, and the
-/// first sender has it. CORRECTED: where both sides are behind the close shows the other side's reserve and takes the
-/// earlier call; the close by the later call is refused by the model and at the script.
+/// T41-4 (medium), TURNED: no call carries a price, so nobody chooses between two. X long 10 at 10 (A's reserve) against
+/// Y short (W's reserve), both behind and both called. A stranger's close of X's side and one of Y's side at 15 write the
+/// same end: the position ends at the price said of it, disputable there by the side it would hurt, whichever side is
+/// named.
 #[test]
 fn t41_4_two_calls_the_first_closer_chooses_the_price() {
     let w = world();
@@ -551,37 +444,23 @@ fn t41_4_two_calls_the_first_closer_chooses_the_price() {
     let long = place(&w, &order(&w, &w.a, Some(&ox), 1, n, P10, 0), 5_302);
     let short = place(&w, &order(&w, &w.w, Some(&oy), 2, n, P10, 0), 5_303);
     let e = enter(&w, &long, &short, Some(&ox), Some(&oy), n, P10, 5_304);
-    let (x, y) = (e.ra.clone().unwrap(), e.rb.clone().unwrap());
-    // The two calls, written by hand (as `a_call_closes_every_form` does): X's at 15 and Y's, later, at 10.
-    let (xr, cx) = x.s.called_at([P15, 0, 0, 0], T0, 0);
-    let (yr, cy) = y.s.called_at([P10, 0, 0, 0], T0 + 1_000, 0);
-    let cxl = OLive { s: cx, value: kpf_protocol::reserve::CALL_HOLD as u64, id: x.id, op: op(5_310), daa: 6_700 };
-    let cyl = OLive { s: cy, value: kpf_protocol::reserve::CALL_HOLD as u64, id: y.id, op: op(5_311), daa: 7_700 };
-    let xrl = OLive { s: xr, op: op(5_314), ..x.clone() };
-    let yrl = OLive { s: yr, op: op(5_315), ..y.clone() };
-    // By the earlier call (X's), Y's reserve shown: taken, Y owes X 50 KAS.
-    let (nx, _, sx) = call_close(&w, &e.pos, &cxl, SIDE_A, Some(&yrl), 5_312);
-    assert_eq!((nx.s.sid, nx.s.payee, nx.s.asked), (y.s.sid, x.s.sid, 50 * KAS), "by X's call: Y owes X 50 KAS");
-    assert!(writes(&w, &sx, &yr.hash()), "Y's reserve written again as it is");
-    // By the later call (Y's), X's reserve shown called earlier: refused, by the model and at the script.
-    let f = coin(&w.f, 5_313);
-    assert!(eb::call_close_behind(&w.lib, &e.pos, &cyl, &w.script("KpfResCallCloseBehind"), SIDE_B, Some(&xrl), w.payer(&w.f, &f)).is_err(), "CORRECTED: the later call does not close it");
-    let (ey, _, _) = e.pos.s.call_closed(&cy, SIDE_B).unwrap();
-    refused("the close by the later call", &eb::call_close_behind_as(&w.lib, &e.pos, &cyl, &w.script("KpfResCallCloseBehind"), SIDE_B, 0, &ey, Some(&xrl), w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
-    refused("the close showing no other reserve", &eb::call_close_behind_as(&w.lib, &e.pos, &cyl, &w.script("KpfResCallCloseBehind"), SIDE_B, 0, &ey, None, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
-    // X's reserve shown before X was called: Y's call is the earlier then, and closes.
-    let (ny, _, _) = call_close(&w, &e.pos, &cyl, SIDE_B, Some(&x), 5_316);
-    assert_eq!(ny.s.asked, 0, "by Y's call while X is not called: nothing");
+    let x = OLive { s: Reserve { called: CALLED, ..e.ra.clone().unwrap().s }, op: op(5_310), ..e.ra.clone().unwrap() };
+    let y = OLive { s: Reserve { called: CALLED, ..e.rb.clone().unwrap().s }, op: op(5_311), ..e.rb.clone().unwrap() };
+    let (na, ea, _) = close_any(&w, &e.pos, &x, SIDE_A, P15, 5_312);
+    let (nb, eb2, _) = close_any(&w, &e.pos, &y, SIDE_B, P15, 5_314);
+    assert_eq!(ea, eb2, "the same end whichever called side a stranger names");
+    assert_eq!((na.s.sid, na.s.payee, na.s.asked), (y.s.sid, x.s.sid, 50 * KAS), "Y owes X 50 KAS at 15");
+    let _ = nb;
 }
 
 // ---------------------------------------------------------------- A: what claims owe a reserve
 
 /// T41-5 (low). What claims owe a reserve (84..93) stays above nothing when the note of coins that pays it is applied
 /// before the note of legs that counted it. R (A's, 20 KAS) short 10 at 10 against W's reserve long, both behind; W
-/// closes at 15: R pays 20.8 KAS into W's note of legs (which asks the 29.2 KAS still owed) and writes W a claim of
-/// 29.2 KAS. A adds 40 KAS; the claim is applied, paying 29.2 KAS into a note of coins of W. Applied in the other order
-/// (coins first, legs second) W has had all of its 50 KAS and still counts 29.2 KAS owed to it: its owner withdraws
-/// nothing until it writes off what it is in fact not owed. As found; to turn when corrected.
+/// closes at 15: R cannot pay the 50 KAS, so its note calls it, W's note of legs asks all 50 KAS still owed, and W has a
+/// claim of 50 KAS. A adds 40 KAS and R is brought back; the claim is applied, paying 50 KAS into a note of coins of W.
+/// Applied in either order (coins first, legs second, or the reverse) W ends owed nothing (corrected: the count may go
+/// below nothing).
 #[test]
 fn t41_5_what_is_owed_to_a_reserve_stays_counted_once_paid() {
     let w = world();
@@ -601,11 +480,17 @@ fn t41_5_what_is_owed_to_a_reserve_stays_counted_once_paid() {
     let (cl, _) = a1.claim.unwrap();
     let cl = find(&w, &s1, &cl.hash(), cl, 6_900);
     assert_eq!(pn.s.asked + a1.paid, 50 * KAS);
-    // A adds 40 KAS; the claim is paid into W's note of coins.
+    // A adds 40 KAS; its reserve, holding what it owes, is brought back by anyone, and the claim is paid whole into W's note
+    // of coins. (With the call written again R pays nothing of the 50 KAS first: the note it cannot pay calls it.)
     let fa = coin(&w.a, 5_408);
     let (bd, next) = thb::reserve_deposit(&w.lib, &rx, &w.script("KpfBackedDeposit"), 40 * KAS, w.payer(&w.a, &fa)).unwrap();
     let sd = ok("A adds 40 KAS", &bd, &w.keys);
     let rx = find(&w, &sd, &next.hash(), next, 6_950);
+    assert_eq!((a1.paid, rx.s.called), (0, CALLED));
+    let fb = coin(&w.f, 5_413);
+    let (bb, back) = eb::back_behind(&w.lib, &rx, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &fb)).expect("brought back");
+    let sb = ok("R brought back", &bb, &w.keys);
+    let rx = find(&w, &sb, &back.hash(), back, 6_960);
     let (s2, a2, _) = apply_e(&w, &rx, &cl, &[], 5_409);
     assert_eq!(a2.paid, pn.s.asked, "the claim paid in full");
     let (coins, _) = a2.payee_note.unwrap();
@@ -633,40 +518,45 @@ fn t41_5_what_is_owed_to_a_reserve_stays_counted_once_paid() {
 
 // ---------------------------------------------------------------- A: a share below a note's least
 
-/// T41-6 (low). A claim whose share is below a ledger note's least (0.2 KAS) is never paid while nothing more comes in,
-/// and a call ends only where every claim is whole: what the reserve holds for such claims stays in it, called for good,
-/// that no script can take. A called reserve whose rows are empty owing ten claims of 5 KAS and holding 1.5 KAS (3 %):
-/// each share is 0.15 KAS, refused at the script; the call cannot end. As found; to turn when corrected.
+/// T41-6 (low), TURNED twice: a called reserve whose rows are empty owing ten claims of 5 KAS and holding 1.5 KAS
+/// (3 %): each share is 0.15 KAS, below a ledger note's least. The claim's key may end it (its part with the claim's own
+/// 0.2 KAS, the rest written off); and now anyone sweeps it, signing nothing, where nothing is owed to the reserve, its
+/// share being final. What is written off is counted apart, so no claim's share depends on another's end. The last
+/// claim ends the call: the reserve not called, owing nothing, emptied but for rounding. Where the reserve is still owed,
+/// the sweep is refused at the script.
 #[test]
 fn t41_6_a_share_below_a_least_waits_for_good() {
     let w = world();
     let oa = open(&w, &w.a, 10 * KAS, 5_500);
-    let rs = Reserve { called: T0, owed: 50 * KAS, basis: 50 * KAS, held: 150_000_000, ..oa.r.s };
-    let rl = OLive { s: rs, value: (150_000_000 + KAS) as u64, op: op(5_501), ..oa.r.clone() };
+    let rs = Reserve { called: CALLED, owed: 50 * KAS, basis: 50 * KAS, held: 150_000_000, ..oa.r.s };
+    let mut rl = OLive { s: rs, value: (150_000_000 + KAS) as u64, op: op(5_501), ..oa.r.clone() };
     let claim = claim_of(rs.sid, 0, NONE, xk(&w.b), 5 * KAS);
-    let cl = OLive { s: claim, value: NOTE_MIN as u64, id: oa.r.id, op: op(5_502), daa: 6_900 };
-    assert!(share_paid(&rs, &claim, NOTE_MIN).is_err(), "the model: its part is below a note's least, it waits");
     let p = 15_000_000;
-    let forged = SharePaid { reserve: Reserve { held: rs.held - p, basis: rs.basis - p, claims: kpf_protocol::reserve::Claims { paid1: rs.claims.paid1 + p, ..rs.claims }, ..rs }, paid: p, to_key: p, coins: None, again: Some(EitherNote { side: p, ..claim }) };
+    // Still owed by another reserve: the sweep waits, at the script too.
+    let owed = Reserve { cooldown: KAS, ..rs };
+    assert!(share_paid(&owed, &claim, NOTE_MIN).is_err(), "the model: still owed, a part below a least waits");
+    let forged = SharePaid { reserve: Reserve { held: rs.held - p, basis: rs.basis - 5 * KAS, claims: kpf_protocol::reserve::Claims { paid1: p, paid2: 5 * KAS - p, ..rs.claims }, ..owed }, paid: p, to_key: p + NOTE_MIN, coins: None, again: None, by_key: false };
+    let ol = OLive { s: owed, op: op(5_509), ..rl.clone() };
+    let cl = OLive { s: claim, value: NOTE_MIN as u64, id: oa.r.id, op: op(5_502), daa: 6_900 };
     let f = coin(&w.f, 5_503);
-    refused("a share of 0.15 KAS paid by anyone, the claim kept", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
-    let (_, call) = oa.r.s.called_at([P10, 0, 0, 0], T0, 0);
-    assert!(rs.call_off(&call).is_err(), "the call does not end while claims are owed");
-    // CORRECTED: the claim's key ends it, its part of 0.15 KAS paid with the claim's own 0.2 KAS, the rest written off:
-    // what the reserve owes is 4.85 KAS less. Ten such ends leave it owing nothing it has not paid, and the call ends.
+    refused("a sweep of a reserve that is still owed", &eb::call_pay_behind_as(&w.lib, &ol, &cl, &w.script("KpfResCallPayBilateral"), &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    // The first claim ended by its key; the nine others swept by anyone.
     let fb = coin(&w.b, 5_504);
     let (b, sp) = eb::call_end_claim_behind(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), w.payer(&w.b, &fb)).unwrap();
     let sg = ok("B ends its claim", &b, &w.keys);
-    assert_eq!((sp.paid, sp.to_key), (p, p + NOTE_MIN));
+    assert_eq!((sp.paid, sp.to_key, sp.by_key), (p, p + NOTE_MIN, true));
     assert!(paid_to(&sg, &xk(&w.b)) as i64 >= p + NOTE_MIN);
-    assert_eq!((sp.reserve.owed, sp.reserve.held), (50 * KAS - (5 * KAS - p), rs.held - p), "the rest of B's claim written off");
-    assert!(writes(&w, &sg, &sp.reserve.hash()));
-    let mut r = rs;
-    for _ in 0..10 {
-        r = share_ended(&r, &claim_of(rs.sid, 0, NONE, xk(&w.b), 5 * KAS), NOTE_MIN).unwrap().reserve;
+    assert_eq!((sp.reserve.owed, sp.reserve.claims.paid2), (50 * KAS, 5 * KAS - p), "what B wrote off is counted apart, what the reserve owes unchanged");
+    rl = find(&w, &sg, &sp.reserve.hash(), sp.reserve, 6_900);
+    for i in 1..10u32 {
+        let c = OLive { s: claim_of(rs.sid, 0, NONE, xk(&w.c), 5 * KAS), op: op(5_510 + i), ..cl.clone() };
+        let f = coin(&w.f, 5_520 + i);
+        let (b, sp) = eb::call_pay_behind(&w.lib, &rl, &c, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &f)).expect("swept");
+        assert_eq!((sp.paid, sp.by_key, sp.again), (p, false, None), "each the same share, whatever the order");
+        let sg = ok("a claim swept", &b, &w.keys);
+        rl = find(&w, &sg, &sp.reserve.hash(), sp.reserve, 6_900);
     }
-    assert_eq!(r.owed, r.claims.paid1, "every claim ended: what the reserve owes is what it paid");
-    assert!(r.held < 10, "the reserve emptied but for rounding: {}", r.held);
+    assert_eq!((rl.s.called, rl.s.owed, rl.s.claims.paid1, rl.s.claims.paid2, rl.s.held), (0, 0, 0, 0, 0), "the call ended with the last claim, the reserve emptied");
 }
 
 // ---------------------------------------------------------------- B: the basis never low, with fees (model)

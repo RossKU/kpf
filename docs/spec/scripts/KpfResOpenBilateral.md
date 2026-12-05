@@ -9,10 +9,11 @@ is `KpfResOpen` taking that anchor's state, with **a dispute period of nothing**
 **Why a dispute period of nothing.** In a bilateral registry the one source of an object of any state was a statement
 on a reserve (`KpfStmtState`, kinds 5 and 11), whose outputs nobody holds when it is stated: undisputed, it writes
 under the registry's id a note naming any reserve, or an order "placed" by any key (RE-6, X15). `KpfStmtState`
-refuses a statement on a reserve whose period is below `DISPUTE_MIN`, so nothing is stated on this reserve but by a
-script that writes its outputs itself (`KpfResStateShortBilateral`, the call). Its owner withdraws at once
-(`KpfResWithdrawBilateral`); nothing else spends it but a take beside its owner's order or signature, a payer of a note
-of this form, the call's scripts and the owner's addition (`KpfBackedDeposit`).
+refuses a statement on a reserve whose period is below `DISPUTE_MIN`, so nothing is stated on this reserve: it is called
+by the note it cannot pay ("The call, written again"). Its owner withdraws at once (`KpfResWithdrawBilateral`); nothing
+else spends it but a take beside its owner's order or signature, a payer of a note of this form, the pay of a called
+reserve's claim, anyone's close of a called reserve's position (which writes it again as it was), `back` and the
+owner's addition (`KpfBackedDeposit`).
 
 **What is written.** The anchor again; the reserve under the anchor's id: the owner's key, a second key of nothing,
 what it holds, four empty rows, a ledger of nothing, its id (the hash of the opening's seed, the committee, the ten

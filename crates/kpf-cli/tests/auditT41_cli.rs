@@ -3,22 +3,20 @@
 //! `either_cli.rs` builds it (dry runs, `--funding FILE`), and the loop (`executor run`) is run a round at a time on a
 //! folder of files, as `either_watch_cli.rs` runs it. No node.
 //!
-//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected".
+//! A test that shows a fault asserts the faulty behaviour as found and says "to turn when corrected". Both are TURNED by
+//! the call written again (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again").
 
-use std::path::PathBuf;
 use std::process::Command;
+use std::path::PathBuf;
 
 use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
 
-/// T41-1 (high), the tool's part. R (A's reserve, 12 KAS) is short 10 at 10 against B in the position; C calls it at
-/// 13 KAS, the rule's call. Control: A disputes point 0, and C's loop answers it RIGHT within the period. Then A
-/// disputes point 1 (the first row, which is the rule's) instead: the command line refuses the answer of a row and
-/// every lapse of this form, and no loop answers or lapses it, neither C's (the caller), B's (the reserve's creditor,
-/// its position in the folder) nor A's (the disputer), within the period or after it. The call is left as a disputed
-/// point that only a lapse built by hand ends, in the owner's favour (the engine's `t41_1_...`). As found; to turn when
-/// corrected.
+/// T41-1 (high), the tool's part, TURNED: a short reserve has no call whose row or price waits for an answer by hand.
+/// R (A's reserve, 12 KAS) is short 10 at 10 against B in the position. B closes at 13 by its own key; applied, its note
+/// asks 30 KAS of what R holds free and calls R: nothing paid, the whole ask a claim. `reserve call` is refused in one
+/// line; `reserve back` is refused while R holds less than its claims ask.
 #[test]
 fn t41_1_a_call_disputed_at_a_row_is_answered_and_lapsed_by_nobody() {
     let mut h = H::new("t41");
@@ -36,70 +34,23 @@ fn t41_1_a_call_disputed_at_a_row_is_answered_and_lapsed_by_nobody() {
     let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
     let pos = h.obj(&d, "either-position", 30_300);
     let ra2 = h.obj(&d, "either-reserve", 30_300);
-    let (d, out) = h.build(&c, &["reserve", "call", "--reserve", &ra2, "--price", "13", "--t0", "30400", "--script", &s(&h, "KpfResStateShortBilateral")]);
-    assert!(out.contains("a call on reserve"), "{out}");
-    let st = h.obj(&d, "either-call", 30_450);
-    let dispute_s = s(&h, "KpfStmtDisputePoint");
-    let feed = h.p("feed.log");
-    std::fs::write(&feed, format!("{}\n", json!({"tick": 30400, "t": 1_700_000_000_000u64, "p": 13}))).unwrap();
-    let feed_arg = format!("{market}={feed}");
-    let coins = h.funding_at(1_000, 30_000);
-    let round = |h: &H, w: &str, who: &str, daa: &str| -> String { h.ok(&["executor", "run", "--dir", w, "--watch-for", who, "--bond-max", "100", "--scripts", &lib.dir, "--daa", daa, "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", w, "--feed-log", &feed_arg]) };
-    let folder = |h: &H, name: &str, files: &[&str]| -> String {
-        let w = h.p(name);
-        std::fs::create_dir_all(&w).unwrap();
-        for f in files {
-            std::fs::copy(f, format!("{w}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
-        }
-        w
-    };
-
-    // Control: point 0 disputed by A; C's loop answers it within the period, RIGHT.
-    let (d0, _) = h.build(&a, &["statement", "dispute", "--statement", &st, "--point", "0", "--script", &dispute_s]);
-    let p0 = h.obj(&d0, "either-call-pointed", 30_460);
-    let w0 = folder(&h, "w0", &[&p0]);
-    let out = round(&h, &w0, &c, "30500");
-    assert!(out.contains("answer: the end of a call on reserve") && out.contains("RIGHT"), "the loop answers point 0: {out}");
-
-    // Point 1 disputed by A.
-    let (d1, _) = h.build(&a, &["statement", "dispute", "--statement", &st, "--point", "1", "--script", &dispute_s]);
-    let p1 = h.obj(&d1, "either-call-pointed", 30_460);
-    // CORRECTED: the row answered at the command line (RIGHT: the call stands again), and a lapse built there too.
-    let (_, out) = h.build(&c, &["statement", "answer", "--statement", &p1, "--script", &s(&h, "KpfResAnswerRow")]);
-    assert!(out.contains("the point 1 is RIGHT"), "{out}");
-    let (_, out) = h.build(&a, &["statement", "lapse", "--statement", &p1, "--script", &dispute_s]);
-    assert!(out.contains("lapses"), "{out}");
-    // CORRECTED: within the period the caller's loop and the creditor's answer the row RIGHT; the disputer's does not.
-    // Past it, a point still unanswered is lapsed by any of them.
-    for (name, who, files) in [("wc", &c, vec![p1.as_str()]), ("wb", &b, vec![p1.as_str(), pos.as_str()]), ("wa", &a, vec![p1.as_str(), ra2.as_str()])] {
-        for daa in ["30500", "31200", "40000"] {
-            let w = folder(&h, &format!("{name}{daa}"), &files);
-            let out = round(&h, &w, who, daa);
-            println!("the loop of {name} at DAA {daa}:\n{out}");
-            let made: Vec<String> = std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-tx.json")).collect()).unwrap_or_default();
-            if daa == "30500" && name != "wa" {
-                assert!(out.contains("answer: the row of point 1 of a call on reserve") && out.contains("RIGHT"), "{name} answers the row: {out}");
-                assert_eq!(made.len(), 1, "{name}: {made:?}");
-            } else if daa == "30500" {
-                assert!(!out.contains("answer: ") && made.is_empty(), "the disputer's loop does not answer its own dispute: {out}");
-            } else {
-                assert!(out.contains("lapse: nobody answered the point 1"), "{name} lapses the point past its period: {out}");
-                assert_eq!(made.len(), 1, "{name}: {made:?}");
-            }
-        }
-    }
-    let _ = KAS;
-    drop(h);
+    let err = h.refused(&c, &["reserve", "call", "--reserve", &ra2, "--price", "13", "--t0", "30400"]);
+    assert!(err.contains("called by the note it cannot pay"), "{err}");
+    let (d, out) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "13", "--t0", "30400", "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(out.contains("asks 30 KAS"), "{out}");
+    let st = h.obj(&d, "either-statement", 30_410);
+    let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
+    let note = h.obj(&d, "either-note", 31_100);
+    let (d, out) = h.build(&c, &["reserve", "apply-note", "--note", &note, "--reserve", &ra2, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
+    assert!(out.contains("CALLED") && out.contains("the reserve pays 0 KAS") && out.contains("the rest, 30 KAS, is a claim"), "{out}");
+    let rc = h.obj(&d, "either-reserve", 31_200);
+    let err = h.refused(&a, &["reserve", "back", "--reserve", &rc, "--script", &s(&h, "KpfResWithdrawBilateral")]);
+    assert!(err.contains("REFUSED") && err.contains("holds less than its claims ask"), "{err}");
 }
 
-/// T41-1 (high), a healthy reserve frozen by the tool's own call. R (A's reserve, 300 KAS) short 10 at 10 against B in
-/// the position; the market is at 10. C calls it at 100 KAS a unit with the stock command (`reserve call` refuses only
-/// where no call is due at the price said, and at 100 one is). A's loop judges it, finds the price beyond the
-/// tolerance, and disputes point 5 (the price), the right point (review T39-2). The caller does not answer; no loop and
-/// no command answers a price of a call or lapses its point, so after the dispute period, and long after, the reserve
-/// stays a disputed point: every note on it, every entry and every withdrawal waits. The cost to C: one bond, held
-/// (C ends it when it likes, answering its own price WRONG by hand, for half of it). CORRECTED: past the period the
-/// loop lapses it, and the command line too.
+/// T41-1 (c), TURNED: a healthy reserve is frozen by nobody. R (A's reserve, 300 KAS) is short 10 at 10 against B; the
+/// market is at 10. No call can be stated (`reserve call`, `reserve call-close` refused); anyone's close of its position
+/// is refused while it is not called; `reserve back` of a reserve not called is refused. Nothing of R waits.
 #[test]
 fn t41_1c_a_healthy_reserve_called_at_a_false_price_waits_for_good() {
     let mut h = H::new("t41c");
@@ -115,44 +66,19 @@ fn t41_1c_a_healthy_reserve_called_at_a_false_price_waits_for_good() {
     let long = h.obj(&d, "either-order", 30_200);
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+    let pos = h.obj(&d, "either-position", 30_300);
     let ra2 = h.obj(&d, "either-reserve", 30_300);
-    let err = h.refused(&c, &["reserve", "call", "--reserve", &ra2, "--price", "10", "--t0", "30400", "--script", &s(&h, "KpfResStateShortBilateral")]);
-    assert!(err.contains("no call is due"), "{err}");
-    let (d, out) = h.build(&c, &["reserve", "call", "--reserve", &ra2, "--price", "100", "--t0", "30400", "--script", &s(&h, "KpfResStateShortBilateral")]);
-    assert!(out.contains("a call on reserve"), "the stock command states a call at a price ten times the market's: {out}");
-    let st = h.obj(&d, "either-call", 30_450);
-    let feed = h.p("feed.log");
-    std::fs::write(&feed, format!("{}\n", json!({"tick": 30400, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
-    let feed_arg = format!("{market}={feed}");
-    let coins = h.funding_at(1_000, 30_000);
-    let w = h.p("wa");
-    std::fs::create_dir_all(format!("{w}/spent")).unwrap();
-    for f in [&st, &ra2] {
-        std::fs::copy(f, format!("{w}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
-    }
-    let round = |h: &H, daa: &str| -> String { h.ok(&["executor", "run", "--dir", &w, "--watch-for", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", daa, "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg]) };
-    let out = round(&h, "30460");
-    assert!(out.contains("WRONG: a call on reserve") && out.contains("dispute: the point 5 of the call"), "A's loop disputes the price: {out}");
-    // The dispute lands: its file in the folder, the call's spent.
-    let pointed: Vec<String> = std::fs::read_dir(format!("{w}/dry-run")).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-either-call-pointed.json")).collect();
-    assert_eq!(pointed.len(), 1, "{out}");
-    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&pointed[0]).unwrap()).unwrap();
-    v["daa"] = json!(30_470);
-    std::fs::write(format!("{w}/{}", PathBuf::from(&pointed[0]).file_name().unwrap().to_string_lossy()), serde_json::to_string_pretty(&v).unwrap()).unwrap();
-    for f in std::fs::read_dir(&w).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with("-either-call.json")) {
-        std::fs::rename(&f, format!("{w}/spent/{}", f.file_name().unwrap().to_string_lossy())).unwrap();
-    }
-    std::fs::remove_dir_all(format!("{w}/dry-run")).unwrap();
-    // CORRECTED: within the period the loop waits for an answer; past it, unanswered, the loop lapses the point: the
-    // reserve again, the caller's bond lost (half to the disputer). The command line lapses it too.
-    let out = round(&h, "30500");
-    let made: Vec<String> = std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-tx.json")).collect()).unwrap_or_default();
-    assert!(made.is_empty() && !out.contains("lapse: "), "within the period: {out}");
-    let out = round(&h, "31200");
-    assert!(out.contains("lapse: nobody answered the point 5"), "past the period the loop lapses it: {out}");
-    let (_, out) = h.build(&a, &["statement", "lapse", "--statement", &format!("{w}/{}", PathBuf::from(&pointed[0]).file_name().unwrap().to_string_lossy()), "--script", &s(&h, "KpfStmtDisputePoint")]);
-    assert!(out.contains("lapses"), "the owner lapses it at the command line too: {out}");
-    drop(h);
+    let err = h.refused(&c, &["reserve", "call", "--reserve", &ra2, "--price", "100", "--t0", "30400"]);
+    assert!(err.contains("called by the note it cannot pay"), "{err}");
+    let err = h.refused(&c, &["reserve", "call-close", "--position", &pos]);
+    assert!(err.contains("called by the note it cannot pay"), "{err}");
+    let err = h.refused(&c, &["position", "close", "--position", &pos, "--side", "b", "--price", "100", "--t0", "30400", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(err.contains("REFUSED"), "{err}");
+    let err = h.refused(&c, &["reserve", "back", "--reserve", &ra2, "--script", &s(&h, "KpfResWithdrawBilateral")]);
+    assert!(err.contains("REFUSED"), "{err}");
+    let _ = (long, short, KAS);
+    let _: Option<(Value, PathBuf)> = None;
+    let _ = json!(0);
 }
 
 struct H {

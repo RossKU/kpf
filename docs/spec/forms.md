@@ -320,24 +320,28 @@ call has paid of it. What the note's output holds beyond the applier's 0.2 KAS (
 reserve is paid) goes into the reserve.
 
 **A reserve of a bilateral registry**: a reserve's 171 bytes, 420 bytes of rows and 69 of ledger, opened by
-`KpfResOpenBilateral` with a dispute period of nothing (nothing is stated on it but its call, whose outputs the script
-writes). Where this form reads it otherwise than the 171 family:
+`KpfResOpenBilateral` with a dispute period of nothing (nothing is stated on it: it is called by the note it cannot
+pay). Where this form reads it otherwise than the 171 family:
 
 | Bytes | At | What |
 |---|---|---|
 | 84..93 | 85 | what claims owe this reserve (in the 171 family, its time): counted up by a payer that takes a winner's legs out with something still owed to it, down by a share paid in (below nothing where the coins come first); the owner's withdrawal refuses while it is above nothing, and `forgo` writes it off |
-| 121..129 | 121 | the basis, of three uses: what its legs were entered at (a long leg above nothing, a short below; a short leg leaves rounded up), thirty days of every holding fee it pays, and what it still owes on claims (what it owes less what a call paid them), so that the built answer of a call counts it |
-| 130..138 | 130 | the call time: not nothing while called (a take, the take of a hand-over and the withdrawal refuse it) |
+| 121..129 | 121 | the basis, of three uses: what its legs were entered at (a long leg above nothing, a short below; a short leg leaves rounded up), thirty days of every holding fee it pays, and what it still owes on claims (what they ask less what was paid them and what they wrote off) |
+| 130..138 | 130 | the call's mark: 1 while called, nothing otherwise, never a time. Written by the payer whose note asks more than the reserve holds free of its claims; nothing again by the last claim paid or ended, or by `back`. A take, the take of a hand-over and the withdrawal refuse a called reserve |
+| the ledger's 9..18, 27..36 | 10, 28 | of its 69 bytes: what the call has paid its claims, and what its claims wrote off (the 171 family's second class, nothing there in this form); both nothing outside a call |
 
 Its rows are four, one market each (market, scale, limit; their net and gross units, what their legs were entered at).
 The owner's withdrawal keeps the basis and each row's short units worth at its market's limit.
 
-**A call of such a reserve** (`KpfResStateShortBilateral`, kind 11) says a trace of 184 bytes and 56 a price: nothing
-for an amount, the list's length, the list (each price: its market, its limit, a day of nothing, the price; in the
-list's order, no market twice), the count 4, and four rows of 40 bytes (its place, its price's place, and the three sums
-up to it: what the net units are worth, what the gross units are worth, what side B's net units are worth, signed: a reserve reads itself as side B).
-A row that adds nothing to the gross worth names the first entry. The statement binds `blake2b(said)`; its outputs are
-the reserve called and `blake2b(i9(12) + push(sid) + i9(11) + i9(t0) + push(blake2b(list)))`, the call.
+**A call of such a reserve** is a fact, not a statement (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written
+again"). A payer applying a note that asks more than the reserve holds free of its claims (`held - owed`, the note's
+own coins in) pays nothing, writes the whole ask a claim and the reserve called. While called, every note that asks it
+is a claim; anyone closes a position a side of which is behind it (a close of kind 4 of that side, by any key, the
+reserve shown and written again); once no row has a unit every claim is paid `asked x W / owed` (`W` what it holds and
+has paid them), a part below a note's least ending its claim where nothing is owed to the reserve, and the last claim
+ends the call. `KpfResWithdrawBilateral.back` uncalls a called reserve that holds what its claims ask, no share paid.
+No price is said for a whole reserve; `KpfResStateShortBilateral` and `KpfResCallCloseBehind`, which said one, are in
+`contracts/legacy/`.
 
 ## What a script of positions does not open
 

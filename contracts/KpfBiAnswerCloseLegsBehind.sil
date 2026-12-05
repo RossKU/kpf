@@ -264,8 +264,11 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
 
         // The rule of the kind. A liquidation is of a side in the position, by
         // the other side's key, below its maintenance less the tolerance. A
-        // close is by the side's own key, and a side in the position below its
-        // maintenance and the tolerance more pays the fee.
+        // close of a side in the position is by its own key, and below its
+        // maintenance and the tolerance more it pays the fee. A close of a
+        // side behind is taken whoever states it: its statement lets anyone
+        // state it only where that side's reserve is called, and it has no
+        // fee, so its end is the same whoever states it.
         {
             int ws = int(byte[8](row.slice(8 + 8 * side, 16 + 8 * side)));
             int es = int(byte[8](row.slice(24 + 8 * side, 32 + 8 * side)));
@@ -282,8 +285,10 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
                 if (mine >= lo) { ok = 0; }
                 fee = f0;
             } else {
-                if (mv.slice(33 * side - 32, 33 * side) != byte[](stater)) { ok = 0; }
-                if (bs == 0 && mine < line) { fee = f0; }
+                if (bs == 0) {
+                    if (mv.slice(33 * side - 32, 33 * side) != byte[](stater)) { ok = 0; }
+                    if (mine < line) { fee = f0; }
+                }
             }
         }
 

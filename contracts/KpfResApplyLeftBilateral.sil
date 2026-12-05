@@ -3,11 +3,12 @@ pragma silverscript ^0.1.0;
 // KpfResApplyLeftBilateral applies a note of a position of 249 bytes to the
 // reserve behind one of its sides. The note's leg leaves the reserve's row
 // from the side the reserve backs. What the note holds beyond its least comes
-// into the reserve. What it asks is paid as far as the reserve holds, and
-// nothing while it is called: to its key, or into the payee's reserve by a
-// note of that reserve with the same leg. What is not paid is a claim to the
-// key or to the payee, a note with no leg that this script applies again
-// while the reserve is not called. A note with no key is of another reserve's
+// into the reserve. What it asks is paid whole where the reserve holds it
+// free of its claims and is not called: to its key, or into the payee's
+// reserve by a note of that reserve with the same leg. Otherwise nothing is
+// paid, the whole ask is a claim to the key or to the payee, a note with no
+// leg, and the reserve is called. A claim is applied by this script while
+// the reserve is not called. A note with no key is of another reserve's
 // payer: with a leg, what it asks is owed to this reserve; with none, it
 // brings coins towards what is owed.
 //
@@ -192,12 +193,15 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // with none it brings coins towards what is owed, both counted apart
         // at 85, below nothing where the coins come first (applied in either
         // order, the count ends where it should). Another note asks this
-        // reserve, as far as it holds and
-        // nothing while it is called. The rest is a claim, counted in what it
-        // owes and in its basis. A claim is paid as far as the reserve holds,
-        // while it is not called, and what it pays is owed no more. A claim of
-        // more than the reserve owes was never counted. It is spent, and
-        // nothing is paid. Under a call, claims are KpfResCallPayBilateral's.
+        // reserve. It is paid whole where the reserve holds it free of what
+        // its claims ask and is not called. Otherwise nothing is paid, the
+        // whole ask is a claim counted in what it owes and in its basis, and
+        // the reserve is called: a mark at 130, not a time. No price is read:
+        // the note is the fact. A claim is paid while the reserve is not
+        // called, whole, since such a reserve holds what it owes, and what it
+        // pays is owed no more. A claim of more than the reserve owes was
+        // never counted. It is spent, and nothing is paid. Under a call,
+        // claims are KpfResCallPayBilateral's.
         int called = iAt(mv, 130);
         int owedTo = iAt(mv, 85);
         int pay = asked;
@@ -224,13 +228,13 @@ contract KpfResApplyLeftBilateral(int init_version) {
                     basis = basis - pay;
                 }
             } else {
-                if (called != 0) { pay = 0; }
-                if (pay > held) { pay = held; }
+                if (called != 0 || asked > held - owed) { pay = 0; }
                 rest = asked - pay;
                 owed = owed + rest;
                 basis = basis + rest;
             }
         }
+        if (rest > 0) { called = 1; }
         held = held - pay;
         v = v - pay;
 
@@ -238,7 +242,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // and ledger, and what it holds, owes, is owed and was entered at. It
         // holds the coins it held, plus what came in and less what it paid.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 85) + byte[](owedTo as byte[8]) + mv.slice(93, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 85) + byte[](owedTo as byte[8]) + mv.slice(93, 121) + byte[](basis as byte[8]) + mv.slice(129, 130) + byte[](called as byte[8]) + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= v);
 
         // The payee. A key is paid at an output past the places of the inputs,

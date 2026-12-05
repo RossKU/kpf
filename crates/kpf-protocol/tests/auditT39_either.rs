@@ -295,7 +295,9 @@ fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
     let (claim, _) = a1.claim.expect("a claim of the rest");
     assert_eq!(claim.key, xk(&w.b));
     let owed = claim.asked;
-    assert!(owed > 17 * KAS && r1.s.owed == owed && r1.s.held == 0);
+    // (Since "The call, written again": the note it cannot pay calls A's reserve, nothing paid first, all 30 KAS a
+    // claim.)
+    assert!(owed == 30 * KAS && r1.s.owed == owed && a1.paid == 0 && r1.s.called != 0);
     // C closes at 13 (side B of P2, in the position): C's margin comes into A's reserve.
     let (note2, _, _) = end(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_B, p13, 3_914);
     let (_, _, r2) = apply(&w, &r1, &note2, Some(&leg), 3_916);
@@ -309,10 +311,14 @@ fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
     refused_at("KpfResWithdrawBilateral of a reserve that owes", &forced, &w.keys, 1);
     // No withdrawal is stated on this form: its twin of the statement is out of the library.
     assert!(!tb::bilateral_lib_names().contains(&"KpfResStateBilateral") && w.scripts.iter().all(|s| s.s != "KpfResStateBilateral"));
-    // B's claim is paid from C's coins, in full.
+    // B's claim is paid from C's coins, in full: its share of a called reserve whose rows are empty, the whole of it,
+    // which ends the call.
     let claim_live = find(&w, &sg1, &claim.hash(), claim, 6_000);
-    let (_, a3, r3) = apply(&w, &r2, &claim_live, None, 3_920);
-    assert_eq!((a3.to_key, r3.s.owed), (owed, 0), "B is paid its claim");
+    let f = coin(&w.f, 3_920);
+    let (b3, sp) = eb::call_pay_behind(&w.lib, &r2, &claim_live, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &f)).expect("B's share");
+    let s3 = b3.sign(&w.keys).expect("signed");
+    assert!(kpf_protocol::verify::verify(&s3.tx, &s3.entries).is_ok(), "the share is taken");
+    assert_eq!((sp.paid, sp.reserve.owed, sp.reserve.called), (owed, 0, 0), "B is paid its claim whole; the call ends");
 }
 
 // ---------------------------------------------------------------- T39-2
@@ -501,20 +507,21 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (122 names with those of several legs, of the holding fee and of a hand-over, 125
-/// outputs at one copy) at 11 and 12 KAS a copy, with and without the fee pool of a committee, and with one script more (a
-/// third copy of `KpfResTakeLeg` standing for a 123rd): its bytes and storage mass, against a block's 500,000.
+/// Item 6: the genesis of the library (123 names with those of several legs, of the holding fee, of a hand-over and the
+/// pay of a called reserve; 126 outputs at one copy) at 11 and 12 KAS a copy, with and without the fee pool of a committee,
+/// and with one script more (a third copy of `KpfResTakeLeg` standing for a 124th): its bytes and storage mass, against a
+/// block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 125);
+    assert_eq!(names.len(), 123);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("125", &names, None), ("125 and a fee pool", &names, cmt), ("126 and a fee pool", &more, cmt), ("126", &more, None)] {
+    for (what, list, committee) in [("123", &names, None), ("123 and a fee pool", &names, cmt), ("124 and a fee pool", &more, cmt), ("124", &more, None)] {
         for value in [11i64, 12] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));

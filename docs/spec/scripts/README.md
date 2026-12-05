@@ -15,7 +15,7 @@ a match, its fee twin, the take of a hand-over); `KpfBiStateBehind.md` (and the 
 `KpfBiAnswerCloseBehind.md` (the end's two answers and the price's three); `KpfBiCloseBothBehind.md` (the close by both,
 its twin, the addition); `KpfBiMergeBehind.md` (the merges and the nets); `KpfResApplyLeftBilateral.md` (the three
 payers); `KpfResWithdrawBilateral.md`; `KpfBiHandOverBehind.md` (and the taking of an offered side);
-`KpfResStateShortBilateral.md` (the call, its close and its pay).
+`KpfResCallPayBilateral.md` (the call by a fact, the pay, the sweep and the reserve brought back).
 
 ## What the rewrite found
 

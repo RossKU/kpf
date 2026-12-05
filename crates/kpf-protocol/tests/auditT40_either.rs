@@ -684,8 +684,8 @@ impl M {
 /// the four cells, ends at random prices (closes and liquidations), notes applied in any order (payee notes and
 /// claims), and the owners' withdrawals to what they keep. After each step every coin is accounted for and each
 /// reserve's row, gross and owed equal what the positions and notes back; its basis stays within two sompi a net of it.
-/// At the end every position is closed and every note applied: every row empty, nothing stranded but claims on
-/// reserves that hold nothing. Prints how low and how high a basis read against what it backs (T40-2, corrected: never
+/// At the end every position is closed and every note applied: every row empty, nothing stranded but the claims of a
+/// reserve its note called, which wait for their share (as built since "The call, written again"). Prints how low and how high a basis read against what it backs (T40-2, corrected: never
 /// low, high by a sompi a short leg or piece that left; it holds what is still owed on claims besides).
 #[test]
 fn e_one_long_random_sequence_in_the_model() {
@@ -752,8 +752,10 @@ fn e_one_long_random_sequence_in_the_model() {
         }
         for (i, r) in m.rs.iter().enumerate() {
             assert!(r.rows.iter().all(|x| x.net == 0 && x.gross == 0), "seed {seed}: reserve {i}'s rows are empty");
+            // (A reserve that could not pay a note is called by it: its claims wait for their share, paid by
+            // KpfResCallPayBilateral once its rows are empty, which `either_model` and `either_engine` run.)
             if r.owed > 0 {
-                assert_eq!(r.held, 0, "seed {seed}: a claim waits only on a reserve that holds nothing");
+                assert!(r.called != 0, "seed {seed}: a claim is only of a called reserve");
             }
         }
         low = low.min(m.low);

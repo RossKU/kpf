@@ -5,10 +5,11 @@ pragma silverscript ^0.1.0;
 // KpfResApplyLeftBilateral of two to six legs: each leaves the reserve's row
 // of its market from the side the reserve backs, up to four rows. What
 // the note holds beyond its least comes into the reserve. What it asks is paid
-// as far as the reserve holds, nothing while it is called: to its key, or into
-// the payee's reserve by a note of that reserve with the same legs. What is
-// not paid is a claim to the key or the payee, a note with no leg. A note with
-// no key is owed to the reserve.
+// whole where the reserve holds it free of its claims and is not called: to
+// its key, or into the payee's reserve by a note of that reserve with the same
+// legs. Otherwise the whole ask is a claim to the key or the payee, a note
+// with no leg, and the reserve is called. A note with no key is owed to the
+// reserve.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, r, side,
@@ -195,10 +196,13 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
 
         // What is paid. A note with no key is of another reserve's payer: it
         // pays nobody, and what it asks is owed to this reserve, counted apart
-        // at 85. Another asks this reserve. It is paid as far as the reserve
-        // holds, and nothing while the reserve is called. The rest is a claim,
-        // counted in what the reserve owes and in its basis.
+        // at 85. Another asks this reserve. It is paid whole where the reserve
+        // holds it free of what its claims ask and is not called. Otherwise
+        // nothing is paid and the whole ask is a claim, counted in what the
+        // reserve owes and in its basis, and the reserve is called: a mark at
+        // 130, not a time. No price is read: the note is the fact.
         int owedTo = iAt(mv, 85);
+        int called = iAt(mv, 130);
         int pay = asked;
         int rest = 0;
         if (byte[](key) == z32) {
@@ -206,10 +210,10 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
             owedTo = owedTo + asked;
             pay = 0;
         } else {
-            if (iAt(mv, 130) != 0) { pay = 0; }
-            if (pay > held) { pay = held; }
+            if (called != 0 || asked > held - owed) { pay = 0; }
             rest = asked - pay;
         }
+        if (rest > 0) { called = 1; }
         owed = owed + rest;
         basis = basis + rest;
         held = held - pay;
@@ -218,7 +222,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         // The reserve goes on. Its first output of the id carries the new rows
         // and ledger, and what it holds, owes, is owed and was entered at.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 85) + byte[](owedTo as byte[8]) + mv.slice(93, 121) + byte[](basis as byte[8]) + mv.slice(129, 171))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv.slice(0, 67) + byte[](held as byte[8]) + mv.slice(75, 76) + byte[](owed as byte[8]) + mv.slice(84, 85) + byte[](owedTo as byte[8]) + mv.slice(93, 121) + byte[](basis as byte[8]) + mv.slice(129, 130) + byte[](called as byte[8]) + mv.slice(138, 171))) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= v);
 
         // The payee. A key is paid at an output past the places of the inputs,

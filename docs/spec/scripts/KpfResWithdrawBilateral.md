@@ -1,7 +1,7 @@
 # KpfResWithdrawBilateral
 
-Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 9.4 item 10, 9.6, "Corrections of review T39", "The holding fee" and "A
-reserve that cannot pay in full". Layouts: `docs/spec/forms.md` ("A reserve of a bilateral registry").
+Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 9.4 item 10, 9.6, "Corrections of review T39", "The holding fee" and "The
+call, written again". Layouts: `docs/spec/forms.md` ("A reserve of a bilateral registry").
 
 **The withdrawal.** The owner signs; at once, by no statement (a reserve of this form takes none). The reserve's dispute
 period is nothing, it owes nothing, is not called, and what claims owe it (bytes 84..93) is nothing or below (review T41-5); `amount` above
@@ -18,4 +18,8 @@ withdrawing for good where the debtor never pays in full. What a reserve is owed
 withdrawal either way, so neither the block nor its write-off holds or frees a coin of anyone else; a share paid after a
 write-off still comes in.
 
-**Sizes and stack.** 1,854 bytes; 50 of 244 (`forgo` 29).
+**Brought back.** `back`: anyone, signing nothing, writes a called reserve not called where no share of its call was
+paid and nothing written off (10..18 and 28..36 of its ledger nothing) and it holds at least what its claims ask. Its
+claims stay, each paid whole by the payer: a reserve not called holds what it owes.
+
+**Sizes and stack.** 2,326 bytes (1,854 before `back`); 50 of 244 (`back` below 50, `forgo` 29).
