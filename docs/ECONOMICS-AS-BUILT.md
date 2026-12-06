@@ -29,18 +29,27 @@ The three forms, as this page names them:
    (LIVE-36, "the loop's lapse"). So the catch probability above which a price lie loses is **0.9989** against a
    margin of 10 KAS (F183) and **0.99989** where a reserve of 100 KAS backs the other side (F249), retried every
    2,601 DAA, 332 times a day a position (c). With the bond truly at stake (a citation in time) it is 0.833 and 0.990.
+   (At the engine: confirmed for F249 and F183, auditIR2_econ::ir2_1_a_caught_price_lie_lapses_for_fees_and_only_a_citation_takes_its_bond;
+   a lapsed try cost the stater 0.0096 and 0.0089 KAS, so 0.99990 and 0.9991 at q = 0; 0.990 and 0.833 unchanged.)
 2. **A lie that asks a reserve stakes a bond sized by the position, not by what it asks.** In F249 the bond is 1 % of
    the notional at the defaults; a long position of 0.001 unit (0.01 KAS of notional), taken from the owner's resting
    order of min fill nothing (the tool's default, T42-2), can ask the reserve behind the short 1,000 KAS at the
    testnet's price limit for a bond of 0.2 KAS: break-even **0.9998** even where every price is answered (c).
+   (At the engine: confirmed, auditIR2_econ::ir2_2_a_lie_on_a_thousandth_of_a_unit_asks_a_reserve_999_kas_for_a_bond_of_0_2_kas:
+   the note asks 999.99 KAS, the bond 0.2 KAS, and the reserve pays it whole.)
 3. **A reserve's counterparties are secured by nothing beyond the moment they close.** Its owner pays all it holds
-   free to anyone by an order far from the market and a true close (no lie, no stake); its gate reads one row, so a
+   free to anyone by an order far from the market and a true close (no lie, no stake) (at the engine: confirmed,
+   auditIR2_econ::ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie: 100 KAS of 100 out, the
+   take's gate passing with nothing free; the close's bond comes back; an honest counterparty then paid 1.6 KAS of 30); its gate reads one row, so a
    reserve met 2.98 times its requirement over three markets (m, T42-4) and four rows allow four times; and it pays
    first come until a note finds it short: a reserve at its gate facing ten equal counterparties, the price 15 % the
-   wrong way for it, pays six of them whole and four 7.2 %, where one share would pay 62.9 % each (c).
+   wrong way for it, pays six of them whole and four 7.2 %, where one share would pay 62.9 % each (c) (at the engine:
+   confirmed, auditIR2_econ::ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent: 7.17 % and 62.87 %).
 4. **The tolerance is a free option to whoever closes first.** A close may state a price up to g = 50 basis points
    from the committee's in its own favour (`crates/kpf-protocol/src/thin.rs` 1529-1532; `cmarket.rs` 135): up to
    0.5 % of the notional, a tenth of the maintenance, moves at each close; in F249 either side closes at any time.
+   (At the engine: confirmed, auditIR2_econ::ir2_5_the_first_closer_takes_half_a_percent_and_a_dispute_cannot_stop_it:
+   0.5 KAS on 100; a dispute of it is answered RIGHT and its disputer loses its 1 KAS bond.)
 5. **The perpetual stays near the index with no funding rate**, because every exit is at the committee's price
    within g: a resting order inside the index ± g is taken and closed at once. The basis is bounded at about
    ±0.54 % at 100 KAS and ±0.9 to 1.0 % at 10 KAS (c). The holding fee carries time; three fee books a market price it
@@ -364,19 +373,24 @@ Not otherwise.
 
 1. **Make a caught price lie cost its bond**: the loop answers every price point it disputes with the committee's
    note (and members sign on the testnet); until then a price lie loses only where it is caught more than 0.9989
-   (F183) to 0.99989 (F249, a reserve of 100 KAS) of the time, retried 332 times a day a position.
+   (F183) to 0.99989 (F249, a reserve of 100 KAS) of the time, retried 332 times a day a position (at the engine:
+   confirmed, auditIR2_econ::ir2_1_a_caught_price_lie_lapses_for_fees_and_only_a_citation_takes_its_bond; 0.9991 and
+   0.99990 at the measured fees).
 2. **Size the bond of an F249 statement by what its note asks of a reserve** (for example a fifth of `asked`, which
    `KpfBiStateBehind` already reads): today 1 KAS, or 0.2 KAS on a leg of 0.001 unit, stakes a whole reserve
-   (break-even 0.990 at 100 KAS, 0.9998 at 1,000); at a fifth it is 0.833 whatever the reserve. Its cost: a disputer
+   (break-even 0.990 at 100 KAS, 0.9998 at 1,000) (at the engine: confirmed,
+   auditIR2_econ::ir2_2_a_lie_on_a_thousandth_of_a_unit_asks_a_reserve_999_kas_for_a_bond_of_0_2_kas); at a fifth it is 0.833 whatever the reserve. Its cost: a disputer
    posts as much, so a watch holds a fifth of the largest gain it disputes for up to 60 s.
 3. **Decide what a reserve promises its counterparties**: its owner pays all it holds free to a colluder by an
-   off-market entry and a true close, with no lie and no stake (N9: 100 KAS of 100); either a band on a reserve's
+   off-market entry and a true close, with no lie and no stake (N9: 100 KAS of 100) (at the engine: confirmed,
+   auditIR2_econ::ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie); either a band on a reserve's
    entries (a committee price cited beside each match that a reserve takes: a transaction carrying a citation was
    8,900 bytes, LIVE-26; a band of the maintenance still lets each such leg move 5 % of its notional) or the plain
    line, said before every signature, that a gain on a reserve is as safe as its owner and the order of arrival.
 4. **Call at the requirement over every row, not at nothing free**: the gate reads one row (2.98 times the
    requirement measured over three markets, four times possible) and notes are first come until one finds the reserve
-   short (after a 15 % move, 6 of 10 counterparties paid whole and 4 at 7.2 %, where one share pays 62.9 %).
+   short (after a 15 % move, 6 of 10 counterparties paid whole and 4 at 7.2 %, where one share pays 62.9 %) (at the
+   engine: confirmed, auditIR2_econ::ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent).
 5. **Decide the tolerance**: g = 50 basis points moves up to 0.5 % of the notional to whoever closes first at every
-   close, sets the book's spread at about 1 %, and lets a side at the counter margin asked be liquidated after a
+   close (at the engine: confirmed, auditIR2_econ::ir2_5_the_first_closer_takes_half_a_percent_and_a_dispute_cannot_stop_it), sets the book's spread at about 1 %, and lets a side at the counter margin asked be liquidated after a
    0.024 % move; 20 basis points would cut each by 60 %, if the committee's spread is 5 bp or less.

@@ -451,3 +451,7 @@ path = "tests/auditT42_either.rs"
 [[test]]
 name = "auditIR1_call"
 path = "tests/auditIR1_call.rs"
+
+[[test]]
+name = "auditIR2_econ"
+path = "tests/auditIR2_econ.rs"
