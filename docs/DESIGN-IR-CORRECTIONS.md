@@ -1,0 +1,674 @@
+# Corrections of review IR1 and of the economics as built (on paper, 7 December 2026)
+
+Status: a paper of corrections by one protocol designer, for the builder to take or leave. Read at branch
+`review/2026-12-07` (the code at `b47a42d` and three review commits: `docs/audit/REVIEW-IR0-consistency.md`,
+`docs/ECONOMICS-AS-BUILT.md`, `docs/audit/REVIEW-IR1-reserve-call.md` with `crates/kpf-protocol/tests/auditIR1_call.rs`).
+Nothing compiled or run; no script or source changed; arithmetic by `node -e`. Sizes not printed by a run are estimates.
+
+`docs/PRINCIPLES.md` holds over this page. No correction here asks for a funding rate from the total open interest, a
+fund shared by everyone, a pool every trade touches, an operator or admin key, or a party in the middle by role
+(`docs/GOAL.md`, "Not goals"). The five economic items are being checked at the engine by another reviewer while this
+is written: each is marked **pending engine check**, and each correction says what becomes of it if that check finds
+otherwise.
+
+Marks: **(c)** computed here from constants in code or the reviews' books; **(e)** estimated (a script's bytes from the
+size of a comparable entry; a transaction's fee at the relay floor, 100 sompi a gram, at 2.5 grams a byte, the high end
+of the measured ratios, `docs/ECONOMICS-AS-BUILT.md`, "Reference terms"); **(m)** measured in a review or a run, with its
+source. Ten DAA a second (the price grid of 100 DAA is 10 s): a day is 864,000 DAA, thirty days 25,920,000.
+
+Words: side A, side B; a side in the position; a side behind a reserve; the reserve's owner; a claimant (a key or a
+reserve that a claim of a called reserve pays); the other side of a position the reserve backs.
+
+## 0. The answer first
+
+| # | Finding | Correction | Where | Bytes |
+|---|---|---|---|---|
+| IR1-1 | high: `forgo` opens the sweep of a called reserve | delete `forgo` and the withdrawal's read of what claims owe the reserve: nothing an owner signs moves that count | `KpfResWithdrawBilateral` | about -400 (e) |
+| IR1-4 | high: a claimant's loop holds none of the called reserve's other positions | the loop learns, follows, judges and closes every position naming a called reserve its keys are owed by or face | tool: `bwatch_either.rs` `watched`, `duties`; `bwatch.rs` `learn` | 0 |
+| IR1-6 | low: a note into a called reserve waits on its owner's loop | the same loop applies notes into that reserve | tool: `bwatch_either.rs` 681 | 0 |
+| IR1-2 | medium: anyone's close disputed for free | the loop answers the end and the rows of its funder's statements, and (with E1) the price | tool: `bwatch_either.rs` 664-673; `either_cmds.rs` 713 | 0 |
+| IR1-3 | medium: a late close freezes a position | `statement void` of this form, at the command line and in the loop | tool: `either_cmds.rs` 134; `bwatch_either.rs` duties | 0 |
+| IR1-5 | low: two called reserves that owe each other stay called | the sweep of a claim to a reserve also after thirty days with nothing moving | `KpfResCallPayBilateral` | about +20 (e) |
+| E1 | a price lie costs fees alone when unanswered | the loop's price writer; members sign every grid time on testnet-10 | tool and the committee's operation | 0 |
+| E2 | the bond is sized by the position, not by the ask | the bond's base takes what the note asks of a reserve not the stater's own | `KpfBiStateBehind`, `KpfBiStateLegsBehind` | about +25 each (e) |
+| E3 | the owner's drain through a colluder, with no lie | **no correction inside the principles at a cost found**: the line told before signing; a band on entries left to the founder | tool texts | 0 |
+| E4 | first come until a note finds a reserve short; the gate reads one row | the gate over every row; the call by the note's own move on its row | the three takes, the payers | about +250 a take, +30 to +180 a payer (e) |
+| E5 | the 50 bp tolerance is a free option to whoever closes first | a one-sided price check: within g against the stater, within the committee's spread in its favour | the price answers | about +45 each (e) |
+
+Order (section 4): one rebuild of the library of this form for IR1-1, with IR1-5 and E2 in it (and E5 if decided in
+time), beside the tool's work on the loop (IR1-4, IR1-6, IR1-2, IR1-3, then E1) and the limits told at once; a second
+rebuild for E4 (and E3's band if chosen). Limits to tell users where no correction exists: section 6. The founder's
+questions: section 7.
+
+---
+
+## 1. What the corrections rest on
+
+- **The count of what claims owe a reserve** is at 84..93 of a reserve's 171 bytes (forms.md: "what claims owe this
+  reserve"). The payers count it up by a note of legs with no key and down by a note of coins
+  (`KpfResApplyLeftBilateral.sil` 206-216 and twins; below nothing where the coins come first, T41-5); `forgo` writes it
+  nothing (`KpfResWithdrawBilateral.sil` 183); the withdrawal refuses while it is above nothing (99); the sweep refuses
+  while it is above nothing (`KpfResCallPayBilateral.sil` 178). The paper that chose the block says it holds no coin of
+  anyone: "What a reserve is owed is counted as nothing by the withdrawal either way (no gain is counted, review T39), so
+  neither the block nor its write-off holds or frees a coin of anyone else" (DESIGN-RESERVE-EITHER-SIDE.md, "A reserve
+  that cannot pay in full", CHOSEN HERE). The sweep is the one reader to which the count matters.
+- **The ledger's 69 bytes** (sum of gross, three numbers, the root's push): 9..18 what the call has paid its claims, 27..36
+  what claims wrote off; 18..27 is written by no script of this form (the payers pass `gb.slice(9, 69)`, the pay passes
+  `gb.slice(18, 27)`). Free if a later correction needs a number; none here does.
+- **An object's age** (`ageb`) binds every object an operation names: `KpfObject.go` requires `this.ageDaa >= age` of
+  each object at places 0, 1 and 2 (`KpfObject.sil` 42-47). In `KpfResCallPayBilateral` that is the reserve and the claim.
+- **A statement's bond** on a position of 249 bytes is twice the greater of the lesser margin and the counter margin
+  asked of the stater's side, at the position's bond rate, 0.2 KAS at the least (`KpfBiStateBehind.sil` 232-241). A
+  dispute posts the bond the change names (`KpfStmtDisputePoint.sil` 148); every answer splits two equal bonds. The
+  bond rate is a term of the reserve's id (`KpfResTakeLeg.sil`, the id check): the reserve's owner chooses it.
+- **A point of a close (kind 4) nobody answers lapses with both bonds back** and the position returns as the close bound
+  it, the stating side's time written `t0 + 2(maxDelay + 2 disputePeriod) + 1` (`KpfStmtDisputePoint.sil` 175-220;
+  `KpfBiStateBehind.sil` 249). A script cannot hold a transaction to "no later than" (`KpfStmtDisputePoint.sil` 238-241):
+  lateness is ended by a void.
+- **The break-even** of a lie of gain G, stake S, fees f a try, caught with probability p and answered with q:
+  `p* = G / (G + qS + f)`, f = 0.011 KAS (ECONOMICS, "Reference terms").
+
+---
+
+## 2. The findings of review IR1
+
+### IR1-1 (high): the owner's write-off opens the sweep
+
+**Defect.** `forgo` (`KpfResWithdrawBilateral.sil` 153-186) writes the count of what claims owe the reserve nothing on
+the owner's signature, called or not, and the sweep's gate is that count (`KpfResCallPayBilateral.sil` 176-181); the
+owner of a called reserve owed by another called reserve opens the sweep, its claimants are swept at what they were
+paid, the call ends (194-199), and what the debtor pays in later is the owner's to withdraw (review IR1-1: C paid
+16.6 KAS of 50 where the honest order pays 27.4; W takes the 10.8 KAS).
+
+**Correction (script, `KpfResWithdrawBilateral`).**
+- Delete the entry `forgo` (153-186) and its header line (19-20).
+- In `withdraw`, delete `require(int(byte[8](mv.slice(85, 93))) <= 0);` (99) and the comment's last sentence (95-97).
+  The withdrawal keeps: owes nothing (76..84 nothing, 98), not called (130..138 nothing, 100), and the keep (102-131).
+- Nothing else reads or writes 84..93 but the three payers (count up and down) and the pay (the sweep's gate). After
+  this, **no signature moves the count**: "nothing is owed to the reserve" means every claim to it was paid, swept or
+  ended by age (IR1-5).
+- Model: `either::withdrawn` drops its `rs.cooldown > 0` refusal (`either.rs` 652-654); `either::forgone` (840-845) goes;
+  `owed_to`'s comment says the sweep alone reads it. Builders: `either_build::forgo_behind` goes (its `_as` forgery kept
+  in the audit test, to show the old dispatch refused). Tool: `either_cmds.rs` 138 (`reserve withdraw --forgo`) answers
+  one line, "REFUSED: what claims owe a reserve of this form no longer holds its withdrawal; nothing is written off";
+  `forgo` (1379) goes. `docs/PRINCIPLES.md`'s gap line "keeps its owner from withdrawing until it is paid or written
+  off" is for the founder's page to change (question 1).
+
+**Cost.** About -400 bytes (e: the block and `forgo` added 401 bytes, 1,454 to 1,855, "A reserve that cannot pay in
+full", sizes; `back` came after, so the script goes from 2,326 to about 1,925). No transaction added; a withdrawal is the
+same transaction. Compiled bytes change: the library of this form is rebuilt (section 5).
+
+**Why it fits.** It removes a signature by which one participant decided what other participants are paid; what is
+left is a rule anyone applies, and no party settles for others (principle 1). The owner keeps every coin it had a right
+to: a gain owed to its reserve was never counted by the withdrawal (T39), so it may now withdraw while owed without
+writing anything off, and what comes in later is its own as before where the reserve is not called.
+
+**Numbers.** IR1-1's book: the sweep of C's claim is refused while Y is owed 50 KAS by X; X's share of 10.8 KAS comes
+into Y; C is paid 27.4 KAS of 50 whatever W signs (the review's model, the honest order); W's take falls from 10.8 KAS
+to the rounding, at most about two of the share's units and a sompi a claim (`KpfResCallPayBilateral.sil`'s header).
+The variant "forgo signed before the call" (review IR1-1, last paragraph) is closed too: there is no write-off to sign.
+
+**Alternatives.** (a) The review's: `forgo` refuses a called reserve and records the write-off apart (ledger 18..27), the
+withdrawal reads the count less it, the sweep the count alone. It closes the finding but adds a number to keep right
+(a write-off recorded once stays while new claims to the reserve come later, so it would also have to fall as shares
+come in: the three payers touched), about +60 to +100 bytes in two scripts, and keeps a signature whose only purpose was
+to lift a block that protects nobody. (b) `forgo` refuses a called reserve only: leaves the variant signed before the call.
+
+**Leaves open.** A reserve owed by a debtor whose rows never empty keeps its own claims unswept (that is the share
+waiting for coins that may come); IR1-5's age ends the reserve-to-reserve case. Nothing an owner does now speeds it.
+
+**Tests.**
+- `auditIR1_call::ir1_1_no_signature_opens_the_sweep` (IR1-1's book turned): the old `forgo` dispatch, built by the kept
+  forgery, is refused at the engine; the unsigned sweep of C's claim is refused while Y's count is 50 KAS
+  (`KpfResCallPayBilateral.sil` 178); after X's share into Y, C is paid 27.4 KAS in all, in both orders of the payments;
+  W's withdrawal after the call takes at most the rounding.
+- `either_engine::the_owner_withdraws_while_owed`: a reserve not called, owed 29.2 KAS by another reserve's claim,
+  withdraws its free coins above the keep by its signature alone; the count is unchanged; the share that comes in later
+  brings it to nothing.
+- `either_model::the_count_moves_by_payers_alone`: over random books with every transaction an owner can sign tried at
+  every step, the count equals what claims to the reserve still ask less coins that came first, and no claimant of a
+  called reserve is paid less than in the order with no owner action.
+
+### IR1-4 (high): a claimant's loop holds none of the called reserve's other positions
+
+**Defect.** A loop learns and follows only objects `is_watched` (`bwatch.rs` 1304-1312, 1940-1945, 2007;
+`bwatch_either.rs` 443-450): a claimant is a side of none of the called reserve's other positions, so it neither closes
+them (`call_duties`, 762-768, acts on the folder) nor sees a counterparty's own close of one while it can be disputed
+(`theirs`, 560-563, acts on the folder); the loop's test runs every delegate from the whole chain's folder
+(`either_watch_cli.rs` 439). Review IR1-4: C's own close at 100 a unit while the market is at 13 stands, and B is paid
+0.86 KAS of a share of 13.3.
+
+**Correction (tool).**
+- `bwatch_either.rs`, `duties`: keep the set the loop already computes (563, `called_named`: the reserves its keys own,
+  face or are owed by, that are called) in a thread-local `CALLED` beside `NAMED` (564).
+- `bwatch_either.rs`, `watched` (443-450): a position, a statement or a disputed statement is watched where `ours(w,
+  &p.x)` **or** `p.sid_a` or `p.sid_b` is in `CALLED`; a note where `w.me.contains(&n.key)` **or** `CALLED.contains(&n.sid)`.
+- `bwatch.rs`, `learn` (1304-1312) is unchanged code: with `is_watched` wider it copies those positions, their
+  statements and their notes from the registry's folder (`--sync-dir`), and `read_chain` (2007) lists their outputs, so a
+  counterparty's own close (which spends only its position) is rebuilt in the round it lands, judged by `theirs` and
+  disputed; `call_duties` closes them one a round a reserve, as for a position its keys hold.
+- An alarm where a called reserve is in `CALLED` and no `--sync-dir` was given: "the called reserve R: its other
+  positions are guarded only by a loop that reads the registry's folder (`--sync-dir`)".
+- `either_watch_cli.rs` 439: each delegate begun from its own folder, the registry's folder given as `--sync-dir`.
+
+**Cost.** No bytes. The loop follows one P2SH address more for each position of each called reserve its keys are owed
+by or face, read in the one `utxos` request it already makes each round; nothing streamed, nothing new asked of a node
+(e). A loop pays the fees of its closes (anyone's close about 4,100 to 4,300 bytes, about 0.01 KAS with the copy's fee,
+m: "The call, written again", sizes) and gets back the bond.
+
+**Why it fits.** Each claimant acts for its own share; nobody is given a role or paid for one (principles 1 and 5); the
+paper's own departure 3 ("claimants judge the statements on a called reserve's positions") becomes true outside a test.
+
+**Numbers.** IR1-2's book, C's own close at 100 a unit: with the loop, B disputes it (B's share stays 13.3 KAS if the
+position then ends at 13); without, B is paid 0.86 (c: 30 x 26.6 / 930; the review's 85,806,451 sompi). The lie's
+transfer from B is 12.4 KAS (c). Whether the dispute also costs C its bond rests on E1 (q).
+
+**Alternatives.** The Indexer telling claimants (a service every loop trusts: not taken); a claimant's loop that reads
+the whole registry (correct but heavier, and what the test did by accident).
+
+**Leaves open.** A called reserve whose claimants run no loop, or one without the registry's folder: nobody guards it
+(section 6). A price lie is stopped by the dispute, and costs its stater only where answered (E1).
+
+**Tests.**
+- `bwatch_either::tests::watched_reaches_a_called_reserves_positions`: `watched` is true of a position, its statement and
+  its note naming a reserve in `CALLED`, false of the same once the call ended.
+- `either_watch_cli::a_claimants_loop_from_its_own_folder_disputes_a_close`: B's loop begun from its own folder with
+  `--sync-dir`; C states its own close at 100 while the reading is 13; B's loop learns C's position, disputes the price
+  point before `t0 + maxDelay + disputePeriod`, and never applies the close.
+- `either_watch_cli::a_claimants_loop_closes_and_applies`: C idle; B's loop states anyone's close of C's position at a
+  reading of `t0`, applies it after the period, applies the note into R (IR1-6), pays B's share: 13.3 KAS.
+- `either_watch_cli::the_loop_on_a_call_from_the_chain` turned: every delegate from its own folder.
+
+### IR1-6 (low): a note into a called reserve waits on its owner's loop
+
+**Defect.** The winner's note of legs into a called reserve (no key, the called reserve's id) is applied by a loop only
+where `w.me.contains(&n.key) || mine_reserve(&n.sid)` (`bwatch_either.rs` 681): its owner alone; while the owner is
+away the leg stays in its row and no claim of it is paid.
+
+**Correction (tool).** `bwatch_either.rs` 681: `... || CALLED.contains(&n.sid)` (IR1-4's set; its notes learnt by
+IR1-4's `watched`).
+
+**Cost; numbers.** No bytes. A note with no key pays its applier the note's least: +0.19 KAS a note (c: 0.2 KAS less
+about 0.0095 KAS of fee, m: 7,459 g, `either_engine::sizes_and_masses`).
+
+**Why it fits.** Anyone may apply a note (as built); the claimant does so in its own interest.
+
+**Alternatives.** None simpler. **Leaves open.** Nothing beyond IR1-4's.
+
+**Tests.** `either_watch_cli::a_claimants_loop_closes_and_applies` (above) asserts the note of legs into R is applied by
+B's loop and R's row is empty after it.
+
+### IR1-2 (medium): anyone's close disputed for free
+
+**Defect.** A point of anyone's close nobody answers lapses with both bonds back (`KpfStmtDisputePoint.sil` 187-221) and
+writes the side behind's time 2,601 DAA on (`KpfBiStateBehind.sil` 167, 174, 247-249); the loop answers no point of a
+close its funder stated (`bwatch_either.rs` 672: `ours_stated` reads `w.me` only, and the stater of anyone's close is
+the funder, `either_cmds.rs` 657), no row of its own statement (664-668: an alarm only; `either_cmds.rs` 713-714: "not
+built") and no price. A counterparty holds its position open and closes when it likes: B's share falls from 13.3 KAS to
+6.14 (review IR1-2).
+
+**Correction (tool), in three parts.**
+- (a) `bwatch_either.rs` 672 and the alarm at 665: `let ours_stated = w.me.contains(&st.stater_key) || st.stater_key ==
+  w.funder;` A disputed end (point 0) of the funder's close that `end_right` finds right is answered RIGHT within the
+  period by `either_build::answer_close_behind`, as for the watched keys' own.
+- (b) A disputed row (an odd point) of a statement `ours_stated`, the row right, is answered RIGHT by
+  `thin_build::answer_row_at` (a leg with no fee) or `either_build::answer_row_fee_behind` (with a fee), in place of the
+  alarm at 664-668; `either_cmds::answer` (713) builds the same for `--at N`.
+- (c) A disputed price (an even point above 0) of a statement `ours_stated` is answered RIGHT with the committee's price
+  note: E1's price writer.
+
+**Cost.** No bytes. An answer is about 3,600 bytes (m: LIVE-34), about 0.01 KAS (e). The answerer is paid a quarter of
+the disputer's bond where a quarter is 0.1 KAS or more (`KpfBiAnswerCloseBehind.sil` 98-151).
+
+**Why it fits.** The stater defends its own statement; the committee answers only where a statement is disputed
+(GOAL.md, amended row 3); nobody is paid for a role.
+
+**Numbers.** With (a) and (b): a dispute of the end or a row of a right close costs the disputer its bond, 1 KAS in the
+review's book (a quarter to the stater, a quarter to the answerer, half to the pool), and the close stands: B is paid
+13.3 KAS (c: 30 x 26.6 / 60). With E2 the bond of that close is 6 KAS (c: twice 30 KAS at 1,000 bp), so each hold costs
+the disputer 6. With (c) and members signing, a dispute of the price costs the same. **Without members' signatures (q =
+0), a price dispute still lapses free**, and B may be paid 6.14 KAS (c: 30 x 26.6 / 130).
+
+**Alternatives.**
+- A lapse of a close costs the disputer half its bond (the review's second line): at q = 0 it fines the honest disputer
+  of a false close as much as the dishonest disputer of a true one, and makes a false anyone's close (ECONOMICS N12)
+  cheap to keep: rejected.
+- Anyone's close writes no time of the side (each statement its own bond): the hold is then renewed and broken at the
+  same fee each round; it does not remove the counterparty's choice of its own closing time: rejected as no gain.
+- No script prices a called reserve's positions at one time inside the principles (that was the call stated with
+  prices for a whole reserve, retired for T41-2, T42-1, T42-3): none.
+
+**Leaves open.** At q = 0 the other side of a called reserve's position chooses when its claim is fixed (section 6).
+
+**Tests.**
+- `auditIR1_call::ir1_2_a_disputed_close_by_anyone_is_answered` (the review's book turned): C disputes point 0 of F's
+  close at 13; the answer RIGHT is taken in the period; C's bond is split a quarter, a quarter, a half; the close is
+  applied; B is paid 13.3 KAS.
+- `either_watch_cli::the_funders_close_is_answered`: a delegate loop with `--watch-for` B; C disputes point 0, then
+  (another run) a row; both answered RIGHT by the loop before the period ends.
+- `either_cli::a_row_answered_at_the_command_line`: `statement answer --at 1` of this form.
+- `auditIR1_call::ir1_2_a_price_unanswered_lapses_free`: with no price note, the lapse returns both bonds (it fixes the
+  limit told in section 6, so that a change of it is seen).
+
+### IR1-3 (medium): a late close by anyone freezes a position
+
+**Defect.** `KpfBiStateBehind` reads no landing (133-137, 174); a statement that lands late is disputed and applied by
+nobody (`KpfStmtDisputePoint.sil` 131-135; `KpfStmtApply.sil` 100-104) and ended only by `KpfStmtVoid`, which neither
+the loop nor the command line of this form sends (`either_cmds.rs` 134; `bwatch_either.rs` 617-633): while it stands
+the called reserve's row keeps the leg and no claim is paid (`KpfResCallPayBilateral.sil` 115).
+
+**Correction (tool).**
+- `either_cmds.rs` 134: `statement void` of this form built by `thin_build::stated_void_shown` with the position's 282
+  bytes shown and the funder as ender (the script and the builder serve it: the review's test sends it).
+- `bwatch_either.rs` `duties`, the `Statement` branch: a statement on a position the folder holds (IR1-4's set included)
+  that landed beyond its max delay is voided, never applied; sent again each round and told after `VOID_ROUNDS` as the
+  form of both margins does (`bwatch.rs` 1110-1139).
+- The loop states its own closes at the node's fee estimate, not the floor (LIVE-35: 802 DAA late at the floor fee on
+  a busy node), so that an honest close of its own does not land late.
+
+**Why no script correction.** A script cannot bound its own landing from above (`KpfStmtDisputePoint.sil` 238-241); the
+void is the mechanism the library already has.
+
+**Cost.** No bytes. A void is 1,953 to 2,631 bytes (m: T35-1, LIVE-36), about 0.005 to 0.007 KAS.
+
+**Why it fits.** Anyone may end a late statement; the ender is paid half the stake for the act (an Executor's pay for an
+act, as built), not for a role.
+
+**Numbers.** A late statement on a position of 249 bytes loses its whole bond, half to the ender and half burned (the
+refund of `KpfStmtVoid` reads 216 bytes shown only, ECONOMICS N10): G's freeze costs G 1 KAS; the ender nets about
++0.49 KAS (c: 0.5 less 0.007); the freeze lasts a loop's round (17 to 35 s polling, 4.9 s listening, m: LIVE-27,
+LIVE-36) where it lasted for good.
+
+**Alternatives.** The refund of `KpfStmtVoid` widened to 282 bytes shown (so that an honest late close loses a quarter,
+not all): a change of a script of the default library, shared by every form; left for N10, not needed by IR1-3.
+
+**Leaves open.** An honest close that lands late still loses its whole bond (N10; section 6).
+
+**Tests.**
+- `either_cli::a_late_statement_voided`: the command voids a statement landed 300 DAA late; the ender is paid half the
+  bond, the burn script half; the position is written again as it was.
+- `either_watch_cli::the_loop_voids_a_late_close_by_anyone`: a claimant's loop from its own folder voids G's late close
+  in the round it is read, then states its own close of that position in time; G has lost 1 KAS, the voider gained 0.5.
+
+### IR1-5 (low): two called reserves that owe each other stay called
+
+**Defect.** A part below a note's least is paid by no path where the paying reserve is owed: unsigned, the sweep asks
+that nothing be owed to the payer (`KpfResCallPayBilateral.sil` 176-181); signed, a claim to a reserve is not ended by a
+key (172-175). Two called reserves that owe each other stay called for good; only `forgo` (IR1-1's door, deleted above)
+ended it.
+
+**Correction (script, `KpfResCallPayBilateral.pay`, the unsigned branch at 177-180).**
+
+```
+int constant STALE = 25920000;          // thirty days of DAA
+...
+if (whole == 0 && p < NOTE_MIN) {
+    // Where the reserve is still owed, a claim to a reserve whose part is below
+    // a note's least ends once the reserve and the claim stood thirty days
+    // unchanged: nothing came in, and nothing it waits for moved.
+    if (iAt(mv, 85) > 0) {
+        require(byte[](payee) != z32);
+        require(int(ageb) >= STALE);
+    }
+    ends = 1;
+}
+```
+
+`ageb` binds the reserve and the claim (section 1). A claim to a key is left as built: its key ends it (T41-6).
+Model: `either::share_of_claim` takes the age (`share_paid(rs, c, value, age)`); the loop's `call_duties` computes it as
+the DAA now less the later landing of the reserve's and the claim's files, sweeps where it is thirty days, and its alarm
+(778) says when.
+
+**Cost.** About +20 bytes (e: a constant, a comparison, two requires). One transaction a claim, as a sweep is.
+
+**Why it fits.** A rule that anyone applies, signing nothing; no party decides who is paid.
+
+**Numbers.** The review's state: R1 holds 0.1 KAS, owes R2 a claim of 50 paid 10, and is owed 40 by R2. After thirty
+days the sweep pays 0.1 KAS into R2 by a note of coins asking 40 (the part and the 39.9 written off), so R2's count falls
+from 40 to nothing; R1's claim on R2 is then paid or swept by the gate as built; both calls end. Coins moved: 0.1 KAS and the
+claims' own 0.2 KAS each (c).
+
+**Alternatives.**
+- The payee reserve's owner ends a claim to its reserve by its signature (the review's): it writes off its own
+  claimants' share of later payments to the payer's owner, possibly itself (RE-5, 5.4): IR1-1's door again; rejected.
+- Net the two claims in one transaction (both reserves and both claims spent): four objects, a new script, and a share
+  that depends on when the netting is sent; rejected.
+- Leave it and tell users: acceptable (dust), but every loop would retry these claims every round for good.
+
+**Leaves open.** Where the payer is owed by a third reserve whose rows stay full thirty days (IR1-2 or IR1-3 holds, or
+T42-2's unpriced market) a claim to a reserve below a least is swept, and its share of what comes in later goes to the
+payer's other claims and, after them, to the payer's owner. Bounded by that one claim's share of the late payment.
+
+**Tests.**
+- `auditIR1_call::ir1_5_two_called_reserves_end` (the review's book turned): the sweep of R2's claim is refused at
+  thirty days less one DAA and taken at thirty days; R1's claim on R2 is then swept by the gate as built; both reserves
+  are written not called.
+- `either_engine::a_claim_to_a_key_is_not_swept_by_age`: refused while the reserve is owed, whatever the age.
+- `either_model::the_sweep_by_age`: random pairs and triples of called reserves owing each other end within one sweep a
+  claim after thirty days; no claim to a key is ended by age.
+
+### IR1-7 (low): the words
+
+Tool texts and papers only, no bytes, with the corrections above: `either_cmds.rs` 336 ("nobody calls it": a note it
+cannot pay calls it); `either_cmds.rs` 449 and PRINCIPLES' gap line on a fee beyond thirty days (a note asking more
+than the reserve holds free calls it; it is not "paid as far as that reserve holds"); the paper's "Unsafe as built" (a
+lapse of a close gives both bonds back and writes the side's time 2,601 DAA on); "claimants' loops judge the closes" true
+once IR1-4 is built, said "on a loop with the registry's folder"; `docs/spec/scripts/KpfResWithdrawBilateral.md` without
+`forgo`; `back` as "a way to uncall a reserve made whole before any share", not "the owner's way to keep its positions".
+
+---
+
+## 3. The economics as built: five items (each pending engine check)
+
+### E1. A price lie costs fees alone when it is caught but not answered
+
+**Defect.** A point of kinds 2 to 4 nobody answers lapses with both bonds back (`KpfStmtDisputePoint.sil` 209-220); the
+loop answers no price (`bwatch_either.rs` 664-668: an alarm); no member signs on testnet-10 (LIVE-36). Break-even 0.9989
+(F183, 10 KAS) and 0.99989 (F249, a reserve of 100 KAS), retried 332 times a day a position (ECONOMICS 0.1).
+
+**Correction (tool, and the committee's operation).**
+- **The loop's price writer** (`bwatch_either.rs`, the `Pointed` branch, an even point above 0): where the loop disputed
+  that price (its judgment kept in `state.wrong`) it answers WRONG; where the statement is `ours_stated` (IR1-2 a) it
+  answers RIGHT. Both by: the members' signed prices of the leg's market at `t0` from a folder `--signed-prices DIR`
+  (what `price sign` writes and `price write --signed-price1` reads, `ncmds.rs` 141-197), the note written once a market
+  and a `t0` (`thin_build::price_write`, reused by every answer of that time), then `either_build::answer_price_behind`
+  with `ncmds::cited_of`. Told where no quorum's signatures are found two rounds before the period ends.
+- `either_cmds::answer` (713): a price with `--price-note` (the form of both margins has it, `bilateral_cmds.rs` 1641).
+- The committee: members sign every grid time on testnet-10 (or on a request answered within 20 s; LIVE-26 measured
+  4.7 s for the signatures and about 40 s from dispute to answer against a period of 60 s).
+
+**Cost.** No bytes. A price note about 6,131 bytes (m: LIVE-26), about 0.015 KAS and the note's coins, returned by
+`price reclaim`; an answer with its citation about 8,900 bytes, about 0.022 KAS; about 0.04 KAS an answered price (e).
+The answerer of a wrong price is paid half the liar's bond (0.5 KAS of 1; with E2 a tenth of the ask).
+
+**Why it fits.** The committee is one of the three parties and signs where a statement is disputed (GOAL.md, row 3);
+the answerer is anyone, paid for the act.
+
+**Numbers.** With q = 1: p* 0.833 (F183, G 10, S 2); 0.990 (F249, G 100, S 1); with E2, 0.833 for F249 too (c).
+
+**Pending engine check.** If the engine shows a lapse already costs the stater, the writer still makes the answerer's
+pay half the bond and is kept; if it shows the loop already answers prices, only the committee's signing is left.
+
+**Alternatives.**
+- An unanswered price point costs the stater (as kinds 5 and up): at q = 0 nobody can show the price, so every true
+  close becomes a dispute that pays its disputer half the stater's bond; rejected.
+- Every close cites the committee when it is stated: no price dispute at all, but about 4,800 bytes more a close and a
+  price note a close, against GOAL.md's row 3 (the committee signs where disputed); not taken.
+
+**Leaves open; no correction exists inside the principles** where the members do not sign: a price is then checked by
+nobody, and a lie loses only fees (section 6).
+
+**Tests.** `either_watch_cli::the_loop_answers_a_price_it_disputed` (a committee fixture signs `t0`; the loop disputes a
+lie at its price and answers WRONG within the period; the liar's bond is lost, half to the loop's funder);
+`either_watch_cli::the_loop_answers_its_own_price` (RIGHT; the disputer's bond split);
+`either_watch_cli::a_price_with_no_signature_is_told` (no quorum: one alarm, then the lapse).
+
+### E2. A lie that asks a reserve stakes a bond sized by the position
+
+**Defect.** The bond of a statement on a position of 249 bytes is twice the greater of the lesser margin and the counter
+margin asked of the stater (`KpfBiStateBehind.sil` 232-241), whatever the note asks of the other side's reserve: 1 KAS
+stakes a reserve of 100 KAS (p* 0.990 at q = 1), and 0.2 KAS on a leg of 0.001 unit asks 1,000 KAS at the testnet's
+price limit (p* 0.9998) (ECONOMICS 0.2, row 8).
+
+**Correction (script, `KpfBiStateBehind` and `KpfBiStateLegsBehind`, at the bond).**
+
+```
+int keep = iAt(mv, BKEEP_AT - 9 * (who2 - 1));
+if (keep > lesser) { lesser = keep; }
+// What the note asks of a reserve that is not the stater's own: a lie that
+// asks a reserve stakes as much as it asks, at the bond rate.
+if (mv.slice(33 * ns - 32, 33 * ns) != byte[](stater)) {
+    if (asked > lesser) { lesser = asked; }
+}
+lesser = lesser + lesser;
+```
+
+The bond is twice the greatest of the lesser margin, the counter margin asked of the stater, and what the note asks of
+a reserve not the stater's, at the bond rate (at the default 1,000 bp: a fifth of the ask). A note of the stater's own
+reserve (a loser closing) is not scaled. Anyone's close (the stater is no side's key) is scaled. `KpfStmtDisputePoint`
+is unchanged: a dispute posts the bond the change names. Model: `Either::ended_by` (`either.rs` 1175) states the bond by
+the same rule; `state_refusal` the same; the tool's texts say the bond before it is posted.
+
+**Cost.** About +25 bytes each (e). No transaction added. An honest winner posts twice the bond rate of its gain for
+one dispute period and the max delay (about 70 s), returned at its application: a fifth at the default rate (a gain of
+50 KAS: 10 KAS for 70 s). A watch disputing a lie that asks A posts A/5 for up to 60 s (the loop's `--bond-max` alarms
+above its limit). The holding of a called reserve's position by a free dispute costs more (IR1-2: 6 KAS a hold in the
+review's book).
+
+**Why it fits.** The rate is a term the reserve's owner chose when it opened the reserve; the rule is the same for every
+side and every cell; no fund, no role. Anyone may dispute, and the pay for catching a lie (half its bond) grows with the
+lie, which draws disputers with capital to exactly the lies that need them.
+
+**Numbers (c).** q = 1: a lie asking 100 KAS of a reserve of 100: S 20, p* 0.833 (was 0.990). A leg of 0.001 unit
+asking 1,000 KAS of a reserve of 100: S 200, p* 0.333 (was 0.9998). At once the bond rate (a tenth of the ask): 0.909;
+at a twentieth: 0.952. At q = 0 nothing changes (0.99989): **E2 does its work only with E1.**
+
+**Pending engine check.** If the engine shows the bond already grows with the ask, E2 is moot; the rule is stated so that
+the model and the script agree either way.
+
+**Alternatives.**
+- The disputer posts the base while the stater posts by the ask: `KpfStmtDisputePoint` and every answer that splits
+  two equal bonds would change, scripts of the default library among them; rejected for its cost.
+- A dispute period that grows with the ask (written into the change hash, which every later script reads): raises the
+  chance a lie is caught, not what it stakes; kept as an option if the capital of the bond is refused (question 3).
+- A market's price limit set at a multiple of its index when it is listed (a market-file number, no script): it cuts
+  the dust leg's ask (0.001 unit at a limit of 100 KAS asks at most 0.1 KAS) and the keep of a short leg (every short
+  unit kept at the limit), but not the ratio of a normal position's ask to its bond. Recommended beside E2, not in place
+  of it.
+
+**Leaves open.** A lie by the side behind that asks its own reserve less (the other side's gain withheld) stakes the
+base: P249-1 at a 10 % move, gain 20 KAS (the other side's margin and its gain) against 1 KAS, p* 0.952 at q = 1 (c).
+Its victim is the other side of that one position, which watches it.
+
+**Tests.** `either_engine::the_bond_follows_what_the_note_asks` (a close asking the other side's reserve 100 KAS stakes
+20 KAS at 1,000 bp; one asking its own reserve stakes the base; a dispute posts the same; a statement with the base bond
+where the ask is above it is refused at the script); `auditIR1_call::e2_a_dust_leg_stakes_a_fifth_of_its_ask` (0.001
+unit asking 1,000 KAS: 200 KAS); `either_model::the_bond_of_an_end` (random positions: the model's bond is the script's).
+
+### E3. The owner drains its reserve through a colluder, with no lie
+
+**Defect.** The take's gate counts a leg at its own price (`KpfResTakeLeg.sil` 202-218) and an order's price is its
+owner's alone; the colluder takes an order far from the market and closes at the true price; its note is paid while
+within the free coins (`KpfResApplyLeftBilateral.sil` 231): all the reserve holds free (ECONOMICS N9).
+
+**No correction inside the principles at a cost found.** What was tried:
+- (a) **A band on entries a reserve takes.** The match includes a citation of the committee's price of the leg's market
+  at a grid time no earlier than the order's landing (`OpTxInputDaaScore(jo)`), and the three takes require the entry
+  within the maintenance of it. About +250 bytes a take (e: a citation read as `KpfBiAnswerPriceBehind.sil` 209-240
+  reads one, and a `CITE_SPK` of 37 bytes), about +4,400 bytes a match (e: 8,900 against 4,500, LIVE-26), and a price
+  note for each grid time a match uses. It does not close the drain: an entry 5 % off the index with the gate at 8.63 %
+  takes 57.9 % of what is free each round (c: 5 / 8.63), and rounds repeat (three rounds: 92.6 %, c). Joined with the
+  call at the requirement (E4 (ii)), it bounds the drain to what the reserve holds above the requirement of the other
+  legs at their entries, at E4 (ii)'s cost to set-off books. And a resting order placed when the price was far off is
+  matched at its old price against a citation of that time: a script cannot bound its own landing.
+- (b) Call at the requirement alone: the colluder's ask, unbanded, makes the largest claim of the share; no gain.
+
+**Correction.** The line told before every signature that faces a reserve (section 6), in `either_cmds.rs` `place`
+(an order matching an order of tag 32 naming a reserve) and `show` of a reserve; and, once E4's rows keep their entries,
+the loop of a participant whose position has its other side behind a reserve reads that reserve after each take and
+tells where a row's average entry is off its market's reading by more than the maintenance (a warning and the side's
+own close at will; a race, not a guarantee).
+
+**Numbers.** As built: 100 KAS of 100 free (ECONOMICS N9). Told, unchanged.
+
+**Pending engine check.** If the engine shows the drain blocked, the line is dropped.
+
+**Tests.** `either_cli::a_side_facing_a_reserve_is_told` (the texts at `buy`, `sell` and `show`); with (a), if chosen,
+`either_engine::an_entry_off_the_band_is_refused`.
+
+### E4. First come until a note finds a reserve short; the gate reads one row
+
+**Defect.** A reserve pays every note whole until one asks more than it holds free (`KpfResApplyLeftBilateral.sil` 231):
+at its gate, after a 15 % move, six of ten are paid whole and four 7.2 %, where one share pays 62.9 % (c, ECONOMICS N2);
+and the take's gate reads the leg's row alone (`KpfResTakeLeg.sil` 202-218; T42-4: 2.98 times the requirement over three
+markets, m).
+
+**Correction, in two parts.**
+- **(4a) The gate over every row** (the paper's own next step for T42-4). A futures row's last number (96..105, nothing
+  in this form today) holds what its legs were entered at, gross: the three takes (`KpfResTakeLeg`, `KpfResTakeLegFee`,
+  `KpfResTakeHandOver`) add `wof(n, x, sc)`; the three payers take each leaving leg's `wof(size, entry, scale)` off
+  (nothing where the row's gross is nothing). The gate asks `held - owed >= sum over rows of up(|net| x E / gross, gn) +
+  up(E, gg)` (E the row's entries, the leg's row with the leg at its price as today), or that no row's requirement
+  grows. About +250 bytes a take, a loop of four rows (e; `KpfResTakeLeg`'s stack of 147 of 244 the first to measure);
+  about +30 bytes a leg's path in a payer, so +30 in `KpfResApplyLeftBilateral` and about +180 in the two that unroll six
+  legs (e; `KpfResApplyLeftFeeBilateral`'s stack 128).
+- **(4b) The call by the note's own move on its row** (the founder's choice, question 5). The payer of one leg
+  (`KpfResApplyLeftBilateral`): a note that asks `asked` for `n` units moved `asked / n` a unit; the row's units still on
+  the leaving leg's side, `u`, would ask as much a unit; where `held - owed - asked < u x asked / n` (scaled as the
+  share's arithmetic, `KpfResCallPayBilateral.sil` 144-153) it pays nothing and calls the reserve. About +60 bytes (e). A
+  note of several legs is called as built (said). The price it uses is that of an end that stood its dispute period
+  under its two sides' watch, applied to its own market's row only: no price is said for a whole reserve.
+
+**Why it fits.** The gate and the call read the reserve's own numbers; no fund, no pool; one rule for every reserve.
+
+**Numbers (c).** Ten one-sided legs of 100 KAS, the reserve at its gate (86.3 KAS), 0.8 KAS in a note:
+
+| Move | As built | (ii) call at the requirement over every row | (iii) the note's own move (4b) |
+|---|---|---|---|
+| 5 % | all paid whole | all whole | all whole |
+| 9 % (solvent by 4.3 KAS) | all whole | all whole | called at the first note; every claim paid whole (W >= owed) |
+| 9.5 % | nine whole, the last 92.6 % | called at the first: each 99.3 % | the same |
+| 10 % | nine whole, the last 43.0 % | called at the first: each 94.3 % | the same |
+| 15 % | six whole, four 7.2 % | called at the first: each 62.9 % | the same |
+
+A set-off reserve (long 10 and short 10 at 10 KAS against two sides in positions) holding its first leg's gate (8.63
+KAS), the winner's note first: as built called above a move of 9.43 %; (ii) above 0.8 %, and holding the set-off gate
+(6.26 KAS) at any move; (iii) above 9.43 %, as built (the row left is on the other side). (iii) is conservative by the
+note's least (0.8 KAS) a note still to come: at 9 % it calls a reserve that can pay, whose claims are then paid whole and
+whose owner loses its book (or brings it back by `back` before any share).
+
+**Pending engine check.** The first-come numbers are the model's (c); the one-row gate is measured (T42-4). If the
+engine finds the gate already over every row, (4a) is moot and (4b) stands.
+
+**Alternatives.** (ii), call at the requirement over every row: exact for a one-sided book, a call of almost every
+set-off book whose winner closes first: rejected in favour of (iii). Calling at a part of the requirement: arbitrary.
+
+**Leaves open.** First come stays for notes of several legs, and for every reserve until (4b); the 0.8 KAS a position is
+not counted (iii); a reserve hedged across markets is judged a row at a time (no gain counted, T39).
+
+**Tests.** `either_engine::the_gate_reads_every_row` (T42-4's three markets: the entry that leaves the rows' requirement
+above the free coins refused); `either_engine::a_rows_entry_leaves_with_its_leg` (the row's entries back to nothing
+with its gross, over takes and notes in any order); `either_model::one_share_from_the_first_short_note` (the table
+above, and set-off books: no call below 9.43 %); the stacks of the six scripts printed by `sizes_and_masses`.
+
+### E5. The 50 bp tolerance is a free option to whoever closes first
+
+**Defect.** A close may state a price up to g = 50 bp from the committee's in its own favour (`thin.rs` 1529-1532;
+`cmarket.rs` 135; `KpfBiAnswerPriceBehind.sil` 247-258): up to 0.5 % of the notional at each close; a side at the counter
+margin asked is liquidatable after an index move of 0.024 % (ECONOMICS row 3).
+
+**Correction (script, the price answers: `KpfBiAnswerPriceBehind`, `KpfBiAnswerPriceLegsBehind`,
+`KpfBiAnswerPriceHoldingFeeBehind`; and, for one rule in every form, `KpfBiAnswerPrice` and
+`KpfBiAnswerPriceHoldingFee` of both margins in the position).** A stated price is right within g of the committee's
+against the stater, and within the citation's spread in its favour:
+
+```
+// Whose favour. The stater states for the side said, or for the other side
+// where it liquidates. A higher price favours it where that side is long in
+// the leg (side A is long where the leg's direction is 1).
+int sv = int(byte[8](said.slice(0, 8)));
+if (kind == 3) { sv = 3 - sv; }
+int lo = c * (BPS - g) / BPS;
+if ((sv == 1) == (int(byte[8](lg.slice(94, 102))) == 1)) {
+    hi = (c * (BPS + spread) + BPS - 1) / BPS;
+    if (hi > pm) { hi = pm; }
+} else {
+    lo = c * (BPS - spread) / BPS;
+}
+if (a < lo) { ok = 0; }
+if (a > hi) { ok = 0; }
+```
+
+Model: `Either::wrong_point_at` and the loop's `judged` by the same bounds; the tool states a close at its reading
+shaded by the spread against itself.
+
+**Cost.** About +45 bytes each (e), five scripts. An honest closer gives up its feed's distance from the committee's
+(the 3 December table: 7 to 15.5 bp a losing close).
+
+**Why it fits.** One rule for every side and every form; no rate, no pool; the committee's price stays the anchor.
+
+**Numbers (c).** The first closer's take falls from g (0.5 KAS on 100 KAS) to the spread, at most g / 4 (0.125 KAS); the
+liquidation of a long of 10 at 10 with 5 KAS, its line at a stated 9.9476, needs an index move of 0.399 % at a spread of
+12.5 bp, 0.474 % at 5 bp (was 0.024 %).
+
+**Pending engine check.** If the engine shows the band smaller than read, the one-sided rule still removes the closer's
+edge; if larger, it removes more.
+
+**Alternatives.** A lower g in a market's file (no script; 20 bp cuts the take by 60 % and needs a committee spread of
+5 bp or less): kept as a market's choice beside the rule. Leaving g and telling users: the take stays.
+
+**Leaves open.** The liquidation line itself (the maintenance less g) is not changed here.
+
+**Tests.** `either_engine::a_price_in_the_staters_favour_beyond_the_spread_is_wrong`,
+`either_engine::a_price_against_the_stater_within_g_is_right` (each form, a liquidation and a close, a long and a short
+leg); `bwatch_either::tests::judged_one_sided`.
+
+---
+
+## 4. The order of work
+
+1. **Rebuild B, for IR1-1** (`KpfResWithdrawBilateral`, about -400 bytes: high, a deletion), carrying **IR1-5**
+   (`KpfResCallPayBilateral`, about +20) and **E2** (`KpfBiStateBehind`, `KpfBiStateLegsBehind`, about +25 each). E2
+   rides here because it is small and its two scripts would otherwise need a rebuild of their own; it takes effect with
+   E1. **E5** (three price answers of this form and two of both margins, about +45 each) joins B only if the founder
+   decides before B is cut; otherwise it waits for C.
+2. **IR1-4 and IR1-6** (tool, beside 1): high; without them the claimants' loops guard nothing.
+3. **IR1-2 (a) and (b)** (tool): the funder's statements, ends and rows answered.
+4. **IR1-3** (tool): the void of this form.
+5. **The limits told** (section 6) and **IR1-7** (tool texts and papers): at once; they hold until the rest is built.
+6. **E1** (tool, and the committee's signing on testnet-10): makes E2 and IR1-2 (c) count.
+7. **Rebuild C**: **E4 (4a)** (three takes about +250 each, three payers +30 to +180) and **(4b)**
+   (`KpfResApplyLeftBilateral` about +60), after the stacks are measured; **E3 (a)** only if the founder chooses the band.
+
+What can wait: E5 (a market's g can be lowered at once in its file), E4, E3 (a). What cannot: IR1-1, IR1-4, the limits
+told. Rebuilds B and C can be one if C is ready when B is (each redoes the same pins), but IR1-1 should not wait for E4's
+measurements.
+
+## 5. Compiled bytes and tool-only
+
+| Change | Compiled bytes | What a rebuild redoes |
+|---|---|---|
+| IR1-1, IR1-5, E2 (rebuild B): `KpfResWithdrawBilateral`, `KpfResCallPayBilateral`, `KpfBiStateBehind`, `KpfBiStateLegsBehind` | yes | `contracts/artifacts/either/` (the four JSON, `manifest.json`, `SHA256SUMS`); the library of a bilateral registry's genesis (a new library id: 123 names and 126 outputs as before, 12 KAS a copy, so the genesis's storage mass stays about 419,961 (e: it counts outputs and their values, not the scripts' bytes; the copy's value rule counts outputs, `bilateral_build.rs` 86-92)); every pin of a script's bytes or stack (`either_engine::sizes_and_masses`), the genesis pins (`auditT39_either::library_genesis_masses`), the steps' and the command line's library fixtures; the pages of `docs/spec/scripts/` of the four |
+| E5 (rebuild B, if chosen) | yes | the three of `artifacts/either/` and the two of `artifacts/bilateral/` (its manifest and `SHA256SUMS` too) |
+| E4, E3 (a) (rebuild C): the three takes and the three payers | yes | as rebuild B for six scripts; and the four scripts that hold a take's address (`TAKE_SPK`: `KpfOrderMatchBehind`, `KpfOrderMatchBehindFee`, `KpfOfferTakeBehind`, `KpfBiHandOverBehind`): their artifacts are unchanged, their scripts in the library (the address filled at the genesis) change |
+| IR1-2, IR1-3, IR1-4, IR1-6, E1, E3's texts, IR1-7 | no | tool and papers only |
+
+The default library (`contracts/artifacts/manifest.json`: `KpfStmtDisputePoint`, `KpfStmtVoid`, `KpfStmtApply`,
+`KpfPriceCite`, `KpfObject`) is touched by no correction here. No library of this form was sent to a node, so a rebuild
+moves no position on chain.
+
+## 6. Limits to tell users before they sign (where no correction exists inside the principles, or until one is built)
+
+- **Prices are checked only where the committee signs.** Until members sign every grid time: a price your other side
+  states loses its bond only where it is disputed and answered; disputed and not answered it lapses, both bonds back,
+  and the other side may try again every 2,601 DAA (E1). No rule of the principles closes this without the committee.
+- **A gain on a position whose other side is behind a reserve is as safe as that reserve's owner and the order of
+  arrival.** The owner can pay all the reserve holds free to anyone by an entry far from the market and a true close
+  (E3); until (4b), notes are paid whole first come until one finds it short (E4). Show the reserve's free coins and
+  its requirement over every row before the side signs.
+- **A claim on a called reserve is guarded only by loops that run with the registry's folder** (IR1-4): run one.
+- **Where the committee does not sign, the other side of a called reserve's position chooses when its claim is fixed**
+  (IR1-2): a share can fall, in the review's book from 13.3 KAS to 6.14.
+- **A statement on a position of 249 bytes that lands beyond its max delay loses its whole bond** (N10), an honest one
+  too: state at the node's fee estimate.
+- **Two called reserves that owe each other end only thirty days after nothing moves** (IR1-5).
+
+## 7. For the founder to decide
+
+1. **A claim owed to a reserve no longer holds its owner's withdrawal, and `forgo` goes** (IR1-1; PRINCIPLES' gap line
+   changes). Recommended: yes; the block held no coin of anyone and its write-off was the door.
+2. **Members sign every grid time on testnet-10** (or on request within the period). Recommended: yes, before any run
+   of this form on testnet; without it E1, E2 and IR1-2 (c) have no effect.
+3. **E2: the bond takes the ask at twice the bond rate** (an honest winner posts a fifth of its gain for about 70 s at
+   the default rate). Recommended: yes. Otherwise once the rate (a tenth, p* 0.909), or a longer dispute period for
+   large asks (no capital; a later payment).
+4. **What a reserve promises the other sides of its positions** (E3): the plain line (recommended now), or the band on
+   entries joined with the call at the requirement (+4,400 bytes a match, a price note a grid time used, set-off books
+   called early; it promises each leg's requirement at entry, not more).
+5. **When a reserve is called** (E4): as built; (ii) at the requirement over every row; (iii) by the note's own move on
+   its row. Recommended: (iii), after the gate over every row.
+6. **E5: a one-sided price check in every form.** Recommended: yes; a lower g per market where its committee's spread
+   allows, beside it.
+7. **IR1-5's age: thirty days** (the fee's held days, and well beyond any hold the loop leaves). Recommended: thirty.
+8. **A market's price limit at a multiple of its index when listed** (a market file's number; the testnet's 10^6 KAS a
+   unit makes a short leg's keep the whole reserve and a dust leg's ask 1,000 KAS). Recommended: yes, ten times.
