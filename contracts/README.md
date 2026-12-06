@@ -27,8 +27,9 @@ The scripts stand in three families today, each script once in its family under 
   side behind a reserve: its positions (`KpfBacked*`), its reserves (`KpfRes*` but those of a switch a side),
   its bids (`KpfBid*`) and its offers (`KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
   `KpfOfferCancel`). Its side B is a participant whose margin is behind in its own reserve, and its comments
-  say "side B, the reserve's owner". It has what the form with a switch a side has not yet (options, token legs,
-  bids, offers, marks, parts, calls, its holding fee). It is kept until that form has them, and then retired.
+  say "side B, the reserve's owner". It has what the form with a switch a side has not yet: options, token legs,
+  bids, marks, and parts (a position split, an offer or a bid taken in part). The offer of a whole position, the
+  call and the holding fee are built in both. It is kept until that form has what it has, and then retired.
 
 Some scripts are of no one family: the statement and its dispute (`KpfStmt*`: the earlier family states with
 `KpfStmtState`, and the other forms' statements share some of its answers, its application and its void, as
@@ -49,7 +50,7 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
   its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
   `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The 19
-  of both margins in the position have theirs in `artifacts/bilateral/`, the 31 of a switch a side in
+  of both margins in the position have theirs in `artifacts/bilateral/`, the 29 of a switch a side in
   `artifacts/either/` and the committee's four in `artifacts/committee/`, each with a manifest and
   `SHA256SUMS` of its own.
 - **The committee: the 4 scripts of `committee/`.** They are in use, and they are to be audited with
@@ -76,6 +77,12 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
     bilateral registry stated by one party with prices for the whole reserve, and the close of its positions at
     those prices. Replaced by the call by a fact (a reserve is called by the note it cannot pay, its positions
     ended one by one: docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again").
+  - `legacy/KpfResStateBilateral.sil` and `legacy/KpfResVoidWithdrawBilateral.sil`: the statement of a withdrawal
+    from a reserve of a bilateral registry, and its void. Out of the library since review T39: a reserve of that
+    registry takes no statement, and its owner withdraws at once (`KpfResWithdrawBilateral`).
+  - `legacy/stubs/` (`KpfPairStub`, `KpfOpenStub`, `KpfClaimStub`): stand-ins that the tests of the oracle
+    family's bond and stake judge use. `legacy/Trivial.sil`: a smoke test of the toolchain. Neither is a script
+    of a library.
   - `probes/`: scripts that only measure what the engine does.
 
 ## How the scripts fit together
@@ -130,7 +137,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiMergeHoldingFee.sil` | 2,599 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
 | `KpfBiNetHoldingFee.sil` | 6,902 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
 
-### A switch a side (28)
+### A switch a side (29)
 
 | Script | Bytes | What it is |
 |---|---|---|
