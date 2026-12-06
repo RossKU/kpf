@@ -576,7 +576,10 @@ fn winner_in_the_position() {
     let (note, en, sa) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, p, 310);
     assert_eq!(en.fee, 0);
     let paid_a = sa.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.a))).map(|o| o.value).sum::<u64>();
-    assert_eq!(paid_a, (rate_up(wv, 500) + e.pos.s.x.bond_of(SIDE_A)) as u64, "its margin back at the end's application, and its bond");
+    // (Its bond takes what its note asks of B's reserve: docs/DESIGN-IR-CORRECTIONS.md E2.)
+    let bond_a = e.pos.s.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, en.note.side, en.note.asked, &xk(&w.a));
+    assert!(bond_a > e.pos.s.x.bond_of(SIDE_A));
+    assert_eq!(paid_a, (rate_up(wv, 500) + bond_a) as u64, "its margin back at the end's application, and its bond");
     let (sg, a) = apply(&w, e.rb.as_ref().unwrap(), &note, Some(&w.tpl().leg(n, P10)), 312);
     assert_eq!(a.to_key, worth(n, p, SC) - wv, "its whole gain, from B's reserve");
     assert_eq!(sg.tx.outputs.last().unwrap().script_public_key, kpf_protocol::tx::p2pk_spk(&xk(&w.a)));
@@ -666,11 +669,12 @@ fn payee_rule() {
             assert_eq!((c.payee, c.key, c.asked), (oa.r.s.sid, xk(&w.a), g), "the whole gain, a claim owed to the winner's reserve");
             assert_eq!((a.reserve.owed, a.reserve.basis), (c.asked, c.asked), "counted in what the loser owes and in its basis");
             assert_eq!(owed_to(&b2.reserve), c.asked, "and in what the winner's reserve is owed");
-            assert!(withdrawn(&b2.reserve, KAS).is_err(), "its owner withdraws nothing while it is owed");
+            // (Review IR1-1: what claims owe it no longer holds its owner's withdrawal, and nothing writes that count.)
             let ra2 = find(&w, &sw, &b2.reserve.hash(), b2.reserve, 6_700);
             let f = coin(&w.a, k + 10);
-            let forged = eb::withdraw_behind_as(&w.lib, &ra2, &w.script("KpfResWithdrawBilateral"), KAS, &Reserve { held: ra2.s.held - KAS, ..ra2.s }, w.payer(&w.a, &f)).unwrap();
-            refused_at("a withdrawal of a reserve that is owed a claim", &forged, &w.keys, 1);
+            let (bw, after) = eb::withdraw_behind(&w.lib, &ra2, &w.script("KpfResWithdrawBilateral"), KAS, w.payer(&w.a, &f)).expect("a withdrawal while it is owed");
+            ok("its owner withdraws while it is owed a claim", &bw, &w.keys);
+            assert_eq!((owed_to(&after), after.held), (c.asked, ra2.s.held - KAS), "what claims owe it is unchanged");
             let claim = find(&w, &sg, &c.hash(), c, 6_700);
             // Later B's reserve holds more (its owner added coins: a reserve written by hand), it is brought back by
             // anyone, and the claim is paid whole into A's reserve by a note of coins, which A's payer takes off what it
@@ -848,7 +852,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_425), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 1_964), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_599), ("KpfResApplyLeftBilateral", 2_692), ("KpfResWithdrawBilateral", 2_326), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 1_979), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_612), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 4_926), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_573), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_636), ("KpfResApplyLeftFeeBilateral", 6_416), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 2_465), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResCallPayBilateral", 1_843)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_425), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_025), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_686), ("KpfResApplyLeftBilateral", 2_692), ("KpfResWithdrawBilateral", 1_926), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_040), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_699), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 4_926), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_573), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_723), ("KpfResApplyLeftFeeBilateral", 6_416), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 2_465), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResCallPayBilateral", 1_863)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -868,7 +872,7 @@ fn built_scripts_unchanged() {
 }
 
 const DEFAULT_MANIFEST: &str = "31565097064f283d863c178fcc774734231f78c497f4b4f2645ed361b8eeceeb";
-const BILATERAL_MANIFEST: &str = "421e0861c840fe9aaa5fe9065fee910661cd53a0c349debe595c261f8627e46f";
+const BILATERAL_MANIFEST: &str = "d14082120277653da89afcf51160b38219dc7cebade336e381ac5cba29e2aa45";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
@@ -1057,7 +1061,8 @@ fn several_legs_merged_netted_and_ended() {
     let lie = EitherNote { asked: 30 * KAS, ..e.note };
     let mut entries = vec![Out { key: false, to: lie.hash(), value: e.note_value }];
     entries.extend(right.outs.list().into_iter().skip(1));
-    let st = Statement { outs: Outs::of(&entries).unwrap(), ..right };
+    // (The lie asks A's reserve, not the stater's: its bond takes the ask, docs/DESIGN-IR-CORRECTIONS.md E2.)
+    let st = Statement { outs: Outs::of(&entries).unwrap(), bond: pn.s.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, lie.side, lie.asked, &xk(&w.b)), ..right };
     let f = coin(&w.b, 1_218);
     let sg = ok("a false close stated", &eb::state_behind(&w.lib, &pn, &w.script("KpfBiStateLegsBehind"), &st, &tk.said(), lie.side, lie.asked, w.payer(&w.b, &f)).unwrap(), &w.keys);
     w.note_stack("KpfBiStateLegsBehind", &sg, 1);
@@ -1743,7 +1748,7 @@ fn call_book(w: &W, k: u32, held: i64, legs: &[(i64, i64, u8)], jump: i64, forge
                     let a2 = find(w, &sg, &again.hash(), again, 7_000);
                     if forge && pass == 0 && i == 0 {
                         let more = NOTE_MIN;
-                        let fake = SharePaid { reserve: Reserve { held: rl.s.held - more, basis: rl.s.basis - more, claims: kpf_protocol::reserve::Claims { paid1: rl.s.claims.paid1 + more, ..rl.s.claims }, ..rl.s }, paid: more, to_key: more, coins: None, again: Some(EitherNote { side: again.side + more, ..again }), by_key: false };
+                        let fake = SharePaid { reserve: Reserve { held: rl.s.held - more, basis: rl.s.basis - more, claims: kpf_protocol::reserve::Claims { paid1: rl.s.claims.paid1 + more, ..rl.s.claims }, ..rl.s }, paid: more, to_key: more, coins: None, again: Some(EitherNote { side: again.side + more, ..again }), by_key: false, age: 0 };
                         let f = coin(&w.f, n + 1);
                         let b = eb::call_pay_behind_as(&w.lib, &rl, &a2, &w.script("KpfResCallPayBilateral"), &fake, w.payer(&w.f, &f)).unwrap();
                         refused_at("a claim paid twice", &b, &w.keys, 1);
@@ -1761,17 +1766,11 @@ fn call_book(w: &W, k: u32, held: i64, legs: &[(i64, i64, u8)], jump: i64, forge
     if held0 < owed {
         assert!(left <= 2_001 * paid.len() as i64, "every sompi goes to the claims, but rounding: {left} left");
     }
-    // What claims still owe W's reserve keeps its owner from withdrawing, until it writes them off.
-    if owed_to(&rwl.s) > 0 {
-        assert!(withdrawn(&rwl.s, KAS).is_err());
-        let f = coin(&w.w, n + 1);
-        let (b, next) = eb::forgo_behind(&w.lib, &rwl, &w.script("KpfResWithdrawBilateral"), w.payer(&w.w, &f)).unwrap();
-        let sg = ok("the owner writes off what its reserve is owed", &b, &w.keys);
-        rwl = find(w, &sg, &next.hash(), next, 7_100);
-    }
+    // What claims still owe W's reserve does not hold its owner's withdrawal (review IR1-1: no write-off, no block).
     let f = coin(&w.w, n + 2);
-    let (b, _) = eb::withdraw_behind(&w.lib, &rwl, &w.script("KpfResWithdrawBilateral"), rwl.s.held, w.payer(&w.w, &f)).expect("W's withdrawal");
-    ok("W's owner withdraws all once nothing faces it and nothing is owed it", &b, &w.keys);
+    let (b, next) = eb::withdraw_behind(&w.lib, &rwl, &w.script("KpfResWithdrawBilateral"), rwl.s.held, w.payer(&w.w, &f)).expect("W's withdrawal");
+    ok("W's owner withdraws all once nothing faces it, owed or not", &b, &w.keys);
+    assert_eq!(owed_to(&next), owed_to(&rwl.s), "the withdrawal leaves what claims owe the reserve as it was");
     Some((total, held0))
 }
 

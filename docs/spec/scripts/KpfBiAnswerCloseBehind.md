@@ -21,8 +21,10 @@ of n rows, its last row summing every leg; the liquidation fee is the rate of th
 **The prices (even points).** `KpfBiAnswerPrice` of a position of 249 bytes, typed 249 and read only to hash it, the
 citation's address a constant (`CITE_SPK`). Row i's price is answered against leg i's committee and market: a position
 of several markets is answered by one committee note a market at one grid time. Twins: of several legs (the mark 34 in
-the fixed part) and of a leg with a holding fee (129 bytes; one leg or several, chosen by the count).
+the fixed part) and of a leg with a holding fee (129 bytes; one leg or several, chosen by the count). **One-sided**
+(rebuild B, E5 of `docs/DESIGN-IR-CORRECTIONS.md`), as `KpfBiAnswerPrice.md` says: a price is right within g of the
+committee's against the side the stater states for, and within the citation's spread in its favour.
 
 **Sizes and stack.** `KpfBiAnswerCloseBehind` 2,871 bytes, 112 of 244; `KpfBiAnswerCloseLegsBehind` 2,961, 121;
-`KpfBiAnswerPriceBehind` 1,599, 111; `KpfBiAnswerPriceLegsBehind` 1,612, 113; `KpfBiAnswerPriceHoldingFeeBehind`
-1,636, 112.
+`KpfBiAnswerPriceBehind` 1,686 (1,599 before E5), 113 (111); `KpfBiAnswerPriceLegsBehind` 1,699 (1,612), 115 (113);
+`KpfBiAnswerPriceHoldingFeeBehind` 1,723 (1,636), 114 (112).

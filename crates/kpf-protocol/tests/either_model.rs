@@ -604,7 +604,9 @@ fn a_stranger_closes_a_called_reserves_position() {
     let (st, tk, e) = pos.closed_by_anyone(SIDE_B, &[p], 6_500, pos.pot(), key(9), &called).expect("anyone closes it");
     let (_, _, own) = pos.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[p], 6_500, pos.pot()).unwrap();
     assert_eq!(e, own, "the side's own close at that price");
-    assert_eq!((st.stater_key, st.bond), (key(9), pos.x.bond_of(SIDE_B)));
+    // (Its bond takes what its note asks of the called reserve, not the stater's: docs/DESIGN-IR-CORRECTIONS.md E2.)
+    assert_eq!((st.stater_key, st.bond), (key(9), pos.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, e.note.side, e.note.asked, &key(9))));
+    assert!(st.bond >= pos.x.bond_of(SIDE_B));
     let on = pos.bound(KIND_POSITION_CLOSE, SIDE_B, 6_500);
     assert!(on.end_right(KIND_POSITION_CLOSE, &tk, &key(9), &st.outs, st.held), "its end is answered right");
     // Disputed at its price by the side it would hurt: at the market's 1.2 the end stands; said at 2 it is wrong there.

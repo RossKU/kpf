@@ -78,9 +78,10 @@ kept is a party whose role is to clear for others.
   note it cannot pay (no price is said for a whole reserve), its positions ended one by one at their own prices (by
   either side, or once it is called by anyone, the reserve shown), and every claim paid one share of all it held, never
   first come, a part below a note's least swept and the last claim ending the call; a reserve made whole before any
-  share is uncalled by anyone; a claim owed to a reserve is paid into it and counted there, and keeps its owner from
-  withdrawing until it is paid or written off. Until a note finds it short a reserve pays first come, and its take's
-  gate reads one row. Not built on it: a withdrawal from the position; at the command line, a refund, a
+  share is uncalled by anyone; a claim owed to a reserve is paid into it and counted there, holds back no withdrawal of
+  its owner, and is written off by no signature (one below a note's least is swept thirty days after nothing moves).
+  Until a note finds it short a reserve pays first come, and its take's gate reads one row. Not built on it: a
+  withdrawal from the position; at the command line, a refund, a
   void, a lapse and the answers of a row or a price. The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed

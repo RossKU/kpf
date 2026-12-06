@@ -7,7 +7,7 @@
 //! the note an end writes (kind 33) and of its payer (`KpfResApplyLeftBilateral`). Every amount a script checks is
 //! computed here with the scripts' integer arithmetic, so that a test holds the two to each other.
 
-use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, MARK, PAY_MIN, RATE_MAX};
+use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, MARK, PAY_MIN, RATE_MAX};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -644,13 +644,11 @@ pub fn kept(rs: &Reserve) -> Option<i64> {
 
 /// `KpfResWithdrawBilateral`: the owner of a reserve of this form takes `amount` of what it holds, at once and by no
 /// statement, while it owes nothing; while it backs legs it keeps what `kept` says. A reserve of this form takes no
-/// statement (its dispute period is nothing).
+/// statement (its dispute period is nothing). What claims owe it (`owed_to`) is not read: no gain of it is counted
+/// (review IR1-1).
 pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
         return no("a reserve of a bilateral registry is withdrawn from while it owes nothing and is not called (apply its claims first)");
-    }
-    if rs.cooldown > 0 {
-        return no("claims owe the reserve: its owner withdraws once they are paid, or writes them off first (`reserve forgo`)");
     }
     let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
     if amount <= 0 || amount > rs.held || rs.held - amount < keep {
@@ -830,19 +828,16 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
 }
 
 /// What claims owe a reserve of this form (`KpfResApplyLeftBilateral` and its twins count it where such a reserve keeps
-/// its time, 84..93, which nothing of this form reads otherwise). Its owner withdraws nothing while it is not nothing,
-/// unless it writes it off (`forgone`).
+/// its time, 84..93: up by a note of legs with no key, down by a note of coins). The sweep of a called reserve's claims
+/// alone reads it (`KpfResCallPayBilateral`); no signature moves it (review IR1-1: the owner's write-off is gone).
 pub fn owed_to(rs: &Reserve) -> i64 {
     rs.cooldown
 }
 
-/// `KpfResWithdrawBilateral.forgo`: the owner writes off what claims owe its reserve. A share paid later still comes in.
-pub fn forgone(rs: &Reserve) -> Result<Reserve> {
-    if rs.dispute_period != 0 {
-        return no("a reserve of a bilateral registry only");
-    }
-    Ok(Reserve { cooldown: 0, ..*rs })
-}
+/// Thirty days of DAA (ten a second): a claim to a reserve whose part is below a note's least is swept once its
+/// called reserve and it are this old, whatever is owed to that reserve (`KpfResCallPayBilateral`'s `STALE`, review
+/// IR1-5).
+pub const STALE_DAA: i64 = 25_920_000;
 
 // ---------------------------------------------------------------- a reserve that cannot pay in full
 
@@ -885,6 +880,9 @@ pub struct SharePaid {
     pub again: Option<EitherNote>,
     /// Ended by the claim's key, which signs (review T41-6); otherwise nobody signs.
     pub by_key: bool,
+    /// The age the transaction asks of the reserve and the claim (`ageb`): `STALE_DAA` where a claim to a reserve is
+    /// swept while that reserve is still owed (review IR1-5), else nothing.
+    pub age: i64,
 }
 
 /// A claim of this form as `KpfResCallPayBilateral` reads it: a note with no leg, its side's place what a call has paid
@@ -899,20 +897,28 @@ pub fn claim_of(sid: [u8; 32], paid: i64, payee: [u8; 32], key: [u8; 32], amount
 /// is held down), less what it has been paid; no more than the reserve holds or its claims are still owed. A part below
 /// a note's least waits, unless it makes the claim whole. Never first come: every claim's share is of the same sum.
 pub fn share_paid(rs: &Reserve, c: &EitherNote, value: i64) -> Result<SharePaid> {
-    share_of_claim(rs, c, value, false)
+    share_of_claim(rs, c, value, false, 0)
+}
+
+/// `share_paid` where the called reserve and the claim are `age` DAA old (the younger of the two): a claim to a reserve
+/// whose part is below a note's least is swept at `STALE_DAA` or more even where the reserve is still owed (review
+/// IR1-5). A claim to a key is not swept by age.
+pub fn share_paid_at(rs: &Reserve, c: &EitherNote, value: i64, age: i64) -> Result<SharePaid> {
+    share_of_claim(rs, c, value, false, age)
 }
 
 /// `KpfResCallPayBilateral.pay` signed by the claim's key (review T41-6): its part now, however small, with the claim's
 /// own coins, the claim spent and the rest written off (what the reserve owes, and its basis, that much less). A claim
 /// to a key alone.
 pub fn share_ended(rs: &Reserve, c: &EitherNote, value: i64) -> Result<SharePaid> {
-    share_of_claim(rs, c, value, true)
+    share_of_claim(rs, c, value, true, 0)
 }
 
 /// `KpfResCallPayBilateral.pay`: a claim's share, its end by its key (`ends`), the sweep of a part below a note's least
-/// where nothing is owed to the reserve, and the end of the call with its last claim. What a claim writes off is counted
-/// apart (`claims.paid2`, this form's count of what was written off), so no share depends on the order claims are paid.
-fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool) -> Result<SharePaid> {
+/// where nothing is owed to the reserve (or, of a claim to a reserve, at `age` of `STALE_DAA` or more), and the end of
+/// the call with its last claim. What a claim writes off is counted apart (`claims.paid2`, this form's count of what was
+/// written off), so no share depends on the order claims are paid.
+fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool, age: i64) -> Result<SharePaid> {
     let no = |why: &str| Err(Error::Invalid(format!("the claim is not paid: {why}")));
     if ends && c.payee != NONE {
         return no("a claim to a reserve is not ended by a key");
@@ -935,10 +941,15 @@ fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool) -> Resul
     let p = (e - paid).min(held).min(owed - d1 - d2).max(0);
     let whole = paid + p == amount;
     // (Signed by its key, a claim ends with any part. Unsigned, a part below a note's least that does not make the claim
-    // whole ends it too, the sweep, where nothing is owed to the reserve: then nothing comes into it by any rule.)
+    // whole ends it too, the sweep, where nothing is owed to the reserve: then nothing comes into it by any rule. Where
+    // the reserve is still owed, a claim to a reserve is swept once both are thirty days old: review IR1-5.)
     let swept = !ends && !whole && p < NOTE_MIN;
+    let mut aged = 0;
     if swept && rs.cooldown > 0 {
-        return no("its part is below a note's least and the reserve is still owed: it waits");
+        if c.payee == NONE || age < STALE_DAA {
+            return no("its part is below a note's least and the reserve is still owed: it waits (a claim to a reserve is swept once the reserve and it are thirty days old)");
+        }
+        aged = STALE_DAA;
     }
     let by_key = ends;
     let ends = ends || swept;
@@ -959,7 +970,7 @@ fn share_of_claim(rs: &Reserve, c: &EitherNote, value: i64, ends: bool) -> Resul
     let coins = to_reserve.then(|| (EitherNote { sid: c.payee, root: NONE, side: 0, payee: NONE, key: NONE, asked: p + off }, p + NOTE_MIN));
     let gone = whole || ends;
     let to_key = if to_reserve { 0 } else if gone { p + value } else { p };
-    Ok(SharePaid { reserve: s, paid: p, to_key, coins, again: (!gone).then(|| EitherNote { side: paid + p, ..*c }), by_key })
+    Ok(SharePaid { reserve: s, paid: p, to_key, coins, again: (!gone).then(|| EitherNote { side: paid + p, ..*c }), by_key, age: aged })
 }
 
 /// `KpfResWithdrawBilateral.back`: a called reserve of which nothing was paid by share nor written off, holding at least
@@ -1076,7 +1087,9 @@ impl Either {
     }
 
     /// `wrong_point` of a statement of the time `t0`: a row of a leg with a holding fee by `KpfBiAnswerRowHoldingFee`'s
-    /// rule, its price by `KpfBiAnswerPriceHoldingFeeBehind`'s (the same rule of a price).
+    /// rule, its price by `KpfBiAnswerPriceHoldingFeeBehind`'s (the same rule of a price). A price is judged one-sided
+    /// (docs/DESIGN-IR-CORRECTIONS.md E5): within g against the stater, in its favour within the most spread a citation
+    /// may carry (`thin::spread_most`).
     #[allow(clippy::too_many_arguments)]
     pub fn wrong_point_at(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64], t0: i64) -> Option<i64> {
         if !self.end_right(kind, tk, stater_key, outs, held) {
@@ -1087,7 +1100,7 @@ impl Either {
         }
         let x = &self.x;
         let shell = crate::thin::Position { t: x.t, legs: x.legs.clone(), a_key: x.a_key, b_key: x.b_key, a_margin: x.a_margin, b_margin: x.b_margin, cooldown: x.cooldown, dispute_period: x.dispute_period, bond_bps: x.bond_bps, a_counter_margin: x.a_counter_margin, b_counter_margin: x.b_counter_margin, reserve: None };
-        shell.rows_wrong_point(kind, tk, c)
+        shell.rows_wrong_point_sided(kind, tk, c, crate::thin::spread_most(x.t.g_bps))
     }
 
     /// `KpfBiStateBehind`'s refusals of a statement on this position (`None`: taken). `shown` is the reserve a
@@ -1172,8 +1185,25 @@ impl Either {
         if let Some(why) = self.state_refusal(kind, t0, &tk, &outs, e.note.side, e.note.asked, &stater_key, held, shown) {
             return no(format!("KpfBiStateBehind refuses it: {why}"));
         }
-        let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: self.x.bond_of(stater_of(kind, side)), stater_key, held };
+        let bond = self.bond_of_end(kind, side, e.note.side, e.note.asked, &stater_key);
+        if bond == i64::MAX {
+            return no("its bond is beyond what is counted: what the note asks is too large");
+        }
+        let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond, stater_key, held };
         Ok((st, tk, e))
+    }
+
+    /// The bond of an end (`kind` 3 or 4) on `side` stated by `stater_key`, whose note is of the side `ns` and asks
+    /// `asked` (`KpfBiStateBehind`, review IR2-2 corrected, docs/DESIGN-IR-CORRECTIONS.md E2): twice the greatest of the
+    /// lesser margin, the counter margin the other side asked of the stating side, and what the note asks where its
+    /// reserve is not the stater's own (that side's key is not the stater), at the position's bond rate, rounded down, a
+    /// note's least at the least. A note of the stater's own reserve is not counted; anyone's close is. `i64::MAX` where
+    /// it is beyond what is counted (the script refuses it).
+    pub fn bond_of_end(&self, kind: i64, side: i64, ns: i64, asked: i64, stater_key: &[u8; 32]) -> i64 {
+        let x = &self.x;
+        let base = x.a_margin.min(x.b_margin).max(x.counter_margin_of(stater_of(kind, side)));
+        let l = if x.key_of(ns) != Some(*stater_key) { base.max(asked) } else { base };
+        two_bond(l, l, 0, x.bond_bps)
     }
 }
 

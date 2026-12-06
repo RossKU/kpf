@@ -15,7 +15,7 @@ use kpf_protocol::committee::{blake2b, sign_price, Attestation, CommitteeParams,
 use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::state::{sm8, LONG, SHORT};
-use kpf_protocol::thin::price_right;
+use kpf_protocol::thin::{favours_up, price_right_sided};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Cited, LibScript, Payer};
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_build::{self as tb, bilateral_lib_genesis, bilateral_lib_scripts};
@@ -1149,8 +1149,10 @@ fn t29_random_ends() {
     assert!(cases >= 550 && right >= 100 && wrong >= 100, "{cases} {right} {wrong}");
 }
 
-/// Item 8, `KpfBiAnswerPrice` against `price_right` (60 cases): four committee prices (one above the market's limit,
-/// one at it), each with the prices about its tolerance and about the limit.
+/// Item 8, `KpfBiAnswerPrice` against `price_right_sided` (72 cases): four committee prices (one above the market's
+/// limit, one at it), each with the prices about its tolerance, about its spread and about the limit. Since rebuild B the
+/// check is one-sided (docs/DESIGN-IR-CORRECTIONS.md E5): within g against the stater, within the citation's spread in
+/// its favour; side A withdraws, so a higher price favours it where it is long.
 #[test]
 fn t29_random_price() {
     let w = world();
@@ -1164,11 +1166,13 @@ fn t29_random_price() {
         let cc = c.min(pm);
         let lo = cc * (10_000 - g) / 10_000;
         let hi = ((cc * (10_000 + g) + 9_999) / 10_000).min(pm);
-        for (j, p) in [lo - 1, lo, lo + 1, cc, hi - 1, hi, hi + 1, pm, pm + 1, 1, 0, -1, 2 * cc, cc / 2, 7].into_iter().enumerate() {
+        let s = cited.note.spread_bps;
+        let (los, his) = (cc * (10_000 - s) / 10_000, ((cc * (10_000 + s) + 9_999) / 10_000).min(pm));
+        for (j, p) in [lo - 1, lo, lo + 1, cc, hi - 1, hi, hi + 1, pm, pm + 1, 1, 0, -1, 2 * cc, cc / 2, 7, his, his + 1, los - 1].into_iter().enumerate() {
             let (st, tk) = raw_take(x, SIDE_A, PAY_MIN, p, T0, pos.value as i64);
             let q = pointed_raw(&w, &st, 2, 3_000 + (k * 20 + j) as u32);
             let b2 = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
-            let want = price_right(&x.legs[0], &tk.rows[0], c, g);
+            let want = price_right_sided(&x.legs[0], tk.rows[0].a, c, g, s, favours_up(KIND_POSITION_WITHDRAW, SIDE_A, &x.legs[0]));
             let run_ = |v: Option<bool>| tb::bilateral_answer_price(&w.lib, &q, &b2, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 55)), v).expect("a price");
             assert_eq!(run_(None).1, want, "c {c} p {p}");
             assert!(accepted(&run_(Some(want)).0, &w.keys), "c {c} price {p}: the model's verdict {want} refused");
@@ -1176,7 +1180,7 @@ fn t29_random_price() {
             cases += 1;
         }
     }
-    assert_eq!(cases, 60);
+    assert_eq!(cases, 72);
 }
 
 /// Item 8, `KpfBiHandOver` against `Bilateral::passed` (320 cases and more), with T29-2 corrected: the side's time about the

@@ -736,7 +736,8 @@ pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilater
     }
     let prev = on.chain_before(i - 1);
     let before_g = if i >= 2 { tk.rows[i - 2].g } else { [0; 32] };
-    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right(l, &tk.rows[i - 1], n.price, on.t.g_bps));
+    // (One-sided, docs/DESIGN-IR-CORRECTIONS.md E5: within g against the stater, within the citation's spread in its favour.)
+    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right_sided(l, tk.rows[i - 1].a, n.price, on.t.g_bps, n.spread_bps, crate::thin::favours_up(c.kind, tk.side, l)));
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed bilateral statement", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();

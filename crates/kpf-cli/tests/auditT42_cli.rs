@@ -51,7 +51,9 @@ fn t42_1_a_call_with_a_first_entry_no_loop_has_a_log_of_is_not_disputed() {
     for f in [&st, &ra2] {
         std::fs::copy(f, format!("{w}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).unwrap();
     }
-    let out = h.ok(&["executor", "run", "--dir", &w, "--watch-for", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "30460", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg]);
+    // (B's close asks R 900 KAS: since rebuild B its bond is a fifth of that, 180 KAS, and a dispute posts as much:
+    // docs/DESIGN-IR-CORRECTIONS.md E2. The loop's --bond-max is raised to dispute it.)
+    let out = h.ok(&["executor", "run", "--dir", &w, "--watch-for", &a, "--bond-max", "200", "--scripts", &lib.dir, "--daa", "30460", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg]);
     assert!(out.contains("WRONG") && out.contains("(point 2)"), "A's loop judges B's close at its own leg's price: {out}");
     let made = std::fs::read_dir(format!("{w}/dry-run")).map(|rd| rd.filter(|e| e.as_ref().unwrap().path().display().to_string().ends_with("-tx.json")).count()).unwrap_or(0);
     assert!(made >= 1, "the dispute: {out}");

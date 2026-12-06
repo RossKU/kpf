@@ -109,11 +109,11 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     let said = p[7].clone();
     let tk = PosWithdraw::read(&said)?;
     let outs = Outs::read(&p[8])?;
-    let stater = stater_of(kind, tk.side);
     // (The stater the statement names: the side's own key, or anyone's where that side is behind a called reserve.)
     let stater_key = b32(&p[9])?;
     let on = x.bound(kind, tk.side, t0);
-    let st = Statement { position: on.hash(), dispute_period: x.x.dispute_period, max_delay: x.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: x.x.bond_of(stater), stater_key, held };
+    // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2.)
+    let st = Statement { position: on.hash(), dispute_period: x.x.dispute_period, max_delay: x.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: x.bond_of_end(kind, tk.side, ns, asked, &stater_key), stater_key, held };
     let note = EitherNote { sid: x.sid_of(ns), root: x.x.legs_root(), side: ns, payee: x.sid_of(3 - ns), key: x.x.key_of(3 - ns)?, asked };
     Some(EitherObj::Statement { on, st, said, note })
 }
@@ -373,16 +373,13 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(delta) = args_of("KpfBackedDeposit").and_then(|p| num(p.get(6)?)) {
                 v.push(either(EitherObj::Reserve { r: Reserve { held: r.held + delta, ..*r }, seed: *seed }));
             }
-            // (A claim of it paid its share, swept or ended, the last ending its call; what it is owed written off; it
-            // brought back; a called reserve shown by anyone's close of one of its positions, written again as it is.)
+            // (A claim of it paid its share, swept or ended, the last ending its call; it brought back; a called reserve
+            // shown by anyone's close of one of its positions, written again as it is.)
             if let Some(p) = args.filter(|_| name == "KpfResCallPayBilateral") {
                 v.extend(share_of(p, r, *seed, &[&[l][..], others].concat()));
             }
             if let Some(p) = args_of("KpfBiStateBehind") {
                 v.extend(closed_by_anyone_of(p, &[&[l][..], others].concat()));
-            }
-            if args_of("KpfResWithdrawBilateral").is_some_and(|p| p.get(3).is_some_and(|b| b.len() == 32)) {
-                v.extend(ei::forgone(r).ok().map(|after| either(EitherObj::Reserve { r: after, seed: *seed })));
             }
             if args_of("KpfResWithdrawBilateral").is_some_and(|p| p.get(4).is_some_and(|b| b.len() == 32)) {
                 v.extend(ei::brought_back(r).ok().map(|after| either(EitherObj::Reserve { r: after, seed: *seed })));
@@ -430,7 +427,10 @@ fn share_of(p: &[Vec<u8>], r: &Reserve, seed: [u8; 32], items: &[&Loaded]) -> Ve
     let value = items.iter().find(|it| matches!(&it.obj, BilateralObj::Either(EitherObj::Note { n, .. }) if n.hash() == c.hash())).map(|it| it.f.amount as i64).unwrap_or(kpf_protocol::reserve::NOTE_MIN);
     // (Ended by its key where its last argument is a signature of the whole: review T41-6.)
     let ended = p.get(11).is_some_and(|s| s.len() == 65 && s[64] == 1);
-    let Ok(sp) = (if ended { ei::share_ended(r, &c, value) } else { ei::share_paid(r, &c, value) }) else { return vec![] };
+    // (The age it asked of the reserve and the claim: a claim to a reserve swept at thirty days while that reserve is
+    // still owed, review IR1-5.)
+    let age = p.get(1).and_then(|b| num(b)).unwrap_or(0);
+    let Ok(sp) = (if ended { ei::share_ended(r, &c, value) } else { ei::share_paid_at(r, &c, value, age) }) else { return vec![] };
     let mut v = vec![either(EitherObj::Reserve { r: sp.reserve, seed })];
     for n in [sp.coins.map(|(c, _)| c), sp.again].into_iter().flatten() {
         v.push(either(EitherObj::Note { n, legs: vec![], fees: vec![] }));
@@ -738,8 +738,9 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
 /// holds is closed, one a round a reserve (by the side's own close where a watched key is the side behind it, else by
 /// anyone's close of that side, the funder stating it), at the grid time of the newest reading of its first leg's market
 /// and a reading of that time for each other leg; once no row has a unit, each claim of a watched key or reserve is paid
-/// its share, or swept where its part is below a note's least and nothing is owed to the reserve; a reserve the watched
-/// keys own is brought back where it holds what its claims ask and no share was paid.
+/// its share, or swept where its part is below a note's least and nothing is owed to the reserve (a claim to a
+/// reserve also once the reserve and it are thirty days old, review IR1-5); a reserve the watched keys own is brought
+/// back where it holds what its claims ask and no share was paid.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) {
     if !w.jobs.contains(&"keep") {
@@ -771,11 +772,16 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
                 if rs.called == 0 {
                     continue;
                 }
-                let sp = match ei::share_paid(&rs, n, en.l.f.amount as i64) {
+                // (The age of the reserve and the claim: the present less the later landing of the two. A claim to a reserve
+                // whose part is below a note's least is swept at thirty days even where the reserve is still owed: IR1-5.)
+                let landed = ren.l.f.daa.unwrap_or(now.max(0) as u64).max(en.l.f.daa.unwrap_or(now.max(0) as u64)) as i64;
+                let age = (now - landed).max(0);
+                let sp = match ei::share_paid_at(&rs, n, en.l.f.amount as i64, age) {
                     Ok(sp) => sp,
                     Err(x) => {
                         if x.to_string().contains("still owed") {
-                            alarms.push(format!("the claim {} on the called reserve {}: its part is below a note's least and the reserve is still owed by another; it is swept once that is paid or written off, or its key ends it now (`reserve apply-note --note {} --reserve FILE --end`)", en.path, &to_hex(&n.sid)[..16], en.path));
+                            let when = if n.payee == ei::NONE { format!("its key ends it now (`reserve apply-note --note {} --reserve FILE --end`)", en.path) } else { format!("once the reserve and it are thirty days old (from DAA {})", landed + ei::STALE_DAA) };
+                            alarms.push(format!("the claim {} on the called reserve {}: its part is below a note's least and the reserve is still owed by another; it is swept once that is paid, or {when}", en.path, &to_hex(&n.sid)[..16]));
                         }
                         continue;
                     }
@@ -967,7 +973,9 @@ mod tests {
         let lie_note = EitherNote { asked: 30 * KAS, ..e.note };
         let mut entries = vec![Out { key: false, to: lie_note.hash(), value: e.note_value }];
         entries.extend(right.outs.list().into_iter().skip(1));
-        let st = Statement { outs: Outs::of(&entries).expect("entries"), ..right };
+        // (The lie asks A's reserve, not the stater's: its bond takes the ask, docs/DESIGN-IR-CORRECTIONS.md E2.)
+        let st = Statement { outs: Outs::of(&entries).expect("entries"), bond: x.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, lie_note.side, lie_note.asked, &xk(&b)), ..right };
+        assert_eq!(st.bond, 6 * KAS);
         let bt = eb::state_behind(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), lie_note.side, lie_note.asked, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
         let sg = bt.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfBiStateBehind takes the lie");

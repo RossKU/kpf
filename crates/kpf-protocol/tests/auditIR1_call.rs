@@ -4,7 +4,11 @@
 //! them; the harness below is `auditT41_either.rs`'s.
 //!
 //! A test named `ir1_<n>_...` shows a fault: it PASSES WHEN THE ATTACK SUCCEEDS, asserting the faulty behaviour as found
-//! ("to turn when corrected"). A test named `ir1_c_...` shows doors that held.
+//! ("to turn when corrected"). A test named `ir1_c_...` shows doors that held. Rebuild B (docs/DESIGN-IR-CORRECTIONS.md,
+//! "As built") turned IR1-1 and IR1-5: `ir1_1_no_signature_opens_the_sweep_refused` and
+//! `ir1_5_two_called_reserves_end_after_thirty_days` show the doors closed, and `ir1_1_the_owner_withdraws_while_owed`
+//! the honest path. IR1-2 and IR1-3 are corrected in the tool, not here: their tests still pass as the attacks succeed.
+//! With E2 a close that asks a reserve not the stater's stakes twice its ask at the bond rate (6 KAS in their books).
 
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
@@ -19,6 +23,8 @@ use kpf_protocol::reserve::{Reserve, NOTE_MIN};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, LibScript, Payer};
 use kpf_protocol::tx::{KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+mod stack;
 
 const KAS: i64 = 100_000_000;
 const SC: i64 = 100_000_000;
@@ -267,25 +273,41 @@ fn called_book(w: &W, k: u32) -> (Vec<OLive<Either>>, OLive<EitherNote>, OLive<R
     (ps, cb, rl)
 }
 
-// ---------------------------------------------------------------- IR1-1: the owner's write-off opens the sweep
+// ---------------------------------------------------------------- IR1-1: no signature opens the sweep
 
-/// IR1-1 (high). PASSES WHEN THE ATTACK SUCCEEDS (to turn when corrected).
+/// The old `forgo` entry of `KpfResWithdrawBilateral`, as it was pinned before rebuild B: its dispatch tag and its
+/// arguments. The script no longer has it; a transaction that calls it is built here by hand.
+const FORGO_ABI: &str = r#"{"dispatch_tag":"8fa1fbef","params":[{"name":"who","type":{"kind":"fixed_bytes","len":24}},{"name":"ageb","type":{"kind":"fixed_bytes","len":8}},{"name":"slotLen","type":{"kind":"int"}},{"name":"fixed","type":{"kind":"fixed_bytes","len":32}},{"name":"moving","type":{"kind":"fixed_bytes","len":171}},{"name":"s","type":{"kind":"sig"}}]}"#;
+
+/// The signature script of the old `forgo` on the reserve `r`, held to the script now pinned (its redeem script): the
+/// six arguments `forgo` took, a signature's 65 bytes, and the old dispatch tag.
+fn forgo_by_hand(r: &Reserve) -> Vec<u8> {
+    let text = kpf_protocol::either_artifacts::artifact_texts().iter().find(|(n, _)| *n == "KpfResWithdrawBilateral").expect("pinned").1;
+    let mut v: serde_json::Value = serde_json::from_str(text).expect("an artifact");
+    let entries = &mut v["contracts"]["KpfResWithdrawBilateral"]["entries"];
+    assert!(entries.get("forgo").is_none(), "the pinned script has no `forgo`");
+    entries["forgo"] = serde_json::from_str(FORGO_ABI).expect("the old entry");
+    let abi: silverscript_abi::SilAbiArtifact = serde_json::from_value(v).expect("an artifact with the old entry");
+    let b = |x: Vec<u8>| silverscript_abi::ArtifactValue::Bytes(x);
+    let who: Vec<u8> = [0i64, 0, 0].iter().flat_map(|w| kpf_protocol::state::sm8(*w)).collect();
+    let args = [b(who), b(kpf_protocol::state::sm8(0).to_vec()), silverscript_abi::ArtifactValue::Int(kpf_protocol::thin_artifacts::kit().object_len() as i64), b(r.fixed_hash().to_vec()), b(r.moving()), b([vec![0x11; 64], vec![0x01]].concat())];
+    let s = silverscript_abi::encode_contract_entry_sig_script(&abi, "KpfResWithdrawBilateral", "forgo", &args).expect("encoded");
+    [s, kpf_protocol::tx::push_data(tb::code_of("KpfResWithdrawBilateral").expect("pinned"))].concat()
+}
+
+/// IR1-1 (high), TURNED by rebuild B (docs/DESIGN-IR-CORRECTIONS.md, IR1-1; "As built"). The door is closed: `forgo` is
+/// gone from `KpfResWithdrawBilateral`, and no signature moves what claims owe a reserve.
 ///
-/// The sweep of a part below a note's least is held to "nothing is owed to the reserve" (84..93 at nothing or below), so
-/// that the share is final when it writes the rest off. But that count is the owner's to write off (`forgo`, its
-/// signature alone), and `forgo` reads no call. So the owner of a called reserve that is still owed by another called
-/// reserve writes the count off, the claims of its own reserve are swept at what they were paid, the call ends with the
-/// last of them, and what the other reserve pays in afterwards is the owner's to withdraw.
-///
-/// T41-3's chain: X (A's reserve, 10 KAS) short 10 at 10 against Y (W's reserve, 15 KAS), both behind; Y short 10 at 10
-/// against C in the position with 30 KAS. At 15: Y's owner closes with X; X's note asks 50 KAS and calls X; Y is owed 50
-/// KAS by X's claim. C closes with Y; Y's note asks 50 KAS and calls Y; C has a claim of 50 KAS on Y. Both rows empty.
-/// Honest order (the model): X's share comes into Y first, and C is paid 27.4 KAS. The attack (the engine): C is paid its
-/// share of what Y holds now (16.6 KAS); the sweep is refused while Y is owed; W writes the count off under the call; the
-/// sweep then ends C's claim at 16.6 KAS and the call with it; X's share (10.8 KAS) comes into Y, not called, and W
-/// withdraws it.
+/// T41-3's chain, as the review ran it: X (A's reserve, 10 KAS) short 10 at 10 against Y (W's reserve, 15 KAS), both
+/// behind; Y short 10 at 10 against C in the position with 30 KAS. At 15 Y's owner closes with X: X's note calls X; Y is
+/// owed 50 KAS by X's claim. C closes with Y: Y's note calls Y; C has a claim of 50 KAS on Y. The review's attack: C is
+/// paid its share of what Y holds now (16.6 KAS); the sweep is refused while Y is owed; W signed `forgo` under the call;
+/// the sweep then ended C's claim at 16.6 KAS and W withdrew the 10.8 KAS X paid in later. Now: W's `forgo`, built by
+/// hand with the old dispatch, is refused at the engine; the sweep waits while Y is owed (a claim to a key is not swept
+/// by age); X's share and X's sweep come into Y and bring its count to nothing; C is paid 27.4 KAS in all, as in the
+/// honest order; Y is emptied but for rounding, so W takes nothing.
 #[test]
-fn ir1_1_the_owners_write_off_opens_the_sweep_and_takes_what_comes_later() {
+fn ir1_1_no_signature_opens_the_sweep_refused() {
     let w = world();
     let n = 10 * SC;
     let ox = open(&w, &w.a, 10 * KAS, 7_100);
@@ -330,45 +352,107 @@ fn ir1_1_the_owners_write_off_opens_the_sweep_and_takes_what_comes_later() {
     let y2 = apply(&spz.reserve, &coins2, &[], cv2).unwrap().reserve;
     let z_sweep = share_paid(&y2, &spz.again.unwrap(), NOTE_MIN).unwrap();
     let c_honest = spz.paid + z_sweep.paid;
-    assert_eq!(z_sweep.reserve.called, 0, "the honest order: the call ends with C's sweep");
-    assert!(z_sweep.reserve.held < 1_000, "the honest order: Y emptied to its claim but rounding");
+    assert_eq!((c_honest, z_sweep.reserve.called), (2_740_000_000, 0), "the honest order: C has 27.4 KAS of its 50, the call ends");
 
-    // The attack, at the engine. 1. C's own loop pays C its share of what Y holds now.
+    // 1. C's own loop pays C its share of what Y holds now.
     let (sg1, sp1, y1) = share(&w, &yc, &claim_z, 7_120);
+    stack::deepest("KpfResCallPayBilateral (a share)", &sg1);
+    assert_eq!(sp1.paid, 1_660_000_000);
     let again = sp1.again.expect("C's claim, part paid");
-    let s_again = find(&w, &sg1, &again.hash(), again, 7_000);
-    // 2. The sweep is refused while Y is owed by X (the model and the script).
+    let c_again = find(&w, &sg1, &again.hash(), again, 7_000);
+    // 2. Its sweep waits while Y is owed: the model and the script; a claim to a key is not swept by age either.
     assert!(share_paid(&y1.s, &again, NOTE_MIN).is_err(), "the model: Y is still owed, a part below a least waits");
+    assert!(share_paid_at(&y1.s, &again, NOTE_MIN, 2 * STALE_DAA).is_err(), "a claim to a key is not swept by age");
     let mut forged = share_paid(&Reserve { cooldown: 0, ..y1.s }, &again, NOTE_MIN).unwrap();
     forged.reserve.cooldown = y1.s.cooldown;
     let f = coin(&w.f, 7_122);
-    refused("the sweep of C's claim while Y is still owed", &eb::call_pay_behind_as(&w.lib, &y1, &s_again, &w.script("KpfResCallPayBilateral"), &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
-    // 3. Y's owner writes off what X owes Y, under the call: `forgo` reads no call.
-    let fw = coin(&w.w, 7_123);
-    let (bf, yf) = eb::forgo_behind(&w.lib, &y1, &w.script("KpfResWithdrawBilateral"), w.payer(&w.w, &fw)).unwrap();
-    let sf = ok("W writes off what X owes its called reserve", &bf, &w.keys);
-    let y2 = find(&w, &sf, &yf.hash(), yf, 7_000);
-    assert_eq!((y2.s.called, owed_to(&y2.s)), (CALLED, 0), "still called; nothing owed to it, by the count");
-    // 4. The sweep is now taken (anyone's; C's own loop sends it): C's claim ends at what it was paid, the call with it.
-    let (_, sp2, y3) = share(&w, &y2, &s_again, 7_124);
-    assert!(sp2.again.is_none() && sp2.paid == 0, "swept at nothing more");
-    assert_eq!((y3.s.called, y3.s.owed, y3.s.claims.paid1, y3.s.claims.paid2), (0, 0, 0, 0), "the call ended with C's sweep");
-    // 5. X's share comes into Y, not called any more.
-    let (s4, spx_e, _) = share(&w, &xc, &claim_x, 7_125);
+    refused("the sweep of C's claim while Y is still owed", &eb::call_pay_behind_as(&w.lib, &y1, &c_again, &w.script("KpfResCallPayBilateral"), &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    let aged = SharePaid { age: STALE_DAA, ..forged.clone() };
+    let f = coin(&w.f, 7_131);
+    refused("the same sweep at thirty days (a claim to a key)", &eb::call_pay_behind_as(&w.lib, &y1, &c_again, &w.script("KpfResCallPayBilateral"), &aged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    // 3. The attack transaction: W's write-off of what X owes Y, under the call, by the old `forgo` (its dispatch built
+    // by hand on the pinned script): refused at the copy. Inputs and outputs as `forgo` wrote them: the reserve in and
+    // out, the count at nothing.
+    let f = coin(&w.f, 7_123);
+    let shape = eb::back_behind_as(&w.lib, &y1, &w.script("KpfResWithdrawBilateral"), &Reserve { cooldown: 0, ..y1.s }, w.payer(&w.f, &f)).unwrap();
+    let mut sf = shape.sign(&w.keys).expect("signed");
+    sf.tx.inputs[1].signature_script = forgo_by_hand(&y1.s);
+    let v = kpf_protocol::verify::verify(&sf.tx, &sf.entries);
+    assert!(!v.input_ok(1), "W's `forgo`: ACCEPTED");
+    // 4. X's share comes into Y (still called), and X's sweep of the rest (nothing is owed to X): Y's count to nothing.
+    let (s4, spx_e, x2) = share(&w, &xc, &claim_x, 7_125);
+    assert_eq!(spx_e.paid, 1_080_000_000, "X's share: all it holds, 10.8 KAS");
     let (coins, _) = spx_e.coins.unwrap();
     let coins = find(&w, &s4, &coins.hash(), coins, 7_000);
-    let (_, _, y4) = apply_e(&w, &y3, &coins, &[], 7_126);
-    assert_eq!(y4.s.held, spx_e.paid, "what X paid towards Y's claims is in Y, which owes nothing");
-    // 6. W withdraws it.
-    let fw = coin(&w.w, 7_127);
-    let (bw, _) = eb::withdraw_behind(&w.lib, &y4, &w.script("KpfResWithdrawBilateral"), y4.s.held, w.payer(&w.w, &fw)).unwrap();
-    let sw = ok("W withdraws what X paid in", &bw, &w.keys);
-    assert!(paid_to(&sw, &xk(&w.w)) as i64 >= spx_e.paid);
-    let c_attacked = sp1.paid + sp2.paid;
-    println!("IR1-1 (sompi): C paid {c_honest} in the honest order, {c_attacked} after W's write-off; W withdrew {} that X paid in", spx_e.paid);
-    assert_eq!(c_honest, 2_740_000_000, "the honest order: C has 27.4 KAS of its 50");
-    assert_eq!(c_attacked, 1_660_000_000, "after the write-off: C has 16.6 KAS");
-    assert_eq!(c_honest - c_attacked, spx_e.paid, "W took exactly what C lost: X's 10.8 KAS");
+    let (_, _, y2) = apply_e(&w, &y1, &coins, &[], 7_126);
+    assert_eq!((y2.s.called, owed_to(&y2.s), y2.s.held), (CALLED, 50 * KAS - spx_e.paid, y1.s.held + spx_e.paid));
+    let x_again = find(&w, &s4, &spx_e.again.unwrap().hash(), spx_e.again.unwrap(), 7_000);
+    let (s5, x_swept, x3) = share(&w, &x2, &x_again, 7_127);
+    assert_eq!((x_swept.paid, x3.s.called), (0, 0), "X's sweep: nothing more, X's call ended");
+    let (coins2, _) = x_swept.coins.unwrap();
+    let coins2 = find(&w, &s5, &coins2.hash(), coins2, 7_000);
+    let (_, _, y3) = apply_e(&w, &y2, &coins2, &[], 7_128);
+    assert_eq!(owed_to(&y3.s), 0, "Y is owed nothing once X's claim is ended");
+    // 5. C is paid its share again, then swept: 27.4 KAS in all, as in the honest order; the call ends.
+    let (sg6, sp6, y4) = share(&w, &y3, &c_again, 7_129);
+    let c_again2 = find(&w, &sg6, &sp6.again.unwrap().hash(), sp6.again.unwrap(), 7_000);
+    let (sg7, sp7, y5) = share(&w, &y4, &c_again2, 7_130);
+    stack::deepest("KpfResCallPayBilateral (a sweep)", &sg7);
+    assert!(sp7.again.is_none(), "swept");
+    let c_built = sp1.paid + sp6.paid + sp7.paid;
+    println!("IR1-1 turned (sompi): C paid {c_honest} in the honest order, {c_built} at the engine with C's first share before X's; Y left {}", y5.s.held);
+    assert_eq!(c_built, c_honest, "C is paid 27.4 KAS whatever the order, and whatever W signs");
+    assert_eq!((y5.s.called, y5.s.owed), (0, 0), "the call ended with C's sweep");
+    assert!(y5.s.held < 1_000, "Y emptied to its claims but rounding: W takes nothing");
+}
+
+
+/// IR1-1's honest path (rebuild B): the owner withdraws while its reserve is owed. X (A's reserve, 10 KAS) short 10 at
+/// 10 against Y (W's reserve, 300 KAS), both behind. At 15 W closes: X's note asks 50 KAS and calls X; Y's leg leaves
+/// and Y is owed 50 KAS, not called, backing nothing. W withdraws 100 KAS by its signature alone: taken, the count
+/// unchanged; a withdrawal that also writes the count to nothing is refused at the script. X's share (10.8 KAS) comes
+/// into Y later and takes the count down by as much; W withdraws again.
+#[test]
+fn ir1_1_the_owner_withdraws_while_owed() {
+    let w = world();
+    let n = 10 * SC;
+    let ox = open(&w, &w.a, 10 * KAS, 7_150);
+    let oy = open(&w, &w.w, 300 * KAS, 7_151);
+    let long = place(&w, &order(&w, &w.w, Some(&oy), 1, n, P10, 0), 7_152);
+    let short = place(&w, &order(&w, &w.a, Some(&ox), 2, n, P10, 0), 7_153);
+    let e = enter(&w, &long, &short, Some(&oy), Some(&ox), n, P10, 7_154);
+    let (y, x) = (e.ra.clone().unwrap(), e.rb.clone().unwrap());
+    let legs = e.pos.s.x.legs.clone();
+    let (note, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, P15, 7_155);
+    let (s1, a1, xc) = apply_e(&w, &x, &note, &legs, 7_157);
+    assert_eq!((a1.paid, xc.s.called), (0, CALLED), "X cannot pay 50 KAS: called");
+    let (pn, _) = a1.payee_note.unwrap();
+    let pn = find(&w, &s1, &pn.hash(), pn, 6_900);
+    let (_, _, y) = apply_e(&w, &y, &pn, &legs, 7_158);
+    assert_eq!((owed_to(&y.s), y.s.called, y.s.rows.iter().all(|r| r.gross == 0)), (50 * KAS, 0, true), "Y owed 50 KAS, not called, backing nothing");
+    // W withdraws 100 KAS while owed: the model and the engine take it; the count stays.
+    let after = withdrawn(&y.s, 100 * KAS).expect("the model: owed, and still withdrawn from");
+    assert_eq!((owed_to(&after), after.held), (50 * KAS, y.s.held - 100 * KAS));
+    let f = coin(&w.w, 7_159);
+    let (b, next) = eb::withdraw_behind(&w.lib, &y, &w.script("KpfResWithdrawBilateral"), 100 * KAS, w.payer(&w.w, &f)).unwrap();
+    assert_eq!(next, after);
+    let sw = ok("W withdraws 100 KAS while Y is owed 50 KAS", &b, &w.keys);
+    stack::deepest("KpfResWithdrawBilateral (a withdrawal while owed)", &sw);
+    assert!(paid_to(&sw, &xk(&w.w)) as i64 >= 100 * KAS);
+    let y2 = find(&w, &sw, &next.hash(), next, 7_000);
+    // The same withdrawal writing the count to nothing: refused (no signature moves it).
+    let f = coin(&w.w, 7_160);
+    refused("a withdrawal that writes off what Y is owed", &eb::withdraw_behind_as(&w.lib, &y, &w.script("KpfResWithdrawBilateral"), 100 * KAS, &Reserve { cooldown: 0, ..after }, w.payer(&w.w, &f)).unwrap(), &w.keys, 1);
+    // X's share comes in later: the count falls by it; W withdraws it.
+    let (claim, _) = a1.claim.unwrap();
+    let claim = find(&w, &s1, &claim.hash(), claim, 6_900);
+    let (s2, sp, _) = share(&w, &xc, &claim, 7_161);
+    let (coins, _) = sp.coins.unwrap();
+    let coins = find(&w, &s2, &coins.hash(), coins, 7_000);
+    let (_, _, y3) = apply_e(&w, &y2, &coins, &[], 7_162);
+    assert_eq!((owed_to(&y3.s), y3.s.held), (50 * KAS - sp.paid, y2.s.held + sp.paid), "X's 10.8 KAS came in");
+    let f = coin(&w.w, 7_163);
+    ok("W withdraws all Y holds", &eb::withdraw_behind(&w.lib, &y3, &w.script("KpfResWithdrawBilateral"), y3.s.held, w.payer(&w.w, &f)).unwrap().0, &w.keys);
 }
 
 // ---------------------------------------------------------------- IR1-2: a close held off for free
@@ -458,7 +542,7 @@ fn ir1_2_a_close_of_a_called_reserves_position_is_held_off_for_free() {
 /// Landed late, it is disputed by nobody (`KpfStmtDisputePoint` asks the landing within the max delay) and applied by
 /// nobody (`KpfStmtApply` the same): only `KpfStmtVoid` ends it, and neither the loop nor the command line of this form
 /// sends one (`statement void` of this form is "not built"). R's rows cannot empty while it stands, so no claim of R
-/// is paid. G's cost is its bond, 1 KAS here (twice the counter margin asked of the side at the bond rate), lost
+/// is paid. G's cost is its bond, 6 KAS here (twice what its note asks of R at the bond rate, E2 of rebuild B), lost
 /// only if someone ends it by hand.
 #[test]
 fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position() {
@@ -469,7 +553,8 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position() {
     let (b, st, _, _) = eb::close_by_anyone(&w.lib, pos, &rl, &w.script("KpfBiStateBehind"), SIDE_B, &[P13], T0, xk(&w.w), w.payer(&w.w, &fg)).expect("anyone's close");
     let sg = ok("G's close, of a time three max delays before it lands: the script reads no landing", &b, &w.keys);
     let rl = find(&w, &sg, &rl.s.hash(), rl.s, rl.daa);
-    assert_eq!((st.bond, st.bond), (pos.s.x.bond_of(SIDE_B), KAS), "the bond of anyone's close of this position: the side behind's, 1 KAS");
+    // (With E2 of rebuild B the bond takes what the note asks of R, which is not the stater's: twice 30 KAS at 1,000 bp.)
+    assert_eq!((st.bond, pos.s.x.bond_of(SIDE_B)), (6 * KAS, KAS), "the bond of anyone's close of this position: 6 KAS, where the side behind's base is 1 KAS");
     let landed = (T0 + 3 * pos.s.x.t.late_daa) as u64;
     assert!(!st.in_time(landed));
     // Disputed by nobody, applied by nobody: each refused by its script for the landing alone (the control in time is
@@ -494,22 +579,23 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position() {
     let fv = coin(&w.f, 7_323);
     let sv = ok("the void, by hand", &thb::stated_void_shown(&w.lib, &late, &shown, &w.script("KpfStmtVoid"), xk(&w.f), w.payer(&w.f, &fv)).unwrap(), &w.keys);
     assert!(writes(&w, &sv, &on.hash()), "the position again");
-    assert_eq!(paid_to(&sv, &xk(&w.w)), 0, "G's bond of 1 KAS lost, half to whoever ended it");
+    assert_eq!(paid_to(&sv, &xk(&w.w)), 0, "G's bond of 6 KAS lost, half to whoever ended it");
 }
 
 // ---------------------------------------------------------------- IR1-5: two called reserves that owe each other
 
-/// IR1-5 (low). PASSES WHEN THE FAULT IS THERE (to turn when corrected).
+/// IR1-5 (low), TURNED by rebuild B (docs/DESIGN-IR-CORRECTIONS.md, IR1-5). Two called reserves that owe each other
+/// end thirty days after nothing moves: a claim to a reserve whose part is below a note's least is swept, unsigned, once
+/// the called reserve and the claim are thirty days old, whatever is owed to the paying reserve
+/// (`KpfResCallPayBilateral`, `ageb` of `STALE` or more; `either::share_paid_at`).
 ///
-/// Two called reserves that owe each other (two positions of both sides behind between them, each lost by one), each
-/// with other claimants: what moves between them is shared out, so each claim to the other reaches a part below a note's
-/// least while each is still owed by the other. Such a claim is then paid by no path: unsigned, a part below a least that
-/// does not make it whole is the sweep, which asks that nothing be owed to the paying reserve; signed, a claim to a
-/// reserve is not ended by a key. Neither call can end. The state at the engine: R1 (A's) owes R2 a claim of 50 KAS, paid
-/// 10 KAS, holds 0.1 KAS and is owed 40 KAS by R2; the claim's part is 0.1 KAS. Only R1's owner's write-off (IR1-1's
-/// door) lets it end.
+/// The review's state at the engine: R1 (A's) owes R2 a claim of 50 KAS, paid 10 KAS, holds 0.1 KAS and is owed 40 KAS
+/// by R2 (R2 owes R1 a claim of 40 KAS, holding 0.05 KAS). The sweep of R1's claim to R2 is refused at thirty days less
+/// one DAA and taken at thirty days: 0.1 KAS into R2 by a note of coins asking 40 KAS (the part and 39.9 written off), and
+/// R1's call ends. R2's count falls to nothing, so its claim to R1 is swept by the gate as built: R2's call ends too.
+/// A claim to a key is not swept by age (its key ends it).
 #[test]
-fn ir1_5_two_called_reserves_that_owe_each_other_stay_called() {
+fn ir1_5_two_called_reserves_end_after_thirty_days() {
     let w = world();
     let o1 = open(&w, &w.a, 10 * KAS, 7_400);
     let o2 = open(&w, &w.w, 10 * KAS, 7_401);
@@ -517,24 +603,54 @@ fn ir1_5_two_called_reserves_that_owe_each_other_stay_called() {
     let rl = OLive { s: r1, value: (10_000_000 + KAS) as u64, op: op(7_402), ..o1.r.clone() };
     let c1 = claim_of(r1.sid, 10 * KAS, o2.r.s.sid, xk(&w.w), 50 * KAS);
     let cl = OLive { s: c1, value: NOTE_MIN as u64, id: o1.r.id, op: op(7_403), daa: 6_900 };
-    assert!(share_paid(&r1, &c1, NOTE_MIN).is_err(), "unsigned: its part below a least waits while R1 is owed");
+    assert!(share_paid(&r1, &c1, NOTE_MIN).is_err(), "unsigned and young: its part below a least waits while R1 is owed");
+    assert!(share_paid_at(&r1, &c1, NOTE_MIN, STALE_DAA - 1).is_err(), "thirty days less one DAA: it waits");
     assert!(share_ended(&r1, &c1, NOTE_MIN).is_err(), "signed: a claim to a reserve is not ended by a key");
-    // At the script: the sweep and the key's end, each refused.
-    let mut sweep = share_paid(&Reserve { cooldown: 0, ..r1 }, &c1, NOTE_MIN).unwrap();
-    sweep.reserve.cooldown = r1.cooldown;
-    assert_eq!(sweep.paid, 10_000_000, "a part of 0.1 KAS");
+    let sweep = share_paid_at(&r1, &c1, NOTE_MIN, STALE_DAA).expect("thirty days: swept");
+    assert_eq!((sweep.paid, sweep.age, sweep.reserve.called), (10_000_000, STALE_DAA, 0), "a part of 0.1 KAS; the age asked; R1's call ends (its one claim)");
+    let (coins, cv) = sweep.coins.unwrap();
+    assert_eq!((coins.sid, coins.asked, cv), (o2.r.s.sid, 40 * KAS, 10_000_000 + NOTE_MIN), "into R2: 0.1 KAS, asking the part and what was written off");
+    // At the script: one DAA short of thirty days refused (the inputs that old), and with no age; thirty days taken.
+    let short = SharePaid { age: STALE_DAA - 1, ..sweep.clone() };
     let f = coin(&w.f, 7_404);
-    refused("the sweep of a claim to R2 while R1 is owed", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &sweep, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
-    let by_key = SharePaid { by_key: true, ..sweep.clone() };
-    let f = coin(&w.w, 7_405);
-    refused("the claim to R2 ended by its key", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &by_key, w.payer(&w.w, &f)).unwrap(), &w.keys, 1);
-    // The way out is the owner's write-off, the door of IR1-1.
-    let fa = coin(&w.a, 7_406);
-    let (bf, rf) = eb::forgo_behind(&w.lib, &rl, &w.script("KpfResWithdrawBilateral"), w.payer(&w.a, &fa)).unwrap();
-    let sf = ok("R1's owner writes off what R2 owes it", &bf, &w.keys);
-    let rl = find(&w, &sf, &rf.hash(), rf, 7_000);
-    let (_, sp, after) = share(&w, &rl, &cl, 7_407);
-    assert_eq!((sp.paid, after.s.called), (10_000_000, 0), "swept at 0.1 KAS, and R1's call ends (its one claim)");
+    refused("the sweep at thirty days less one DAA", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &short, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    let young = SharePaid { age: 0, ..sweep.clone() };
+    let f = coin(&w.f, 7_405);
+    refused("the sweep with no age", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &young, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    let f = coin(&w.f, 7_406);
+    let (b, sp) = eb::call_pay_behind_at(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), STALE_DAA, w.payer(&w.f, &f)).expect("the sweep at thirty days");
+    assert_eq!(sp, sweep);
+    let s1 = ok("R1's claim to R2 swept at thirty days", &b, &w.keys);
+    stack::deepest("KpfResCallPayBilateral (a sweep by age)", &s1);
+    assert!(b.tx.inputs.iter().filter(|i| i.sequence == STALE_DAA as u64).count() == 2, "both objects held to thirty days");
+    let r1_after = find(&w, &s1, &sp.reserve.hash(), sp.reserve, 7_000);
+    let coins = find(&w, &s1, &coins.hash(), coins, 7_000);
+    // R2: called, owes R1 a claim of 40 KAS, holds 0.05 KAS, is owed 40 KAS by R1's claim. R1's coins bring its count to
+    // nothing; its claim to R1 is then swept by the gate as built, and R2's call ends.
+    let r2 = Reserve { called: CALLED, owed: 40 * KAS, basis: 40 * KAS, held: 5_000_000, cooldown: 40 * KAS, ..o2.r.s };
+    let r2l = OLive { s: r2, value: (5_000_000 + KAS) as u64, op: op(7_407), ..o2.r.clone() };
+    let c2 = claim_of(r2.sid, 0, o1.r.s.sid, xk(&w.a), 40 * KAS);
+    let c2l = OLive { s: c2, value: NOTE_MIN as u64, id: o2.r.id, op: op(7_408), daa: 6_900 };
+    assert!(share_paid(&r2, &c2, NOTE_MIN).is_err(), "before R1's coins: R2 is owed, its claim waits");
+    let (_, a2, r2b) = apply_e(&w, &r2l, &coins, &[], 7_409);
+    assert_eq!((owed_to(&a2.reserve), r2b.s.held, r2b.s.called), (0, 15_000_000, CALLED), "R2 owed nothing, holding 0.15 KAS");
+    let (s2, sp2, r2c) = share(&w, &r2b, &c2l, 7_410);
+    stack::deepest("KpfResCallPayBilateral (a sweep as built)", &s2);
+    assert_eq!((sp2.paid, sp2.age, r2c.s.called, r2c.s.owed), (15_000_000, 0, 0, 0), "R2's claim swept by the gate as built: its call ends");
+    // R2's coins come into R1, not called any more: its count falls to nothing.
+    let (c3, _) = sp2.coins.unwrap();
+    let c3 = find(&w, &s2, &c3.hash(), c3, 7_100);
+    let (_, a3, _) = apply_e(&w, &r1_after, &c3, &[], 7_411);
+    assert_eq!((a3.reserve.called, owed_to(&a3.reserve)), (0, 0), "both reserves written not called, each owed nothing");
+    // A claim to a key is not swept by age: refused at thirty days and more, by the model and at the script.
+    let ck = claim_of(r1.sid, 10 * KAS, NONE, xk(&w.w), 50 * KAS);
+    let ckl = OLive { s: ck, op: op(7_412), ..cl.clone() };
+    assert!(share_paid_at(&r1, &ck, NOTE_MIN, 10 * STALE_DAA).is_err(), "a claim to a key waits whatever its age");
+    let mut forged = share_paid(&Reserve { cooldown: 0, ..r1 }, &ck, NOTE_MIN).unwrap();
+    forged.reserve.cooldown = r1.cooldown;
+    forged.age = STALE_DAA;
+    let f = coin(&w.f, 7_413);
+    refused("a claim to a key swept at thirty days", &eb::call_pay_behind_as(&w.lib, &rl, &ckl, &w.script("KpfResCallPayBilateral"), &forged, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
 }
 
 // ---------------------------------------------------------------- checked: doors that held

@@ -1531,6 +1531,35 @@ pub fn price_right_at(l: &crate::cross::XLeg, a: i64, c: i64, g_bps: i64) -> boo
     a > 0 && a >= p * (BPS - g_bps) / BPS && a <= ((p * (BPS + g_bps) + BPS - 1) / BPS).min(l.price_max)
 }
 
+/// The most spread a committee's citation may carry under the tolerance `g_bps`: the price answers ask the spread times
+/// four (`SPREAD_MARGIN`) to be at most g.
+pub fn spread_most(g_bps: i64) -> i64 {
+    g_bps.max(0) / 4
+}
+
+/// Whether a higher price favours the stater of a statement of `kind` for `side` in the leg `l` (the price answers of
+/// the two bilateral forms, docs/DESIGN-IR-CORRECTIONS.md E5): the stater states for the side said, or for the other
+/// side where it liquidates (kind 3); a higher price favours a side long in the leg (side A where the leg's direction
+/// is 1).
+pub fn favours_up(kind: i64, side: i64, l: &crate::cross::XLeg) -> bool {
+    let sv = if kind == KIND_POSITION_LIQUIDATE { 3 - side } else { side };
+    (sv == SIDE_A) == (l.dir == crate::state::LONG)
+}
+
+/// `KpfBiAnswerPrice` and its twins of both bilateral forms, one-sided (E5): a price `a` is right within the tolerance
+/// `g_bps` of the committee's `c` on the side against the stater, and within the citation's spread `spread_bps` on the
+/// stater's own side (`up`: a higher price favours it, `favours_up`); held to the leg's price limit.
+pub fn price_right_sided(l: &crate::cross::XLeg, a: i64, c: i64, g_bps: i64, spread_bps: i64, up: bool) -> bool {
+    let p = c.min(l.price_max);
+    let (mut lo, mut hi) = (p * (BPS - g_bps) / BPS, (p * (BPS + g_bps) + BPS - 1) / BPS);
+    if up {
+        hi = (p * (BPS + spread_bps) + BPS - 1) / BPS;
+    } else {
+        lo = p * (BPS - spread_bps) / BPS;
+    }
+    a > 0 && a >= lo && a <= hi.min(l.price_max)
+}
+
 /// What a leg's leaving leaves: the position, the stater's fee, and what the reserve is asked to pay A: what the pot
 /// could not, less twice the tolerance of the legs' notional.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1774,8 +1803,24 @@ impl Position {
         })
     }
 
+    /// `rows_wrong_point` of a statement on a position of either bilateral form, its prices judged one-sided
+    /// (`price_right_sided`, E5) at a citation's spread `spread_bps`.
+    pub fn rows_wrong_point_sided(&self, kind: i64, tk: &PosWithdraw, c: &[i64], spread_bps: i64) -> Option<i64> {
+        let judge = |i: usize, l: &crate::cross::XLeg, before: &Row, row: &Row| {
+            let leave = (tk.skip == i as i64 + 1).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
+            row_judged_in(kind, &before.g, l, before, row, leave, tk.side)
+        };
+        let priced = |l: &crate::cross::XLeg, row: &Row, c: i64| price_right_sided(l, row.a, c, self.t.g_bps, spread_bps, favours_up(kind, tk.side, l));
+        self.rows_wrong_point_priced(&tk.rows, c, &judge, &priced)
+    }
+
     /// As `rows_wrong_point`, each row judged by `judge` (the place of the row from 0, its leg, the row before, the row).
     pub fn rows_wrong_point_by(&self, rows: &[Row], c: &[i64], judge: &dyn Fn(usize, &crate::cross::XLeg, &Row, &Row) -> Option<bool>) -> Option<i64> {
+        self.rows_wrong_point_priced(rows, c, judge, &|l, row, c| price_right(l, row, c, self.t.g_bps))
+    }
+
+    /// As `rows_wrong_point_by`, each price judged by `priced` (the leg, the row, the committee's price).
+    pub fn rows_wrong_point_priced(&self, rows: &[Row], c: &[i64], judge: &dyn Fn(usize, &crate::cross::XLeg, &Row, &Row) -> Option<bool>, priced: &dyn Fn(&crate::cross::XLeg, &Row, i64) -> bool) -> Option<i64> {
         // The end is right: the last row's chain is the legs' root. Counted from the end, row k of n stands against
         // the position's chain of its leg m - (n - k): the last row against the root, the one before against the
         // chain before the last leg, and so on (a trace of more rows than legs runs out of legs: its first rows stand
@@ -1800,7 +1845,7 @@ impl Position {
             if judge(i, l, &before, row) != Some(true) {
                 return Some(2 * i as i64 + 1);
             }
-            if !price_right(l, row, c[i], self.t.g_bps) {
+            if !priced(l, row, c[i]) {
                 return Some(2 * i as i64 + 2);
             }
         }

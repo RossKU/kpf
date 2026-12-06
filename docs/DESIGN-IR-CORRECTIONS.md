@@ -682,3 +682,173 @@ called by the note's own move on its row (iii), after the gate reads every row; 
 every form, with a lower g per market where its committee's spread allows; (7) thirty days before a claim to a
 reserve can be swept; (8) a market's price limit at ten times its index when it is listed. With (6) decided before
 rebuild B is cut, E5 rides in B (section 4, item 1). The founder's word with it: go on without stopping for questions.
+
+---
+
+## As built (7 December 2026)
+
+**The answer in one line.** Rebuild B is built as sections 2 to 5 say, E5 in it (section 7, Decided): `forgo` is gone
+and no signature moves what claims owe a reserve (IR1-1); a claim to a reserve whose part is below a note's least is
+swept once the called reserve and the claim are thirty days old (IR1-5); a statement's bond on a position of 249 bytes
+takes what its note asks of a reserve not the stater's own, at twice the bond rate (E2); a stated price is checked
+one-sided, within g against the side the stater states for and within the citation's spread in its favour, in the
+three price answers of the 249 form and the two of both margins (E5). The tool steps (IR1-2, IR1-3, IR1-4, IR1-6, E1)
+and rebuild C (E4) are not part of it. No library of either form was sent to a node, so nothing on chain moves.
+
+**What changed, and where.**
+
+- **IR1-1** (`KpfResWithdrawBilateral`): the entry `forgo` and its header lines deleted; `withdraw` no longer reads
+  84..93 (its `require(... <= 0)` and the comment's last sentence gone). The entries are `withdraw`, `back` and
+  `release`. Model: `either::withdrawn` drops its refusal of a count above nothing; `either::forgone` is gone;
+  `owed_to` says the sweep alone reads it. Builders: `either_build::forgo_behind` is gone. Tool: `reserve withdraw
+  --forgo` and `reserve forgo` of this form answer one line, "REFUSED: what claims owe a reserve of this form no longer
+  holds its withdrawal; nothing is written off (`reserve withdraw` takes the free coins as they are)"; the help lists
+  them among what is refused; the chain reader no longer rebuilds a write-off (`bwatch_either`); the line a side
+  behind is told ("what you are paid") says its withdrawal does not wait on a claim owed to its reserve.
+- **IR1-5** (`KpfResCallPayBilateral`): `int constant STALE = 25920000`; in the unsigned branch a part below a note's
+  least that does not make the claim whole ends it where 84..93 is nothing or below, as before, or, where it is above
+  nothing, where the payee is a reserve and `ageb` is `STALE` or more (`KpfObject` holds the reserve, at place 0, and
+  the claim, at places 1 and 2, to that age). Model: `either::share_paid_at(rs, c, value, age)` and `STALE_DAA`
+  (`share_paid` is it at age nothing); `SharePaid::age`, the age the pay asks: `STALE_DAA` where the sweep by age is
+  used, else nothing. Builders: `either_build::call_pay_behind_at`; `call_pay_behind_as` writes `ageb` and the two
+  objects' sequence from `SharePaid::age`. Tool: the loop's `call_duties` counts the age as its present less the later
+  landing of the reserve's and the claim's files and sweeps at thirty days, its alarm saying from which DAA;
+  `reserve apply-note` asks the node's present for a claim to a reserve where that reserve is still owed and the
+  sweep as built waits; the chain reader reads `ageb` back (`share_of`).
+- **E2** (`KpfBiStateBehind`, `KpfBiStateLegsBehind`): where side `ns`'s key (the note's reserve's side) is not the
+  stater, `asked` joins the greatest before doubling: the bond is twice the greatest of the lesser margin, the counter
+  margin asked of the stating side and what the note asks of another's reserve, at the bond rate, 0.2 KAS at the least.
+  Model: `Either::bond_of_end(kind, side, ns, asked, stater_key)`, used by `ended_by` (so by `ends_by` and
+  `closed_by_anyone`); a bond beyond 64 bits is refused there as the script refuses it. Tool: the chain reader
+  rebuilds a statement's bond by the same rule (`bwatch_either::stated`), so a statement of the new rule is read and
+  judged.
+- **E5** (`KpfBiAnswerPriceBehind`, `KpfBiAnswerPriceLegsBehind`, `KpfBiAnswerPriceHoldingFeeBehind`;
+  `KpfBiAnswerPrice`, `KpfBiAnswerPriceHoldingFee`): the bounds `lo` and `hi` are `c` less g and `c` plus g rounded up,
+  and on the stater's own side `c` less or plus the citation's spread instead (`up`: the side said is A, flipped for a
+  liquidation and for a leg whose direction is not 1); `hi` held to the market's limit after either. Model:
+  `thin::price_right_sided`, `favours_up`, `spread_most`, `thin::Position::rows_wrong_point_sided` and
+  `rows_wrong_point_priced` (`rows_wrong_point_by` is it with the two-sided check, for the thin form, unchanged);
+  `Bilateral::wrong_point_at` and `rows_wrong_point_fee`, `Either::wrong_point_at` judge one-sided. Builders:
+  `bilateral_build::bilateral_answer_price` and `either_build::answer_price_behind` take the verdict by the citation's
+  own spread. The thin form, the 171 family and their scripts keep the two-sided check (`thin::price_right_at`).
+
+**Sizes and stacks (m)** (`contracts/artifacts/either/manifest.json`, `contracts/artifacts/bilateral/manifest.json`;
+the deepest stack each script asked in `either_engine.rs`, `bilateral_fee.rs`, `bilateral_step2.rs` and the two audit
+files, printed; before in brackets).
+
+| Script | Bytes before | Bytes after | Paper's estimate | Deepest stack of 244 |
+|---|---|---|---|---|
+| `KpfResWithdrawBilateral` | 2,326 | 1,926 | about -400 | 50 (50) |
+| `KpfResCallPayBilateral` | 1,843 | 1,863 | about +20 | 128 (128; the sweep by age 128) |
+| `KpfBiStateBehind` | 1,964 | 2,025 | about +25 | 123 (123) |
+| `KpfBiStateLegsBehind` | 1,979 | 2,040 | about +25 | 125 (125) |
+| `KpfBiAnswerPriceBehind` | 1,599 | 1,686 | about +45 | 113 (111) |
+| `KpfBiAnswerPriceLegsBehind` | 1,612 | 1,699 | about +45 | 115 (113) |
+| `KpfBiAnswerPriceHoldingFeeBehind` | 1,636 | 1,723 | about +45 | 114 (112) |
+| `KpfBiAnswerPrice` | 1,599 | 1,686 | about +45 | 113 (111) |
+| `KpfBiAnswerPriceHoldingFee` | 1,600 | 1,687 | about +45 | 113 |
+
+E2 cost +61 a script and E5 +87, above the paper's estimates (a slice compared and two branches of bounds); no stack
+comes near the limit; `kpf-artifacts check` says the pinned artifacts match a fresh compile. Regenerated:
+`contracts/artifacts/either/` (the seven JSON, `manifest.json`, `SHA256SUMS`) and `contracts/artifacts/bilateral/` (the
+two JSON, `manifest.json`, `SHA256SUMS`); the default library's manifest and the committee's are unchanged. **The
+library** of a bilateral registry: 123 names and 126 outputs as before; its genesis of one copy each is 11,228 bytes,
+storage mass 419,961 at 12 KAS a copy (423,294 with a committee's fee pool) and 458,139 at 11 KAS, of a block's 500,000,
+as before (`auditT39_either::library_genesis_masses`: the genesis holds the scripts' addresses, not their bytes). A
+library written before rebuild B holds the scripts as they were; none was sent to a node.
+
+**What the paper left open, and what was chosen.**
+
+1. **E5's spread where no citation is in hand.** The script reads the citation's spread; the model judges "at the
+   committee's prices" with none. Chosen: the model allows in the stater's favour the most spread a citation may carry,
+   g / 4 rounded down (the scripts' `SPREAD_MARGIN`), so that what the model calls wrong every citation the script
+   takes calls wrong (12 bp at g = 50 where the testnet's committee signs at 10). The builders of the two answers use
+   the citation's own spread, so their verdict is the script's exactly.
+2. **E5's kinds.** The rule is the paper's for every kind the answers take: a close and a withdrawal of the form of both
+   margins are judged for the side said, a liquidation for the other side (its stater), anyone's close for the side
+   said (the side behind the called reserve, whose claimants state it).
+3. **E5's direction.** "Long" is the leg's direction 1 for side A; any other direction is read as short (the two
+   bilateral forms have futures legs alone). `lo` is rounded down and `hi` up, as before.
+4. **E2's "the stater's own".** Read as the paper's code reads it: the key of the note's side `ns` is the stater. A
+   liquidation's note is of the liquidator's own reserve, so a liquidation stakes the base; anyone's close is counted.
+   A bond beyond 64 bits (an ask near 4.6 x 10^18 sompi) is refused by the script's arithmetic and by the model.
+5. **IR1-5's age as written.** The pay asks exactly `STALE` (the least that serves) of both objects, not their whole
+   age, so the transaction is valid from the moment both are thirty days old; the sweep by age only where the count is
+   above nothing (where it is not, the sweep as built asks no age).
+6. **IR1-1's attack transaction.** The entry is gone, so no builder makes it. The turned test builds W's `forgo` by
+   hand on the pinned script, with the old dispatch tag and arguments, and the engine refuses it; and a withdrawal that
+   writes the count to nothing is refused.
+7. **Not built here** (tool steps, section 4): the loop's own price judgement is still two-sided (it disputes only
+   beyond g and its margin of every line of its feed): it never disputes a price the one-sided rule takes, but leaves
+   the new band (beyond the spread in the stater's favour, within g) to a dispute by hand. The tool states its own
+   closes and liquidations at its reading, not shaded against itself: see the limit below.
+
+**A limit to tell, new with E2.** A watch disputes only bonds up to its `--bond-max`, and a dispute posts the
+statement's bond: a lie that asks a reserve 900 KAS now stakes 180 KAS, so a watch run with `--bond-max 100` alarms and
+does not dispute it (`auditT42_cli` was raised to 200). Run a watch with a `--bond-max` of a fifth of the most a lie
+could ask of the reserves it guards, or dispute by hand.
+
+**A limit to tell, new with E5.** A close or a liquidation stated at a reading that is off the committee's price in the
+stater's favour by more than the committee's spread is now answered wrong and loses its bond, where before it had g. Two
+readers of one grid time differ by up to 15.5 bp (`docs/DESIGN-BILATERAL-STEP2.md` 2.8) and the testnet's committee
+signs at a spread of 10: until the tool shades its own statements, state a close at the reading moved some 15 bp against
+the stater (g holds on that side).
+
+**Tests** (each turned or new).
+
+- `auditIR1_call::ir1_1_no_signature_opens_the_sweep_refused` (was `ir1_1_the_owners_write_off_opens_the_sweep_and_
+  takes_what_comes_later`): the sweep of C's claim refused while Y is owed, at the script and at thirty days (a claim to
+  a key is not swept by age); W's `forgo` by hand refused at the engine; X's share and X's sweep come into Y and bring
+  its count to nothing; C is paid 27.4 KAS in all (the honest order's), Y left nothing for W.
+- `auditIR1_call::ir1_1_the_owner_withdraws_while_owed` (new, the honest path): W withdraws 100 KAS of a reserve owed
+  50 KAS, the count unchanged; the same withdrawal writing the count to nothing refused; X's share comes in later.
+- `auditIR1_call::ir1_5_two_called_reserves_end_after_thirty_days` (was `ir1_5_two_called_reserves_that_owe_each_
+  other_stay_called`): the sweep refused at no age and at thirty days less one DAA, taken at thirty days (both inputs
+  held to it); R2's count falls to nothing and its claim is swept by the gate as built; both reserves written not
+  called; a claim to a key swept at thirty days refused at the script.
+- `auditIR1_call::ir1_3_...`: G's bond is 6 KAS now (twice its note's 30 KAS ask at 1,000 bp); the attack still
+  succeeds (IR1-3 is the tool's void).
+- `auditIR2_econ::ir2_2_a_dust_leg_stakes_a_fifth_of_its_ask_refused_at_the_least` (was `ir2_2_a_lie_on_a_thousandth_
+  of_a_unit_asks_a_reserve_999_kas_for_a_bond_of_0_2_kas`): the review's close at the limit with a bond of 0.2 KAS
+  refused at the script; the bond as built 199.998 KAS, posted by the disputer too, lost when answered.
+- `auditIR2_econ::e2_an_honest_winner_posts_the_larger_bond_and_has_it_back` (new): A's true close at 13 stakes 6 KAS,
+  a dispute of its price is answered RIGHT, the statement is applied and A has its bond back and 30 KAS; B's own close
+  (its own reserve's note) stakes the base, 1 KAS.
+- `auditIR2_econ::ir2_5_a_price_in_the_closers_favour_beyond_the_spread_refused` (was `ir2_5_the_first_closer_takes_
+  half_a_percent_and_a_dispute_cannot_stop_it`): at the committee's 10, A's close at 10.05 answered WRONG (the review's
+  attack), at 10.01 RIGHT, a sompi more WRONG; at 9.95 (against A) RIGHT; B's close at 9.95 WRONG, at 9.99 RIGHT, at
+  10.05 RIGHT; B's liquidation of A at the committee's 9 RIGHT, 0.5 % lower WRONG; the form of both margins
+  (`KpfBiAnswerPrice`): 10.05 WRONG, 10.01 RIGHT; the model's WRONG is the script's.
+- `auditIR2_econ::ir2_1_...`: the stater's bond is 6 KAS (was 1); the claim still holds (a lapse costs fees alone).
+- `either_engine::payee_rule` turned in place: the owner of a reserve owed a claim withdraws (was refused), the count
+  unchanged (the paper's `the_owner_withdraws_while_owed`); `a_called_reserve_pays_by_share` (its random books) ends
+  with the owner's withdrawal while owed, no write-off; `winner_in_the_position` counts A's bond by E2;
+  `several_legs_merged_netted_and_ended` and `bwatch_either::tests::a_lie_on_the_end_is_read_and_answered_wrong` state
+  their forged lie with E2's bond (a fifth of its 30 KAS ask);
+  `either_model::a_stranger_closes_a_called_reserves_position` holds anyone's close to `bond_of_end`.
+- `auditT41_either::t41_5_...`: a count above nothing no longer holds the withdrawal.
+- `auditT29_bilateral::t29_random_price` (72 cases, was 60) and `bilateral_step2::two2_random_price` (13 prices, 5
+  right and 8 wrong, was 5 and 5): `KpfBiAnswerPrice` against `price_right_sided`, with prices about the spread.
+- `auditT42_cli::t42_1_...`: the watch's `--bond-max` is 200 KAS (B's lie asking 900 KAS stakes 180 KAS by E2).
+
+**Pins moved.** `either_engine::sizes_and_masses` (the seven sizes), `either_engine::built_scripts_unchanged` (the
+bilateral manifest's digest, `d1408212...`), `bilateral_fee.rs`, `bilateral_legs.rs` and `bilateral_step2.rs`
+(`KpfBiAnswerPrice` 1,686, `KpfBiAnswerPriceHoldingFee` 1,687); the size comment of `either_artifacts.rs` now matches
+the manifest in every script.
+
+**Papers.** `docs/spec/scripts/KpfResWithdrawBilateral.md`, `KpfResCallPayBilateral.md`, `KpfBiStateBehind.md`,
+`KpfBiAnswerCloseBehind.md` (the price answers of this form), `KpfBiAnswerPrice.md`; `docs/spec/forms.md` (84..93
+of a reserve, the asks of a position of 249 bytes); `docs/PRINCIPLES.md`'s gap line ("holds back no withdrawal of its
+owner, and is written off by no signature").
+
+**Suites** (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p ...`, default features, the project's run). `kpf-protocol`: 1,061
+passed, 0 failed; `kpf-cli`: 190 passed, 0 failed; `kpf-tests` and `kpf-artifacts`: 161 passed, 0 failed. The workspace:
+1,412 passed, 0 failed: the 1,392 of `b47a42d`, the reviews' tests since (IR1 5, IR2 5, IR3 3 and 5) and the two new
+here. With `--features legacy` (not the default run, `docs/ARCHITECTURE.md`): `kpf-protocol`'s thirteen legacy-only
+files and its lib, 101 passed and 3 failed; `kpf-cli`'s legacy-only files, one (`auditC16_cli.rs`) does not compile and
+the other thirteen with its lib give 123 passed and 17 failed. Every one is in code this rebuild does not touch, and
+fails for its own reason: the thin family's settle (`thin_builders`, `thin_proof`: its sequence is the sample's dispute
+period, 600, where the tests ask 50); a library of the default names and the legacy positions' 26, whose genesis is
+552,697 of a block's 500,000 storage mass (every test that writes one under the feature); the older families' market ids
+and the oracle form (`auditC9` to `auditC15`, `auditT1_cli`, `oracle_cli`); `auditC16_cli.rs`'s type error dates from
+`932d288`.

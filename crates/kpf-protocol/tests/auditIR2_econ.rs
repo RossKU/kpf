@@ -7,8 +7,13 @@
 //! numbers it measured (`cargo test ... -- --nocapture`); where the engine says otherwise, the test asserts what the engine
 //! does and says so. Nothing here is a fault of a script by itself: these are the economics of the rules as built.
 //!
+//! Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") turned claims 2 and 5: `ir2_2_..._refused_at_the_least` (E2: the
+//! bond takes what the note asks of a reserve not the stater's, at twice the bond rate) and `ir2_5_..._refused` (E5: a
+//! one-sided price check); `e2_an_honest_winner_posts_the_larger_bond_and_has_it_back` is E2's honest path. Claims 1, 3
+//! and 4 still hold, with E2's bonds.
+//!
 //! The positions are the page's references: P249-1 (side A in the position with 10 KAS, long 10 at 10; side B behind its
-//! reserve R of 100 KAS; counter margins 5 KAS; either side's bond 1 KAS) and P183 (both in the position, 10 KAS a side;
+//! reserve R of 100 KAS; counter margins 5 KAS; either side's base bond 1 KAS) and P183 (both in the position, 10 KAS a side;
 //! bond 2 KAS).
 
 use std::cell::RefCell;
@@ -25,10 +30,12 @@ use kpf_protocol::either::*;
 use kpf_protocol::either_build::{self as eb, Behind};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
 use kpf_protocol::reserve::Reserve;
-use kpf_protocol::thin::{price_right_at, ORACLE_FEE};
+use kpf_protocol::thin::{favours_up, price_right_at, price_right_sided, ORACLE_FEE};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+mod stack;
 
 const KAS: i64 = 100_000_000;
 const SC: i64 = 100_000_000;
@@ -279,6 +286,7 @@ fn stated_at(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: &[i64], t0: i6
     let f = coin(who, n);
     let (b, st, tk, e) = eb::end_behind_at(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, t0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
+    stack::deepest(pos.s.named("KpfBiStateBehind"), &sg);
     let live = nth(&sg, 0, st, (t0 + 10) as u64);
     (sg, live, tk, e)
 }
@@ -345,7 +353,8 @@ fn share(w: &W, r: &OLive<Reserve>, claim: &OLive<EitherNote>, n: u32) -> (OSign
 /// disputer's at the last), so the stater's whole cost is its statement's fees. Answered in time with the committee's
 /// note, the same lie loses the stater's bond (`KpfBiAnswerPriceBehind`, verdict 0; `KpfBiAnswerPrice` for 183 bytes).
 ///
-/// F249 (P249-1): A states a close at 13 where the committee's price is 10; its note asks R 30 KAS; its bond is 1 KAS.
+/// F249 (P249-1): A states a close at 13 where the committee's price is 10; its note asks R 30 KAS; its bond is 6 KAS
+/// (1 KAS before rebuild B: E2 sizes it by what the note asks of R).
 /// Three histories from that one statement: nobody disputes (R pays 30 KAS); R's owner disputes the price and nobody
 /// answers (lapse); R's owner disputes and F answers with the committee's note (WRONG). F183 (P183): the same lie, bond
 /// 2 KAS, the lapse and the answer.
@@ -355,7 +364,8 @@ fn ir2_1_a_caught_price_lie_lapses_for_fees_and_only_a_citation_takes_its_bond()
     let (pos, r) = p249_1(&w, 8_000);
     let (ss, live, tk, en) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], T0, 8_010);
     let bond = live.s.bond;
-    assert_eq!((bond, en.note.asked), (KAS, 30 * KAS), "P249-1: the bond 1 KAS; the lie's note asks R 30 KAS");
+    // (With E2 of rebuild B the bond takes what the note asks of R, not the stater's reserve: twice 30 KAS at 1,000 bp.)
+    assert_eq!((bond, en.note.asked), (6 * KAS, 30 * KAS), "P249-1: the lie's note asks R 30 KAS; its bond 6 KAS");
     let a_spent = spent(&ss, &w.a);
     assert_eq!(a_spent, bond + ORACLE_FEE + fee_of(&ss), "what A put in: the bond, the copy's 0.002 KAS and the network fee");
     let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
@@ -441,17 +451,17 @@ fn ir2_1_a_caught_price_lie_lapses_for_fees_and_only_a_citation_takes_its_bond()
     assert!(a_net_lapse < KAS / 20 && a_net_lapse183 < KAS / 20, "a lapsed try costs under 0.05 KAS");
 }
 
-// ---------------------------------------------------------------- claim 2: the bond is the position's, not the ask's
+// ---------------------------------------------------------------- claim 2: the bond follows what the note asks
 
-/// Claim 2 (page, 0.2, row 8 and Part 3.2), CONFIRMED. R (B's reserve, 1,200 KAS) rests an order short 10 at 10 behind
-/// it, min fill nothing. A takes 0.001 unit of it, long in the position with 0.2 KAS (the counter margin asked of A is
-/// 0.0005 KAS). A states a close at the testnet's price limit (10^14 sompi a unit): the note asks R 999.99 KAS; the
-/// bond is the least, 0.2 KAS. `KpfBiStateBehind` holds what the note asks to nothing or more (`require(asked >= 0)`)
-/// and sizes the bond by the margins and the counter margin asked of the stater; the only bound on the ask is the
-/// price, a row's at most the market's limit (`thin::row_judged_in`), and a price is answered only by the committee's
-/// note. Undisputed, it is applied and R pays A 999.99 KAS; answered in time, A loses 0.2 KAS.
+/// Claim 2 (page, 0.2, row 8 and Part 3.2), TURNED by rebuild B (docs/DESIGN-IR-CORRECTIONS.md, E2). R (B's reserve,
+/// 1,200 KAS) rests an order short 10 at 10 behind it, min fill nothing. A takes 0.001 unit of it, long in the position
+/// with 0.2 KAS. A states a close at the testnet's price limit (10^14 sompi a unit): the note asks R 999.99 KAS. The
+/// review's statement staked the least bond, 0.2 KAS: now refused at `KpfBiStateBehind`. The bond takes what the note
+/// asks of a reserve that is not the stater's own, at twice the bond rate: 199.998 KAS (a fifth of the ask at 1,000 bp).
+/// The lie still stands if nobody disputes it (E2 does its work with the committee's answer, E1); answered in time, A
+/// loses 199.998 KAS, half to the answerer.
 #[test]
-fn ir2_2_a_lie_on_a_thousandth_of_a_unit_asks_a_reserve_999_kas_for_a_bond_of_0_2_kas() {
+fn ir2_2_a_dust_leg_stakes_a_fifth_of_its_ask_refused_at_the_least() {
     let w = world();
     let r = open_with(&w, &w.b, 1_200 * KAS, 8_200, 2_000 * KAS);
     let short = place(&w, &order(&w, &w.b, Some(&r), 2, 10 * SC, P10, 10 * KAS), 8_201);
@@ -462,30 +472,70 @@ fn ir2_2_a_lie_on_a_thousandth_of_a_unit_asks_a_reserve_999_kas_for_a_bond_of_0_
     assert_eq!((e.pos.s.x.a_margin, e.pos.s.x.b_counter_margin), (NOTE_LEAST, 50_000), "A brought 0.2 KAS; B asked 0.0005 KAS of it");
     let limit = w.market.p.price_max;
     assert_eq!(limit, 100_000_000_000_000);
-    let (_, live, tk, en) = stated_at(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, 8_204);
-    assert_eq!(live.s.bond, NOTE_LEAST, "the bond: the least, 0.2 KAS");
+    // The review's attack transaction: the close at the limit with the position's least bond, 0.2 KAS. Refused.
+    let (st, tk, en) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, e.pos.value as i64).unwrap();
     assert_eq!(en.note.asked, 99_999_000_000, "the note asks R 999.99 KAS");
-    // The same position's bond whatever the price stated: it is fixed at the entry.
+    assert_eq!(e.pos.s.x.bond_of(SIDE_A), NOTE_LEAST, "the position's base bond: the least, 0.2 KAS");
+    let old = Statement { bond: NOTE_LEAST, ..st };
+    let f = coin(&w.a, 8_209);
+    refused("a close asking R 999.99 KAS with a bond of 0.2 KAS", &eb::state_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), &old, &tk.said(), en.note.side, en.note.asked, w.payer(&w.a, &f)).unwrap(), &w.keys, 1);
+    // The bond as built: twice the ask at the bond rate.
+    let (_, live, tk, en) = stated_at(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, 8_204);
+    assert_eq!(live.s.bond, 19_999_800_000, "the bond: a fifth of 999.99 KAS, 199.998 KAS");
+    // At the committee's price the note asks nothing, and the bond is the base.
     let (st10, _, e10) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, e.pos.value as i64).unwrap();
-    assert_eq!((st10.bond, e10.note.asked), (NOTE_LEAST, 0), "at the committee's price the note asks nothing; the bond is the same");
-    // Undisputed: applied; R pays A 999.99 KAS.
-    let (_, note) = applied(&w, &live, &en, 8_205);
+    assert_eq!((st10.bond, e10.note.asked), (NOTE_LEAST, 0), "at the committee's price the note asks nothing; the bond is the least");
+    // Undisputed: applied; R pays A 999.99 KAS, and A has its bond back at the application.
+    let (sa0, note) = applied(&w, &live, &en, 8_205);
+    assert!(paid_to(&sa0, &xk(&w.a)) >= live.s.bond, "the stater's bond comes back when the statement is applied");
     let (sp, ap, after) = apply_e(&w, &rb, &note, &e.pos.s.x.legs, 8_206);
-    assert_eq!((ap.paid, paid_to(&sp, &xk(&w.a))), (99_999_000_000, 99_999_000_000), "R pays the lie whole");
+    assert_eq!((ap.paid, paid_to(&sp, &xk(&w.a))), (99_999_000_000, 99_999_000_000), "undisputed, R pays the lie whole");
     assert_eq!(after.s.called, 0);
-    // Disputed at its price and answered in time (another history): A loses 0.2 KAS, half to F, half to the pool.
+    // Disputed at its price and answered in time (another history): A loses 199.998 KAS, half to F, half to the pool.
     let (_, q) = disputed(&w, &live, &w.b, 2, 8_207);
+    assert_eq!(q.s.st.bond, live.s.bond, "the disputer posts the same bond");
     let on = e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
     let (sa, right) = price_answered(&w, &q, &on, &tk, P10, 8_208);
     assert!(!right);
-    assert_eq!((paid_to(&sa, &xk(&w.a)), paid_to(&sa, &xk(&w.b))), (0, NOTE_LEAST), "A's 0.2 KAS lost; B's bond back");
-    // The bound is the price limit: the ask of n units is n x (limit - entry); one unit (still a bond of 0.2 KAS, its
-    // notional 10 KAS) would ask 999,990 KAS.
+    assert_eq!((paid_to(&sa, &xk(&w.a)), paid_to(&sa, &xk(&w.b))), (0, live.s.bond), "A's 199.998 KAS lost; B's bond back");
+    assert!(paid_to(&sa, &xk(&w.f)) >= live.s.bond / 2, "half of A's bond to the answerer");
+    // One whole unit at the limit asks 999,990 KAS: its bond would be 199,998 KAS.
     let one = Either { x: Bilateral { legs: vec![XLeg { size: SC, ..e.pos.s.x.legs[0] }], a_margin: KAS, b_counter_margin: 50_000_000, ..e.pos.s.x.clone() }, ..e.pos.s.clone() };
-    assert_eq!(one.x.bond_of(SIDE_A), NOTE_LEAST, "a whole unit: the bond is still 0.2 KAS");
-    let (_, _, e1) = one.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, one.pot()).unwrap();
-    assert_eq!(e1.note.asked, 99_999_000_000_000);
-    println!("IR2-2: 0.001 unit (notional 0.01 KAS): asks {} KAS for a bond of {} KAS ({}x); R paid {}; R left {}; one unit at the limit asks {} KAS, bond {}", kas(en.note.asked), kas(live.s.bond), en.note.asked / live.s.bond, kas(ap.paid), kas(after.s.held), kas(e1.note.asked), kas(one.x.bond_of(SIDE_A)));
+    let (s1, _, e1) = one.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, one.pot()).unwrap();
+    assert_eq!((e1.note.asked, s1.bond), (99_999_000_000_000, 19_999_800_000_000));
+    let pstar = |g: i64, s: i64| g as f64 / (g + s) as f64;
+    println!("IR2-2 turned: 0.001 unit asks {} KAS; the bond {} KAS (was {}); break-even at q = 1 {:.3} (was {:.4}); one unit at the limit: bond {} KAS", kas(en.note.asked), kas(live.s.bond), kas(NOTE_LEAST), pstar(en.note.asked, live.s.bond), pstar(en.note.asked, NOTE_LEAST), kas(s1.bond));
+}
+
+
+/// E2's honest path (rebuild B): an honest winner's close stakes the larger bond and has it back. P249-1; the market
+/// moves to 13 and A (in the position) closes at the committee's 13: its note asks R 30 KAS, so its bond is twice 30 KAS
+/// at the bond rate, 6 KAS (the base is 1 KAS). R's owner disputes the price: the committee's note answers RIGHT, the
+/// disputer's 6 KAS bond is lost (a quarter to A). The statement stands, is applied, A has its 6 KAS back and R pays 30
+/// KAS. The loser's own close (B, behind R, at 13: its note is of its own reserve) stakes the base, 1 KAS.
+#[test]
+fn e2_an_honest_winner_posts_the_larger_bond_and_has_it_back() {
+    let w = world();
+    let (pos, r) = p249_1(&w, 8_700);
+    let (ss, live, tk, en) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], T0, 8_701);
+    assert_eq!((en.note.asked, live.s.bond, pos.s.x.bond_of(SIDE_A)), (30 * KAS, 6 * KAS, KAS), "a fifth of what it asks of R; the base 1 KAS");
+    assert_eq!(live.s.bond, pos.s.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, en.note.side, en.note.asked, &xk(&w.a)));
+    assert!(spent(&ss, &w.a) >= 6 * KAS, "A posts 6 KAS");
+    let (_, q) = disputed(&w, &live, &w.b, 2, 8_702);
+    assert_eq!(q.s.st.bond, 6 * KAS, "the disputer posts the same");
+    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    let (sa, right) = price_answered(&w, &q, &on, &tk, P13, 8_703);
+    assert!(right, "13 is the committee's price: RIGHT");
+    assert_eq!((paid_to(&sa, &xk(&w.a)), paid_to(&sa, &xk(&w.b))), (6 * KAS / 4, 0), "a quarter of the disputer's bond to A; the disputer's lost");
+    let again = find(&w, &sa, &live.s.again().hash(), live.s.again(), live.daa);
+    let (sap, note) = applied(&w, &again, &en, 8_704);
+    assert!(paid_to(&sap, &xk(&w.a)) >= 6 * KAS, "applied: A has its 6 KAS back");
+    let (sp, ap, _) = apply_e(&w, &r.r, &note, &pos.s.x.legs, 8_705);
+    assert_eq!((ap.paid, paid_to(&sp, &xk(&w.a))), (30 * KAS, 30 * KAS), "R pays A its gain");
+    // The loser's own close: its note is of its own reserve, so the bond is the base.
+    let (_, live_b, _, en_b) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_B, &[P13], T0, 8_706);
+    assert_eq!((en_b.note.side, en_b.note.asked, live_b.s.bond), (SIDE_B, 30 * KAS, KAS), "B's close at 13: its own reserve's note asks R 30 KAS; the stater's own, so the base bond, 1 KAS");
+    println!("E2 honest: A's close at 13 asks R {} KAS, bond {} KAS (base {}); B's close bond {} KAS", kas(en.note.asked), kas(live.s.bond), kas(pos.s.x.bond_of(SIDE_A)), kas(live_b.s.bond));
 }
 
 // ---------------------------------------------------------------- claim 3: the owner moves the free coins out
@@ -612,50 +662,109 @@ fn ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent() {
     println!("IR2-4: ten counterparties, 15 KAS asked each: first six paid {} each ({} in all), last four {} each ({:.2} %, {} in all); one share would pay {} each ({:.2} %)", kas(paid[0]), kas(first), kas(shares[0]), 100.0 * shares[0] as f64 / (15 * KAS) as f64, kas(last), kas(one), 100.0 * one as f64 / (15 * KAS) as f64);
 }
 
-// ---------------------------------------------------------------- claim 5: the tolerance to whoever closes first
+// ---------------------------------------------------------------- claim 5: the closer's edge, one-sided
 
-/// Claim 5 (page, 0.4, row 3 and Part 3.5), CONFIRMED. P249-1 at the committee's price 10. A closes first at the top of
-/// the band (10.05 = 10 x 1.005, rounded up: `thin::price_right_at`): its note asks R 0.5 KAS, where at 10 it asks
-/// nothing. R's owner disputes the price; the committee's note of 10 answers it RIGHT: the disputer's bond (1 KAS) is
-/// lost, a quarter to A, a quarter to the answerer, half to the pool; the close stands and R pays A 0.5 KAS. A dispute
-/// cannot stop it. A price one sompi beyond the band is answered WRONG. Either side may close first: B (behind R)
-/// closing first at the foot of the band (9.95) takes 0.5 KAS of A's margin into R.
+/// A statement of `kind` on `side` of `pos` at the price `a`, disputed at its price by `by` and answered with the
+/// committee's note of `c` (the other verdict, forced, refused): whether it was answered RIGHT, and what the answer
+/// paid the stater.
+#[allow(clippy::too_many_arguments)]
+fn answered_at(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: i64, c: i64, by: &Keypair, n: u32) -> (bool, i64, OLive<Statement>, PosWithdraw) {
+    let (_, live, tk, _) = stated_at(w, pos, kind, side, &[a], T0, n);
+    let (_, q) = disputed(w, &live, by, 2, n + 1);
+    let on = pos.s.bound(kind, side, T0);
+    let (sa, right) = price_answered(w, &q, &on, &tk, c, n + 2);
+    let (_, d) = stack::deepest_at(&sa, 1);
+    println!("KpfBiAnswerPriceBehind (a price answered): the stack held {d} items at the most (of 244) at its copy");
+    // (The model judges at the most spread a citation may carry, g / 4: what it calls wrong, the script calls wrong.)
+    if on.wrong_point(kind, &tk, &live.s.stater_key, &live.s.outs, live.s.held, &[c]).is_some() {
+        assert!(!right, "the model's WRONG is the script's");
+    }
+    (right, paid_to(&sa, &live.s.stater_key), live, tk)
+}
+
+/// Claim 5 (page, 0.4, row 3 and Part 3.5), TURNED by rebuild B (docs/DESIGN-IR-CORRECTIONS.md, E5): a one-sided price
+/// check. A stated price is right within g (50 bp) of the committee's against the side the stater states for, and within
+/// the citation's spread (10 bp on testnet-10) in its favour. P249-1 at the committee's price 10. The review's attack:
+/// A closed first at the top of the band, 10.05 (its note asks R 0.5 KAS), and the committee's note answered a dispute
+/// RIGHT. Now it is answered WRONG and A's bond is lost; A's edge is the spread at most (10.01: 0.1 KAS). Against A's own
+/// side the tolerance stays g (9.95 is right). B, behind R and short, has the mirror rule; a liquidation is judged for
+/// its stater, the other side. The form of both margins (`KpfBiAnswerPrice`) is held the same.
 #[test]
-fn ir2_5_the_first_closer_takes_half_a_percent_and_a_dispute_cannot_stop_it() {
+fn ir2_5_a_price_in_the_closers_favour_beyond_the_spread_refused() {
     let w = world();
-    let (pos, r) = p249_1(&w, 8_500);
+    let (pos, _) = p249_1(&w, 8_500);
     let leg = pos.s.x.legs[0];
-    let hi = (P10 * (10_000 + 50) + 9_999) / 10_000;
-    let lo = P10 * (10_000 - 50) / 10_000;
-    assert_eq!((hi, lo), (1_005_000_000, 995_000_000));
-    assert!(price_right_at(&leg, hi, P10, 50) && !price_right_at(&leg, hi + 1, P10, 50));
-    assert!(price_right_at(&leg, lo, P10, 50) && !price_right_at(&leg, lo - 1, P10, 50));
-    let (_, _, e_true) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, pos.value as i64).unwrap();
-    assert_eq!(e_true.note.asked, 0, "at the committee's price A's note asks nothing");
-    // A closes first at the top of the band.
-    let (_, live, tk, en) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, &[hi], T0, 8_510);
-    assert_eq!(en.note.asked, KAS / 2, "0.5 KAS: 0.5 % of the notional of 100 KAS");
-    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
-    let (sd, q) = disputed(&w, &live, &w.b, 2, 8_511);
-    let b_spent = spent(&sd, &w.b);
-    let (sa, right) = price_answered(&w, &q, &on, &tk, P10, 8_512);
-    assert!(right, "10.05 is within the tolerance of 10: answered RIGHT");
-    assert_eq!(paid_to(&sa, &xk(&w.a)), KAS / 4, "a quarter of the disputer's bond to the stater");
-    assert_eq!(paid_to(&sa, &xk(&w.b)), 0, "the disputer's bond lost");
-    let again = find(&w, &sa, &live.s.again().hash(), live.s.again(), live.daa);
-    let (_, note) = applied(&w, &again, &en, 8_513);
-    let (sp, ap, _) = apply_e(&w, &r.r, &note, &pos.s.x.legs, 8_514);
-    assert_eq!((ap.paid, paid_to(&sp, &xk(&w.a))), (KAS / 2, KAS / 2), "R pays A 0.5 KAS");
-    // One sompi beyond the band: WRONG.
-    let (_, live2, tk2, _) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, &[hi + 1], T0, 8_515);
-    let (_, q2) = disputed(&w, &live2, &w.b, 2, 8_516);
-    let (_, right2) = price_answered(&w, &q2, &on, &tk2, P10, 8_517);
-    assert!(!right2, "one sompi beyond the band is answered WRONG");
-    // The other history: B, behind R, closes first at the foot of the band: A pays 0.5 KAS of its margin into R.
-    let (_, live3, _, en3) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_B, &[lo], T0, 8_518);
-    assert_eq!((en3.note.asked, en3.note_value, en3.due), (0, KAS + KAS / 2, Some((xk(&w.a), 10 * KAS - KAS / 2))), "A's due 9.5 KAS; 0.5 KAS goes with the note");
-    let (_, note3) = applied(&w, &live3, &en3, 8_519);
-    let (_, a3, _) = apply_e(&w, &r.r, &note3, &pos.s.x.legs, 8_520);
-    assert_eq!(a3.came, 80_000_000 + KAS / 2, "into R: the 0.8 KAS the side behind brought and A's 0.5 KAS");
-    println!("IR2-5: band {}..{} a unit at 10; A first at the top: R pays {} (0.5 % of 100 KAS); B's dispute answered RIGHT costs B {} (bond {}), A gets {} of it; B first at the foot: R gains {}", kas(lo), kas(hi), kas(ap.paid), kas(b_spent), kas(q.s.st.bond), kas(paid_to(&sa, &xk(&w.a))), kas(a3.came - 80_000_000));
+    let (g, spread) = (50, CommitteeParams::testnet().spread_bps);
+    assert_eq!(spread, 10);
+    let up = |s: i64| (P10 * (10_000 + s) + 9_999) / 10_000;
+    let down = |s: i64| P10 * (10_000 - s) / 10_000;
+    assert_eq!((up(g), down(g), up(spread), down(spread)), (1_005_000_000, 995_000_000, 1_001_000_000, 999_000_000));
+    // The rule: A long states up to the spread above and g below; B short the mirror; a liquidation for its stater.
+    assert!(favours_up(KIND_POSITION_CLOSE, SIDE_A, &leg) && !favours_up(KIND_POSITION_CLOSE, SIDE_B, &leg));
+    assert!(!favours_up(KIND_POSITION_LIQUIDATE, SIDE_A, &leg) && favours_up(KIND_POSITION_LIQUIDATE, SIDE_B, &leg));
+    assert!(!price_right_sided(&leg, up(g), P10, g, spread, true) && price_right_sided(&leg, up(spread), P10, g, spread, true) && !price_right_sided(&leg, up(spread) + 1, P10, g, spread, true));
+    assert!(price_right_sided(&leg, down(g), P10, g, spread, true) && !price_right_sided(&leg, down(g) - 1, P10, g, spread, true));
+    assert!(price_right_at(&leg, up(g), P10, g), "the two-sided rule of the thin form, unchanged, takes it");
+
+    // The review's attack transaction: A closes first at 10.05; R's owner disputes; the committee's 10 answers WRONG.
+    let (right, to_a, live, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, up(g), P10, &w.b, 8_510);
+    assert!(!right, "10.05 is beyond the spread in A's favour: WRONG");
+    assert_eq!(to_a, 0, "A's bond lost");
+    let (_, _, e_hi) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[up(g)], T0, pos.value as i64).unwrap();
+    assert_eq!((e_hi.note.asked, live.s.bond), (KAS / 2, KAS), "it asked R 0.5 KAS for a bond of 1 KAS");
+    // A at the top of the spread: RIGHT (its edge 0.1 KAS); one sompi more: WRONG.
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, up(spread), P10, &w.b, 8_520);
+    assert!(right, "10.01: within the spread in A's favour");
+    let (_, _, e_s) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[up(spread)], T0, pos.value as i64).unwrap();
+    assert_eq!(e_s.note.asked, KAS / 10, "the first closer's edge: 0.1 KAS on 100 KAS");
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, up(spread) + 1, P10, &w.b, 8_530);
+    assert!(!right, "one sompi beyond the spread: WRONG");
+    // Against A's own side the tolerance stays g: 9.95 RIGHT, a sompi less WRONG.
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, down(g), P10, &w.b, 8_540);
+    assert!(right, "9.95: within g against A");
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, down(g) - 1, P10, &w.b, 8_550);
+    assert!(!right);
+    // B, behind R and short, closing first: the foot of the old band is WRONG now, the spread RIGHT, g above RIGHT.
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_B, down(g), P10, &w.a, 8_560);
+    assert!(!right, "9.95 is beyond the spread in B's favour: WRONG");
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_B, down(spread), P10, &w.a, 8_570);
+    assert!(right, "9.99: within the spread in B's favour");
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_B, up(g), P10, &w.a, 8_580);
+    assert!(right, "10.05: within g against B");
+    // A liquidation of A (in the position) by B: judged for B, its stater. At the committee's 9, B's 9 RIGHT; 0.5 %
+    // lower (in B's favour) WRONG.
+    let c9 = 900_000_000;
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_LIQUIDATE, SIDE_A, c9, c9, &w.a, 8_590);
+    assert!(right, "B's liquidation of A at the committee's price");
+    let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_LIQUIDATE, SIDE_A, c9 * 9_950 / 10_000, c9, &w.a, 8_600);
+    assert!(!right, "B's liquidation 0.5 % in its favour: WRONG");
+
+    // The form of both margins (P183, KpfBiAnswerPrice): A's close at 10.05 WRONG, at 10.01 RIGHT.
+    let n = 10 * SC;
+    let t = w.tpl();
+    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let s26 = BilateralOrder { owner: xk(&w.b), direction: 2, ..l26 };
+    let x = bilateral_match(&t, &l26, l26.value(), &s26, s26.value(), n, P10).expect("the model's match").position;
+    let p183 = OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(8_610), daa: 6_000 };
+    for (k, (a, want)) in [(up(g), false), (up(spread), true)].into_iter().enumerate() {
+        let k = 8_620 + 10 * k as u32;
+        let f = coin(&w.a, k);
+        let (b, st, tk183, _) = tb::bilateral_close(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, &[a], T0, w.payer(&w.a, &f)).expect("a close");
+        let live183 = nth(&ok("A's close (183 bytes)", &b, &w.keys), 0, st, (T0 + 10) as u64);
+        let fb = coin(&w.b, k + 1);
+        let (bp, q183) = tb::bilateral_point(&w.lib, &live183, &w.script("KpfStmtDisputePoint"), xk(&w.b), 2, w.payer(&w.b, &fb)).unwrap();
+        let q183 = nth(&ok("B disputes the price (183 bytes)", &bp, &w.keys), 0, q183, (T0 + 20) as u64);
+        let on183 = x.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+        let cited = w.cited(P10);
+        let fc = coin(&w.f, k + 2);
+        let (ba, right) = tb::bilateral_answer_price(&w.lib, &q183, &on183, &tk183, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.f), w.payer(&w.f, &fc), None).expect("a price");
+        assert_eq!(right, want, "the form of both margins: {} KAS", kas(a));
+        let (_, d) = stack::deepest_at(&ok("the price answered (183 bytes)", &ba, &w.keys), 1);
+        println!("KpfBiAnswerPrice (a price answered): the stack held {d} items at the most (of 244) at its copy");
+        let fc = coin(&w.f, k + 3);
+        let (forced, _) = tb::bilateral_answer_price(&w.lib, &q183, &on183, &tk183, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.f), w.payer(&w.f, &fc), Some(!right)).expect("forced");
+        refused("the other verdict (183 bytes)", &forced, &w.keys, 1);
+        assert_eq!(on183.wrong_point(KIND_POSITION_CLOSE, &tk183, &st.stater_key, &st.outs, st.held, &[P10]).is_none(), want, "the model of both margins agrees");
+    }
+    println!("IR2-5 turned: at the committee's 10 a close in the closer's favour is right up to {} (A) or down to {} (B), against it down to {} or up to {}: the first closer's edge on 100 KAS from 0.5 KAS to {} KAS", kas(up(spread)), kas(down(spread)), kas(down(g)), kas(up(g)), kas(e_s.note.asked));
 }

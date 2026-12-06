@@ -88,14 +88,13 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
                    at that price, disputable by the position's two sides; the funder states it and holds its bond
   reserve apply-note --note CLAIM --reserve R   once no row of the called reserve has a unit, the claim is paid its
                    share (KpfResCallPayBilateral), never first come; a part below a note's least ends it, nothing
-                   signed, where nothing is owed to the reserve; `--end`: its key ends it at once. The last claim ends
-                   the call
+                   signed, where nothing is owed to the reserve, or, of a claim to a reserve, once the reserve and the
+                   claim are thirty days old; `--end`: its key ends it at once. The last claim ends the call
   reserve back --reserve R   anyone writes a called reserve not called where it holds what its claims ask and no share
                    was paid (KpfResWithdrawBilateral.back, after its owner's `reserve deposit`); its claims are then
                    paid whole by `reserve apply-note`
-  reserve withdraw --reserve R --forgo   the owner writes off what claims owe its reserve (they keep it from
-                   withdrawing until paid or written off)
-  Not built, refused: a withdrawal from the position, a key apart, a refund of such an order.
+  Not built, refused: a withdrawal from the position, a key apart, a refund of such an order; a write-off of what
+                   claims owe a reserve (`reserve forgo`, `reserve withdraw --forgo`: gone, review IR1-1).
 ";
 
 /// The one wording of what this piece does not build.
@@ -135,7 +134,8 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "reserve apply-note" if k("note").is_some() => note_apply(a),
         "reserve call" | "reserve call-close" | "reserve call-end" if k("reserve").is_some() || k("position").is_some() => Err("REFUSED: a reserve of this form is called by the note it cannot pay, not by a statement: apply the note (`reserve apply-note`); its positions are closed by either side or, once it is called, by anyone (`position close --reserve R`) (docs/DESIGN-RESERVE-EITHER-SIDE.md, \"The call, written again\")".into()),
         "reserve back" if k("reserve").is_some() => back(a),
-        "reserve withdraw" if k("reserve").is_some() && a.has("forgo") => forgo(a),
+        "reserve withdraw" if k("reserve").is_some() && a.has("forgo") => Err(FORGO_GONE.into()),
+        "reserve forgo" if k("reserve").is_some() => Err(FORGO_GONE.into()),
         "reserve withdraw" if k("reserve").is_some() => withdraw(a),
         "reserve deposit" if k("reserve").is_some() => deposit_reserve(a),
         "show" if k("object").is_some() => show(a),
@@ -310,7 +310,7 @@ pub(crate) fn told(behind: bool, faces_behind: bool) -> Vec<String> {
     let mut v = vec![format!("THE CELL: your side {}; the other side {} (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9: the shape's entry and end, uncalled, with part payments to a key; testnet only)", if behind { "behind your reserve" } else { "in the position" }, if faces_behind { "may be behind its own reserve" } else { "in the position" })];
     if behind {
         v.push("  what backs your side: your reserve, over every leg it backs, whoever each faces; your reserve takes the leg only beside this order of yours, at its price and units, and only where its gate passes (KpfResTakeLeg)".into());
-        v.push("  what you are paid: where you win against a side in the position, its margin pays your gain into your reserve as far as it goes, and your reserve bears the rest; against a side behind, the other reserve pays your gain into yours as far as it holds, and the rest is a claim owed to your reserve, counted there (your withdrawal waits on it until it is paid or you write it off)".into());
+        v.push("  what you are paid: where you win against a side in the position, its margin pays your gain into your reserve as far as it goes, and your reserve bears the rest; against a side behind, the other reserve pays your gain into yours as far as it holds, and the rest is a claim owed to your reserve, counted there (your withdrawal does not wait on it: what comes in later is yours as it comes, unless your reserve is called)".into());
         v.push("  you are never liquidated in the position; your line is your reserve's requirement; you close by your own key at any time".into());
     } else {
         v.push("  what backs your gain: the other side's reserve, paid whole when its note is applied on that reserve's one output where it holds that free of its claims; where it does not, that note calls it, and every claim on it is paid one share of all it holds once its positions are ended (by their sides, or by anyone), never first come. Your counter margin is met by that reserve's gate at the entry, not by coins".into());
@@ -1347,8 +1347,15 @@ fn call_pay(a: &Args) -> R<()> {
         let sg = b.sign(&keys).map_err(e)?;
         return done(a, "reserve apply-note --end (KpfResCallPayBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, sp.reserve, seed)], &[Made2::Script(1, "KpfResCallPayBilateral")]).map(|_| ());
     }
-    let (b, sp) = eb::call_pay_behind(&g.lib, &g.live(r), &gn.live(n), &s, pay).map_err(|x| format!("REFUSED: {x}"))?;
-    println!("the claim is paid {} KAS, its share{}; {}{}", fmt_kas(sp.paid as i128), if n.payee == NONE { " at its key" } else { ", into the payee's reserve by a note of coins" }, if sp.again.is_some() { "it stands with what it was paid, and is paid more as more comes into the reserve" } else if n.side + sp.paid == n.asked { "it is whole" } else { "its part was below a note's least and nothing is owed to the reserve: swept, the rest written off" }, if sp.reserve.called == 0 { "; the last claim: the call ended" } else { "" });
+    // (A claim to a reserve whose part is below a note's least is swept once the reserve and it are thirty days old,
+    // whatever is owed to that reserve: review IR1-5. Their age, asked of the node only where it can matter, is its
+    // present less the later landing.)
+    let age = match (node.as_mut(), g.f.daa, gn.f.daa) {
+        (Some(nd), Some(d1), Some(d2)) if n.payee != NONE && owed_to(&r) > 0 && share_paid(&r, &n, gn.f.amount as i64).is_err() => nd.dag().map(|(now, _)| now.saturating_sub(d1.max(d2)) as i64).unwrap_or(0),
+        _ => 0,
+    };
+    let (b, sp) = eb::call_pay_behind_at(&g.lib, &g.live(r), &gn.live(n), &s, age, pay).map_err(|x| format!("REFUSED: {x}"))?;
+    println!("the claim is paid {} KAS, its share{}; {}{}", fmt_kas(sp.paid as i128), if n.payee == NONE { " at its key" } else { ", into the payee's reserve by a note of coins" }, if sp.again.is_some() { "it stands with what it was paid, and is paid more as more comes into the reserve" } else if n.side + sp.paid == n.asked { "it is whole" } else if sp.age > 0 { "its part was below a note's least and the reserve and the claim are thirty days old: swept, the rest written off" } else { "its part was below a note's least and nothing is owed to the reserve: swept, the rest written off" }, if sp.reserve.called == 0 { "; the last claim: the call ended" } else { "" });
     let sg = b.sign(&keys).map_err(e)?;
     let at = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, h));
     let mut made = vec![Made::Reserve(0, sp.reserve, seed)];
@@ -1375,18 +1382,6 @@ fn back(a: &Args) -> R<()> {
     done(a, "reserve back (KpfResWithdrawBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
 }
 
-/// `reserve withdraw --reserve R --forgo`: the owner writes off what claims owe its reserve (`KpfResWithdrawBilateral.forgo`).
-fn forgo(a: &Args) -> R<()> {
-    let net = net_of(a, &["reserve", "forgo", "script"])?;
-    let mut node = connect(a)?;
-    let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
-    let s = bc::script_in(a, &g.lib, "KpfResWithdrawBilateral", &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
-    if !keys.has(&r.owner) {
-        return Err("REFUSED: the reserve's owner writes off what it is owed (--funder, or --key)".into());
-    }
-    println!("written off: {} KAS that claims owe reserve {}; a share paid later still comes in", fmt_kas(owed_to(&r) as i128), &to_hex(&r.sid)[..16]);
-    let (b, next) = eb::forgo_behind(&g.lib, &g.live(r), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    let sg = b.sign(&keys).map_err(e)?;
-    done(a, "reserve withdraw --forgo (KpfResWithdrawBilateral)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfResWithdrawBilateral")]).map(|_| ())
-}
+/// `reserve withdraw --forgo` and `reserve forgo` of this form: the owner's write-off is gone (review IR1-1,
+/// docs/DESIGN-IR-CORRECTIONS.md): what claims owe a reserve no longer holds its withdrawal, and no signature moves it.
+const FORGO_GONE: &str = "REFUSED: what claims owe a reserve of this form no longer holds its withdrawal; nothing is written off (`reserve withdraw` takes the free coins as they are)";

@@ -18,15 +18,18 @@ position's two sides and judged by the reserve's claimants' loops.
 
 **The pay** (`KpfResCallPayBilateral`). Once no row has a unit, a claim of kind 33 is paid `asked x W / owed` rounded
 down (`W` what the reserve holds and has paid its claims, counted at 10..18 of its ledger; the 171 family's scaling
-above 3,000,000,000 sompi owed), less what it was paid (its side's place). To a key at its output; to a reserve by a note
-of coins. A claim's key may end its claim (its signature of the whole): its part now, however small, with the claim's
-own coins, the rest written off. Unsigned, a part below a note's least that does not make the claim whole ends it the
-same way, the sweep, where nothing is owed to the reserve (84..93 nothing or below): then nothing comes in by any rule
-and the share is final; a claim to a reserve is swept into it by a note of coins asking the part and the rest, so that
-the payee's count falls by the whole claim. **What is written off is counted apart** (28..36 of the ledger), never taken
-off what is owed, so no claim's share depends on the order claims are paid or ended. The payment that makes what was
-paid and written off equal what is owed ends the call: not called, owing nothing, both counts nothing; what is left is
-the owner's.
+above 3,000,000,000 sompi owed), less what it was paid (its side's place). To a key at its output; to a reserve by a
+note of coins. A claim's key may end its claim (its signature of the whole): its part now, however small, with the
+claim's own coins, the rest written off. Unsigned, a part below a note's least that does not make the claim whole ends
+it the same way, the sweep, where nothing is owed to the reserve (84..93 nothing or below): then nothing comes in by any
+rule and the share is final; a claim to a reserve is swept into it by a note of coins asking the part and the rest, so
+that the payee's count falls by the whole claim. **A claim to a reserve is swept by age** (rebuild B, review IR1-5):
+where the paying reserve is still owed, such a claim whose part is below a note's least is swept once the called reserve
+and the claim are thirty days old (`ageb` of 25,920,000 DAA or more, which `KpfObject` holds each of them to): nothing
+came in, and nothing it waits for moved. So two called reserves that owe each other end. A claim to a key is not swept
+by age: its key ends it. **What is written off is counted apart** (28..36 of the ledger), never taken off what is owed,
+so no claim's share depends on the order claims are paid or ended. The payment that makes what was paid and written off
+equal what is owed ends the call: not called, owing nothing, both counts nothing; what is left is the owner's.
 
 **Brought back** (`KpfResWithdrawBilateral.back`). Anyone, signing nothing: a called reserve of which no share was paid
 and nothing written off, holding at least what its claims ask, is not called again; its claims are then paid whole by
@@ -36,6 +39,10 @@ the payer.
 row (T42-4). A disputed price of an end lapses unless its stater answers it with the committee's note (the loop answers
 rows, not prices), so a side that disputes every close of a called reserve's position by its price keeps its rows from
 emptying while nobody answers by hand. One default calls the next (T41-3). A close by both and a hand-over are not
-refused under a call. The sweep writes off for good: an owner's later addition reaches no swept claim.
+refused under a call. The sweep writes off for good: an owner's later addition reaches no swept claim. A claim to a
+reserve swept by age while that reserve is still owed by a third (whose rows stay full thirty days) leaves its share of
+what comes in later to the payer's other claims and, after them, to the payer's owner: bounded by that one claim's
+share.
 
-**Sizes and stack.** `KpfResCallPayBilateral` 1,843 (1,710 before the sweep and the end) bytes, 128 of 244.
+**Sizes and stack.** `KpfResCallPayBilateral` 1,863 bytes (1,843 before the sweep by age; 1,710 before the sweep and the
+end), 128 of 244 (as before; the sweep by age 128).

@@ -21,7 +21,8 @@ pragma silverscript ^0.1.0;
 //       paid. The claim is spent where it is whole or ended, and written
 //       again with what it has been paid otherwise. A part below a note's
 //       least ends the claim, unsigned, where nothing is owed to the
-//       reserve.
+//       reserve; of a claim to a reserve, also once the reserve and the
+//       claim are thirty days old (ageb), whatever is owed to the reserve.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -44,6 +45,9 @@ contract KpfResCallPayBilateral(int init_version) {
     int constant NOTE_BEHIND = 33;
     // The least a ledger note holds. A part below it waits.
     int constant NOTE_MIN = 20000000;
+    // Thirty days of DAA: how long a claim to a reserve whose part is below
+    // a note's least waits on what is owed to the reserve.
+    int constant STALE = 25920000;
     byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
@@ -164,8 +168,10 @@ contract KpfResCallPayBilateral(int init_version) {
         // that does not make the claim whole ends it the same way, where
         // nothing is owed to the reserve (the count at 85 nothing or below):
         // its rows empty, nothing comes into it by any rule, so the share is
-        // final. Otherwise a part is paid, a ledger note's least or more where
-        // the claim stays.
+        // final. Where the reserve is still owed, a claim to a reserve so
+        // ends once the reserve and the claim are thirty days old: nothing
+        // came in, and nothing it waits for moved. Otherwise a part is paid, a
+        // ledger note's least or more where the claim stays.
         int ends = 0;
         byte[] sg = byte[](s);
         require(sg.length == 65);
@@ -175,7 +181,10 @@ contract KpfResCallPayBilateral(int init_version) {
             ends = 1;
         } else {
             if (whole == 0 && p < NOTE_MIN) {
-                require(iAt(mv, 85) <= 0);
+                if (iAt(mv, 85) > 0) {
+                    require(byte[](payee) != z32);
+                    require(int(ageb) >= STALE);
+                }
                 ends = 1;
             }
         }

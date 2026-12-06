@@ -290,7 +290,7 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
 | 0..66 | | `push(A key)`, `push(B key)`: the long order's owner and the short's (a side behind: its reserve's owner) |
 | 66..84 | 67, 76 | A's and B's margins; nothing for a side behind |
 | 84..120 | 85, 94, 103, 112 | the position cooldown, the max delay, the dispute period, the bond rate |
-| 120..138 | 121, 130 | A's and B's asks: the counter margin each asked of the other (the bond reads it where a side is behind) |
+| 120..138 | 121, 130 | A's and B's asks: the counter margin each asked of the other (the bond reads it where a side is behind; a statement's bond also takes what its note asks of a reserve not the stater's own, at the bond rate: rebuild B, E2) |
 | 138..156 | 139, 148 | the prices promised: always the sentinels, 0 for A and `MARGIN_MAX` for B |
 | 156..165 | 157 | the count: `n + 1000 m + 2000 f + 10000 kA + 20000 kB` (below) |
 | 165..183 | 166, 175 | A's and B's side cooldowns |
@@ -325,7 +325,7 @@ pay). Where this form reads it otherwise than the 171 family:
 
 | Bytes | At | What |
 |---|---|---|
-| 84..93 | 85 | what claims owe this reserve (in the 171 family, its time): counted up by a payer that takes a winner's legs out with something still owed to it, down by a share paid in (below nothing where the coins come first); the owner's withdrawal refuses while it is above nothing, and `forgo` writes it off |
+| 84..93 | 85 | what claims owe this reserve (in the 171 family, its time): counted up by a payer that takes a winner's legs out with something still owed to it, down by a share paid in (below nothing where the coins come first); read by the sweep of a called reserve's claims alone (the owner's withdrawal does not read it, and no signature writes it: rebuild B, review IR1-1) |
 | 121..129 | 121 | the basis, of three uses: what its legs were entered at (a long leg above nothing, a short below; a short leg leaves rounded up), thirty days of every holding fee it pays, and what it still owes on claims (what they ask less what was paid them and what they wrote off) |
 | 130..138 | 130 | the call's mark: 1 while called, nothing otherwise, never a time. Written by the payer whose note asks more than the reserve holds free of its claims; nothing again by the last claim paid or ended, or by `back`. A take, the take of a hand-over and the withdrawal refuse a called reserve |
 | the ledger's 9..18, 27..36 | 10, 28 | of its 69 bytes: what the call has paid its claims, and what its claims wrote off (the 171 family's second class, nothing there in this form); both nothing outside a call |

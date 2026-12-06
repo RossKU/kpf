@@ -1444,7 +1444,10 @@ impl Bilateral {
 
     /// The first point of a statement on this position (as it binds it) that is wrong at the committee's prices `c`
     /// (one a leg): 0 the end, 2i - 1 row i, 2i the price of row i; the rows by `KpfStmtAnswerRow`'s and
-    /// `KpfBiAnswerPrice`'s rules (`thin::Position::rows_wrong_point` on a shell of no reserve). `None`: the rule's.
+    /// `KpfBiAnswerPrice`'s rules (`thin::Position::rows_wrong_point_sided` on a shell of no reserve). A price is judged
+    /// one-sided (docs/DESIGN-IR-CORRECTIONS.md E5): within g against the stater, and in its favour within the most
+    /// spread a citation may carry (`thin::spread_most`), so that what is called wrong here every citation the script
+    /// takes calls wrong. `None`: the rule's.
     pub fn wrong_point(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64]) -> Option<i64> {
         debug_assert!(!self.has_fee(), "a position with a holding fee is judged at a time: wrong_point_at");
         self.wrong_point_at(kind, tk, stater_key, outs, held, c, 0)
@@ -1458,7 +1461,7 @@ impl Bilateral {
             return Some(0);
         }
         if !self.has_fee() {
-            return self.shell().rows_wrong_point(kind, tk, c);
+            return self.shell().rows_wrong_point_sided(kind, tk, c, crate::thin::spread_most(self.t.g_bps));
         }
         self.rows_wrong_point_fee(kind, tk, c, t0)
     }
@@ -1487,7 +1490,7 @@ impl Bilateral {
             if judged != Some(true) {
                 return Some(2 * i as i64 + 1);
             }
-            if !crate::thin::price_right(l, row, c[i], self.t.g_bps) {
+            if !crate::thin::price_right_sided(l, row.a, c[i], self.t.g_bps, crate::thin::spread_most(self.t.g_bps), crate::thin::favours_up(kind, tk.side, l)) {
                 return Some(2 * i as i64 + 2);
             }
         }
