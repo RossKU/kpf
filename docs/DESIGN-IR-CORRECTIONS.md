@@ -672,3 +672,13 @@ moves no position on chain.
 7. **IR1-5's age: thirty days** (the fee's held days, and well beyond any hold the loop leaves). Recommended: thirty.
 8. **A market's price limit at a multiple of its index when listed** (a market file's number; the testnet's 10^6 KAS a
    unit makes a short leg's keep the whole reserve and a dust leg's ask 1,000 KAS). Recommended: yes, ten times.
+
+### Decided (the founder's word, 7 December 2026)
+
+"おすすめで" (the recommendation, each of the eight): (1) `forgo` goes, and a claim owed to a reserve no longer holds
+its owner's withdrawal; (2) members sign every grid time on testnet-10; (3) E2, the bond takes the ask at twice the
+bond rate; (4) the plain line about what a reserve promises, now; the band on entries is not built; (5) a reserve is
+called by the note's own move on its row (iii), after the gate reads every row; (6) E5, a one-sided price check in
+every form, with a lower g per market where its committee's spread allows; (7) thirty days before a claim to a
+reserve can be swept; (8) a market's price limit at ten times its index when it is listed. With (6) decided before
+rebuild B is cut, E5 rides in B (section 4, item 1). The founder's word with it: go on without stopping for questions.
