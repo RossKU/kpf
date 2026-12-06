@@ -463,3 +463,7 @@ path = "tests/auditIR3_watch.rs"
 [[test]]
 name = "auditIR4_rebuildB"
 path = "tests/auditIR4_rebuildB.rs"
+
+[[test]]
+name = "auditIR5_rebuildC"
+path = "tests/auditIR5_rebuildC.rs"

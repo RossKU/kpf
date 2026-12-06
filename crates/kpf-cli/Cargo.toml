@@ -199,3 +199,7 @@ path = "tests/either_watch_cli.rs"
 [[test]]
 name = "auditIR3_watch_cli"
 path = "tests/auditIR3_watch_cli.rs"
+
+[[test]]
+name = "auditIR5_tool_cli"
+path = "tests/auditIR5_tool_cli.rs"
