@@ -118,10 +118,49 @@ fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
     let o = &sg.tx.outputs[i];
     OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
 }
-fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+fn find<T: 'static>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     let spk = hash_spk(&w.lib, h);
     let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
-    nth(sg, i, s, daa)
+    let o = nth(sg, i, s, daa);
+    saw(&o);
+    o
+}
+
+// (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows that
+// reserve. The helpers show it as they last wrote it: the engine reads the state shown, and its bond counts what that
+// state holds.)
+thread_local! {
+    static SEEN: RefCell<std::collections::HashMap<[u8; 32], OLive<Reserve>>> = RefCell::new(std::collections::HashMap::new());
+}
+/// A reserve a helper wrote, kept as the last of its id.
+fn saw<T: 'static>(o: &OLive<T>) {
+    if let Some(r) = (o as &dyn std::any::Any).downcast_ref::<OLive<Reserve>>() {
+        SEEN.with(|m| m.borrow_mut().insert(r.s.sid, r.clone()));
+    }
+}
+/// The reserve of id `sid` as a helper last wrote it.
+fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
+    SEEN.with(|m| m.borrow().get(sid).cloned())
+}
+/// `Either::ends_by`, showing the note's reserve as last written where the end must (review IR5-3).
+fn ends_seen(pos: &Either, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> kpf_protocol::error::Result<(Statement, PosWithdraw, EitherEnd)> {
+    match pos.end_shows(kind, side, a, t0, held).and_then(|ns| seen(&pos.sid_of(ns))) {
+        Some(r) => pos.ends_by_shown(kind, side, a, t0, held, &r.s),
+        None => pos.ends_by(kind, side, a, t0, held),
+    }
+}
+/// `either_build::end_behind_at`, showing the note's reserve as last written where the end must (review IR5-3).
+#[allow(clippy::too_many_arguments)]
+fn end_built(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    match pos.s.end_shows(kind, side, a, t0, pos.value as i64).and_then(|ns| seen(&pos.s.sid_of(ns))) {
+        Some(r) => eb::end_behind_shown(lib, pos, &r, script, kind, side, a, t0, p),
+        None => eb::end_behind_at(lib, pos, script, kind, side, a, t0, p),
+    }
+}
+/// `either_build::end_behind` (every leg at `a`), as `end_built`.
+#[allow(clippy::too_many_arguments)]
+fn end_built1(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: i64, t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    end_built(lib, pos, script, kind, side, &vec![a; pos.s.x.legs.len()], t0, p)
 }
 
 fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
@@ -217,7 +256,7 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
     let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&st_key);
     let f = coin(who, n);
-    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
+    let (b, st, _, e) = end_built1(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     let live = nth(&sg, 0, st, LANDED);
     let f = coin(&w.f, n + 1);
@@ -275,7 +314,7 @@ fn t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position() {
     let leg = e.pos.s.x.legs[0];
 
     // Before: B's close at 5 has A's reserve pay 50 KAS into B's, in full.
-    let (_, _, before) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P5], T0, e.pos.value as i64).expect("B's close at 5");
+    let (_, _, before) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, SIDE_B, &[P5], T0, e.pos.value as i64).expect("B's close at 5");
     assert_eq!((before.note.sid, before.note.asked, before.note.payee), (ra.s.sid, 50 * KAS, rb.s.sid));
     let pays = kpf_protocol::either::apply(&ra.s, &before.note, &[leg], before.note_value).expect("applied");
     assert_eq!((pays.paid, pays.claim.is_none()), (50 * KAS, true), "A's reserve would pay B's 50 KAS in full");
@@ -325,7 +364,7 @@ fn t40_1b_a_losing_side_in_the_position_offered_to_a_reserve_gated_at_entry() {
     assert!(e.pos.s.stayer_takes_behind(SIDE_A), "B's order took a side behind");
 
     // Before: B's close at 5 pays B's reserve 50 KAS from A's margin, and A 10 KAS.
-    let (_, _, before) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P5], T0, e.pos.value as i64).expect("B's close at 5");
+    let (_, _, before) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, SIDE_B, &[P5], T0, e.pos.value as i64).expect("B's close at 5");
     assert_eq!((before.note_value, before.due.map(|d| d.1)), (BEHIND_LEAST + 50 * KAS, Some(10 * KAS)));
 
     // A offers its side at its base; C takes it behind its reserve of 9 KAS: the taking changes what backs A's side,
@@ -641,7 +680,7 @@ impl M {
         let side = if g.coin() { SIDE_A } else { SIDE_B };
         let kind = if g.range(0, 3) == 0 { KIND_POSITION_LIQUIDATE } else { KIND_POSITION_CLOSE };
         let prices = vec![p; e.x.legs.len()];
-        let Ok((_, _, end_)) = e.ends_by(kind, side, &prices, T0, v) else { return false };
+        let Ok((_, _, end_)) = ends_seen(&e, kind, side, &prices, T0, v) else { return false };
         let due = end_.due.map(|d| d.1).unwrap_or(0);
         assert_eq!(end_.note_value + due, v, "an end pays out all the position holds");
         self.left += due;

@@ -17,13 +17,17 @@ backs pays it.
 
 **The coins.** What the note holds less 0.2 KAS (the applier's), and less a side's least where a reserve is paid, comes
 into the reserve. What it asks is paid whole where the reserve holds it free of its claims (`held - owed`, the note's
-coins in), is not called, and, of a note of one leg, would hold free after it what the units its row keeps on the leg's
-side ask at the note's own move (`us x asked / size`, rounded down, above 3,000,000,000 units both counted in a larger
-unit: rebuild C, E4 (4b), decision 5 (iii)): to `key` at the output `outputs.length - 1 - 4j`, or into the payee's reserve by a note of that reserve
+coins in), is not called, and would hold free after it what the rows it keeps on the note's side ask at the note's own
+move, of one leg or several, of every market (review IR5-2): each row whose net is on the side of one of the note's legs
+(long or short as the reserve is in it; a note with legs of both sides counts both) counts its net's part of what its
+legs were entered at (`x`, each rounded up, as the take's gate counts it), and the note's notional at its legs' entries
+(`n`, each `floor(size x entry / scale)` and a sompi more) is what its ask is of: `x x asked / n`, rounded down (above
+3,000,000,000 both counted in a larger unit, `x` down and `n` up; rebuild C, E4 (4b), decision 5 (iii)). A relative
+move, not a price: one market's move is taken for the reserve's other markets on that side. To `key` at the output `outputs.length - 1 - 4j`, or into the payee's reserve by a note of that reserve
 with the same legs and the other side, no key, asking what is still owed it, so that the winner's legs leave at once
 (RE-4). **Otherwise the note calls the reserve**, so that every claim takes one share and none is paid first come once
-a note of one leg finds the reserve short of what its row needs (a note of several legs is paid as far as the reserve
-holds it free): nothing is paid, the whole ask is a claim (a note with no leg) to the
+a note finds the reserve short of what its rows need, whatever its legs and its market (a merge nobody signs makes no
+note of first come): nothing is paid, the whole ask is a claim (a note with no leg) to the
 key or the payee, counted in what the reserve owes and in its basis, and the call place is written 1, a mark. No price
 is read: the note is the fact. **Under a call** every note that asks the reserve is a claim; one that brings coins comes
 in as always. A note with no key is of
@@ -34,6 +38,7 @@ where it should). A claim of a reserve not called
 is applied by the first payer, whole (such a reserve holds what it owes); a claim of a called reserve is the call's pay's
 (`KpfResCallPayBilateral.md`).
 
-**Sizes and stack.** `KpfResApplyLeftBilateral` 2,940 bytes (2,692 before rebuild C; 2,647 before the call by a fact),
-124 of 244 (116); `KpfResApplyLeftManyBilateral` 5,070 (4,926; 4,907), 125; `KpfResApplyLeftFeeBilateral` 6,793 (6,416;
-6,397), 128.
+**Sizes and stack.** `KpfResApplyLeftBilateral` 3,867 bytes (2,940 before review IR5's corrections; 2,692 before rebuild
+C; 2,647 before the call by a fact), 125 of 244 (124); `KpfResApplyLeftManyBilateral` 6,229 (5,070; 4,926; 4,907),
+127 (125); `KpfResApplyLeftFeeBilateral` 7,739 (6,793; 6,416; 6,397), 130 (128). The loop over the four rows,
+unrolled, is about 800 bytes of each.

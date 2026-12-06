@@ -111,10 +111,11 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
                    line a lapse and a dismiss (the loop sends them).
   LIMITS (docs/DESIGN-IR-CORRECTIONS.md, section 6), told again before every entry of this form is signed:
                    what a reserve promises is no more than what it holds free when your note is applied to it: its owner
-                   can pay all it holds free to anyone by an entry far from the market and a true close; a note of one
-                   leg calls it where the rest of its row on that side would ask more than it then holds free, and every
-                   claim is then paid one share; a note of several legs is paid whole in the order notes are applied
-                   until one finds it short. Prices are checked only where the
+                   can pay all it holds free to anyone by an entry far from the market and a true close; a note, of one
+                   leg or several, calls it where its rows on the note's side, of every market, would ask more than it
+                   then holds free at the note's move, and every claim is then paid one share (one market's move is so
+                   taken for its other markets). A side's own close shows the reserve its note asks where it asks more
+                   than the position holds; its bond then counts no more than that reserve holds. Prices are checked only where the
                    committee signs: a price disputed and not answered lapses, both bonds back. A claim on a called
                    reserve is guarded only by loops that run with the registry's folder (`executor run --sync-dir`).
                    Where the committee does not sign, the other side of a called reserve's position chooses when its
@@ -353,13 +354,14 @@ pub(crate) fn told(behind: bool, faces_behind: bool) -> Vec<String> {
 pub(crate) fn limits_told() -> Vec<String> {
     vec![
         "LIMITS, before you sign (docs/DESIGN-IR-CORRECTIONS.md, section 6; testnet only, nothing of worth):".into(),
-        "  what a reserve promises: no more than what it holds free when your note is applied to it. Its owner can pay all it holds free to anyone by an entry far from the market and a true close. A note of one leg is paid whole only where the reserve would still hold free what the rest of that leg's row on its side would ask at the same move; otherwise it calls the reserve, and every claim on it is paid one share. A note of several legs is paid whole in the order notes are applied until one finds it short. Its take's gate reads every row, each at what its legs were entered at, not at the market. Look at its free coins and what its legs keep (`show --object RESERVE`) before you sign".into(),
+        "  what a reserve promises: no more than what it holds free when your note is applied to it. Its owner can pay all it holds free to anyone by an entry far from the market and a true close. A note, of one leg or several, is paid whole only where the reserve would still hold free what every row it keeps on the note's side, of every market, would ask at the note's move, each as a part of what its legs were entered at; otherwise it calls the reserve, and every claim on it is paid one share, whatever its market (review IR5-2). One market's move is so taken for the reserve's other markets on that side: a reserve with legs in several markets can be called by one market's move while it could pay; anyone brings it back before any share. Its take's gate reads every row, each at what its legs were entered at, not at the market. Look at its free coins and what its legs keep (`show --object RESERVE`) before you sign".into(),
         "  prices are checked only where the committee signs: a price the other side states loses its bond only where it is disputed and answered with the committee's price note; disputed and not answered it lapses, both bonds back, and the other side may state again 2,601 DAA later".into(),
         "  a claim on a called reserve is guarded only by loops that run with the registry's folder (`executor run --sync-dir DIR`): run one, or a delegate".into(),
         "  where the committee does not sign, the other side of a called reserve's position chooses when its claim is fixed: a share can fall (in review IR1's book from 13.3 KAS to 6.14)".into(),
         "  a statement on a position of 249 bytes that lands beyond its max delay loses its whole bond, an honest one too: with --node the tool states at the node's fee estimate".into(),
         "  two called reserves that owe each other end only thirty days after nothing moves between them; three or more that owe each other in a ring stay called until each is paid (review IR4-1)".into(),
         "  anyone's close of a side behind a called reserve is answered WRONG beyond the committee's spread on either side where its stater is neither side's key (review IR4-2): it is stated at the committee's own price of that time".into(),
+        "  a statement's bond counts what its note asks of another's reserve no further than that reserve holds when the statement lands: a side's own close that asks it more than the position holds shows that reserve, spending its output and writing it again as it was (review IR5-3, IR5-4). Coins that come into the reserve before the note is applied may pay the note more than its bond counted; anyone's close of a called reserve's side whose note asks the other side's reserve stakes the whole ask".into(),
     ]
 }
 
@@ -377,6 +379,7 @@ fn reserve_open(a: &Args) -> R<()> {
     let seed = kpf_protocol::thin_build::reserve_seed(&anchor);
     println!("a reserve of a bilateral registry: it backs a side of positions of 249 bytes, never one of 171; id {}, holding {} KAS; its owner is the funder", &to_hex(&r.sid)[..16], fmt_kas(r.held as i128));
     println!("no statement is made on it (its dispute period is nothing): nobody states a withdrawal of it, and no price is said for it; a note it cannot pay from what it holds free calls it. Its owner withdraws at once what it holds beyond what its legs keep, while it owes nothing (`reserve withdraw`)");
+    println!("a side facing it that states its own close shows it where the close asks it more than the position holds: that spends its output and writes it again as it was (no script reads an output it does not spend), so a transaction of the reserve built at that moment is refused and built again (review IR5-4)");
     let sg = b.sign(&keys).map_err(e)?;
     done(a, "reserve open (KpfResOpenBilateral)", &sg, net, &mut node, &lib, &[Made::Reserve(0, r, seed)], &[Made2::Script(1, "KpfResOpenBilateral"), Made2::Obj(2, BilateralObj::Anchor, None)]).map(|_| ())
 }
@@ -717,7 +720,22 @@ fn state(a: &Args, kind: i64) -> R<()> {
     let x = xs[0];
     // (Review IR4-5: a side's own statement may show the reserve its note asks, --reserve FILE, so that its bond counts
     // no more of the ask than that reserve holds.)
-    if let (Some(rf), Some(_)) = (a.get("reserve"), own_key) {
+    // (Review IR5-3: where the note asks the other side's reserve more than the position holds and that raises the bond,
+    // a side's own statement shows that reserve. Not given, its file is looked for beside the position's.)
+    let mut shown_file = a.get("reserve").map(String::from);
+    if shown_file.is_none() && own_key.is_some() {
+        if let Some(ns) = p.end_shows(kind, side, &xs, t0, g.f.amount as i64) {
+            let beside = Path::new(a.need("position")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+            match reserve_file(&beside, &p.sid_of(ns), &mut node, net) {
+                Some(f) => {
+                    println!("the end's note asks side {}'s reserve more than this position holds: it shows that reserve, its file beside the position's ({f}), so that its bond counts no more than the reserve holds (review IR5-3)", if ns == SIDE_A { "A" } else { "B" });
+                    shown_file = Some(f);
+                }
+                None => return Err(format!("REFUSED: the end's note asks side {}'s reserve more than this position holds: a side's own statement then shows that reserve, so that its bond counts no more than the reserve holds when the statement lands (review IR5-3). Give `--reserve FILE`, that reserve's file as it stands now (none of its id is beside the position's file)", if ns == SIDE_A { "A" } else { "B" })),
+            }
+        }
+    }
+    if let (Some(rf), Some(_)) = (shown_file.as_deref(), own_key) {
         let (gr, r, seed) = reserve_at(rf, &mut node, net)?;
         let pos = g.live(p.clone());
         let (b, st, tk, en) = eb::end_behind_shown(&g.lib, &pos, &gr.live(r), &s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
@@ -746,6 +764,11 @@ fn state(a: &Args, kind: i64) -> R<()> {
     let stater = p.x.key_of(stater_of(kind, side)).ok_or("the side")?;
     if !keys.has(&stater) {
         return Err(format!("REFUSED: a {} is stated by side {}'s key: no such key was given (--key)", if kind == KIND_POSITION_CLOSE { "close" } else { "liquidation" }, if stater_of(kind, side) == SIDE_A { "A" } else { "B" }));
+    }
+    // (Review IR5-3: where the note asks the other side's reserve more than the position holds and the ask raises the
+    // bond, that reserve is shown, so that the bond counts no more than it holds: no stater chooses its bond.)
+    if let Some(ns) = p.end_shows(kind, side, &xs, t0, g.f.amount as i64) {
+        return Err(format!("REFUSED: the end's note asks side {}'s reserve more than this position holds: a side's own statement then shows that reserve, so that its bond counts no more than the reserve holds when the statement lands (review IR5-3). Give `--reserve FILE`, that reserve's file as it stands now", if ns == SIDE_A { "A" } else { "B" }));
     }
     let pos = g.live(p.clone());
     let (b, st, tk, en) = eb::end_behind_at(&g.lib, &pos, &s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
@@ -923,7 +946,7 @@ fn show(a: &Args) -> R<()> {
             // its rows' requirement at their entries, which its take's gate reads.)
             let free = r.held - r.owed - kpf_protocol::either::kept(&r).unwrap_or(0);
             println!("its rows require {} KAS at what their legs were entered at (the gate over every row: a new leg is taken only within what it holds beyond that)", fmt_kas(kpf_protocol::either::rows_need(&r).unwrap_or(0) as i128));
-            println!("what it promises the other sides of its positions: no more than what it holds free when a note is applied to it, now {} KAS beyond what its claims ask and what its legs keep. Its owner can pay all it holds free to anyone by an entry far from the market and a true close; a note of one leg calls it where the rest of that leg's row on its side would ask more than it then holds free at the same move (every claim then one share); a note of several legs is paid whole in the order notes are applied until one finds it short", fmt_kas(free.max(0) as i128));
+            println!("what it promises the other sides of its positions: no more than what it holds free when a note is applied to it, now {} KAS beyond what its claims ask and what its legs keep. Its owner can pay all it holds free to anyone by an entry far from the market and a true close; a note, of one leg or several, calls it where every row it keeps on the note's side, of every market, would ask more than it then holds free at the note's move (every claim then one share, review IR5-2)", fmt_kas(free.max(0) as i128));
         }
         "order" => {
             let (_, o, t) = order_at(path, &mut node, net)?;

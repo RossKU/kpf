@@ -842,10 +842,10 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
         s.owed -= paid;
         s.basis -= paid;
         paid
-    } else if rs.called != 0 || n.asked > s.held - s.owed || (legs.len() == 1 && own_move_calls(&s, n.side, &legs[0], n.asked)) {
-        // (The fact that calls a reserve: a note asks more than it holds free of its claims, or, of one leg, its own
-        // move on its row asks more of what the row keeps on the leg's side than the reserve then holds free: E4 (4b),
-        // decision 5 (iii). It pays nothing, and the whole ask is a claim.)
+    } else if rs.called != 0 || n.asked > s.held - s.owed || own_move_calls_legs(&s, n.side, legs, n.asked) {
+        // (The fact that calls a reserve: a note asks more than it holds free of its claims, or its own move asks more
+        // of what the reserve's rows keep on its legs' sides, of every market, than the reserve then holds free: E4
+        // (4b), decision 5 (iii), review IR5-2. It pays nothing, and the whole ask is a claim.)
         0
     } else {
         n.asked
@@ -871,21 +871,49 @@ pub fn apply_fees(rs: &Reserve, n: &EitherNote, legs: &[XLeg], fees: &[Option<Ho
     Ok(Applied { reserve: s, row, paid, to_key: if to_reserve { 0 } else { paid }, payee_note, claim, to_applier: NOTE_MIN - if to_reserve && !with_leg { NOTE_MIN } else { 0 } - if rest > 0 { NOTE_MIN } else { 0 }, came })
 }
 
-/// The note's own move on its row (`KpfResApplyLeftBilateral`, and `KpfResApplyLeftFeeBilateral` of one leg; docs/
-/// DESIGN-IR-CORRECTIONS.md E4 (4b), decision 5 (iii)): `s` the reserve after the leg `l`, backed as `side`, left its
-/// row and the note's coins came in. The units the row keeps on the leg's side, `us`, would ask as much a unit as the
-/// note asks of the leg's size: `us x asked / size`, rounded down (above 3,000,000,000 units both counted in a larger
-/// unit, the units rounded down and the size up). Whether what the reserve then holds free after paying the note is below
-/// that: the note pays nothing and calls it, so that payment stops being first come and every claim takes one share.
+/// `own_move_calls_legs` of a note of the one leg `l`.
 pub fn own_move_calls(s: &Reserve, side: i64, l: &XLeg, asked: i64) -> bool {
-    let net = s.rows.iter().take(RESERVE_ROWS).find(|x| x.head() == RowHead::of(l)).map_or(0, |x| x.net);
-    let us = if units_as(side, l) > 0 { net } else { -net };
+    own_move_calls_legs(s, side, std::slice::from_ref(l), asked)
+}
+
+/// A leg's notional at its entry as the payers' own move counts it: `floor(size x entry / scale)` and a sompi more, so
+/// that a leg of dust is never counted as nothing.
+pub fn worth_up(l: &XLeg) -> i64 {
+    worth(l.size, l.entry, l.scale).saturating_add(1)
+}
+
+/// What the rows of `s` keep on the sides `long` and `short` (a reserve's net units above nothing are long), each row
+/// its net's part of what its legs were entered at (`net_part`, rounded up), every market: the `x` of the payers' own
+/// move. `None` beyond 64 bits (the script fails).
+pub fn rows_on_sides(s: &Reserve, long: bool, short: bool) -> Option<i64> {
+    let mut x = 0i64;
+    for row in s.rows.iter().take(RESERVE_ROWS) {
+        if row.gross > 0 && ((row.net > 0 && long) || (row.net < 0 && short)) {
+            x = x.checked_add(net_part(row.entered, row.net, row.gross)?)?;
+        }
+    }
+    Some(x)
+}
+
+/// The note's own move (`KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral` and `KpfResApplyLeftFeeBilateral`;
+/// docs/DESIGN-IR-CORRECTIONS.md E4 (4b), decision 5 (iii), review IR5-2): `s` the reserve after the note's legs, backed
+/// as `side`, left their rows and the note's coins came in. Every row the reserve keeps on the side of any of the legs
+/// (long or short as the reserve is in it), of every market, would ask as much of its net's part of what its legs were
+/// entered at, `x`, as the note asks of its legs' notional at their entries, a sompi more each, `n`: `x x asked / n`,
+/// rounded down (above 3,000,000,000 both counted in a larger unit, `x` rounded down and `n` up). A relative move, not a
+/// price. Whether what the reserve then holds free after paying the note is below that: the note pays nothing and calls
+/// it, so that payment stops being first come and every claim takes one share, whatever its market and its legs.
+pub fn own_move_calls_legs(s: &Reserve, side: i64, legs: &[XLeg], asked: i64) -> bool {
     let free = s.held - s.owed - asked;
-    if asked <= 0 || us <= 0 || free < 0 || l.size <= 0 {
+    if asked <= 0 || free < 0 || legs.is_empty() || legs.iter().any(|l| l.size <= 0 || l.scale <= 0 || l.entry <= 0) {
         return false;
     }
-    let k = l.size.max(us) / 3_000_000_000 + 1;
-    let (a2, s2) = (us / k, (l.size - 1) / k + 1);
+    let long = legs.iter().any(|l| units_as(side, l) > 0);
+    let short = legs.iter().any(|l| units_as(side, l) < 0);
+    let n = legs.iter().fold(0i64, |a, l| a.saturating_add(worth_up(l)));
+    let Some(x) = rows_on_sides(s, long, short) else { return false };
+    let k = x.max(n) / 3_000_000_000 + 1;
+    let (a2, s2) = (x / k, (n - 1) / k + 1);
     if a2 <= 0 {
         return false;
     }
@@ -1223,6 +1251,14 @@ impl Either {
         if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || asked < 0 {
             return Some("the note is of a side behind, asking nothing or more");
         }
+        // (Review IR5-3: where the note asks another's reserve more than the position holds and the ask would raise the
+        // bond, a side's own statement shows that reserve, so that its bond counts no more than it holds: no stater
+        // chooses a bond beyond twice the rate of the greater of what the position and that reserve hold. A stranger's
+        // close shows the called reserve, and stakes the whole ask where its note is the other side's.)
+        let base = self.x.a_margin.min(self.x.b_margin).max(self.x.counter_margin_of(st));
+        if self.x.key_of(st) == Some(*stater_key) && self.x.key_of(ns) != Some(*stater_key) && asked > base && asked > held && shown.is_none() {
+            return Some("a side's own statement whose note asks the other side's reserve more than the position holds shows that reserve (review IR5-3): give it");
+        }
         let other = 3 - ns;
         let other_key = self.x.key_of(other).unwrap_or(NONE);
         let note = EitherNote { sid: self.sid_of(ns), root: self.x.legs_root(), side: ns, payee: self.sid_of(other), key: other_key, asked };
@@ -1255,6 +1291,29 @@ impl Either {
     pub fn ends_by_shown(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64, r: &Reserve) -> Result<(Statement, PosWithdraw, EitherEnd)> {
         let stater_key = self.x.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
         self.ended_by(kind, side, a, t0, held, stater_key, Some(r))
+    }
+
+    /// The note an end of `side` at the prices `a` of `t0` writes, stated by its own key (kind 4) or by the other side's
+    /// (kind 3), before `KpfBiStateBehind`'s refusals: the reserve it asks (its side) and what.
+    pub fn end_note(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> Result<EitherNote> {
+        let stater_key = self.x.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
+        if a.len() != self.x.legs.len() {
+            return no("an end states one price a leg");
+        }
+        let named = (self.x.legs.len() == 1) as i64;
+        let rows = self.x.trace_without_at(a, named, t0);
+        let e = self.bound(kind, side, t0).ended(kind, side, named, &rows, &stater_key, held).ok_or_else(|| Error::Invalid("no end at these prices".into()))?;
+        Ok(e.note)
+    }
+
+    /// Review IR5-3: the side whose reserve a side's own end at the prices `a` of `t0` (the position holding `held`)
+    /// shows, where its note asks the other side's reserve more than the position holds and more than the position's own
+    /// bound counts (the lesser margin, or the counter margin asked of the stater); `None` where it shows none.
+    pub fn end_shows(&self, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> Option<i64> {
+        let n = self.end_note(kind, side, a, t0, held).ok()?;
+        let st = stater_of(kind, side);
+        let base = self.x.a_margin.min(self.x.b_margin).max(self.x.counter_margin_of(st));
+        (n.side != st && self.behind(n.side) && n.asked > base && n.asked > held).then_some(n.side)
     }
 
     /// The close of `side`, behind the called reserve `r`, at the prices `a` of `t0`, stated by `stater_key`, who is not
@@ -1302,7 +1361,10 @@ impl Either {
     }
 
     /// `bond_of_end` where the statement shows the note's reserve, holding `rh` (review IR4-5): the ask counts no more
-    /// than that reserve holds, the most its note can be paid. `None`: no reserve of the note shown.
+    /// than that reserve holds when the statement lands (coins that come into it before the note is applied may pay the
+    /// note more: review IR5-3). `None`: no reserve of the note shown, which a side's own statement may do only where
+    /// its note asks no more than the position holds, or the ask does not raise the bond; a stranger's close of a called
+    /// reserve whose note is the other side's stakes the whole ask.
     pub fn bond_of_end_shown(&self, kind: i64, side: i64, ns: i64, asked: i64, stater_key: &[u8; 32], rh: Option<i64>) -> i64 {
         let x = &self.x;
         let base = x.a_margin.min(x.b_margin).max(x.counter_margin_of(stater_of(kind, side)));

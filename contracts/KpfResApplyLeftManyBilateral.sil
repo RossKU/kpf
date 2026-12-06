@@ -6,11 +6,15 @@ pragma silverscript ^0.1.0;
 // of its market from the side the reserve backs, up to four rows, and what
 // that row's legs were entered at loses the leg's. What
 // the note holds beyond its least comes into the reserve. What it asks is paid
-// whole where the reserve holds it free of its claims and is not called: to
+// whole where the reserve holds it free of its claims, is not called, and
+// would hold free after it what every row it keeps on the side of any of the
+// legs, of any market, would ask at the note's own move, as a part of what
+// that row's legs were entered at, as KpfResApplyLeftBilateral counts it: to
 // its key, or into the payee's reserve by a note of that reserve with the same
 // legs. Otherwise the whole ask is a claim to the key or the payee, a note
-// with no leg, and the reserve is called. A note with no key is owed to the
-// reserve.
+// with no leg, and the reserve is called, so that every claim takes one share
+// (docs/DESIGN-IR-CORRECTIONS.md, review IR5-2). A note with no key is owed to
+// the reserve.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, r, side,
@@ -114,7 +118,9 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         // Their chain is `root`. Each leaves the row of its market, of its
         // scale and limit: the row `r` says, two bits a leg from the first. It
         // loses the reserve's units, its gross the size, not below nothing. A
-        // row left with nothing is the empty row.
+        // row left with nothing is the empty row. `su` is the reserve's
+        // units in the legs, signed; `nn` is the legs' notional at their
+        // entries, a sompi more each.
         byte[] lg = byte[](legs);
         int k = lg.length / 111;
         require(lg.length == 111 * k);
@@ -129,6 +135,8 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         int rr = r;
         int size = 0;
         int we = 0;
+        int su = 0;
+        int nn = 0;
         for (i, 0, 6, 6) {
             if (i < k) {
                 byte[] l1 = lg.slice(111 * i, 111 * i + 111);
@@ -143,6 +151,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
                 require(e > 0);
                 int fr = (sz % sc) * (e % sc);
                 int w = (sz / sc) * e + (sz % sc) * (e / sc) + fr / sc;
+                nn = nn + w + 1;
                 int du = sz;
                 if ((side == 1) == (dir == DIR_LONG)) {
                     we = we + w;
@@ -151,6 +160,7 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
                     we = we - w;
                     if (fr % sc != 0) { we = we - 1; }
                 }
+                su = su + du;
                 size = size + sz;
                 int q = rr % 4;
                 rr = rr / 4;
@@ -200,10 +210,13 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
         // What is paid. A note with no key is of another reserve's payer: it
         // pays nobody, and what it asks is owed to this reserve, counted apart
         // at 85. Another asks this reserve. It is paid whole where the reserve
-        // holds it free of what its claims ask and is not called. Otherwise
-        // nothing is paid and the whole ask is a claim, counted in what the
-        // reserve owes and in its basis, and the reserve is called: a mark at
-        // 130, not a time. No price is read: the note is the fact.
+        // holds it free of what its claims ask, is not called, and would hold
+        // free after it what its rows on the legs' sides ask at the note's own
+        // move (as KpfResApplyLeftBilateral, the note's notional the sum of
+        // its legs'). Otherwise nothing is paid and the whole ask is a claim,
+        // counted in what the reserve owes and in its basis, and the reserve
+        // is called: a mark at 130, not a time. No price is read: the note is
+        // the fact.
         int owedTo = iAt(mv, 85);
         int called = iAt(mv, 130);
         int pay = asked;
@@ -213,7 +226,40 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
             owedTo = owedTo + asked;
             pay = 0;
         } else {
-            if (called != 0 || asked > held - owed) { pay = 0; }
+            int fr = held - owed - asked;
+            if (called != 0 || fr < 0) { pay = 0; }
+            if (pay > 0) {
+                // (`dl`: a leg of the reserve's long; `ds`: one short.)
+                int dl = 0;
+                if (0 - su < size) { dl = 1; }
+                int ds = 0;
+                if (su < size) { ds = 1; }
+                int x = 0;
+                for (q, 0, 4, 4) {
+                    int g2 = iAt(rw, 105 * q + 88);
+                    int a2 = iAt(rw, 105 * q + 79);
+                    if (a2 < 0) { a2 = (0 - a2) * ds; } else { a2 = a2 * dl; }
+                    if (g2 > 0 && a2 > 0) {
+                        int e2 = iAt(rw, 105 * q + 97);
+                        int k2 = g2 / 3000000000 + 1;
+                        g2 = g2 / k2;
+                        a2 = (a2 + k2 - 1) / k2;
+                        x = x + (e2 / g2) * a2 + ((e2 % g2) * a2 + g2 - 1) / g2;
+                    }
+                }
+                int m = nn;
+                if (x > m) { m = x; }
+                m = m / 3000000000 + 1;
+                int a3 = x / m;
+                int s3 = (nn - 1) / m + 1;
+                if (a3 > 0) {
+                    if (asked / s3 > fr / a3) {
+                        pay = 0;
+                    } else {
+                        if ((asked / s3) * a3 + ((asked % s3) * a3) / s3 > fr) { pay = 0; }
+                    }
+                }
+            }
             rest = asked - pay;
         }
         if (rest > 0) { called = 1; }

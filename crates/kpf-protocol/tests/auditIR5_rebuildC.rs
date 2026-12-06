@@ -2,14 +2,17 @@
 //! rusty-kaspa engine by the builders of `either_build`, `bilateral_build` and `thin_build`, as `auditIR4_rebuildB.rs`
 //! runs them (its harness, copied).
 //!
-//! A test named `ir5_<n>_...` builds the attack of finding IR5-n and passes where the attack succeeds; a test named
-//! `checked_...` shows a path the review checked and found sound.
+//! Each finding is shown closed where it was corrected (docs/DESIGN-IR-CORRECTIONS.md, "As built, the corrections of
+//! review IR5"): a test named `ir5_<n>_..._refused` builds the review's attack and the engine (or the model) refuses it;
+//! one named `..._told` shows a limit left and told; a test named `checked_...` shows an honest path.
 //!
-//! - IR5-2: one share for the notes of one leg is avoided by a note of several legs (two positions merged by anyone) and
-//!   by notes of another market's row: the first notes are paid whole, the rest share what is left.
-//! - IR5-3: the cap of a statement's bond by what the note's reserve holds is the stater's option: a liar leaves the
-//!   reserve unshown, and the dispute it asks of a defender follows the nominal ask, not what the lie can take.
-//! - Checked: a row's entries leave with its legs over a merge, a net and a close (no drift).
+//! - IR5-2: every claim takes one share, whatever the note's legs and market: a note of several legs (two positions
+//!   merged by anyone) and a note whose move, taken by another market's row on its side, asks more than the reserve
+//!   holds free, call it.
+//! - IR5-3: a side's own statement whose note asks the other side's reserve more than the position's bond counts shows
+//!   that reserve: no stater chooses its bond. What comes into the reserve before the note is applied is told.
+//! - Checked: a row's entries leave with its legs over a merge, a net and a close (no drift); a reserve that can pay
+//!   pays a note of two legs whole; a reserve hedged across markets pays whole.
 #![allow(dead_code)]
 
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
@@ -28,7 +31,11 @@ use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, LibScript, Payer};
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
+mod stack;
+
 const KAS: i64 = 100_000_000;
+/// The least a ledger note holds (the applier's).
+const NOTE_LEAST: i64 = 20_000_000;
 const SC: i64 = 100_000_000;
 /// 10 KAS a unit: every entry.
 const P10: i64 = 1_000_000_000;
@@ -136,6 +143,13 @@ fn ok(what: &str, b: &OBuilt, keys: &KeySet) -> OSigned {
     assert!(v.is_ok(), "{what}: refused at {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>());
     sg
 }
+/// The engine refuses it, at input `i` among others.
+fn refused(what: &str, b: &OBuilt, keys: &KeySet, i: usize) {
+    let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
+    let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
+    assert!(!v.input_ok(i), "{what}: ACCEPTED");
+    println!("{what}: refused at input {i}");
+}
 /// What the transaction pays to `key`.
 fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
     sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(key)).map(|o| o.value as i64).sum()
@@ -223,6 +237,20 @@ fn stated_at(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: &[i64], t0: i6
     (sg, live, tk, e)
 }
 
+/// A side's own end showing `r`, the reserve its note asks (review IR5-3): the transaction, the statement as it landed
+/// (ten DAA after its time), its end, and `r` written again as it was.
+#[allow(clippy::too_many_arguments)]
+fn stated_shown(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, kind: i64, side: i64, a: &[i64], t0: i64, n: u32) -> (OSigned, OLive<Statement>, EitherEnd, OLive<Reserve>) {
+    let key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
+    let who = w.who_of(&key);
+    let f = coin(who, n);
+    let (b, st, _, e) = eb::end_behind_shown(&w.lib, pos, r, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, t0, w.payer(who, &f)).expect("a statement showing its note's reserve");
+    let sg = ok("a statement showing its note's reserve", &b, &w.keys);
+    let live = nth(&sg, 0, st, (t0 + 10) as u64);
+    let again = find(w, &sg, &r.s.hash(), r.s, r.daa);
+    (sg, live, e, again)
+}
+
 /// A statement that stood, applied (`KpfStmtApply`, sent by F): the transaction and its note.
 fn applied(w: &W, live: &OLive<Statement>, e: &EitherEnd, n: u32) -> (OSigned, OLive<EitherNote>) {
     let f = coin(&w.f, n);
@@ -286,69 +314,91 @@ fn share_all(w: &W, mut r: OLive<Reserve>, claims: &[OLive<EitherNote>], k: u32)
     (v, r)
 }
 
-// ---------------------------------------------------------------- IR5-2: one share avoided
+// ---------------------------------------------------------------- IR5-2: one share, whatever the legs and the market
 
-/// IR5-2 (medium), the first door: a note of several legs is paid first come, and anyone makes one. R (B's) is at its
-/// gate for four legs of 100 KAS (34.52 KAS), short against cp0 twice, cp1 and cp2, each long 10 at 10 in the position.
-/// cp0's two positions (the same two keys, the same reserves) are merged by nobody's signature once two max delays have
-/// passed (`KpfBiMergeBehind`, sent by cp0). At 11.5 (15 % the wrong way for R) cp0's note of two legs asks 30 KAS and is
-/// applied first: `KpfResApplyLeftManyBilateral` has no own-move rule, R holds 35.32 with the note's 0.8 KAS, so it pays
-/// 30 KAS whole. cp1's note of one leg then finds R short and calls it; cp1 and cp2 share 6.92 KAS: 3.46 KAS each (23 %).
-/// Rebuild C's rule for notes of one leg (every claim one share) would have paid every leg 9.43 KAS (62.87 %): cp0 takes
-/// 30 KAS where its two legs' share is 18.86, and cp1 and cp2 lose 5.97 KAS each. The attack succeeds.
-#[test]
-fn ir5_2_a_merge_makes_a_note_of_two_legs_paid_first_come() {
-    let w = world();
+/// The review's book: R (B's) at its gate for four legs of 100 KAS (34.52 KAS) and `more` beside, short against cp0
+/// twice, cp1 and cp2, each long 10 at 10 in the position; cp0's two positions merged by nobody's signature once two max
+/// delays have passed (`KpfBiMergeBehind`, sent by cp0, unchanged). Each position closed at 11.5 by side A (15 % the
+/// wrong way for R), each close showing R (review IR5-3), and applied: R as the last statement wrote it again, the notes
+/// (cp0's of two legs first) and their legs.
+fn merged_book(w: &W, more: i64, k: u32) -> (OLive<Reserve>, Vec<(OLive<EitherNote>, Vec<XLeg>)>) {
     let n = 10 * SC;
     let gate = 4 * 863_000_000;
     let tpl = w.tpl();
-    let mut r = open(&w, &w.b, gate, 12_000);
+    let mut r = open(w, &w.b, gate + more, k);
     let who = [&w.cp[0], &w.cp[0], &w.cp[1], &w.cp[2]];
     let mut ps = vec![];
-    for (i, k) in who.iter().enumerate() {
+    for (i, c) in who.iter().enumerate() {
         let i = i as u32;
-        let long = place(&w, &order(&tpl, k, None, 1, n, P10, 10 * KAS), 12_001 + 3 * i);
-        let short = place(&w, &order(&tpl, &w.b, Some(&r), 2, n, P10, 0), 12_002 + 3 * i);
-        let e = enter_at(&w, &tpl, &long, &short, None, Some((&r, 0)), n, P10, 12_003 + 3 * i);
+        let long = place(w, &order(&tpl, c, None, 1, n, P10, 10 * KAS), k + 1 + 3 * i);
+        let short = place(w, &order(&tpl, &w.b, Some(&r), 2, n, P10, 0), k + 2 + 3 * i);
+        let e = enter_at(w, &tpl, &long, &short, None, Some((&r, 0)), n, P10, k + 3 + 3 * i);
         r = Opened { r: e.rb.clone().unwrap(), seed: r.seed };
         ps.push(e.pos);
     }
-    assert_eq!((r.r.s.rows[0].net, r.r.s.held), (-4 * n, gate), "R short 40 units at its gate");
-    // cp0's two positions made one by nobody's signature, two max delays after they landed: a note of two legs.
-    let f = vec![fund_at(xk(&w.cp[0]), 12_020, 6_300)];
+    assert_eq!((r.r.s.rows[0].net, r.r.s.held), (-4 * n, gate + more), "R short 40 units");
+    let f = vec![fund_at(xk(&w.cp[0]), k + 20, 6_300)];
     let (b, one) = eb::merge_behind(&w.lib, &ps[0], &ps[1], &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.cp[0], &f)).expect("a merge by nobody");
     let sg = ok("cp0's two positions merged, nobody signing", &b, &w.keys);
     let merged = nth(&sg, 0, one, 6_300);
     assert_eq!(merged.s.x.legs.len(), 2, "one position of two legs");
-    // At 11.5 every leg asks 15 KAS. cp0's note of two legs first, then cp1's and cp2's of one leg.
+    let mut rl = r.r.clone();
     let mut notes = vec![];
     for (i, pos) in [&merged, &ps[2], &ps[3]].into_iter().enumerate() {
         let i = i as u32;
         let prices = vec![P11_5; pos.s.x.legs.len()];
-        let (_, live, _, en) = stated_at(&w, pos, KIND_POSITION_CLOSE, SIDE_A, &prices, T0, 12_030 + 4 * i);
-        let (_, note) = applied(&w, &live, &en, 12_031 + 4 * i);
+        let (_, live, en, again) = stated_shown(w, pos, &rl, KIND_POSITION_CLOSE, SIDE_A, &prices, T0, k + 30 + 4 * i);
+        rl = again;
+        let (_, note) = applied(w, &live, &en, k + 31 + 4 * i);
         notes.push((note, pos.s.x.legs.clone()));
     }
     assert_eq!((notes[0].0.s.asked, notes[1].0.s.asked, notes[2].0.s.asked), (30 * KAS, 15 * KAS, 15 * KAS));
-    let (paid, claims, rc) = apply_all(&w, r.r.clone(), &notes, 12_050);
-    assert_eq!(paid, vec![30 * KAS, 0, 0], "the note of two legs paid whole, first come; the next note calls R");
-    assert_eq!(rc.s.called, CALLED);
-    let (shares, _) = share_all(&w, rc.clone(), &claims, 12_060);
-    assert_eq!(shares, vec![346_000_000, 346_000_000], "cp1 and cp2 share what is left: 3.46 KAS each");
-    // The rule of rebuild C, had cp0's legs stayed in two positions: every leg one share of 37.72 KAS over 60.
-    let one_share = (15 * KAS as i128 * (gate + 4 * 80_000_000) as i128 / (60 * KAS) as i128) as i64;
-    assert_eq!(one_share, 943_000_000, "one share: 9.43 KAS a leg");
-    println!("IR5-2 (merge): cp0's note of two legs paid {} KAS whole (its one share {}); cp1 and cp2 paid {} KAS each (one share {})", kas(paid[0]), kas(2 * one_share), kas(shares[0]), kas(one_share));
+    (rl, notes)
 }
 
-/// IR5-2 (medium), the second door: the own move is read on the leg's row alone. R (B's) is at its gate for four legs of
-/// 100 KAS (34.52 KAS; the gate reads both rows), short against cp0 and cp1 in a first market and cp2 and cp3 in a second,
-/// each long 10 at 10. Both markets move 15 % the wrong way for R. cp0's note leaves 10 units in its row: 15 KAS would be
-/// asked of them, 20.32 are free, paid whole; cp1's leaves none: paid whole while R holds it. cp2's then finds R short
-/// and calls it: cp2 and cp3 share 7.72 KAS, 3.86 each (25.7 %), where one share pays every leg 9.43 (62.87 %). The
-/// first market's winners took 30 KAS first come. The attack (apply the notes of one row first) succeeds.
+/// IR5-2 (medium), the first door, refused. In the review's book (`merged_book`) cp0's note of two legs asks 30 KAS and
+/// is applied first. `KpfResApplyLeftManyBilateral` now reads the note's own move as the payer of one leg does: the rows
+/// R keeps on the legs' side, 20 units entered at 200 KAS, would ask 30 KAS at the note's move of 15 %, and R holds 5.32
+/// KAS free after the note. It pays nothing and calls R; cp1's and cp2's notes are claims too, and every claim is paid
+/// one share of what R holds, cp0's (two legs) twice cp1's. As built cp0 was paid 30 KAS whole, cp1 and cp2 3.46 each.
 #[test]
-fn ir5_2_notes_of_another_markets_row_are_paid_first_come() {
+fn ir5_2_a_merged_note_of_two_legs_takes_one_share_refused() {
+    let w = world();
+    let (rl, notes) = merged_book(&w, 0, 12_000);
+    let (note, legs) = &notes[0];
+    // The model: after both legs leave and the note's coins come in, its own move calls R.
+    let mut left = rl.s;
+    for l in legs {
+        left = leave(&left, SIDE_B, l).unwrap().0;
+    }
+    let came = note.value as i64 - NOTE_LEAST;
+    assert!(own_move_calls_legs(&Reserve { held: left.held + came, ..left }, SIDE_B, legs, note.s.asked), "the note of two legs is called by its own move");
+    let (sg, a, rc) = apply_e(&w, &rl, note, legs, 12_050);
+    let most = stack::deepest("KpfResApplyLeftManyBilateral (a note of two legs whose own move calls its reserve)", &sg);
+    assert_eq!((a.paid, rc.s.called), (0, CALLED), "the note of two legs pays nothing and calls R");
+    let (c0, _) = a.claim.expect("its claim");
+    let mut claims = vec![find(&w, &sg, &c0.hash(), c0, 7_300)];
+    let (paid, more, rc) = apply_all(&w, rc, &notes[1..], 12_051);
+    assert_eq!(paid, vec![0, 0], "cp1's and cp2's notes are claims of the called reserve");
+    claims.extend(more);
+    assert_eq!((rc.s.owed, rc.s.called), (60 * KAS, CALLED));
+    let pool = rc.s.held;
+    let (shares, _) = share_all(&w, rc, &claims, 12_060);
+    assert_eq!(shares[1], shares[2], "cp1 and cp2 alike");
+    assert!((shares[0] - 2 * shares[1]).abs() <= 2, "cp0's two legs twice one leg's share: {shares:?}");
+    assert!(shares.iter().sum::<i64>() <= pool && pool - shares.iter().sum::<i64>() <= 3, "every claim one share of all R holds");
+    assert_eq!(shares[1], (15 * KAS as i128 * pool as i128 / (60 * KAS) as i128) as i64, "one share of {} KAS over 60", kas(pool));
+    println!("IR5-2 (merge) refused: cp0's note of two legs calls R (stack {most}); shares {} KAS for cp0, {} for cp1 and for cp2 (as built 30 whole, 3.46, 3.46)", kas(shares[0]), kas(shares[1]));
+}
+
+/// IR5-2 (medium), the second door, refused. R (B's) at its gate for four legs of 100 KAS (34.52 KAS), short against cp0
+/// and cp1 in a first market and cp2 and cp3 in a second, each long 10 at 10. Both markets move 15 % the wrong way for
+/// R. cp0's note is applied first: the rows R keeps on its side, 10 units of the first market and 20 of the second,
+/// entered at 300 KAS, would ask 45 KAS at its move; R holds 20.32 free after it. It pays nothing and calls R: every
+/// note is a claim, and each of the four is paid one share, 9.43 KAS (62.87 %). As built the first market's two notes
+/// were paid 15 KAS whole and the second's 3.86 each.
+#[test]
+fn ir5_2_notes_of_another_markets_row_take_one_share_refused() {
     let w = world();
     let n = 10 * SC;
     let gate = 4 * 863_000_000;
@@ -366,32 +416,109 @@ fn ir5_2_notes_of_another_markets_row_are_paid_first_come() {
     }
     assert_eq!((r.r.s.rows[0].net, r.r.s.rows[1].net), (-2 * n, -2 * n), "two rows of two legs");
     assert_eq!(rows_need(&r.r.s), Some(gate), "the gate over every row: 34.52 KAS");
+    let mut rl = r.r.clone();
     let mut notes = vec![];
     for (i, pos) in ps.iter().enumerate() {
         let i = i as u32;
-        let (_, live, _, en) = stated_at(&w, pos, KIND_POSITION_CLOSE, SIDE_A, &[P11_5], T0, 12_130 + 4 * i);
+        let (_, live, en, again) = stated_shown(&w, pos, &rl, KIND_POSITION_CLOSE, SIDE_A, &[P11_5], T0, 12_130 + 4 * i);
+        rl = again;
         let (_, note) = applied(&w, &live, &en, 12_131 + 4 * i);
         notes.push((note, pos.s.x.legs.clone()));
     }
-    let (paid, claims, rc) = apply_all(&w, r.r.clone(), &notes, 12_150);
-    assert_eq!(paid, vec![15 * KAS, 15 * KAS, 0, 0], "the first row's two notes paid whole, first come");
-    assert_eq!(rc.s.called, CALLED);
-    let (shares, _) = share_all(&w, rc.clone(), &claims, 12_160);
-    assert_eq!(shares, vec![386_000_000, 386_000_000], "the second row's winners share 7.72 KAS");
-    // The same book in one row: the first note calls R, every leg one share (rebuild C's own test, ir2_4: 9.43 KAS).
-    println!("IR5-2 (rows): the first market's two notes paid {} KAS each whole; the second market's {} KAS each (one share would be 9.43)", kas(paid[0]), kas(shares[0]));
+    let (sg, a, rc) = apply_e(&w, &rl, &notes[0].0, &notes[0].1, 12_150);
+    let most = stack::deepest("KpfResApplyLeftBilateral (a note whose move, taken by its reserve's other market, calls it)", &sg);
+    assert_eq!((a.paid, rc.s.called), (0, CALLED), "the first market's first note calls R");
+    let (c0, _) = a.claim.expect("its claim");
+    let mut claims = vec![find(&w, &sg, &c0.hash(), c0, 7_300)];
+    let (paid, more, rc) = apply_all(&w, rc, &notes[1..], 12_151);
+    assert_eq!(paid, vec![0, 0, 0], "every note a claim");
+    claims.extend(more);
+    assert_eq!(rc.s.held, gate + 4 * 80_000_000, "R holds 37.72 KAS");
+    let (shares, _) = share_all(&w, rc, &claims, 12_160);
+    assert_eq!(shares, vec![943_000_000; 4], "one share each: 9.43 KAS, whatever the market");
+    println!("IR5-2 (rows) refused: the first note calls R (stack {most}); each of the four claims, of two markets, paid {} KAS (as built 15, 15, 3.86, 3.86)", kas(shares[0]));
 }
 
-// ---------------------------------------------------------------- IR5-3: the bond's cap is the stater's option
-
-/// IR5-3 (medium). A market listed at ten times its index (decision 8): a limit of 100 KAS a unit for an index of 10. R
-/// (B's) holds 20 KAS and backs B short 10 at 10; A is long in the position with 10 KAS. A lies: its own close at the
-/// limit, 100, asks R 900 KAS. Showing R (rebuild C's cap) its bond would be 4 KAS; A leaves R unshown and posts 180 KAS
-/// (1,800 at a bond rate of 10,000), which the script takes. A dispute must post as much: a disputer holding 100 KAS
-/// cannot dispute it. Undisputed, the lie's note calls R and its claim takes all R holds, 20.8 KAS: a defender must find
-/// 180 KAS (8.7 times what the lie can take) where the cap meant 4. The attack succeeds.
+/// IR5-2, the honest path: a reserve that can pay. The review's merged book with R holding 60 KAS more than its gate
+/// (94.52 KAS): cp0's note of two legs asks 30 KAS, and R would still hold 65.32 KAS free, more than the 30 its other
+/// legs would ask at that move: paid whole, then cp1's and cp2's, and R is never called.
 #[test]
-fn ir5_3_a_liar_leaves_the_reserve_unshown_and_raises_the_disputes_bond() {
+fn checked_a_note_of_two_legs_of_a_reserve_that_can_pay_is_paid_whole() {
+    let w = world();
+    let (rl, notes) = merged_book(&w, 60 * KAS, 12_500);
+    let (sg, a, rc) = apply_e(&w, &rl, &notes[0].0, &notes[0].1, 12_550);
+    let most = stack::deepest("KpfResApplyLeftManyBilateral (a note of two legs paid whole)", &sg);
+    assert_eq!((a.paid, rc.s.called), (30 * KAS, 0), "paid whole");
+    assert_eq!(paid_to(&sg, &xk(&w.cp[0])), 30 * KAS);
+    let (paid, claims, rc) = apply_all(&w, rc, &notes[1..], 12_551);
+    assert_eq!((paid, claims.len(), rc.s.called), (vec![15 * KAS, 15 * KAS], 0, 0), "every note paid whole, R never called");
+    println!("checked: a reserve that can pay pays a note of two legs whole (stack {most}), then the rest; R holds {} KAS after", kas(rc.s.held));
+}
+
+/// IR5-2, a reserve hedged across markets, and what the rule costs one that is not. R (B's) at its gate for two legs of
+/// 100 KAS (17.26 KAS): short 10 at 10 against cp0 in a first market, and in a second market long 10 at 10 against cp1
+/// (hedged) or short 10 at 10 against cp1 (not). The first market moves 15 % the wrong way for R: cp0's note asks 15 KAS
+/// and R would hold 3.06 KAS free after it. Hedged, the second market's row is on the other side and is not counted:
+/// paid whole. Not hedged, the second market's row would ask 15 KAS more at that move: the note calls R, which could
+/// pay it (the second market has not moved). Anyone then brings R back before any share, and the claim is paid whole:
+/// the limit told before signing.
+#[test]
+fn checked_a_reserve_hedged_across_markets_pays_whole() {
+    let w = world();
+    let n = 10 * SC;
+    let gate = 2 * 863_000_000;
+    let (t1, t2) = (w.tpl(), tpl2(&w));
+    for (k, hedged) in [(12_600u32, true), (12_700u32, false)] {
+        let r0 = open(&w, &w.b, gate, k);
+        let long = place(&w, &order(&t1, &w.cp[0], None, 1, n, P10, 10 * KAS), k + 1);
+        let short = place(&w, &order(&t1, &w.b, Some(&r0), 2, n, P10, 0), k + 2);
+        let e1 = enter_at(&w, &t1, &long, &short, None, Some((&r0, 0)), n, P10, k + 3);
+        let r1 = Opened { r: e1.rb.clone().unwrap(), seed: r0.seed };
+        let r2 = if hedged {
+            let long = place(&w, &order(&t2, &w.b, Some(&r1), 1, n, P10, 0), k + 4);
+            let short = place(&w, &order(&t2, &w.cp[1], None, 2, n, P10, 10 * KAS), k + 5);
+            enter_at(&w, &t2, &long, &short, Some((&r1, 1)), None, n, P10, k + 6).ra.unwrap()
+        } else {
+            let long = place(&w, &order(&t2, &w.cp[1], None, 1, n, P10, 10 * KAS), k + 4);
+            let short = place(&w, &order(&t2, &w.b, Some(&r1), 2, n, P10, 0), k + 5);
+            enter_at(&w, &t2, &long, &short, None, Some((&r1, 1)), n, P10, k + 6).rb.unwrap()
+        };
+        assert_eq!((r2.s.rows[1].net, r2.s.held), (if hedged { n } else { -n }, gate));
+        let (_, live, en, r3) = stated_shown(&w, &e1.pos, &r2, KIND_POSITION_CLOSE, SIDE_A, &[P11_5], T0, k + 7);
+        let (_, note) = applied(&w, &live, &en, k + 8);
+        assert_eq!(note.s.asked, 15 * KAS);
+        let (sg, a, r4) = apply_e(&w, &r3, &note, &e1.pos.s.x.legs, k + 9);
+        if hedged {
+            assert_eq!((a.paid, r4.s.called), (15 * KAS, 0), "hedged: paid whole");
+            assert_eq!(paid_to(&sg, &xk(&w.cp[0])), 15 * KAS);
+        } else {
+            assert_eq!((a.paid, r4.s.called), (0, CALLED), "not hedged: the second market's row counted at the first's move");
+            assert!(brought_back(&r4.s).is_ok(), "R holds what its claim asks and no share was paid");
+            let fb = coin(&w.f, k + 10);
+            let (bb, back) = eb::back_behind(&w.lib, &r4, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &fb)).expect("brought back");
+            let bsg = ok("R brought back by anyone", &bb, &w.keys);
+            let r5 = find(&w, &bsg, &back.hash(), back, 7_000);
+            assert_eq!(r5.s.called, 0);
+            let (c, _) = a.claim.expect("the claim");
+            let cl = find(&w, &sg, &c.hash(), c, 7_300);
+            let (csg, ca, _) = apply_e(&w, &r5, &cl, &[], k + 11);
+            assert_eq!((ca.paid, paid_to(&csg, &xk(&w.cp[0]))), (15 * KAS, 15 * KAS), "the claim paid whole once R is back");
+        }
+    }
+    println!("checked: a reserve hedged across markets pays the note whole; one short in both is called by one market's move, brought back by anyone, and the claim paid whole");
+}
+
+// ---------------------------------------------------------------- IR5-3: the bond's cap is no stater's option
+
+/// IR5-3 (medium), refused. A market listed at ten times its index (decision 8): a limit of 100 KAS a unit for an index
+/// of 10. R (B's) holds 20 KAS and backs B short 10 at 10; A is long in the position with 10 KAS. A lies: its own close
+/// at the limit, 100, asks R 900 KAS. As built A left R unshown and posted 180 KAS (1,800 at a bond rate of 10,000), and a
+/// disputer holding 100 KAS could not dispute it. Now a side's own statement whose note asks the other side's reserve
+/// more than the position's bond counts shows that reserve: the model refuses the close unshown, and the engine refuses
+/// the statement unshown whatever its bond, the nominal ask's 180 KAS or the capped 4. Shown, its bond is 4 KAS, and the
+/// disputer of 100 KAS disputes it.
+#[test]
+fn ir5_3_a_liar_leaves_the_reserve_unshown_refused() {
     let w = world();
     let n = 10 * SC;
     let tpl = BilateralTerms { price_max: 10 * P10, ..w.tpl() };
@@ -402,46 +529,38 @@ fn ir5_3_a_liar_leaves_the_reserve_unshown_and_raises_the_disputes_bond() {
     let e = enter_at(&w, &tpl, &long, &short, None, Some((&r0, 0)), n, P10, 12_203);
     let (pos, r) = (e.pos, e.rb.unwrap());
     let held = pos.value as i64;
-    // With R shown, the bond is capped by what R holds: 4 KAS.
-    let (st_shown, _, en_shown) = pos.s.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[pm], T0, held, &r.s).unwrap();
-    assert_eq!((en_shown.note.asked, st_shown.bond), (900 * KAS, 4 * KAS), "the cap: twice the rate of R's 20 KAS");
-    // A leaves R unshown: 180 KAS, taken by the engine.
-    let (sg, live, _tk, en) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, &[pm], T0, 12_204);
-    assert_eq!((en.note.asked, live.s.bond), (900 * KAS, 180 * KAS), "unshown: twice the rate of the nominal ask");
-    assert!(!sg.tx.inputs.iter().any(|i| i.previous_outpoint == r.op), "R is not an input: the cap is not applied");
-    let thick = Either { x: Bilateral { bond_bps: 10_000, ..pos.s.x.clone() }, ..pos.s.clone() };
-    let at_most = thick.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, en.note.side, en.note.asked, &xk(&w.a));
-    assert_eq!(at_most, 1_800 * KAS, "1,800 KAS at a bond rate of 10,000");
-    // A dispute posts the statement's bond: a disputer of 100 KAS cannot; one of 1,000 KAS can.
-    let poor = coin_of(&w.c, 12_205, 100 * KAS);
-    let cannot = match tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), 2, w.payer(&w.c, &poor)) {
-        Err(_) => true,
-        Ok((b, _)) => b.sign(&w.keys).map(|sg| !kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok()).unwrap_or(true),
-    };
-    assert!(cannot, "a disputer of 100 KAS cannot post a bond of 180");
-    let rich = coin(&w.c, 12_206);
-    let (b, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), 2, w.payer(&w.c, &rich)).expect("a dispute of 1,000 KAS");
-    let dsg = ok("a dispute posting 180 KAS", &b, &w.keys);
-    assert_eq!(nth(&dsg, 0, q, 0).value as i64 - live.value as i64, 180 * KAS, "the dispute posts what the liar chose");
-    // Undisputed, the lie stands: its note calls R, and its one claim takes all R holds.
-    let (_, note) = applied(&w, &live, &en, 12_207);
-    let (sa, a, rc) = apply_e(&w, &r, &note, &pos.s.x.legs, 12_208);
-    assert_eq!((a.paid, rc.s.called), (0, CALLED));
-    let (c, _) = a.claim.unwrap();
-    let cl = find(&w, &sa, &c.hash(), c, 7_300);
-    let (_, sp, _) = share(&w, &rc, &cl, 12_209);
-    assert_eq!(sp.paid, rc.s.held, "the lie takes all R holds");
-    assert_eq!(sp.paid, 20 * KAS + 80_000_000);
-    println!("IR5-3: a lie that can take {} KAS stakes {} KAS unshown ({} shown); a disputer must post {} KAS", kas(sp.paid), kas(live.s.bond), kas(st_shown.bond), kas(live.s.bond));
+    let why = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[pm], T0, held).expect_err("the model refuses the close unshown").to_string();
+    assert!(why.contains("IR5-3"), "{why}");
+    assert_eq!(pos.s.end_shows(KIND_POSITION_CLOSE, SIDE_A, &[pm], T0, held), Some(SIDE_B), "it shows B's reserve");
+    let (st_shown, tk, en) = pos.s.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[pm], T0, held, &r.s).unwrap();
+    assert_eq!((en.note.asked, st_shown.bond), (900 * KAS, 4 * KAS), "the cap: twice the rate of R's 20 KAS");
+    // The attack as built: R unshown, the bond of the nominal ask.
+    let lie = Statement { bond: pos.s.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, en.note.side, en.note.asked, &xk(&w.a)), ..st_shown };
+    assert_eq!(lie.bond, 180 * KAS);
+    let script = w.script("KpfBiStateBehind");
+    let f = coin(&w.a, 12_204);
+    refused("IR5-3: A's lie with R unshown and the nominal ask's bond of 180 KAS", &eb::state_behind(&w.lib, &pos, &script, &lie, &tk.said(), en.note.side, en.note.asked, w.payer(&w.a, &f)).unwrap(), &w.keys, 1);
+    refused("IR5-3: A's lie with R unshown and the capped bond of 4 KAS", &eb::state_behind(&w.lib, &pos, &script, &st_shown, &tk.said(), en.note.side, en.note.asked, w.payer(&w.a, &f)).unwrap(), &w.keys, 1);
+    // Shown: 4 KAS, and a disputer of 100 KAS posts it.
+    let (sg, live, _, _) = stated_shown(&w, &pos, &r, KIND_POSITION_CLOSE, SIDE_A, &[pm], T0, 12_205);
+    let most = stack::deepest("KpfBiStateBehind (a side's own close showing its note's reserve, as it must)", &sg);
+    assert_eq!(live.s.bond, 4 * KAS);
+    let poor = coin_of(&w.c, 12_206, 100 * KAS);
+    let (b, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), 2, w.payer(&w.c, &poor)).expect("a dispute of 100 KAS");
+    let dsg = ok("a disputer of 100 KAS disputes the lie", &b, &w.keys);
+    assert_eq!(nth(&dsg, 0, q, 0).value as i64 - live.value as i64, 4 * KAS, "the dispute posts 4 KAS");
+    println!("IR5-3 refused: a lie asking R 900 KAS stakes {} KAS showing R, as it must (stack {most}); unshown, 180 KAS and 4 KAS both refused; a disputer of 100 KAS disputes it", kas(live.s.bond));
 }
 
-/// IR5-3 (medium), its second part. The cap reads what the note's reserve holds when the statement lands, not when its
-/// note is paid. R (B's) holds 10 KAS and backs B short 10 at 10 against A, and long 10 at 10 against C (its row set
-/// off). At 20 A's true close asks R 100 KAS; showing R it stakes 2 KAS (`ends_by_shown`; the script's words: "no more
-/// than it holds, which is the most its note can be paid"). C's loss of 100 KAS then comes into R by C's own close; A's note is paid
-/// 100 KAS whole, ten times what its bond counted. A stater picks the moment: before coins it knows are coming.
+/// IR5-3 (medium), its second part: told, not built. The cap reads what the note's reserve holds when the statement
+/// lands, not when its note is paid. R (B's) holds 10 KAS and backs B short 10 at 10 against A, and long 10 at 10 against
+/// C (its row set off). At 20 A's true close asks R 100 KAS; showing R it stakes 2 KAS. C's loss of 100 KAS then comes
+/// into R by C's own close; A's note is paid 100 KAS whole, ten times what its bond counted. A payer that held the payment
+/// to what the bond counted would need that number in the note, which no layout of a note carries (every script that
+/// writes or reads a note would change): the script's comment, the design page and the limits told before signing say
+/// it instead (docs/DESIGN-IR-CORRECTIONS.md, "As built, the corrections of review IR5").
 #[test]
-fn ir5_3_the_cap_reads_what_the_reserve_holds_before_coins_come_in() {
+fn ir5_3_coins_that_come_in_before_the_apply_pay_the_note_more_told() {
     let w = world();
     let n = 10 * SC;
     let tpl = w.tpl();
@@ -456,23 +575,18 @@ fn ir5_3_the_cap_reads_what_the_reserve_holds_before_coins_come_in() {
     let r2 = e2.ra.clone().unwrap();
     assert_eq!((r2.s.held, r2.s.rows[0].net), (10 * KAS, 0), "R holds 10 KAS, its row set off");
     // A's true close at 20 showing R: the bond counts 10 KAS of the 100 asked.
-    let f = coin(&w.a, 12_407);
-    let (b, st, _, en) = eb::end_behind_shown(&w.lib, &e1.pos, &r2, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, &[P20], T0, w.payer(&w.a, &f)).unwrap();
-    let sg = ok("A's close showing R", &b, &w.keys);
-    assert_eq!((en.note.asked, st.bond), (100 * KAS, 2 * KAS), "the cap: twice the rate of R's 10 KAS");
-    let live = nth(&sg, 0, st, (T0 + 10) as u64);
-    let r3 = find(&w, &sg, &r2.s.hash(), r2.s, r2.daa);
-    // C's own close at 20 brings its loss of 100 KAS into R.
+    let (_, live, en, r3) = stated_shown(&w, &e1.pos, &r2, KIND_POSITION_CLOSE, SIDE_A, &[P20], T0, 12_407);
+    assert_eq!((en.note.asked, live.s.bond), (100 * KAS, 2 * KAS), "the cap: twice the rate of R's 10 KAS");
+    // C's own close at 20 brings its loss of 100 KAS into R (its note asks R nothing: nothing shown).
     let (_, live_c, _, en_c) = stated_at(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_B, &[P20], T0, 12_408);
     let (_, note_c) = applied(&w, &live_c, &en_c, 12_409);
     let (_, _, r4) = apply_e(&w, &r3, &note_c, &e2.pos.s.x.legs, 12_410);
     assert!(r4.s.held >= 110 * KAS, "C's loss came in: R holds {}", kas(r4.s.held));
-    // A's note is paid whole.
     let (_, note) = applied(&w, &live, &en, 12_411);
     let (asg, a, r5) = apply_e(&w, &r4, &note, &e1.pos.s.x.legs, 12_412);
-    assert_eq!((a.paid, r5.s.called), (100 * KAS, 0), "paid whole: ten times what the bond counted");
+    assert_eq!((a.paid, r5.s.called), (100 * KAS, 0), "paid whole: ten times what the bond counted (told)");
     assert_eq!(paid_to(&asg, &xk(&w.a)), 100 * KAS);
-    println!("IR5-3 (timing): A's close staked {} KAS counting R's 10 KAS; R then held {} KAS and paid A {} KAS whole", kas(st.bond), kas(r4.s.held), kas(a.paid));
+    println!("IR5-3 (timing), told: A's close staked {} KAS counting R's 10 KAS; R then held {} KAS and paid A {} KAS whole", kas(live.s.bond), kas(r4.s.held), kas(a.paid));
 }
 
 // ---------------------------------------------------------------- checked: no drift

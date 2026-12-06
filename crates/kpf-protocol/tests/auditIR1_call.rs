@@ -216,21 +216,29 @@ fn enter(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option
 }
 
 /// The end `kind` on `side` at the price `p` (every leg's) of `t0`, by that end's own key: stated, landed ten DAA after
-/// its time, applied. The note written and the end.
+/// its time, applied. The note written and the end. The statement shows `shown`, the reserve its note asks, where one
+/// is given (review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds
+/// shows it).
 #[allow(clippy::too_many_arguments)]
-fn end_at(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, t0: i64, n: u32) -> (OLive<EitherNote>, EitherEnd) {
+fn end_shown_at(w: &W, pos: &OLive<Either>, shown: Option<&OLive<Reserve>>, kind: i64, side: i64, p: i64, t0: i64, n: u32) -> (OLive<EitherNote>, EitherEnd) {
     let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&st_key);
     let f = coin(who, n);
-    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, t0, w.payer(who, &f)).expect("a statement");
+    let script = w.script(pos.s.named("KpfBiStateBehind"));
+    let (b, st, _, e) = match shown {
+        Some(r) => eb::end_behind_shown(&w.lib, pos, r, &script, kind, side, &vec![p; pos.s.x.legs.len()], t0, w.payer(who, &f)),
+        None => eb::end_behind(&w.lib, pos, &script, kind, side, p, t0, w.payer(who, &f)),
+    }
+    .expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     let live = nth(&sg, 0, st, (t0 + 10) as u64);
     let f = coin(&w.f, n + 1);
     let sa = ok("a statement applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
     (find(w, &sa, &e.note.hash(), e.note, (t0 + 700) as u64), e)
 }
-fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLive<EitherNote>, EitherEnd) {
-    end_at(w, pos, kind, side, p, T0, n)
+/// The end at `T0` showing `r`, the reserve its note asks (review IR5-3).
+fn end_r(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, kind: i64, side: i64, p: i64, n: u32) -> (OLive<EitherNote>, EitherEnd) {
+    end_shown_at(w, pos, Some(r), kind, side, p, T0, n)
 }
 
 /// A note applied to its reserve by the payer of its legs' number: the transaction, what the model says, the reserve.
@@ -265,7 +273,7 @@ fn called_book(w: &W, k: u32) -> (Vec<OLive<Either>>, OLive<EitherNote>, OLive<R
         r = Opened { r: e.rb.clone().unwrap(), seed: r.seed };
         ps.push(e.pos);
     }
-    let (note, _) = end(w, &ps[0], KIND_POSITION_CLOSE, SIDE_A, P13, k + 10);
+    let (note, _) = end_r(w, &ps[0], &r.r, KIND_POSITION_CLOSE, SIDE_A, P13, k + 10);
     let (s1, a1, rl) = apply_e(w, &r.r, &note, &ps[0].s.x.legs, k + 12);
     assert_eq!((a1.paid, rl.s.called, rl.s.owed), (0, CALLED, 30 * KAS), "B's note calls R: nothing paid, the whole 30 KAS a claim");
     let (cb, _) = a1.claim.unwrap();
@@ -322,7 +330,7 @@ fn ir1_1_no_signature_opens_the_sweep_refused() {
     let e2 = enter(&w, &long, &short, None, Some(&oy), n, P10, 7_107);
     let y = e2.rb.clone().unwrap();
     // At 15: Y's owner closes with X; X's note calls X; Y's long leg leaves with 50 KAS owed to it.
-    let (note, _) = end(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, P15, 7_110);
+    let (note, _) = end_r(&w, &e1.pos, &x, KIND_POSITION_CLOSE, SIDE_A, P15, 7_110);
     let legs1 = e1.pos.s.x.legs.clone();
     let (s1, a1, xc) = apply_e(&w, &x, &note, &legs1, 7_112);
     assert_eq!((a1.paid, xc.s.called), (0, CALLED));
@@ -334,7 +342,7 @@ fn ir1_1_no_signature_opens_the_sweep_refused() {
     let (_, _, y) = apply_e(&w, &y, &pn, &legs1, 7_113);
     assert_eq!(owed_to(&y.s), 50 * KAS);
     // C closes with Y at 15: Y's note asks 50 KAS of what Y holds free, and calls Y.
-    let (note2, _) = end(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_A, P15, 7_114);
+    let (note2, _) = end_r(&w, &e2.pos, &y, KIND_POSITION_CLOSE, SIDE_A, P15, 7_114);
     let legs2 = e2.pos.s.x.legs.clone();
     let (s3, a3, yc) = apply_e(&w, &y, &note2, &legs2, 7_116);
     assert_eq!((a3.paid, yc.s.called), (0, CALLED));
@@ -423,7 +431,7 @@ fn ir1_1_the_owner_withdraws_while_owed() {
     let e = enter(&w, &long, &short, Some(&oy), Some(&ox), n, P10, 7_154);
     let (y, x) = (e.ra.clone().unwrap(), e.rb.clone().unwrap());
     let legs = e.pos.s.x.legs.clone();
-    let (note, _) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, P15, 7_155);
+    let (note, _) = end_r(&w, &e.pos, &x, KIND_POSITION_CLOSE, SIDE_A, P15, 7_155);
     let (s1, a1, xc) = apply_e(&w, &x, &note, &legs, 7_157);
     assert_eq!((a1.paid, xc.s.called), (0, CALLED), "X cannot pay 50 KAS: called");
     let (pn, _) = a1.payee_note.unwrap();
@@ -670,7 +678,7 @@ fn ir1_c_doors_that_held() {
         refused(what, &eb::state_behind_shown(&w.lib, pos, &w.script("KpfBiStateBehind"), &st3f, &tk3.said(), e3.note.side, e3.note.asked, shown, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
     }
     // A close of C's own side (in the position) stated by F with R shown.
-    let (st4, tk4, e4) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P13], T0, pos.value as i64).unwrap();
+    let (st4, tk4, e4) = pos.s.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[P13], T0, pos.value as i64, &rl.s).unwrap();
     let st4f = Statement { stater_key: xk(&w.f), ..st4 };
     assert!(pos.s.closed_by_anyone(SIDE_A, &[P13], T0, pos.value as i64, xk(&w.f), &rl.s).is_err(), "the model refuses a stranger's close of a side in the position");
     let f = coin(&w.f, 7_521);

@@ -3,16 +3,17 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/either/manifest.json:
 //! `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 916, `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 3,365,
-//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,139, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
-//! 1,703, `KpfResApplyLeftBilateral` 2,940, `KpfResWithdrawBilateral` 1,926, `KpfBiDepositBehind` 589,
-//! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,151, `KpfBiAnswerCloseLegsBehind` 2,961,
-//! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 5,070,
+//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,157, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
+//! 1,703, `KpfResApplyLeftBilateral` 3,867, `KpfResWithdrawBilateral` 1,926, `KpfBiDepositBehind` 589,
+//! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,169, `KpfBiAnswerCloseLegsBehind` 2,961,
+//! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 6,229,
 //! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,517,
-//! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 6,793,
+//! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 7,739,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side
 //! `KpfResTakeHandOver` 3,368, `KpfBiHandOverBehind` 1,710, `KpfOfferTakeBehind` 2,033; of a called reserve
-//! `KpfResCallPayBilateral` 2,181. Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them, and
-//! rebuild C ("As built, rebuild C") twelve.
+//! `KpfResCallPayBilateral` 2,181. Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them,
+//! rebuild C ("As built, rebuild C") twelve, and the corrections of review IR5 ("As built, the corrections of review IR5")
+//! five: the three payers and the two statements.
 //! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;

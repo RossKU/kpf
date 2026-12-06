@@ -290,6 +290,14 @@ struct Runtime {
     /// The copies each transaction the loop sent wrote, by its id (review IR3-4: a copy taken by the loop's own waiting
     /// transaction is followed to the one it wrote, never replaced).
     wrote: RefCell<HashMap<TransactionId, Vec<LibScript>>>,
+    /// The loop's own sends not yet seen landed, in the order sent (review IR5-1). One that left the node and cannot land
+    /// gives back what it took, and so does every send chained on it (`forget`); a coin is spent only while a send of
+    /// these spends it, and a change is offered only while the send that writes it has not left the node.
+    sent: RefCell<Vec<Transaction>>,
+    /// The sends given back (`forget`): a dispute of them kept in the loop's state is never sent again unchanged.
+    given_back: RefCell<HashSet<TransactionId>>,
+    /// The bound of a dispute's bond the loop last said, where `--bond-max` is not given (review IR5-3).
+    bound_said: std::cell::Cell<Option<i64>>,
 }
 
 impl Watch {
@@ -746,10 +754,20 @@ fn coins(w: &Watch, node: &mut N) -> R<Vec<KeyUtxo>> {
 /// round is chained on it, as on its change), else the folder `--scripts` (a copy's file, `...-script-NAME.json`), or
 /// found at the node.
 fn script(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N) -> R<LibScript> {
-    if let Some((r, c)) = w.rt.copies.borrow().get(&(*lib, name)) {
-        if *r == w.rt.round.get() {
-            return Ok(c.clone());
+    let chained = w.rt.copies.borrow().get(&(*lib, name)).filter(|(r, _)| *r == w.rt.round.get()).map(|(_, c)| c.clone());
+    // (Review IR5-1: chained only where needed. Found at the node, a copy that no waiting send of the loop spends is taken
+    // first, one of the four `library create` writes, so that a send that loses its race takes no other with it.)
+    if node.is_some() && !w.a.has("scripts") {
+        let skip: Vec<TransactionOutpoint> = w.rt.spent.borrow().iter().copied().collect();
+        if chained.is_some() || !skip.is_empty() {
+            if let Some(c) = fresh_copy(w, lib, name, node, &skip) {
+                println!("script {name}: the copy at {}:{}, found at the node (none of the loop's waiting sends spends it)", c.op.transaction_id, c.op.index);
+                return Ok(c);
+            }
         }
+    }
+    if let Some(c) = chained {
+        return Ok(c);
     }
     let mut s = w.a.with_only(&["node", "network"]);
     if let Some(d) = w.a.get("scripts") {
@@ -760,6 +778,20 @@ fn script(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N) -> R<LibS
         s.set("script", &f.display().to_string());
     }
     crate::bilateral_cmds::script_in(&s, lib, name, node, w.net)
+}
+
+/// A copy of `name` at the node that neither a send of the loop in `skip` nor, where the node says it, another waiting
+/// transaction spends (review IR5-1). `None` where the library holds no such copy at the node this moment.
+fn fresh_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, skip: &[TransactionOutpoint]) -> Option<LibScript> {
+    let n = node.as_mut()?;
+    let at = p2sh_address(tb::code_of(name).ok()?, w.net);
+    let taken = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
+    let free: Vec<_> = n.utxos(&[at]).ok()?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*lib) && !skip.contains(&u.op) && !taken.contains(&format!("{}:{}", u.op.transaction_id, u.op.index))).collect();
+    if free.is_empty() {
+        return None;
+    }
+    let u = &free[crate::node::pick(free.len()) % free.len()];
+    Some(LibScript { s: name, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa })
 }
 
 /// The arguments the sends of the loop are finished with: the node, the submission, where files go, the fee's flags
@@ -795,6 +827,7 @@ fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Boun
     let id = sg.tx.id();
     w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
     w.rt.change.borrow_mut().extend(change_of(w, &sg));
+    w.rt.sent.borrow_mut().push(sg.tx.clone());
     let mut wrote = vec![];
     for m in made {
         if let Made2::Script(i, name) = m {
@@ -1024,6 +1057,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             retry.push((now + RETRY_DAA) as u64);
         }
     };
+    // (Review IR5-1: where the loop's own sends stand, before anything is sent this round: one that landed is done with;
+    // one that left the node and cannot land gives back what it took, with every send chained on it.)
+    let kept: HashSet<TransactionId> = state.unwaited.iter().filter_map(crate::ocmds::Unwaited::from_json).map(|u| u.tx.id()).collect();
+    if let Err(x) = reconcile(w, node, &kept) {
+        alarms.push(format!("the loop's own sends were not looked at this round (review IR5-1): {x}"));
+        unfinished.push("the loop's own sends not looked at".into());
+    }
     // ---- 0: the loop's own statements sent and not waited for (review T36-3): landed, gone, or past their time and
     // killed; one still in its time is looked at again after it.
     if node.is_some() && !state.unwaited.is_empty() {
@@ -1033,10 +1073,22 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 alarms.push("a statement the loop sent is kept in its state in a form not read: look at it by hand (`statement kill`)".into());
                 continue;
             };
+            // (Review IR5-1: one that left the node unlanded is never sent again unchanged: its duty builds it anew this
+            // round, on a coin and a copy that stand, while its time lasts.)
+            if w.rt.given_back.borrow().contains(&u.tx.id()) {
+                println!("not sent again: the loop's transaction {} left the node and cannot land (one it was chained on left); its duty builds it anew while its time lasts (review IR5-1)", u.tx.id());
+                continue;
+            }
             let Some(n) = node.as_mut() else { break };
             match crate::ocmds::look_unwaited(n, &u) {
                 Ok(crate::ocmds::Stands::Landed) => println!("landed: the loop's statement {} stands", u.tx.id()),
-                Ok(crate::ocmds::Stands::Gone) => println!("{}", crate::ocmds::gone_said(&u)),
+                Ok(crate::ocmds::Stands::Gone) => {
+                    let back = forget(w, &[u.tx.id()]);
+                    println!("{}", crate::ocmds::gone_said(&u));
+                    if back.len() > 1 {
+                        println!("given back with it: {} send(s) of the loop chained on it (review IR5-1); their duties build them anew while their time lasts", back.len() - 1);
+                    }
+                }
                 Ok(crate::ocmds::Stands::Waiting) if now > u.deadline => match crate::ocmds::kill_late(&send_args(w), node, &u, &w.keys, w.net) {
                     Ok(true) => {}
                     // (Review T37-13: its coin is of a transaction not in a block yet: kept, and looked at again.)
@@ -1078,6 +1130,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                             Ok(_) => {
                                 println!("sent again: the loop's transaction {id} is no more among the node's waiting transactions and has not landed (review T37-6)");
                                 retry.push((now + RETRY_DAA) as u64);
+                            }
+                            // (Review IR5-1: it spends what another transaction took, or what never stood: it cannot land
+                            // as it is. It gives back what it took and is built anew by its duty this round.)
+                            Err(x) if x.contains("already spent by transaction") || x.contains("orphan") => {
+                                forget(w, &[u.tx.id()]);
+                                println!("not sent again: the loop's transaction {id} spends what another transaction took or what never stood ({x}); its duty builds it anew while its time lasts (review IR5-1)");
+                                continue;
                             }
                             Err(x) if x.contains("already") => {}
                             Err(x) => {
@@ -1133,15 +1192,26 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     let listed = pool.clone();
     // (Review IR3-2: a coin a send of the loop spent is not taken again while the node lists it; once it lists it no
     // more, it is forgotten. The change those sends wrote is taken first, until the node lists it as a coin.)
+    // (Review IR5-1: with a node, a coin is spent while a send of the loop that waits there spends it, and a change is
+    // offered while the send that writes it waits there: `reconcile` keeps them so.)
     {
         let mut spent = w.rt.spent.borrow_mut();
-        spent.retain(|o| listed.iter().any(|c| c.outpoint == *o));
+        if node.is_none() {
+            spent.retain(|o| listed.iter().any(|c| c.outpoint == *o));
+        }
         w.rt.change.borrow_mut().retain(|c| !spent.contains(&c.outpoint) && !listed.iter().any(|l| l.outpoint == c.outpoint));
     }
     // (E2: where --bond-max is not said, the largest bond a statement on what the loop watches can carry.)
     let bonds = bonds_of(w, &all);
     if !w.bond_said {
-        w.bond_max.set(bonds.iter().map(|(_, b)| *b).max().unwrap_or(0));
+        // (Review IR5-3: the default is counted from the positions the loop watches, never from a statement's own bond,
+        // and said where it changes.)
+        let b = bonds.iter().map(|(_, b)| *b).max().unwrap_or(0);
+        w.bond_max.set(b);
+        if w.jobs.contains(&"watch") && w.rt.bound_said.get() != Some(b) {
+            w.rt.bound_said.set(Some(b));
+            println!("--bond-max not given: the loop posts a price point's dispute up to {} KAS, the largest bond a statement on the positions it watches can carry (each reserve behind a side at what its file in the folder holds, else the position's pot; a statement's own bond is not counted: review IR5-3); an end or a row is disputed whatever its bond (review IR3-6)", fmt_kas(b as i128));
+        }
     } else if w.jobs.contains(&"watch") {
         // (Review IR3-6: said when the position is learnt, before any statement on it.)
         for (p, b) in bonds.iter().filter(|(_, b)| *b > w.bond_max.get()) {
@@ -1652,10 +1722,113 @@ fn coin_of(w: &Watch, pool: &mut Vec<KeyUtxo>) -> R<KeyUtxo> {
     pool.first().cloned().ok_or_else(|| "no coin of the funder is left: every coin it holds is spent by sends of the loop not in a block yet (give the funder more, or `kpf key coins --count N --each KAS`)".to_string())
 }
 
-/// The bond a lie on each watched position (or on a statement that stands in its place) could carry: a position's own
-/// bond of each side; on a position of 249 bytes, an end whose note asks a reserve behind it all that reserve holds (its
-/// file in the folder; the position's pot where it is not), stated by a key that is no side's (E2: what a note asks of a
-/// reserve not the stater's is staked at twice the bond rate); a statement's or a dispute's own bond.
+/// The coin of the funder a dispute goes on (review IR5-1): the smallest coin the node lists that no send of the loop
+/// spends and that holds `need` (the bond and the fees), so that each dispute of a round goes on a coin of its own and
+/// one that loses its race takes none of the others with it; where none does, `coin_of`'s, chained on a change.
+fn coin_for(w: &Watch, pool: &mut Vec<KeyUtxo>, need: i64) -> R<KeyUtxo> {
+    let own = {
+        let spent = w.rt.spent.borrow();
+        let change = w.rt.change.borrow();
+        pool.iter().filter(|c| !spent.contains(&c.outpoint) && !change.iter().any(|x| x.outpoint == c.outpoint) && c.amount as i64 >= need).min_by_key(|c| c.amount).cloned()
+    };
+    match own {
+        Some(c) => Ok(c),
+        None => coin_of(w, pool),
+    }
+}
+
+/// Review IR5-1: the sends `ids` of the loop left the node and cannot land. Each gives back what it took (the funder's
+/// coins it spent, its change, the copies it wrote), and so does every send chained on it, that spends what one of them
+/// wrote. The ids given back.
+fn forget(w: &Watch, ids: &[TransactionId]) -> HashSet<TransactionId> {
+    let mut gone: HashSet<TransactionId> = ids.iter().copied().collect();
+    loop {
+        let more: Vec<TransactionId> = w.rt.sent.borrow().iter().filter(|t| !gone.contains(&t.id()) && t.inputs.iter().any(|i| gone.contains(&i.previous_outpoint.transaction_id))).map(|t| t.id()).collect();
+        if more.is_empty() {
+            break;
+        }
+        gone.extend(more);
+    }
+    w.rt.sent.borrow_mut().retain(|t| !gone.contains(&t.id()));
+    w.rt.change.borrow_mut().retain(|c| !gone.contains(&c.outpoint.transaction_id));
+    w.rt.copies.borrow_mut().retain(|_, (_, c)| !gone.contains(&c.op.transaction_id));
+    w.rt.wrote.borrow_mut().retain(|t, _| !gone.contains(t));
+    w.rt.given_back.borrow_mut().extend(gone.iter().copied());
+    // (A coin is spent while a send not given back spends it.)
+    let still: HashSet<TransactionOutpoint> = w.rt.sent.borrow().iter().flat_map(|t| t.inputs.iter().map(|i| i.previous_outpoint)).collect();
+    w.rt.spent.borrow_mut().retain(|o| still.contains(o));
+    gone
+}
+
+/// Review IR5-1: where the loop's own sends stand, at a round's start (with a node). One the node holds waiting is kept.
+/// One it holds no more landed where none of the funder's coins it spent is still listed and it spends nothing of a
+/// send of the loop that has not landed: it is done with (its change, where unspent, is a coin the node lists). The
+/// others left the node unlanded. Of those, a statement or a dispute kept in the loop's state (`kept`) is looked at by
+/// step 0 (sent again, built anew where it cannot land, or killed past its time); any other is sent again as it is, and
+/// where the node refuses it as spending what another transaction took or what never stood, it gives back what it took,
+/// with every send chained on it (`forget`).
+fn reconcile(w: &Watch, node: &mut N, kept: &HashSet<TransactionId>) -> R<()> {
+    let Some(n) = node.as_mut() else { return Ok(()) };
+    let sent: Vec<Transaction> = w.rt.sent.borrow().clone();
+    if sent.is_empty() {
+        return Ok(());
+    }
+    let mut out = HashSet::new();
+    for t in &sent {
+        match n.waiting(&t.id().to_string()) {
+            Ok(true) => {}
+            Ok(false) => {
+                out.insert(t.id());
+            }
+            // (A node that does not answer the question leaves the sends as they are this round.)
+            Err(x) => {
+                println!("note: the node does not say whether it holds the loop's transaction {} ({x}): its sends are looked at again next round", t.id());
+                return Ok(());
+            }
+        }
+    }
+    if out.is_empty() {
+        return Ok(());
+    }
+    // (Listed after the question of waiting: a send that landed in between is not taken for one that left.)
+    let listed: HashSet<TransactionOutpoint> = funding_utxos(&n.utxos(&[p2pk_address(&w.funder, w.net)])?, &w.funder).iter().map(|c| c.outpoint).collect();
+    let ids: HashSet<TransactionId> = sent.iter().map(|t| t.id()).collect();
+    let (mut landed, mut left) = (HashSet::new(), vec![]);
+    for t in sent.iter().filter(|t| out.contains(&t.id())) {
+        let on_unlanded = t.inputs.iter().any(|i| ids.contains(&i.previous_outpoint.transaction_id) && !landed.contains(&i.previous_outpoint.transaction_id));
+        if on_unlanded || t.inputs.iter().any(|i| listed.contains(&i.previous_outpoint)) {
+            left.push(t.clone());
+        } else {
+            landed.insert(t.id());
+        }
+    }
+    w.rt.sent.borrow_mut().retain(|t| !landed.contains(&t.id()));
+    w.rt.change.borrow_mut().retain(|c| !landed.contains(&c.outpoint.transaction_id));
+    for t in left {
+        let id = t.id();
+        if kept.contains(&id) || w.rt.given_back.borrow().contains(&id) {
+            continue;
+        }
+        match n.submit(&kpf_protocol::tx::rpc_json(&t)) {
+            Ok(_) => println!("sent again: the loop's transaction {id} left the node unlanded (review IR5-1)"),
+            Err(x) if x.contains("already spent by transaction") || x.contains("orphan") => {
+                let back = forget(w, &[id]);
+                println!("given back: the loop's transaction {id} left the node and spends what another transaction took or what never stood ({x}); {} send(s) of the loop give back what they took (review IR5-1)", back.len());
+            }
+            Err(x) if x.contains("already") => {}
+            Err(x) => println!("note: the loop's transaction {id} left the node unlanded and was not sent again ({x}): looked at again next round"),
+        }
+    }
+    let still: HashSet<TransactionOutpoint> = w.rt.sent.borrow().iter().flat_map(|t| t.inputs.iter().map(|i| i.previous_outpoint)).collect();
+    w.rt.spent.borrow_mut().retain(|o| still.contains(o));
+    Ok(())
+}
+
+/// The bond a lie on each watched position (or on a statement that stands in its place, counted as its position) could
+/// carry: a position's own bond of each side; on a position of 249 bytes, an end whose note asks a reserve behind it all
+/// that reserve holds (its file in the folder; the position's pot where it is not), stated by a key that is no side's (E2:
+/// what a note asks of a reserve not the stater's is staked at twice the bond rate, no more than that reserve holds:
+/// review IR5-3). A statement's or a dispute's own bond is not counted (review IR5-3): no stater sets the bound.
 fn bonds_of(w: &Watch, all: &[Entry]) -> Vec<(String, i64)> {
     use kpf_protocol::either::EitherObj;
     let held = |sid: &[u8; 32]| all.iter().find_map(|en| match &en.l.obj {
@@ -1663,27 +1836,24 @@ fn bonds_of(w: &Watch, all: &[Entry]) -> Vec<(String, i64)> {
         _ => None,
     });
     let stranger = [0xffu8; 32];
+    let either_bound = |p: &kpf_protocol::either::Either| {
+        let mut b = 0;
+        for side in [SIDE_A, SIDE_B] {
+            for ns in [SIDE_A, SIDE_B] {
+                let asked = if p.behind(ns) { held(&p.sid_of(ns)).unwrap_or(p.pot()) } else { p.pot() };
+                let x = p.bond_of_end(kpf_protocol::bilateral::KIND_POSITION_CLOSE, side, ns, asked, &stranger);
+                if x != i64::MAX {
+                    b = b.max(x);
+                }
+            }
+        }
+        b
+    };
     let mut v = vec![];
     for en in all.iter().filter(|en| is_watched(w, &en.l.obj)) {
         let b = match &en.l.obj {
-            BilateralObj::Position(x) => x.bond_of(SIDE_A).max(x.bond_of(SIDE_B)),
-            BilateralObj::Statement { st, .. } => st.bond,
-            BilateralObj::Pointed { q, .. } => q.st.bond,
-            BilateralObj::Either(EitherObj::Position(p)) => {
-                let mut b = 0;
-                for side in [SIDE_A, SIDE_B] {
-                    for ns in [SIDE_A, SIDE_B] {
-                        let asked = if p.behind(ns) { held(&p.sid_of(ns)).unwrap_or(p.pot()) } else { p.pot() };
-                        let x = p.bond_of_end(kpf_protocol::bilateral::KIND_POSITION_CLOSE, side, ns, asked, &stranger);
-                        if x != i64::MAX {
-                            b = b.max(x);
-                        }
-                    }
-                }
-                b
-            }
-            BilateralObj::Either(EitherObj::Statement { st, .. }) => st.bond,
-            BilateralObj::Either(EitherObj::Pointed { q, .. }) => q.st.bond,
+            BilateralObj::Position(x) | BilateralObj::Statement { on: x, .. } | BilateralObj::Pointed { on: x, .. } => x.bond_of(SIDE_A).max(x.bond_of(SIDE_B)),
+            BilateralObj::Either(EitherObj::Position(p)) | BilateralObj::Either(EitherObj::Statement { on: p, .. }) | BilateralObj::Either(EitherObj::Pointed { on: p, .. }) => either_bound(p),
             _ => continue,
         };
         v.push((en.path.clone(), b));
@@ -1728,7 +1898,7 @@ fn change_of(w: &Watch, sg: &OSigned) -> Vec<KeyUtxo> {
 /// answers, and a liar answers its own lie unless the watch is first.
 #[allow(clippy::too_many_arguments)]
 fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l: &Loaded, on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
-    let coin = coin_of(w, pool)?;
+    let coin = coin_for(w, pool, st.bond.saturating_add(DISPUTE_FEES))?;
     let lib = l.lib;
     let said = tk.said();
     // (Review IR3-4: the copy taken by a waiting transaction is met at once, never waited for inside the round:
@@ -2048,10 +2218,15 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: 
     }
     let fits = |i: usize, o: &BilateralObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
     let (name, cands) = candidates(tx, l, others, walked)?;
+    // (Review IR5-3: a side's own statement shows the reserve its note asks, and writes it again as it was, at the
+    // script of the input it spent. Where the folder does not hold that reserve, the output is that one, not rebuilt,
+    // and nothing the loop follows.)
+    let shown_again = |i: usize| matches!(name, "KpfBiStateBehind" | "KpfBiStateLegsBehind") && tx.inputs.iter().any(|x| pushes(&x.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| kpf_protocol::tx::p2sh_spk(&r) == tx.outputs[i].script_public_key));
     let mut out = vec![];
     for i in under {
         match cands.iter().find(|c| fits(i, c)) {
             Some(c) => out.push((i, c.clone())),
+            None if shown_again(i) => {}
             None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
         }
     }

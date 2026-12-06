@@ -97,7 +97,13 @@ fn cycle(behind_a: bool, behind_b: bool, n: i64, x: i64, p: i64, kind: i64, side
     // What the orders held and did not bring stays with their owners, or is the sender's (the tips).
     coins.keys += long.value() + short.value() - m.value;
     let pos = m.position.clone();
-    let (st, _tk, e) = pos.ends_by(kind, side, &[p], 6_500, m.value).ok()?;
+    // (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows it.)
+    let shown = pos.end_shows(kind, side, &[p], 6_500, m.value).map(|ns| if ns == SIDE_A { ra1 } else { rb1 });
+    let (st, _tk, e) = match shown {
+        Some(r) => pos.ends_by_shown(kind, side, &[p], 6_500, m.value, &r),
+        None => pos.ends_by(kind, side, &[p], 6_500, m.value),
+    }
+    .ok()?;
     assert!(st.bond > 0);
     // The statement applied: the note at the object's place, the due to the side in the position.
     let list = pos.end_outs(&e);
@@ -207,7 +213,8 @@ fn winner_in_the_position() {
     let m = either_match(&t, &long, long.value(), &short, short.value(), n, P10).expect("the match");
     let p = P10 * 112 / 100;
     assert!(m.position.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[p], 6_500, m.value).is_err(), "a winning side in the position is not liquidated");
-    let (_, _, e) = m.position.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[p], 6_500, m.value).expect("it closes by its own key while winning");
+    assert_eq!(m.position.end_shows(KIND_POSITION_CLOSE, SIDE_A, &[p], 6_500, m.value), Some(SIDE_B), "its note asks B's reserve more than the position holds: shown (review IR5-3)");
+    let (_, _, e) = m.position.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[p], 6_500, m.value, &rb).expect("it closes by its own key while winning");
     assert_eq!(e.fee, 0, "for nothing");
     assert_eq!(e.note.asked, worth(n, p, SC) - w, "its whole gain is asked of B's reserve");
     assert_eq!(e.due.map(|d| d.1), Some(rate_up(w, 500)), "its margin back to its key");
@@ -411,7 +418,7 @@ fn short_book(held: i64, prices: &[i64]) -> (Reserve, Vec<(Either, EitherEnd)>) 
         let short = order(&t, 2, Some(&r), 2, n, P10, 0, true);
         let m = either_match(&t, &long, long.value(), &short, short.value(), n, P10).expect("a match");
         r = take(&r, SIDE_B, &t.leg(n, P10), 0).expect("the take");
-        let (_, _, e) = m.position.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[*p], 6_500, m.value).expect("A closes at the market");
+        let (_, _, e) = m.position.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[*p], 6_500, m.value, &r).expect("A closes at the market, showing R");
         v.push((m.position, e));
     }
     (Reserve { held, ..r }, v)

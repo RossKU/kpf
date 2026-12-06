@@ -161,10 +161,44 @@ fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
     let o = &sg.tx.outputs[i];
     OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
 }
-fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+fn find<T: 'static>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     let spk = hash_spk(&w.lib, h);
     let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
-    nth(sg, i, s, daa)
+    let o = nth(sg, i, s, daa);
+    saw(&o);
+    o
+}
+
+// (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows that
+// reserve. The helpers show it as they last wrote it: the engine reads the state shown, and its bond counts what that
+// state holds.)
+thread_local! {
+    static SEEN: RefCell<std::collections::HashMap<[u8; 32], OLive<Reserve>>> = RefCell::new(std::collections::HashMap::new());
+}
+/// A reserve a helper wrote, kept as the last of its id.
+fn saw<T: 'static>(o: &OLive<T>) {
+    if let Some(r) = (o as &dyn std::any::Any).downcast_ref::<OLive<Reserve>>() {
+        SEEN.with(|m| m.borrow_mut().insert(r.s.sid, r.clone()));
+    }
+}
+/// The reserve of id `sid` as a helper last wrote it.
+fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
+    SEEN.with(|m| m.borrow().get(sid).cloned())
+}
+/// `Either::ends_by`, showing the note's reserve as last written where the end must (review IR5-3).
+fn ends_seen(pos: &Either, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> kpf_protocol::error::Result<(Statement, PosWithdraw, EitherEnd)> {
+    match pos.end_shows(kind, side, a, t0, held).and_then(|ns| seen(&pos.sid_of(ns))) {
+        Some(r) => pos.ends_by_shown(kind, side, a, t0, held, &r.s),
+        None => pos.ends_by(kind, side, a, t0, held),
+    }
+}
+/// `either_build::end_behind_at`, showing the note's reserve as last written where the end must (review IR5-3).
+#[allow(clippy::too_many_arguments)]
+fn end_built(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    match pos.s.end_shows(kind, side, a, t0, pos.value as i64).and_then(|ns| seen(&pos.s.sid_of(ns))) {
+        Some(r) => eb::end_behind_shown(lib, pos, &r, script, kind, side, a, t0, p),
+        None => eb::end_behind_at(lib, pos, script, kind, side, a, t0, p),
+    }
 }
 fn writes(w: &W, sg: &OSigned, h: &[u8; 32]) -> bool {
     let spk = hash_spk(&w.lib, h);
@@ -285,7 +319,7 @@ fn stated_at(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: &[i64], t0: i6
     let key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&key);
     let f = coin(who, n);
-    let (b, st, tk, e) = eb::end_behind_at(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, t0, w.payer(who, &f)).expect("a statement");
+    let (b, st, tk, e) = end_built(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, t0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     stack::deepest(pos.s.named("KpfBiStateBehind"), &sg);
     let live = nth(&sg, 0, st, (t0 + 10) as u64);
@@ -474,7 +508,7 @@ fn ir2_2_a_dust_leg_stakes_a_fifth_of_its_ask_refused_at_the_least() {
     let limit = w.market.p.price_max;
     assert_eq!(limit, 100_000_000_000_000);
     // The review's attack transaction: the close at the limit with the position's least bond, 0.2 KAS. Refused.
-    let (st, tk, en) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, e.pos.value as i64).unwrap();
+    let (st, tk, en) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, e.pos.value as i64).unwrap();
     assert_eq!(en.note.asked, 99_999_000_000, "the note asks R 999.99 KAS");
     assert_eq!(e.pos.s.x.bond_of(SIDE_A), NOTE_LEAST, "the position's base bond: the least, 0.2 KAS");
     let old = Statement { bond: NOTE_LEAST, ..st };
@@ -484,7 +518,7 @@ fn ir2_2_a_dust_leg_stakes_a_fifth_of_its_ask_refused_at_the_least() {
     let (_, live, tk, en) = stated_at(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, 8_204);
     assert_eq!(live.s.bond, 19_999_800_000, "the bond: a fifth of 999.99 KAS, 199.998 KAS");
     // At the committee's price the note asks nothing, and the bond is the base.
-    let (st10, _, e10) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, e.pos.value as i64).unwrap();
+    let (st10, _, e10) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, SIDE_A, &[P10], T0, e.pos.value as i64).unwrap();
     assert_eq!((st10.bond, e10.note.asked), (NOTE_LEAST, 0), "at the committee's price the note asks nothing; the bond is the least");
     // Undisputed: applied; R pays A 999.99 KAS, and A has its bond back at the application.
     let (sa0, note) = applied(&w, &live, &en, 8_205);
@@ -502,10 +536,13 @@ fn ir2_2_a_dust_leg_stakes_a_fifth_of_its_ask_refused_at_the_least() {
     assert!(paid_to(&sa, &xk(&w.f)) >= live.s.bond / 2, "half of A's bond to the answerer");
     // One whole unit at the limit asks 999,990 KAS: its bond would be 199,998 KAS.
     let one = Either { x: Bilateral { legs: vec![XLeg { size: SC, ..e.pos.s.x.legs[0] }], a_margin: KAS, b_counter_margin: 50_000_000, ..e.pos.s.x.clone() }, ..e.pos.s.clone() };
-    let (s1, _, e1) = one.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, one.pot()).unwrap();
-    assert_eq!((e1.note.asked, s1.bond), (99_999_000_000_000, 19_999_800_000_000));
+    // (E2's bond of the nominal ask; showing R, as such a close now must (review IR5-3), it counts no more than R holds.)
+    let n1 = one.end_note(KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, one.pot()).unwrap();
+    let b1 = one.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, n1.side, n1.asked, &xk(&w.a));
+    assert_eq!((n1.asked, b1), (99_999_000_000_000, 19_999_800_000_000));
+    assert_eq!(one.end_shows(KIND_POSITION_CLOSE, SIDE_A, &[limit], T0, one.pot()), Some(SIDE_B), "such a close shows R");
     let pstar = |g: i64, s: i64| g as f64 / (g + s) as f64;
-    println!("IR2-2 turned: 0.001 unit asks {} KAS; the bond {} KAS (was {}); break-even at q = 1 {:.3} (was {:.4}); one unit at the limit: bond {} KAS", kas(en.note.asked), kas(live.s.bond), kas(NOTE_LEAST), pstar(en.note.asked, live.s.bond), pstar(en.note.asked, NOTE_LEAST), kas(s1.bond));
+    println!("IR2-2 turned: 0.001 unit asks {} KAS; the bond {} KAS (was {}); break-even at q = 1 {:.3} (was {:.4}); one unit at the limit: bond {} KAS", kas(en.note.asked), kas(live.s.bond), kas(NOTE_LEAST), pstar(en.note.asked, live.s.bond), pstar(en.note.asked, NOTE_LEAST), kas(b1));
 }
 
 
@@ -718,12 +755,12 @@ fn ir2_5_a_price_in_the_closers_favour_beyond_the_spread_refused() {
     let (right, to_a, live, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, up(g), P10, &w.b, 8_510);
     assert!(!right, "10.05 is beyond the spread in A's favour: WRONG");
     assert_eq!(to_a, 0, "A's bond lost");
-    let (_, _, e_hi) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[up(g)], T0, pos.value as i64).unwrap();
+    let (_, _, e_hi) = ends_seen(&pos.s, KIND_POSITION_CLOSE, SIDE_A, &[up(g)], T0, pos.value as i64).unwrap();
     assert_eq!((e_hi.note.asked, live.s.bond), (KAS / 2, KAS), "it asked R 0.5 KAS for a bond of 1 KAS");
     // A at the top of the spread: RIGHT (its edge 0.1 KAS); one sompi more: WRONG.
     let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, up(spread), P10, &w.b, 8_520);
     assert!(right, "10.01: within the spread in A's favour");
-    let (_, _, e_s) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[up(spread)], T0, pos.value as i64).unwrap();
+    let (_, _, e_s) = ends_seen(&pos.s, KIND_POSITION_CLOSE, SIDE_A, &[up(spread)], T0, pos.value as i64).unwrap();
     assert_eq!(e_s.note.asked, KAS / 10, "the first closer's edge: 0.1 KAS on 100 KAS");
     let (right, _, _, _) = answered_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, up(spread) + 1, P10, &w.b, 8_530);
     assert!(!right, "one sompi beyond the spread: WRONG");

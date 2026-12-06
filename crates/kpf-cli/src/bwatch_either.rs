@@ -515,7 +515,7 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
 /// its answer chained on the dispute's output and change.
 #[allow(clippy::too_many_arguments)]
 fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l: &Loaded, on: &Either, st: &Statement, said: &[u8], note: &EitherNote, tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
-    let coin = coin_of(w, pool)?;
+    let coin = coin_for(w, pool, st.bond.saturating_add(DISPUTE_FEES))?;
     let lib = l.lib;
     // (Review IR3-4: a copy held by a waiting transaction is met at once: `point_sent`.)
     let made = |q: Pointed| either(EitherObj::Pointed { on: on.clone(), q, said: said.to_vec(), note: *note });
@@ -1092,7 +1092,7 @@ fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now
     // (Review IR4-5: a side's own close shows the reserve its note asks, where the folder holds it and it is not the
     // side's own, so that its bond counts no more of the ask than that reserve holds.)
     let kc = kpf_protocol::bilateral::KIND_POSITION_CLOSE;
-    let shown = if own { p.ends_by(kc, side, &prices, t0, held).ok().map(|(_, _, e)| e.note.side).filter(|ns| *ns != side && p.behind(*ns)).and_then(|ns| reserve_in(all, &p.sid_of(ns))) } else { None };
+    let shown = if own { p.end_note(kc, side, &prices, t0, held).ok().map(|n| n.side).filter(|ns| *ns != side && p.behind(*ns)).and_then(|ns| reserve_in(all, &p.sid_of(ns))) } else { None };
     let end = match (&shown, own) {
         (Some((_, rs, _)), true) => p.ends_by_shown(kc, side, &prices, t0, held, rs),
         (None, true) => p.ends_by(kc, side, &prices, t0, held),
@@ -1267,12 +1267,18 @@ mod tests {
         // (The lie asks A's reserve, not the stater's: its bond takes the ask, docs/DESIGN-IR-CORRECTIONS.md E2.)
         let st = Statement { outs: Outs::of(&entries).expect("entries"), bond: x.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, lie_note.side, lie_note.asked, &xk(&b)), ..right };
         assert_eq!(st.bond, 6 * KAS);
-        let bt = eb::state_behind(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), lie_note.side, lie_note.asked, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
+        // (Review IR5-3: the lie asks A's reserve more than the position holds: unshown it is refused, and it shows it.)
+        let unshown = eb::state_behind(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), lie_note.side, lie_note.asked, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
+        let su = unshown.sign(&keys).expect("signed");
+        assert!(!kpf_protocol::verify::verify(&su.tx, &su.entries).is_ok(), "KpfBiStateBehind refuses the lie unshown");
+        let r_on = OLive { value: (r.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: r, id: Some(id), op: op(601), daa: 6_000 };
+        let bt = eb::state_behind_shown(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), lie_note.side, lie_note.asked, Some(&r_on), payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
         let sg = bt.sign(&keys).expect("signed");
-        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfBiStateBehind takes the lie");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfBiStateBehind takes the lie showing A's reserve");
         // The reader: the statement and its note, from the arguments the copy showed.
         let l = Loaded { f: crate::files::ObjFile { op: p_on.op, amount: p_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &x.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Position(x.clone())), v: serde_json::json!({}) };
-        let made = made_of(&sg.tx, &l, &[], &[]).expect("its spender is read");
+        let lr = Loaded { f: crate::files::ObjFile { op: r_on.op, amount: r_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &r.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [0x31; 32] }), v: serde_json::json!({}) };
+        let made: Vec<(usize, BilateralObj)> = made_of(&sg.tx, &l, &[&lr], &[]).expect("its spender is read").into_iter().filter(|(_, o)| !matches!(o, BilateralObj::Either(EitherObj::Reserve { .. }))).collect();
         let (on, read, note) = match &made[..] {
             [(0, BilateralObj::Either(EitherObj::Statement { on, st, note, .. }))] => (on.clone(), *st, *note),
             o => panic!("the statement at output 0, not {o:?}"),
@@ -1454,7 +1460,8 @@ mod tests {
         // A note of B's gain of 50 KAS (its end written by hand, as an end at 5 KAS writes it): A's reserve of 12 KAS
         // cannot pay it, and is called by it.
         let p5 = P10 / 2;
-        let (_, _, en) = x.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[p5], T0, x.pot()).expect("B's close at 5");
+        // (Review IR5-3: B's close asks A's reserve more than the position holds: it shows that reserve.)
+        let (_, _, en) = x.ends_by_shown(KIND_POSITION_CLOSE, SIDE_B, &[p5], T0, x.pot(), &r1).expect("B's close at 5");
         assert_eq!(en.note.asked, 50 * KAS);
         let n_on = OLive { value: en.note_value as u64, s: en.note, id: Some(id), op: op(701), daa: 6_000 };
         let (b1, ap) = eb::apply_behind(&lib, &r_on, &n_on, &x.x.legs, &script("KpfResApplyLeftBilateral"), payer(xk(&f), &[coin(xk(&f), 2)])).expect("the note applied");
