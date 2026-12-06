@@ -21,8 +21,14 @@ margin, the counter margin asked of the stater's side, and what the note asks wh
 another's reserve stakes a fifth of its ask at the default 1,000 bp: a close on a thousandth of a unit at the price
 limit that asks a reserve 999.99 KAS stakes 199.998 KAS, not 0.2 (review IR2-2). A note of the stater's own reserve (a
 side behind closing at a loss) and a liquidation (its note is of the liquidator's own reserve) stake the base. Anyone's
-close (the stater is no side's key) is counted. The dispute posts the bond the change names, as before. An honest winner
-posts the larger bond for about one dispute period and the max delay, and has it back when the statement is applied.
+close is counted where the note's reserve is not its stater's own (the stater may be the other side's key). The dispute
+posts the bond the change names, as before. An honest winner posts the larger bond for about one dispute period and the
+max delay, and has it back when the statement is applied.
+**What the reserve holds** (rebuild C, review IR4-5): where the reserve the note asks is shown, the ask counts no more
+than that reserve holds (its 67..75), the most its note can be paid. Anyone's close shows the side's called reserve
+(capped where it is the note's); a side's own statement may show the note's reserve (`who` at places 1 and 2, called
+or not, of a bilateral registry, written again as it was). A true close asking 100 KAS of a reserve of 10 stakes 2 KAS
+showing it, 20 not.
 
 **The outputs are rebuilt, not chosen.** One or two entries. The first is flag 0, the note of kind 33 rebuilt from the
 position: the id of side `ns` (behind), the root of the legs, side `ns`, payee the other side's id, key the other side's
@@ -30,5 +36,5 @@ key, asking `asked`; the second, where there is one, flag 1 to the key of a side
 can misstate an amount, never who is paid nor which reserve pays. A position of several markets is stated at a price a
 leg, each its market's at `t0`; each row is answered against its leg's market.
 
-**Sizes and stack.** `KpfBiStateBehind` 2,025 bytes (1,964 before E2; 1,688 before anyone's close), 123 of 244;
-`KpfBiStateLegsBehind` 2,040 (1,979; 1,701), 125 (both as before).
+**Sizes and stack.** `KpfBiStateBehind` 2,139 bytes (2,025 before the reserve a side's own statement shows; 1,964 before
+E2; 1,688 before anyone's close), 126 of 244 (123); `KpfBiStateLegsBehind` 2,151 (2,040; 1,979; 1,701), 128 (125).

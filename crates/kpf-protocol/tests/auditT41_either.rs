@@ -535,7 +535,7 @@ fn t41_6_a_share_below_a_least_waits_for_good() {
     // Still owed by another reserve: the sweep waits, at the script too.
     let owed = Reserve { cooldown: KAS, ..rs };
     assert!(share_paid(&owed, &claim, NOTE_MIN).is_err(), "the model: still owed, a part below a least waits");
-    let forged = SharePaid { reserve: Reserve { held: rs.held - p, basis: rs.basis - 5 * KAS, claims: kpf_protocol::reserve::Claims { paid1: p, paid2: 5 * KAS - p, ..rs.claims }, ..owed }, paid: p, to_key: p + NOTE_MIN, coins: None, again: None, by_key: false, age: 0 };
+    let forged = SharePaid { reserve: Reserve { held: rs.held - p, basis: rs.basis - 5 * KAS, claims: kpf_protocol::reserve::Claims { paid1: p, paid2: 5 * KAS - p, ..rs.claims }, ..owed }, paid: p, to_key: p + NOTE_MIN, coins: None, again: None, by_key: false, age: 0, counter: None };
     let ol = OLive { s: owed, op: op(5_509), ..rl.clone() };
     let cl = OLive { s: claim, value: NOTE_MIN as u64, id: oa.r.id, op: op(5_502), daa: 6_900 };
     let f = coin(&w.f, 5_503);

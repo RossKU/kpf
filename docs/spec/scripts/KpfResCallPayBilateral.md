@@ -9,8 +9,10 @@ reserve. The scripts that did (`KpfResStateShortBilateral`, a call stated with a
 statement to take or to free a whole reserve (reviews T41-2, T42-1, T42-3).
 
 **Called by its note** (the payers, `KpfResApplyLeftBilateral.md`). A note that asks more than the reserve holds free
-of its claims (`held - owed`, the note's own coins in) pays nothing; its whole ask is a claim; the call place is
-written 1. From then every note that asks it is a claim, nothing paid first come; a note that brings coins comes in.
+of its claims (`held - owed`, the note's own coins in), or a note of one leg whose own move asks more of the rest of
+its row on that side than the reserve then holds free (rebuild C, E4 (4b)), pays nothing; its whole ask is a claim; the
+call place is written 1. From then every note that asks it is a claim, nothing paid first come; a note that brings
+coins comes in.
 
 **Its positions, one by one.** By either side's own end, as any; or by anyone's close of the side behind it
 (`KpfBiStateBehind.md`): a close of kind 4 at one price a leg, the reserve shown and written again, disputable by the
@@ -28,7 +30,10 @@ rule and the share is final; a claim to a reserve is swept into it by a note of 
 that the payee's count falls by the whole claim. **A claim to a reserve is swept by age** (rebuild B, review IR1-5):
 where the paying reserve is still owed, such a claim whose part is below a note's least is swept once the called reserve
 and the claim are thirty days old (`ageb` of 25,920,000 DAA or more, which `KpfObject` holds each of them to): nothing
-came in, and nothing it waits for moved. So two called reserves that owe each other end. A claim to a key is not swept
+came in, and nothing it waits for moved. Since rebuild C (review IR4-1) only where that payee alone owes the paying
+reserve: the payee's own claim to it is shown at place 2 (its `dpaid`, `dkey`, `damount`), as old, its rest at least
+what claims owe the paying reserve (85), and written again as it was. So two called reserves that owe each other end; a
+third reserve's debt keeps the claim, whose later share is then paid. A claim to a key is not swept
 by age: its key ends it. **What is written off is counted apart** (28..36 of the ledger), never taken off what is owed,
 so no claim's share depends on the order claims are paid or ended. The payment that makes what was paid and written off
 equal what is owed ends the call: not called, owing nothing, both counts nothing; what is left is the owner's.
@@ -37,14 +42,11 @@ equal what is owed ends the call: not called, owing nothing, both counts nothing
 and nothing written off, holding at least what its claims ask, is not called again; its claims are then paid whole by
 the payer.
 
-**Unsafe, said.** No early warning: until a note finds it short a reserve pays first come, and its take's gate reads one
-row (T42-4). A disputed price of an end lapses unless its stater answers it with the committee's note (the loop answers
+**Unsafe, said.** A note of several legs is paid first come until one finds the reserve short. A disputed price of an end lapses unless its stater answers it with the committee's note (the loop answers
 rows, not prices), so a side that disputes every close of a called reserve's position by its price keeps its rows from
 emptying while nobody answers by hand. One default calls the next (T41-3). A close by both and a hand-over are not
-refused under a call. The sweep writes off for good: an owner's later addition reaches no swept claim. A claim to a
-reserve swept by age while that reserve is still owed by a third (whose rows stay full thirty days) leaves its share of
-what comes in later to the payer's other claims and, after them, to the payer's owner: bounded by that one claim's
-share.
+refused under a call. The sweep writes off for good: an owner's later addition reaches no swept claim. Three or more
+called reserves that owe each other in a ring stay called until each is paid (the sweep by age takes pairs).
 
-**Sizes and stack.** `KpfResCallPayBilateral` 1,863 bytes (1,843 before the sweep by age; 1,710 before the sweep and the
-end), 128 of 244 (as before; the sweep by age 128).
+**Sizes and stack.** `KpfResCallPayBilateral` 2,181 bytes (1,863 before the payee's claim shown; 1,843 before the sweep
+by age; 1,710 before the sweep and the end), 134 of 244 (128; the sweep by age with the payee's claim shown 134).

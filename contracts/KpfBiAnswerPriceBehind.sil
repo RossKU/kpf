@@ -242,25 +242,24 @@ contract KpfBiAnswerPriceBehind(byte[37] CITE_SPK, int init_version) {
         require(OpTxInputScriptSigSubstr(u, 126, 127) == byte[](0x20));
 
         // The limits. The price c is held to the market's price limit pm.
-        // Whose favour: the stater states for the side said, or for the other
-        // side where it liquidates. A higher price favours a side long in the
-        // leg: side A where the leg's direction is 1, side B where it is not.
-        // On the side against the stater the price may lie as far as the
-        // tolerance g from c; on its own side no further than the citation's
-        // spread. hi is rounded up, and held to pm.
+        // Whose favour: the stater's own. A key of side A states for A, and
+        // one of side B for B, whatever side it names. A higher price favours
+        // a side long in the leg: side A where the leg's direction is 1, side
+        // B where it is not. On the side against the stater the price may lie
+        // as far as the tolerance g from c, hi rounded up; on its own side no
+        // further than the citation's spread, rounded inward. A stater that is
+        // neither side's key is held to the spread on both sides. hi is held
+        // to pm.
         int pm = int(byte[8](lg.slice(76, 84)));
         if (c > pm) { c = pm; }
-        int up = 0;
-        if (int(byte[8](said.slice(0, 8))) == 1) { up = 1; }
-        if (kind == 3) { up = 1 - up; }
-        if (int(byte[8](lg.slice(94, 102))) != 1) { up = 1 - up; }
+        int up = 2;
+        if (byte[](stater) == mv.slice(1, 33)) { up = 1; }
+        if (byte[](stater) == mv.slice(34, 66)) { up = 0; }
+        if (up < 2 && int(byte[8](lg.slice(94, 102))) != 1) { up = 1 - up; }
         int lo = c * (BPS - g) / BPS;
         int hi = (c * (BPS + g) + BPS - 1) / BPS;
-        if (up == 1) {
-            hi = (c * (BPS + spread) + BPS - 1) / BPS;
-        } else {
-            lo = c * (BPS - spread) / BPS;
-        }
+        if (up != 0) { hi = c * (BPS + spread) / BPS; }
+        if (up != 1) { lo = (c * (BPS - spread) + BPS - 1) / BPS; }
         if (hi > pm) { hi = pm; }
 
         // The answer. The price stated is right when the chain before is the

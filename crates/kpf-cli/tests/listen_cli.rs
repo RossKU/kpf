@@ -580,8 +580,8 @@ fn t37_1_a_slow_round_too_rare_for_the_period_is_refused() {
 
 /// Review T37-2. B's close at 20 KAS lands in time (31,010); the delegate disputes it. (a) The node refuses the
 /// dispute once for its copy of KpfStmtDisputePoint, taken by a transaction waiting there: since review IR3-4 that one
-/// is not waited for; the dispute is sent at once as its replacement, and (this node takes no replacement) again in a
-/// round soon. (b) The node refuses it once for
+/// is not waited for; the dispute goes at once on another of the library's four copies (rebuild C), or, with one copy,
+/// as its replacement and (this node takes no replacement) again in a round soon. (b) The node refuses it once for
 /// another cause: the round says so, and a round 5 DAA later reads the chain and sends it. Before: the next try came at
 /// the next event, the slow round, after the last time to dispute where the lie landed late in its max delay.
 #[test]
@@ -597,13 +597,24 @@ fn t37_2_a_dispute_that_failed_is_sent_again_soon() {
         let subs: Vec<kaspa_consensus_core::tx::Transaction> = s.sent.iter().filter(|v| v["method"] == "submitTransaction").map(|v| kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap()).collect();
         assert!(s.submits.len() >= 2, "{tag}: refused, then sent: {:?}", s.submits);
         if tag == "busy" {
-            // (Review IR3-4, which T37-2's wait gives way to: the busy copy's spender is not waited for inside the round;
-            // the dispute is sent at once as its replacement (a node that takes none leaves it to a round soon).)
-            let r = s.sent.iter().position(|v| v["method"] == "submitTransactionReplacement").expect("a replacement asked");
-            assert_eq!(s.sent_at[r], s.submits[0], "in the same round as the refusal");
-            assert!(!s.sent[..r].iter().any(|v| v["method"] == "getMempoolEntry"), "no wait for the spender");
+            // (Review IR3-4, which T37-2's wait gives way to: the busy copy's spender is not waited for inside the round.
+            // Since rebuild C a library's genesis writes four copies of KpfStmtDisputePoint: the dispute goes at once on
+            // another copy, in the same round. With one copy it is sent as the replacement of the transaction that holds
+            // it, and (a node that takes none) again in a round soon.)
+            let second = s.sent.iter().enumerate().filter(|(_, v)| v["method"] == "submitTransaction").nth(1).map(|(i, _)| i).unwrap_or(s.sent.len());
+            assert!(!s.sent[..second].iter().any(|v| v["method"] == "getMempoolEntry"), "no wait for the spender");
             let gap = s.submits[1] - s.submits[0];
-            assert!((1..=10).contains(&gap), "sent again in a round soon: {gap} DAA");
+            match s.sent.iter().position(|v| v["method"] == "submitTransactionReplacement") {
+                Some(r) => {
+                    assert_eq!(s.sent_at[r], s.submits[0], "in the same round as the refusal");
+                    assert!((1..=10).contains(&gap), "sent again in a round soon: {gap} DAA");
+                }
+                None => {
+                    assert_eq!(gap, 0, "on another copy, in the same round as the refusal");
+                    let spent = |t: &kaspa_consensus_core::tx::Transaction| t.inputs.iter().map(|i| i.previous_outpoint).collect::<Vec<_>>();
+                    assert_ne!(spent(&subs[0]), spent(&subs[1]), "another copy");
+                }
+            }
         } else {
             let gap = s.submits[1] - s.submits[0];
             assert!((1..=10).contains(&gap), "a round again soon: {gap} DAA");

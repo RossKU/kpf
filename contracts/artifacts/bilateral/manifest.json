@@ -10,17 +10,17 @@
     },
     "KpfBiAnswerPrice": {
       "artifact": "KpfBiAnswerPrice.json",
-      "artifact_sha256": "3b8df6ccc0bdb925705c60870e248bf54b1c8346b9cc83532f658e4ec66821ef",
+      "artifact_sha256": "2771a916db90ed71a1067a0bb1fa646d30e6567929584b89e25aa01111639c49",
       "script_len": 1686,
       "source": "contracts/KpfBiAnswerPrice.sil",
-      "source_sha256": "1325c2952f1c79347f27189a01aaf19f14b553118659ab2941faa8efbe6fedd6"
+      "source_sha256": "73ed20e726644a270dc31d2fe337c008d954f7c2353235fecf359cc11ce3a55b"
     },
     "KpfBiAnswerPriceHoldingFee": {
       "artifact": "KpfBiAnswerPriceHoldingFee.json",
-      "artifact_sha256": "c7a7bd2b53f01bde9bfaf677da86971ecdb358f8933c99d04ff2974d85b8240a",
+      "artifact_sha256": "a06ece68e6bf00615869b495d48e682970693f157b8f44cecfea59e7d99186fe",
       "script_len": 1687,
       "source": "contracts/KpfBiAnswerPriceHoldingFee.sil",
-      "source_sha256": "46bdc1fec3cbea865e66007a13966fdcfb5db689b08aad04e3505566ac828b1a"
+      "source_sha256": "2683411b6243cefd9e3c6c54bdd4b6417eae81ff5c7d73b5968274fcec969a0f"
     },
     "KpfBiAnswerRowHoldingFee": {
       "artifact": "KpfBiAnswerRowHoldingFee.json",

@@ -2,16 +2,17 @@
 //! checked by `kpf-artifacts`; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): a list of their own.
 //!
 //! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/either/manifest.json:
-//! `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 916, `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 2,425,
-//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,025, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
-//! 1,686, `KpfResApplyLeftBilateral` 2,692, `KpfResWithdrawBilateral` 1,926, `KpfBiDepositBehind` 589,
-//! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,040, `KpfBiAnswerCloseLegsBehind` 2,961,
-//! `KpfBiAnswerPriceLegsBehind` 1,699, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 4,926,
-//! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 2,573,
-//! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,723, `KpfResApplyLeftFeeBilateral` 6,416,
+//! `KpfResOpenBilateral` 802, `KpfOrderPlaceBehind` 916, `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 3,365,
+//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,139, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
+//! 1,703, `KpfResApplyLeftBilateral` 2,940, `KpfResWithdrawBilateral` 1,926, `KpfBiDepositBehind` 589,
+//! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,151, `KpfBiAnswerCloseLegsBehind` 2,961,
+//! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 5,070,
+//! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,517,
+//! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 6,793,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side
-//! `KpfResTakeHandOver` 2,465, `KpfBiHandOverBehind` 1,710, `KpfOfferTakeBehind` 2,033; of a called reserve
-//! `KpfResCallPayBilateral` 1,863. Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them.
+//! `KpfResTakeHandOver` 3,368, `KpfBiHandOverBehind` 1,710, `KpfOfferTakeBehind` 2,033; of a called reserve
+//! `KpfResCallPayBilateral` 2,181. Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them, and
+//! rebuild C ("As built, rebuild C") twelve.
 //! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;

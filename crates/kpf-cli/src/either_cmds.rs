@@ -54,10 +54,14 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
   order place ... [--market-only]   an order of tag 32 carries the mark (its direction 10 more) unless --market-only:
                    its position is merged across markets with positions of the same two keys and reserves whose orders
                    all carried it; a position of several markets is stated at a price a leg (--prices)
-  position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T [--shade]   a statement on a
-                   position with a side behind; --prices one a leg, each its market's at T (`show` lists the legs);
-                   its bond said before it is signed; --shade moves each price against the stater by the most spread a
-                   citation may carry (E5: a price in its favour beyond the committee's spread is answered WRONG)
+  position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T [--shade] [--reserve R]   a
+                   statement on a position with a side behind; --prices one a leg, each its market's at T (`show`
+                   lists the legs); its bond said before it is signed; --shade moves each price against the stater by
+                   the most spread a citation may carry (E5: a price in its favour beyond the committee's spread is
+                   answered WRONG). --reserve R: by the side's own key, the reserve its note asks, so that the bond
+                   counts no more of the ask than R holds (review IR4-5); without that key, anyone's close of a side
+                   behind its called reserve R, judged for the funder: a funder that is neither side's key is held to
+                   the committee's spread on both sides (review IR4-2), so state the committee's own price
   position deposit --position P --side a|b --amount KAS   anyone adds to the margin of a side in the position
   position close --both --position P (--price X | --prices X,Y,...) --key OTHER   the two sides sign; the note an
                    end at those prices writes
@@ -67,7 +71,9 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
                    the citation of a price note of the leg's market at the statement's time, `price write`)
   statement void --statement S   a statement that landed beyond its max delay ended (KpfStmtVoid, the position's 282
                    bytes shown): its stake lost, half to the funder and half burned; the position again
-  reserve apply-note --note N --reserve R   the note an end wrote, applied to its reserve
+  reserve apply-note --note N --reserve R [--counter C]   the note an end wrote, applied to its reserve; of a claim
+                   of a called reserve, its share; a claim to a reserve swept by age shows --counter C, that payee's
+                   own claim to the reserve, which must hold all the reserve is owed (review IR4-1)
   reserve deposit --reserve R --amount KAS   its owner adds to what it holds (KpfBackedDeposit, its signature)
   reserve withdraw --reserve R [--amount KAS]   its owner takes, at once, what it holds beyond the most each leg's
                    other side can gain (a short leg at its market's limit) and thirty days of every fee it pays, while
@@ -105,8 +111,10 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
                    line a lapse and a dismiss (the loop sends them).
   LIMITS (docs/DESIGN-IR-CORRECTIONS.md, section 6), told again before every entry of this form is signed:
                    what a reserve promises is no more than what it holds free when your note is applied to it: its owner
-                   can pay all it holds free to anyone by an entry far from the market and a true close, and notes are
-                   paid whole in the order they are applied until one finds it short. Prices are checked only where the
+                   can pay all it holds free to anyone by an entry far from the market and a true close; a note of one
+                   leg calls it where the rest of its row on that side would ask more than it then holds free, and every
+                   claim is then paid one share; a note of several legs is paid whole in the order notes are applied
+                   until one finds it short. Prices are checked only where the
                    committee signs: a price disputed and not answered lapses, both bonds back. A claim on a called
                    reserve is guarded only by loops that run with the registry's folder (`executor run --sync-dir`).
                    Where the committee does not sign, the other side of a called reserve's position chooses when its
@@ -345,12 +353,13 @@ pub(crate) fn told(behind: bool, faces_behind: bool) -> Vec<String> {
 pub(crate) fn limits_told() -> Vec<String> {
     vec![
         "LIMITS, before you sign (docs/DESIGN-IR-CORRECTIONS.md, section 6; testnet only, nothing of worth):".into(),
-        "  what a reserve promises: no more than what it holds free when your note is applied to it. Its owner can pay all it holds free to anyone by an entry far from the market and a true close, and notes are paid whole in the order they are applied until one finds it short (then it is called, and every claim on it is paid one share). Look at its free coins and what its legs keep (`show --object RESERVE`) before you sign".into(),
+        "  what a reserve promises: no more than what it holds free when your note is applied to it. Its owner can pay all it holds free to anyone by an entry far from the market and a true close. A note of one leg is paid whole only where the reserve would still hold free what the rest of that leg's row on its side would ask at the same move; otherwise it calls the reserve, and every claim on it is paid one share. A note of several legs is paid whole in the order notes are applied until one finds it short. Its take's gate reads every row, each at what its legs were entered at, not at the market. Look at its free coins and what its legs keep (`show --object RESERVE`) before you sign".into(),
         "  prices are checked only where the committee signs: a price the other side states loses its bond only where it is disputed and answered with the committee's price note; disputed and not answered it lapses, both bonds back, and the other side may state again 2,601 DAA later".into(),
         "  a claim on a called reserve is guarded only by loops that run with the registry's folder (`executor run --sync-dir DIR`): run one, or a delegate".into(),
         "  where the committee does not sign, the other side of a called reserve's position chooses when its claim is fixed: a share can fall (in review IR1's book from 13.3 KAS to 6.14)".into(),
         "  a statement on a position of 249 bytes that lands beyond its max delay loses its whole bond, an honest one too: with --node the tool states at the node's fee estimate".into(),
-        "  two called reserves that owe each other end only thirty days after nothing moves between them".into(),
+        "  two called reserves that owe each other end only thirty days after nothing moves between them; three or more that owe each other in a ring stay called until each is paid (review IR4-1)".into(),
+        "  anyone's close of a side behind a called reserve is answered WRONG beyond the committee's spread on either side where its stater is neither side's key (review IR4-2): it is stated at the committee's own price of that time".into(),
     ]
 }
 
@@ -685,15 +694,39 @@ fn state(a: &Args, kind: i64) -> R<()> {
     // bond; two readers of one grid time part by up to 15.5 basis points. --shade moves each price against the stater by
     // the most spread a citation may carry, as the loop states its own ends.)
     let g_most = kpf_protocol::thin::spread_most(p.x.t.g_bps);
+    let s = bc::script_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    // (Review IR4-2: a price is judged for whoever states it. The side's own key, or the other side's for a liquidation,
+    // states for its side; anyone's close (--reserve, the side's key not given) is stated by the funder, for its own side
+    // where it is a side's key, else held to the committee's spread on both sides.)
+    let own_key = p.x.key_of(stater_of(kind, side)).filter(|k| keys.has(k));
+    let stater_key = own_key.unwrap_or(fk);
+    let ups: Vec<Option<bool>> = p.x.legs.iter().map(|l| kpf_protocol::thin::stater_favours_up(&stater_key, &p.x.a_key, &p.x.b_key, l)).collect();
     if a.has("shade") {
-        xs = p.x.legs.iter().zip(&xs).map(|(l, y)| crate::bwatch::shade(*y, kind, side, l, p.x.t.g_bps)).collect();
-        println!("--shade: each price moved {g_most} basis points against the stater: {}", xs.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", "));
+        xs = p.x.legs.iter().zip(&xs).zip(&ups).map(|((l, y), u)| crate::bwatch::shade_up(*y, *u, l, p.x.t.g_bps)).collect();
+        if ups.iter().any(Option::is_none) {
+            println!("--shade: the stater is neither side's key, so a price is held to the committee's spread on both sides (review IR4-2) and is not moved: state the committee's own price of that time (its price note), {}", xs.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", "));
+        } else {
+            println!("--shade: each price moved {g_most} basis points against the stater: {}", xs.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", "));
+        }
+    } else if ups.iter().any(Option::is_none) {
+        println!("review IR4-2: the stater is neither side's key, so each price is answered WRONG beyond the committee's spread (at most {g_most} basis points) on either side and loses the bond: state the committee's own price of that time (its price note)");
     } else {
         println!("E5: a price in the stater's favour beyond the committee's spread (at most {g_most} basis points) is answered WRONG and loses the bond; your reading and the committee's may part by 15.5. --shade moves each price {g_most} basis points against the stater");
     }
     let x = xs[0];
-    let s = bc::script_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    // (Review IR4-5: a side's own statement may show the reserve its note asks, --reserve FILE, so that its bond counts
+    // no more of the ask than that reserve holds.)
+    if let (Some(rf), Some(_)) = (a.get("reserve"), own_key) {
+        let (gr, r, seed) = reserve_at(rf, &mut node, net)?;
+        let pos = g.live(p.clone());
+        let (b, st, tk, en) = eb::end_behind_shown(&g.lib, &pos, &gr.live(r), &s, kind, side, &xs, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+        println!("the end at {} KAS, showing the reserve its note asks ({}, holding {} KAS): the note asks {} KAS; its bond {} KAS (review IR4-5: the ask counted no further than that reserve holds)", fmt_kas(x as i128), &to_hex(&r.sid)[..16], fmt_kas(r.held as i128), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128));
+        let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+        let on = p.bound(kind, side, t0);
+        let at = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())).ok_or("the reserve again")?;
+        return done(a, "statement (showing the note's reserve)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, en.note), Made::Reserve(at, r, seed)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ());
+    }
     // (Anyone's close of a side behind a called reserve: the reserve shown, the funder the stater.)
     if let Some(rf) = a.get("reserve") {
         if kind != KIND_POSITION_CLOSE {
@@ -840,7 +873,7 @@ fn void(a: &Args) -> R<()> {
 }
 
 fn note_apply(a: &Args) -> R<()> {
-    let net = net_of(a, &["note", "reserve", "script", "end"])?;
+    let net = net_of(a, &["note", "reserve", "script", "end", "counter"])?;
     let mut node = connect(a)?;
     let (gn, n, legs, fees) = note_at(a.need("note")?, &mut node, net)?;
     let (gr, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
@@ -884,11 +917,13 @@ fn show(a: &Args) -> R<()> {
             let (_, r, _) = reserve_at(path, &mut node, net)?;
             println!("a reserve of a bilateral registry {}: owner {}, holds {} KAS, owes {} KAS (claims of this form), its basis {} sompi (what its legs were entered at and the bound of each fee it pays), it keeps {} KAS while its legs are open, {}", &to_hex(&r.sid)[..16], &to_hex(&r.owner)[..16], fmt_kas(r.held as i128), fmt_kas(r.owed as i128), r.basis, fmt_kas(kpf_protocol::either::kept(&r).unwrap_or(0) as i128), if r.called != 0 { "CALLED: a note asked more than it held free of its claims; its notes are claims, paid one share once no row has a unit".to_string() } else { "not called".to_string() });
             for (i, row) in r.rows.iter().take(4).enumerate().filter(|(_, x)| x.gross != 0) {
-                println!("  row {i}: net {} units, gross {} units", row.net, row.gross);
+                println!("  row {i}: net {} units, gross {} units, entered at {} KAS", row.net, row.gross, fmt_kas(row.entered as i128));
             }
-            // (The founder's decision 4, the plain line: what a reserve promises the other sides of its positions.)
+            // (The founder's decision 4, the plain line: what a reserve promises the other sides of its positions; E4:
+            // its rows' requirement at their entries, which its take's gate reads.)
             let free = r.held - r.owed - kpf_protocol::either::kept(&r).unwrap_or(0);
-            println!("what it promises the other sides of its positions: no more than what it holds free when a note is applied to it, now {} KAS beyond what its claims ask and what its legs keep. Its owner can pay all it holds free to anyone by an entry far from the market and a true close; notes are paid whole in the order they are applied until one finds it short", fmt_kas(free.max(0) as i128));
+            println!("its rows require {} KAS at what their legs were entered at (the gate over every row: a new leg is taken only within what it holds beyond that)", fmt_kas(kpf_protocol::either::rows_need(&r).unwrap_or(0) as i128));
+            println!("what it promises the other sides of its positions: no more than what it holds free when a note is applied to it, now {} KAS beyond what its claims ask and what its legs keep. Its owner can pay all it holds free to anyone by an entry far from the market and a true close; a note of one leg calls it where the rest of that leg's row on its side would ask more than it then holds free at the same move (every claim then one share); a note of several legs is paid whole in the order notes are applied until one finds it short", fmt_kas(free.max(0) as i128));
         }
         "order" => {
             let (_, o, t) = order_at(path, &mut node, net)?;
@@ -1455,7 +1490,7 @@ fn offer_take(a: &Args) -> R<()> {
 /// `reserve apply-note --note CLAIM --reserve R` of a claim of a called reserve: anyone pays a claim of a called reserve its share, once no row of the
 /// reserve has a unit (`KpfResCallPayBilateral`).
 fn call_pay(a: &Args) -> R<()> {
-    let net = net_of(a, &["note", "reserve", "script", "end"])?;
+    let net = net_of(a, &["note", "reserve", "script", "end", "counter"])?;
     let mut node = connect(a)?;
     let (g, r, seed) = reserve_at(a.need("reserve")?, &mut node, net)?;
     let (gn, n, _, _) = note_at(a.need("note")?, &mut node, net)?;
@@ -1479,7 +1514,18 @@ fn call_pay(a: &Args) -> R<()> {
         (Some(nd), Some(d1), Some(d2)) if n.payee != NONE && owed_to(&r) > 0 && share_paid(&r, &n, gn.f.amount as i64).is_err() => nd.dag().map(|(now, _)| now.saturating_sub(d1.max(d2)) as i64).unwrap_or(0),
         _ => 0,
     };
-    let (b, sp) = eb::call_pay_behind_at(&g.lib, &g.live(r), &gn.live(n), &s, age, pay).map_err(|x| format!("REFUSED: {x}"))?;
+    // (Review IR4-1: by age only where the payee alone owes the reserve; its claim to this reserve is shown with
+    // --counter FILE, at place 2, and written again as it is.)
+    let counter = match a.get("counter") {
+        Some(p) => Some(note_at(p, &mut node, net)?),
+        None => None,
+    };
+    let age = match (counter.as_ref().and_then(|c| c.0.f.daa), node.as_mut()) {
+        (Some(d3), Some(nd)) if age > 0 => nd.dag().map(|(now, _)| now.saturating_sub(d3.max(g.f.daa.unwrap_or(0)).max(gn.f.daa.unwrap_or(0))) as i64).unwrap_or(age),
+        _ => age,
+    };
+    let d_live = counter.as_ref().map(|(gd, d, _, _)| gd.live(*d));
+    let (b, sp) = eb::call_pay_behind_at(&g.lib, &g.live(r), &gn.live(n), &s, age, d_live.as_ref(), pay).map_err(|x| format!("REFUSED: {x}{}", if a.has("counter") || n.payee == NONE { "" } else { " (a claim to a reserve is swept by age only where that payee alone owes the reserve: --counter FILE, its claim to the reserve)" }))?;
     println!("the claim is paid {} KAS, its share{}; {}{}", fmt_kas(sp.paid as i128), if n.payee == NONE { " at its key" } else { ", into the payee's reserve by a note of coins" }, if sp.again.is_some() { "it stands with what it was paid, and is paid more as more comes into the reserve" } else if n.side + sp.paid == n.asked { "it is whole" } else if sp.age > 0 { "its part was below a note's least and the reserve and the claim are thirty days old: swept, the rest written off" } else { "its part was below a note's least and nothing is owed to the reserve: swept, the rest written off" }, if sp.reserve.called == 0 { "; the last claim: the call ended" } else { "" });
     let sg = b.sign(&keys).map_err(e)?;
     let at = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, h));

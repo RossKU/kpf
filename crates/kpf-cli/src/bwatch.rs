@@ -932,7 +932,13 @@ fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result
 /// beyond the most spread a citation may carry (`thin::spread_most`) and its margin, and one against the stater beyond
 /// the tolerance and its margin. The margin covers how far two readers of one grid time part (15.54 basis points).
 pub(crate) fn beyond(a: i64, l: i64, g_bps: i64, margin_bps: i64, up: bool) -> bool {
-    let favour = a != l && (a > l) == up;
+    beyond_stated(a, l, g_bps, margin_bps, Some(up))
+}
+
+/// `beyond` of the 249 form, judged for whoever states (review IR4-2, `thin::stater_favours_up`): `None`, a stater
+/// that is neither side's key, is held to the most spread a citation carries on both sides.
+pub(crate) fn beyond_stated(a: i64, l: i64, g_bps: i64, margin_bps: i64, up: Option<bool>) -> bool {
+    let favour = a != l && up.is_none_or(|u| (a > l) == u);
     let bound = if favour { kpf_protocol::thin::spread_most(g_bps) } else { g_bps } + margin_bps;
     (a as i128 - l as i128).abs() * 10_000 > l as i128 * bound as i128
 }
@@ -944,9 +950,19 @@ pub(crate) fn beyond(a: i64, l: i64, g_bps: i64, margin_bps: i64, up: bool) -> b
 /// tolerance: two readers of one grid time part by up to 15.54 basis points, so a reading that far in the stater's
 /// favour, moved 12 against it, is 3.5 in its favour, and one that far against it, 27.5 against: both right.
 pub(crate) fn shade(x: i64, kind: i64, side: i64, l: &kpf_protocol::cross::XLeg, g_bps: i64) -> i64 {
+    shade_up(x, Some(kpf_protocol::thin::favours_up(kind, side, l)), l, g_bps)
+}
+
+/// `shade` in the favour `up` (`thin::stater_favours_up` of the 249 form): `None`, a stater that is neither side's key,
+/// is judged within the citation's spread on both sides (review IR4-2), so its reading is stated as it is, moved
+/// neither way.
+pub(crate) fn shade_up(x: i64, up: Option<bool>, l: &kpf_protocol::cross::XLeg, g_bps: i64) -> i64 {
     let s = kpf_protocol::thin::spread_most(g_bps) as i128;
-    let up = kpf_protocol::thin::favours_up(kind, side, l);
-    let y = if up { x as i128 * (10_000 - s) / 10_000 } else { (x as i128 * (10_000 + s) + 9_999) / 10_000 };
+    let y = match up {
+        Some(true) => x as i128 * (10_000 - s) / 10_000,
+        Some(false) => (x as i128 * (10_000 + s) + 9_999) / 10_000,
+        None => x as i128,
+    };
     (y.clamp(0, i64::MAX as i128) as i64).clamp(0, l.price_max)
 }
 

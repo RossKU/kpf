@@ -1477,6 +1477,12 @@ impl Bilateral {
     /// `thin::Position::rows_wrong_point_by` over the chain of this position's legs, 129 bytes a leg with a fee: the
     /// first row or price of the trace that is wrong at the committee's prices `c`, its end being right.
     pub(crate) fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64, spread_bps: i64) -> Option<i64> {
+        self.rows_wrong_point_fee_by(kind, tk, c, t0, spread_bps, &|l| Some(crate::thin::favours_up(kind, tk.side, l)))
+    }
+
+    /// `rows_wrong_point_fee`, each price judged in the favour `up` says (`thin::price_right_stated`): the 249 form's
+    /// by who states it (review IR4-2).
+    pub(crate) fn rows_wrong_point_fee_by(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64, spread_bps: i64, up: &dyn Fn(&crate::cross::XLeg) -> Option<bool>) -> Option<i64> {
         let rows = &tk.rows;
         let (n, m) = (rows.len(), self.legs.len());
         let mut chain = vec![[0u8; 32]];
@@ -1498,7 +1504,7 @@ impl Bilateral {
             if judged != Some(true) {
                 return Some(2 * i as i64 + 1);
             }
-            if !crate::thin::price_right_sided(l, row.a, c[i], self.t.g_bps, spread_bps, crate::thin::favours_up(kind, tk.side, l)) {
+            if !crate::thin::price_right_stated(l, row.a, c[i], self.t.g_bps, spread_bps, up(l)) {
                 return Some(2 * i as i64 + 2);
             }
         }

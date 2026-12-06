@@ -112,8 +112,10 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     // (The stater the statement names: the side's own key, or anyone's where that side is behind a called reserve.)
     let stater_key = b32(&p[9])?;
     let on = x.bound(kind, tk.side, t0);
-    // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2.)
-    let st = Statement { position: on.hash(), dispute_period: x.x.dispute_period, max_delay: x.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: x.bond_of_end(kind, tk.side, ns, asked, &stater_key), stater_key, held };
+    // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2; no more
+    // than that reserve holds where the statement shows it, review IR4-5.)
+    let rh = p.get(14).filter(|rm| rm.len() == 171 && rm[138] == 0x20 && rm[139..171] == x.sid_of(ns)).map(|rm| kpf_protocol::state::int8(&rm[67..75]));
+    let st = Statement { position: on.hash(), dispute_period: x.x.dispute_period, max_delay: x.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: x.bond_of_end_shown(kind, tk.side, ns, asked, &stater_key, rh), stater_key, held };
     let note = EitherNote { sid: x.sid_of(ns), root: x.x.legs_root(), side: ns, payee: x.sid_of(3 - ns), key: x.x.key_of(3 - ns)?, asked };
     Some(EitherObj::Statement { on, st, said, note })
 }
@@ -429,11 +431,15 @@ fn share_of(p: &[Vec<u8>], r: &Reserve, seed: [u8; 32], items: &[&Loaded]) -> Ve
     let c = ei::claim_of(r.sid, paid, payee, key, amount);
     let value = items.iter().find(|it| matches!(&it.obj, BilateralObj::Either(EitherObj::Note { n, .. }) if n.hash() == c.hash())).map(|it| it.f.amount as i64).unwrap_or(kpf_protocol::reserve::NOTE_MIN);
     // (Ended by its key where its last argument is a signature of the whole: review T41-6.)
-    let ended = p.get(11).is_some_and(|s| s.len() == 65 && s[64] == 1);
+    let ended = p.get(14).is_some_and(|s| s.len() == 65 && s[64] == 1);
     // (The age it asked of the reserve and the claim: a claim to a reserve swept at thirty days while that reserve is
-    // still owed, review IR1-5.)
+    // still owed, review IR1-5; the payee's claim to the reserve it showed, review IR4-1.)
     let age = p.get(1).and_then(|b| num(b)).unwrap_or(0);
-    let Ok(sp) = (if ended { ei::share_ended(r, &c, value) } else { ei::share_paid_at(r, &c, value, age) }) else { return vec![] };
+    let counter = match (p.get(11).and_then(|b| num(b)), p.get(12).and_then(|b| b32(b)), p.get(13).and_then(|b| num(b))) {
+        (Some(dp), Some(dk), Some(da)) if da > 0 => Some(ei::claim_of(payee, dp, r.sid, dk, da)),
+        _ => None,
+    };
+    let Ok(sp) = (if ended { ei::share_ended(r, &c, value) } else { ei::share_paid_at(r, &c, value, age, counter.as_ref()) }) else { return vec![] };
     let mut v = vec![either(EitherObj::Reserve { r: sp.reserve, seed })];
     for n in [sp.coins.map(|(c, _)| c), sp.again].into_iter().flatten() {
         v.push(either(EitherObj::Note { n, legs: vec![], fees: vec![] }));
@@ -493,9 +499,10 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
             unjudged.get_or_insert(format!("the feed of the market {} has no reading at the grid time {}: its price is judged again {RETRY_DAA} DAA later (no blind dispute)", &to_hex(&leg.market)[..16], st.t0));
             continue;
         };
-        let up = kpf_protocol::thin::favours_up(st.kind, tk.side, leg);
-        if ls.iter().all(|l| beyond(r.a, *l, on.x.t.g_bps, w.margin_bps, up)) {
-            return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.x.t.g_bps, w.margin_bps, up, st.t0))));
+        // (Review IR4-2: for whoever states it, a key that is neither side's held to the spread on both sides.)
+        let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.x.a_key, &on.x.b_key, leg);
+        if ls.iter().all(|l| super::beyond_stated(r.a, *l, on.x.t.g_bps, w.margin_bps, up)) {
+            return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.x.t.g_bps, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|l| r.a > *l)), st.t0))));
         }
     }
     match unjudged {
@@ -998,20 +1005,40 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
                 // whose part is below a note's least is swept at thirty days even where the reserve is still owed: IR1-5.)
                 let landed = ren.l.f.daa.unwrap_or(now.max(0) as u64).max(en.l.f.daa.unwrap_or(now.max(0) as u64)) as i64;
                 let age = (now - landed).max(0);
-                let sp = match ei::share_paid_at(&rs, n, en.l.f.amount as i64, age) {
+                // (Review IR4-1: by age only where the payee alone owes the reserve. Its own claim to this reserve, from the
+                // folder, is shown at place 2 and held to the same thirty days: the age counts its landing too.)
+                let counter = all.iter().find(|x| matches!(&x.l.obj, BilateralObj::Either(EitherObj::Note { n: d, legs, .. }) if legs.is_empty() && d.is_claim() && d.sid == n.payee && d.payee == n.sid));
+                let landed_d = counter.and_then(|x| x.l.f.daa).map_or(landed, |d| landed.max(d as i64));
+                let age_d = (now - landed_d).max(0);
+                let dn = counter.and_then(|x| match &x.l.obj {
+                    BilateralObj::Either(EitherObj::Note { n: d, .. }) => Some(*d),
+                    _ => None,
+                });
+                let sp = match ei::share_paid_at(&rs, n, en.l.f.amount as i64, age, None).or_else(|x| match dn {
+                    Some(d) => ei::share_paid_at(&rs, n, en.l.f.amount as i64, age_d, Some(&d)),
+                    None => Err(x),
+                }) {
                     Ok(sp) => sp,
                     Err(x) => {
-                        if x.to_string().contains("still owed") {
-                            let when = if n.payee == ei::NONE { format!("its key ends it now (`reserve apply-note --note {} --reserve FILE --end`)", en.path) } else { format!("once the reserve and it are thirty days old (from DAA {})", landed + ei::STALE_DAA) };
-                            alarms.push(format!("the claim {} on the called reserve {}: its part is below a note's least and the reserve is still owed by another; it is swept once that is paid, or {when}", en.path, &to_hex(&n.sid)[..16]));
+                        if x.to_string().contains("still owed") || x.to_string().contains("owed by another") {
+                            let when = if n.payee == ei::NONE {
+                                format!("its key ends it now (`reserve apply-note --note {} --reserve FILE --end`)", en.path)
+                            } else if dn.is_some_and(|d| d.asked - d.side >= ei::owed_to(&rs)) {
+                                format!("once the reserve, it and the payee's claim to the reserve are thirty days old (from DAA {})", landed_d + ei::STALE_DAA)
+                            } else {
+                                format!("never by age: a third reserve owes it (what claims owe it, {} KAS, is more than its payee's claim to it holds); it is paid as that reserve pays", fmt_kas(ei::owed_to(&rs) as i128))
+                            };
+                            alarms.push(format!("the claim {} on the called reserve {}: its part is below a note's least and the reserve is still owed; it is swept once that is paid, or {when}", en.path, &to_hex(&n.sid)[..16]));
                         }
                         continue;
                     }
                 };
+                let shown = if sp.counter.is_some() { counter } else { None };
                 paying.insert(n.sid);
                 coin_of(w, pool).and_then(|coin| {
                     let s = script(w, &ren.l.lib, "KpfResCallPayBilateral", node)?;
-                    let b = eb::call_pay_behind_as(&ren.l.lib, &live(&ren.l, rs), &live(&en.l, *n), &s, &sp, payer(w, &coin)).map_err(e)?;
+                    let d_live = shown.zip(sp.counter).map(|(x, d)| live(&x.l, d));
+                    let b = eb::call_pay_behind_shown(&ren.l.lib, &live(&ren.l, rs), &live(&en.l, *n), &s, &sp, d_live.as_ref(), payer(w, &coin)).map_err(e)?;
                     println!("call-pay: the claim {} is paid {} KAS, its share{}{}", en.path, fmt_kas(sp.paid as i128), if sp.again.is_none() && n.side + sp.paid != n.asked { "; below a note's least, swept, the rest written off" } else { "" }, if sp.reserve.called == 0 { "; the last claim: the call ended" } else { "" });
                     let at = |h: &[u8; 32]| b.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&ren.l.lib, h)).unwrap_or(0);
                     let mut made = vec![Made2::Obj(0, either(EitherObj::Reserve { r: sp.reserve, seed }), None), Made2::Script(1, "KpfResCallPayBilateral")];
@@ -1035,9 +1062,26 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
 /// of that side stated by the funder, the reserve shown (`position close --reserve`).
 fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now: i64) -> R<()> {
     let Some((t0, prices)) = prices_at(w, p)? else { return Ok(()) };
-    // (E5: each price moved against the side it is stated for, which favours it: `shade`.)
-    let prices: Vec<i64> = p.x.legs.iter().zip(&prices).map(|(l, x)| shade(*x, kpf_protocol::bilateral::KIND_POSITION_CLOSE, side, l, p.x.t.g_bps)).collect();
     let own = p.x.key_of(side).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k));
+    // (E5: each price moved against its stater, which it favours: `shade`. Review IR4-2: anyone's close is judged for
+    // its stater, the funder; a funder that is neither side's key is held to the committee's spread on both sides, so
+    // it states the committee's own price where the folder holds its price note of that time, else its reading as it
+    // is.)
+    let stater = if own { p.x.key_of(side).unwrap_or(w.funder) } else { w.funder };
+    let mut at_note = 0;
+    let prices: Vec<i64> = p.x.legs.iter().zip(&prices).map(|(l, x)| {
+        let up = kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, l);
+        if up.is_none() {
+            if let Some(c) = note_in(w, &en.l.lib, &l.market, t0).and_then(|f| crate::files::read_json(&f).ok()).and_then(|v| v.get("price").and_then(serde_json::Value::as_i64)) {
+                at_note += 1;
+                return c.clamp(0, l.price_max);
+            }
+        }
+        super::shade_up(*x, up, l, p.x.t.g_bps)
+    }).collect();
+    if !own && at_note < p.x.legs.len() && p.x.legs.iter().any(|l| kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, l).is_none()) {
+        println!("call: anyone's close of {} is judged within the committee's spread on both sides (review IR4-2): stated at the reading where no committee's price note of DAA {t0} is in the folder, it loses its bond where the reading is further than that spread from the committee's price", en.path);
+    }
     if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(side).unwrap_or(0) {
         return Ok(());
     }
@@ -1045,12 +1089,20 @@ fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now
     // (Review IR4-3: the bond it posts, said before it is stated and held to --bond-max: with E2 a close that asks
     // another's reserve stakes a fifth of its ask.)
     let held = en.l.f.amount as i64;
-    let end = if own { p.ends_by(kpf_protocol::bilateral::KIND_POSITION_CLOSE, side, &prices, t0, held) } else { p.closed_by_anyone(side, &prices, t0, held, w.funder, &r) };
+    // (Review IR4-5: a side's own close shows the reserve its note asks, where the folder holds it and it is not the
+    // side's own, so that its bond counts no more of the ask than that reserve holds.)
+    let kc = kpf_protocol::bilateral::KIND_POSITION_CLOSE;
+    let shown = if own { p.ends_by(kc, side, &prices, t0, held).ok().map(|(_, _, e)| e.note.side).filter(|ns| *ns != side && p.behind(*ns)).and_then(|ns| reserve_in(all, &p.sid_of(ns))) } else { None };
+    let end = match (&shown, own) {
+        (Some((_, rs, _)), true) => p.ends_by_shown(kc, side, &prices, t0, held, rs),
+        (None, true) => p.ends_by(kc, side, &prices, t0, held),
+        _ => p.closed_by_anyone(side, &prices, t0, held, w.funder, &r),
+    };
     let bond = end.map(|(st, _, _)| st.bond).map_err(|x| format!("its close at the reading is refused by the model: {x}"))?;
     if w.bond_said && bond > w.bond_max.get() {
         return Err(format!("not stated: the close's bond is {} KAS, above --bond-max {} KAS (E2: a fifth of what its note asks of a reserve not the stater's); close it by hand, or raise --bond-max", fmt_kas(bond as i128), fmt_kas(w.bond_max.get() as i128)));
     }
-    println!("call: {} has side {} behind the called reserve {}: closed {} at its prices of DAA {t0}, moved {} basis points against that side (E5), its bond {} KAS", en.path, side_word(side), &to_hex(&p.sid_of(side))[..16], if own { "by that side's own key" } else { "by anyone's close, the funder stating it" }, kpf_protocol::thin::spread_most(p.x.t.g_bps), fmt_kas(bond as i128));
+    println!("call: {} has side {} behind the called reserve {}: closed {} at its prices of DAA {t0}, {}, its bond {} KAS", en.path, side_word(side), &to_hex(&p.sid_of(side))[..16], if own { "by that side's own key" } else { "by anyone's close, the funder stating it" }, if at_note == p.x.legs.len() { "the committee's price of its price note (review IR4-2)".to_string() } else { format!("moved {} basis points against its stater where it is a side's key (E5)", kpf_protocol::thin::spread_most(p.x.t.g_bps)) }, fmt_kas(bond as i128));
     let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
     b.command = "position close".into();
     b.set("position", &en.path);
@@ -1059,6 +1111,8 @@ fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now
     b.set("t0", &t0.to_string());
     if !own {
         b.set("reserve", &ren.path);
+    } else if let Some((sen, _, _)) = shown {
+        b.set("reserve", &sen.path);
     }
     if let Some(d) = w.a.get("scripts") {
         if let Ok(Some(f)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with(&format!("script-{}.json", p.named("KpfBiStateBehind")))).max()) {

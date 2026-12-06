@@ -1546,16 +1546,39 @@ pub fn favours_up(kind: i64, side: i64, l: &crate::cross::XLeg) -> bool {
     (sv == SIDE_A) == (l.dir == crate::state::LONG)
 }
 
+/// Whose favour a stated price is judged in, by who states it (the price answers of the 249 form, review IR4-2): a key
+/// of side A states for A and one of side B for B, whatever side it names; `Some(up)`, a higher price favouring the
+/// stater (a side long in the leg: side A where its direction is 1). `None` where the stater is neither side's key: it
+/// is held to the spread on both sides.
+pub fn stater_favours_up(stater: &[u8; 32], a_key: &[u8; 32], b_key: &[u8; 32], l: &crate::cross::XLeg) -> Option<bool> {
+    let is_a = if stater == a_key {
+        true
+    } else if stater == b_key {
+        false
+    } else {
+        return None;
+    };
+    Some(is_a == (l.dir == crate::state::LONG))
+}
+
 /// `KpfBiAnswerPrice` and its twins of both bilateral forms, one-sided (E5): a price `a` is right within the tolerance
-/// `g_bps` of the committee's `c` on the side against the stater, and within the citation's spread `spread_bps` on the
-/// stater's own side (`up`: a higher price favours it, `favours_up`); held to the leg's price limit.
+/// `g_bps` of the committee's `c` on the side against the stater (rounded outward), and within the citation's spread
+/// `spread_bps` on the stater's own side, rounded inward (review IR4-4: no sompi beyond it). `up`: a higher price
+/// favours the stater (`favours_up`); held to the leg's price limit.
 pub fn price_right_sided(l: &crate::cross::XLeg, a: i64, c: i64, g_bps: i64, spread_bps: i64, up: bool) -> bool {
+    price_right_stated(l, a, c, g_bps, spread_bps, Some(up))
+}
+
+/// `price_right_sided` of the 249 form's answers (review IR4-2): `up` of `stater_favours_up`, `None` (a stater that is
+/// neither side's key) holding the price to the spread on both sides.
+pub fn price_right_stated(l: &crate::cross::XLeg, a: i64, c: i64, g_bps: i64, spread_bps: i64, up: Option<bool>) -> bool {
     let p = c.min(l.price_max);
     let (mut lo, mut hi) = (p * (BPS - g_bps) / BPS, (p * (BPS + g_bps) + BPS - 1) / BPS);
-    if up {
-        hi = (p * (BPS + spread_bps) + BPS - 1) / BPS;
-    } else {
-        lo = p * (BPS - spread_bps) / BPS;
+    if up != Some(false) {
+        hi = p * (BPS + spread_bps) / BPS;
+    }
+    if up != Some(true) {
+        lo = (p * (BPS - spread_bps) + BPS - 1) / BPS;
     }
     a > 0 && a >= lo && a <= hi.min(l.price_max)
 }
@@ -1811,6 +1834,17 @@ impl Position {
             row_judged_in(kind, &before.g, l, before, row, leave, tk.side)
         };
         let priced = |l: &crate::cross::XLeg, row: &Row, c: i64| price_right_sided(l, row.a, c, self.t.g_bps, spread_bps, favours_up(kind, tk.side, l));
+        self.rows_wrong_point_priced(&tk.rows, c, &judge, &priced)
+    }
+
+    /// `rows_wrong_point_sided` of the 249 form (review IR4-2): each price judged for whoever states it
+    /// (`stater_favours_up`), a stater that is neither side's key held to the spread on both sides.
+    pub fn rows_wrong_point_stated(&self, kind: i64, tk: &PosWithdraw, c: &[i64], spread_bps: i64, stater: &[u8; 32]) -> Option<i64> {
+        let judge = |i: usize, l: &crate::cross::XLeg, before: &Row, row: &Row| {
+            let leave = (tk.skip == i as i64 + 1).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
+            row_judged_in(kind, &before.g, l, before, row, leave, tk.side)
+        };
+        let priced = |l: &crate::cross::XLeg, row: &Row, c: i64| price_right_stated(l, row.a, c, self.t.g_bps, spread_bps, stater_favours_up(stater, &self.a_key, &self.b_key, l));
         self.rows_wrong_point_priced(&tk.rows, c, &judge, &priced)
     }
 

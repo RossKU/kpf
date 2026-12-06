@@ -362,7 +362,7 @@ fn ir1_1_no_signature_opens_the_sweep_refused() {
     let c_again = find(&w, &sg1, &again.hash(), again, 7_000);
     // 2. Its sweep waits while Y is owed: the model and the script; a claim to a key is not swept by age either.
     assert!(share_paid(&y1.s, &again, NOTE_MIN).is_err(), "the model: Y is still owed, a part below a least waits");
-    assert!(share_paid_at(&y1.s, &again, NOTE_MIN, 2 * STALE_DAA).is_err(), "a claim to a key is not swept by age");
+    assert!(share_paid_at(&y1.s, &again, NOTE_MIN, 2 * STALE_DAA, None).is_err(), "a claim to a key is not swept by age");
     let mut forged = share_paid(&Reserve { cooldown: 0, ..y1.s }, &again, NOTE_MIN).unwrap();
     forged.reserve.cooldown = y1.s.cooldown;
     let f = coin(&w.f, 7_122);
@@ -520,7 +520,7 @@ fn ir1_2_a_close_of_a_called_reserves_position_held_off_for_free_refused() {
 /// can dispute or apply it (each refused by its script for the landing alone): the attack froze R's rows. Now the
 /// command line (`statement void` of this form) and the loop (`bwatch_either::void_late`) send `KpfStmtVoid` with the
 /// position's 282 bytes shown, as built here by `either_build`'s caller (`thin_build::stated_void_shown`): it is taken,
-/// G's bond of 6 KAS is lost (half to the ender, half burned), and the position stands again; a close in time is then
+/// G's bond of 5.16 KAS is lost (half to the ender, half burned), and the position stands again; a close in time is then
 /// stated, applied, and its note empties R's rows: B's claim is paid its share.
 #[test]
 fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position_refused() {
@@ -531,7 +531,10 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position_refused() {
     let (b, st, _, _) = eb::close_by_anyone(&w.lib, pos, &rl, &w.script("KpfBiStateBehind"), SIDE_B, &[P13], T0, xk(&w.w), w.payer(&w.w, &fg)).expect("anyone's close");
     let sg = ok("G's close, of a time three max delays before it lands: the script reads no landing", &b, &w.keys);
     let rl = find(&w, &sg, &rl.s.hash(), rl.s, rl.daa);
-    assert_eq!((st.bond, pos.s.x.bond_of(SIDE_B)), (6 * KAS, KAS), "the bond of anyone's close of this position: 6 KAS, where the side behind's base is 1 KAS");
+    // (E2 counts the 30 KAS the note asks of R at twice the bond rate; rebuild C, review IR4-5: no further than R, shown,
+    // holds, 25.8 KAS.)
+    assert_eq!((st.bond, pos.s.x.bond_of(SIDE_B)), (2 * rl.s.held / 10, KAS), "the bond of anyone's close of this position: 5.16 KAS, where the side behind's base is 1 KAS");
+    assert_eq!(rl.s.held, 2_580_000_000);
     let landed = (T0 + 3 * pos.s.x.t.late_daa) as u64;
     assert!(!st.in_time(landed));
     // Disputed by nobody, applied by nobody: each refused by its script for the landing alone.
@@ -582,7 +585,8 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position_refused() {
 /// by R2 (R2 owes R1 a claim of 40 KAS, holding 0.05 KAS). The sweep of R1's claim to R2 is refused at thirty days less
 /// one DAA and taken at thirty days: 0.1 KAS into R2 by a note of coins asking 40 KAS (the part and 39.9 written off), and
 /// R1's call ends. R2's count falls to nothing, so its claim to R1 is swept by the gate as built: R2's call ends too.
-/// A claim to a key is not swept by age (its key ends it).
+/// A claim to a key is not swept by age (its key ends it). Since rebuild C (review IR4-1) the sweep by age shows R2's
+/// claim to R1 at place 2, as old, its rest (40 KAS) all R1 is owed: refused without it.
 #[test]
 fn ir1_5_two_called_reserves_end_after_thirty_days() {
     let w = world();
@@ -592,34 +596,40 @@ fn ir1_5_two_called_reserves_end_after_thirty_days() {
     let rl = OLive { s: r1, value: (10_000_000 + KAS) as u64, op: op(7_402), ..o1.r.clone() };
     let c1 = claim_of(r1.sid, 10 * KAS, o2.r.s.sid, xk(&w.w), 50 * KAS);
     let cl = OLive { s: c1, value: NOTE_MIN as u64, id: o1.r.id, op: op(7_403), daa: 6_900 };
+    // (R2's claim to R1: the counter the sweep by age shows, review IR4-1.)
+    let c2 = claim_of(o2.r.s.sid, 0, o1.r.s.sid, xk(&w.a), 40 * KAS);
+    let c2l = OLive { s: c2, value: NOTE_MIN as u64, id: o2.r.id, op: op(7_408), daa: 6_900 };
     assert!(share_paid(&r1, &c1, NOTE_MIN).is_err(), "unsigned and young: its part below a least waits while R1 is owed");
-    assert!(share_paid_at(&r1, &c1, NOTE_MIN, STALE_DAA - 1).is_err(), "thirty days less one DAA: it waits");
+    assert!(share_paid_at(&r1, &c1, NOTE_MIN, STALE_DAA - 1, Some(&c2)).is_err(), "thirty days less one DAA: it waits");
+    assert!(share_paid_at(&r1, &c1, NOTE_MIN, STALE_DAA, None).is_err(), "IR4-1: no claim of R2 to R1 shown: it waits");
     assert!(share_ended(&r1, &c1, NOTE_MIN).is_err(), "signed: a claim to a reserve is not ended by a key");
-    let sweep = share_paid_at(&r1, &c1, NOTE_MIN, STALE_DAA).expect("thirty days: swept");
+    let sweep = share_paid_at(&r1, &c1, NOTE_MIN, STALE_DAA, Some(&c2)).expect("thirty days: swept");
     assert_eq!((sweep.paid, sweep.age, sweep.reserve.called), (10_000_000, STALE_DAA, 0), "a part of 0.1 KAS; the age asked; R1's call ends (its one claim)");
     let (coins, cv) = sweep.coins.unwrap();
     assert_eq!((coins.sid, coins.asked, cv), (o2.r.s.sid, 40 * KAS, 10_000_000 + NOTE_MIN), "into R2: 0.1 KAS, asking the part and what was written off");
     // At the script: one DAA short of thirty days refused (the inputs that old), and with no age; thirty days taken.
     let short = SharePaid { age: STALE_DAA - 1, ..sweep.clone() };
     let f = coin(&w.f, 7_404);
-    refused("the sweep at thirty days less one DAA", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &short, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    refused("the sweep at thirty days less one DAA", &eb::call_pay_behind_shown(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &short, Some(&c2l), w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
     let young = SharePaid { age: 0, ..sweep.clone() };
     let f = coin(&w.f, 7_405);
-    refused("the sweep with no age", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &young, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    refused("the sweep with no age", &eb::call_pay_behind_shown(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &young, Some(&c2l), w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+    let f = coin(&w.f, 7_414);
+    refused("IR4-1: the sweep at thirty days with no claim of R2 to R1 shown", &eb::call_pay_behind_as(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &sweep, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
     let f = coin(&w.f, 7_406);
-    let (b, sp) = eb::call_pay_behind_at(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), STALE_DAA, w.payer(&w.f, &f)).expect("the sweep at thirty days");
+    let (b, sp) = eb::call_pay_behind_at(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), STALE_DAA, Some(&c2l), w.payer(&w.f, &f)).expect("the sweep at thirty days");
     assert_eq!(sp, sweep);
     let s1 = ok("R1's claim to R2 swept at thirty days", &b, &w.keys);
     stack::deepest("KpfResCallPayBilateral (a sweep by age)", &s1);
-    assert!(b.tx.inputs.iter().filter(|i| i.sequence == STALE_DAA as u64).count() == 2, "both objects held to thirty days");
+    assert!(b.tx.inputs.iter().filter(|i| i.sequence == STALE_DAA as u64).count() == 3, "the three objects held to thirty days");
+    let c2l = find(&w, &s1, &c2.hash(), c2, 7_000);
+    assert_eq!(c2l.value, NOTE_MIN as u64, "R2's claim to R1 written again as it was");
     let r1_after = find(&w, &s1, &sp.reserve.hash(), sp.reserve, 7_000);
     let coins = find(&w, &s1, &coins.hash(), coins, 7_000);
     // R2: called, owes R1 a claim of 40 KAS, holds 0.05 KAS, is owed 40 KAS by R1's claim. R1's coins bring its count to
     // nothing; its claim to R1 is then swept by the gate as built, and R2's call ends.
     let r2 = Reserve { called: CALLED, owed: 40 * KAS, basis: 40 * KAS, held: 5_000_000, cooldown: 40 * KAS, ..o2.r.s };
     let r2l = OLive { s: r2, value: (5_000_000 + KAS) as u64, op: op(7_407), ..o2.r.clone() };
-    let c2 = claim_of(r2.sid, 0, o1.r.s.sid, xk(&w.a), 40 * KAS);
-    let c2l = OLive { s: c2, value: NOTE_MIN as u64, id: o2.r.id, op: op(7_408), daa: 6_900 };
     assert!(share_paid(&r2, &c2, NOTE_MIN).is_err(), "before R1's coins: R2 is owed, its claim waits");
     let (_, a2, r2b) = apply_e(&w, &r2l, &coins, &[], 7_409);
     assert_eq!((owed_to(&a2.reserve), r2b.s.held, r2b.s.called), (0, 15_000_000, CALLED), "R2 owed nothing, holding 0.15 KAS");
@@ -634,7 +644,7 @@ fn ir1_5_two_called_reserves_end_after_thirty_days() {
     // A claim to a key is not swept by age: refused at thirty days and more, by the model and at the script.
     let ck = claim_of(r1.sid, 10 * KAS, NONE, xk(&w.w), 50 * KAS);
     let ckl = OLive { s: ck, op: op(7_412), ..cl.clone() };
-    assert!(share_paid_at(&r1, &ck, NOTE_MIN, 10 * STALE_DAA).is_err(), "a claim to a key waits whatever its age");
+    assert!(share_paid_at(&r1, &ck, NOTE_MIN, 10 * STALE_DAA, Some(&c2)).is_err(), "a claim to a key waits whatever its age");
     let mut forged = share_paid(&Reserve { cooldown: 0, ..r1 }, &ck, NOTE_MIN).unwrap();
     forged.reserve.cooldown = r1.cooldown;
     forged.age = STALE_DAA;

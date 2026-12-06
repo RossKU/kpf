@@ -12,12 +12,12 @@ committee shown by a seed), and kinds 2 to 4 alone are taken.
 the committee's price `c`, at most the market's limit, the citation being of the leg's committee and market and of the
 statement's time `t0`, its spread times 4 at most g. **One-sided** (rebuild B, E5 of `docs/DESIGN-IR-CORRECTIONS.md`;
 review IR2-5): against the side the stater states for, the price may lie as far as the tolerance g from `c` (to `c` less
-g, or to `c` plus g rounded up); in its favour no further than the citation's spread. The stater states for the side
-said, or for the other side where it liquidates (kind 3); a higher price favours a side long in the leg (side A where
-the leg's direction is 1). Before, a price within g either way was right, so whoever closed first took up to g of the
-notional (0.5 KAS on 100 KAS at 50 bp); now the spread at most (0.1 KAS at the testnet's 10 bp). An honest closer states
-at its reading less its feed's distance from the committee in its own favour; the tool does not yet shade a price so
-(the loop's judgement is still two-sided: it disputes only beyond g and its margin). Compiled with the address of the
+g, or to `c` plus g rounded up); in its favour no further than the citation's spread, rounded inward (rebuild C, review IR4-4: `c` plus
+the spread rounded down, `c` less it rounded up, so no sompi passes). The stater states for the side said, or for the
+other side where it liquidates (kind 3); a higher price favours a side long in the leg (side A where the leg's direction
+is 1). Before, a price within g either way was right, so whoever closed first took up to g of the notional (0.5 KAS on
+100 KAS at 50 bp); now the spread at most (0.1 KAS at the testnet's 10 bp). The tool states its own ends moved the most
+spread a citation carries against its stater, and the loop judges one-sided. Compiled with the address of the
 default library's `KpfPriceCite` (as `KpfStmtAnswerPrice`).
 
 **The argument `seed`** of `KpfStmtAnswerPrice` is dropped with the branch that read it (2.2: "drops the branches of
@@ -26,6 +26,6 @@ kinds it does not take ... its reserve's seed"): 22 arguments where the paper's 
 **Ends** as `KpfStmtAnswerPrice`. A point nobody answers lapses (`KpfStmtDisputePoint.lapse`): both bonds back and the position as
 bound, its stater's side cooldown written (the committee's limit, section 8 and review U2).
 
-**Sizes.** 1,686 bytes compiled (1,599 before E5; estimate 1,600); its fee twin `KpfBiAnswerPriceHoldingFee` 1,687
-(1,600). An answer with its citation is 8,076 bytes (`bilateral_step2`; 7,989 when the form was built, the script 87
+**Sizes.** 1,686 bytes compiled (1,599 before E5; estimate 1,600; the same after IR4-4, its bytes new); its fee twin
+`KpfBiAnswerPriceHoldingFee` 1,687 (1,600; the same after IR4-4). An answer with its citation is 8,076 bytes (`bilateral_step2`; 7,989 when the form was built, the script 87
 bytes shorter). The most a run asked of the stack was 113 of 244 (111 before E5), of the fee twin 113.

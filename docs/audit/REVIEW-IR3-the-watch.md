@@ -171,6 +171,11 @@ at the estimate and sent as its replacement (`replace_stuck`). Not done: four co
 `KpfBiState` at `library create` (it changes the genesis and its pins; `library copy` writes more).
 `auditIR3_watch_cli::ir3_4_..._refused`.
 
+**As corrected (7 December 2026, rebuild C).** `library create --form bilateral` writes four copies of
+`KpfStmtDisputePoint` and of `KpfBiState` (`bilateral_build::FOUR_COPIES`; a genesis of one copy each, 132 outputs),
+within a block's storage mass at the tool's least of 12 KAS a copy (docs/DESIGN-IR-CORRECTIONS.md, "As built, rebuild
+C"). A dispute spends no other copy.
+
 ## IR3-5 (medium): newer traffic is walked before the lie, with no bound
 
 **The attack.** The walk takes the copies' transactions the newest first by the chain's order, and while a watched

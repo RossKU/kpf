@@ -75,12 +75,15 @@ kept is a party whose role is to clear for others.
   wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) in the four
   cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
   position of one leg; a leaver behind paid into its reserve). A reserve that cannot pay in full is called by the
-  note it cannot pay (no price is said for a whole reserve), its positions ended one by one at their own prices (by
-  either side, or once it is called by anyone, the reserve shown), and every claim paid one share of all it held, never
-  first come, a part below a note's least swept and the last claim ending the call; a reserve made whole before any
-  share is uncalled by anyone; a claim owed to a reserve is paid into it and counted there, holds back no withdrawal of
-  its owner, and is written off by no signature (one below a note's least is swept thirty days after nothing moves).
-  Until a note finds it short a reserve pays first come, and its take's gate reads one row. Not built on it: a
+  note it cannot pay, or, of one leg, by the note whose own move asks more of the rest of its row on that side than
+  the reserve then holds free (no price is said for a whole reserve), its positions ended one by one at their own
+  prices (by either side, or once it is called by anyone, the reserve shown; anyone's close judged for whoever states
+  it), and every claim paid one share of all it held, never first come, a part below a note's least swept and the last
+  claim ending the call; a reserve made whole before any share is uncalled by anyone; a claim owed to a reserve is paid
+  into it and counted there, holds back no withdrawal of its owner, and is written off by no signature (a claim to a
+  reserve whose part is below a note's least is swept thirty days after nothing moves, where its payee alone owes the
+  paying reserve). Its take's gate reads every row, each other row at what its legs were entered at. A note of
+  several legs is paid first come until one finds its reserve short. Not built on it: a
   withdrawal from the position; at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed

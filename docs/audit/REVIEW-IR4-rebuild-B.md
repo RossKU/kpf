@@ -82,6 +82,16 @@ bound is that claim's whole share of every later payment, and it goes to the pay
 - `auditIR4_cli::ir4_1_the_payees_loop_does_not_write_off_its_own_claim`: R2's loop at thirty days sends no sweep and
   alarms.
 
+**As corrected (7 December 2026, rebuild C).** The review's rule (`KpfResCallPayBilateral`, 1,863 to 2,181 bytes): the
+sweep by age shows at place 2 the payee's own claim to the paying reserve (its fields `dpaid`, `dkey`, `damount`),
+held by `KpfObject` to the same thirty days, its rest at least the payer's count at 85, and written again as it was;
+place 2 repeats the claim's elsewhere. A third reserve's debt refuses it; rings of three or more stay called (told before
+signing). Model `either::share_paid_at(.., counter)`, `SharePaid::counter`; builders `call_pay_behind_at(.., counter)`
+and `call_pay_behind_shown`. Tool: the loop sweeps by age only with the payee's claim from its folder and otherwise
+alarms (a third reserve owes it, or from which DAA the three are thirty days old); `reserve apply-note --counter FILE`.
+`auditIR4_rebuildB::ir4_1_a_third_reserves_debt_keeps_the_claim_refused` (R2 paid 30 KAS in all),
+`ir4_1_swept_where_nothing_is_owed_or_by_the_payee_alone`; `auditIR1_call::ir1_5_...` shows R2's claim to R1.
+
 ## IR4-2 (medium): anyone's close is judged for the side said, whoever states it
 
 **Where.** `KpfBiStateBehind.sil` 183-200 (`KpfBiStateLegsBehind.sil` 188-205); `either.rs` 1123; the price answers
@@ -113,6 +123,16 @@ one (E1's folder) and otherwise tells the risk.
 each state anyone's close of A at 9.95 and `KpfBiAnswerPriceBehind` answers RIGHT, while B's own close at 9.95 is WRONG.
 After the correction: anyone's close at 9.95 and at 10.05 answered WRONG, at 9.99 and 10.01 RIGHT; a side's own close
 judged as before.
+
+**As corrected (7 December 2026, rebuild C).** The three price answers of the 249 form read whose favour from the stater:
+a key of side A for A, of side B for B, whatever side the statement names; a stater that is neither side's key is held to
+the citation's spread on both sides (1,686 to 1,703, 1,699 to 1,716, 1,723 to 1,740 bytes, with IR4-4). Model
+`thin::stater_favours_up`, `price_right_stated`, `Position::rows_wrong_point_stated`; `Either::wrong_point_at` and
+`either_build::answer_price_behind` by the stater. Tool: the loop judges by the stater (`bwatch::beyond_stated`); its
+anyone's close is stated at the committee's price of its price note where the folder holds one, else at the reading,
+said; `position close --shade` moves a price only for a side's key. B's key at 9.95 is WRONG now.
+`auditIR4_rebuildB::ir4_2_anyones_close_is_judged_for_its_stater_refused`,
+`ir4_2_an_honest_close_stated_at_the_citation_is_right`.
 
 ## IR4-3 (medium): the tool states its closes unshaded, and posts E2's bond unshown and unbounded
 
@@ -170,6 +190,11 @@ twice it. Down: exact 999.999, `lo` 999. At c of 10^5 sompi or more the excess i
 1,003 RIGHT as built and WRONG after, at 1,002 RIGHT; B's at 999 RIGHT as built and WRONG after, at 1,000 RIGHT;
 `price_right_sided` agrees each time.
 
+**As corrected (7 December 2026, rebuild C).** On the stater's side `hi` is rounded down and `lo` up in the five answers
+(the two of both margins keep their sizes, 1,686 and 1,687 bytes, with new bytes; the three of the 249 form are in
+IR4-2's numbers); `thin::price_right_sided` the same. `auditIR4_rebuildB::ir4_4_a_sompi_beyond_the_spread_is_wrong`
+(both forms).
+
 ## IR4-5 (low): E2's bond follows the nominal ask, not what the reserve can pay
 
 **Where.** `KpfBiStateBehind.sil` 242-246; `KpfBiStateLegsBehind.sil` 247-251; the rate's range,
@@ -192,6 +217,15 @@ is then bounded by what that reserve holds and its share of later coins, so the 
 **Test.** `auditIR4_rebuild_b::ir4_5_a_true_close_on_a_thin_reserve_stakes_twice_the_rate_of_its_ask`: a reserve with
 10 KAS free, a true close asking 100 KAS: bond 20 KAS (200 at 10,000 bp); the note calls the reserve; the claim's first
 share is at most 10 KAS. With (b) and the reserve shown: bond 2 KAS.
+
+**As corrected (7 December 2026, rebuild C).** (b): where the reserve the note asks is shown, its ask counts no more
+than that reserve holds (67..75) in `KpfBiStateBehind` (2,025 to 2,139 bytes) and `KpfBiStateLegsBehind` (2,040 to
+2,151). Anyone's close shows the side's called reserve as before (capped where it is the note's); a side's own
+statement may show the note's reserve, called or not, written again as it was. Model `Either::ends_by_shown`,
+`bond_of_end_shown`; builder `end_behind_shown`; the chain reader rebuilds the bond from the reserve shown. Tool:
+`position close --reserve R` by the side's key; the loop's own close shows the note's reserve where its folder holds it.
+`auditIR4_rebuildB::ir4_5_the_bond_follows_what_the_reserve_holds_refused` (20 KAS as built, 2 KAS shown; the capped bond
+with nothing or another reserve shown refused); `auditIR1_call::ir1_3_...` (anyone's close showing R stakes 5.16 KAS).
 
 ## IR4-6 (low): the model judges at g / 4, not at the citation's spread
 

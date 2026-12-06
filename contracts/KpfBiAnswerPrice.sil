@@ -244,8 +244,8 @@ contract KpfBiAnswerPrice(byte[37] CITE_SPK, int init_version) {
         // side where it liquidates. A higher price favours a side long in the
         // leg: side A where the leg's direction is 1, side B where it is not.
         // On the side against the stater the price may lie as far as the
-        // tolerance g from c; on its own side no further than the citation's
-        // spread. hi is rounded up, and held to pm.
+        // tolerance g from c, hi rounded up; on its own side no further than
+        // the citation's spread, rounded inward. hi is held to pm.
         int pm = int(byte[8](lg.slice(76, 84)));
         if (c > pm) { c = pm; }
         int up = 0;
@@ -255,9 +255,9 @@ contract KpfBiAnswerPrice(byte[37] CITE_SPK, int init_version) {
         int lo = c * (BPS - g) / BPS;
         int hi = (c * (BPS + g) + BPS - 1) / BPS;
         if (up == 1) {
-            hi = (c * (BPS + spread) + BPS - 1) / BPS;
+            hi = c * (BPS + spread) / BPS;
         } else {
-            lo = c * (BPS - spread) / BPS;
+            lo = (c * (BPS - spread) + BPS - 1) / BPS;
         }
         if (hi > pm) { hi = pm; }
 

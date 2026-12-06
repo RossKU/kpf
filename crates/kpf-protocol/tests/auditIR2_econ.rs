@@ -9,8 +9,9 @@
 //!
 //! Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") turned claims 2 and 5: `ir2_2_..._refused_at_the_least` (E2: the
 //! bond takes what the note asks of a reserve not the stater's, at twice the bond rate) and `ir2_5_..._refused` (E5: a
-//! one-sided price check); `e2_an_honest_winner_posts_the_larger_bond_and_has_it_back` is E2's honest path. Claims 1, 3
-//! and 4 still hold, with E2's bonds.
+//! one-sided price check); `e2_an_honest_winner_posts_the_larger_bond_and_has_it_back` is E2's honest path. Rebuild C
+//! ("As built, rebuild C") turned claim 4: `ir2_4_first_come_refused_one_share_from_the_first_note` (E4 (4b): a reserve is
+//! called by a note's own move on its row). Claims 1 and 3 still hold, with E2's bonds.
 //!
 //! The positions are the page's references: P249-1 (side A in the position with 10 KAS, long 10 at 10; side B behind its
 //! reserve R of 100 KAS; counter margins 5 KAS; either side's base bond 1 KAS) and P183 (both in the position, 10 KAS a side;
@@ -602,14 +603,17 @@ fn ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie() {
 
 // ---------------------------------------------------------------- claim 4: first come until a note finds it short
 
-/// Claim 4 (page, 0.3, N2, 2d and Part 3.4), CONFIRMED with the page's own example. R (B's reserve) holds 86.3 KAS, its
-/// gate for ten legs of 100 KAS one-sided (5.5 % of the net and 3.13 % of the gross); ten participants each long 10 at
-/// 10 in the position with 10 KAS, B short behind R in each. The market goes to 11.5 (15 % the wrong way for R); all ten
-/// close, and their notes are applied in the order they land. Each note brings 0.8 KAS into R and asks 15 KAS: the first
-/// six are paid 15 KAS whole; the seventh finds 1.9 KAS free and calls R; the last four are claims, each paid 1.075 KAS
-/// (7.17 %). One share of all R held for them (86.3 + 8 = 94.3 KAS over 150 KAS) would pay every one 9.43 KAS (62.9 %).
+/// Claim 4 (page, 0.3, N2, 2d and Part 3.4), confirmed with the page's own example and TURNED by rebuild C
+/// (docs/DESIGN-IR-CORRECTIONS.md E4 (4b), decision 5 (iii)). R (B's reserve) holds 86.3 KAS, its gate for ten legs of
+/// 100 KAS one-sided (5.5 % of the net and 3.13 % of the gross); ten participants each long 10 at 10 in the position
+/// with 10 KAS, B short behind R in each. The market goes to 11.5 (15 % the wrong way for R); all ten close, and their
+/// notes are applied in the order they land. Each note brings 0.8 KAS into R and asks 15 KAS. As built the first six
+/// were paid 15 KAS whole; the seventh found 1.9 KAS free and called R; the last four were claims, each paid 1.075 KAS
+/// (7.17 %). Now R is called by the first note's own move on its row: the 90 units the row keeps short would ask 135 KAS
+/// at it, where R holds 72.1 KAS free after it. Nothing is paid first come: every note is a claim, and every claim is
+/// paid one share of all R held for them (86.3 + 8 = 94.3 KAS over 150 KAS), 9.43 KAS (62.87 %), alike.
 #[test]
-fn ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent() {
+fn ir2_4_first_come_refused_one_share_from_the_first_note() {
     let w = world();
     let n = 10 * SC;
     let gate = 8_630_000_000;
@@ -636,14 +640,18 @@ fn ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent() {
         let (_, note) = applied(&w, &live, &en, 8_441 + 4 * i);
         let (sg, a, after) = apply_e(&w, &rl, &note, &p.s.x.legs, 8_442 + 4 * i);
         assert_eq!(paid_to(&sg, &p.s.x.a_key), a.paid);
+        if i == 0 {
+            assert!(own_move_calls(&Reserve { held: rl.s.held + 80_000_000, ..leave(&rl.s, SIDE_B, &p.s.x.legs[0]).unwrap().0 }, SIDE_B, &p.s.x.legs[0], 15 * KAS), "the first note's own move calls R");
+            stack::deepest("KpfResApplyLeftBilateral (the first note's own move calls R)", &sg);
+        }
         paid.push(a.paid);
         if let Some((c, _)) = a.claim {
             claims.push(find(&w, &sg, &c.hash(), c, 7_300));
         }
         rl = after;
     }
-    assert_eq!(paid, [vec![15 * KAS; 6], vec![0; 4]].concat(), "the first six whole, the last four nothing at once");
-    assert_eq!((rl.s.called, rl.s.owed, rl.s.held), (CALLED, 60 * KAS, 430_000_000), "R called, owing 60 KAS, holding 4.3 KAS");
+    assert_eq!(paid, vec![0; 10], "nothing paid first come: R called by the first note, every note a claim");
+    assert_eq!((rl.s.called, rl.s.owed, rl.s.held), (CALLED, 150 * KAS, gate + 10 * 80_000_000), "R called, owing 150 KAS, holding 94.3 KAS");
     let mut shares = vec![];
     for (i, c) in claims.iter().enumerate() {
         let (sg, sp, after) = share(&w, &rl, c, 8_490 + i as u32);
@@ -651,15 +659,15 @@ fn ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent() {
         shares.push(sp.paid);
         rl = after;
     }
-    assert_eq!(shares, vec![107_500_000; 4], "each of the last four: 1.075 KAS of 15");
+    assert_eq!(shares, vec![943_000_000; 10], "each of the ten: one share, 9.43 KAS of 15");
     // One share from the start: KpfResCallPayBilateral's rule over all R held for these claims (86.3 KAS and ten times
     // the 0.8 KAS each position brings) and all they ask (150 KAS). The model's arithmetic, not a path that is built.
     let whole = Reserve { called: CALLED, owed: 150 * KAS, held: gate + 10 * 80_000_000, claims: kpf_protocol::reserve::Claims { paid1: 0, paid2: 0, ..rl.s.claims }, cooldown: 0, ..rl.s };
     let one = share_paid(&whole, &claim_of(whole.sid, 0, NONE, ps[0].s.x.a_key, 15 * KAS), NOTE_LEAST).unwrap().paid;
     assert_eq!(one, 943_000_000, "one share: 9.43 KAS each");
-    let first: i64 = paid.iter().sum();
-    let last: i64 = shares.iter().sum();
-    println!("IR2-4: ten counterparties, 15 KAS asked each: first six paid {} each ({} in all), last four {} each ({:.2} %, {} in all); one share would pay {} each ({:.2} %)", kas(paid[0]), kas(first), kas(shares[0]), 100.0 * shares[0] as f64 / (15 * KAS) as f64, kas(last), kas(one), 100.0 * one as f64 / (15 * KAS) as f64);
+    assert_eq!(shares[0], one, "the share paid is the one share from the start");
+    let all: i64 = shares.iter().sum();
+    println!("IR2-4 turned: ten counterparties, 15 KAS asked each: R called by the first note; each claim paid {} ({:.2} %), {} in all (as built: six whole and four at 7.17 %)", kas(shares[0]), 100.0 * shares[0] as f64 / (15 * KAS) as f64, kas(all));
 }
 
 // ---------------------------------------------------------------- claim 5: the closer's edge, one-sided

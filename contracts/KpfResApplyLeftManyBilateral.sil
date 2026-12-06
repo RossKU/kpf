@@ -3,7 +3,8 @@ pragma silverscript ^0.1.0;
 // KpfResApplyLeftManyBilateral applies a note of several legs of a position of
 // 249 bytes to the reserve behind one of its sides. It is
 // KpfResApplyLeftBilateral of two to six legs: each leaves the reserve's row
-// of its market from the side the reserve backs, up to four rows. What
+// of its market from the side the reserve backs, up to four rows, and what
+// that row's legs were entered at loses the leg's. What
 // the note holds beyond its least comes into the reserve. What it asks is paid
 // whole where the reserve holds it free of its claims and is not called: to
 // its key, or into the payee's reserve by a note of that reserve with the same
@@ -147,8 +148,8 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
                     we = we + w;
                 } else {
                     du = 0 - sz;
-                    if (fr % sc != 0) { w = w + 1; }
                     we = we - w;
+                    if (fr % sc != 0) { we = we - 1; }
                 }
                 size = size + sz;
                 int q = rr % 4;
@@ -159,9 +160,11 @@ contract KpfResApplyLeftManyBilateral(int init_version) {
                 int rn = iAt(row, 79) - du;
                 int rg = iAt(row, 88) - sz;
                 require(rg >= 0);
+                int ent = iAt(row, 97) - w;
+                if (ent < 0 || rg == 0) { ent = 0; }
                 byte[] hd = row.slice(0, 78);
-                if (rn == 0 && rg == 0 && row.slice(96, 105) == z9) { hd = empty; }
-                rw = rw.slice(0, 105 * q) + hd + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * q + 105, 420);
+                if (rn == 0 && rg == 0) { hd = empty; }
+                rw = rw.slice(0, 105 * q) + hd + i9(rn) + i9(rg) + i9(ent) + rw.slice(105 * q + 105, 420);
             }
         }
         require(rr == 0);

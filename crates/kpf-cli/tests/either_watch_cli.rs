@@ -523,12 +523,13 @@ fn the_loop_on_a_call_from_the_chain() {
     assert!(files(&ch.dir, "either-position").is_empty(), "both positions ended");
     // (3) Each claim its share, then swept; the last ends the call.
     let (out, txs) = rounds.run(&h, &ch.dir, &b, 32_540);
-    // (C's position was closed by anyone's close at the reading moved 12 basis points against the side behind R, 13.0156
-    // (E5, review IR4-3): C's claim is 30.156 KAS, B's 30; the 26.6 KAS R holds are shared by them.)
-    assert!(out.contains("call-pay: the claim") && out.contains("is paid 13.26550967 KAS, its share"), "{out}");
+    // (C's position was closed by anyone's close, the funder stating it: neither side's key, so held to the committee's
+    // spread on both sides and stated at the reading, 13, unmoved (rebuild C, review IR4-2; E5 and IR4-3 moved it 12 basis
+    // points before): C's claim is 30 KAS, B's 30; the 26.6 KAS R holds are shared by them.)
+    assert!(out.contains("call-pay: the claim") && out.contains("is paid 13.3 KAS, its share"), "{out}");
     ch.block(32_550, txs);
     let (out, txs) = rounds.run(&h, &ch.dir, &c, 32_560);
-    assert!(out.contains("is paid 13.3344"), "{out}");
+    assert!(out.contains("is paid 13.3 KAS"), "{out}");
     ch.block(32_570, txs);
     let (out, txs) = rounds.run(&h, &ch.dir, &b, 32_580);
     assert!(out.contains("swept"), "{out}");

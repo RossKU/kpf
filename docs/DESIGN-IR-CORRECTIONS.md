@@ -975,3 +975,174 @@ passed, 0 failed: rebuild B's 1,412 (the turned tests among them) and the twelve
 modules, two of `auditIR3_watch_cli`, four of `either_watch_cli`, two of `either_cli`). `kpf-cli` alone, run again on
 the final text: 202 passed, 0 failed (190 before). `--features legacy` was not run here (it is being checked apart).
 No script, artifact, manifest or pin changed; no node was used.
+
+---
+
+## As built, rebuild C (7 December 2026)
+
+**The answer in one line.** Rebuild C is built: a reserve's take reads every row (E4 (4a)); a note of one leg calls its
+reserve by its own move on its row, so that payment stops being first come once a note finds the reserve short of what
+its row needs, and every claim then takes one share (E4 (4b), decision 5 (iii)); the thirty-day sweep ends a claim to a
+reserve only where that payee alone owes the paying reserve (IR4-1); a stated price of the 249 form is judged for
+whoever states it (IR4-2); no sompi passes on the stater's side (IR4-4); a statement that shows the reserve its note asks
+stakes no more of the ask than that reserve holds (IR4-5); `library create` writes four copies of the dispute and of
+`KpfBiState` (IR3-4). Twelve scripts of the 249 form and two of both margins changed; nothing was sent to a node.
+
+**What changed, and where.**
+
+- **E4 (4a), the gate over every row** (`KpfResTakeLeg`, `KpfResTakeLegFee`, `KpfResTakeHandOver`). A futures row's last
+  number (its bytes 96..105, nothing in this form before) holds what its legs were entered at, gross: a take adds the
+  leg's `floor(n x / scale)`. The gate asks `held - owed >= need(leg's row, with the leg, at its entry) + bound + up(W,
+  5.5 %) + up(E, 3.13 %)`, `W` the sum over the other rows of `|net| x E_row / gross` rounded up and `E` the sum of
+  their `E_row` (each sum rounded up once), or that the leg asks its row no more than before. Above 3,000,000,000 units a
+  row's net and gross are counted in a larger unit (`k = gross / 3e9 + 1`, the gross rounded down and the net up), so
+  that no product leaves 64 bits and the net's part is never low. The payers (`KpfResApplyLeftBilateral`,
+  `KpfResApplyLeftManyBilateral`, `KpfResApplyLeftFeeBilateral`) take each leaving leg's `floor(size x entry / scale)`
+  off its row's number, not below nothing and nothing where the row's gross is; a row empties on net and gross alone.
+  Model: `either::net_part`, `others_need`, `rows_need`; `take_fee` and `leave_fee` keep `ReserveRow::entered`. Tool:
+  `show` of a reserve prints each row's entries and what the rows require at them.
+- **E4 (4b), the call by the note's own move** (`KpfResApplyLeftBilateral`, and `KpfResApplyLeftFeeBilateral` where its
+  note has one leg). After the leg leaves and the note's coins come in, `us` is the units its row keeps on the leg's
+  side. The note pays nothing and calls the reserve where `held - owed - asked < us x asked / size`, rounded down
+  (above 3,000,000,000 units both counted in a larger unit, the units down and the size up; where `asked / size'`
+  already exceeds `free / us'` it calls without the product). A note of several legs is paid as built, as far as the
+  reserve holds it free (first come, said). Model: `either::own_move_calls`, in `apply_fees` for a note of one leg.
+- **IR4-1** (`KpfResCallPayBilateral`): the review's rule. Place 2 of `who` repeats the claim's, or names a third input:
+  the payee's own claim to this reserve (`dpaid`, `dkey`, `damount`), shown only where a claim to a reserve is swept by
+  age, under the id, held by `KpfObject` to the same thirty days, its rest (`damount - dpaid`) at least the payer's count
+  at 85, and written again as it was (the id's output after the payee's coins). Model: `share_paid_at(.., counter)`,
+  `SharePaid::counter`. Builders: `call_pay_behind_at(.., counter)`, `call_pay_behind_shown`. Tool: the loop's sweep by
+  age takes the payee's claim from its folder (its age counts that claim's landing too) and otherwise alarms (a third
+  reserve owes the reserve, or from which DAA the three are thirty days old); `reserve apply-note --counter FILE`; the
+  chain reader reads the three new arguments back.
+- **IR4-2** (`KpfBiAnswerPriceBehind`, `KpfBiAnswerPriceLegsBehind`, `KpfBiAnswerPriceHoldingFeeBehind`): whose favour
+  is the stater's: a key of side A for A, of side B for B, whatever side the statement names; a stater that is neither
+  side's key is held to the citation's spread on both sides. Model: `thin::stater_favours_up`, `price_right_stated`,
+  `Position::rows_wrong_point_stated`, `Bilateral::rows_wrong_point_fee_by`; `Either::wrong_point_at` and
+  `either_build::answer_price_behind` by the stater. Tool: the loop judges by the stater (`bwatch::beyond_stated`); its
+  anyone's close is stated at the committee's price of a price note of that time where its folder holds one, else at
+  the reading, and says the risk; `position close --shade` moves a price only for a side's key (`bwatch::shade_up`).
+- **IR4-4** (the three above and `KpfBiAnswerPrice`, `KpfBiAnswerPriceHoldingFee` of both margins): on the stater's
+  side `hi = c (BPS + spread) / BPS` rounded down and `lo` rounded up; g's side as built. Model: `price_right_sided`.
+- **IR4-5** (`KpfBiStateBehind`, `KpfBiStateLegsBehind`): the review's choice (b). Where the reserve the note asks is
+  shown, the ask counts no more than that reserve holds (its 67..75). Anyone's close shows the side's called reserve
+  as before (capped where it is the note's); a side's own statement may show the note's reserve, called or not, written
+  again as it was. Model: `Either::ends_by_shown`, `bond_of_end_shown`; `state_refusal` takes the shown reserve of a
+  side's own statement. Builder: `end_behind_shown`. Tool: `position close --reserve R` by the side's key; the loop's
+  own close of a called reserve's position shows the note's reserve where its folder holds it; the chain reader caps the
+  bond it rebuilds by the reserve shown.
+- **IR3-4** (`bilateral_build::bilateral_lib_genesis_of`, `FOUR_COPIES`): a genesis of one copy each writes three more
+  copies of `KpfStmtDisputePoint` and of `KpfBiState`; `bilateral_lib_copy_least` counts them.
+
+**Sizes and stacks (m)** (`contracts/artifacts/either/manifest.json`, `contracts/artifacts/bilateral/manifest.json`; the
+deepest stack each script asked in the runs named, printed; of 244).
+
+| Script | Bytes before | Bytes after | Paper's estimate | Deepest stack |
+|---|---|---|---|---|
+| `KpfResTakeLeg` | 2,425 | 3,365 | about +250 | 157 (147), two rows |
+| `KpfResTakeLegFee` | 2,573 | 3,517 | about +250 | 164 (154) |
+| `KpfResTakeHandOver` | 2,465 | 3,368 | about +250 | 175 (165) |
+| `KpfResApplyLeftBilateral` | 2,692 | 2,940 | about +90 (+30, +60) | 124 (116), the call by its own move |
+| `KpfResApplyLeftManyBilateral` | 4,926 | 5,070 | about +180 | 125 (125) |
+| `KpfResApplyLeftFeeBilateral` | 6,416 | 6,793 | about +180 | 128 (128) |
+| `KpfResCallPayBilateral` | 1,863 | 2,181 | about +120 (IR4-1) | 134 (128), the sweep by age |
+| `KpfBiStateBehind` | 2,025 | 2,139 | about +30 (IR4-5) | 126 (123), a reserve shown |
+| `KpfBiStateLegsBehind` | 2,040 | 2,151 | about +30 | 128 (125) |
+| `KpfBiAnswerPriceBehind` | 1,686 | 1,703 | about +40 (IR4-2), a few (IR4-4) | 113 (113) |
+| `KpfBiAnswerPriceLegsBehind` | 1,699 | 1,716 | the same | 115 (115) |
+| `KpfBiAnswerPriceHoldingFeeBehind` | 1,723 | 1,740 | the same | 114 (114) |
+| `KpfBiAnswerPrice` | 1,686 | 1,686 | a few (IR4-4) | 113 (113) |
+| `KpfBiAnswerPriceHoldingFee` | 1,687 | 1,687 | a few | 113, as before (not run again apart) |
+
+Stacks: `auditIR4_rebuildB` (the takes with two rows, the call by a note's own move, the sweep with the payee's claim
+shown, a side's own close showing its note's reserve), `auditIR2_econ`, `auditIR1_call` and `either_engine` (every
+script of this form as its tests run it, printed for this count); before in brackets, from the pages of
+`docs/spec/scripts/`. Each take's loop over the four rows, unrolled, is about 940 bytes.
+
+The scripts that hold a take's address (`KpfOrderMatchBehind`, `KpfOrderMatchBehindFee`, `KpfOfferTakeBehind`,
+`KpfBiHandOverBehind`) keep their sizes; their pinned artifacts and their scripts in a library change with the take's.
+`kpf-artifacts check` says the pinned artifacts match a fresh compile. The bilateral manifest's digest is
+`261e59ce8cd3e2cedbc925a999c121303bd1995c51e05d5a3e678f4637bc3857` (`either_engine::built_scripts_unchanged`); the
+default library's is unchanged. **The library** of a bilateral registry: 123 names and 132 outputs at one copy each
+(126 before): its genesis of one copy each writes 132 copies (133 outputs with the change), 11,750 bytes (11,228 before), storage
+mass 439,960 at 12 KAS a copy (419,961 before; 443,293 with a committee's fee pool) and 479,955 at 11 KAS (483,591 with
+the pool), of a block's 500,000 (`auditT39_either::library_genesis_masses`; the tool's least stays 12 KAS a copy,
+`bilateral_lib_copy_least`). A library written before rebuild C holds the scripts as they were; none was sent to a
+node.
+
+**What the paper left open, and what was chosen.**
+
+1. **The gate's cost.** The paper estimated about +250 bytes a take; the exact rule costs +940 (the loop of four rows is
+   unrolled, about 200 bytes a row, 43 of them the larger unit). The smallest rule measured, each other row counted as
+   if one-sided (`up(E_row, 8.63 %)`, no division), costs +480 but asks a set-off row in another market 17.26 KAS where
+   it needs 6.26 (`auditIR4_rebuildB::e4_a_reserve_set_off_within_one_market_still_takes_legs`): it would refuse the
+   set-off books in other markets. Chosen: the exact rule. No limit is near: the deepest stack is 175 of 244 (the take of a
+   hand-over), a script's bytes are far below the engine's bound, and the heaviest transaction that runs two takes, a
+   match of two sides behind, is 15,246 bytes (about 1,880 more), compute mass 20,866 and transient mass 60,984, of a
+   standard transaction's 100,000 (`either_engine::sizes_and_masses`).
+2. **Rounding of the gate.** Each sum over the other rows is rounded up once at its rate (`up(W, 5.5 %) + up(E, 3.13
+   %)`), not each row: at most a sompi a row below the sum of the rows' own requirements, and the model counts the same.
+3. **What a row's number loses.** The leaving leg's entry rounded down, so a leg that leaves in pieces leaves the row's
+   number at most a sompi a piece high, never low, and nothing once the row's gross is nothing. A merge keeps each leg
+   with its own entry, so nothing else moves it.
+4. **The note's own move, rounded down**: the call needs the rest of the row to ask more than the reserve holds free by
+   at least a sompi; it calls without the product where the note's ask a unit already passes. A note of several legs is
+   called as built: its legs may be of several markets and of both sides, and no one move a unit is theirs (section 3,
+   E4, as the paper says). A note of one leg with a holding fee is the fee payer's: it is called the same way, its ask
+   (the gain and the fee) counted a unit as the note asks it.
+5. **What IR4-5's "holds" is**: what the reserve holds (67..75), not what it holds free: a claim's share is of what the
+   reserve holds and later receives, so a lie's gain is bounded by it. The cap counts only where the shown reserve is
+   the note's; a stranger closing a called reserve's winning side shows that reserve, not the one its note asks, and
+   stakes the ask as before.
+6. **IR3-4's copies**: four of `KpfStmtDisputePoint` (every dispute of both bilateral forms spends it, and no other
+   copy) and of `KpfBiState` (the review's pair). Six outputs more keep the tool's least at 12 KAS a copy; three more
+   copies of a third script would raise it to 13. `KpfBiStateBehind` keeps one copy (said).
+7. **A healthy reserve under (iii).** A reserve that holds what all its notes ask at one market price is never called by
+   its notes' own moves; one whose positions close at different prices can be called by a note whose move is larger than
+   the rest (the random books of `either_engine::a_healthy_reserve_is_never_called_at_random` and
+   `either_model::a_healthy_reserve_is_never_called` now close each book at one price). Such a reserve that can pay is
+   brought back by anyone before any share (`back`), as the paper says.
+
+**Limits to tell, new with rebuild C.**
+
+- Anyone's close of a called reserve's side by a key of neither side is answered WRONG beyond the committee's spread on
+  either side: state it at the committee's own price of that time (the loop does where its folder holds the price note).
+- Three or more called reserves that owe each other in a ring stay called until each is paid (IR4-1's rule takes pairs).
+- A reserve that can pay is called by a note whose own move asks more of the rest of its row than it holds free (at 9 %
+  in the paper's book): its claims are then paid whole, or it is brought back.
+
+**Tests** (each turned or new).
+
+- New file `crates/kpf-protocol/tests/auditIR4_rebuildB.rs` (ten tests): `ir4_1_a_third_reserves_debt_keeps_the_claim_refused`
+  (the review's sweep with nothing shown, with the payee's claim of 10 KAS below R1's 40, and with R3's claim: each
+  refused at the script and by the model; R3's share of 20 KAS then reaches R2, the claim is swept once nothing is owed:
+  R2 paid 30 KAS in all, 10 as built), `ir4_1_swept_where_nothing_is_owed_or_by_the_payee_alone` (honest),
+  `ir4_2_anyones_close_is_judged_for_its_stater_refused` (B's key at 9.95 WRONG, RIGHT as built; a stranger 9.95 and
+  10.05 WRONG, 9.99, 10 and 10.01 RIGHT; A's own close as before), `ir4_2_an_honest_close_stated_at_the_citation_is_right`,
+  `ir4_4_a_sompi_beyond_the_spread_is_wrong` (both forms), `ir4_5_the_bond_follows_what_the_reserve_holds_refused`
+  (20 KAS as built, 2 KAS showing R; the capped bond with nothing or another reserve shown refused; the claim paid all R
+  holds, 10.8 KAS), `e4_the_gate_reads_every_row` (T42-4's door at the engine: ten units of a second market refused at
+  the take, one unit taken), `e4_a_reserve_set_off_within_one_market_still_takes_legs` (honest),
+  `e4_one_share_from_the_first_short_note` (9 %: called at the first note, every claim paid whole, one share alike),
+  `e4_a_set_off_reserve_pays_the_winner_first_below_its_move` (honest: no call below 9.43 %).
+- Turned: `auditIR2_econ::ir2_4_first_come_refused_one_share_from_the_first_note` (was `ir2_4_first_come_pays_six_of_ten_
+  whole_and_four_7_percent`: now every one of the ten is paid 9.43 KAS, 62.87 %); `auditT42_either::t42_4_the_gate_reads_
+  every_row_refused` (was `t42_4_the_gate_reads_one_row_across_markets`: the second market's leg refused, half a unit
+  taken, no call due at the entries).
+- Moved with what changed: `auditIR1_call::ir1_5_two_called_reserves_end_after_thirty_days` (R2's claim to R1 shown at
+  place 2, the sweep with nothing shown refused, three objects held to thirty days), `ir1_3_...` (anyone's close showing
+  R stakes 5.16 KAS, twice R's 25.8 at the bond rate); `auditT42_either::t42_b_...` (a row's entries leave with its legs);
+  `either_model::called_by_its_note` (the 1 KAS note paid, the 10 KAS note's own move calls R; 15 KAS of claims),
+  `a_healthy_reserve_is_never_called` (one price a book; a short book called by the rule or by its own move),
+  `a_stranger_closes_a_called_reserves_position` (the side's own close may show its note's reserve, at the base bond);
+  `either_engine::a_called_reserve_pays_by_share` (the call by the note's own move predicted),
+  `a_healthy_reserve_is_never_called_at_random` (one price a book), `sizes_and_masses`, `built_scripts_unchanged`;
+  `indexer_cli` (132 copies at one copy each); `either_watch_cli` (the loop's anyone's close stated at the reading, 13:
+  the call's shares 13.3 KAS each); `listen_cli::t37_2_...` (a copy held by a waiting transaction is met by another of
+  the four in the same round; with one copy, by the replacement as before).
+
+**Suites** (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace --no-fail-fast`, default features). The workspace: 1,434
+passed, 0 failed: the tool's 1,424 and the ten new of `auditIR4_rebuildB` (`kpf-protocol` 1,071, `kpf-cli` 202,
+`kpf-tests` 159, `kpf-artifacts` 2). `kpf-artifacts check`: the pinned artifacts match a fresh compile. `--features
+legacy` was not run (it did not compile at `b47a42d` either). No node was used.
+

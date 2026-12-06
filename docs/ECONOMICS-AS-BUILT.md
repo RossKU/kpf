@@ -44,7 +44,9 @@ The three forms, as this page names them:
    reserve met 2.98 times its requirement over three markets (m, T42-4) and four rows allow four times; and it pays
    first come until a note finds it short: a reserve at its gate facing ten equal counterparties, the price 15 % the
    wrong way for it, pays six of them whole and four 7.2 %, where one share would pay 62.9 % each (c) (at the engine:
-   confirmed, auditIR2_econ::ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent: 7.17 % and 62.87 %).
+   confirmed: 7.17 % and 62.87 %). Rebuild C (docs/DESIGN-IR-CORRECTIONS.md, "As built, rebuild C") closed both: the
+   gate reads every row, and a note of one leg calls its reserve by its own move on its row, so each of the ten is paid
+   one share, 62.87 % (auditIR2_econ::ir2_4_first_come_refused_one_share_from_the_first_note).
 4. **The tolerance is a free option to whoever closes first.** A close may state a price up to g = 50 basis points
    from the committee's in its own favour (`crates/kpf-protocol/src/thin.rs` 1529-1532; `cmarket.rs` 135): up to
    0.5 % of the notional, a tenth of the maintenance, moves at each close; in F249 either side closes at any time.
@@ -390,7 +392,8 @@ Not otherwise.
 4. **Call at the requirement over every row, not at nothing free**: the gate reads one row (2.98 times the
    requirement measured over three markets, four times possible) and notes are first come until one finds the reserve
    short (after a 15 % move, 6 of 10 counterparties paid whole and 4 at 7.2 %, where one share pays 62.9 %) (at the
-   engine: confirmed, auditIR2_econ::ir2_4_first_come_pays_six_of_ten_whole_and_four_7_percent).
+   engine: confirmed; built in rebuild C as the gate over every row and the call by the note's own move,
+   auditIR2_econ::ir2_4_first_come_refused_one_share_from_the_first_note).
 5. **Decide the tolerance**: g = 50 basis points moves up to 0.5 % of the notional to whoever closes first at every
    close (at the engine: confirmed, auditIR2_econ::ir2_5_the_first_closer_takes_half_a_percent_and_a_dispute_cannot_stop_it), sets the book's spread at about 1 %, and lets a side at the counter margin asked be liquidated after a
    0.024 % move; 20 basis points would cut each by 60 %, if the committee's spread is 5 bp or less.

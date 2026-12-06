@@ -7,9 +7,11 @@ pragma silverscript ^0.1.0;
 // the reserve backs, and where that side pays a leg's fee, the
 // fee's thirty days held leave the basis with what the leg was entered at.
 // What it asks is paid whole where the reserve holds it free of its claims
-// and is not called, to its key or into the payee's reserve by a note with
-// the same legs. Otherwise the whole ask is a claim and the reserve is
-// called. A note with no key is owed to the reserve.
+// and is not called, and, of one leg, would hold free after it what the units
+// its row keeps on the leg's side ask at the note's own move: to its key or
+// into the payee's reserve by a note with the same legs. Otherwise the whole
+// ask is a claim and the reserve is called. A note with no key is owed to
+// the reserve.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, legs, mask, r,
@@ -161,8 +163,8 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
                     we = we + w;
                 } else {
                     du = 0 - sz;
-                    if (fr % sc != 0) { w = w + 1; }
                     we = we - w;
+                    if (fr % sc != 0) { we = we - 1; }
                 }
                 size = size + sz;
                 o = o + ln;
@@ -175,9 +177,11 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
                 int rn = iAt(row, 79) - du;
                 int rg = iAt(row, 88) - sz;
                 require(rg >= 0);
+                int ent = iAt(row, 97) - w;
+                if (ent < 0 || rg == 0) { ent = 0; }
                 byte[] hd = row.slice(0, 78);
-                if (rn == 0 && rg == 0 && row.slice(96, 105) == z9) { hd = empty; }
-                rw = rw.slice(0, 105 * q) + hd + i9(rn) + i9(rg) + row.slice(96, 105) + rw.slice(105 * q + 105, 420);
+                if (rn == 0 && rg == 0) { hd = empty; }
+                rw = rw.slice(0, 105 * q) + hd + i9(rn) + i9(rg) + i9(ent) + rw.slice(105 * q + 105, 420);
             }
         }
         require(o == lg.length);
@@ -228,7 +232,30 @@ contract KpfResApplyLeftFeeBilateral(int init_version) {
             owedTo = owedTo + asked;
             pay = 0;
         } else {
-            if (called != 0 || asked > held - owed) { pay = 0; }
+            // The note's own move on its row, where it has one leg (bit is
+            // then 2): as KpfResApplyLeftBilateral, the units the row keeps
+            // on the leg's side would ask as much a unit as the note. Where
+            // what the reserve holds free after this note is below that, the
+            // note pays nothing and the reserve is called. A note of several
+            // legs is paid as far as the reserve holds it free.
+            int fr = held - owed - asked;
+            if (called != 0 || fr < 0) { pay = 0; }
+            if (pay > 0 && bit == 2) {
+                int us = iAt(rw, 105 * r + 79);
+                if ((side == 1) != (iAt(lg, 94) == DIR_LONG)) { us = 0 - us; }
+                int m = size;
+                if (us > m) { m = us; }
+                m = m / 3000000000 + 1;
+                int a2 = us / m;
+                int s2 = (size - 1) / m + 1;
+                if (a2 > 0) {
+                    if (asked / s2 > fr / a2) {
+                        pay = 0;
+                    } else {
+                        if ((asked / s2) * a2 + ((asked % s2) * a2) / s2 > fr) { pay = 0; }
+                    }
+                }
+            }
             rest = asked - pay;
         }
         if (rest > 0) { called = 1; }

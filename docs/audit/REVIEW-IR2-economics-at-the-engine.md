@@ -137,6 +137,9 @@ ask, 150 KAS; the model's arithmetic, as no such path is built): **9.43 KAS each
 where one share gives them 56.6; the last four take 4.3 where one share gives them 37.7. The page's numbers (six whole,
 four at 7.2 %, one share 62.9 %) are the engine's.
 
+**As corrected (7 December 2026, rebuild C).** The test is turned: `ir2_4_first_come_refused_one_share_from_the_first_note`
+(the first note's own move calls R; each of the ten is paid one share, 9.43 KAS).
+
 ## Claim 5: the tolerance goes to whoever closes first
 
 **Transactions.** P249-1. The band at the committee's 10 is 9.95 to 10.05 (`thin::price_right_at`, `thin.rs`

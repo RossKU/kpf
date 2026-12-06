@@ -852,7 +852,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 2_425), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_025), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_686), ("KpfResApplyLeftBilateral", 2_692), ("KpfResWithdrawBilateral", 1_926), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_040), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_699), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 4_926), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 2_573), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_723), ("KpfResApplyLeftFeeBilateral", 6_416), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 2_465), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResCallPayBilateral", 1_863)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_365), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_139), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 2_940), ("KpfResWithdrawBilateral", 1_926), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_151), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 5_070), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_517), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 6_793), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 3_368), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResCallPayBilateral", 2_181)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -872,7 +872,7 @@ fn built_scripts_unchanged() {
 }
 
 const DEFAULT_MANIFEST: &str = "31565097064f283d863c178fcc774734231f78c497f4b4f2645ed361b8eeceeb";
-const BILATERAL_MANIFEST: &str = "d14082120277653da89afcf51160b38219dc7cebade336e381ac5cba29e2aa45";
+const BILATERAL_MANIFEST: &str = "261e59ce8cd3e2cedbc925a999c121303bd1995c51e05d5a3e678f4637bc3857";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
@@ -1686,8 +1686,11 @@ fn call_book(w: &W, k: u32, held: i64, legs: &[(i64, i64, u8)], jump: i64, forge
         let was = first.s;
         let (s2, a) = apply_legs(w, first, &note, &legs, n + 2);
         if mine && was.called == 0 {
-            if e.note.asked > was.held + a.came - was.owed {
-                assert_eq!((a.paid, a.reserve.called), (0, CALLED), "the first note R cannot pay calls it, nothing paid");
+            // (Rebuild C, E4 (4b): or the note's own move on its row, the units the row keeps on the leg's side asking more
+            // at it than R then holds free.)
+            let own_move = legs.len() == 1 && own_move_calls(&Reserve { held: was.held + a.came, ..leave(&was, e.note.side, &legs[0]).unwrap().0 }, e.note.side, &legs[0], e.note.asked);
+            if e.note.asked > was.held + a.came - was.owed || own_move {
+                assert_eq!((a.paid, a.reserve.called), (0, CALLED), "the first note R cannot pay, or whose own move R cannot meet, calls it, nothing paid");
             } else {
                 assert_eq!((a.paid, a.reserve.called), (e.note.asked, 0), "a note R can pay is paid whole, R not called");
             }
@@ -1748,7 +1751,7 @@ fn call_book(w: &W, k: u32, held: i64, legs: &[(i64, i64, u8)], jump: i64, forge
                     let a2 = find(w, &sg, &again.hash(), again, 7_000);
                     if forge && pass == 0 && i == 0 {
                         let more = NOTE_MIN;
-                        let fake = SharePaid { reserve: Reserve { held: rl.s.held - more, basis: rl.s.basis - more, claims: kpf_protocol::reserve::Claims { paid1: rl.s.claims.paid1 + more, ..rl.s.claims }, ..rl.s }, paid: more, to_key: more, coins: None, again: Some(EitherNote { side: again.side + more, ..again }), by_key: false, age: 0 };
+                        let fake = SharePaid { reserve: Reserve { held: rl.s.held - more, basis: rl.s.basis - more, claims: kpf_protocol::reserve::Claims { paid1: rl.s.claims.paid1 + more, ..rl.s.claims }, ..rl.s }, paid: more, to_key: more, coins: None, again: Some(EitherNote { side: again.side + more, ..again }), by_key: false, age: 0, counter: None };
                         let f = coin(&w.f, n + 1);
                         let b = eb::call_pay_behind_as(&w.lib, &rl, &a2, &w.script("KpfResCallPayBilateral"), &fake, w.payer(&w.f, &f)).unwrap();
                         refused_at("a claim paid twice", &b, &w.keys, 1);
@@ -2014,10 +2017,13 @@ fn a_healthy_reserve_is_never_called() {
 }
 
 /// The same at the engine over random books: R (A's reserve) short against two to four counterparties in the
-/// position, holding what their gains at random prices ask and some more. In a random order each position meets an
-/// adversary who sends what the scripts might take: anyone's close of R's side (refused while R is not called), a payer
-/// that would call R (refused), then the counterparty's own close at its price, applied, and its note applied. R pays
-/// every note whole and is never called.
+/// position, holding what their gains at a random price of the market ask and some more. In a random order each position
+/// meets an adversary who sends what the scripts might take: anyone's close of R's side (refused while R is not called),
+/// a payer that would call R (refused), then the counterparty's own close at that price, applied, and its note applied.
+/// R pays every note whole and is never called. (Since rebuild C a note of one leg calls its reserve where the units its
+/// row keeps on the leg's side would ask more at the note's own move than the reserve then holds free, E4 (4b): a
+/// reserve is healthy where it holds what its whole row asks at that move. The positions of a book close at the market's
+/// one price, as they do at one grid time.)
 #[test]
 fn a_healthy_reserve_is_never_called_at_random() {
     let w = world();
@@ -2032,7 +2038,8 @@ fn a_healthy_reserve_is_never_called_at_random() {
         let k = 9_700 + 100 * book;
         let n = rnd(2, 4) as usize;
         let units: Vec<i64> = (0..n).map(|_| rnd(2, 10) * SC).collect();
-        let prices: Vec<i64> = (0..n).map(|_| P10 * rnd(95, 150) / 100).collect();
+        let price = P10 * rnd(95, 150) / 100;
+        let prices: Vec<i64> = vec![price; n];
         let asks: i64 = units.iter().zip(&prices).map(|(u, p)| (worth(*u, *p, SC) - worth(*u, P10, SC)).max(0)).sum();
         let gate: i64 = units.iter().map(|u| worth(*u, P10, SC)).sum::<i64>() / 10;
         let mut r = open(&w, &w.a, asks.max(gate) + rnd(0, 30) * KAS / 10, k);
