@@ -289,7 +289,7 @@ fn t35_9_and_t35_7_no_apply_of_a_lie_judged_and_the_kill() {
     let out = h.ok(&["executor", "run", "--dir", &w, "--watch-for", &a, "--bond-max", "1", "--scripts", &lib.dir, "--daa", "31700", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w, "--feed-log", &l1, "--feed-log", &l2]);
     println!("T35-9:\n{out}");
     assert!(out.contains("WRONG: a close alone (kind 4) by side B of DAA 31000: its price 20 KAS is beyond the tolerance"), "{out}");
-    assert!(out.contains("not applied: ") && out.contains("was judged WRONG") && out.contains("not disputed: its bond is 16 KAS, above --bond-max 1 KAS"), "{out}");
+    assert!(out.contains("not applied: ") && out.contains("was judged WRONG") && out.contains("not disputed: a price point's bond of 16 KAS is above --bond-max 1 KAS"), "{out}");
     assert!(!out.contains("== statement apply") && !out.contains("== statement dispute"), "{out}");
     // T35-7: the kill of B's statement. Its funding coin is the one `try_build_at` gave the close (100,000 KAS at 31,000).
     let tx_file = std::fs::read_dir(&dd).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json") && std::fs::read_to_string(p).unwrap().contains("position close")).expect("the close's transaction");

@@ -14,7 +14,9 @@ written 1. From then every note that asks it is a claim, nothing paid first come
 
 **Its positions, one by one.** By either side's own end, as any; or by anyone's close of the side behind it
 (`KpfBiStateBehind.md`): a close of kind 4 at one price a leg, the reserve shown and written again, disputable by the
-position's two sides and judged by the reserve's claimants' loops.
+position's two sides and judged by the reserve's claimants' loops (a claimant's loop learns the called reserve's other positions,
+their statements and their notes from the registry's folder, `executor run --sync-dir`: review IR1-4; without that
+folder it holds only what its own folder holds).
 
 **The pay** (`KpfResCallPayBilateral`). Once no row has a unit, a claim of kind 33 is paid `asked x W / owed` rounded
 down (`W` what the reserve holds and has paid its claims, counted at 10..18 of its ledger; the 171 family's scaling

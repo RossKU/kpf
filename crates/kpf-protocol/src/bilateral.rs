@@ -1457,18 +1457,26 @@ impl Bilateral {
     /// rule (`fee_row_judged`), a row of a leg with none by `KpfStmtAnswerRow`'s.
     #[allow(clippy::too_many_arguments)]
     pub fn wrong_point_at(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64], t0: i64) -> Option<i64> {
+        self.wrong_point_spread(kind, tk, stater_key, outs, held, c, t0, crate::thin::spread_most(self.t.g_bps))
+    }
+
+    /// `wrong_point_at` with the committee's own spread `spread_bps` in the stater's favour (review IR4-6: where the
+    /// citation or its committee's epoch table is at hand, the script's own bound; `wrong_point_at` takes the most a
+    /// citation may carry, `thin::spread_most`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn wrong_point_spread(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64], t0: i64, spread_bps: i64) -> Option<i64> {
         if !self.end_right(kind, tk, stater_key, outs, held) {
             return Some(0);
         }
         if !self.has_fee() {
-            return self.shell().rows_wrong_point_sided(kind, tk, c, crate::thin::spread_most(self.t.g_bps));
+            return self.shell().rows_wrong_point_sided(kind, tk, c, spread_bps);
         }
-        self.rows_wrong_point_fee(kind, tk, c, t0)
+        self.rows_wrong_point_fee(kind, tk, c, t0, spread_bps)
     }
 
     /// `thin::Position::rows_wrong_point_by` over the chain of this position's legs, 129 bytes a leg with a fee: the
     /// first row or price of the trace that is wrong at the committee's prices `c`, its end being right.
-    pub(crate) fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64) -> Option<i64> {
+    pub(crate) fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64, spread_bps: i64) -> Option<i64> {
         let rows = &tk.rows;
         let (n, m) = (rows.len(), self.legs.len());
         let mut chain = vec![[0u8; 32]];
@@ -1490,7 +1498,7 @@ impl Bilateral {
             if judged != Some(true) {
                 return Some(2 * i as i64 + 1);
             }
-            if !crate::thin::price_right_sided(l, row.a, c[i], self.t.g_bps, crate::thin::spread_most(self.t.g_bps), crate::thin::favours_up(kind, tk.side, l)) {
+            if !crate::thin::price_right_sided(l, row.a, c[i], self.t.g_bps, spread_bps, crate::thin::favours_up(kind, tk.side, l)) {
                 return Some(2 * i as i64 + 2);
             }
         }

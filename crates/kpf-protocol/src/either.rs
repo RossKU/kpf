@@ -1096,7 +1096,7 @@ impl Either {
             return Some(0);
         }
         if self.x.has_fee() {
-            return self.x.rows_wrong_point_fee(kind, tk, c, t0);
+            return self.x.rows_wrong_point_fee(kind, tk, c, t0, crate::thin::spread_most(self.x.t.g_bps));
         }
         let x = &self.x;
         let shell = crate::thin::Position { t: x.t, legs: x.legs.clone(), a_key: x.a_key, b_key: x.b_key, a_margin: x.a_margin, b_margin: x.b_margin, cooldown: x.cooldown, dispute_period: x.dispute_period, bond_bps: x.bond_bps, a_counter_margin: x.a_counter_margin, b_counter_margin: x.b_counter_margin, reserve: None };

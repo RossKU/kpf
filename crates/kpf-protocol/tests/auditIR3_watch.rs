@@ -4,7 +4,10 @@
 //! and 36 had it).
 //!
 //! A test `ir3_<n>_...` PASSES WHEN THE ATTACK OF FINDING IR3-n HOLDS AT THE ENGINE, and prints what it measured
-//! (`cargo test ... -- --nocapture`). Nothing here changes a script, a builder or another test.
+//! (`cargo test ... -- --nocapture`). These are facts of the scripts, which the tool's corrections do not change: they
+//! stay as they are. What the tool now does with them is shown in `crates/kpf-cli/tests/auditIR3_watch_cli.rs` (the
+//! tests `ir3_<n>_..._refused`) and `bwatch::tests::ir3_6_bond_max_bounds_a_price_point_alone`
+//! (docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool").
 //!
 //! The position is at the testnet's terms: A long 10 units at 10 KAS against B, 20 KAS a side, a bond rate of 1,000
 //! basis points (a statement's bond 4 KAS), a max delay of 100 DAA and a dispute period of 600.

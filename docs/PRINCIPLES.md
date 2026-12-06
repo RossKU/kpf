@@ -64,14 +64,14 @@ kept is a party whose role is to clear for others.
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (or a
   `buy` with a reserve that meets a resting order at once), added to by a side in the position, and ended by a close,
   a liquidation or a close by both, in all three cells (A behind, B behind, both). A reserve of this form takes no
-  statement: nothing calls it; its owner adds to it, and withdraws at once while it owes nothing, keeping what every
+  statement: no statement calls it (a note it cannot pay does); its owner adds to it, and withdraws at once while it owes nothing, keeping what every
   unit it backs is worth at its market's limit, no gain of its own counted (review T39: a withdrawal stated at prices
   counted gains a side in the position could not pay; on a market whose limit is the price cap, the owner closes its
   legs first). Its positions hold one to six legs, of one market, or of up to four markets where every order behind
   them carried the mark (the tool's default; `--market-only` keeps one market), merged (across markets only between
   marked positions) and netted within a market (two opposite legs set off, the pieces leaving each reserve by a note),
   stated at a price a leg, each its market's at one grid time, with a holding fee or without (thirty days of a fee a reserve pays held in
-  it; beyond them a fee is paid as far as that reserve holds). A side is handed over or offered and taken (the side that stays signing
+  it; beyond them a note that asks more than that reserve holds free pays nothing and calls it). A side is handed over or offered and taken (the side that stays signing
   wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) in the four
   cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
   position of one leg; a leaver behind paid into its reserve). A reserve that cannot pay in full is called by the
@@ -81,12 +81,13 @@ kept is a party whose role is to clear for others.
   share is uncalled by anyone; a claim owed to a reserve is paid into it and counted there, holds back no withdrawal of
   its owner, and is written off by no signature (one below a note's least is swept thirty days after nothing moves).
   Until a note finds it short a reserve pays first come, and its take's gate reads one row. Not built on it: a
-  withdrawal from the position; at the command line, a refund, a
-  void, a lapse and the answers of a row or a price. The loop, the watch and the Indexer follow it (a lie disputed, a
+  withdrawal from the position; at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed
-  by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions, its claims
-  paid their share and swept, a reserve made whole brought back). A disputed price is answered by hand alone.
+  by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions (a claimant's
+  loop learns them from the registry's folder, `--sync-dir`), its claims paid their share and swept, a reserve made
+  whole brought back; a late statement voided). A disputed price is answered with the committee's price note, which
+  the loop writes from the members' signed prices it is given, or by hand; where the members do not sign, by nobody.
 - `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
   registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
   until that family retires.

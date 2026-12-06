@@ -58,6 +58,13 @@ hand-overs and closes by both, `KpfOfferTakeBehind`, and the reserve's own scrip
 addresses still holds them. Count 249 objects in `shortest_period`. Until then, refuse `executor run` on a folder that
 holds a 249 object without `--sync-dir`, in one line. No byte of any script.
 
+**As corrected (7 December 2026).** `WALKED` holds the nineteen of 183 bytes and the twenty-eight scripts of the 249
+form that spend an object the loop watches (`KpfBiStateBehind` and its twin, the answers, additions, merges, nets,
+hand-overs, takings and closes by both, the takes, matches and cancels, the payers, the pay, the withdrawal and the
+owner's `KpfBackedDeposit`): forty-seven addresses, one request. `shortest_period` and the listening plan count the
+249 form's objects (its reserves and notes too). No refusal was needed. `auditIR3_watch_cli::ir3_1_..._refused`: the
+lie is disputed in the round it lands, with no `--sync-dir`.
+
 ## IR3-2 (high): one coin, one lie a round
 
 **The attack.** The liar holds K positions with the watched participant (any participant, a large one more so: size is
@@ -84,6 +91,14 @@ or the funder's total to the watched positions.
 dispute's (1399-1402): a node takes a chain of waiting transactions, so one coin serves every lie of a round. Give a send
 that failed its coin back. Alarm at the start and each round where the funder holds less than the sum of the watched
 positions' bonds (each within `--bond-max`). Dispute the largest take first. No script changes.
+
+**As corrected (7 December 2026).** Each send of a round goes on the largest coin left, the change of the loop's own
+sends counted first and a coin one of them spent never taken again while the node lists it (`coin_of`, `send_with`), and
+on the copy the round's last send wrote (`script`): one coin serves every lie judged wrong in a round. K per round is
+every such lie, as far as the funder's coins hold their bonds and about 0.03 KAS of fees each (`DISPUTE_FEES`); the
+largest bond first. A send that fails leaves its coin. Each round alarms where the funder holds less than a lie on every
+watched position at once would ask. Not measured: how long a chain of waiting transactions testnet-10's node takes.
+`auditIR3_watch_cli::ir3_2_..._refused`: one coin, both lies disputed in the round, the second chained on the first.
 
 ## IR3-3 (medium): a dismissal is read as a lost answer, and the position is watched no more
 
@@ -113,6 +128,13 @@ couples them.
 walk reads it); a dismissal is an alarm ("your dispute landed late; its bond is lost") and never a stop. The T37-6 resend
 asks the same landing bound as the first send (`sign_bound`, `Bound::Land`), and kills the dispute where it cannot land.
 
+**As corrected (7 December 2026).** Every file the tool writes of an object says the copies its transaction spent
+(`by`); the loop also keeps the landing of each of its disputes. A statement it disputed that stands again stops the
+position only where an answer wrote it; a dismissal (`KpfStmtDisputePoint`, or a dispute seen landed late) is an alarm
+and the position is watched on; where neither is known it says so and watches on. A dispute the node no longer holds is
+sent again only where the node's estimate lands it by its last time at its fee, and is killed otherwise.
+`auditIR3_watch_cli::ir3_3_..._refused`.
+
 ## IR3-4 (medium): one copy holds every duty of the round
 
 **The attack.** `library create --form bilateral` writes one copy of each script (`bilateral_cmds.rs` 615,
@@ -140,6 +162,15 @@ hold at the floor. Never wait inside the round: go on to the next duty and retry
 `KpfStmtDisputePoint` and `KpfBiState` at `library create --form bilateral` (one `KpfLibCopy` transaction makes up to 8,
 `.sil` 36); `tcmds::found` already takes a free one.
 
+**As corrected (7 December 2026).** No wait inside the round (`point_sent`): on a copy held by a waiting transaction
+the dispute goes on the copy the loop's own transaction wrote, else on another copy (`--scripts`, or one at the node no
+waiting transaction spends), else it is sent as the replacement of the transaction that holds the copy
+(`submitTransactionReplacement`, at the node's estimate; to be confirmed on testnet-10); what is refused after that is
+tried in a round soon. A dispute of the loop's own that waits at a fee the estimate no longer lands in time is built again
+at the estimate and sent as its replacement (`replace_stuck`). Not done: four copies of `KpfStmtDisputePoint` and
+`KpfBiState` at `library create` (it changes the genesis and its pins; `library copy` writes more).
+`auditIR3_watch_cli::ir3_4_..._refused`.
+
 ## IR3-5 (medium): newer traffic is walked before the lie, with no bound
 
 **The attack.** The walk takes the copies' transactions the newest first by the chain's order, and while a watched
@@ -165,6 +196,13 @@ then the rest. Read the accepted transactions' inputs in the chain answers thems
 reference reads every transaction), which finds a watched outpoint's spender in one pass. Keep the walk under a time
 bound, owing the rest to a round soon as the registry's reading does.
 
+**As corrected (7 December 2026).** The walk takes the copies of `WALKED_FIRST` (`KpfBiState`, `KpfBiStateBehind`,
+`KpfBiStateLegsBehind`, `KpfStmtDisputePoint`: a spend whose window closes) before every other, the newest first; while a
+spender is unread it reads 32 outpoints a round at the most (`WALK_UNREAD_MAX`), the rest owed to a round soon from where
+it stopped; once every spender is read it reads no other traffic that round. Not done: reading the accepted
+transactions' inputs from the chain answers (the node's answer shows ids alone). `auditIR3_watch_cli::ir3_5_..._refused`:
+2 answers before the dispute, where there were 122.
+
 ## IR3-6 (medium): a merge by nobody raises the bond past `--bond-max`
 
 **The attack.** A loop disputes no statement whose bond passes `--bond-max` (`bwatch.rs` 1006-1010; `bwatch_either.rs`
@@ -182,6 +220,12 @@ dispute right. An end or a row is judged exactly: its dispute is answered wrong 
 comes back with half the liar's. Alarm where a watched position's bond passes `--bond-max` when the position is learnt,
 before any statement.
 
+**As corrected (7 December 2026).** `--bond-max` bounds a price point's dispute alone (`over_bond_max`); an end or a
+row is disputed whatever its bond. A watched position whose statement could carry a bond above it is said each round,
+before any statement. Without `--bond-max` the bound is the largest bond a statement on what the loop watches can carry,
+counted each round. `bwatch::tests::ir3_6_bond_max_bounds_a_price_point_alone`,
+`auditIR3_watch_cli::ir3_6_a_bond_above_bond_max_is_said_before_any_statement`.
+
 ## IR3-7 (medium): the loop's applies show whether it is up
 
 **The attack (reading).** Duty 5 applies a statement of the other side's that stood its period, "a statement left unapplied
@@ -198,6 +242,11 @@ for: p becomes the chance that a watch comes back before the lie's window ends, 
 **Correction (tool).** Apply the other side's statement only when the watched side needs the position (its own statement,
 liquidation, addition or close, chained before it), or at a random time well after the period. Nothing the loop sends at
 a fixed delay from an event the other side controls.
+
+**As corrected (7 December 2026).** The other side's statement that stood is applied at a time of the loop's own
+drawing, below one dispute period after its period's end (`apply_delay`: a hash of a number the loop draws once and
+keeps in its state, and of the statement); its own at once. Not done: an apply held until the watched side needs the
+position. `bwatch::tests::ir3_7_an_apply_is_at_a_drawn_time`.
 
 ## IR3-8 (low): a price lie that lapses costs the watch twice the liar's fees
 
@@ -280,3 +329,8 @@ watch's downtime visible to it for free (IR3-7). Every correction above is the t
   5 passed (10.3 s).
 
 Each test passes when its attack succeeds. Each is to be turned round when its correction is built.
+
+Turned (7 December 2026, docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool"): the five of `auditIR3_watch_cli` are now
+`ir3_1_..._refused` to `ir3_5_..._refused`, each keeping its attack and showing it fail, beside two new
+(`ir3_6_a_bond_above_bond_max_is_said_before_any_statement`, `ir4_6_...`); the three of `auditIR3_watch` stay as they
+are, facts of the scripts the tool now meets.

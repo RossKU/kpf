@@ -852,3 +852,126 @@ period, 600, where the tests ask 50); a library of the default names and the leg
 552,697 of a block's 500,000 storage mass (every test that writes one under the feature); the older families' market ids
 and the oracle form (`auditC9` to `auditC15`, `auditT1_cli`, `oracle_cli`); `auditC16_cli.rs`'s type error dates from
 `932d288`.
+
+---
+
+## As built, the tool (7 December 2026)
+
+**The answer in one line.** The tool's corrections of sections 2 to 4, of review IR3 and of review IR4's tool items are
+built, with no script changed and no compiled byte moved: a loop reads the 249 form's lies with no `--sync-dir`; a
+claimant's loop with the registry's folder watches, closes and judges a called reserve's other positions and applies
+their notes; the disputes of a round go each on the change of the one before; the loop answers its funder's
+statements (an end, a row, a price by the committee's price note it writes from the members' signed prices); a late
+statement of the 249 form is voided, at the command line and by the loop; the loop judges a price one-sided and states
+its own ends shaded; a market's limit is held to ten times its index; the limits of section 6 are told before every
+entry of the 249 form is signed. What needs a script is left for rebuild C (below).
+
+**Each step, and where.**
+
+1. **IR3-1** (`bwatch.rs`): `WALKED` is forty-seven scripts, the nineteen of 183 bytes and the twenty-eight of the 249
+   form that spend an object the loop watches (one request of fifty addresses at the most); `shortest_period` and the
+   listening plan (`plan_of`) count the 249 form's objects, its reserves and notes included, and its statements'
+   times. A lie on a position of 249 bytes is read, rebuilt and disputed in the round it lands.
+2. **IR1-4, IR1-6** (`bwatch_either.rs`): `duties` keeps the called reserves the watched keys own, face or are owed by
+   in `CALLED`; `watched` takes every position, statement and dispute naming one as a side's reserve, and every note of
+   legs into one, so `learn` copies them from the registry's folder and the chain's reading follows them; `theirs`,
+   `call_duties` and the note's duty act on them. An alarm where a called reserve is in `CALLED` and no `--sync-dir` was
+   given.
+3. **IR3-2** (`bwatch.rs`): `coin_of` takes the largest coin of the funder and of the change of the loop's own sends,
+   never one a send of the loop spent while the node lists it; `send_with` keeps what each send spent, its change and
+   the copies it wrote, and `script` gives the next send of the round the copy the last wrote. **K per round**: every
+   lie judged wrong in a round is disputed, each on the change and the copy of the one before, the largest bond first,
+   as far as the funder's coins hold the bonds and about 0.03 KAS of fees each (`DISPUTE_FEES`): K is the funder's
+   coins over a bond and its fees. Why: a node takes an output of a waiting transaction (the answer has been chained on
+   its dispute since review T37-14), so nothing but the coins bounds a round. A round alarms where the funder holds less
+   than a lie on every watched position at once would ask. Not measured: how long a chain testnet-10's node takes.
+4. **IR1-2** (`bwatch_either.rs`, `either_cmds.rs`): a statement its funder stated is the loop's own (`ours_stated`), so
+   a delegate answers the end of its anyone's close; a disputed row is answered (`answer_row`, by `KpfStmtAnswerRow` or
+   `KpfBiAnswerRowHoldingFee`), WRONG where it is another's and wrong, RIGHT where it is its own and right; `statement
+   answer --at N` of this form at the command line, and a price with `--price-note`.
+5. **IR1-3** (`either_cmds.rs`, `bwatch_either.rs`): `statement void` of this form (`thin_build::stated_void_shown`, the
+   position's 282 bytes shown), refused for one in time; the loop voids a statement on a position it holds that
+   landed beyond its max delay (`void_late`), sent again each round and said after `VOID_ROUNDS`; `position close` and
+   `liquidate` of this form, and so the loop's ends, are signed at the node's estimate where a node is given
+   (`fees::sign_bound`).
+6. **IR3-3 to IR3-7** (`bwatch.rs`): what wrote a statement that stands again is read from its file (`by`, the copies
+   its transaction spent, written by `bilateral_cmds::write_bilateral` for every object) and from the dispute's landing
+   the loop saw: a dismissal is an alarm, never a stop; a dispute the node no longer holds is sent again only where
+   the estimate lands it in time, and killed otherwise. A copy held by a waiting transaction is met at once
+   (`point_sent`): the copy the loop's own transaction wrote, another copy, or the dispute as that transaction's
+   replacement (`node::submit_replacement`, `submitTransactionReplacement`, at the estimate); a dispute of the loop's
+   that waits at a fee the estimate no longer lands is replaced at the estimate (`replace_stuck`). The walk takes the
+   copies of a statement's or a dispute's script first (`WALKED_FIRST`), reads 32 outpoints a round at the most while a
+   spender is unread (`WALK_UNREAD_MAX`, the rest owed to a round soon), and no other traffic once every spender is
+   read. `--bond-max` bounds a price point alone (`over_bond_max`), and a watched position whose statement could carry
+   more is said. The other side's statement is applied at a time of the loop's own drawing below one dispute period
+   after its period (`apply_delay`, from a number kept in the loop's state), its own at once.
+7. **E1, the tool's part** (`bwatch_either.rs` `price_answer`): a disputed price of the loop's own statement (answered
+   RIGHT) or of another's it judges wrong (WRONG) is answered by the committee's price note of the leg's market at the
+   statement's time: a note of the folder, cited once its transaction is in a block (with `--node`); where none is, the
+   loop writes it from the members' signed prices of `--signed-prices DIR` (what `member run` writes) on `--epoch-table
+   FILE`, where they reach a quorum. Where none is found it is said each round; the point then lapses. No member was run
+   on a network.
+8. **E5, E2, and review IR4-3 and IR4-6**: the loop's price judgement is one-sided (`bwatch::beyond`: in the stater's
+   favour beyond the most spread a citation carries and `--margin-bps`, 28 basis points at a tolerance of 50; against
+   it beyond the tolerance and the margin, 66). The loop's own ends (`close_called`, both forms' liquidations) state
+   each reading moved 12 basis points against their stater (`bwatch::shade`, `thin::spread_most`), rounded away from
+   it; `close_called` says its bond and is held to a said `--bond-max`; `position close|liquidate` of the 249 form says
+   the bond before signing and the E5 line, and `--shade` moves its price so. `statement dispute --price` judges at the
+   committee's spread where it is at hand (`--price-note`, `--epoch-table`; `Bilateral::wrong_point_spread`).
+   **`--bond-max`'s default**: none fixed; where it is not said, the largest bond a statement on what the loop watches
+   can carry, counted each round (`bonds_of`): a position's own bond of either side; on a position of 249 bytes, an end
+   whose note asks all a reserve behind it holds, of a reserve not the stater's, at twice the bond rate; every standing
+   statement's or dispute's bond. Why: with E2 a lie that asks a reserve stakes a fifth of its ask, up to a fifth of all
+   that reserve holds, so a number fixed at the start passes up exactly the largest lies; and since review IR3-6 the
+   bound only stops price points.
+9. **Decision 8** (`ccmds.rs`): `market create --index KAS` writes the index into the market file and the price limit at
+   ten times it, refusing a `--price-max` above that; `market create`, `market check` and every entry of the 249 form
+   (`order place`, `buy`, `sell`) warn where a file's limit is above ten times its index or where it says no index (a
+   file written before the decision stays).
+10. **The limits told, and IR1-7's words** (`either_cmds.rs`): `limits_told` (section 6, and decision 4's plain line on
+   what a reserve promises) is printed by `order place` of tag 32 (both sides), `buy`/`sell --reserve`, `position
+   hand-over` and `offer take` of this form before they sign, and stands in the help; `show` of a reserve says what it
+   promises, with its free coins. `reserve open` no longer says "nobody calls it"; the fee told beyond thirty days says
+   a note asking more than the reserve holds free calls it; `docs/spec/scripts/KpfResCallPayBilateral.md` says the
+   claimants' loops learn the positions from the registry's folder.
+
+**Left, and why.**
+
+- For rebuild C (scripts): IR4-1 (the sweep by age ends a claim whose part is nothing while a third reserve stays
+  open), IR4-2 (anyone's close judged for the side said whoever states it), IR4-4 (a sompi beyond the spread on the
+  stater's side), IR4-5 (E2's bond follows the nominal ask); and E4, E3 (a) as section 4 says.
+- In the tool: four copies of `KpfStmtDisputePoint` and `KpfBiState` at `library create` (it moves the genesis and its
+  pins; `library copy` writes more); reading accepted transactions' inputs from the chain's answers (the node shows
+  ids); an apply held until the watched side needs the position (IR3-7 keeps a drawn delay); the price writer on the
+  form of both margins (its loop still alarms a disputed price of its own); IR3-8 (a lapse sent only when needed).
+- To confirm on testnet-10: the node's replacement of a waiting transaction, and how long a chain of waiting
+  transactions it takes.
+
+**Tests** (each turned or new).
+
+- Turned, the attack kept and shown failing: `auditIR3_watch_cli::ir3_1_..._refused` (the 249 lie disputed in the round
+  it lands, no `--sync-dir`), `ir3_2_..._refused` (one coin, both lies, the second chained), `ir3_3_..._refused` (a
+  dismissal said, no stop), `ir3_4_..._refused` (a replacement and another copy at once, no wait), `ir3_5_..._refused`
+  (2 answers before the dispute, where there were 122); `auditIR1_call::ir1_2_..._refused` (the funder's loop's answer
+  taken, C's bond lost, B paid 13.3 KAS), `ir1_3_..._refused` (the tool's void taken, the position closed in time
+  after it, B paid its share). The engine tests of review IR3 stay: they are facts of the scripts.
+- New: `auditIR3_watch_cli::ir3_6_a_bond_above_bond_max_is_said_before_any_statement`,
+  `ir4_6_a_dispute_eleven_bp_in_the_staters_favour_is_built`; `bwatch::tests::ir3_6_bond_max_bounds_a_price_point_alone`,
+  `ir3_7_an_apply_is_at_a_drawn_time`, `e5_judged_one_sided_and_ends_shaded`;
+  `bwatch_either::tests::watched_reaches_a_called_reserves_positions`;
+  `either_watch_cli::a_claimants_loop_from_its_own_folder_disputes_a_close`, `a_claimants_loop_closes_answers_and_applies`,
+  `the_loop_writes_the_committees_price_note_for_a_disputed_price`, `the_loop_voids_a_late_close`;
+  `either_cli::the_tools_corrections_at_the_command_line`, `a_markets_limit_at_ten_times_its_index`.
+- Moved with what changed: `bwatch::tests::t36_1_...` (a missing spender read across bounded rounds), `listen_cli::
+  t37_2_...` (a replacement at once in place of the wait), `either_watch_cli` (an apply of another's statement a drawn
+  delay later; ends shaded: the call's shares 13.2655 and 13.3345 KAS, a liquidation at 12.9844 and 19.976 KAS),
+  `bilateral5_cli` (an answer's file says what wrote it; the counterparty's withdrawal applied by 32,210),
+  `auditT35_cli` and `listen_cli::t36_6_b` (the words of `--bond-max`), `committee_cli` (its market listed with an
+  index).
+
+**Suites** (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace --no-fail-fast`, default features). The workspace: 1,424
+passed, 0 failed: rebuild B's 1,412 (the turned tests among them) and the twelve new here (four of the loop's own
+modules, two of `auditIR3_watch_cli`, four of `either_watch_cli`, two of `either_cli`). `kpf-cli` alone, run again on
+the final text: 202 passed, 0 failed (190 before). `--features legacy` was not run here (it is being checked apart).
+No script, artifact, manifest or pin changed; no node was used.

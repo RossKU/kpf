@@ -144,6 +144,13 @@ at 10.012 with its 10.024 KAS bond answered WRONG; A's loss and the answerer's 5
 stated at the reading less 12 bp, rounded down; a close whose bond is above `--bond-max` is not sent and alarms;
 `position close` prints the bond).
 
+**As corrected (7 December 2026, the tool).** The loop's own ends (`close_called`, the liquidations of both forms) state
+each reading moved against their stater by the most spread a citation may carry (`bwatch::shade`, `thin::spread_most`:
+12 basis points at a tolerance of 50), rounded away from the stater; `close_called` prints its bond and, where
+`--bond-max` is said, is not stated above it (an alarm). `position close` and `position liquidate` of the 249 form print
+the bond before signing and the E5 line, and `--shade` moves the price as the loop does. `bwatch::tests::e5_judged_one_
+sided_and_ends_shaded`, `either_cli::the_tools_corrections_at_the_command_line`.
+
 ## IR4-4 (low): rounding on the stater's own side lets a sompi through
 
 **Where.** `KpfBiAnswerPriceBehind.sil` 260, 262; the same two lines in the four other answers
@@ -201,6 +208,11 @@ committee and market); `spread_most` only where none is.
 
 **Test.** `bilateral_cli::ir4_6_a_dispute_eleven_bp_in_the_staters_favour_is_built`: g 50, spread 10, a close 11 bp in
 its stater's favour: `statement dispute --price` builds the dispute, and the answer by citation is WRONG.
+
+**As corrected (7 December 2026, the tool).** `Bilateral::wrong_point_spread` judges at a spread given;
+`statement dispute --price` judges at the committee's spread where it is at hand: `--price-note FILE` (its price and
+spread), or `--epoch-table FILE` (its spread); `thin::spread_most` only where neither is. `auditIR3_watch_cli::ir4_6_a_
+dispute_eleven_bp_in_the_staters_favour_is_built`.
 
 ## IR4-7 (low): words
 

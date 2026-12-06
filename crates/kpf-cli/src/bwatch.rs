@@ -3,7 +3,8 @@
 //!
 //! `executor run --dir DIR (--keys KEY,... | --watch-for KEY,...) --jobs ...`: a loop that never exits. Each round (a
 //! fast listing and the work it starts, every `--loop` seconds) does, in this order: disputes of the other side's wrong
-//! statements, each its own transaction on its own coin, and the answer of each chained on it (duties 1 and 3); a
+//! statements, the largest bond first, each its own transaction on the change of the one before (review IR3-2), and the
+//! answer of each chained on it (duties 1 and 3); a
 //! shield answered and the lie it shields disputed (2); the disputes of its keys' own statements answered (4); every
 //! statement on its positions that stood applied, a late one voided, a point nobody answered lapsed, a late dispute
 //! dismissed (5); a liquidation (6, `--keys` alone); one merge or net (7); its own notes cancelled at their expiry or
@@ -30,9 +31,11 @@
 //! Judging a price (3.3): the loop's own reading of the feed the market names, one log a market (`--feed-log
 //! MARKET=FILE`), at the statement's own grid time or the two either side (T29-10), held to the leg's limit; a price
 //! is disputed only where it is beyond the position's tolerance and `--margin-bps` (16 unless said; below it refused
-//! unless `--force`) from every one of them. Ends and rows are judged exactly. A position on which a dispute of the
-//! loop's was answered right (a bond lost) is disputed no more and alarms every round until `--resume FILE`; a bond
-//! above `--bond-max` is not posted and alarms every round.
+//! unless `--force`) from every one of them against the stater, or beyond the most spread a citation carries and
+//! `--margin-bps` in its favour (E5). Ends and rows are judged exactly. A position on which a dispute of the
+//! loop's was answered right (a bond lost; a dismissal is no stop, review IR3-3) is disputed no more and alarms every
+//! round until `--resume FILE`; a price point's bond above `--bond-max` (by default the largest a statement on what the
+//! loop watches can carry) is not posted and alarms every round.
 //!
 //! The delegate (`--watch-for`, 3.4 b): the participant's public keys and its folder, and no key of its: duties 1 to
 //! 5, merges and same-way nets by nobody's signature, and the alarms. It never liquidates, offers or sets off.
@@ -67,7 +70,7 @@ use crate::tcmds::N;
 // (A reserve on either side: its reading and the loop's duties on it. docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
 #[path = "bwatch_either.rs"]
 mod either;
-pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, match_made_fee as either_match_made_fee};
+pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, match_made_fee as either_match_made_fee, shown_of as either_shown};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
@@ -80,8 +83,25 @@ const C_ASSUMED: f64 = 40.0;
 const STATE: &str = "watch-state.json";
 /// Where its reading of the chain stands.
 const CURSOR: &str = "watch-cursor.json";
-/// The scripts whose copies a transaction on a bilateral position spends: walked back where a watched object went.
-const WALKED: [&str; 19] = ["KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"];
+/// The scripts whose copies a transaction on a watched object spends: walked back where a watched object went. The
+/// nineteen of a position of 183 bytes, and (review IR3-1) every script of the 249 form that spends an object the loop
+/// watches: its statements, answers, additions, merges, nets, hand-overs, takings and closes by both, the takes, matches
+/// and cancels of its orders, the payers and the pay of its reserves, a reserve's withdrawal and its owner's addition
+/// (`KpfBackedDeposit`). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Forty-seven, one
+/// `getUtxosByAddresses` of fifty at the most.
+const WALKED: [&str; 47] = [
+    "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
+    "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
+    "KpfResTakeLeg", "KpfResTakeLegFee", "KpfResTakeHandOver", "KpfOrderMatchBehind", "KpfOrderMatchBehindFee", "KpfOrderCancelBehind", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
+];
+/// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
+/// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
+/// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.
+const WALKED_FIRST: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfStmtDisputePoint"];
+/// The most outpoints one round's walk reads while a watched object's spender is unread (review IR3-5): past it the walk
+/// is owed to a round soon (five DAA later, the pause doubling to forty while it is owed), the round's other duties done
+/// meanwhile, and it goes on from where it stopped. Thirty-two outpoints are at most sixty-four answers of the node.
+pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
 const JOBS: [&str; 6] = ["keep", "watch", "liquidate", "merge", "net", "offers"];
@@ -119,6 +139,12 @@ struct State {
     /// The late statements the loop sent a void of: the statement's hash, the DAA of the first, the rounds since
     /// (review T36-2).
     voided: Vec<(String, i64, u32)>,
+    /// The loop's disputes seen landed: the hash of the statement as it would stand again, and the DAA it landed at
+    /// (review IR3-3: one that landed after the last time to dispute is dismissed, never answered).
+    landings: Vec<(String, i64)>,
+    /// A number of the loop's own, drawn once and kept, from which the delay of each apply of another's statement is
+    /// drawn (review IR3-7): nobody else knows when the loop applies.
+    salt: String,
 }
 
 impl State {
@@ -138,7 +164,19 @@ impl State {
             wrong: strs("wrong").iter().filter_map(|x| Some((x.get("statement")?.as_str()?.to_string(), x.get("why")?.as_str()?.to_string()))).collect(),
             served: v.get("served").and_then(Value::as_str).map(String::from),
             voided: strs("voided").iter().filter_map(|x| Some((x.get("statement")?.as_str()?.to_string(), x.get("first")?.as_i64()?, x.get("rounds")?.as_u64()? as u32))).collect(),
+            landings: strs("landings").iter().filter_map(|x| Some((x.get("again")?.as_str()?.to_string(), x.get("landed")?.as_i64()?))).collect(),
+            salt: v.get("salt").and_then(Value::as_str).map(String::from).unwrap_or_default(),
         }
+    }
+
+    /// The loop's own number (`salt`), drawn where none is kept yet.
+    fn salt(&mut self) -> [u8; 32] {
+        if self.salt.len() != 64 {
+            let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+            let here = format!("{:p}", &t);
+            self.salt = to_hex(&blake2b(&[&t.to_le_bytes()[..], &std::process::id().to_le_bytes()[..], here.as_bytes()].concat()));
+        }
+        kpf_protocol::error::hex32(&self.salt).unwrap_or([0; 32])
     }
 
     fn write(&self, dir: &Path) -> R<()> {
@@ -158,6 +196,8 @@ impl State {
                 "wrong": self.wrong.iter().map(|(s, why)| json!({"statement": s, "why": why})).collect::<Vec<_>>(),
                 "served": self.served,
                 "voided": self.voided.iter().map(|(s, f, r)| json!({"statement": s, "first": f, "rounds": r})).collect::<Vec<_>>(),
+                "landings": self.landings.iter().map(|(s, d)| json!({"again": s, "landed": d})).collect::<Vec<_>>(),
+                "salt": self.salt,
             }),
         )
     }
@@ -191,7 +231,13 @@ struct Watch {
     me: Vec<[u8; 32]>,
     delegate: bool,
     jobs: Vec<&'static str>,
-    bond_max: i64,
+    /// The most a price point's dispute posts (review IR3-6: an end or a row, judged exactly, is disputed whatever its
+    /// bond, where the funder holds it): `--bond-max`, or, where it is not said, the largest bond a statement on what the
+    /// loop watches can carry, counted each round (`bond_cover`: E2 makes a lie that asks a reserve stake a fifth of its
+    /// ask, so no fixed number serves every position).
+    bond_max: std::cell::Cell<i64>,
+    /// Whether `--bond-max` was said.
+    bond_said: bool,
     margin_bps: i64,
     /// One log a market (`None`: the log of the one market watched; review T35-4).
     feeds: Vec<(Option<[u8; 32]>, String)>,
@@ -231,12 +277,25 @@ struct Runtime {
     sync_owes: RefCell<Vec<String>>,
     /// Readings in a row in which the registry's folder owed what landed after its reading: the pause doubles with it.
     sync_owing: std::cell::Cell<u32>,
+    /// The rounds of this process.
+    round: std::cell::Cell<u64>,
+    /// The funder's coins the loop's own sends spent, and the change they wrote (review IR3-2): a send of the round goes
+    /// on the change of the one before, so that one coin serves every dispute of a round; a coin spent is never taken
+    /// again while the node still lists it.
+    spent: RefCell<HashSet<TransactionOutpoint>>,
+    change: RefCell<Vec<KeyUtxo>>,
+    /// The copy of each script that the loop's own last send of a round wrote, by library and name, with the round
+    /// (review IR3-2: the next send of that round takes it, chained, where the node would refuse the one it spent).
+    copies: RefCell<HashMap<([u8; 32], &'static str), (u64, LibScript)>>,
+    /// The copies each transaction the loop sent wrote, by its id (review IR3-4: a copy taken by the loop's own waiting
+    /// transaction is followed to the one it wrote, never replaced).
+    wrote: RefCell<HashMap<TransactionId, Vec<LibScript>>>,
 }
 
 impl Watch {
     /// A configuration of the folder alone (what is read before the loop's own).
     fn bare(a: &Args, net: Network, dir: &Path, delegate: bool) -> Watch {
-        Watch { a: a.clone(), net, dir: dir.to_path_buf(), me: vec![], delegate, jobs: vec![], bond_max: 0, margin_bps: 0, feeds: vec![], funder: [0; 32], keys: KeySet::new(), resumed: None, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() }
+        Watch { a: a.clone(), net, dir: dir.to_path_buf(), me: vec![], delegate, jobs: vec![], bond_max: std::cell::Cell::new(0), bond_said: false, margin_bps: 0, feeds: vec![], funder: [0; 32], keys: KeySet::new(), resumed: None, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() }
     }
 }
 
@@ -294,9 +353,9 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         Some(ks) => ks.split(',').map(|k| crate::keys::party(k.trim(), net)).collect::<R<Vec<_>>>()?,
         None => return Err("give --keys KEY[,KEY] (your own keys: the participant's loop) or --watch-for KEY[,KEY] (a delegate's, with no key of the participant's)".into()),
     };
-    if (jobs.contains(&"watch") || jobs.contains(&"liquidate")) && !a.has("bond-max") {
-        return Err("REFUSED: --bond-max KAS is required with `watch` and `liquidate`: the most a dispute's or a liquidation's bond is (a dispute's is the statement's own). A bond above it is not posted, and alarms every round".into());
-    }
+    // (Docs/DESIGN-IR-CORRECTIONS.md E2: where --bond-max is not said, the most a price point's dispute or a liquidation
+    // posts is the largest bond a statement on what the loop watches can carry, counted each round: a lie that asks a
+    // reserve stakes a fifth of its ask at the default rate, so a number fixed at the start passes up the largest lies.)
     let bond_max = if a.has("bond-max") { crate::cmds::price(a, "bond-max")? } else { 0 };
     let margin_bps = int_or(a, "margin-bps", MARGIN_BPS_LEAST)?;
     if margin_bps < MARGIN_BPS_LEAST && !a.has("force") {
@@ -346,7 +405,7 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         return Err("--listen listens to a node: give --node URL (without one, drop --listen: one round over the folder)".into());
     }
     let sync = sync_args(a)?;
-    let w = Watch { a: a.clone(), net, dir, me, delegate, jobs, bond_max, margin_bps, feeds, funder: f.key, keys: f.keys, resumed, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(sync), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() };
+    let w = Watch { a: a.clone(), net, dir, me, delegate, jobs, bond_max: std::cell::Cell::new(bond_max), bond_said: a.has("bond-max"), margin_bps, feeds, funder: f.key, keys: f.keys, resumed, one_market: std::cell::Cell::new(false), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(sync), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() };
     let rounds = if a.has("rounds") {
         int_or(a, "rounds", 0)?
     } else if node.is_none() {
@@ -360,7 +419,8 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         (true, false) => "reading the chain",
         _ => "over the folder alone (no --node)",
     };
-    println!("{} of {} key(s), {how}: jobs {}; a price disputed beyond the tolerance and {} basis points; bonds up to {} KAS", if w.delegate { "a delegate's watch" } else { "the participant's own loop" }, w.me.len(), w.jobs.join(","), w.margin_bps, fmt_kas(w.bond_max as i128));
+    let bonds = if w.bond_said { format!("a price point's bond up to {} KAS (--bond-max; an end or a row is disputed whatever its bond)", fmt_kas(w.bond_max.get() as i128)) } else { "bonds up to the largest a statement on what it watches can carry, counted each round (no --bond-max)".to_string() };
+    println!("{} of {} key(s), {how}: jobs {}; a price disputed beyond the tolerance (the citation's spread in the stater's favour) and {} basis points; {bonds}", if w.delegate { "a delegate's watch" } else { "the participant's own loop" }, w.me.len(), w.jobs.join(","), w.margin_bps);
     if a.has("listen") {
         return listen_loop(&w, node, rounds);
     }
@@ -433,15 +493,9 @@ fn listen_loop(w: &Watch, node: &mut N, rounds: i64) -> R<()> {
 
 /// The shortest dispute period of the watched objects of the folder: the slow round's bound (review T37-1).
 fn shortest_period(w: &Watch) -> Option<i64> {
+    // (Review IR3-1: the objects of the 249 form counted as those of 183 bytes.)
     let (all, _) = folder(w);
-    all.iter()
-        .filter_map(|en| match &en.l.obj {
-            BilateralObj::Position(x) if ours(w, x) => Some(x.dispute_period),
-            BilateralObj::Statement { on, st, .. } if ours(w, on) => Some(st.dispute_period),
-            BilateralObj::Pointed { on, q, .. } if ours(w, on) => Some(q.st.dispute_period),
-            _ => None,
-        })
-        .min()
+    all.iter().filter(|en| is_watched(w, &en.l.obj)).filter_map(|en| period_of(&en.l.obj)).min()
 }
 
 /// Review T37-2: the first pause before a duty that failed is tried again, and the most it doubles to (5 to 40 DAA,
@@ -485,29 +539,26 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
     let mut watch = BTreeSet::new();
     let mut positions = false;
     for en in &all {
-        let watched = match &en.l.obj {
-            BilateralObj::Offer(o) => w.me.contains(&o.key),
-            o => position_of(o).is_some_and(|x| ours(w, x)),
-        };
-        if !watched {
+        // (Review IR3-1: every object the loop watches, of either form; of the 249 form its reserves and notes too.)
+        if !is_watched(w, &en.l.obj) {
             continue;
         }
         watch.insert(p2sh_address(&en.l.f.redeem, w.net));
         let landed = en.l.f.daa.map(|d| d as i64);
         match &en.l.obj {
-            BilateralObj::Statement { st, .. } => {
+            BilateralObj::Statement { st, .. } | BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { st, .. }) => {
                 if let Some(l) = landed {
                     at(l + st.dispute_period);
                     at(st.last_dispute());
                 }
             }
-            BilateralObj::Pointed { q, .. } => {
+            BilateralObj::Pointed { q, .. } | BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, .. }) => {
                 if let Some(l) = landed {
                     at(l + q.st.dispute_period);
                 }
             }
             BilateralObj::Offer(o) => at(o.expiry),
-            BilateralObj::Position(x) => {
+            BilateralObj::Position(x) | BilateralObj::Either(kpf_protocol::either::EitherObj::Position(kpf_protocol::either::Either { x, .. })) => {
                 positions = true;
                 for s in [SIDE_A, SIDE_B] {
                     if let Some(t) = x.time_of(s) {
@@ -691,8 +742,15 @@ fn coins(w: &Watch, node: &mut N) -> R<Vec<KeyUtxo>> {
     Ok(v)
 }
 
-/// The script copy `name`: the folder `--scripts` (a copy's file, `...-script-NAME.json`), or found at the node.
+/// The script copy `name`: the one the loop's own send of this round wrote (review IR3-2: a send that follows it in the
+/// round is chained on it, as on its change), else the folder `--scripts` (a copy's file, `...-script-NAME.json`), or
+/// found at the node.
 fn script(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N) -> R<LibScript> {
+    if let Some((r, c)) = w.rt.copies.borrow().get(&(*lib, name)) {
+        if *r == w.rt.round.get() {
+            return Ok(c.clone());
+        }
+    }
     let mut s = w.a.with_only(&["node", "network"]);
     if let Some(d) = w.a.get("scripts") {
         let want = format!("script-{name}.json");
@@ -713,7 +771,18 @@ fn send_args(w: &Watch) -> Args {
 /// A transaction of the loop signed (bound to a time where it has one) and sent; with `--submit` the files of what it
 /// made are written into the folder as well.
 fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[Made2]) -> R<OSigned> {
-    let sa = send_args(w);
+    send_with(w, node, title, b, bound, lib, made, false)
+}
+
+/// `send`; `replace`: submitted as a replacement of the waiting transaction it conflicts with (the node's
+/// `submitTransactionReplacement`, review IR3-4). What the send spent and wrote is kept for the round's next sends:
+/// the funder's coins it spent, its change, the copies it wrote (`Runtime`).
+#[allow(clippy::too_many_arguments)]
+fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[Made2], replace: bool) -> R<OSigned> {
+    let mut sa = send_args(w);
+    if replace {
+        sa.set("replace", "");
+    }
     let sg = match bound {
         Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
         None => b.sign(&w.keys).map_err(e)?,
@@ -722,7 +791,91 @@ fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, l
     if sa.has("submit") && node.is_some() {
         write_bilateral(&sg.tx, made, lib, w.net, &w.dir)?;
     }
+    // (Review IR3-2: its coins spent, its change and its copies kept for the next send.)
+    let id = sg.tx.id();
+    w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
+    w.rt.change.borrow_mut().extend(change_of(w, &sg));
+    let mut wrote = vec![];
+    for m in made {
+        if let Made2::Script(i, name) = m {
+            if let Some(o) = sg.tx.outputs.get(*i) {
+                let c = LibScript { s: name, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: id, index: *i as u32 }, daa: 0 };
+                w.rt.copies.borrow_mut().insert((*lib, name), (w.rt.round.get(), c.clone()));
+                wrote.push(c);
+            }
+        }
+    }
+    w.rt.wrote.borrow_mut().insert(id, wrote);
     Ok(sg)
+}
+
+/// A copy of `name` other than the one at `taken` (review IR3-4): of the files of `--scripts DIR`, or found at the node
+/// among those no waiting transaction spends. `None` where the library holds no other.
+fn other_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, taken: &TransactionOutpoint) -> Option<LibScript> {
+    if let Some(d) = w.a.get("scripts") {
+        let want = format!("script-{name}.json");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|f| f.path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
+        files.sort();
+        for f in files {
+            let mut s = w.a.with_only(&["node", "network"]);
+            s.set("script", &f.display().to_string());
+            if let Ok(c) = crate::bilateral_cmds::script_in(&s, lib, name, node, w.net) {
+                if c.op != *taken {
+                    return Some(c);
+                }
+            }
+        }
+    }
+    if node.is_some() {
+        return crate::ncmds::copy_at(lib, name, node, w.net, &[*taken]).ok();
+    }
+    None
+}
+
+/// The dispute of the point `pt` of the statement `obj` sent on `coin`, its object written by `made` (review IR3-4: no
+/// wait inside the round). Where the node refuses it because a transaction waiting there spends the copy of
+/// `KpfStmtDisputePoint`: the copy that transaction wrote where it is one of the loop's own (chained on it); else another
+/// copy where the library holds one; else the same dispute as a replacement of that transaction, at the node's estimate,
+/// which outbids a hold at the relay floor. What is refused after that is an error: the round goes on to its next duty,
+/// and the dispute is tried again in a round soon.
+fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, pt: i64, coin: &KeyUtxo, made: &dyn Fn(Pointed) -> BilateralObj) -> R<(OSigned, Pointed)> {
+    let st = obj.s;
+    let mut s = script(w, lib, "KpfStmtDisputePoint", node)?;
+    let mut replace = false;
+    let mut tries = 0;
+    loop {
+        tries += 1;
+        if tries > 4 {
+            return Err("the copies of KpfStmtDisputePoint are held by waiting transactions, and its replacement was not taken: tried again in a round soon".into());
+        }
+        let (b, q) = tb::bilateral_point(lib, obj, &s, w.funder, pt, payer(w, coin)).map_err(e)?;
+        println!("dispute: the point {pt}, a bond of {} KAS, by DAA {}{}", fmt_kas(st.bond as i128), st.last_dispute(), if replace { ", as a replacement of the waiting transaction that holds the copy" } else { "" });
+        match send_with(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], replace) {
+            Ok(sg) => return Ok((sg, q)),
+            Err(x) if !replace && x.contains("already spent by transaction") => {
+                let id = crate::node::spender_named(&x).unwrap_or_default();
+                let own = w.rt.wrote.borrow().iter().find(|(t, _)| t.to_string() == id).and_then(|(_, v)| v.iter().find(|c| c.s == "KpfStmtDisputePoint").cloned());
+                if let Some(c) = own.filter(|c| c.op != s.op) {
+                    println!("the copy of KpfStmtDisputePoint is taken by the loop's own transaction {}: the dispute goes on the copy it wrote", &id[..id.len().min(16)]);
+                    s = c;
+                    continue;
+                }
+                if let Some(c) = other_copy(w, lib, "KpfStmtDisputePoint", node, &s.op) {
+                    println!("the copy of KpfStmtDisputePoint is taken by a transaction waiting at the node ({}): the dispute goes on another copy, {}:{}", &id[..id.len().min(16)], c.op.transaction_id, c.op.index);
+                    s = c;
+                    // (Another copy taken too: the last try is a replacement.)
+                    match tb::bilateral_point(lib, obj, &s, w.funder, pt, payer(w, coin)).map_err(e).and_then(|(b, q)| send_with(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], false).map(|sg| (sg, q))) {
+                        Ok(v) => return Ok(v),
+                        Err(y) if y.contains("already spent by transaction") => {}
+                        Err(y) => return Err(y),
+                    }
+                }
+                println!("the copy of KpfStmtDisputePoint is held by a transaction waiting at the node ({}): the dispute is sent as its replacement, at the node's estimate (review IR3-4); no wait inside the round", &id[..id.len().min(16)]);
+                replace = true;
+            }
+            Err(x) => return Err(x),
+        }
+    }
 }
 
 /// The prices the loop's feed gives a leg's market at the grid time `t0` (3.3, T29-10): its reading of `t0`, else
@@ -757,7 +910,6 @@ fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result
     if let Some(pt) = on.wrong_point_at(st.kind, tk, &st.stater_key, &st.outs, st.held, &own, st.t0).filter(|p| *p == 0 || p % 2 == 1) {
         return Ok(Some((pt, if pt == 0 { "its end is not the rule's at its own prices".into() } else { format!("its row {} is not the rule's", (pt + 1) / 2) })));
     }
-    let g = on.t.g_bps + w.margin_bps;
     for (i, r) in tk.rows.iter().enumerate() {
         let Some(leg) = on.legs.get(i) else { break };
         if log_of(w, &leg.market).is_none() {
@@ -766,12 +918,47 @@ fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result
         let Some(ls) = lines(w, &leg.market, leg.price_max, st.t0) else {
             return Err(format!("the feed of the market {} has no reading at the grid time {} (not written yet, or none either side of it once passed): its price is not judged yet, and is judged again {RETRY_DAA} DAA later (no blind dispute)", &to_hex(&leg.market)[..16], st.t0));
         };
-        if ls.iter().all(|l| (r.a as i128 - *l as i128).abs() * 10_000 > *l as i128 * g as i128) {
-            let shown: Vec<String> = ls.iter().map(|l| format!("{} KAS", fmt_kas(*l as i128))).collect();
-            return Ok(Some((2 * (i as i64 + 1), format!("its price {} KAS is beyond the tolerance and the margin ({g} basis points) from the feed's {} at its time {}", fmt_kas(r.a as i128), shown.join(" and "), st.t0))));
+        let up = kpf_protocol::thin::favours_up(st.kind, tk.side, leg);
+        if ls.iter().all(|l| beyond(r.a, *l, on.t.g_bps, w.margin_bps, up)) {
+            return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.t.g_bps, w.margin_bps, up, st.t0))));
         }
     }
     Ok(None)
+}
+
+/// E5 (docs/DESIGN-IR-CORRECTIONS.md): whether the loop disputes a stated price `a` against its reading `l`. A price
+/// answer takes a price within the tolerance `g_bps` of the committee's against the stater, and within the citation's
+/// spread in the stater's favour (`up`: a higher price favours it); so the loop disputes a price in the stater's favour
+/// beyond the most spread a citation may carry (`thin::spread_most`) and its margin, and one against the stater beyond
+/// the tolerance and its margin. The margin covers how far two readers of one grid time part (15.54 basis points).
+pub(crate) fn beyond(a: i64, l: i64, g_bps: i64, margin_bps: i64, up: bool) -> bool {
+    let favour = a != l && (a > l) == up;
+    let bound = if favour { kpf_protocol::thin::spread_most(g_bps) } else { g_bps } + margin_bps;
+    (a as i128 - l as i128).abs() * 10_000 > l as i128 * bound as i128
+}
+
+/// E5 and review IR4-3: the price `x` of the leg `l` that the tool's own end of `kind` for `side` states, under the
+/// tolerance `g_bps`: its reading moved against its stater by the most spread a citation may carry
+/// (`thin::spread_most`, 12 basis points at a tolerance of 50), rounded away from the stater, held to the leg's limit. A
+/// price in the stater's favour is answered right only within the citation's spread, one against it within the
+/// tolerance: two readers of one grid time part by up to 15.54 basis points, so a reading that far in the stater's
+/// favour, moved 12 against it, is 3.5 in its favour, and one that far against it, 27.5 against: both right.
+pub(crate) fn shade(x: i64, kind: i64, side: i64, l: &kpf_protocol::cross::XLeg, g_bps: i64) -> i64 {
+    let s = kpf_protocol::thin::spread_most(g_bps) as i128;
+    let up = kpf_protocol::thin::favours_up(kind, side, l);
+    let y = if up { x as i128 * (10_000 - s) / 10_000 } else { (x as i128 * (10_000 + s) + 9_999) / 10_000 };
+    (y.clamp(0, i64::MAX as i128) as i64).clamp(0, l.price_max)
+}
+
+/// Why a price is judged wrong, in words.
+fn price_said(a: i64, ls: &[i64], g_bps: i64, margin_bps: i64, up: bool, t0: i64) -> String {
+    let shown: Vec<String> = ls.iter().map(|l| format!("{} KAS", fmt_kas(*l as i128))).collect();
+    let favour = ls.first().is_some_and(|l| a != *l && (a > *l) == up);
+    if favour {
+        format!("its price {} KAS is beyond the most spread a citation carries and the margin ({} basis points) in its stater's favour, from the feed's {} at its time {t0}", fmt_kas(a as i128), kpf_protocol::thin::spread_most(g_bps) + margin_bps, shown.join(" and "))
+    } else {
+        format!("its price {} KAS is beyond the tolerance and the margin ({} basis points) from the feed's {} at its time {t0}", fmt_kas(a as i128), g_bps + margin_bps, shown.join(" and "))
+    }
 }
 
 /// One round (3.2). `wake`: why a loop that listens runs it, and what it reads again (the chain, the funder's coins,
@@ -782,7 +969,9 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // (What this thread submitted: the process's count is shared by threads, the tests' among them.)
     let submitted = || crate::node::load().requests.get("submitTransaction").copied().unwrap_or(0);
     let sent_before = submitted();
+    w.rt.round.set(w.rt.round.get() + 1);
     let mut state = State::read(&w.dir);
+    let salt = state.salt();
     let mut alarms: Vec<String> = vec![];
     let mut retry: Vec<u64> = vec![];
     // (Review T37-2: what failed or was not finished this round, and so a round again soon.)
@@ -846,10 +1035,29 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 },
                 Ok(crate::ocmds::Stands::Waiting) => {
                     // (Review T37-6: one the node holds no more, dropped or never kept, is sent again while its time lasts;
-                    // one the node holds is left as it is.)
+                    // one the node holds is left as it is. Review IR3-3: sent again only where the node's estimate says
+                    // its fee lands it by its last time, the bound of its first send; where not, it is killed, so that
+                    // it does not land late and lose its bond to a dismissal. Review IR3-4: one the node holds that its
+                    // fee does not land in time is replaced at the node's estimate.)
                     let id = u.tx.id().to_string();
+                    let lands = crate::fees::priced(&send_args(w), n, Bound::Land(u.deadline)).map(|p| p.rate <= u.rate);
                     match n.waiting(&id) {
+                        Ok(true) if matches!(lands, Ok(false)) => {
+                            match replace_stuck(w, node, &u, now) {
+                                Ok(next) => {
+                                    println!("replaced: the loop's dispute {id} waited at a fee that the node's estimate does not land by DAA {}; sent again at the estimate as its replacement (review IR3-4)", u.deadline);
+                                    retry.push((now + RETRY_DAA) as u64);
+                                    keep.push(next.to_json());
+                                    continue;
+                                }
+                                Err(x) => alarms.push(format!("the loop's dispute {id} waits at a fee the node's estimate does not land by DAA {} and was not replaced: {x}", u.deadline)),
+                            }
+                        }
                         Ok(true) => {}
+                        Ok(false) if !matches!(lands, Ok(true)) => match crate::ocmds::kill_late(&send_args(w), node, &u, &w.keys, w.net) {
+                            Ok(_) => println!("killed: the loop's transaction {id} is no more at the node, and at its fee it would not land by DAA {}: not sent again, so that it does not land late (review IR3-3)", u.deadline),
+                            Err(x) => alarms.push(format!("the loop's transaction {id} is no more at the node, would not land by DAA {} at its fee, and its kill was not sent: {x}", u.deadline)),
+                        },
                         Ok(false) => match n.submit(&kpf_protocol::tx::rpc_json(&u.tx)) {
                             Ok(_) => {
                                 println!("sent again: the loop's transaction {id} is no more among the node's waiting transactions and has not landed (review T37-6)");
@@ -907,10 +1115,34 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         None => coins(w, node)?,
     };
     let listed = pool.clone();
+    // (Review IR3-2: a coin a send of the loop spent is not taken again while the node lists it; once it lists it no
+    // more, it is forgotten. The change those sends wrote is taken first, until the node lists it as a coin.)
+    {
+        let mut spent = w.rt.spent.borrow_mut();
+        spent.retain(|o| listed.iter().any(|c| c.outpoint == *o));
+        w.rt.change.borrow_mut().retain(|c| !spent.contains(&c.outpoint) && !listed.iter().any(|l| l.outpoint == c.outpoint));
+    }
+    // (E2: where --bond-max is not said, the largest bond a statement on what the loop watches can carry.)
+    let bonds = bonds_of(w, &all);
+    if !w.bond_said {
+        w.bond_max.set(bonds.iter().map(|(_, b)| *b).max().unwrap_or(0));
+    } else if w.jobs.contains(&"watch") {
+        // (Review IR3-6: said when the position is learnt, before any statement on it.)
+        for (p, b) in bonds.iter().filter(|(_, b)| *b > w.bond_max.get()) {
+            alarms.push(format!("{p}: a statement on it may carry a bond of {} KAS (anyone's merge adds the bonds of two positions), above --bond-max {} KAS: an end or a row on it is disputed whatever its bond, a price point above --bond-max is not (raise --bond-max, or dispute by hand)", fmt_kas(*b as i128), fmt_kas(w.bond_max.get() as i128)));
+        }
+    }
+    // (Review IR3-2: lies that land on every watched position at once each ask a dispute's bond; one coin serves them
+    // all in a round, each dispute on the change of the one before, as far as the funder holds them.)
+    let holds: i64 = pool.iter().chain(w.rt.change.borrow().iter()).filter(|c| !w.rt.spent.borrow().contains(&c.outpoint)).map(|c| c.amount as i64).sum();
+    let need: i64 = bonds.iter().map(|(_, b)| b.saturating_add(DISPUTE_FEES)).fold(0i64, |s, b| s.saturating_add(b));
+    if w.jobs.contains(&"watch") && !bonds.is_empty() && holds < need {
+        alarms.push(format!("the funder holds {} KAS, and a lie landing on each of the {} watched position(s) at once asks {} KAS of disputes' bonds and fees: the disputes beyond what it holds wait for its coins (give the funder more)", fmt_kas(holds as i128), bonds.len(), fmt_kas(need as i128)));
+    }
     // (`--coins N`: N coins each of a bond and fees, so that N disputes of one round go each on its own coin, none
     // waiting for another's change: 3.2, 1.)
     if let Some(want) = w.a.get("coins").and_then(|c| c.parse::<usize>().ok()) {
-        let each = w.bond_max + 100_000_000;
+        let each = w.bond_max.get() + 100_000_000;
         let have = pool.iter().filter(|c| c.amount as i64 >= each).count();
         if have < want {
             let line = format!("the funder holds {have} coin(s) of {} KAS or more, and --coins {want} asks {want}: a dispute each, on its own coin", fmt_kas(each as i128));
@@ -928,20 +1160,52 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             }
         }
     }
-    let watched: Vec<&Entry> = all.iter().filter(|en| position_of(&en.l.obj).is_some_and(|x| ours(w, x))).collect();
+    // (Review IR3-2: the statements whose bonds are the largest first: with E2 a bond grows with what a lie asks.)
+    let mut watched: Vec<&Entry> = all.iter().filter(|en| position_of(&en.l.obj).is_some_and(|x| ours(w, x))).collect();
+    watched.sort_by_key(|en| std::cmp::Reverse(match &en.l.obj {
+        BilateralObj::Statement { st, .. } => st.bond,
+        _ => 0,
+    }));
     println!("{} object(s) of the watched keys in {}, at DAA {now}; {} coin(s) of the funder", watched.len(), w.dir.display(), pool.len());
-    // (A bond lost: a statement the loop disputed stands again.)
-    for en in &watched {
-        if let BilateralObj::Statement { on, st, .. } = &en.l.obj {
-            let h = to_hex(&st.hash());
-            if let Some((_, p, k)) = state.disputed.iter().find(|(a, _, _)| *a == h).cloned() {
-                if !state.stopped.iter().any(|(s, _)| *s == p) {
-                    state.stopped.push((p.clone(), format!("its dispute of point {k} was answered right: a bond lost, the committee's price and the loop's feed part by more than the margin")));
-                }
-                state.disputed.retain(|(a, _, _)| *a != h);
-                let _ = on;
-            }
+    // (The loop's disputes seen landed: review IR3-3.)
+    for en in &all {
+        let (q, landed) = match (&en.l.obj, en.l.f.daa) {
+            (BilateralObj::Pointed { q, .. }, Some(d)) | (BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, .. }), Some(d)) => (q, d as i64),
+            _ => continue,
+        };
+        let again = to_hex(&q.st.again().hash());
+        if q.disputer == w.funder && state.disputed.iter().any(|(a, _, _)| *a == again) && !state.landings.iter().any(|(a, _)| *a == again) {
+            state.landings.push((again, landed - q.st.last_dispute()));
         }
+    }
+    // (A bond lost: a statement the loop disputed stands again, by a right answer. Review IR3-3: a dispute that landed
+    // after the last time to dispute is dismissed into the very object a right answer writes; that is an alarm, never
+    // a stop. Which wrote it is read from what made the statement's file (the copies its transaction spent: a dismiss
+    // spends KpfStmtDisputePoint, an answer an answer's script), else from the dispute's landing the loop saw; where
+    // neither is known, it is said, and the position is watched on.)
+    for en in &all {
+        let st = match &en.l.obj {
+            BilateralObj::Statement { on, st, .. } if ours(w, on) => st,
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { on, st, .. }) if ours(w, &on.x) => st,
+            _ => continue,
+        };
+        let h = to_hex(&st.hash());
+        let Some((_, p, k)) = state.disputed.iter().find(|(a, _, _)| *a == h).cloned() else { continue };
+        let by: Vec<String> = en.l.v.get("by").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        let past = state.landings.iter().find(|(a, _)| *a == h).map(|(_, d)| *d);
+        let dismissed = by.iter().any(|n| n == "KpfStmtDisputePoint") || (by.is_empty() && past.is_some_and(|d| d > 0));
+        let answered = by.iter().any(|n| n.contains("Answer")) || (by.is_empty() && past.is_some_and(|d| d <= 0));
+        if dismissed {
+            alarms.push(format!("your dispute of point {k} of the statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost, half of it to the stater (review IR3-3). The position is watched on: this says nothing of the loop's feed", en.path));
+        } else if answered {
+            if !state.stopped.iter().any(|(s, _)| *s == p) {
+                state.stopped.push((p.clone(), format!("its dispute of point {k} was answered right: a bond lost, the committee's price and the loop's feed part by more than the margin")));
+            }
+        } else {
+            alarms.push(format!("the statement you disputed (point {k}) stands again in {}: answered right (a bond lost) or dismissed (your dispute landed late); the folder does not say which. The position is watched on; read the transaction that wrote it", en.path));
+        }
+        state.disputed.retain(|(a, _, _)| *a != h);
+        state.landings.retain(|(a, _)| *a != h);
     }
     let stopped = |x: &Bilateral, state: &State| state.stopped.iter().find(|(p, _)| *p == position_id(x)).map(|(_, why)| why.clone());
     let mut periods = vec![];
@@ -1003,9 +1267,9 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 wrong.insert(key, (judged, format!("not disputed: the position is stopped ({s})")));
                 continue;
             }
-            if st.bond > w.bond_max {
-                alarms.push(format!("not disputed: its bond is {} KAS, above --bond-max {} KAS: the lie takes the position's margin unless somebody disputes it by DAA {}", fmt_kas(st.bond as i128), fmt_kas(w.bond_max as i128), st.last_dispute()));
-                wrong.insert(key, (judged, format!("not disputed: its bond is {} KAS, above --bond-max {} KAS", fmt_kas(st.bond as i128), fmt_kas(w.bond_max as i128))));
+            if let Some(x) = over_bond_max(w, pt, st.bond) {
+                alarms.push(format!("not disputed: {x}: the lie takes the position's margin unless somebody disputes it by DAA {}", st.last_dispute()));
+                wrong.insert(key, (judged, format!("not disputed: {x}")));
                 continue;
             }
             if now >= st.last_dispute() || landed as i64 >= st.last_dispute() {
@@ -1132,7 +1396,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 // against the loop's keys: its void pays the node's estimate on the mass a block counts, held to
                 // --fee-max (review T36-2).)
                 let bound = (!w.me.contains(&st.stater_key)).then_some(Bound::Before(now + VOID_SOON));
-                one_coin(&mut pool).and_then(|c| {
+                coin_of(w, &mut pool).and_then(|c| {
                     let s = script(w, &lib, "KpfStmtVoid", node)?;
                     let b = tb::bilateral_void(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, on, &s, w.funder, payer(w, &c)).map_err(e)?;
                     println!("void: {} landed outside its max delay; {}", en.path, crate::reserve_cmds::void_told(st, landed, &tb::bilateral_shown(on)));
@@ -1146,7 +1410,14 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                     alarms.push(format!("not applied: {} was judged WRONG: {judged}; {done}. The loop applies no statement it judged wrong: dispute it by hand by DAA {} (`statement dispute`), or apply it by hand where you judge it right (`statement apply`)", en.path, st.last_dispute()));
                     continue;
                 }
-                one_coin(&mut pool).and_then(|c| {
+                // (Review IR3-7: the other side's statement is applied at a time of the loop's own drawing within a
+                // dispute period after its period's end, never at a fixed delay from a landing the other side chose.)
+                let at = landed as i64 + st.dispute_period + if w.me.contains(&st.stater_key) { 0 } else { apply_delay(&salt, st) };
+                if now < at {
+                    retry.push(at as u64);
+                    continue;
+                }
+                coin_of(w, &mut pool).and_then(|c| {
                     let s = script(w, &lib, "KpfStmtApply", node)?;
                     let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &s, payer(w, &c)).map_err(e)?;
                     println!("apply: {} stood its dispute period ({})", en.path, if w.me.contains(&st.stater_key) { "your own" } else { "the counterparty's: a statement left unapplied freezes the position" });
@@ -1336,12 +1607,93 @@ fn learn(w: &Watch, from: &Path, alarms: &mut Vec<String>) -> R<()> {
     Ok(())
 }
 
-/// One coin of the pool for one transaction (`--coins`: a dispute each).
-fn one_coin(pool: &mut Vec<KeyUtxo>) -> R<KeyUtxo> {
-    if pool.is_empty() {
-        return Err("no coin of the funder is left this round: each send is on a coin of its own (`--coins N`: `kpf key coins --count N --each KAS`)".into());
+/// Review IR3-6: why the dispute of the point `pt` with the bond `bond` is not posted, where it is not. Only a price
+/// point is bounded by `--bond-max`: the committee's citation could answer the loop's dispute of a price right, where
+/// an end or a row is judged exactly (its dispute is answered wrong whatever the committee says, and the bond comes
+/// back with half the liar's), so anyone's merge that doubles a bond does not stop the dispute of an end or a row.
+fn over_bond_max(w: &Watch, pt: i64, bond: i64) -> Option<String> {
+    let price = pt > 0 && pt % 2 == 0;
+    (price && bond > w.bond_max.get()).then(|| format!("a price point's bond of {} KAS is above {} {} KAS", fmt_kas(bond as i128), if w.bond_said { "--bond-max" } else { "the largest the loop counted" }, fmt_kas(w.bond_max.get() as i128)))
+}
+
+/// What a dispute and the answer chained on it pay beside the bond, at the most counted (two transactions of about
+/// 0.0095 KAS each with the copy's 0.002, rounded up): what the funder must hold beside each bond.
+const DISPUTE_FEES: i64 = 3_000_000;
+
+/// The coin of the funder one send of the loop goes on (review IR3-2): the largest of the funder's coins and of the change
+/// the loop's own sends wrote that no send of the loop spent, so that the sends of a round go each on the change of the
+/// one before and one coin serves every dispute of a round. It is not taken from the pool: the send that spends it
+/// marks it (`send`), and a send that fails leaves it to the next.
+fn coin_of(w: &Watch, pool: &mut Vec<KeyUtxo>) -> R<KeyUtxo> {
+    let spent = w.rt.spent.borrow();
+    for c in w.rt.change.borrow().iter() {
+        if !pool.iter().any(|p| p.outpoint == c.outpoint) {
+            pool.push(c.clone());
+        }
     }
-    Ok(pool.remove(0))
+    pool.retain(|c| !spent.contains(&c.outpoint));
+    pool.sort_by_key(|c| std::cmp::Reverse(c.amount));
+    pool.first().cloned().ok_or_else(|| "no coin of the funder is left: every coin it holds is spent by sends of the loop not in a block yet (give the funder more, or `kpf key coins --count N --each KAS`)".to_string())
+}
+
+/// The bond a lie on each watched position (or on a statement that stands in its place) could carry: a position's own
+/// bond of each side; on a position of 249 bytes, an end whose note asks a reserve behind it all that reserve holds (its
+/// file in the folder; the position's pot where it is not), stated by a key that is no side's (E2: what a note asks of a
+/// reserve not the stater's is staked at twice the bond rate); a statement's or a dispute's own bond.
+fn bonds_of(w: &Watch, all: &[Entry]) -> Vec<(String, i64)> {
+    use kpf_protocol::either::EitherObj;
+    let held = |sid: &[u8; 32]| all.iter().find_map(|en| match &en.l.obj {
+        BilateralObj::Either(EitherObj::Reserve { r, .. }) if r.sid == *sid => Some(r.held),
+        _ => None,
+    });
+    let stranger = [0xffu8; 32];
+    let mut v = vec![];
+    for en in all.iter().filter(|en| is_watched(w, &en.l.obj)) {
+        let b = match &en.l.obj {
+            BilateralObj::Position(x) => x.bond_of(SIDE_A).max(x.bond_of(SIDE_B)),
+            BilateralObj::Statement { st, .. } => st.bond,
+            BilateralObj::Pointed { q, .. } => q.st.bond,
+            BilateralObj::Either(EitherObj::Position(p)) => {
+                let mut b = 0;
+                for side in [SIDE_A, SIDE_B] {
+                    for ns in [SIDE_A, SIDE_B] {
+                        let asked = if p.behind(ns) { held(&p.sid_of(ns)).unwrap_or(p.pot()) } else { p.pot() };
+                        let x = p.bond_of_end(kpf_protocol::bilateral::KIND_POSITION_CLOSE, side, ns, asked, &stranger);
+                        if x != i64::MAX {
+                            b = b.max(x);
+                        }
+                    }
+                }
+                b
+            }
+            BilateralObj::Either(EitherObj::Statement { st, .. }) => st.bond,
+            BilateralObj::Either(EitherObj::Pointed { q, .. }) => q.st.bond,
+            _ => continue,
+        };
+        v.push((en.path.clone(), b));
+    }
+    v
+}
+
+/// The dispute period an object of a position is held to: its position's, or its statement's.
+fn period_of(o: &BilateralObj) -> Option<i64> {
+    use kpf_protocol::either::EitherObj;
+    match o {
+        BilateralObj::Position(x) => Some(x.dispute_period),
+        BilateralObj::Statement { st, .. } | BilateralObj::Either(EitherObj::Statement { st, .. }) => Some(st.dispute_period),
+        BilateralObj::Pointed { q, .. } | BilateralObj::Either(EitherObj::Pointed { q, .. }) => Some(q.st.dispute_period),
+        BilateralObj::Either(EitherObj::Position(p)) => Some(p.x.dispute_period),
+        _ => None,
+    }
+}
+
+/// Review IR3-7: how long after a statement of another's stood its dispute period the loop applies it: drawn from the
+/// loop's own number (`State::salt`) and the statement, the same each round, below one dispute period, and known to
+/// nobody else; so that an apply at a time the other side chose says nothing of whether the loop is up then.
+pub(crate) fn apply_delay(salt: &[u8; 32], st: &Statement) -> i64 {
+    let h = blake2b(&[&salt[..], &st.hash()[..]].concat());
+    let n = u64::from_le_bytes(h[..8].try_into().expect("eight bytes"));
+    (n % st.dispute_period.max(1) as u64) as i64
 }
 
 fn payer<'a>(w: &Watch, c: &'a KeyUtxo) -> Payer<'a> {
@@ -1360,34 +1712,13 @@ fn change_of(w: &Watch, sg: &OSigned) -> Vec<KeyUtxo> {
 /// answers, and a liar answers its own lie unless the watch is first.
 #[allow(clippy::too_many_arguments)]
 fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l: &Loaded, on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
-    let coin = one_coin(pool)?;
+    let coin = coin_of(w, pool)?;
     let lib = l.lib;
     let said = tk.said();
-    let mut tries = 0;
-    let (sg, q) = loop {
-        let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
-        let (b, q) = tb::bilateral_point(&lib, &OLive { daa: landed, ..live(l, *st) }, &s, w.funder, pt, payer(w, &coin)).map_err(e)?;
-        println!("dispute: the point {pt}, a bond of {} KAS, by DAA {}", fmt_kas(st.bond as i128), st.last_dispute());
-        match send(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), &lib, &[Made2::Obj(0, BilateralObj::Pointed { on: on.clone(), q, said: said.clone() }, None), Made2::Script(1, "KpfStmtDisputePoint")]) {
-            Ok(sg) => break (sg, q),
-            // (Review T37-2: the copy is taken by a transaction waiting at the node, as live run 35's second note
-            // found: that one is waited for in a block, within the time the dispute has (sixty DAA kept for it to
-            // land), and the dispute is built again on the copy at the node then; three times at the most. A copy
-            // that waiting transactions do not take is taken first where the library has more: `tcmds::found`.)
-            Err(x) if tries < 3 && x.contains("already spent by transaction") => {
-                tries += 1;
-                let left = ((st.last_dispute() - 60 - present(w, node)?).max(0) / DAA_PER_SECOND) as u64;
-                let (Some(id), Some(n)) = (crate::node::spender_named(&x), node.as_mut()) else { return Err(x) };
-                if left == 0 {
-                    return Err(format!("{x}; no time is left to wait for it"));
-                }
-                let bound = std::time::Duration::from_secs(left.min(crate::node::SPENT_WAIT.as_secs()));
-                println!("the copy of KpfStmtDisputePoint is taken by a transaction waiting at the node ({}): it is waited for in a block, {} s at the most, then the dispute is built again ({tries} of 3)", &id[..16], bound.as_secs());
-                n.wait_out(&id, crate::node::SPENT_ASK, bound, &std::thread::sleep)?;
-            }
-            Err(x) => return Err(x),
-        }
-    };
+    // (Review IR3-4: the copy taken by a waiting transaction is met at once, never waited for inside the round:
+    // `point_sent`.)
+    let made = |q: Pointed| BilateralObj::Pointed { on: on.clone(), q, said: said.clone() };
+    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, pt, &coin, &made)?;
     kept_dispute(w, node, state, &sg, &lib, &q, (l.f.redeem.as_slice(), l.f.op), &coin, st.last_dispute());
     state.disputed.push((to_hex(&st.again().hash()), position_id(on), pt));
     state.pending.push((to_hex(&q.hash()), now));
@@ -1406,7 +1737,7 @@ fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec
 /// on the dispute just sent.
 #[allow(clippy::too_many_arguments)]
 fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, at: i64, chained: Option<()>) -> R<()> {
-    let coin = one_coin(pool)?;
+    let coin = coin_of(w, pool)?;
     let lib = l.lib;
     let q = obj.s;
     let st = q.st;
@@ -1439,7 +1770,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLi
 /// `pt` disputed after it, chained on the statement that stands again.
 #[allow(clippy::too_many_arguments)]
 fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l: &Loaded, on: &Bilateral, q: &Pointed, tk: &PosWithdraw, pt: i64, now: i64) -> R<()> {
-    let coin = one_coin(pool)?;
+    let coin = coin_of(w, pool)?;
     let lib = l.lib;
     let obj = live(l, *q);
     let at = q.point;
@@ -1471,7 +1802,7 @@ fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l
     // (The statement stands again at once, read as a statement of the point disputed's landing: chained on it.)
     let stmt = OLive { s: again, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: obj.daa };
     let mut change = change_of(w, &sg);
-    let c2 = one_coin(&mut change)?;
+    let c2 = coin_of(w, &mut change)?;
     let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
     let (b2, q2) = tb::bilateral_point(&lib, &stmt, &s, w.funder, pt, payer(w, &c2)).map_err(e)?;
     let sg2 = send(w, node, "statement dispute", b2, Some(Bound::Land(again.last_dispute())), &lib, &[Made2::Obj(0, BilateralObj::Pointed { on: on.clone(), q: q2, said: tk.said() }, None), Made2::Script(1, "KpfStmtDisputePoint")])?;
@@ -1480,6 +1811,43 @@ fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l
     state.disputed.push((to_hex(&again.again().hash()), position_id(on), pt));
     let _ = (now, pool);
     Ok(())
+}
+
+/// Review IR3-4: the loop's own dispute `u`, waiting at the node at a fee the node's estimate no longer lands by its last
+/// time, built again on the same coin and the same copy of `KpfStmtDisputePoint` at the estimate, and sent as the
+/// replacement of the one waiting (the node's `submitTransactionReplacement`). The disputed statement is the folder's
+/// file of the output it spends. Returns what is kept of the replacement.
+fn replace_stuck(w: &Watch, node: &mut N, u: &crate::ocmds::Unwaited, now: i64) -> R<crate::ocmds::Unwaited> {
+    let (_, on) = u.on.clone().ok_or("the dispute names no statement")?;
+    let (all, _) = folder(w);
+    let en = all.iter().find(|en| en.l.f.op == on).ok_or("the disputed statement's file is not in the folder")?;
+    let (name, args) = spender_of(&u.tx, &on).ok_or("the dispute's arguments are not read")?;
+    if name != "KpfStmtDisputePoint" {
+        return Err("not a dispute".into());
+    }
+    let pt = args.last().and_then(|b| num(b)).ok_or("the dispute's point is not read")?;
+    let copy_op = u.tx.inputs.iter().map(|i| i.previous_outpoint).find(|o| *o != on && *o != u.coin.outpoint).ok_or("the dispute's copy")?;
+    let lib = en.l.lib;
+    let n = node.as_mut().ok_or("no node")?;
+    let code = tb::code_of("KpfStmtDisputePoint").map_err(e)?;
+    let listed = n.utxos(&[p2sh_address(code, w.net)])?;
+    let c = listed.iter().find(|x| x.op == copy_op).ok_or("the copy it spends is not listed at the node")?;
+    let copy = LibScript { s: "KpfStmtDisputePoint", value: c.amount, id: c.covenant_id, op: c.op, daa: c.daa };
+    let landed = en.l.f.daa.ok_or("the statement's landing")?;
+    let (b, made, st) = match &en.l.obj {
+        BilateralObj::Statement { on: x, st, said } => {
+            let (b, q) = tb::bilateral_point(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, payer(w, &u.coin)).map_err(e)?;
+            (b, BilateralObj::Pointed { on: x.clone(), q, said: said.clone() }, *st)
+        }
+        BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { on: x, st, said, note }) => {
+            let (b, q) = tb::bilateral_point(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, payer(w, &u.coin)).map_err(e)?;
+            (b, BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { on: x.clone(), q, said: said.clone(), note: *note }), *st)
+        }
+        _ => return Err("the disputed file is not a statement".into()),
+    };
+    let sg = send_with(w, node, "statement dispute (a replacement)", b, Some(Bound::Land(st.last_dispute())), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, "KpfStmtDisputePoint")], true)?;
+    let _ = now;
+    Ok(crate::ocmds::Unwaited { tx: sg.tx.clone(), rate: crate::ocmds::rate_paid(sg.fee, sg.mass.priority_mass), ..u.clone() })
 }
 
 /// Review T36-7: a dispute the loop sent is kept in its state (`ocmds::Unwaited`): a later round sees it land, or kills it
@@ -1504,7 +1872,7 @@ fn kept_dispute(w: &Watch, node: &N, state: &mut State, sg: &OSigned, lib: &[u8;
 /// Duty 5: a point nobody answered within the period lapses (both bonds back); a dispute that landed too late is
 /// dismissed.
 fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, q: &Pointed, landed: u64, dismiss: bool) -> R<()> {
-    let coin = one_coin(pool)?;
+    let coin = coin_of(w, pool)?;
     let lib = l.lib;
     let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
     let obj = OLive { daa: landed, ..live(l, *q) };
@@ -1538,10 +1906,12 @@ fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R
         return Ok(());
     }
     let held = en.l.f.amount as i64;
+    // (E5: stated at the reading moved against the liquidator, the stater: `shade`.)
+    let p = shade(p, KIND_POSITION_LIQUIDATE, other, &x.legs[0], x.t.g_bps);
     if t0 < x.time_of(mine).unwrap_or(0) || x.liq(other, &vec![p; x.legs.len()], t0, held).is_err() {
         return Ok(());
     }
-    if x.bond_of(mine) > w.bond_max {
+    if x.bond_of(mine) > w.bond_max.get() {
         return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(x.bond_of(mine) as i128)));
     }
     println!("liquidate: side {} of {} stands below its maintenance less the tolerance at {} KAS (grid time {t0}; now {now})", side_word(other), en.path, fmt_kas(p as i128));
@@ -1550,6 +1920,8 @@ fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R
     b.set("position", &en.path);
     b.set("side", if other == SIDE_A { "a" } else { "b" });
     b.set("feed-log", &log);
+    b.set("price", &format!("{p}s"));
+    b.set("t0", &t0.to_string());
     // (Not waited for: the round goes on, and the next looks at it. Review T36-3.)
     b.set("no-wait", "");
     if let Some(d) = w.a.get("scripts") {
@@ -2087,6 +2459,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     }
     let mut whole = true;
     let mut left: Vec<TransactionOutpoint> = vec![];
+    let mut left_first: Vec<TransactionOutpoint> = vec![];
+    let mut cut = false;
     // (Where the copies stood at the cursor: the list held to the chain read, never taken for it. A copy written by a
     // transaction no block read accepted landed after the reading: it is walked from in a round soon. Live run 36,
     // second part.)
@@ -2097,9 +2471,16 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         stood = place.stood.clone();
         top.clear();
     } else {
-        let wk = walk_with(n, &st, &snap.stand, &stood, &top, &left_before, WALK_MAX, &missing)?;
+        let first: HashSet<TransactionOutpoint> = snap.first.union(&st.ops("left-first")).copied().collect();
+        let wk = walk_with(n, &st, &snap.stand, &first, &stood, &top, &left_before, WALK_MAX, &missing)?;
+        let unread = missing.iter().filter(|o| !wk.txs.iter().any(|(_, t)| t.tx.inputs.iter().any(|i| i.previous_outpoint == **o))).count();
         if !wk.left.is_empty() {
-            alarms.push(format!("the reading of the chain stopped at its bound of {WALK_MAX} outpoints with {} left to walk, every spender of a watched object read: the cursor stays at the last block applied and the next round goes on from there, the newest first", wk.left.len()));
+            cut = true;
+            if unread > 0 {
+                println!("the walk of the chain is cut at its bound of {WALK_UNREAD_MAX} outpoints with {unread} watched object(s)' spender unread and {} outpoint(s) left: the round's other duties are done, and the walk goes on from there in a round soon, the copies of a statement's or a dispute's script first (review IR3-5)", wk.left.len());
+            } else {
+                println!("every spender of a watched object is read; {} outpoint(s) of other traffic are left to walk in a round soon (the cursor stays at the last block applied)", wk.left.len());
+            }
         }
         for (acc, t) in wk.txs {
             spenders.push((Some((t.daa, acc)), t.tx));
@@ -2111,6 +2492,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         } else {
             top.extend(snap.stand.iter().copied().filter(|o| !ahead.contains(o)));
             left = wk.left;
+            left_first = wk.left_first;
             whole = false;
         }
     }
@@ -2122,6 +2504,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             whole = false;
             if let Some(s) = place.ahead_said() {
                 alarms.push(format!("{} is spent (its output {}:{}) and its spender is not read yet: {s}", en.path, op.transaction_id, op.index));
+            } else if cut {
+                alarms.push(format!("{} is spent (its output {}:{}) and its spender is not read yet: the walk of the chain goes on in a round soon (review IR3-5)", en.path, op.transaction_id, op.index));
             } else {
                 alarms.push(format!("{} is spent (its output {}:{} at {}) and its spender was not found, neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given. A human finds what spent that output (an explorer of the chain, or the counterparty's files) and disputes it by hand by its last time (`statement dispute --statement FILE`)", en.path, op.transaction_id, op.index, p2sh_address(&en.l.f.redeem, w.net)));
             }
@@ -2159,6 +2543,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     st.set_ops("stood", &stood);
     st.set_ops("top", &top);
     st.set_ops("left", &left.iter().copied().collect::<HashSet<_>>());
+    st.set_ops("left-first", &left_first.iter().copied().collect::<HashSet<_>>());
     st.save()?;
     Ok(if whole { Chain::Whole } else { Chain::Unfinished })
 }
@@ -2175,6 +2560,8 @@ pub(crate) struct Snap {
     /// The same, each with its landing (`follow::Place`).
     listed: Vec<(TransactionOutpoint, u64)>,
     disputes: Option<usize>,
+    /// The copies of `WALKED_FIRST`'s scripts among them, where the list shows the scripts (review IR3-5).
+    first: HashSet<TransactionOutpoint>,
 }
 
 /// The copies' outputs (one call).
@@ -2186,51 +2573,60 @@ fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T
     let stand = listed.iter().map(|(o, _)| *o).collect();
     let spk = tb::bilateral_script_spk("KpfStmtDisputePoint").ok();
     let disputes = list.iter().any(|u| u.spk.is_some()).then(|| list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.is_some() && u.spk == spk).count());
-    Ok(Snap { stand, listed, disputes })
+    let firsts: Vec<_> = WALKED_FIRST.iter().filter_map(|s| tb::bilateral_script_spk(s).ok()).collect();
+    let first = list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.as_ref().is_some_and(|s| firsts.contains(s))).map(|u| u.op).collect();
+    Ok(Snap { stand, listed, disputes, first })
 }
 
 /// What one walk read: the transactions found, each with the chain block that accepted it, in the chain's order; and
-/// the outpoints left (the store keeps them).
+/// the outpoints left (the store keeps them), those of `WALKED_FIRST`'s copies apart.
 pub(crate) struct Walked {
     pub(crate) txs: Vec<(String, ChainTx)>,
     pub(crate) left: Vec<TransactionOutpoint>,
+    pub(crate) left_first: Vec<TransactionOutpoint>,
 }
 
 /// The transactions of the bilateral library's copies since the place `stood`, walked back from where they `stand`
 /// through the store's map of the chain read (which block accepted which transaction: `Store::map`, the blocks not
 /// applied and the newest behind the cursor). Each copy that stands at a new outpoint names the transaction that wrote
 /// it, and the copy that one spent the one before (as `registry sync` walks a registry); a transaction is fetched from
-/// the blocks its accepting chain block merged. The work is taken the newest first by the chain's acceptance (review
-/// T36-1: never by the ids, which a sender chooses), so the spender of a watched object that was just spent is read
-/// before any older backlog; while a `missing` outpoint's spender is unread, no bound stops the walk; past that, `cap`
-/// outpoints at the most. The walk stops at an outpoint that stood (`stood`, and where a walk that did not end began:
-/// `top`); an outpoint of no transaction in the map is older than it.
+/// the blocks its accepting chain block merged. The work is taken the window's deadline first (review IR3-5: the copies
+/// of a statement's or a dispute's script, `first` and `WALKED_FIRST`, before every other), then the newest first by
+/// the chain's acceptance (review T36-1: never by the ids, which a sender chooses), so the spender of a watched object
+/// that was just spent is read before any older backlog, and before traffic on other copies. While a `missing`
+/// outpoint's spender is unread, `WALK_UNREAD_MAX` outpoints at the most (review IR3-5: the rest is owed to a round
+/// soon, the round's other duties done meanwhile); once every one is read, the walk goes on only through copies of
+/// `WALKED_FIRST` (what is left is read in a round soon); with nothing missing, `cap` outpoints at the most. The walk
+/// stops at an outpoint that stood (`stood`, and where a walk that did not end began: `top`); an outpoint of no
+/// transaction in the map is older than it.
 #[allow(clippy::too_many_arguments)]
-fn walk_with<T: crate::node::Transport>(n: &mut crate::node::Node<T>, st: &Store, stand: &HashSet<TransactionOutpoint>, stood: &HashSet<TransactionOutpoint>, top: &HashSet<TransactionOutpoint>, left_before: &[TransactionOutpoint], cap: usize, missing: &[TransactionOutpoint]) -> R<Walked> {
+fn walk_with<T: crate::node::Transport>(n: &mut crate::node::Node<T>, st: &Store, stand: &HashSet<TransactionOutpoint>, first: &HashSet<TransactionOutpoint>, stood: &HashSet<TransactionOutpoint>, top: &HashSet<TransactionOutpoint>, left_before: &[TransactionOutpoint], cap: usize, missing: &[TransactionOutpoint]) -> R<Walked> {
     let place = st.map();
     let stop: HashSet<TransactionOutpoint> = stood.union(top).copied().collect();
     let rank = |op: &TransactionOutpoint| place.get(&op.transaction_id.to_string()).map_or(-1, |(k, _)| *k as i64);
-    let mut arena: Vec<TransactionOutpoint> = vec![];
-    let mut heap: std::collections::BinaryHeap<(i64, usize)> = Default::default();
-    let push = |op: TransactionOutpoint, arena: &mut Vec<TransactionOutpoint>, heap: &mut std::collections::BinaryHeap<(i64, usize)>| {
-        arena.push(op);
-        heap.push((rank(&op), arena.len() - 1));
+    let firsts: Vec<&[u8]> = WALKED_FIRST.iter().filter_map(|s| tb::code_of(s).ok()).collect();
+    let mut arena: Vec<(TransactionOutpoint, bool)> = vec![];
+    let mut heap: std::collections::BinaryHeap<(bool, i64, usize)> = Default::default();
+    let push = |op: TransactionOutpoint, f: bool, arena: &mut Vec<(TransactionOutpoint, bool)>, heap: &mut std::collections::BinaryHeap<(bool, i64, usize)>| {
+        arena.push((op, f));
+        heap.push((f, rank(&op), arena.len() - 1));
     };
     for op in stand.difference(&stop).copied().chain(left_before.iter().copied()) {
-        push(op, &mut arena, &mut heap);
+        push(op, first.contains(&op), &mut arena, &mut heap);
     }
     let mut unread: HashSet<TransactionOutpoint> = missing.iter().copied().collect();
     let mut done: HashSet<TransactionOutpoint> = HashSet::new();
     let mut heads: HashMap<String, (u64, Vec<String>)> = HashMap::new();
     let mut bodies: HashMap<String, Vec<Value>> = HashMap::new();
     let mut got: std::collections::BTreeMap<usize, (String, ChainTx)> = Default::default();
-    while let Some((r, i)) = heap.pop() {
-        let op = arena[i];
+    while let Some((f, r, i)) = heap.pop() {
+        let (op, _) = arena[i];
         if done.contains(&op) {
             continue;
         }
-        if done.len() >= cap && unread.is_empty() {
-            heap.push((r, i));
+        let owed = if unread.is_empty() { (missing.is_empty() && done.len() >= cap) || (!missing.is_empty() && (!f || done.len() >= cap)) } else { done.len() >= WALK_UNREAD_MAX };
+        if owed {
+            heap.push((f, r, i));
             break;
         }
         done.insert(op);
@@ -2258,17 +2654,20 @@ fn walk_with<T: crate::node::Transport>(n: &mut crate::node::Node<T>, st: &Store
         for i in &t.tx.inputs {
             unread.remove(&i.previous_outpoint);
             let p = pushes(&i.signature_script);
-            let is_copy = p.as_ref().and_then(|p| p.last()).is_some_and(|last| WALKED.iter().any(|s| tb::code_of(s).ok() == Some(&last[..])));
+            let last = p.as_ref().and_then(|p| p.last());
+            let is_copy = last.is_some_and(|last| WALKED.iter().any(|s| tb::code_of(s).ok() == Some(&last[..])));
+            let is_first = last.is_some_and(|last| firsts.contains(&&last[..]));
             if is_copy && !stop.contains(&i.previous_outpoint) && !done.contains(&i.previous_outpoint) {
-                push(i.previous_outpoint, &mut arena, &mut heap);
+                push(i.previous_outpoint, is_first, &mut arena, &mut heap);
             }
         }
         got.insert(k, (acc, t));
     }
-    let mut left: Vec<TransactionOutpoint> = heap.into_iter().map(|(_, i)| arena[i]).filter(|o| !done.contains(o)).collect();
-    left.sort_by_key(|o| (o.transaction_id.to_string(), o.index));
-    left.dedup();
-    Ok(Walked { txs: got.into_values().collect(), left })
+    let mut left: Vec<(TransactionOutpoint, bool)> = heap.into_iter().map(|(_, _, i)| arena[i]).filter(|(o, _)| !done.contains(o)).collect();
+    left.sort_by_key(|(o, _)| (o.transaction_id.to_string(), o.index));
+    left.dedup_by_key(|(o, _)| *o);
+    let left_first = left.iter().filter(|(_, f)| *f).map(|(o, _)| *o).collect();
+    Ok(Walked { txs: got.into_values().collect(), left: left.into_iter().map(|(o, _)| o).collect(), left_first })
 }
 
 /// The chain read and walked as a round reads it, with the outpoints `missing` given (a test's: no watched object is
@@ -2289,6 +2688,7 @@ pub(crate) fn walk_from<T: crate::node::Transport>(net: Network, dir: &Path, n: 
     let mut stood = st.ops("stood");
     let mut top = st.ops("top");
     let left_before: Vec<TransactionOutpoint> = st.ops("left").into_iter().collect();
+    let left_first = st.ops("left-first");
     let budget = if missing.is_empty() { follow::ROUND } else { follow::MISSING };
     let r = follow::read(n, &mut st, dir, &budget, &mut stood, 7_000);
     let snap = snapshot(net, n, lib)?;
@@ -2297,7 +2697,8 @@ pub(crate) fn walk_from<T: crate::node::Transport>(net: Network, dir: &Path, n: 
         st.save()?;
         return Ok((vec![], snap.stand.difference(&stood.union(&top).copied().collect::<HashSet<_>>()).count() + left_before.len(), false));
     }
-    let wk = walk_with(n, &st, &snap.stand, &stood, &top, &left_before, cap, missing)?;
+    let first: HashSet<TransactionOutpoint> = snap.first.union(&left_first).copied().collect();
+    let wk = walk_with(n, &st, &snap.stand, &first, &stood, &top, &left_before, cap, missing)?;
     if wk.left.is_empty() {
         st.walked_all(7_000);
         st.set_ops("stood", &snap.stand);
@@ -2308,6 +2709,7 @@ pub(crate) fn walk_from<T: crate::node::Transport>(net: Network, dir: &Path, n: 
     }
     st.set_ops("top", &top);
     st.set_ops("left", &wk.left.iter().copied().collect::<HashSet<_>>());
+    st.set_ops("left-first", &wk.left_first.iter().copied().collect::<HashSet<_>>());
     st.save()?;
     Ok((wk.txs.into_iter().map(|(_, t)| t).collect(), wk.left.len(), true))
 }
@@ -2448,7 +2850,7 @@ mod tests {
         let dir = tmp("t35-2");
         let log = dir.join("feed.log");
         std::fs::write(&log, format!("{}\n", json!({"tick": T0, "t": 1_700_000_000_000u64, "p": 10}))).expect("a log");
-        let w = Watch { a: Args::parse(&["executor".to_string()]).expect("args"), net: Network::Testnet10, dir: dir.clone(), me: vec![xk(&b)], delegate: true, jobs: vec!["keep", "watch"], bond_max: 100 * KAS, margin_bps: MARGIN_BPS_LEAST, feeds: vec![(Some(market.id()), log.display().to_string())], funder: xk(&f), keys: KeySet::new(), resumed: None, one_market: std::cell::Cell::new(true), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() };
+        let w = Watch { a: Args::parse(&["executor".to_string()]).expect("args"), net: Network::Testnet10, dir: dir.clone(), me: vec![xk(&b)], delegate: true, jobs: vec!["keep", "watch"], bond_max: std::cell::Cell::new(100 * KAS), bond_said: true, margin_bps: MARGIN_BPS_LEAST, feeds: vec![(Some(market.id()), log.display().to_string())], funder: xk(&f), keys: KeySet::new(), resumed: None, one_market: std::cell::Cell::new(true), served: RefCell::new(None), pool: RefCell::new(None), sync: RefCell::new(None), sync_addrs: RefCell::new(BTreeSet::new()), rt: Runtime::default() };
         let tk = PosWithdraw::read(&said).expect("its words");
         let (pt, why) = judged(&w, &on, &st, &tk).expect("judged").expect("WRONG");
         assert_eq!(pt, 2, "{why}");
@@ -2619,8 +3021,10 @@ mod tests {
             }
         }
         assert_eq!(found, 1, "the lie is read in the first round after it landed: the newest first, whatever the ids");
-        // And where the watched object is missing, the walk reads past its bound until its spender is read: a lie
-        // under 1,000 operations landed after it is read in one round.
+        // And where the watched object is missing, the walk reads past its bound of a round (`WALK_MAX`) until its
+        // spender is read, `WALK_UNREAD_MAX` outpoints a round (review IR3-5: the rest owed to a round soon, the round's
+        // other duties done meanwhile): a lie under 1,000 operations landed after it on its own copy is read once the
+        // rounds have read them all, from where each stopped.
         let dir2 = tmp("t36-walk-missing");
         let begin = || write_json(&dir2.join(CURSOR), &json!({ "format": "kpf-watch-cursor/1", "hash": "c0", "stood": [{ "txid": s0.transaction_id.to_string(), "index": 0 }, { "txid": d0.transaction_id.to_string(), "index": 0 }] })).expect("a cursor");
         begin();
@@ -2640,8 +3044,18 @@ mod tests {
         let (capped, left, _) = walk_from(Network::Testnet10, &dir2, &mut n, &lib, WALK_MAX, &[]).expect("a walk");
         assert!(!spends(&capped) && left == 1, "with nothing missing the bound holds");
         begin();
-        let (read, left, reached) = walk_from(Network::Testnet10, &dir2, &mut n, &lib, WALK_MAX, &[watched]).expect("a walk");
-        assert!(spends(&read) && read.len() == 1_001 && left == 0 && reached, "a missing spender reads past the bound: {} read", read.len());
+        let (mut total, mut rounds, mut found) = (0, 0, false);
+        while !found && rounds < 100 {
+            let (read, _, reached) = walk_from(Network::Testnet10, &dir2, &mut n, &lib, WALK_MAX, &[watched]).expect("a walk");
+            assert!(reached && read.len() <= WALK_UNREAD_MAX, "a round reads {} at the most while the spender is unread: {}", WALK_UNREAD_MAX, read.len());
+            total += read.len();
+            rounds += 1;
+            found = spends(&read);
+        }
+        assert!(found && total == 1_001, "the lie read in the end, every operation once: {total} in {rounds} rounds");
+        assert_eq!(rounds, 1_001usize.div_ceil(WALK_UNREAD_MAX), "each round goes on from where the last stopped");
+        let (_, left, _) = walk_from(Network::Testnet10, &dir2, &mut n, &lib, WALK_MAX, &[]).expect("a walk");
+        assert_eq!(left, 0, "nothing left");
         assert_eq!(read_json(&dir2.join(CURSOR).display().to_string()).expect("the cursor")["hash"], "c1", "the cursor at the newest block read");
         let _ = std::fs::remove_dir_all(&dir);
         let _ = std::fs::remove_dir_all(&dir2);
@@ -2855,5 +3269,61 @@ mod tests {
                 m => Err(format!("no answer for {m}")),
             }
         }
+    }
+
+    /// Review IR3-6, turned: `--bond-max` bounds a price point's dispute alone. An end (point 0) or a row (an odd point),
+    /// judged exactly, is disputed whatever its bond (its dispute is answered wrong whatever the committee says): a merge
+    /// by nobody's signature that doubles a bond past `--bond-max` (`auditIR3_watch::ir3_6_...`: 4 KAS to 8) no longer
+    /// stops it. A price point above it is not posted, and says why.
+    #[test]
+    fn ir3_6_bond_max_bounds_a_price_point_alone() {
+        let mut w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, Path::new("."), true);
+        w.bond_max.set(4 * KAS);
+        w.bond_said = true;
+        assert_eq!(over_bond_max(&w, 0, 8 * KAS), None, "an end disputed whatever its bond");
+        assert_eq!(over_bond_max(&w, 1, 8 * KAS), None, "a row disputed whatever its bond");
+        assert_eq!(over_bond_max(&w, 3, 80 * KAS), None);
+        assert!(over_bond_max(&w, 2, 8 * KAS).is_some_and(|x| x.contains("8 KAS is above --bond-max 4 KAS")), "a price point above --bond-max");
+        assert_eq!(over_bond_max(&w, 2, 4 * KAS), None, "a price point at --bond-max");
+    }
+
+    /// Review IR3-7: another side's statement is applied at a time of the loop's own drawing, below one dispute period
+    /// after its period's end: the same each round, different from one statement to the next, and from one loop's number
+    /// to another's (nobody else knows it).
+    #[test]
+    fn ir3_7_an_apply_is_at_a_drawn_time() {
+        let st = |t0: i64| Statement { position: [7; 32], dispute_period: 600, max_delay: 100, kind: KIND_POSITION_WITHDRAW, t0, arg: [1; 32], outs: Outs::of(&[kpf_protocol::bilateral::Out { key: false, to: [3; 32], value: 1 }]).expect("an entry"), bond: KAS, stater_key: [2; 32], held: 10 * KAS };
+        let (s1, s2) = ([0x11u8; 32], [0x22u8; 32]);
+        let d: Vec<i64> = (0..200).map(|k| apply_delay(&s1, &st(6_500 + 100 * k))).collect();
+        assert!(d.iter().all(|x| (0..600).contains(x)), "below one dispute period");
+        let distinct: HashSet<i64> = d.iter().copied().collect();
+        assert!(distinct.len() > 150, "drawn: {} distinct of 200", distinct.len());
+        assert_eq!(apply_delay(&s1, &st(6_500)), d[0], "the same each round");
+        assert!((0..200).any(|k| apply_delay(&s2, &st(6_500 + 100 * k)) != d[k as usize]), "another loop's number draws others");
+        let mut state = State::default();
+        let a = state.salt();
+        assert_eq!(state.salt(), a, "the loop's number is drawn once and kept");
+    }
+
+    /// E5 and review IR4-3: the loop judges a price one-sided and states its own ends shaded. At a tolerance of 50
+    /// basis points and a margin of 16: a price 29 basis points in its stater's favour from the reading is disputed (the
+    /// most spread a citation carries, 12, and the margin), 27 is not; against the stater 67 is disputed, 65 is not. An
+    /// end the loop states moves the reading 12 basis points against its stater: a long's close down, rounded down; a
+    /// short's up, rounded up; a liquidation for the other side (its stater) the other way.
+    #[test]
+    fn e5_judged_one_sided_and_ends_shaded() {
+        let l = 1_000_000_000i64;
+        let at = |bp: i64| l + l * bp / 10_000;
+        assert!(beyond(at(29), l, 50, 16, true) && !beyond(at(27), l, 50, 16, true), "in the stater's favour: 12 and 16");
+        assert!(beyond(at(-29), l, 50, 16, false) && !beyond(at(-27), l, 50, 16, false));
+        assert!(beyond(at(-67), l, 50, 16, true) && !beyond(at(-65), l, 50, 16, true), "against the stater: 50 and 16");
+        assert!(beyond(at(67), l, 50, 16, false) && !beyond(at(65), l, 50, 16, false));
+        let leg = kpf_protocol::cross::XLeg { market: [1; 32], committee: [2; 32], scale: 100_000_000, price_max: kpf_protocol::state::PRICE_CAP, size: 100_000_000, dir: LONG, entry: l };
+        assert_eq!(shade(l, kpf_protocol::bilateral::KIND_POSITION_CLOSE, SIDE_A, &leg, 50), l - l * 12 / 10_000, "side A long closes: down by 12");
+        assert_eq!(shade(l, kpf_protocol::bilateral::KIND_POSITION_CLOSE, SIDE_B, &leg, 50), l + l * 12 / 10_000, "side B short closes: up by 12");
+        assert_eq!(shade(l, KIND_POSITION_LIQUIDATE, SIDE_B, &leg, 50), l - l * 12 / 10_000, "A liquidates B: A long, down");
+        assert_eq!(shade(1_000_001, kpf_protocol::bilateral::KIND_POSITION_CLOSE, SIDE_B, &leg, 50), 1_001_202, "rounded away from the stater");
+        let capped = kpf_protocol::cross::XLeg { price_max: l, ..leg };
+        assert_eq!(shade(l, kpf_protocol::bilateral::KIND_POSITION_CLOSE, SIDE_B, &capped, 50), l, "held to the leg's limit");
     }
 }

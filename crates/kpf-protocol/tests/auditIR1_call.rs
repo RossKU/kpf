@@ -7,7 +7,9 @@
 //! ("to turn when corrected"). A test named `ir1_c_...` shows doors that held. Rebuild B (docs/DESIGN-IR-CORRECTIONS.md,
 //! "As built") turned IR1-1 and IR1-5: `ir1_1_no_signature_opens_the_sweep_refused` and
 //! `ir1_5_two_called_reserves_end_after_thirty_days` show the doors closed, and `ir1_1_the_owner_withdraws_while_owed`
-//! the honest path. IR1-2 and IR1-3 are corrected in the tool, not here: their tests still pass as the attacks succeed.
+//! the honest path. IR1-2 and IR1-3 are corrected in the tool (docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool"):
+//! `ir1_2_..._refused` shows the funder's loop's answer taken and the claim paid at 13, `ir1_3_..._refused` the void the
+//! tool sends taken and the position closed in time after it.
 //! With E2 a close that asks a reserve not the stater's stakes twice its ask at the bond rate (6 KAS in their books).
 
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
@@ -34,8 +36,6 @@ const P10: i64 = 1_000_000_000;
 const P13: i64 = 1_300_000_000;
 /// 15 KAS a unit.
 const P15: i64 = 1_500_000_000;
-/// 20 KAS a unit.
-const P20: i64 = 2_000_000_000;
 /// 8.3 KAS a unit.
 const P8_3: i64 = 830_000_000;
 const T0: i64 = 6_500;
@@ -457,18 +457,18 @@ fn ir1_1_the_owner_withdraws_while_owed() {
 
 // ---------------------------------------------------------------- IR1-2: a close held off for free
 
-/// IR1-2 (medium). PASSES WHEN THE ATTACK SUCCEEDS (to turn when corrected).
+/// IR1-2 (medium), TURNED by the tool (docs/DESIGN-IR-CORRECTIONS.md, IR1-2 a and b; "As built, the tool").
 ///
 /// R is called (`called_book`); C's position is open. F (a claimant's loop's funder) states anyone's close of C's
-/// position at the market, 13, as built. C disputes its end. The built answer would convict C (RIGHT, C's bond lost),
-/// but nobody sends it: a loop answers point 0 only of a statement its watched keys stated, and the stater of anyone's
-/// close is the loop's funder, never a watched key of a delegate (`--watch-for`). Unanswered, the point lapses: a close
-/// (kind 4) gives BOTH bonds back, so the dispute cost C nothing; and the position written again holds the side
-/// behind's time 2 x (max delay + 2 dispute periods) + 1 = 2,601 DAA past the close's time, so nobody (anyone, or R's
-/// owner) closes that side again before it. C keeps the position open at no cost and closes its own side when it likes:
-/// at 20, its claim is 100 KAS and B is paid 6.14 KAS of its 30 in place of 13.3.
+/// position at the market, 13. The attack: C disputes its end, so that nobody answers it, the point lapses with both
+/// bonds back, and C closes its own side later at a price that shrinks every other claim. Now a loop counts a statement
+/// its funder stated as its own (`bwatch_either::duties`, `ours_stated`): F's loop answers the disputed end RIGHT within
+/// the period. The engine takes the answer; C's bond is lost (half of it to F, stater and answerer, half to the pool);
+/// the statement stands again and is applied: C's claim is 30 KAS, and B is paid its share at 13, 13.3 KAS, not 6.14.
+/// What is left of the attack is the limit told (section 6): where nobody answers (no loop of the funder running), the
+/// point lapses free; the lapse is shown too, so that a change of it is seen.
 #[test]
-fn ir1_2_a_close_of_a_called_reserves_position_is_held_off_for_free() {
+fn ir1_2_a_close_of_a_called_reserves_position_held_off_for_free_refused() {
     let w = world();
     let (ps, cb, rl) = called_book(&w, 7_200);
     let pos = &ps[1];
@@ -479,73 +479,51 @@ fn ir1_2_a_close_of_a_called_reserves_position_is_held_off_for_free() {
     let live = nth(&sg, 0, st, LANDED);
     let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
     assert!(on.end_right(KIND_POSITION_CLOSE, &tk, &st.stater_key, &st.outs, st.held), "the close is the rule's at its price");
-    // C disputes its end.
+    // The attack: C disputes its end.
     let fc = coin(&w.c, 7_221);
     let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), 0, w.payer(&w.c, &fc)).unwrap();
     let q = nth(&ok("C disputes the end of anyone's close", &bp, &w.keys), 0, q, DISPUTED);
-    // The answer that would convict C is there to send ...
+    // The funder's loop answers it RIGHT, within the period: taken.
     let fx = coin(&w.f, 7_222);
     let (ba, right) = eb::answer_close_behind(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerCloseBehind"), xk(&w.f), w.payer(&w.f, &fx), None).unwrap();
     assert!(right);
-    ok("the answer RIGHT (not sent)", &ba, &w.keys);
-    // ... nobody sends it; past the period the point lapses: both bonds back.
-    let fl = coin(&w.f, 7_223);
-    let sl = ok("unanswered, the point lapses", &thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &fl)).unwrap(), &w.keys);
-    assert!(paid_to(&sl, &xk(&w.c)) as i64 >= st.bond, "C, the disputer, has its whole bond back: its dispute cost it nothing");
-    assert!(paid_to(&sl, &xk(&w.f)) as i64 >= st.bond, "the stater has its bond back");
-    assert!(writes(&w, &sl, &on.hash()), "the position again, as the close bound it");
-    let back = find(&w, &sl, &on.hash(), on.clone(), 7_300);
-    // The side behind's time written 2,601 DAA past the close's: no close of it before then, by anyone.
-    let next = T0 + 2 * (pos.s.x.t.late_daa + 2 * pos.s.x.dispute_period) + 1;
-    assert_eq!((next, back.s.x.time_of(SIDE_B)), (9_101, Some(9_101)));
-    assert_eq!(back.s.x.time_of(SIDE_A), pos.s.x.time_of(SIDE_A), "C's own side's time untouched: C closes when it likes");
-    assert!(back.s.closed_by_anyone(SIDE_B, &[P13], 9_100, back.value as i64, xk(&w.f), &rl.s).is_err(), "the model: before the side's time");
-    let (st0, tk0, e0) = pos.s.closed_by_anyone(SIDE_B, &[P13], 9_100, pos.value as i64, xk(&w.f), &rl.s).unwrap();
-    let st9 = Statement { position: back.s.bound(KIND_POSITION_CLOSE, SIDE_B, 9_100).hash(), ..st0 };
-    let f9 = coin(&w.f, 7_224);
-    refused("anyone's close of the side behind before its time", &eb::state_behind_shown(&w.lib, &back, &w.script("KpfBiStateBehind"), &st9, &tk0.said(), e0.note.side, e0.note.asked, Some(&rl), w.payer(&w.f, &f9)).unwrap(), &w.keys, 1);
-    let f9 = coin(&w.f, 7_225);
-    let (b9, _, _, _) = eb::close_by_anyone(&w.lib, &back, &rl, &w.script("KpfBiStateBehind"), SIDE_B, &[P13], 9_200, xk(&w.f), w.payer(&w.f, &f9)).expect("at the next grid time after it");
-    ok("anyone's close at 9,200 (C may dispute it again, for free)", &b9, &w.keys);
-    // What C's free option is worth to C, and costs B. Had the close stood at 13: C's claim 30 KAS, B paid 13.3 KAS.
+    let sa = ok("the answer RIGHT, sent by the funder's loop", &ba, &w.keys);
+    assert!(writes(&w, &sa, &st.again().hash()), "the statement stands again");
+    assert_eq!(paid_to(&sa, &xk(&w.c)), 0, "C, the disputer, has nothing back: its bond is lost");
+    let to_f = paid_to(&sa, &xk(&w.f)) as i64 - (fx[0].amount as i64 - sa.fee as i64 - kpf_protocol::thin::ORACLE_FEE as i64);
+    assert_eq!(to_f, st.bond / 2, "a quarter to the stater and a quarter to the answerer, both F");
+    // The statement that stands again is applied: C's claim at 13, and B's share as if the close had stood.
+    let again = find(&w, &sa, &st.again().hash(), st.again(), DISPUTED + 10);
+    let fa = coin(&w.f, 7_223);
+    let sp = ok("applied", &tb::bilateral_apply(&w.lib, &again, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).unwrap(), &w.keys);
+    let note = find(&w, &sp, &en.note.hash(), en.note, 7_400);
     let legs = pos.s.x.legs.clone();
-    let at13 = apply(&rl.s, &en.note, &legs, en.note_value).unwrap();
-    let c13 = at13.claim.unwrap().0;
-    let b13 = share_paid(&at13.reserve, &cb.s, cb.value as i64).unwrap().paid;
-    assert_eq!((c13.asked, b13), (30 * KAS, 1_330_000_000));
-    // (IR1-4's numbers, the model: C's own close at 100 a unit that nobody disputes asks 900 KAS, and B is paid 0.86 KAS.)
-    let (_, _, e100) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[10 * P10], T0, pos.value as i64).unwrap();
-    let at100 = apply(&rl.s, &e100.note, &legs, e100.note_value).unwrap();
-    assert_eq!(at100.claim.unwrap().0.asked, 900 * KAS);
-    let b100 = share_paid(&at100.reserve, &cb.s, cb.value as i64).unwrap().paid;
-    assert_eq!(b100, 85_806_451, "B's share where C's lie stands");
-    // C closes its own side at 20, later: its claim is 100 KAS, B's share 6.14 KAS.
-    let (note20, _) = end_at(&w, &back, KIND_POSITION_CLOSE, SIDE_A, P20, 9_200, 7_226);
-    let (s20, a20, r20) = apply_e(&w, &rl, &note20, &legs, 7_228);
-    assert!(r20.s.rows.iter().all(|r| r.gross == 0));
-    let (cc, _) = a20.claim.unwrap();
-    let cc = find(&w, &s20, &cc.hash(), cc, 9_900);
-    assert_eq!(cc.s.asked, 100 * KAS);
-    let (_, spb, r20) = share(&w, &r20, &cb, 7_229);
-    let (_, spc, _) = share(&w, &r20, &cc, 7_230);
-    println!("IR1-2 (sompi): B paid {} with C's close at 13, {} with C's own at 20; C paid {}; a lapse writes the side behind's time {} DAA ahead", b13, spb.paid, spc.paid, next - T0);
-    assert_eq!(spb.paid, 613_846_153, "B's share once C chose its own time");
-    assert!(spc.paid > 2_000_000_000, "C's share, from 13.3 KAS to 20.46");
+    let (sn, an, rl2) = apply_e(&w, &rl, &note, &legs, 7_224);
+    assert!(rl2.s.rows.iter().all(|r| r.gross == 0), "R's rows empty");
+    let (cc, _) = an.claim.expect("C's claim");
+    let _ = find(&w, &sn, &cc.hash(), cc, 7_500);
+    assert_eq!(cc.asked, 30 * KAS, "C's claim at 13");
+    let (_, spb, _) = share(&w, &rl2, &cb, 7_225);
+    assert_eq!(spb.paid, 1_330_000_000, "B is paid 13.3 KAS, its share at 13 (6.14 KAS where C held the close off)");
+    // The limit that stays (section 6): where nobody answers, the point lapses with both bonds back.
+    let fl = coin(&w.f, 7_226);
+    let sl = ok("unanswered, the point lapses", &thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &fl)).unwrap(), &w.keys);
+    assert!(paid_to(&sl, &xk(&w.c)) as i64 >= st.bond, "where nobody answers, the disputer has its bond back (the limit told)");
 }
 
 // ---------------------------------------------------------------- IR1-3: a late close by anyone
 
-/// IR1-3 (medium). PASSES WHEN THE ATTACK SUCCEEDS (to turn when corrected).
+/// IR1-3 (medium), TURNED by the tool (docs/DESIGN-IR-CORRECTIONS.md, IR1-3; "As built, the tool").
 ///
-/// `KpfBiStateBehind` reads no landing, and anyone may now state a close of a side behind a called reserve. G (a
-/// stranger: W's key) states anyone's close of C's position at a time three max delays before it lands. It is taken.
-/// Landed late, it is disputed by nobody (`KpfStmtDisputePoint` asks the landing within the max delay) and applied by
-/// nobody (`KpfStmtApply` the same): only `KpfStmtVoid` ends it, and neither the loop nor the command line of this form
-/// sends one (`statement void` of this form is "not built"). R's rows cannot empty while it stands, so no claim of R
-/// is paid. G's cost is its bond, 6 KAS here (twice what its note asks of R at the bond rate, E2 of rebuild B), lost
-/// only if someone ends it by hand.
+/// `KpfBiStateBehind` reads no landing, and anyone may state a close of a side behind a called reserve. G (a stranger:
+/// W's key) states anyone's close of C's position at a time three max delays before it lands. It is taken, and nobody
+/// can dispute or apply it (each refused by its script for the landing alone): the attack froze R's rows. Now the
+/// command line (`statement void` of this form) and the loop (`bwatch_either::void_late`) send `KpfStmtVoid` with the
+/// position's 282 bytes shown, as built here by `either_build`'s caller (`thin_build::stated_void_shown`): it is taken,
+/// G's bond of 6 KAS is lost (half to the ender, half burned), and the position stands again; a close in time is then
+/// stated, applied, and its note empties R's rows: B's claim is paid its share.
 #[test]
-fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position() {
+fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position_refused() {
     let w = world();
     let (ps, cb, rl) = called_book(&w, 7_300);
     let pos = &ps[1];
@@ -553,12 +531,10 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position() {
     let (b, st, _, _) = eb::close_by_anyone(&w.lib, pos, &rl, &w.script("KpfBiStateBehind"), SIDE_B, &[P13], T0, xk(&w.w), w.payer(&w.w, &fg)).expect("anyone's close");
     let sg = ok("G's close, of a time three max delays before it lands: the script reads no landing", &b, &w.keys);
     let rl = find(&w, &sg, &rl.s.hash(), rl.s, rl.daa);
-    // (With E2 of rebuild B the bond takes what the note asks of R, which is not the stater's: twice 30 KAS at 1,000 bp.)
     assert_eq!((st.bond, pos.s.x.bond_of(SIDE_B)), (6 * KAS, KAS), "the bond of anyone's close of this position: 6 KAS, where the side behind's base is 1 KAS");
     let landed = (T0 + 3 * pos.s.x.t.late_daa) as u64;
     assert!(!st.in_time(landed));
-    // Disputed by nobody, applied by nobody: each refused by its script for the landing alone (the control in time is
-    // taken).
+    // Disputed by nobody, applied by nobody: each refused by its script for the landing alone.
     let in_time = nth(&sg, 0, st, LANDED);
     let fd = coin(&w.c, 7_321);
     let (bd, _) = tb::bilateral_point(&w.lib, &in_time, &w.script("KpfStmtDisputePoint"), xk(&w.c), 0, w.payer(&w.c, &fd)).unwrap();
@@ -567,19 +543,32 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position() {
     let ba = tb::bilateral_apply(&w.lib, &in_time, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).unwrap();
     refused_landed("the late close applied", &ba, &w.keys, landed);
     let late = nth(&sg, 0, st, landed);
-    assert!(tb::bilateral_point(&w.lib, &late, &w.script("KpfStmtDisputePoint"), xk(&w.c), 0, w.payer(&w.c, &fd)).is_err(), "the builders refuse both too");
-    assert!(tb::bilateral_apply(&w.lib, &late, &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).is_err());
-    // R's rows stand while it does: B's claim is not paid.
-    assert!(rl.s.rows.iter().any(|r| r.gross != 0), "C's leg is still in R's row");
-    assert!(share_paid(&rl.s, &cb.s, cb.value as i64).is_err(), "no share while a row has a unit");
-    // Only KpfStmtVoid ends it, sent by hand (the scripts serve it; no tool of this form does): G's bond lost, the
-    // position again with the side behind's time written.
+    assert!(rl.s.rows.iter().any(|r| r.gross != 0) && share_paid(&rl.s, &cb.s, cb.value as i64).is_err(), "while it stands, R's rows keep C's leg and no claim is paid");
+    // The tool's void, as `statement void` and the loop send it: the position's 282 bytes shown, the funder the ender.
     let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
     let shown = [&[0x20u8][..], &on.fixed()[..], &on.moving()[..]].concat();
+    assert_eq!(shown.len(), 282);
     let fv = coin(&w.f, 7_323);
-    let sv = ok("the void, by hand", &thb::stated_void_shown(&w.lib, &late, &shown, &w.script("KpfStmtVoid"), xk(&w.f), w.payer(&w.f, &fv)).unwrap(), &w.keys);
-    assert!(writes(&w, &sv, &on.hash()), "the position again");
-    assert_eq!(paid_to(&sv, &xk(&w.w)), 0, "G's bond of 6 KAS lost, half to whoever ended it");
+    let sv = ok("the void the tool sends", &thb::stated_void_shown(&w.lib, &late, &shown, &w.script("KpfStmtVoid"), xk(&w.f), w.payer(&w.f, &fv)).unwrap(), &w.keys);
+    assert!(writes(&w, &sv, &on.hash()), "the position again, as the close bound it");
+    assert_eq!(paid_to(&sv, &xk(&w.w)), 0, "G's bond of 6 KAS lost");
+    let to_f = paid_to(&sv, &xk(&w.f)) as i64 - (fv[0].amount as i64 - sv.fee as i64 - kpf_protocol::thin::ORACLE_FEE as i64);
+    assert_eq!(to_f, st.bond / 2, "half of it to the ender");
+    // The position again; a close in time (anyone's, at the next grid time after the side's time the late close wrote),
+    // applied: R's rows empty and B's claim is paid its share.
+    let back = find(&w, &sv, &on.hash(), on.clone(), (T0 + 400) as u64);
+    let t1 = (back.s.x.time_of(SIDE_B).unwrap_or(T0) + 99) / 100 * 100;
+    let ff = coin(&w.f, 7_324);
+    let (b2, st2, _, en2) = eb::close_by_anyone(&w.lib, &back, &rl, &w.script("KpfBiStateBehind"), SIDE_B, &[P13], t1, xk(&w.f), w.payer(&w.f, &ff)).expect("anyone's close in time");
+    let s2 = ok("anyone's close in time", &b2, &w.keys);
+    let rl = find(&w, &s2, &rl.s.hash(), rl.s, rl.daa);
+    let fa = coin(&w.f, 7_325);
+    let sp = ok("applied", &tb::bilateral_apply(&w.lib, &nth(&s2, 0, st2, (t1 + 10) as u64), &w.script("KpfStmtApply"), w.payer(&w.f, &fa)).unwrap(), &w.keys);
+    let note = find(&w, &sp, &en2.note.hash(), en2.note, (t1 + 700) as u64);
+    let (_, _, rl2) = apply_e(&w, &rl, &note, &pos.s.x.legs, 7_326);
+    assert!(rl2.s.rows.iter().all(|r| r.gross == 0), "R's rows empty");
+    let (_, spb, _) = share(&w, &rl2, &cb, 7_327);
+    assert_eq!(spb.paid, 1_330_000_000, "B is paid its share, 13.3 KAS");
 }
 
 // ---------------------------------------------------------------- IR1-5: two called reserves that owe each other
