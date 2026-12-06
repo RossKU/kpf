@@ -239,7 +239,9 @@ fn a_lie_on_a_position_with_a_side_behind_is_read_from_the_chain_and_disputed() 
     for f in files(&w, "either-statement") {
         std::fs::rename(&f, format!("{w}/spent/{}", PathBuf::from(&f).file_name().unwrap().to_string_lossy())).unwrap();
     }
-    let out = round(&h, &a, "31700", None);
+    // (Items 6 and 14 of docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool's open items": lapsed at a time of the
+    // loop's own drawing within a dispute period after its period, 31,630: by 32,230.)
+    let out = round(&h, &a, "32230", None);
     assert!(out.contains("lapse: nobody answered the point 2"), "{out}");
     let again = files(&format!("{w}/dry-run"), "either-position");
     assert_eq!(again.len(), 1, "the position again: {out}");
@@ -252,7 +254,7 @@ fn a_lie_on_a_position_with_a_side_behind_is_read_from_the_chain_and_disputed() 
         std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         p
     };
-    let pos2 = landed_at(&again[0], 31_710, &h.p(""));
+    let pos2 = landed_at(&again[0], 32_240, &h.p(""));
     let (d, out) = h.build(&b, &["position", "close", "--position", &pos2, "--side", "b", "--price", "9", "--t0", "33700", "--script", &state_copy]);
     assert!(out.contains("the end at 9 KAS"), "{out}");
     let st2 = h.obj(&d, "either-statement", 33_710);

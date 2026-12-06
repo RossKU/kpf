@@ -120,6 +120,16 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
                    Where the committee does not sign, the other side of a called reserve's position chooses when its
                    claim is fixed. A statement that lands beyond its max delay loses its whole bond, an honest one too.
                    Two called reserves that owe each other end only thirty days after nothing moves.
+  WATCH (docs/DESIGN-IR-CORRECTIONS.md, \"As built, the tool's open items\"), told again before every entry of this form:
+                   the bond rate r (--bond-bps) sets where a lie breaks even: it loses on average only where it is
+                   caught and answered more than 1/(1 + 2r) of the time (0.833 at 1,000 basis points, 0.980 at 100,
+                   0.9998 at 1). A loop that holds no committee's price of a time disputes a price in the stater's
+                   favour only beyond the most spread a citation carries and its margin (28 basis points at a
+                   tolerance of 50), against it beyond the tolerance and its margin (66): a wrong price inside stands
+                   unless disputed by hand. A loop lapses an unanswered point at a time of its own drawing within a
+                   dispute period after its period, at once where the watched side needs the position. A watch's
+                   funder holds the bonds of a lie on every position it watches at once (a reserve of 100 KAS facing
+                   ten positions: 200 KAS at 1,000 basis points).
 ";
 
 /// The one wording of what this piece does not build.
@@ -422,6 +432,9 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     let behind = reserve.is_some();
     let takes = !(behind && a.has("coins-only"));
     for s in told(behind, takes) {
+        println!("{s}");
+    }
+    for s in crate::entrance::watch_told(tpl.bond_bps, tpl.t.g_bps, tpl.t.late_daa, tpl.dispute_period, false) {
         println!("{s}");
     }
     if let Some(w) = crate::ccmds::limit_warning(a.need("market")?) {
@@ -1315,6 +1328,9 @@ fn hand_over(a: &Args) -> R<()> {
     for l in limits_told() {
         println!("{l}");
     }
+    for l in crate::entrance::watch_told(p.x.bond_bps, p.x.t.g_bps, p.x.t.late_daa, p.x.dispute_period, false) {
+        println!("{l}");
+    }
     let margin = if a.has("margin") { price(a, "margin")? } else { 0 };
     let paid = if a.has("paid") { price(a, "paid")? } else { 0 };
     let price_beside = if a.has("price") { price(a, "price")? } else { 0 };
@@ -1455,6 +1471,9 @@ fn offer_take(a: &Args) -> R<()> {
     }
     fees_told(&p, o.side, now);
     for l in limits_told() {
+        println!("{l}");
+    }
+    for l in crate::entrance::watch_told(p.x.bond_bps, p.x.t.g_bps, p.x.t.late_daa, p.x.dispute_period, false) {
         println!("{l}");
     }
     let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
