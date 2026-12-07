@@ -1,5 +1,8 @@
 # The whole design, for a decision (on paper; one model; 2 December 2026)
 
+> The 171-byte family this page describes as live (side A always in the position, side B always behind a reserve) moved
+> to `contracts/legacy/` on 7 December 2026 by the founder's decision; nothing of it is live (`docs/PRINCIPLES.md`).
+
 Status: a synthesis of the six papers of `DESIGN-OPEN.md` and of their reviews, written after all six were read.
 Nothing of scripts is built by it and nothing is run. Read by no reviewer. Where a paper and its review differ,
 the review is what is used here, and it is cited by its finding (H, K, R, N, P and a number). Its model is

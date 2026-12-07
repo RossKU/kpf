@@ -281,6 +281,71 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_thin(&r));
     files.extend(generate_bilateral(&r));
     files.extend(generate_either(&r));
+    files.extend(generate_backed(&r));
+    files
+}
+
+/// The fifty-seven scripts of the 171-byte family (a position with one side behind a reserve, side A fixed as the side
+/// in the position and side B as the side behind; its reserve, notes, bids, offers, calls, options, token legs, marks
+/// and parts), moved to `contracts/legacy/backed/` by the founder's decision of 7 December 2026, ahead of porting their
+/// features to the form of 249 bytes (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"): pinned under
+/// `contracts/legacy/artifacts/backed/` with a manifest and `SHA256SUMS` of their own. Each is compiled as
+/// `generate_thin` compiled it before the move, as a library holds it (version 1): `KpfResAnswerPrice` with the address
+/// of the pinned `KpfPriceCite`, `KpfResWriteExpiry` with what stands before and after the state's hash in the pinned
+/// fee pool's script (an expiry's price note is an object of that form). Not a byte of them changed: the library of the
+/// live forms writes them still (`kpf_protocol::thin_artifacts::SCRIPTS`).
+fn generate_backed(r: &Path) -> Vec<(String, String)> {
+    let names = kpf_protocol::backed_artifacts::BACKED;
+    let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+    let kit = kpf_protocol::thin_artifacts::kit();
+    let cite = kpf_protocol::tx::p2sh_spk(kit.script("KpfPriceCite").expect("KpfPriceCite is pinned"));
+    let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
+    let state_at = kpf_protocol::thin_artifacts::manifest().slot.state_at;
+    let pool = kit.fee_pool(&[0x5a; 32]);
+    let day_reader = [ArtifactValue::Bytes(pool[..state_at].to_vec()), ArtifactValue::Bytes(pool[state_at + 32..].to_vec()), ArtifactValue::Int(1)];
+    let arts: Vec<SilAbiArtifact> = names
+        .iter()
+        .zip(&srcs)
+        .map(|(n, s)| {
+            let ctor: &[ArtifactValue] = match *n {
+                "KpfResAnswerPrice" => &cite_spk,
+                "KpfResWriteExpiry" => &day_reader,
+                _ => &[ArtifactValue::Int(1)],
+            };
+            compile(n, s, ctor)
+        })
+        .collect();
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in names.iter().enumerate() {
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "script_len": code_len(&arts[i]),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/backed-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
+    }
+    for (i, n) in names.iter().enumerate() {
+        sums.push_str(&format!("{}  legacy/artifacts/backed/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  legacy/artifacts/backed/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = names.iter().zip(jsons).map(|(n, j)| (format!("legacy/artifacts/backed/{n}.json"), j)).collect();
+    files.push(("legacy/artifacts/backed/manifest.json".into(), manifest_text));
+    files.push(("legacy/artifacts/backed/SHA256SUMS".into(), sums));
     files
 }
 
@@ -620,7 +685,7 @@ const NOTE_MID_LEN: usize = 1;
 const DAY_SUF_LEN: usize = 103;
 
 fn generate_thin(r: &Path) -> Vec<(String, String)> {
-    let names = ["KpfObject", "KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtApply", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfResOpen", "KpfBackedOpen", "KpfBackedDeposit", "KpfBackedHandOver", "KpfBackedMerge", "KpfBackedCloseEmpty", "KpfResAnswerWithdraw", "KpfResAnswerRow", "KpfResAnswerCall", "KpfResCallClose", "KpfResCallCloseOneLeg", "KpfBidMatch", "KpfBidHitOffered", "KpfBidMatchPart", "KpfResCallPay", "KpfResCallVoidOpenLeg", "KpfResAnswerPrice", "KpfResVoidWithdrawByNote", "KpfResApplyLeft", "KpfResApplyLeftCalled", "KpfResPayIou", "KpfResApplyLeftMany", "KpfResApplyLeftManyCalled", "KpfResVoidLeft", "KpfBackedAnswerRow", "KpfBackedAnswerWithdrawClose", "KpfBackedAnswerSplit", "KpfBackedAnswerMark", "KpfBackedAnswerTokenOut", "KpfBackedPayOwed", "KpfBackedDepositToken", "KpfBackedPayVaultNote", "KpfResApplyMark", "KpfResApplyMarkCalled", "KpfBackedOpenLeg", "KpfBackedAnswerOpenLeg", "KpfBackedCancelLeg", "KpfResVoidWithdrawByOpenLeg", "KpfResPutRowOption", "KpfResRemoveRowOption", "KpfResAnswerRowOption", "KpfBackedOpenLegOption", "KpfResApplyLeftOption", "KpfResApplyLeftManyOption", "KpfResApplyLeftOptionCalled", "KpfResApplyLeftManyOptionCalled", "KpfResVoidLeftOption", "KpfResWriteExpiry", "KpfBackedExpireLeg", "KpfOfferPlace", "KpfOfferTake", "KpfOfferTakePart", "KpfOfferCancel", "KpfBidPlace", "KpfBidHit", "KpfBidHitPart", "KpfBidCancel", "KpfBackedNet", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay", "KpfPriceNote", "KpfFeePool"];
+    let names = ["KpfObject", "KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace", "KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtApply", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay", "KpfPriceNote", "KpfFeePool"];
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     let code = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.clone();
     let (lib, state) = ([0x4c_u8; 32], [0x5a_u8; 32]);
@@ -665,8 +730,6 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
     let pool_code = code(&compile("KpfFeePool", srcs.last().expect("the fee pool"), &[ArtifactValue::Bytes(state.to_vec())]));
     assert_eq!(pool_code.len() - state_at - 32, DAY_SUF_LEN, "the fee pool's script: KpfPriceWriteExpiry is written for this length");
     let day_writer = [epoch_table[0].clone(), epoch_table[1].clone(), epoch_table[2].clone(), epoch_table[3].clone(), ArtifactValue::Bytes(pool_code[..state_at].to_vec()), ArtifactValue::Bytes(pool_code[state_at + 32..].to_vec()), ArtifactValue::Int(1)];
-    // (What reads or writes an object of that form, a reserve's ledger price of an expiry among them: `KpfResWriteExpiry`.)
-    let day_reader = [day_writer[4].clone(), day_writer[5].clone(), ArtifactValue::Int(1)];
     // What reads a citation holds the citing input to KpfPriceCite's script (compiled before it in the list).
     let mut cite_spk: Vec<ArtifactValue> = vec![];
     for i in 1..names.len() {
@@ -674,7 +737,7 @@ fn generate_thin(r: &Path) -> Vec<(String, String)> {
         let merge = [ArtifactValue::Int(kpf_protocol::thin::MERGE_TIP), ArtifactValue::Int(1)];
         let novate = [ArtifactValue::Int(kpf_protocol::thin::NOVATE_TIP), ArtifactValue::Int(1)];
         let fee_pool = [ArtifactValue::Bytes(state.to_vec())];
-        let ctor: &[ArtifactValue] = if names[i] == "KpfFeePool" { &fee_pool } else if names[i] == "KpfPriceNote" { &note_ctor } else if names[i] == "KpfPriceWrite" { &note_writer } else if names[i] == "KpfPriceWriteExpiry" { &day_writer } else if names[i] == "KpfResWriteExpiry" { &day_reader } else if names[i] == "KpfPriceCite" { &cite } else if names[i] == "KpfStmtAnswerWithdrawTwoLegs" || names[i] == "KpfStmtAnswerPrice" || names[i] == "KpfResAnswerPrice" { &cite_spk } else if names[i].ends_with("Prove") || names[i].ends_with("Refute") || names[i] == "KpfFeePay" { &epoch_table } else if names[i] == "KpfTMerge" || names[i] == "KpfTJoin" || names[i] == "KpfTFold" { &merge } else if names[i] == "KpfTLeave" { &novate } else if names[i] == "KpfTNovate" { &novate } else { &[ArtifactValue::Int(1)] };
+        let ctor: &[ArtifactValue] = if names[i] == "KpfFeePool" { &fee_pool } else if names[i] == "KpfPriceNote" { &note_ctor } else if names[i] == "KpfPriceWrite" { &note_writer } else if names[i] == "KpfPriceWriteExpiry" { &day_writer } else if names[i] == "KpfPriceCite" { &cite } else if names[i] == "KpfStmtAnswerWithdrawTwoLegs" || names[i] == "KpfStmtAnswerPrice" { &cite_spk } else if names[i].ends_with("Prove") || names[i].ends_with("Refute") || names[i] == "KpfFeePay" { &epoch_table } else if names[i] == "KpfTMerge" || names[i] == "KpfTJoin" || names[i] == "KpfTFold" { &merge } else if names[i] == "KpfTLeave" { &novate } else if names[i] == "KpfTNovate" { &novate } else { &[ArtifactValue::Int(1)] };
         arts.push(compile(names[i], &srcs[i], ctor));
         if names[i] == "KpfPriceCite" {
             let spk = kpf_protocol::tx::p2sh_spk(&code(arts.last().expect("KpfPriceCite")));

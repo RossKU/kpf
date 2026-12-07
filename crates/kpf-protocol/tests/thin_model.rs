@@ -32,11 +32,38 @@ fn the_manifest_and_the_checksums_agree_with_the_sources() {
         assert_eq!(h, sha(text.as_bytes()), "{path}");
         seen += 1;
     }
-    assert_eq!(seen, 2 * (kpf_protocol::thin_artifacts::SCRIPTS.len() + if cfg!(feature = "legacy") { 0 } else { kpf_protocol::thin_artifacts::POSITIONS.len() } + 3) + 1, "a source and an artifact of every script, of the object, of the price note and of the fee pool, and the manifest");
+    assert_eq!(seen, 2 * (pinned::SHARED.len() + pinned::POSITIONS.len() + 3) + 1, "a source and an artifact of every shared script, of the thin position family's, of the object, of the price note and of the fee pool, and the manifest");
+    // (The 171 family's fifty-seven, moved to contracts/legacy/ on 7 December 2026: their own manifest and sums.)
+    let b = kpf_protocol::backed_artifacts::manifest();
+    assert_eq!(b.format, "kpf-artifacts/backed-1");
+    assert_eq!(kpf_protocol::backed_artifacts::artifact_texts().len(), b.contracts.len());
+    for (name, text) in kpf_protocol::backed_artifacts::artifact_texts() {
+        let c = &b.contracts[*name];
+        assert_eq!(c.source, format!("contracts/legacy/backed/{name}.sil"));
+        let src = std::fs::read_to_string(contracts().join(pinned::source_path(name))).unwrap().replace("\r\n", "\n");
+        assert_eq!(c.source_sha256, sha(src.as_bytes()), "contracts/{} changed: regenerate the artifacts", pinned::source_path(name));
+        assert_eq!(c.artifact_sha256, sha(text.replace("\r\n", "\n").as_bytes()), "{name}");
+        assert!(!m.contracts.contains_key(*name), "{name} is in the default library's manifest");
+    }
+    let sums = std::fs::read_to_string(contracts().join("legacy/artifacts/backed/SHA256SUMS")).unwrap();
+    let mut seen = 0;
+    for line in sums.lines() {
+        let (h, path) = line.split_once("  ").unwrap();
+        let text = std::fs::read_to_string(contracts().join(path)).unwrap().replace("\r\n", "\n");
+        assert_eq!(h, sha(text.as_bytes()), "{path}");
+        seen += 1;
+    }
+    assert_eq!(seen, 2 * kpf_protocol::backed_artifacts::BACKED.len() + 1);
+    assert_eq!(pinned::SHARED.len() + kpf_protocol::backed_artifacts::BACKED.len(), 75);
     let k = pinned::kit();
     assert_eq!(k.object_len(), m.contracts[pinned::SLOT].script_len);
     for n in pinned::SCRIPTS {
-        assert_eq!(k.script(n).unwrap().len(), m.contracts[n].script_len, "{n}");
+        let pinned_len = match m.contracts.get(n) {
+            Some(c) => c.script_len,
+            None => b.contracts[n].script_len,
+        };
+        assert_eq!(k.script(n).unwrap().len(), pinned_len, "{n}");
+        assert_eq!(pinned::SHARED.contains(&n), m.contracts.contains_key(n), "{n}: a script of the 75 is shared, or of the 171 family");
     }
 }
 

@@ -145,11 +145,15 @@ pub(crate) fn copy_at(lib: &[u8; 32], name: &'static str, node: &mut N, net: Net
 /// `price write`: the committee's price for the market of `--leg` (1 or 2) of `--position` at a time, written once as
 /// a note under the library's id, from the members' signed prices (`--epoch-tableN`, `--signed-priceN` of that leg,
 /// as a proof takes them). What the note holds returns to the funder (`price reclaim`). Writes the note's file.
-/// `--statement FILE` in place of `--position`: the price of a statement on a position, at the statement's time, for
-/// the market of the position's leg `--leg` or of `--market FILE` (`--epoch-table1`, `--signed-price1`): what
-/// `statement answer --price-note` cites where the statement's prices are disputed.
+/// `--statement FILE` in place of `--position`, a statement of the 171-byte family, is refused (that family moved to
+/// contracts/legacy/ on 7 December 2026); with the feature `legacy`, the price of that statement at its time.
 pub fn note_write_cmd(a: &Args) -> R<()> {
     only(a, &["position", "change", "statement", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2"])?;
+    // (A statement of the 171-byte family, moved to contracts/legacy/ on 7 December 2026: the feature `legacy` keeps it
+    // for that family's tests.)
+    if a.has("statement") && !cfg!(feature = "legacy") {
+        return Err(crate::entrance::legacy_171("`price write --statement` of this statement"));
+    }
     let net = network(a)?;
     let mut node = connect(a)?;
     // The market is a leg's: of a position a statement is on, of a position, or of the position a statement is

@@ -332,6 +332,11 @@ fn sync_args(a: &Args) -> R<Option<Args>> {
     s.set("registry", reg);
     // (A round's budget of the chain: the rest in a round soon, never a long reading on the loop's connection.)
     s.set("budget", "round");
+    // (The registry of the default library is the 171-byte family's, moved to contracts/legacy/ on 7 December 2026: the
+    // loop follows a bilateral registry alone.)
+    if !crate::bsync::is_bilateral(&s)? && !cfg!(feature = "legacy") {
+        return Err(crate::entrance::legacy_171("`executor run --sync-dir` of a registry of the default library"));
+    }
     // (A bilateral registry's orders show their terms' hash alone: the markets of `--feed-log MARKET=FILE` named by
     // their files give the terms they are held to.)
     if crate::bsync::is_bilateral(&s)? {

@@ -1,5 +1,8 @@
 # The two switches: with a reserve or without, with a holding fee or without (on paper)
 
+> Its reserve-backed half (B.5, and `--reserve FILE` of a reserve of the 171-byte family) moved to `contracts/legacy/` on
+> 7 December 2026 by the founder's decision; `--reserve` is now my side behind my own reserve of the 249 form alone.
+
 Status: read by one reviewer (the section "Read against the code"); Part A built as its review left it (the section
 "As built, Part A"); Part B written again after that review, at `54fce3f`, read again at `3b81343` (the last section,
 "Part B read again") and amended after that reading at `84173bc`. Its bilateral half is built: B.9's first piece and

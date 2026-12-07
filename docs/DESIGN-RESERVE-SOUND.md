@@ -1170,3 +1170,178 @@ Counts: the whole default workspace suite, 1,499 tests in 150 binaries, all pass
 Brought onto the exposure rule (`c3864d0`): `auditIR8_rebuildD`'s orders show their terms whole at their placement, as
 the other files' do. The whole default workspace suite, 1,514 tests in 152 binaries, all pass (1,509 at `c3864d0`);
 `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh compile.
+
+## As built, the 171 family to legacy (7 December 2026)
+
+The founder's decision of 7 December 2026: there are three kinds of position and no more. Both margins in the
+position (183 bytes); one side in the position and one behind its own reserve; both behind their own reserves (these
+two of 249 bytes). The 171-byte family (one side behind a reserve, side A fixed in the position and side B fixed
+behind) moves to `contracts/legacy/` now, ahead of porting its features (options, token legs, bids, marks, parts) to
+the 249 form. The founder: losing those features for now does not matter (no users; testnet only). Branch
+`par/legacy`, from `68559d9`.
+
+### Inventory
+
+**Scripts of the 171 family alone (57), moved to `contracts/legacy/backed/`.** Its positions: `KpfBackedOpen`,
+`KpfBackedHandOver`, `KpfBackedMerge`, `KpfBackedCloseEmpty`, `KpfBackedNet`, `KpfBackedPayOwed`. The answers of a
+position's statements: `KpfBackedAnswerRow`, `KpfBackedAnswerWithdrawClose`, `KpfBackedAnswerSplit`,
+`KpfBackedAnswerMark`, `KpfBackedAnswerTokenOut`, `KpfBackedAnswerOpenLeg`. Its legs: `KpfBackedOpenLeg`,
+`KpfBackedOpenLegOption`, `KpfBackedCancelLeg`, `KpfBackedExpireLeg`, `KpfBackedDepositToken`, `KpfBackedPayVaultNote`.
+Its reserve: `KpfResOpen`, `KpfResAnswerWithdraw`, `KpfResAnswerRow`, `KpfResAnswerRowOption`, `KpfResAnswerPrice`,
+`KpfResAnswerCall`, `KpfResVoidWithdrawByNote`, `KpfResVoidWithdrawByOpenLeg`, `KpfResPutRowOption`,
+`KpfResRemoveRowOption`, `KpfResWriteExpiry`, `KpfResPayIou`. Its notes: `KpfResApplyLeft`, `KpfResApplyLeftCalled`,
+`KpfResApplyLeftMany`, `KpfResApplyLeftManyCalled`, `KpfResApplyLeftOption`, `KpfResApplyLeftOptionCalled`,
+`KpfResApplyLeftManyOption`, `KpfResApplyLeftManyOptionCalled`, `KpfResApplyMark`, `KpfResApplyMarkCalled`,
+`KpfResVoidLeft`, `KpfResVoidLeftOption`. Its calls: `KpfResCallClose`, `KpfResCallCloseOneLeg`, `KpfResCallPay`,
+`KpfResCallVoidOpenLeg`. Its offers and bids: `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`, `KpfOfferCancel`,
+`KpfBidPlace`, `KpfBidHit`, `KpfBidHitPart`, `KpfBidHitOffered`, `KpfBidMatch`, `KpfBidMatchPart`, `KpfBidCancel`.
+Its library is the default library (`library create` with no form: the 75 of `thin_artifacts::SCRIPTS`), its registry
+the anchors of tag 7 (`registry create`).
+
+**Shared with the 183 and 249 forms, kept live (21 in `contracts/`, and the committee's four in
+`contracts/committee/`).** The objects' own scripts `KpfObject`, `KpfPriceNote` and `KpfFeePool`. The price notes
+`KpfPriceWrite` (the loops write the committee's note with it), `KpfPriceCite` (every answer of a price cites through
+it; the 183 and 249 answers are compiled with its address) and `KpfPriceWriteExpiry`. The statement machinery
+`KpfStmtApply`, `KpfStmtDisputePoint`, `KpfStmtAnswerRow` and `KpfStmtVoid`, which the 183 and 249 statements use, and
+`KpfStmtState`, `KpfStmtDispute`, `KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtVoidWrongKind`, `KpfStmtAnswerPrice`,
+`KpfStmtAnswerWithdraw` and `KpfStmtAnswerClose`, which no live command calls (only objects of the 171 family and of
+the thin position family reach them; kept as the statement machinery, a gap in `docs/PRINCIPLES.md`, as is
+`KpfPriceWriteExpiry`). `KpfLibCopy`, `KpfFeeSweep` and `KpfFeePay`, which every library has. And `KpfBackedDeposit`: of
+the 171 family's name, it is the owner's addition to a reserve of the 249 form too (review T39-5; `reserve deposit`,
+the loop and the Indexer read it), so it stays (`thin_artifacts::SHARED` lists the eighteen operations of these).
+
+**Model and builder code.** Of the 171 family: `backed.rs` (the reserve-backed position), `backed_row.rs` (its row),
+`holding.rs` (the fee of B.5), `ledger.rs` (option rows), `posobj.rs` (its files), the parts of `reserve.rs` that
+answer a withdrawal, a call and the ledger, and ninety-six builders of `thin_build.rs` (those that name one of the 57,
+or call one that does: `reserve_open`, `position_open`, `open_leg_state`, the appliers, the calls, the offers and bids,
+the marks, the tokens). They stay compiled at the crate root, as the earlier families' code stays: the 249 form takes
+the reserve's codec (`reserve::Reserve`, `RowHead`, `gross_rate_up`), `backed::rate_up` and `rate_down`, and
+`posobj`'s reserve codec, and the shared builders (`reserve_deposit`, the price notes, the fees) live beside them. What
+the live code shares: `thin.rs` (the statement, its outputs, a leg's bytes), `thin_read.rs` (`pushes`,
+`spender_args`), `cross.rs`, `state.rs`, the committee's modules.
+
+**Command line.** `reserve_cmds.rs` is the 171 family's: every command of it, and the reserve's loop
+(`executor run --reserve`: keep, watch, apply, void, lapse, dismiss, notes, expire, liquidate, dispute, answer, match,
+take over a reserve's folder). The live commands still take its helpers (the grid's ticks, the feed's readings, the
+late coin, `candles_cmd`, `index_of`, `feed_held`, `worst_of`, `void_told`). `tcmds.rs`'s commands of the default library
+(`library create`, `copy`, `check`, `status`, `registry create`, `fees sweep`, `fees pay`); `xcmds.rs`'s reading of the
+default library's registry (`registry sync`, and the bilateral loop's `--sync-dir` of such a registry); `ncmds.rs`'s
+`price write --statement`; `reserve_cmds::registry_read_cmd` (`registry read`).
+
+**Tests.** Of the 171 family alone: listed under "Tests" below. Of shared machinery on a carrier of the 171 family:
+kept or rewritten, listed there too.
+
+**Documents that described the 171 family as live:** `docs/ARCHITECTURE.md` (its design), `docs/DESIGN-SWITCHES.md`
+(B.5 and `--reserve` of its reserve), `docs/RUNBOOK.md`, `docs/ECONOMICS-AS-BUILT.md`,
+`docs/DESIGN-STATEMENT-HARDENING.md`, `docs/DESIGN-STEP1-HARDENING.md`, `docs/DESIGN-WHOLE.md`,
+`docs/THREAT_MODEL-WHOLE.md`, `docs/DESIGN-SHARD-SERVICES.md`, `docs/DESIGN-BOND-BEHIND.md`,
+`docs/DESIGN-RESERVE-EITHER-SIDE.md`, and the pages of its scripts in `docs/spec/scripts/`.
+
+### What moved, and what did not change
+
+- **Sources.** The 57 by `git mv` to `contracts/legacy/backed/`, not a byte changed (`thin_artifacts::source_path` says
+  where a source is). 68 sources stand in `contracts/`: the 19 of both margins in the position, the 28 of a switch a
+  side and the 21 shared.
+- **Artifacts.** The 57 compiled artifacts by `git mv` to `contracts/legacy/artifacts/backed/`, each byte for byte as it
+  was, with a manifest (`kpf-artifacts/backed-1`) and `SHA256SUMS` of their own, written by `generate_backed` of
+  `kpf-artifacts` as `generate_thin` compiled them (`KpfResAnswerPrice` with the pinned `KpfPriceCite`'s address,
+  `KpfResWriteExpiry` with the pinned fee pool's parts). `backed_artifacts.rs` reads them; `thin_artifacts::base` and
+  the kit find them as before, so a library of the 75 is built as it was. The default library's manifest
+  (`contracts/artifacts/manifest.json`) lost the 57 entries and nothing else.
+- **The libraries.** The library of the live forms (`library create --form bilateral`, `bilateral_lib_names`) still
+  writes the 75 before the bilateral family's, the 57 among them, in their order: a library is its genesis, and one
+  written without them would be another library, with another id and mass, and the libraries on testnet-10 would no
+  longer pass `bilateral_lib_check`. So its bytes are those of before; no command spends the 57 copies in it. The
+  default library of the 75 alone is out of `library create`'s live forms: `library create` with no `--form` is
+  refused. No artifact of a shared script changed.
+
+The digests (sha256 of each file as `kpf-artifacts` writes it), before (`68559d9`) and after:
+
+| File | Before | After |
+|---|---|---|
+| `contracts/artifacts/bilateral/manifest.json` (183) | `261e59ce…3bc3857` | the same |
+| `contracts/artifacts/either/manifest.json` (249) | `80ded36f…f1da` | the same |
+| `contracts/artifacts/committee/manifest.json` | `ecf155f3…f6a4` | the same |
+| `contracts/artifacts/bilateral/SHA256SUMS`, `either/SHA256SUMS` | `1f81b73e…`, `35a1f3a9…` | the same |
+| `contracts/artifacts/manifest.json` (the default library's) | `16e2d87a…5b90` | `40f188d6…55eb` (57 entries out) |
+| `contracts/artifacts/SHA256SUMS` | `9d7aeebe…e9f1` | `797124f9…4376` |
+| `contracts/legacy/artifacts/backed/manifest.json` | (none) | `c13cce4d…5488` |
+| `contracts/legacy/artifacts/backed/SHA256SUMS` | (none) | `4af9903c…1f53` |
+
+The library of the live forms, pinned in `either_engine.rs` (`the_library_of_the_live_forms_is_the_one_before_the_171_family_moved`),
+measured at `68559d9` and the same after: the 122 names in their order; the 94 scripts written before the 249 form's,
+their code `f85c4f86…a7ea`; all 122, `d03f12db…17b8`; its genesis of one copy each at 11 KAS for one funder
+`ce1ec76d…7298`, 11,663 bytes, storage mass 476,328; a registry of four anchors of it `15d017f8…08e2`. (The branch of
+the exposure rule's corrections changes the 249 form's scripts: merged, the second and the genesis's lines move with
+them, and the first and the 183 manifest stay.)
+
+### The tool
+
+Every command and flag that makes or works a position of the 171 family answers one line, in the tool's REFUSED
+shape (`entrance::legacy_171`): "REFUSED: WHAT is of the 171-byte family (side A always in the position, side B always
+behind a reserve), which moved to contracts/legacy/ by the founder's decision of 7 December 2026, ahead of porting its
+features to the form of 249 bytes. Three kinds of position stand: …".
+
+- Refused whole (`REFUSED_171`, 32 commands, dispatched only to refuse): `position open`, `mark`, `split`, `pay-owed`;
+  `leg open`, `cancel`, `close`, `expire`, `token-in`, `token-out`, `token-sold`, `vault-pay`; `statement end-by-note`;
+  `offer sweep`; `bid place`, `hit`, `match`, `cancel`; `reserve call`, `call-close`, `call-end`, `row`, `expiry`
+  (a reserve of the 249 form given to the three calls has its own refusal, as before); `market risk`; `library copy`,
+  `check`, `status`; `registry create`, `read`; `fees sweep`, `pay`; `price write-expiry`.
+- Refused by a file or a flag: `show`, `position deposit|withdraw|close|liquidate|hand-over|merge`, `leg net`, the six
+  `statement` verbs and `statement kill`, `offer place|take|cancel`, `key sign`, given a file of the family (every file
+  that is no bilateral object's); `reserve open` with no `--form bilateral`; `reserve deposit|withdraw|apply-note|back`
+  of a file that is no reserve or note of the 249 form; `buy`/`sell --reserve` of a reserve that is not of the 249 form;
+  `book --reserve` and `--form reserve-backed`; `library create` with no `--form`; `executor run --reserve` (the
+  reserve's loop) and `--position`/`--statement` of the family's file; `price write --statement`; `registry sync` of
+  the default library's registry, and the bilateral loop's `--sync-dir` of one.
+- `buy`/`sell --reserve FILE` has one sense: my side behind my own reserve of the 249 form (`either_cmds::route`).
+- The loop and the readers: the reserve's loop is refused; the bilateral loop follows a bilateral registry alone; the
+  chain readers read the live manifest (`thin_read::call_of`, `read_tx`), in which the 57 are not. The feature
+  `legacy` keeps the default registry's reading and `price write --statement` for that family's tests.
+- The help: its first part says the three kinds, that a side's reserve is its own (`--reserve MY-RESERVE.json`), and
+  that the 171 family is legacy, listing what is refused; the family's sections are gone; `book`, `show`, `statement
+  kill`, the reserve's commands of the 249 form, the markets, `registry sync`, the committee, the keys and the node
+  stand. Both parts of the help are held to the dispatcher as the live kinds (`help_cli.rs`).
+
+### Tests
+
+- **Behind the feature `legacy`, whole files (28, `required-features`):** of `kpf-protocol` `auditT2_vault`,
+  `auditT3_legtime`, `auditT5_trace`, `auditT6_claims`, `auditT7_second`, `auditT9_keys`, `auditT13_rows`,
+  `auditT15_options`, `auditT17_dated_rows`, `auditT18_option_entry`, `auditT19_options_call_day`, `auditT20_offer`,
+  `auditT21_book`, `auditT23_step1`, `auditT23_notes`, `auditT24_match`, `auditT25_matchpart`, `auditT27_open`, `auditT30_statements`,
+  `auditT38_resfee`, `crow_model`, `fee_model`, `holding_model`, `holding_engine`, `thin_withdraw`, `thin_rows`,
+  `thin_option` (358 tests); of `kpf-cli` `clearing_cli` and the files it holds (33).
+- **Behind the feature, test by test (`#[cfg(feature = "legacy")]`, 136):** `auditT1_builders` 109 (the reserve, its
+  notes, calls, entries, options, tokens, marks, parts, joins and hand-overs, and the pins of their sizes),
+  `auditT23_rate` 8 (its two of the rate on the gross, which the 249 form takes, stay), `auditT31_step1` 13, `auditIR8_rebuildD` 1 (`ir8_3_a_171_reserve_still_opens_a_position_and_a_leg`), `switches_cli`
+  3 (the reserve-backed `buy`s and the book of both forms; its world builds the family's part with the feature alone),
+  `indexer_cli` 1 (the reserve-backed reader), `committee_cli` 1 (the default library with a fee pool).
+- **Deleted:** none. The pins of the 57's sizes go behind the feature with their tests; the backed manifest pins
+  every byte of the 57 now.
+- **Rewritten onto the 183 form:** review T27's three tests of `sign_apart` (a signature made apart serves its
+  transaction and its place only; an output is of a registry only where the transaction gives it that id; a coin is
+  not signed as a signature a script waits for), written over the family's hand-over, opening and entry, are in
+  `auditT29_bilateral.rs` over a bilateral hand-over signed first by either key and a close by both
+  (`a9_*`); the old three go behind the feature with the rest of `auditT27_open` (`lib_check` and `registry_check` over
+  a position of the family, Z4, L6). `thin_fees`'s three tests that took a copy of
+  `KpfBackedHandOver` as the copy a sweep or `KpfLibCopy` works on take `KpfStmtApply`'s.
+- **Kept on a carrier of the family, their subject shared:** `auditT1_builders`' F51 to F55 and R30 (the statement's
+  committed `held`, a fabricated trace, a point answered right, the flags, a note under the library's id, two copies of
+  the citation: on the default library's genesis); `auditT31_step1::r4_the_burn_output_is_spent_by_nothing`;
+  `stmt_void_refund` whole (`KpfStmtVoid`'s every branch); `bilateral_step1::two_forms_apart` and
+  `bilateral_paid_beside_a_payer`, `bilateral_step2::two2_registry`, `auditIR7_rebuildD::d_open_writes_zero_books`,
+  `auditIR8_rebuildD::ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form` (a script of the family beside or
+  on an object of the live forms, which the library of the live forms still holds); `auditT1_tests`' A0 and A3 (every
+  script of the library holds itself to go on); `thin_probe_tests`' model hashes; `thin_position` and
+  `thin_statement` (the shared statement scripts); the research models (numbers only).
+- **Added:** `either_engine::the_library_of_the_live_forms_is_the_one_before_the_171_family_moved` (above);
+  `help_cli::the_171_family_is_refused_in_one_line` (each of the 32 and each command given the family's file or flag
+  answers the one line, and the live kinds are dispatched); the three `a9_*` of `auditT29_bilateral`. Changed:
+  `either_engine::built_scripts_unchanged` pins the default manifest after and the backed manifest; `thin_model`'s
+  manifest test reads both manifests and both sums; `help_cli` runs the main help as the live kinds; `bilateral4_cli`
+  reads the help's new words and the book's refusal.
+
+Counts: at `68559d9` the default workspace suite listed 1,520 tests in 150 test binaries (1,514 at review IR8's end, and
+review IR9's six). After: 998 tests in 122 binaries, all pass (1,520, less 527 behind the feature: 391 in the 28
+files, 136 one by one; and 5 added). `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh
+compile. Run as `CARGO_BUILD_JOBS=2 cargo test --workspace --jobs 2`.

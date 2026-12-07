@@ -1,5 +1,8 @@
 # Architecture: positions of two participants, a side behind a reserve
 
+> This is the design of the 171-byte family (side A always in the position, side B always behind a reserve), which moved
+> to `contracts/legacy/` on 7 December 2026 by the founder's decision; its statements, price notes and fees stay live.
+
 > Written before `docs/PRINCIPLES.md`, which holds where they differ.
 
 > The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.

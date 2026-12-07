@@ -12,7 +12,9 @@ paid for a role: a holding fee is one signed number the two sides agree when the
 [`docs/PRINCIPLES.md`](../docs/PRINCIPLES.md), and they hold over every older document, comment and name, here
 and elsewhere.
 
-The scripts stand in three families today, each script once in its family under "Map":
+Three kinds of position stand, and no more (the founder's decision of 7 December 2026): both margins in the position;
+one side in the position and one behind its own reserve; both sides behind their own reserves. Their scripts stand in
+two forms, and a third family is legacy, each script once under "Map":
 
 - **Both margins in the position** (a position of 183 bytes): an order and its match (`KpfOrderPlace`,
   `KpfOrderMatch`, `KpfOrderCancel`), the position's operations (`KpfBi*` but those with `Behind`), a side offered
@@ -27,36 +29,39 @@ The scripts stand in three families today, each script once in its family under 
   positions closed by anyone, its claims paid the same multiple of their floors (`docs/DESIGN-RESERVE-EITHER-SIDE.md`,
   section 9 and its "As built" sections; `docs/DESIGN-RESERVE-SOUND.md`, "As built, rebuild D";
   `docs/RESEARCH-RESERVE-EXPOSURE.md`, "As built, the exposure rule"; `KpfResTakeHandOver` is in `legacy/`).
-- **The earlier family** (171 bytes), in which side A is always the side in the position and side B always the
-  side behind a reserve: its positions (`KpfBacked*`), its reserves (`KpfRes*` but those of a switch a side),
-  its bids (`KpfBid*`) and its offers (`KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
-  `KpfOfferCancel`). Its side B is a participant whose margin is behind in its own reserve, and its comments
-  say "side B, the reserve's owner". It has what the form with a switch a side has not yet: options, token legs,
-  bids, marks, and parts (a position split, an offer or a bid taken in part). The offer of a whole position, the
-  call and the holding fee are built in both. It is kept until that form has what it has, and then retired.
+- **The 171-byte family, in `legacy/backed/`** (moved there on 7 December 2026 by the founder's decision, ahead of
+  porting its features to the form of 249 bytes), in which side A is always the side in the position and side B
+  always the side behind a reserve: its positions (`KpfBacked*` but `KpfBackedDeposit`), its reserves (`KpfRes*`
+  but those of a switch a side), its bids (`KpfBid*`) and its offers (`KpfOfferPlace`, `KpfOfferTake`,
+  `KpfOfferTakePart`, `KpfOfferCancel`). It had what the form with a switch a side has not yet: options, token legs,
+  bids, marks, and parts (a position split, an offer or a bid taken in part); none of them is built on the live forms
+  until rebuilt on the 249 form. No command makes or works an object of it.
 
-Some scripts are of no one family: the statement and its dispute (`KpfStmt*`: the earlier family states with
-`KpfStmtState`, and the other forms' statements share some of its answers, its application and its void, as
+Some scripts are of no one family: the statement and its dispute (`KpfStmt*`: the 171-byte family stated with
+`KpfStmtState`, and the live forms' statements share some of its answers, its application and its void, as
 `docs/spec/forms.md` says), the committee's prices (`KpfPrice*`), the fees (`KpfFee*`), the copies of a script
-(`KpfLibCopy`) and the one script of every object (`KpfObject`).
+(`KpfLibCopy`), the one script of every object (`KpfObject`) and a reserve's addition by its owner
+(`KpfBackedDeposit`, of the 171-byte family's name, which a reserve of the 249 form takes too).
 
 The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no clearing house.
 
 ## What is here, and what to audit
 
-- **Two libraries, run on testnet-10 only.** A library's genesis writes one output or more for each
+- **One library, run on testnet-10 only.** A library's genesis writes one output or more for each
   operation's script under one covenant id.
-  - The default library is 78 scripts: the earlier family's 58 and the 20 of no one family. 3 of them are
-    the objects' own scripts (`KpfObject`, `KpfFeePool`, `KpfPriceNote`); the other 75 are operations.
-  - The library of a bilateral registry is those 75 operations, the 19 of both margins in the position
-    and the 28 of a switch a side: 122, with a second copy each of `KpfPriceCite`, `KpfResTakeLeg` and
-    `KpfResTakeLegFee` (125 outputs, 12 KAS a copy).
+  - The library of a bilateral registry (`library create --form bilateral`) is the 75 operations every library
+    wrote first (the 18 of no one family and the 171-byte family's 57), the 19 of both margins in the position and
+    the 28 of a switch a side: 122, with a second copy each of `KpfPriceCite`, `KpfResTakeLeg` and
+    `KpfResTakeLegFee` (125 outputs, 12 KAS a copy). It is byte for byte the library it was before the 171-byte
+    family moved: a library is its genesis, and one without the 57 would be another library. No command spends them.
+  - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
+    was the 171-byte family's: `library create` with no form is refused.
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
   its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
   `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The 19
   of both margins in the position have theirs in `artifacts/bilateral/`, the 28 of a switch a side in
-  `artifacts/either/` and the committee's four in `artifacts/committee/`, each with a manifest and
-  `SHA256SUMS` of its own.
+  `artifacts/either/`, the committee's four in `artifacts/committee/` and the 171-byte family's 57 in
+  `legacy/artifacts/backed/`, each with a manifest and `SHA256SUMS` of its own.
 - **The committee: the 4 scripts of `committee/`.** They are in use, and they are to be audited with
   the library: the library's scripts take a price from the committee (`KpfPriceWrite`, `KpfPriceWriteExpiry` and the
   scripts that pay the fees are held to the epoch table's template, its compiled script).
@@ -68,6 +73,10 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   - `committee/KpfCharge.sil` is the charge that a member signed a false price. The stake judge that
     rules on it, `legacy/KpfStake.sil`, stays in `legacy/` with the oracle family's scripts and is
     to be audited with the charge.
+- **`legacy/backed/`: the 57 scripts of the 171-byte family**, kept as they were, their artifacts in
+  `legacy/artifacts/backed/`. They are in the library's genesis and nothing of the tool reaches them. Audit them only
+  as what could spend an object of a live library: a door one of them opens on an object of the live forms is a door
+  of the live forms.
 - **Not in the library, kept as the forms this one replaced. Do not audit them as current.**
   - `legacy/positions/`: the 26 scripts of the thin position family (one position of two legs at most
     between two parties, an order book of its own). Compiled into a library only with cargo's `legacy`
@@ -94,18 +103,18 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
 
 ## How the scripts fit together
 
-- **An object's script is `KpfObject`**: a position, a reserve, a bid, an offer, a ledger note, a statement. Its script is the
+- **An object's script is `KpfObject`**: a position, a reserve, an order, an offered side, a ledger note, a statement. Its script is the
   same few lines for all of them: the library's id and the hash of the object's state. It opens for
   one thing only: an input under the library's id that names it.
 - **An operation is a script of the library, spent beside the object and written again.** It reads
   the object's state from what the transaction shows, holds the transaction to the operation's rule,
   and leaves a fee of 0.002 KAS in its own output. `KpfFeeSweep` gathers those fees into `KpfFeePool`
   and `KpfFeePay` pays them to the committee's members.
-- **A price is read only where one is disputed.** A hand-over, an offer and a bid read none. A
-  change that needs one is stated with a bond (`KpfStmtState`), stands for a dispute period, and is
+- **A price is read only where one is disputed.** A hand-over and an offer read none. A
+  change that needs one is stated with a bond (`KpfBiState`, `KpfBiStateBehind`), stands for a dispute period, and is
   applied (`KpfStmtApply`); a point of it that is disputed is answered with the committee's signed price
   (`KpfPriceCite` shows that a chain block took its price note).
-- The design of the earlier family, section by section: `docs/ARCHITECTURE.md`, written before
+- The design of the 171-byte family (legacy), section by section: `docs/ARCHITECTURE.md`, written before
   `docs/PRINCIPLES.md`, which holds where they differ. Of both margins in the position:
   `docs/DESIGN-BILATERAL.md` and its steps. Of a switch a side: `docs/DESIGN-RESERVE-EITHER-SIDE.md`.
   The layouts of the states: `docs/spec/forms.md`. A script's rationale: `docs/spec/scripts/<Script>.md`.
@@ -114,7 +123,7 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
 
 A script's name says what it acts on and what it does: `Kpf<Scope><Verb>[Qualifier]`, the scope one of `Bi` (a
 position of two participants: both margins in it, or with `Behind` a side behind its reserve), `Backed` (a position
-of the earlier family), `Res` (a reserve), `Order`, `Offer`, `Bid`, `Stmt` (a statement of any form), `Price`, `Lib`
+of the 171-byte family), `Res` (a reserve), `Order`, `Offer`, `Bid`, `Stmt` (a statement of any form), `Price`, `Lib`
 and `Fee` (`docs/NAMING-AUDIT.md` 10, with the earlier names).
 
 Every operation has `release` too, which lets `KpfFeeSweep` take the fees a copy gathered. The first sentence of
@@ -177,7 +186,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfOfferTakeBehind.sil` | 3,069 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver in the position or behind a reserve of its own, the newcomer in the position; the side that stays signs where the side's backing changes. |
 | `KpfResCallPayBilateral.sil` | 3,148 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its part as due: what it asks where it is counted whole, else the same multiple of its floor as every other claim not counted whole, never more than it asks, never first come; the last claim paid or ended ends the call. |
 
-### The earlier family, side B always behind a reserve (58)
+### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 
 | Script | Bytes | What it is |
 |---|---|---|
@@ -189,7 +198,6 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBackedAnswerWithdrawClose.sil` | 5,871 | KpfBackedAnswerWithdrawClose answers the point 0 of a dispute on a statement of a reserve-backed position. |
 | `KpfBackedCancelLeg.sil` | 964 | KpfBackedCancelLeg undoes the opening of a leg that ended. |
 | `KpfBackedCloseEmpty.sil` | 505 | KpfBackedCloseEmpty ends a reserve-backed position that has no leg. |
-| `KpfBackedDeposit.sil` | 630 | KpfBackedDeposit adds coins to an object: to a reserve-backed position's margin, or to what a reserve holds. |
 | `KpfBackedDepositToken.sil` | 1,466 | KpfBackedDepositToken lets tokens enter a reserve-backed position as margin. |
 | `KpfBackedExpireLeg.sil` | 5,177 | KpfBackedExpireLeg ends an option leg of a reserve-backed position at its expiry's price. |
 | `KpfBackedHandOver.sil` | 614 | KpfBackedHandOver hands a reserve-backed position to another key. |
@@ -240,10 +248,11 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfResVoidWithdrawByOpenLeg.sil` | 1,181 | KpfResVoidWithdrawByOpenLeg ends a stated withdrawal by an opening of a leg of its reserve that ended and is not undone (docs/ARCHITECTURE.md, 14.4). |
 | `KpfResWriteExpiry.sil` | 3,838 | KpfResWriteExpiry writes a reserve's price of an expiry into its ledger, once. |
 
-### Of no one family (20)
+### Of no one family (21)
 
 | Script | Bytes | What it is |
 |---|---|---|
+| `KpfBackedDeposit.sil` | 630 | KpfBackedDeposit adds coins to an object: to a reserve-backed position's margin, or to what a reserve holds (of the 249 form, its owner's addition to a reserve of a bilateral registry). |
 | `KpfFeePay.sil` | 2,075 | KpfFeePay pays the library's fee pool to the members of its committee, each by its weight. |
 | `KpfFeePool.sil` | 137 | KpfFeePool is where a library's oracle fees gather. |
 | `KpfFeeSweep.sil` | 386 | KpfFeeSweep moves what gathered in a copy of a script of the library to the library's fee pool. |

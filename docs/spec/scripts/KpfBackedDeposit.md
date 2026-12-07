@@ -1,6 +1,7 @@
 # KpfBackedDeposit
 
-> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+> Of the 171-byte family's name, and live: a reserve of the 249 form takes its owner's addition by it (`docs/spec/forms.md`). The rest of that family moved to `contracts/legacy/backed/` on 7 December 2026 by the founder's decision.
+> Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
 
 The text of the comment above `byte[] wt` in `contracts/KpfBackedDeposit.sil`, as it stood before the
 comments were rewritten to `contracts/README.md`.

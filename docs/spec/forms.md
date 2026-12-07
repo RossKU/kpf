@@ -2,13 +2,16 @@
 
 A position is always between two participants, side A and side B, and each side keeps its margin in the position
 or behind it in a reserve of its own. A reserve is where one side keeps its margin: it is nobody's counterparty by
-kind, and no party clears for others (`docs/PRINCIPLES.md`). Three forms stand today: both margins in the position (183 bytes, "A bilateral
-position" below); a switch a side, each side in the position or behind its own reserve (249 bytes,
-`docs/DESIGN-RESERVE-EITHER-SIDE.md` 9.2); and the earlier family's, in which side A is always the side in the
-position and side B always the side behind a reserve (171 bytes, "A reserve-backed position" below), kept until the
-form with a switch a side has what it has.
+kind, and no party clears for others (`docs/PRINCIPLES.md`). Three kinds of position stand, and no more (the founder's
+decision of 7 December 2026), in two forms: both margins in the position (183 bytes, "A bilateral position" below); and
+a switch a side, one side in the position and one behind its own reserve, or both behind their own reserves (249
+bytes, `docs/DESIGN-RESERVE-EITHER-SIDE.md` 9.2). The 171-byte family's, in which side A is always the side in the
+position and side B always the side behind a reserve ("A reserve-backed position" below), moved to `contracts/legacy/`
+on 7 December 2026: its layouts are kept here because the live forms read some of them (a reserve of a bilateral
+registry begins with a reserve's 171 bytes, and the shared statement scripts read every form), and no command makes
+one of its positions.
 
-What the scripts of `contracts/` read out of an object. The design is
+What the scripts of `contracts/` read out of an object. The design of the 171-byte family is
 `docs/ARCHITECTURE.md` (4b, 6a); this page is the layouts alone.
 
 ## An object
@@ -20,8 +23,8 @@ its state. A script of the library opens the state it is shown and holds it to t
 
 ## The moving part
 
-171 bytes for a reserve-backed position (side A is paid as far as its reserve holds) and for a reserve: the 138
-of a position, then `push(sid)`.
+171 bytes for a reserve-backed position (legacy: side A is paid as far as its reserve holds) and for a reserve (of
+both: a reserve of a bilateral registry begins with these 171 bytes): the 138 of a position, then `push(sid)`.
 A number is 8 bytes after `0x08`.
 
 | Bytes | A reserve-backed position | A reserve |

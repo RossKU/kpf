@@ -3,6 +3,7 @@
 //! model, with a generator and seeds of this file's own. Every transaction is built, signed and run through
 //! `verify::verify`. A test that documents a defect as it stands PASSES while it asserts the defective behaviour, and
 //! a comment names the finding (T31-n).
+#![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 
 use std::collections::BTreeMap;
 
@@ -241,6 +242,8 @@ enum Form {
 /// bonds of the model and a sompi off it, calls on reserves around the floor of a hundredth and the cap, max delay at
 /// its edges. The engine takes exactly the cases the model takes, at the model's bond to the sompi, and refuses the
 /// bond a sompi off.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r7_every_kind_by_every_key_on_forged_objects_is_taken_where_the_model_takes_it() {
     let w = world();
@@ -355,6 +358,8 @@ fn r7_every_kind_by_every_key_on_forged_objects_is_taken_where_the_model_takes_i
 /// kinds 8 and 13, any disputer, the stater itself among them, sent by the stater, the disputer or a third party):
 /// every output to the sompi as the model's `point_lapse` and `lapse_burned` say, and a sompi less at any output is
 /// refused (every fourth case). The copy gains the operation's fee and nothing more.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r7_lapses_of_every_kind_pay_and_burn_what_the_model_says_to_the_sompi() {
     let w = world();
@@ -433,6 +438,8 @@ fn r7_lapses_of_every_kind_pay_and_burn_what_the_model_says_to_the_sompi() {
 /// the registry it does not own, asking 150 KAS. Nobody disputes it in 600 DAA: settled, and `KpfResApplyLeft` applies the
 /// note to S2 and pays the attacker. No script holds the position's second key to S2's owner, nor the note's reserve to
 /// the position's own: the second key is whatever the opening's two signers chose. Bond 0.2 KAS, given back.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t31_1_a_liquidation_by_a_positions_own_second_key_names_another_reserve_and_is_paid_where_nobody_disputes() {
     let w = world();
@@ -473,6 +480,8 @@ fn t31_1_a_liquidation_by_a_positions_own_second_key_names_another_reserve_and_i
 /// keep the old key as their second: the NEW owner states no step on them; the OLD key still does. And kinds 1 to 4,
 /// 6 and 10 on a reserve-backed position or a reserve are refused whoever states them (kinds 1 to 4 are of an object of 138
 /// bytes alone, which no script of the default library opens, and are held to no key there).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t31_8_after_the_owners_own_withdrawal_rewrites_its_key_the_old_key_liquidates_the_positions_and_the_new_does_not() {
     let w = world();
@@ -513,6 +522,8 @@ fn t31_8_after_the_owners_own_withdrawal_rewrites_its_key_the_old_key_liquidates
 /// period lapses at the caller's cost, half to the owner and half burned: the floor of a hundredth raised what a
 /// silence costs a caller (X14, K2 for calls) from 10 KAS at the most to a hundredth of the reserve. The party a call
 /// is against is the natural disputer. Numbers at 100, 1,000, 5,000 and 20,000 KAS, at the testnet's fee of 0.1 KAS.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t31_2_a_calls_floor_is_what_a_silence_takes_from_a_right_caller() {
     let w = world();
@@ -558,6 +569,8 @@ fn r4_the_burn_output_is_spent_by_nothing() {
 /// The lapse of a leaving (kind 8: a note's 5 KAS back to the stater) and of the least bond of a covered statement
 /// (0.2 KAS: 0.1 burned), sent by the disputer, by the stater and by a third party: each taken, the burn the same.
 /// A burn larger than asked is taken (the sender's own coins). K1 and K2 after step 1, in numbers.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r4_a_lapse_is_sent_by_anyone_and_burns_the_same_and_k1_k2_numbers() {
     let w = world();
@@ -593,6 +606,8 @@ fn r4_a_lapse_is_sent_by_anyone_and_burns_the_same_and_k1_k2_numbers() {
 /// A position of 50 DAA opened by `KpfBackedOpen` (unchanged), with the seed and the terms of a reserve of 600: its id is
 /// not the reserve's (the id binds the periods), so no leg enters it; it takes no statement; its user ends it and its
 /// coins leave (`KpfBackedCloseEmpty`); coins are added to it (`KpfBackedDeposit`). Nothing is frozen, and it attacks nothing.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r5_a_position_below_600_takes_no_leg_and_no_statement_and_its_coins_leave() {
     let w = world();
@@ -639,6 +654,8 @@ fn r5_a_position_below_600_takes_no_leg_and_no_statement_and_its_coins_leave() {
 /// The end's own check is then unreachable through `KpfStmtState`, and tested nowhere: here a stranger's withdrawal (kind 7)
 /// is forged past `KpfStmtState` (the object made by hand, as a test may) and its end answered: `KpfBackedAnswerWithdrawClose` still finds
 /// it wrong, at the model's verdict (T31-6: keep one such test per end script).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r8_the_ends_own_check_of_the_claimer_still_answers_a_strangers_take_wrong() {
     let w = world();
@@ -670,6 +687,8 @@ fn r8_the_ends_own_check_of_the_claimer_still_answers_a_strangers_take_wrong() {
 /// taken and of T0 + 20, T0 + 1 and T0 + 99 refused. And the tool's two ways to a time, computed as `reserve_cmds.rs` now has
 /// them (docs: the testnet's max delay 100 DAA, ticks of 20 DAA, acceptance 3 to 5 s = 30 to 50 DAA at 10 a second):
 /// neither lands late.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t31_3_the_grid_is_held_by_the_script_and_the_tools_tick_path_lands_in_time() {
     let w = world();
@@ -722,6 +741,8 @@ fn t31_3_the_grid_is_held_by_the_script_and_the_tools_tick_path_lands_in_time() 
 /// (kinds 14 and 15 with no row and a leg: an index out of bounds), and `show --prices` and `statement dispute` run
 /// it unguarded. Turned round where it is corrected: a trace of fewer rows than legs is wrong at its first missing row
 /// (`rows.get(i)`), and nothing panics.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r9_the_models_end_on_hostile_bytes_of_a_backed_statement() {
     let w = world();
@@ -783,6 +804,8 @@ fn r9_the_models_end_on_hostile_bytes_of_a_backed_statement() {
 /// random times, 0, the last multiple below the lock time's threshold, the threshold itself, a DAA off each), on
 /// reserve-backed positions, reserves and plain positions, by keys their kinds allow and at the model's bond: the engine takes
 /// exactly those the model takes, and the model's `statable_time` is `KpfStmtState`'s rule.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r10_times_on_and_off_the_grid_model_against_engine() {
     let w = world();
@@ -842,6 +865,8 @@ fn r10_times_on_and_off_the_grid_model_against_engine() {
 /// stater, the ender or a third party: every output to the sompi as the builders say (`void_burned`,
 /// `dismiss_burned`), the copy its fee alone; a sompi less at any output (every fifth), the burn paid to the sender,
 /// or the burn and the last output swapped: refused. And bonds of 1 to 6 sompi (no script asks one).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn r11_late_ends_and_dismissals_burn_what_the_model_says_to_the_sompi() {
     let w = world();
@@ -945,6 +970,8 @@ fn r11_late_ends_and_dismissals_burn_what_the_model_says_to_the_sompi() {
 /// must then fit in one max delay of 100 DAA. Computed over acceptances of 30 to 50 DAA each: the share refused (run
 /// again) and the share that lands late (`KpfStmtVoid`: the entry's whole bond lost, half to whoever ends it, half
 /// burned), beside the same with the coin sent 30 to 20 DAA BEFORE a time of the grid.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t31_11_an_entry_of_the_grid_time_before_its_coin_is_often_refused_or_late() {
     let late = 100i64;

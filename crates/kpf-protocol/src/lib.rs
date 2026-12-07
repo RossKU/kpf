@@ -9,6 +9,8 @@
 //! earlier families, which the command line still drives. The one nobody uses is `sim`, in `legacy/` and built only with
 //! the feature `legacy`.
 //!
+//! - [`backed_artifacts`]: the 171-byte family's pinned scripts (`contracts/legacy/artifacts/backed/`), moved to legacy on
+//!   7 December 2026; read because the library of the live forms was written with them.
 //! - [`artifacts`]: the pinned compiled contracts (`contracts/legacy/artifacts/`), templates, template hashes.
 //! - [`state`]: state structs and codecs of `KpfPair`, `KpfOpen`, `KpfPending` and `KpfLock`, validation against the contracts' bounds.
 //! - [`payoff`]: the pure payoff math (DESIGN 3.1, 4.5, 5): `q`, payouts, trigger prices, fees, floor values.
@@ -58,6 +60,7 @@ pub mod committee;
 pub mod committee_artifacts;
 pub mod committee_build;
 pub mod backed;
+pub mod backed_artifacts;
 pub mod cross;
 pub mod backed_row;
 pub mod holding;

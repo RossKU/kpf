@@ -1,5 +1,8 @@
 # The economics as built: who gains by a lie, and what the design pays for (7 December 2026, at `b47a42d`)
 
+> What this page says of the 171-byte family (side A always in the position, side B always behind a reserve) is of a
+> family that moved to `contracts/legacy/` on 7 December 2026 by the founder's decision; nothing of it is live.
+
 Status: one reviewer of the economic model, by reading the scripts, the Rust model and the papers at `b47a42d`
 (branch `review/2026-12-07`, equal to `origin/main`). Nothing was compiled, run or sent to a node; the arithmetic is by
 hand and by `node -e`. `docs/PRINCIPLES.md` holds over this page; no recommendation here asks for a funding rate from

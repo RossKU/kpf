@@ -1,5 +1,8 @@
 # What a statement nobody disputes can take from a reserve, bounded (on paper; a model; nothing built)
 
+> The 171-byte family this page describes as live (side A always in the position, side B always behind a reserve) moved
+> to `contracts/legacy/` on 7 December 2026 by the founder's decision; nothing of it is live (`docs/PRINCIPLES.md`).
+
 > The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 2 December 2026. Asked after an outside reader's note on X13 (`ARCHITECTURE.md`, the open rows X11 to X13,

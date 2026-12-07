@@ -1,6 +1,7 @@
 # KpfStmtState
 
-> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+> Live, of the statement machinery every form shares; the objects it takes statements on are the 171-byte family's, which moved to `contracts/legacy/backed/` on 7 December 2026 by the founder's decision (the live forms state with `KpfBiState` and `KpfBiStateBehind`).
+> Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
 
 The text of the comments of `contracts/KpfStmtState.sil` that were longer than a few lines, as they
 stood before the comments were rewritten to `contracts/README.md`.

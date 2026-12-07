@@ -1,5 +1,8 @@
 # Either side behind its reserve: one position, a switch a side (on paper)
 
+> The 171 family this page sets beside its form (side A always in the position, side B always behind a reserve) moved
+> to `contracts/legacy/` on 7 December 2026 by the founder's decision; the form of 249 bytes is the live one (`docs/PRINCIPLES.md`).
+
 Status: written on 4 December 2026 from the committed state `e8d8cff`, to answer the founder's word of that day: "A
 position with both sides behind reserves is not designed: let us finish that first, and think about security and the
 rest after." Read by one reviewer (RE-1 to RE-13, the section after 9); RE-1 to RE-9 and RE-13 are written into the

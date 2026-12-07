@@ -1,7 +1,8 @@
 //! The `kpf` command line (testnet-10 research prototype). See `docs/TESTNET.md`; the words: `docs/GLOSSARY.md`.
 //!
 //! A command is `kpf <object> <verb> [--flag value]...` (as KOB's `kob order place`); a few stand alone (`buy`,
-//! `sell`, `book`, `show`, `shell`, `help`). One verb serves both forms of a position: the form is read from the file.
+//! `sell`, `book`, `show`, `shell`, `help`). One verb serves every kind of position: the kind is read from the file. The
+//! 171-byte family answers one REFUSED line (`entrance::legacy_171`).
 //! The earlier families answer under `kpf legacy <their command>`. No old name of a command is kept.
 
 pub mod args;
@@ -22,6 +23,9 @@ pub mod bilateral_cmds;
 mod either_cmds;
 pub mod bwatch;
 mod bsync;
+// (The commands of the 171-byte family, moved to contracts/legacy/ on 7 December 2026: none of them is reached, each
+// answers `entrance::legacy_171`. Kept as they were beside the helpers the live commands still take from them.)
+#[allow(dead_code)]
 mod reserve_cmds;
 mod ncmds;
 pub mod xcmds;
@@ -39,169 +43,59 @@ price charge key node legacy. The words are in docs/GLOSSARY.md.
 Offline first: every command works on files. A node is used only with --node <ws://host:port> (no default node).
 Nothing is submitted without --submit. Every transaction is verified locally in the script engine first.
 
-A position is one output between two sides, each with its margin, holding up to six legs. Its form is read from
-its file, and one verb serves both forms: a bilateral position (both sides' margins in it: isolated) and a
-reserve-backed position (the user's side isolated, the other side cross: its margin is the reserve of that side's
-holder, and the user is paid as far as that reserve holds).
+A position is one output between two participants, side A and side B, holding up to six legs. Three kinds of
+position stand, and no more (the founder's decision of 7 December 2026): both margins in the position (183 bytes);
+one side in the position and one behind its own reserve; both sides behind their own reserves (these two of 249
+bytes). Where a side keeps its margin is that side's choice: an order with --reserve MY-RESERVE.json is my side
+behind my own reserve, whatever the other side chose; one without is my side in the position. The kind of a
+position, an order or a note is read from its file, and one verb serves every kind.
 
-Two switches (docs/DESIGN-SWITCHES.md, Part A): with a reserve or without (--reserve FILE), with a holding fee or
-without (--fee-bps N: this side pays its counterparty N basis points of the entry's notional a day, two decimals;
-below nothing, this side is paid that). No --reserve: a bilateral position; no --fee-bps: no fee. The four cells are
-built: no reserve and no fee, no reserve and a fee (a fee book: docs/DESIGN-SWITCHES.md, B.9), a reserve and no fee,
-a reserve and a fee (B.5). What is not built is refused in one shape, REFUSED: ... is not built: a net of two fee
-legs of two ends on a reserve-backed position. Before
-it signs, each command that enters says what its cell faces, what backs its gain and what it pays by the day.
+Two switches (docs/DESIGN-SWITCHES.md, Part A): with a reserve or without (each side its own: --reserve
+MY-RESERVE.json), with a holding fee or without (--fee-bps N: this side pays its counterparty N basis points of the
+entry's notional a day, two decimals; below nothing, this side is paid that). What is not built is refused in one
+shape, REFUSED: ... is not built. Before it signs, each command that enters says what its cell faces, what backs its
+gain and what it pays by the day. The commands of both margins in the position are below, under \"Bilateral
+positions\"; those of a side behind its own reserve under \"A reserve on either side\".
 
-Trading and the book (docs/ARCHITECTURE.md 15: what a user does)
-  Every command below that sends a transaction takes --funder KEY (who signs and pays the network's fee), --node
-    URL or --funding FILE, [--submit] and [--out-dir DIR]. A copy of the command's script is found at the node;
-    --script FILE names one. The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small
-    writes it.
-  buy | sell       --dir DIR --reserve FILE --market M.json --units N --price KAS | --at-market [--slippage 3]
-                   [--fee-bps N] [--pay-max KAS] [--position FILE] [--into FILE] [--registry R-tx.json] [--scripts DIR]
-                   a reserve-backed position under that reserve. buy: the best offers taken; sell: the position
-                   handed to the best bids. Every row that crosses, the best first, a transaction each until the units
-                   are taken; --at-market: from the best row to --slippage percent beyond it. --fee-bps N: the most a
-                   leg taken pays the other side a day, N basis points of the price a unit it is taken at (below 0, the
-                   least it is paid);
-                   without it no row whose leg charges a fee is taken, and those rows are shown. --into FILE: what was
-                   taken is then merged into the user's own position FILE (`position merge --net`; docs 15.25).
-                   Without --reserve: a bilateral position (below, under \"Bilateral positions\")
-  book             --dir DIR --market M.json [--reserve FILE ...] [--committee FILE] [--judge-stake FILE]
-                   [--price KAS | --price-file FILE] [--feed FEED.txt] [--now DAA] [--form any|bilateral|reserve-backed]
-                   the book of one market, one price axis, best first: the bilateral orders and offered sides of the
-                   folder, and for each --reserve FILE that reserve's offers and bids; each line says its two switches
-                   (isolated or the reserve that backs it; no fee or the fee its taker pays a day) and how deep its
-                   object is (settled at 100 DAA, at --now or the node's present). --form narrows. An order read from
-                   the chain (`registry sync`) shows its terms' hash alone: it is held to the market's terms, in each
-                   book the market names (no fee, and its fee books), at the dispute periods and bond rates the folder
-                   knows (600 and 1,000 too), and one of terms not known here is said beside the book
-  show             --object FILE [--prices FILE]   what a position, a reserve, a bid, an offer, an order, a ledger note
-                   or a statement says, of either form (read from the file); of a statement, with --prices (one a leg,
-                   or a row), the first point of it that is wrong
+THE 171-BYTE FAMILY IS LEGACY. A position of 171 bytes (side A always in the position, side B always behind a
+reserve), its reserve, notes, bids, offers, calls, options, token legs, marks and parts, its library and its registry
+moved to contracts/legacy/ on 7 December 2026, ahead of porting its features to the form of 249 bytes; nothing of it
+is built on the live forms until then. Every command and flag of it answers one line, REFUSED: ... is of the 171-byte
+family: position open, position mark, position split, position pay-owed, leg open, leg cancel, leg close, leg expire,
+leg token-in, leg token-out, leg token-sold, leg vault-pay, statement end-by-note, offer sweep, bid place, bid hit,
+bid match, bid cancel, reserve call, reserve call-close, reserve call-end, reserve row, reserve expiry, market risk,
+library copy, library check, library status, registry create, registry read, fees sweep, fees pay, price
+write-expiry; library create with no --form; buy, sell or book with a --reserve that is not of the 249 form; book
+--form reserve-backed; executor run --reserve; registry sync of the default library; and every command given a file
+of that family.
 
-Positions (reserve-backed here; the bilateral form's flags are below, under \"Bilateral positions\")
-  position open    --reserve FILE --a KEY --b HOLDER-KEY --a-margin KAS --seed FILE --market1 M.json --registry R-tx.json
-                   [--anchor FILE] [--dispute-period N] [--bond-bps N]   a position with no leg, holding the user's
-                   coins (5 KAS at the least), against the reserve's holder; both keys sign (--key twice)
-  position deposit --position FILE --amount KAS [--side a]   coins in
-  position withdraw --position FILE --side a|b [--amount KAS | --leave KAS] --prices FILE --t0 DAA
-                   a side states that it withdraws what it holds above its withdrawal floor (applied after the
-                   dispute period); of a position no reserve backs
-  position close   --position FILE --side a|b   the user's side ends a position that has no leg: the user has its
-                   coins
-  position liquidate --position FILE --side a|b --leg N --prices FILE [--t0 DAA]   the side stands below its
-                   maintenance margin at these prices: the leg N leaves it (a partial liquidation), for the
-                   liquidation fee of the leg's notional
-  position mark    --position FILE --leg N [--entry KAS] --prices FILE [--t0 DAA]   the leg's entry moves to a price
-                   and its gain becomes margin (mark-to-market); the reserve is told by a ledger note
-  position split   --position FILE --leg N --amount KAS --prices FILE [--t0 DAA]   one position becomes two
-  position hand-over --position FILE --to KEY [--price KAS]   the user's side goes to another key at once, both
-                   signing; the newcomer pays --price
-  position merge   --position FILE --with FILE --reserve FILE [--net] [--with FILE ...] [--wait-for 60]
-                   two positions of one user under one reserve become one (legs side by side, coins summed). --net:
-                   one after another, and after each merge the legs of one market and direction netted, a
-                   transaction each, by the user's own key (docs 15.25)
-  position pay-owed --position FILE --amount KAS   anyone pays what the position owes its reserve (an IOU)
-  Every statement is of a time of the members' price grid, a multiple of 100 DAA (a --t0 off it is refused);
-    with --feed-log FILE and no --t0 and no --prices it is of the feed's last reading on the grid (as `tools/feed
-    --tick` writes them; docs 15.23; one older than the max delay less 60 DAA is passed over for the next; with a
-    node, a newest reading more than 80 DAA old is waited past, two of the feed's intervals at the most, then refused;
-    --no-wait refuses it at once). A reserve-backed position's own kinds are stated by its side A; a liquidation and a
-    hand-over by side A or side B, the reserve's owner; a withdrawal from the reserve by its owner; a call by anyone.
-
-Legs
-  leg open         --position FILE --reserve FILE --seed FILE --market M.json --direction long|short --units N
-                   --price KAS --prices FILE [--t0 DAA] [--more KAS] [--fee-bps N | --fee-a-unit KAS]
-                   [--fee-until DAA | --fee-days N] [--reserve-prices P1,P2,P3,P4]
-                   [--kind call|put --side held|written --expiry DAA --strike KAS --premium KAS]
-                   a leg is opened (stated, signed by the reserve's holder too, then the reserve applies it); the fee is
-                   a holding fee a day the side in the position pays the side behind the reserve, below 0 paid to it
-                   (docs/DESIGN-SWITCHES.md, B.5): --fee-bps N turned to a unit's at the entry, rounded toward 0 (-50 to
-                   50), --fee-a-unit KAS exactly; it ends at --fee-until DAA or --fee-days N after the entry (30, the
-                   most). Where the reserve pays it, the reserve's equity less every bound is held to its requirement
-                   at --reserve-prices (one a row; the leg's market at its entry where not given)
-  leg cancel       --position FILE   anyone undoes a leg opening that ended (answered wrong, or lapsed)
-  leg close        --position FILE --side a|b --leg N --prices FILE [--t0 DAA]   a leg closes at a price (stated;
-                   anyone may dispute it within the dispute period); of a position no reserve backs
-  leg net          --position FILE --legs I,J   two legs of one market and direction made one, by the user's key
-  leg expire       --position FILE --reserve FILE --leg N   anyone ends an option leg whose expiry's price is in
-                   the reserve's ledger
-  leg token-in     --position FILE --tokens FILE --amount N --disc BPS --scale N --price-max KAS   tokens as margin
-  leg token-out    --position FILE --leg N --prices FILE [--t0 DAA]   the token leg leaves: its vault note is the user's
-  leg token-sold   --position FILE --leg N [--amount KAS] --prices FILE [--t0 DAA]   the token leg is sold in a
-                   liquidation: the funder pays and has the vault note
-  leg vault-pay    --vault FILE --vault-note FILE --tokens FILE [--position FILE --leg N]   anyone pays a vault note
-                   out of its vault
-
-Statements (a change one side makes alone, with a bond; applied unless disputed within the dispute period)
-  statement apply  --statement FILE [--reserve FILE]   anyone, once it stood its dispute period undisputed
-  statement dispute --statement FILE (--point N | --prices FILE)   a bond as large as the stater's
-  statement answer --statement FILE [--at N] [--price-note FILE --seed SEED --node URL]   the row itself, or a price
-                   with the citation of a price note
-  statement lapse  --statement FILE   a disputed point nobody answered within the dispute period
-  statement void   --statement FILE   a statement that landed outside its max delay: the object again; half the
-                   bond to the funder and half burned, but on a bilateral position landed late (and before its
-                   stater may state again) 0.1 KAS to the funder, a quarter of the rest to the other side's
-                   margin in the position, the rest back to the stater
-  statement dismiss --statement FILE   a dispute that came too late: the statement stands again
+The book
+  Every command that sends a transaction takes --funder KEY (who signs and pays the network's fee), --node URL or
+    --funding FILE, [--submit] and [--out-dir DIR]. A copy of the command's script is found at the node; --script
+    FILE names one. The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small writes it.
+  book             --dir DIR --market M.json [--committee FILE] [--judge-stake FILE] [--price KAS | --price-file FILE]
+                   [--feed FEED.txt] [--now DAA] [--form any|bilateral]   the book of one market, one price axis,
+                   best first: the orders and offered sides of the folder, of both margins in the position and of a
+                   side behind its own reserve; each line says its two switches (isolated or the reserve that backs
+                   it; no fee or the fee its taker pays a day) and how deep its object is (settled at 100 DAA, at
+                   --now or the node's present). An order read from the chain (`registry sync`) shows its terms' hash
+                   alone: it is held to the market's terms, in each book the market names (no fee, and its fee
+                   books), at the dispute periods and bond rates the folder knows (600 and 1,000 too), and one of
+                   terms not known here is said beside the book
+  show             --object FILE [--prices FILE]   what a position, a reserve, an order, an offered side, a note or a
+                   statement says, of every kind (read from the file)
   statement kill   --statement FILE [--tx FILE] [--daa DAA] [--force]   a statement sent that has not landed by its
                    time and max delay: a coin of its funding spent back to the funder, so that nobody lands it late
                    (void against its stater); refused before that time unless --force
-  statement end-by-note --statement FILE --ledger-note FILE   a withdrawal from a reserve ended by a ledger note that
-                   landed before it and is not applied: the stater's bond is lost, half of it to the funder
 
-Offers and bids (the book)
-  offer place      --position FILE --price KAS | --unit-price KAS [--offer-coins 5]   the position offered for a price
-  offer take       --position FILE --offer FILE --reserve FILE [--units N]   whoever pays takes it (or a part of it)
-  offer cancel     --offer FILE   its user ends it: what it held returns
-  offer sweep      --dir DIR --reserve FILE --market M.json --price KAS --take-max KAS [--spread-bps 100]
-                   offers worth taking at that price, taken into the funder's own holding: the reserve's holder's own
-                   tool, with its own key (not an Executor's act)
-  bid place        --reserve FILE --market M.json --direction long|short --price KAS --units N --coins KAS
-                   --anchor FILE | --registry R-tx.json [--coins-a-unit KAS] [--floor-a-unit KAS]
-                   [--fee-bps N | --fee-a-unit KAS] [--fee-days N]   coins that wait to take one side of a position at
-                   a price; a leg with a fee is taken where the fee its taker pays is at most --fee-bps N (turned to a
-                   unit's at the bid's price, rounded toward 0; below 0, the least it is paid) or --fee-a-unit KAS;
-                   none: a leg with no fee, or one whose fee is paid to its taker
-  bid hit          --position FILE --bid FILE [--units N]   the position's user sells it (or a part) into the bid
-  bid hit          --position FILE --offer FILE --bid FILE   the user of an offered position sells it into the bid,
-                   paid what the bid pays
-  bid match        --position FILE --offer FILE --bid FILE   anyone: an offered position and a bid that pays what it
-                   asks; the user is paid what it asked, the sender a keeper fee at the most (docs 15.24)
-  bid cancel       --bid FILE   its owner ends it
-
-Reserves (a reserve is one output that holds a margin for many reserve-backed positions; its holder signs each leg opening)
-  reserve open     --market1 M.json --held KAS --lib GENESIS-tx.json --registry R-tx.json [--anchor FILE]
-                   [--dispute-period N] [--bond-bps N]   a dispute period of 600 DAA at the least: no reserve and no
-                   position of less is opened, given a leg or stated on
-  reserve deposit  --reserve FILE --amount KAS   its holder adds coins
-  reserve withdraw --reserve FILE [--amount KAS | --leave KAS] --prices FILE --t0 DAA   its holder states a withdrawal
-  reserve apply-note --reserve FILE --ledger-note FILE [--void]   a ledger note a position wrote, applied by anyone
-  reserve call     --reserve FILE --prices FILE --t0 DAA   a reserve below its lower level is called (a margin call)
-  reserve call-close --position FILE --call FILE   each position under the call closed at the call's prices
-  reserve call-end --reserve FILE --call FILE   a call ended where no row has a unit and every claim is paid
-  reserve back     --reserve FILE   a called reserve of a bilateral registry, holding what its claims ask, not called
-                   again (anyone)
-  reserve row      --reserve FILE --market M.json --expiry DAA --kind call|put --strike KAS [--remove [--by expiry|called]]
-                   an option series in the reserve's ledger
-  reserve expiry   --reserve FILE --market M.json (--price-note FILE --seed SEED | --expiry DAA)   an expiry's price
-                   in the ledger (`price write-expiry` writes its note)
-
-The Executor (carries trades and watches statements; it holds no position)
-  executor run     --dir DIR --reserve FILE --market M.json --registry R-tx.json --node URL --funder KEY [--submit]
-                   [--jobs keep,watch | all | apply,void,lapse,dismiss,notes,expire,liquidate,dispute,answer,match,take]
-                   [--every 10] [--rounds N] [--take-max KAS] [--bond-max KAS] [--price KAS | --price-file FILE]
-                   [--watch-bps N]   a loop: it reads the chain into DIR and does what is due (docs 15.17, 15.18).
-                   keep: applies, voids, lapses and dismisses statements, applies ledger notes, expires options;
-                   watch: disputes a statement whose end or row is wrong, or whose price is off the round's, and
-                   answers disputed ends and rows at once (a price asks a citation: by hand); liquidate: of the
-                   positions whose user or reserve's holder the funder is; take: offers worth taking, taken by the
-                   reserve's holder's own key (as `offer sweep`: not an Executor's act). --listen [--resync-daa 600]:
-                   one connection, subscribed to the DAA score and to the outputs of the registry's folder and the
-                   funder; a round where they change and every N DAA, nothing asked between rounds (in place of
-                   --every). The form is read from what is given: --reserve FILE this loop; `--keys` or `--watch-for`
-                   (or `--position`, `--statement`) the bilateral form's, below. One process serves one form
+Reserves (a reserve is one output that holds its owner's margin for each side it keeps behind it; the flags below,
+under \"A reserve on either side\")
+  reserve open     --form bilateral --market M.json --held KAS --lib GENESIS-tx.json --anchor FILE --registry R-tx.json
+                   [--bond-bps N]   a reserve of my own in a bilateral registry
+  reserve deposit  --reserve FILE --amount KAS   its owner adds to it
+  reserve withdraw --reserve FILE [--amount KAS]   its owner takes, at once, what it holds beyond what it keeps
+  reserve apply-note --note FILE --reserve FILE [--counter FILE] [--end]   a note an end wrote, applied to its reserve
+  reserve back     --reserve FILE   a called reserve that holds what its claims ask, not called again (anyone)
 
 Markets
   market create    --committee COMMITTEE.json --feed FEED.txt [--out M.json] [--term-daa N] [--idle-daa N]
@@ -209,49 +103,27 @@ Markets
                    [--liquidation-fee-bps N] [--keeper-fee-min KAS] [--carrier KAS]   a market of a committee's prices
   market check     --market M.json [--feed FEED.txt]   the wallet's check: the id, the feed text, the bounds, that the
                    market's committee began empty and that its spread leaves the tolerance a margin
-  market risk      --reserve FILE --market M.json --committee COMMITTEE.json --price KAS [--dir DIR]   before
-                   entering: who prices the market and with what at stake, and what a price moves under the reserve
   market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
-                   trade of trades.json says whether it is settled (100 DAA deep at --now-daa)
+                   trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa)
 
-Library, registry, fees
-  library create   [--copies 2] [--carrier 10] [--committee ID]   copies of each script under one covenant id. Every
-                   operation leaves the oracle fee (0.002 KAS) in the copy it used; with --committee the library has a
-                   fee pool for that committee's members
-  library copy     --lib GENESIS-tx.json --copy NAME [--count K]   K more copies of a script (8 a transaction; up to
-                   200, a transaction after another, with --submit): a script's copies are the operations of it one
-                   block takes (docs 15.20)
-  library check    --lib GENESIS-tx.json [--registry REGISTRY-tx.json]   whether a genesis wrote the family's scripts
-                   (a registry's: anchors) and nothing else
-  library status   --lib GENESIS-tx.json [--registry REGISTRY-tx.json] --node URL   the live copies of each script and
-                   the registry's anchors at the node this moment (one query)
-  registry create  --lib GENESIS-tx.json [--copies 4] [--carrier 5]   anchors under one covenant id: what orders and
-                   positions enter through
+The registry (the library of the live forms and its registry: `library create --form bilateral`, below)
   registry sync    --dir DIR --lib GENESIS-tx.json --registry REGISTRY-tx.json --node URL [--from-now | --catch-up]
-                   [--begin-from DIR] [--only KEY]   the folder DIR brought to the present: the files of what the
-                   registry's transactions made are written, and those of what was spent go to DIR/spent. A library
-                   of the 94 (or 93, 92 or 89) and its registry of bilateral anchors (`library create --form
-                   bilateral`): the copies of its scripts that stand in DIR/scripts, its anchors, and the bilateral
+                   [--begin-from DIR] [--market M.json ...]   the folder DIR of a bilateral registry brought to the
+                   present: the copies of the library's scripts that stand in DIR/scripts, its anchors, and the
                    objects rebuilt from the chain (orders, positions of a match, a taking or a hand-over, statements,
-                   disputes, offered sides), each held to its output's script; a match a trade (DIR/trades.jsonl); a
-                   match of a fee book at its clock, the later of its orders' landings as the chain read shows them
-                   (an order older than the reading searched for a day on from the other's); no --only;
-                   [--market M.json ...]: an order's file gets its terms where a match taught them or a market given,
-                   in one of its books, at a dispute period and bond rate known, hashes to them, else it is said as of
-                   terms not known here. The
-                   chain is followed from DIR/cursor.json as the reference's Indexer follows it: a block a
-                   reorganization takes out is undone first (what it wrote to DIR/undone, what it spent back from
-                   DIR/spent, its trade's line out) and read again where the new chain accepts it; a reading short
-                   of the node's present applies nothing past it; a contradiction or a pruned cursor stops it
-                   until --from-now or --begin-from. The node's list is held to the chain read: what landed after
-                   the reading and an object spent whose spender is not read yet are owed (OWED lines; read on),
-                   never put aside; an object goes to DIR/gone only where its spender is older than the chain read
-                   (an ALARM line). The count says how many objects are settled (100 DAA deep) and what is owed
-  registry read    --tx FILE --dir DIR [--registry REGISTRY-tx.json]   the folder after one transaction's file
-  fees sweep       --lib GENESIS-tx.json --node URL --funder KEY [--copy NAME]   the oracle fees gathered in a copy
-                   of a script, to the library's fee pool; the sender keeps a twentieth (its keeper fee)
-  fees pay         --lib GENESIS-tx.json --node URL --funder KEY --epoch-table T.json --signed-price FILE...   the fee
-                   pool paid to every member by its weight; the sender keeps a twentieth
+                   disputes, offered sides, reserves and their notes), each held to its output's script; a match a
+                   trade (DIR/trades.jsonl); a match of a fee book at its clock, the later of its orders' landings as
+                   the chain read shows them; an order's file gets its terms where a match taught them or a market
+                   given, in one of its books, at a dispute period and bond rate known, hashes to them, else it is
+                   said as of terms not known here. The chain is followed from DIR/cursor.json as the reference's
+                   Indexer follows it: a block a reorganization takes out is undone first (what it wrote to
+                   DIR/undone, what it spent back from DIR/spent, its trade's line out) and read again where the new
+                   chain accepts it; a reading short of the node's present applies nothing past it; a contradiction
+                   or a pruned cursor stops it until --from-now or --begin-from. The node's list is held to the chain
+                   read: what landed after the reading and an object spent whose spender is not read yet are owed
+                   (OWED lines; read on), never put aside; an object goes to DIR/gone only where its spender is older
+                   than the chain read (an ALARM line). The count says how many objects are settled (100 DAA deep)
+                   and what is owed
 
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]
@@ -277,13 +149,13 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
   price sign       --market M.json --price P (--t0 DAA | --node URL) --key MEMBER [--out FILE]   one signed price; a
                    second price for one time is refused (it is proof against the member)
   price check      --market M.json --epoch-table T.json --signed-price FILE... [--t0 DAA]   the price a set attests
-  price write      --statement FILE [--market M.json] [--leg N] --epoch-table1 T.json --signed-price1 F...
-                   a price note: the committee's price at the statement's time, written once (`statement answer`
-                   cites it)
+  price write      (--position FILE | --change FILE) [--leg N] --epoch-table1 T.json --signed-price1 F... [--t0 DAA]
+                   a price note: the committee's price at a time, written once under the library's id, of a
+                   position of the thin position family (`statement answer --price-note` cites a note); the loop of
+                   the live forms writes its own (`executor run --signed-prices`). --statement FILE, a statement of
+                   the 171-byte family: refused
   price cite       --price-note FILE   a citation of a price note and nothing else
   price reclaim    --price-note FILE   what the price note holds returns to its writer's key
-  price write-expiry --reserve FILE --market M.json --epoch-table1 T.json --signed-price1 F... [--t0 DAA]   the price
-                   note of an option's expiry (`reserve expiry` takes it)
   charge create    (--committee R.json [--member I] | --exit E.json) --signed-price T.json [--pay-to KEY|HEX|ADDR]
                    anyone, with the committee's bond: the key signed a FALSE price (the judge decides)
   charge stake     --committee COMMITTEE.json --value KAS [--owner KEY|HEX|ADDR]   a stake of the committee's judge
@@ -330,32 +202,43 @@ market's scale (or <n>s for base units). Object files are written by every build
 /// docs/NAMING-AUDIT.md 3.6).
 pub const LEGACY_HELP: &str = include_str!("legacy_help.txt");
 
-/// Every command of the main help (`kpf <object> <verb>`, or alone). Nothing else is dispatched: the help's test
-/// holds the help and this list to each other, and each name here to a command that takes the flags its line names.
+/// Every command of the main help (`kpf <object> <verb>`, or alone). Nothing else is dispatched but the refused
+/// commands of the 171-byte family (`REFUSED_171`): the help's test holds the help and this list to each other, and each
+/// name here to a command that takes the flags its line names.
 pub const COMMANDS: &[&str] = &[
     "buy", "sell", "book", "show", "help",
-    "position open", "position deposit", "position withdraw", "position close", "position liquidate", "position mark",
-    "position split", "position hand-over", "position merge", "position pay-owed",
-    "leg open", "leg cancel", "leg close", "leg net", "leg expire", "leg token-in", "leg token-out", "leg token-sold",
-    "leg vault-pay",
+    "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge",
+    "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",
-    "statement end-by-note", "statement kill",
-    "offer place", "offer take", "offer cancel", "offer sweep", "bid place", "bid hit", "bid match", "bid cancel",
-    "reserve open", "reserve deposit", "reserve withdraw", "reserve apply-note", "reserve call", "reserve call-close",
-    "reserve call-end", "reserve back", "reserve row", "reserve expiry",
+    "statement kill",
+    "offer place", "offer take", "offer cancel",
+    "reserve open", "reserve deposit", "reserve withdraw", "reserve apply-note", "reserve back",
     "executor run",
-    "market create", "market check", "market risk", "market candles",
-    "library create", "library copy", "library check", "library status",
-    "registry create", "registry sync", "registry read", "fees sweep", "fees pay",
+    "market create", "market check", "market candles",
+    "library create", "registry sync",
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
-    "price sign", "price check", "price write", "price cite", "price reclaim", "price write-expiry",
+    "price sign", "price check", "price write", "price cite", "price reclaim",
     "charge create", "charge stake", "charge contest", "charge answer", "charge decide", "charge settle",
     "charge hold-witness",
     "key create", "key address", "key sign", "key coins", "key send",
     "node utxos", "node status", "node daa", "node verify", "node submit", "node call", "node probe-seq-commit",
     "node probe-cite",
     "order place", "order match", "order cancel", "order refund", "offer refund",
+];
+
+/// The commands of the 171-byte family alone (a position with side A always in the position and side B always behind a
+/// reserve, its reserve, notes, bids, offers, calls, options, token legs, marks and parts, its library and its
+/// registry), moved to `contracts/legacy/` by the founder's decision of 7 December 2026: each answers one REFUSED line
+/// (`entrance::legacy_171`), as every other command does where it is given a file or a flag of that family. A reserve
+/// of the 249 form given to `reserve call`, `call-close` or `call-end` is answered by its own refusal.
+pub const REFUSED_171: &[&str] = &[
+    "position open", "position mark", "position split", "position pay-owed",
+    "leg open", "leg cancel", "leg close", "leg expire", "leg token-in", "leg token-out", "leg token-sold", "leg vault-pay",
+    "statement end-by-note", "offer sweep", "bid place", "bid hit", "bid match", "bid cancel",
+    "reserve call", "reserve call-close", "reserve call-end", "reserve row", "reserve expiry",
+    "market risk", "library copy", "library check", "library status", "registry create", "registry read", "fees sweep",
+    "fees pay", "price write-expiry",
 ];
 
 /// The earlier families' commands, each under `kpf legacy`.
@@ -378,7 +261,9 @@ pub const LEGACY_COMMANDS: &[&str] = &[
     "change-settle", "change-dispute", "change-lapse", "change-late", "take-answer",
 ];
 
-/// The two forms of a position, as its file says.
+/// The two forms a file is read as: of the live kinds (a bilateral object's file: both margins in the position, or a
+/// side behind its own reserve, its file saying `either` too), or of the 171-byte family, which is refused (every file
+/// that is not a bilateral object's).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
     Bilateral,
@@ -403,7 +288,7 @@ fn form_of(a: &Args, flag: &str) -> Result<Form, String> {
 
 /// The commands of the book and of a position at will, each one transaction: sent again where the node refused the
 /// transaction for an output another transaction spent (docs 15.20).
-const AGAIN: [&str; 14] = ["buy", "sell", "offer place", "offer take", "offer cancel", "bid place", "bid hit", "bid cancel", "bid match", "position hand-over", "leg net", "position deposit", "library copy", "fees sweep"];
+const AGAIN: [&str; 8] = ["buy", "sell", "offer place", "offer take", "offer cancel", "position hand-over", "leg net", "position deposit"];
 
 /// Runs one invocation (without the program name); prints to stdout.
 pub fn run(argv: &[String]) -> Result<(), String> {
@@ -414,10 +299,7 @@ pub fn run(argv: &[String]) -> Result<(), String> {
     // (A copy of a script is one output, spent once a block, and two commands that look at one moment may take
     // the same one. A command that found its copy at the node finds another: three times at the most. One given
     // its copy as a file is not sent again: its files are what it was told.)
-    // (`library copy` of more copies than a transaction writes sends several and tries each again itself: the whole
-    // of it again would write what it wrote twice.)
-    let several = a.command == "library copy" && a.get("count").and_then(|c| c.parse::<i64>().ok()).is_some_and(|c| c > 8);
-    let again = a.has("submit") && a.has("node") && !a.has("script") && !several && AGAIN.contains(&a.command.as_str());
+    let again = a.has("submit") && a.has("node") && !a.has("script") && AGAIN.contains(&a.command.as_str());
     // (The commands of bilateral positions that send one transaction, the same way.)
     let again = again || (a.has("submit") && a.has("node") && !a.has("script") && bilateral_cmds::AGAIN.contains(&a.command.as_str()));
     let (mut tried, mut fresh) = (0, false);
@@ -528,7 +410,8 @@ fn run_one(a: &Args) -> Result<(), String> {
     if cmd == "legacy" {
         return Err("kpf legacy COMMAND: `kpf legacy help` lists the earlier families' commands".into());
     }
-    if !COMMANDS.contains(&cmd) {
+    let refused = REFUSED_171.contains(&cmd);
+    if !COMMANDS.contains(&cmd) && !refused {
         return Err(if args::OBJECTS.contains(&cmd) {
             format!("`kpf {cmd}` needs a verb (try `kpf help`)")
         } else {
@@ -540,80 +423,37 @@ fn run_one(a: &Args) -> Result<(), String> {
     if let Some(r) = either_cmds::route(cmd, a) {
         return r;
     }
+    // (The 171-byte family, moved to contracts/legacy/ on 7 December 2026: its own commands, and every command given a
+    // file or a flag of it, answer one REFUSED line.)
+    if refused {
+        return Err(entrance::legacy_171(&format!("`{cmd}`")));
+    }
+    let of_171 = |flag: &str| -> Result<bool, String> { Ok(form_of(a, flag)? == Form::ReserveBacked) };
     match cmd {
-        // The one entrance (docs/DESIGN-SWITCHES.md, Part A): `--reserve FILE` a reserve-backed position under that
-        // reserve; without it a bilateral position.
-        "buy" | "sell" if a.has("reserve") => {
-            // (`--into FILE`: what the order was handed is then merged into the user's own position: docs 15.25.)
-            let since = std::time::SystemTime::now();
-            reserve_cmds::trade_cmd(a, cmd == "buy")?;
-            reserve_cmds::into_after(a, since)
-        }
+        // The one entrance (docs/DESIGN-SWITCHES.md, Part A): `--reserve MY-RESERVE.json` my side behind my own reserve
+        // of the 249 form (`either_cmds::route`); without it my side in the position.
+        "buy" | "sell" if a.has("reserve") => refuse_171(|| either_cmds::trade_flags(a), "`buy` or `sell` with this --reserve (not a reserve of the 249 form)"),
         "buy" | "sell" => bilateral_cmds::trade_cmd(a, cmd == "buy"),
-        // (One book of both forms; `--form` narrows.)
+        // (One book of every kind; `--form` narrows.)
         "book" => entrance::book_cmd(a),
-        "show" => match form_of(a, "object")? {
-            Form::ReserveBacked => reserve_cmds::show_cmd(a),
-            Form::Bilateral => bilateral_cmds::show_cmd(a),
-        },
+        "show" if of_171("object")? => Err(entrance::legacy_171("`show` of this file")),
+        "show" => bilateral_cmds::show_cmd(a),
 
-        // Positions: the form is read from the file.
-        "position open" => reserve_cmds::open_cmd(a),
-        "position deposit" => match form_of(a, "position")? {
-            Form::ReserveBacked => reserve_cmds::deposit_cmd(a),
-            Form::Bilateral => bilateral_cmds::deposit_cmd(a),
-        },
-        "position withdraw" => match form_of(a, "position")? {
-            Form::ReserveBacked => reserve_cmds::withdraw_cmd(a),
-            Form::Bilateral => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_WITHDRAW),
-        },
-        "position close" => match form_of(a, "position")? {
-            Form::ReserveBacked => reserve_cmds::close_cmd(a),
-            // (`--both`: both sides sign an end with no price.)
-            Form::Bilateral if a.has("both") => bilateral_cmds::close_cmd(&without(a, "both")),
-            Form::Bilateral => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_CLOSE),
-        },
-        "position liquidate" => match form_of(a, "position")? {
-            Form::ReserveBacked => reserve_cmds::liquidate_cmd(a),
-            Form::Bilateral => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE),
-        },
-        "position mark" => reserve_cmds::kind_cmd(a, "position mark"),
-        "position split" => reserve_cmds::kind_cmd(a, "position split"),
-        "position hand-over" => match form_of(a, "position")? {
-            Form::ReserveBacked => reserve_cmds::hand_over_cmd(a),
-            Form::Bilateral => bilateral_cmds::hand_over_cmd(a),
-        },
-        "position merge" => match form_of(a, "position")? {
-            // (`--net`: one merge after another, the legs of one market netted after each, by the user's key.)
-            Form::ReserveBacked if a.has("net") => reserve_cmds::merge_net_cmd(&without(a, "net")),
-            Form::ReserveBacked => reserve_cmds::merge_cmd(a),
-            Form::Bilateral => bilateral_cmds::merge_cmd(a),
-        },
-        "position pay-owed" => reserve_cmds::pay_owed_cmd(a),
+        // Positions: the kind is read from the file.
+        "position deposit" | "position withdraw" | "position close" | "position liquidate" | "position hand-over" | "position merge" | "leg net" if of_171("position")? => Err(entrance::legacy_171(&format!("`{cmd}` of this position"))),
+        "position deposit" => bilateral_cmds::deposit_cmd(a),
+        "position withdraw" => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_WITHDRAW),
+        // (`--both`: both sides sign an end with no price.)
+        "position close" if a.has("both") => bilateral_cmds::close_cmd(&without(a, "both")),
+        "position close" => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_CLOSE),
+        "position liquidate" => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE),
+        "position hand-over" => bilateral_cmds::hand_over_cmd(a),
+        "position merge" => bilateral_cmds::merge_cmd(a),
+        "leg net" => bilateral_cmds::net_cmd(a),
 
-        "leg open" => reserve_cmds::leg_open_cmd(a),
-        "leg cancel" => reserve_cmds::leg_cancel_cmd(a),
-        "leg close" => reserve_cmds::leg_close_cmd(a),
-        "leg net" => match form_of(a, "position")? {
-            Form::ReserveBacked => reserve_cmds::net_cmd(a),
-            Form::Bilateral => bilateral_cmds::net_cmd(a),
-        },
-        "leg expire" => reserve_cmds::leg_expire_cmd(a),
-        "leg token-in" => reserve_cmds::token_in_cmd(a),
-        "leg token-out" => reserve_cmds::kind_cmd(a, "leg token-out"),
-        "leg token-sold" => reserve_cmds::kind_cmd(a, "leg token-sold"),
-        "leg vault-pay" => reserve_cmds::vault_pay_cmd(a),
-
-        // Statements: the form is read from the file.
+        // Statements: the kind is read from the file.
         "statement apply" | "statement dispute" | "statement answer" | "statement lapse" | "statement void" | "statement dismiss" => match form_of(a, "statement")? {
-            Form::ReserveBacked => match cmd {
-                "statement apply" => reserve_cmds::apply_cmd(a),
-                "statement dispute" => reserve_cmds::dispute_cmd(a),
-                "statement answer" => reserve_cmds::answer_cmd(a),
-                "statement lapse" => reserve_cmds::lapse_cmd(a),
-                "statement void" => reserve_cmds::void_cmd(a),
-                _ => reserve_cmds::dismiss_cmd(a),
-            },
+            Form::ReserveBacked => Err(entrance::legacy_171(&format!("`{cmd}` of this statement"))),
             Form::Bilateral => match cmd {
                 "statement apply" => bilateral_cmds::apply_cmd(a),
                 "statement dispute" => bilateral_cmds::dispute_cmd(a),
@@ -623,13 +463,12 @@ fn run_one(a: &Args) -> Result<(), String> {
                 _ => bilateral_cmds::lapse_cmd(a, true),
             },
         },
-        "statement end-by-note" => reserve_cmds::end_by_note_cmd(a),
         "statement kill" => {
             // (The flags first: the help's test stops here, before a file is read.)
             ocmds::only(a, &["statement", "tx", "force", "daa"])?;
             let net = cmds::network(a)?;
             let deadline = match form_of(a, "statement")? {
-                Form::ReserveBacked => reserve_cmds::statement_deadline(a, net)?,
+                Form::ReserveBacked => return Err(entrance::legacy_171("`statement kill` of this statement")),
                 Form::Bilateral => bilateral_cmds::statement_deadline(a.need("statement")?, net)?,
             };
             ocmds::kill_cmd(a, deadline)
@@ -640,57 +479,29 @@ fn run_one(a: &Args) -> Result<(), String> {
         "order cancel" => bilateral_cmds::cancel_cmd(a, true),
         "order refund" => bilateral_cmds::cancel_cmd(a, false),
 
-        // Offers: the form is read from the file (`--position` of a placement, `--offer` of the rest).
-        "offer place" => match form_of(a, "position")? {
-            Form::ReserveBacked => reserve_cmds::offer_place_cmd(a),
-            Form::Bilateral => bilateral_cmds::offer_place_cmd(a),
-        },
-        "offer take" => match form_of(a, "offer")? {
-            Form::ReserveBacked => reserve_cmds::offer_take_cmd(a),
-            Form::Bilateral => bilateral_cmds::offer_take_cmd(a),
-        },
-        "offer cancel" => match form_of(a, "offer")? {
-            Form::ReserveBacked => reserve_cmds::offer_cancel_cmd(a),
-            Form::Bilateral => bilateral_cmds::offer_end_cmd(a, true),
-        },
+        // Offers: the kind is read from the file (`--position` of a placement, `--offer` of the rest).
+        "offer place" if of_171("position")? => Err(entrance::legacy_171("`offer place` of this position")),
+        "offer place" => bilateral_cmds::offer_place_cmd(a),
+        "offer take" | "offer cancel" if of_171("offer")? => Err(entrance::legacy_171(&format!("`{cmd}` of this offer"))),
+        "offer take" => bilateral_cmds::offer_take_cmd(a),
+        "offer cancel" => bilateral_cmds::offer_end_cmd(a, true),
         "offer refund" => bilateral_cmds::offer_end_cmd(a, false),
-        "offer sweep" => reserve_cmds::offer_sweep_cmd(a),
-        "bid place" => reserve_cmds::bid_place_cmd(a),
-        // (With `--offer`: the offered position is sold into the bid by its user; without, a position.)
-        "bid hit" if a.has("offer") => reserve_cmds::match_cmd(a),
-        "bid hit" => reserve_cmds::bid_hit_cmd(a),
-        "bid match" => reserve_cmds::match_cmd(a),
-        "bid cancel" => reserve_cmds::bid_cancel_cmd(a),
 
-        "reserve open" => reserve_cmds::reserve_open_cmd(a),
-        "reserve deposit" => reserve_cmds::reserve_deposit_cmd(a),
-        "reserve withdraw" => reserve_cmds::reserve_withdraw_cmd(a),
-        "reserve apply-note" => reserve_cmds::reserve_apply_note_cmd(a),
-        "reserve call" => reserve_cmds::reserve_call_cmd(a),
-        "reserve call-close" => reserve_cmds::call_close_cmd(a),
-        "reserve call-end" => reserve_cmds::reserve_call_end_cmd(a),
-        "reserve back" => crate::ocmds::only(a, &["reserve", "script"]).and(Err("`reserve back` is of a reserve of a bilateral registry: --reserve FILE of that form".into())),
-        "reserve row" => reserve_cmds::reserve_row_cmd(a),
-        "reserve expiry" => reserve_cmds::reserve_expiry_cmd(a),
+        // (A reserve of the 249 form is served by `either_cmds::route`; any other file is refused: a reserve of the
+        // 171-byte family.)
+        "reserve open" => refuse_171(|| either_cmds::reserve_flags(cmd, a), "`reserve open` with no --form bilateral"),
+        "reserve deposit" | "reserve withdraw" | "reserve apply-note" | "reserve back" => refuse_171(|| either_cmds::reserve_flags(cmd, a), &format!("`{cmd}` of this file (not a reserve or a note of the 249 form)")),
 
         "executor run" => executor_run(a),
 
         "market create" => ccmds::market_cmd(a),
         "market check" => ccmds::check_cmd(a),
-        "market risk" => reserve_cmds::market_risk_cmd(a),
         "market candles" => reserve_cmds::candles_cmd(a),
 
         "library create" if a.get("form") == Some("bilateral") => bilateral_cmds::lib_cmd(&without(a, "form")),
-        "library create" if a.has("form") => Err("--form is bilateral, or left out".into()),
-        "library create" => tcmds::lib_create_cmd(a),
-        "library copy" => tcmds::lib_copy_cmd(a),
-        "library check" => tcmds::lib_check_cmd(a),
-        "library status" => tcmds::lib_status_cmd(a),
-        "registry create" => tcmds::registry_create_cmd(a),
+        "library create" if a.has("form") => Err("--form is bilateral".into()),
+        "library create" => Err(entrance::legacy_171("`library create` with no --form (the default library)")),
         "registry sync" => xcmds::registry_sync_cmd(a),
-        "registry read" => reserve_cmds::registry_read_cmd(a),
-        "fees sweep" => tcmds::fee_sweep_cmd(a),
-        "fees pay" => tcmds::fee_pay_cmd(a),
 
         "committee create" => ccmds::committee_create_cmd(a),
         "committee check" => ccmds::committee_check_cmd(a),
@@ -710,7 +521,6 @@ fn run_one(a: &Args) -> Result<(), String> {
         "price write" => ncmds::note_write_cmd(a),
         "price cite" => ncmds::note_cite_cmd(a),
         "price reclaim" => ncmds::note_reclaim_cmd(a),
-        "price write-expiry" => reserve_cmds::price_write_expiry_cmd(a),
         "charge create" => ccmds::charge_cmd(a),
         "charge stake" => ccmds::judge_stake_cmd(a),
         "charge contest" => ccmds::charge_contest_cmd(a),
@@ -736,22 +546,30 @@ fn run_one(a: &Args) -> Result<(), String> {
     }
 }
 
+/// The one line of the 171-byte family (`entrance::legacy_171`), where the same command of a live kind takes the
+/// arguments: whatever flags are given, the refusal; under the help's flag check alone the live kind's flags are held
+/// first (`check`), so that its line of the help is held to its parser.
+fn refuse_171(check: impl FnOnce() -> Result<(), String>, what: &str) -> Result<(), String> {
+    if args::FLAG_CHECK.with(|c| c.get()) {
+        check()?;
+    }
+    Err(entrance::legacy_171(what))
+}
+
 /// `executor run` (docs/DESIGN-SWITCHES.md, A.4): a reserve's folder (`--reserve FILE`) is the reserve-backed loop; the
 /// keys' positions (`--keys`, `--watch-for`) or one file (`--position`, `--statement`, whose form is read from it) the
 /// bilateral. Both forms in one process are not built: two are run.
 fn executor_run(a: &Args) -> Result<(), String> {
     let hint = FORM_HINT.with(|c| c.get());
-    let bilateral = ["keys", "watch-for", "position", "statement"].iter().any(|f| a.has(f));
-    if bilateral && a.has("reserve") {
-        return Err("REFUSED: one `executor run` serves one form: --reserve FILE the reserve-backed duties of a reserve's folder, --keys or --watch-for (or --position, --statement) the bilateral ones. One round over both forms is not built (docs/DESIGN-SWITCHES.md, \"As built, Part A\"): run one of each".into());
-    }
+    // (The loop of a reserve's folder was the 171-byte family's, moved to contracts/legacy/ on 7 December 2026. The
+    // loop of the live kinds is the one below: it watches a side behind a reserve with no --reserve.)
     if a.has("reserve") || hint == Some(Form::ReserveBacked) {
-        return reserve_cmds::executor_run_cmd(a);
+        return Err(entrance::legacy_171("`executor run --reserve` (the loop of a reserve's folder)"));
     }
     if hint.is_none() {
         for flag in ["position", "statement"] {
             if a.has(flag) && form_of(a, flag)? == Form::ReserveBacked {
-                return Err(format!("--{flag} is a file of a reserve-backed position: its statements are kept and watched by the reserve's loop (`executor run --dir DIR --reserve FILE ...`)"));
+                return Err(entrance::legacy_171(&format!("`executor run --{flag}` of this file")));
             }
         }
     }
@@ -769,12 +587,12 @@ fn without(a: &Args, name: &str) -> Args {
 fn sign(a: &Args) -> Result<(), String> {
     match FORM_HINT.with(|c| c.get()) {
         Some(Form::Bilateral) => return bilateral_cmds::cosign_cmd(a),
-        Some(_) => return reserve_cmds::cosign_cmd(a, &serde_json::Value::Null),
+        Some(_) => return Err(entrance::legacy_171("`key sign` of this transaction")),
         None => {}
     }
     match a.get("tx").map(files::read_json) {
         Some(Ok(v)) if v["format"].as_str() == Some(tcmds::THIN_PARTIAL) => tcmds::cosign_cmd(a, &v),
-        Some(Ok(v)) if v["format"].as_str() == Some(reserve_cmds::POSITION_PARTIAL) => reserve_cmds::cosign_cmd(a, &v),
+        Some(Ok(v)) if v["format"].as_str() == Some(reserve_cmds::POSITION_PARTIAL) => Err(entrance::legacy_171("`key sign` of this transaction")),
         Some(Ok(v)) if v["format"].as_str() == Some(bilateral_cmds::BILATERAL_PARTIAL) => bilateral_cmds::cosign_cmd(a),
         _ => ocmds::cosign_cmd(a),
     }

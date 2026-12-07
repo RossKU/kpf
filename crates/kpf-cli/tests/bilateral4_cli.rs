@@ -23,7 +23,7 @@ fn the_offered_side_at_the_command_line() {
     let mut h = H::new("offer");
     let (funder, a, b, c, d, m0) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"), h.key("d"), h.key("member0"));
     let help = h.ok(&["help"]);
-    for cmd in ["offer place", "offer take", "offer cancel", "offer refund", "book             --form bilateral", "the fourteen, five twins of a holding fee and the nineteen of a reserve"] {
+    for cmd in ["offer place", "offer take", "offer cancel", "offer refund", "book             --form bilateral", "the 75 scripts every library wrote first"] {
         assert!(help.contains(cmd), "the help has no {cmd}");
     }
     // The committee: empty, then with a member of 5,000 KAS.
@@ -125,7 +125,7 @@ fn the_offered_side_at_the_command_line() {
     let out = h.ok(&["book", "--form", "bilateral", "--dir", &dir, "--market", &m1, "--committee", &empty]);
     assert!(out.contains("NOT RANKED") && !out.split("BIDS").next().unwrap_or_default().contains("an offered side"), "{out}");
     let err = h.fail(&["book", "--form", "reserve-backed", "--dir", &dir, "--market", &m1]);
-    assert!(err.contains("a reserve-backed book is of a reserve: give --reserve FILE"), "{err}");
+    assert!(err.contains("REFUSED: `book --reserve` or `book --form reserve-backed`") && err.contains("is of the 171-byte family") && err.contains("contracts/legacy/"), "{err}");
 
     // (e) Refused even with --force: a broken position, a max delay of 40, a committee below the line or not given.
     let broken = h.p("broken.json");

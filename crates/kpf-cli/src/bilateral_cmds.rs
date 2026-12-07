@@ -56,12 +56,13 @@ of both forms read the form from the file; these are the bilateral form's flags
     a block counts; --fee-rate N pays N instead; a fee above --fee-max KAS (1 KAS where it is not said) is refused
     unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
     counts at --fee-rate (the relay floor of 100 where it is not said).
-  library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   a library of the default
-                   library's 75 scripts, the fourteen, five twins of a holding fee and the nineteen of a reserve
-                   on either side (123, a second take and a second take of a fee; 12 KAS a copy unless --carrier),
-                   and a bilateral registry
-                   of it, anchors of tag 28 (with --lib: a registry of that library alone). It has no fee pool: the
-                   oracle fee of each operation stays in the copy it used
+  library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   the library of the live
+                   kinds: the 75 scripts every library wrote first (the 171-byte family's fifty-seven among them, as
+                   written, in legacy since 7 December 2026: no command spends them), the nineteen of both margins in
+                   the position and the twenty-eight of a side behind its own reserve (122, a second take and a
+                   second take of a fee; 12 KAS a copy unless --carrier), and a bilateral registry of it, anchors of
+                   tag 28 (with --lib: a registry of that library alone). It has no fee pool: the oracle fee of each
+                   operation stays in the copy it used
   buy | sell       --dir DIR --market M.json --units N --price KAS | --at-market [--slippage 3] --margin KAS
                    (--lib GENESIS-tx.json | --anchor FILE) --registry REGISTRY-tx.json [--counter-margin-bps N]
                    [--margin-cap-bps N] [--dispute-period 600] [--bond-bps 1000] [--market-only] [--committee FILE]
@@ -192,9 +193,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    at the most where none is shorter; a larger one refused unless --force); a duty that failed is
                    tried again 5 DAA on, the pause doubling to 40; nothing asked between rounds; the load's line in
                    DIR/node-load.txt. --sync-dir: the registry's folder kept as `registry sync` keeps it, on the same
-                   connection (a reserve-backed registry's, or a bilateral one's: then the keys' positions it learns
-                   from the chain, a match's or a taking's, are watched from the next round on, and the markets of
-                   --feed-log MARKET=FILE named by their files give its orders their terms). What that folder owes
+                   connection (a bilateral registry's; that of the default library, the 171-byte family's, is refused):
+                   the keys' positions it learns from the chain, a match's or a taking's, are watched from the next
+                   round on, and the markets of --feed-log MARKET=FILE named by their files give its orders their
+                   terms. What that folder owes
                    (what landed after its reading, a spender not read yet, an output not rebuilt) is an alarm every
                    round, and what landed after its reading is read on in a round soon, the pause doubling from 5 to
                    40 DAA. Its liquidations are not waited for: a later round kills one that did not land.
