@@ -473,6 +473,10 @@ name = "auditIR7_rebuildD"
 path = "tests/auditIR7_rebuildD.rs"
 
 [[test]]
+name = "auditIR8_rebuildD"
+path = "tests/auditIR8_rebuildD.rs"
+
+[[test]]
 name = "par_script"
 path = "tests/par_script.rs"
 
