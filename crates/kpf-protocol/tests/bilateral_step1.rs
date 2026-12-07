@@ -1477,7 +1477,8 @@ fn bilateral_library() {
     assert_eq!(bilateral_lib_names().len(), 124);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
-    let funds = vec![fund(xk(&w.f), 50)];
+    // (2,000 KAS: with the feature `legacy` the default library writes the thin family's twenty-six too. Review IR10-8.)
+    let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund(xk(&w.f), 50) }];
     let (g, _) = kpf_protocol::thin_build::lib_genesis(1, 10 * KAS as u64, w.payer(&w.f, &funds)).expect("a default library");
     let names: Vec<&str> = kpf_protocol::thin_build::lib_scripts(&g.tx, 6_000).iter().map(|s| s.s).collect();
     assert!(BILATERAL.iter().all(|n| !names.contains(n)), "a default library holds none of the five");

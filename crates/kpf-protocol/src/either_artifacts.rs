@@ -2,13 +2,13 @@
 //! checked by `kpf-artifacts`; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): a list of their own.
 //!
 //! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/either/manifest.json:
-//! `KpfResOpenBilateral` 771, `KpfOrderPlaceBehind` 948, `KpfOrderCancelBehind` 1,772, `KpfResTakeLeg` 3,612,
-//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,486, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
+//! `KpfResOpenBilateral` 771, `KpfOrderPlaceBehind` 948, `KpfOrderCancelBehind` 1,457, `KpfResTakeLeg` 3,612,
+//! `KpfOrderMatchBehind` 4,145, `KpfBiStateBehind` 2,486, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
 //! 1,703, `KpfResApplyLeftBilateral` 4,760, `KpfResWithdrawBilateral` 2,020, `KpfBiDepositBehind` 589,
 //! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,183, `KpfBiAnswerCloseLegsBehind` 2,961,
 //! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 7,136,
 //! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,765,
-//! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 8,227,
+//! `KpfOrderMatchBehindFee` 4,284, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 8,227,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side
 //! `KpfBiHandOverBehind` 2,705, `KpfOfferTakeBehind` 3,069; of a called reserve `KpfResCallPayBilateral` 3,148; of a mark `KpfBiAnswerWithdrawBehind` 2,504 and `KpfBiApplyWithdrawBehind` 4,937
 //! (docs/DESIGN-MARK-LIVE.md, "As built, step 1", which changed `KpfBiStateBehind` too: it takes kind 2).
@@ -23,7 +23,11 @@
 //! root and the counter claim's to be a claim's; and the corrections of review IR9 (docs/RESEARCH-RESERVE-EXPOSURE.md,
 //! "As built, the corrections of review IR9") five: the cancel (an order that names a reserve firm 1,200 DAA after it
 //! landed, its reserve shown and its output 40 DAA unspent; refunded by anyone only once idle), the two takes (the
-//! counter margin at most the maintenance), and the match's two by the take's address.
+//! counter margin at most the maintenance), and the match's two by the take's address; and the corrections of review
+//! IR10 (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR10") three: the match's two (their
+//! own copy and each take's 20 DAA unspent; and the firm end of an order that names a reserve, its owner's cancel or
+//! anyone's refund at its expiry, in a copy of its book's match beside a copy of the take, each 40 DAA unspent) and the
+//! cancel (of an order of a side in the position alone, as before the firm order).
 //! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;

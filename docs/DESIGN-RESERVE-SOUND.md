@@ -1275,11 +1275,17 @@ their code `f85c4f86…a7ea`; all 122, `d03f12db…17b8`; its genesis of one cop
 the exposure rule's corrections changes the 249 form's scripts: merged, the second and the genesis's lines move with
 them, and the first and the 183 manifest stay. Merged with the corrections of review IR9: the 249 manifest
 `dbd7d9d7…b574`, its `SHA256SUMS` `09660bd8…896f`; all 122, `c067902c…05ba`; the genesis `71293c39…8e13`, 11,663 bytes,
-storage mass 476,328 as before; the registry `481e2747…d966`.) (With `P_PRICE` the shared `KpfStmtDisputePoint`
+storage mass 476,328 as before; the registry `481e2747…d966`. With the corrections of review IR10
+(docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR10"): the 249 manifest `7693b2fd…d8ea`, its
+`SHA256SUMS` `e195058e…561c`; all 122, `d6e478a6…a2d1`; the genesis, two copies more, `8d427664…8a24`, 11,837 bytes,
+storage mass 483,601; the registry `b34af074…aea9`.) (With `P_PRICE` the shared `KpfStmtDisputePoint`
 moves the default manifest, the first 94, all 122, the genesis and the registry again, and the roll one epoch back the
 committee's manifest: `docs/RESEARCH-COMMITTEE-ONCHAIN.md`, section 10.6. Marks on the live forms, step 1, move the 249
 manifest, the whole library, the genesis and the registry again: docs/DESIGN-MARK-LIVE.md, "As built, step 1"; the two
-merged, "As built, merged with P_PRICE" there.)
+merged, "As built, merged with P_PRICE" there; the live t0 fix below. Merged with the corrections of review
+IR10 on top of all of them: the 249 manifest `aa9adc72…bf3e`, its `SHA256SUMS` `cc0ad4f0…c32e`; all 124,
+`c36641d4…a760`; the genesis, the two copies more, `4f125ac3…f9ad`, 12,011 bytes, storage mass 490,874 at 11 KAS a
+copy; the registry `b18c73d8…516d`; the tool's least copy 13 KAS, by its rule for 136 outputs.)
 
 ### The tool
 

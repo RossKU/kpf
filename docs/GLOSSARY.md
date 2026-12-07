@@ -101,7 +101,7 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **charge**, **verdict**, **unbonding stake** | 告発、裁定、解除中のステーク | The accusation that a member signed a false price; the judge's decision; a member's stake on its way out |
 | **library**, **script copy**, **registry**, **anchor**, **object**, **terms** | ライブラリ、スクリプトのコピー、登録簿、アンカー、オブジェクト、条件 | Every script copy under one covenant id; one output of a script; the genesis of anchors orders and positions enter through; one of its entry points; any state output; what two orders must share |
 | **cover** | 保証 | A reserve's insurance product: research only, not built |
-| **`bilateral`** | | Was the cargo feature of the bilateral form. Since `DESIGN-SWITCHES.md` Part A every build serves both forms; the name stays an empty feature of `kpf-artifacts` alone, because the pinned bilateral manifest's line "regenerate" names it |
+| **`bilateral`** | | Was the cargo feature of the bilateral form. Since `DESIGN-SWITCHES.md` Part A every build serves both forms (today the three kinds of position; the reserve-backed form is legacy); the name stays an empty feature of `kpf-artifacts` alone, because the pinned bilateral manifest's line "regenerate" names it |
 
 ## The commands
 
@@ -147,14 +147,14 @@ position, as `KpfOfferPlaceBilateral`), `HoldingFee` and `Fee` (a holding fee), 
 Where the vocabulary did not decide, the choice was made by the audit's order (KOB's word; the approval of
 22 November; a CEX user's plain word; a coined word last):
 
-- **An eighteenth object, `market`** (`market create`, `check`, `risk`, `candles`): the market file is neither a
+- **An eighteenth object, `market`** (`market create`, `check`, `candles`; `risk` legacy, refused): the market file is neither a
   committee's nor a reserve's, and "market" is KOB's and every exchange's word. `fees` is plural as in section 4.
 - **The earlier families under `kpf legacy`**, keeping their own names (`kpf legacy c-trim`): they are frozen, their
   tests are not run, and their words are of their day. The help's flags were corrected to what the parser takes
   (`--window-daa`, `--quiet-daa`, `--account` of `x-*`, `--min-counter-margin`), and `c-account` is dispatched as
   `c-position`, the name its help already gave.
 - **One verb for both forms reads the form from the file** (a bilateral object's file holds its state under the key
-  `bilateral`). Where the two forms' commands took different flags, one was chosen: `position hand-over --price` (was
+  `bilateral`; a file of the reserve-backed form, legacy, is refused). Where the two forms' commands took different flags, one was chosen: `position hand-over --price` (was
   `--paid`; on a position of 249 bytes `--paid KAS` stands again, for what a leaver behind is paid into its reserve by
   its note, a leaver in the position having its margin back), `leg net --legs I,J` (was `--leg N --with N`),
   `position merge --position F --with F` (was `--account
@@ -195,7 +195,7 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   shortest dispute period watched at the most, 600 DAA where none is shorter, a larger one refused unless `--force`;
   not `--fallback-daa`, which is a market's term); `--every N` of `node daa --listen` (a line `score S` where the
   score passes a multiple of N); `--sync-dir DIR --sync-registry REGISTRY-tx.json` with `--lib` on the watch's loop
-  (the folder `registry sync` keeps, on the loop's connection, of a reserve-backed registry or of a bilateral one:
+  (the folder `registry sync` keeps, on the loop's connection, of a bilateral registry; of a reserve-backed one (legacy) no more:
   what the runs call the **Indexer**, with `market candles`; of a bilateral registry the loop **learns** from it the
   watched keys' new positions, each said "newly watched"); the **slow round** (a round that reads everything again
   where nothing asked one); a **slow poll** (where the node notifies no outputs: the chain read every half slow
@@ -221,10 +221,10 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
 - **The one entrance** (`DESIGN-SWITCHES.md`, Part A, 3 December 2026): `--reserve FILE` on `buy` and `sell` is the
   first switch (none: a bilateral position); `--fee-bps N` the second, with one meaning wherever it is taken ("this
   side pays its counterparty N basis points of the entry's notional a day", two decimals, turned to a unit's fee and
-  rounded down once): on `leg open`, on `buy` and `sell` with a reserve (the most a leg taken pays, of the price it is
-  taken at), and on `bid place` in place of `--fee-max-a-unit` (turned at the bid's price; `--fee-a-unit KAS` the exact
-  form there as on `leg open`). `--rest` of a bilateral `buy` places what is left as the user's order at the limit.
-  `book --form any`, the default, lists both forms; `--reserve FILE` may be given more than once. `executor run`
+  rounded down once): on `buy`, `sell` and `order place`, with a reserve or without (an order of a fee book); on `leg
+  open` and on `bid place` (in place of `--fee-max-a-unit`, turned at the bid's price; `--fee-a-unit KAS` the exact form
+  there as on `leg open`) (legacy: both are of the 171-byte family, refused). `--rest` of a bilateral `buy` places what is left as the user's order at the limit.
+  `book --form any`, the default, lists the live kinds (`--form reserve-backed` is legacy, refused); `--reserve FILE` may be given more than once. `executor run`
   serves one form a process, read from what it is given.
 - **Batch 2, with the next library** (`NAMING-AUDIT.md` 10): every current script's file, contract and entries
   (`KpfTChange` is `KpfStmtState`, `KpfTCStep` is `KpfResCallClose` and its `step` is `close`, `KpfSlot` is

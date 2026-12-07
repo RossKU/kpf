@@ -21,11 +21,14 @@ position be merged across markets (11, 12, 31, 32). A side in the position of ta
 (direction above 20) and brings a margin above nothing; a side behind brings no margin, and its margin field holds a
 least (`BEHIND_LEAST`, 1 KAS) for each position it may still enter.
 
-**The cancel.** `cancel`: the owner signs, paid all at its index. `refund`: anyone after the expiry (or 90 days idle),
-the sender keeping one min fill's share of the tip. An order of a side in the position is the one object of its id
-spent, and none stays.
+**The cancel.** `KpfOrderCancelBehind` ends an order of a side in the position: `cancel`, the owner signs, paid all at
+its index; `refund`, anyone after the expiry (or 90 days idle), the sender keeping one min fill's share of the tip. The
+order is the one object of its id spent, and none stays. An order that names a reserve is refunded there only once 90
+days idle: it ends in a copy of its book's match (below).
 
-**The firm order** (review IR9-1). An order that names a reserve is cancelled no sooner than 1,200 DAA (`REST + OPEN`)
+**The firm order** (review IR9-1; since review IR10 the end runs in `KpfOrderMatchBehind.end`, beside a copy of the take,
+each copy 40 DAA unspent, and anyone refunds the order there at its expiry on the same terms: `KpfOrderMatchBehind.md`).
+An order that names a reserve is cancelled no sooner than 1,200 DAA (`REST + OPEN`)
 after it landed, so that its price stands while anyone may take it: a rival's crossing order shown in the rest is no
 signal its owner can act on. The cancel names the order at its first two places and the reserve at the third, shows
 the reserve's state (`rshown`: its 32 fixed bytes and its 171; of the order's owner, of a dispute period of nothing, of
@@ -37,5 +40,5 @@ landing and 1,200 and the reserve's and 40 (`either::firm_until`). So no take ru
 orders and the reserves, a cancel one order and its reserve, and the match's position output (RE-1).
 
 **Sizes and stack.** `KpfOrderPlaceBehind` 948 bytes (916 before the exposure rule, 919 before the mark), 71 of 244;
-`KpfOrderCancelBehind` 1,772 bytes (1,418 before the firm order), 98 of 244 at its deepest in
-`auditIR9_exposure.rs` (78 before); a cancel of a reserve's order, its reserve shown, is a transaction of 3,289 bytes.
+`KpfOrderCancelBehind` 1,457 bytes since review IR10 (1,772 with the firm order in it, 1,418 before it); the firm end
+of a reserve's order is `KpfOrderMatchBehind.end` (`KpfOrderMatchBehind.md`).

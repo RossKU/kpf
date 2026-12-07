@@ -112,10 +112,12 @@ fn ir9_1_the_order_is_firm_at_the_command_line() {
     let o = h.obj(&d, "either-order", 31_000);
     let shown = h.ok(&["show", "--object", &o]);
     assert!(shown.contains("takeable by anyone from DAA 31600") && shown.contains("firm until DAA 32200"), "{shown}");
-    let cs = s(&h, "KpfOrderCancelBehind");
-    let err = h.refused(&b, &["order", "cancel", "--order", &o, "--reserve", &r2, "--script", &cs, "--daa", "32199"]);
+    // (Review IR10-1: in a copy of its book's match, beside a copy of the take.)
+    let cs = s(&h, "KpfOrderMatchBehind");
+    let ct = s(&h, "KpfResTakeLeg");
+    let err = h.refused(&b, &["order", "cancel", "--order", &o, "--reserve", &r2, "--script", &cs, "--take", &ct, "--daa", "32199"]);
     assert!(err.contains("the order is firm until DAA 32200") && err.contains("now is 32199"), "{err}");
-    let (d, out) = h.build(&b, &["order", "cancel", "--order", &o, "--reserve", &r2, "--script", &cs, "--daa", "32200"]);
+    let (d, out) = h.build(&b, &["order", "cancel", "--order", &o, "--reserve", &r2, "--script", &cs, "--take", &ct, "--daa", "32200"]);
     assert!(out.contains("an order behind a reserve is firm") && out.contains("this one from DAA 32200") && out.contains("the order is cancelled"), "{out}");
     let again = h.obj(&d, "either-reserve", 32_210);
     assert_eq!(read(&again)["state"], read(&r2)["state"], "the reserve written again as it was");
@@ -124,7 +126,7 @@ fn ir9_1_the_order_is_firm_at_the_command_line() {
     std::fs::create_dir_all(&beside).unwrap();
     let ob = into(&beside, &o, 31_000);
     into(&beside, &r2, 30_900);
-    let (_, out) = h.build(&b, &["order", "cancel", "--order", &ob, "--script", &cs, "--daa", "32200"]);
+    let (_, out) = h.build(&b, &["order", "cancel", "--order", &ob, "--script", &cs, "--take", &ct, "--daa", "32200"]);
     assert!(out.contains("the order is cancelled"), "{out}");
 }
 

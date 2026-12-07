@@ -262,9 +262,10 @@ impl Xs {
 }
 
 fn sil(name: &str) -> String {
-    // (The thin position family's sources are in `contracts/legacy/positions/`: the build with `legacy` reads them too.)
+    // (The thin position family's sources are in `contracts/legacy/positions/`, and the 171 family's in
+    // `contracts/legacy/backed/` since 7 December 2026: the build with `legacy` reads them too. Review IR10-8.)
     let at = |dir: &str| std::fs::read_to_string(format!("{}/../../contracts/{dir}{name}.sil", env!("CARGO_MANIFEST_DIR")));
-    at("").or_else(|_| at("legacy/positions/")).unwrap()
+    at("").or_else(|_| at("legacy/positions/")).or_else(|_| at("legacy/backed/")).unwrap()
 }
 
 

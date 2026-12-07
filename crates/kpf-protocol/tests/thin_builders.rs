@@ -231,7 +231,7 @@ fn a_true_claim_is_declared_and_settled_after_margin_was_added() {
     // Anybody settles it after the dispute period: here the second executor pays the fee.
     let f = w.pay(&w.w.clone());
     let b = settle(&lib, &cl, &w.script("KpfTSettle"), Payer { funds: &f, change_to: xk(&w.w), rate: MIN_FEE_RATE }).unwrap();
-    assert_eq!(b.tx.inputs[0].sequence, 50, "the claim proves the dispute period's age");
+    assert_eq!(b.tx.inputs[0].sequence, position.s.dispute_daa as u64, "the claim proves the dispute period's age (the fixture's period, 600; review IR10-8)");
     let s = signed("settle", &b, &w.keys);
     let (pa, pb) = claim.settle_pay(cl.value as i64);
     assert_eq!(pa, claim.amount + claim.bond);

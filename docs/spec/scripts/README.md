@@ -18,7 +18,7 @@ payers); `KpfResWithdrawBilateral.md`; `KpfBiHandOverBehind.md` (and the taking 
 `KpfResCallPayBilateral.md` (the call by a fact, the pay, the sweep and the reserve brought back).
 
 **The 171-byte family** (side A always in the position, side B always behind a reserve: `KpfBacked*` but
-`KpfBackedDeposit`, `KpfRes*` without `Bilateral`, `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
+`KpfBackedDeposit`, `KpfRes*` but those of a switch a side (`KpfRes*Bilateral`, `KpfResTakeLeg`, `KpfResTakeLegFee`), `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
 `KpfOfferCancel`) moved to `contracts/legacy/backed/` on 7 December 2026 by the founder's decision, ahead of porting
 its features to the form of 249 bytes. Its pages stay here as the record of the scripts as they were, and each says so
 at its top. `KpfBackedDeposit.md` and `KpfStmtState.md` are of live scripts (a reserve's addition, which the 249 form

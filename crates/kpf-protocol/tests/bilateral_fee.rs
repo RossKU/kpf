@@ -321,9 +321,9 @@ fn fee_library_of_94() {
     assert_eq!(bilateral_lib_names().len(), 124, "the 94 and the thirty of a reserve on either side");
     assert_eq!(&BILATERAL[14..19], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 124"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 12 * KAS as u64);
+    assert_eq!(bilateral_lib_copy_least(1), 13 * KAS as u64, "(124 + 12) x 4 x 10^12 / 450,000 is 12.09 KAS: 13 KAS a copy (the second copies of the two matches, review IR10-1)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
-    for (kas, fits) in [(12u64, true), (11, true), (10, false), (9, false)] {
+    for (kas, fits) in [(13u64, true), (12, true), (11, true), (10, false), (9, false)] {
         // (At 7 KAS the builder itself refuses it: its storage mass is above a block's.)
         let r = bilateral_lib_genesis(1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());

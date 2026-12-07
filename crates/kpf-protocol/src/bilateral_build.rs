@@ -49,8 +49,10 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
 /// The scripts of a library with bilateral positions, in the order its genesis writes them: the default library's 75,
 /// then the fourteen (89; 87 before the offered side's two: docs/DESIGN-STEP3-OFFERED.md 2.6).
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    // (And the nineteen of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
-    SCRIPTS.iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
+    // (And the nineteen of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9. The 75 are the last
+    // of `SCRIPTS`: with the feature `legacy` it holds the thin position family's twenty-six before them, which the
+    // library of the live forms does not write, so that the feature builds the same library: review IR10-8.)
+    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the nineteen of a reserve on either side; one written before
@@ -86,12 +88,19 @@ pub fn lib_has_fee(scripts: &[LibScript]) -> bool {
 /// waiting transaction holds no watch's duty behind it.
 pub const FOUR_COPIES: [&str; 2] = ["KpfStmtDisputePoint", "KpfBiState"];
 
+/// The scripts a match of a side behind a reserve runs, of which a library's genesis of one copy each writes two
+/// (review IR10-1): a match spends its copy and each take's only where it stood `QUIET_DAA` unspent, so that a copy
+/// spent just before a rest's end gives no match built on it an edge; with two of each, a match of one side behind
+/// takes the copy another match did not, and a match of two sides behind runs two copies of the take (RE-10).
+/// `library copy` writes more.
+pub const RACE_COPIES: [&str; 4] = ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfOrderMatchBehindFee", "KpfResTakeLegFee"];
+
 /// The least each copy of a library with the fourteen holds for its genesis to be one transaction a block takes (as
 /// `lib_copy_least`, for its 89 scripts: 9 KAS, docs/DESIGN-STEP3-OFFERED.md 2.6; `--carrier 8` is within a block too).
 pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
-    // (The copies, a second of KpfPriceCite, of KpfResTakeLeg and of KpfResTakeLegFee where there is one of each, three
-    // more of each of `FOUR_COPIES`, and a fee pool.)
-    let outputs = (copies * bilateral_lib_names().len() + 2 + (2 + 3 * FOUR_COPIES.len()) * (copies == 1) as usize) as u64;
+    // (The copies, a second of KpfPriceCite and of each of `RACE_COPIES` where there is one of each, three more of each
+    // of `FOUR_COPIES`, and a fee pool.)
+    let outputs = (copies * bilateral_lib_names().len() + 2 + (RACE_COPIES.len() + 3 * FOUR_COPIES.len()) * (copies == 1) as usize) as u64;
     let sompi = outputs * 4_000_000_000_000 / 450_000;
     (sompi.div_ceil(100_000_000) * 100_000_000).max(SCRIPT_VALUE_MIN)
 }
@@ -122,12 +131,12 @@ pub fn bilateral_lib_genesis_of(names: &[&'static str], copies: usize, script_va
     }
     if copies == 1 {
         d.genesis_script(bilateral_script_spk("KpfPriceCite")?, script_value, 0, true, "KpfPriceCite");
-        // (A match of two sides behind runs two copies of the take: RE-10.)
-        if names.contains(&"KpfResTakeLeg") {
-            d.genesis_script(bilateral_script_spk("KpfResTakeLeg")?, script_value, 0, true, "KpfResTakeLeg");
-        }
-        if names.contains(&"KpfResTakeLegFee") {
-            d.genesis_script(bilateral_script_spk("KpfResTakeLegFee")?, script_value, 0, true, "KpfResTakeLegFee");
+        // (A match of two sides behind runs two copies of the take, RE-10; and two of each script a match of a side
+        // behind runs, each spent only once it stood its quiet: review IR10-1.)
+        for n in RACE_COPIES {
+            if names.contains(&n) {
+                d.genesis_script(bilateral_script_spk(n)?, script_value, 0, true, n);
+            }
         }
         // (Four copies of the dispute and of KpfBiState: review IR3-4.)
         for n in FOUR_COPIES {

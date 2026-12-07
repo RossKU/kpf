@@ -68,7 +68,8 @@ kept is a party whose role is to clear for others.
   them would be another library; no command spends them.
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
   behind a reserve only through its own order that stood a minute in the clear, which anyone may take first, the
-  reserve's output 2 s untouched: the exposure rule; a `buy` with a reserve rests its order and says so; the loop of a
+  reserve's output and the copies of the scripts its match runs 2 s untouched, the order firm two minutes and refunded
+  by anyone from its expiry: the exposure rule; a `buy` with a reserve rests its order and says so; the loop of a
   side facing a reserve takes that reserve's order off the market), added to by a side in the position, and ended by a
   close, a liquidation or a close by both (which asks a reserve nothing: a gain a reserve owes closes by a statement), in all
   three cells (A behind, B behind, both). Each leg keeps a floor in the reserve behind it (5 % of what it was entered at,
@@ -117,9 +118,9 @@ kept is a party whose role is to clear for others.
   positions with a fee asks both signatures, and a position keeps the flag of a fee once it had one.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.
-- Not built for the library of the live forms at the command line: `library copy`, `library check`, `library status`,
-  `fees sweep`, `fees pay` (they took the default library alone, the 171 family's, and are refused with it); its
-  genesis writes no fee pool.
+- Not built for the library of the live forms at the command line: `fees sweep`, `fees pay` (they took the default
+  library alone, the 171 family's, and are refused with it); its genesis writes no fee pool. `library copy`, `library
+  check` and `library status` serve it (review IR10-7).
 - Statement scripts that only the 171 family's objects reach stay among the shared ones (`KpfStmtState`,
   `KpfStmtDispute`, `KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtVoidWrongKind`, `KpfStmtAnswerPrice`,
   `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfPriceWriteExpiry`), and the Rust model and builders of the family

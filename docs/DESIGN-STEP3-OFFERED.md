@@ -319,11 +319,13 @@ Before `order place`, `offer place`, `offer take`, `buy`, `sell`, and in `market
 | The fewest members that make a quorum | weights of the current epoch table, largest first, summed until 67 % of the total, rounded up (`quorum_of`): 11 of 15 equal; 4 of 5, 5 of 7, 7 of 9 |
 | The least stake of a quorum | the smallest sum of stakes of members whose weights make a quorum (2^15 sets at the most); with weight equal to stake, the quorum's weight |
 | The judge block's aged stake held by keys that are not members | from the judge block the committee names |
-| What stands under the committee | the pots of the synced registry's bilateral positions whose legs name it; the reserve-backed gross; the user's own margins under it |
+| What stands under the committee | the pots of the synced registry's bilateral positions whose legs name it; the reserve-backed gross (legacy; the reserves of the 249 form since review IR10-9); the user's own margins under it |
 | Its measured answer time | `C` (3.2): a dispute's landing to its citation's, the members signing on demand |
 | The sentence | "on a bilateral position a quorum that lies takes your margin wherever your counterparty is its accomplice, at any size; its stake is lost only after a charge is decided, thirteen hours at the least" |
 
-**The line**: the bilateral pots under the committee and its reserve-backed line (its gross at 6.92 %: STAKE 1.5)
+**The line**: the bilateral pots under the committee and its reserve-backed line (its gross at 6.92 %: STAKE 1.5; the
+171-byte family's reserves, legacy since 7 December 2026: the tool counts the reserves of the 249 form and the pots of
+both live forms since review IR10-9, `docs/RESEARCH-RESERVE-EXPOSURE.md`, "As built, the corrections of review IR10")
 together pass half the least stake of a quorum. Below it `order place`, `buy` and `sell` refuse unless forced;
 **`offer take` refuses, and `book` does not rank the offer, with no way to force it** (review T33's Q10): a leaver and
 a stayer whose legs name a committee of their own could else bait the first row of the book with a price that a
@@ -694,7 +696,8 @@ unless `--carrier` (open question 2's recommendation).
 4. `offer take`'s committee line takes `--committee FILE` (the committee object's file) once a committee its legs name;
    a committee not given is refused as one below the line is, with no force (Q10). What stands under a committee: the
    pots of the bilateral positions of `--dir` whose legs name it, the taken position's always; and, at 6.92 %, the
-   reserve-backed gross of the reserves of `--dir` in the markets the position's legs name, valued at `--price` (or the
+   reserve-backed gross of the reserves of `--dir` (of the 249 form since review IR10-9; the 171-byte family's are
+   legacy) in the markets the position's legs name, valued at `--price` (or the
    feed's newest reading; each market's limit where neither is given). A reserve's row says its market and not its
    committee, so the rows of the committee's other markets are not counted. The least stake of a quorum is
    `quorum_of(total)`: in the committee as built a member's weight is its stake, so the smallest stake of a quorum is the

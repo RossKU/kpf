@@ -706,6 +706,10 @@ silence, exits still rest on disputes.
 
 ## As built, the corrections of review IR9 (7 December 2026)
 
+Corrected by review IR10 (below, "As built, the corrections of review IR10"): the firm order's end runs in a copy of
+its book's match beside a copy of the take, each 40 DAA unspent, and anyone refunds the order there at its expiry; a
+match spends copies that stood 20 DAA unspent; the coins a take brings beyond the new leg's floor are the reserve's.
+
 Built at branch `par/ir9` from `68559d9` (review IR9, `docs/audit/REVIEW-IR9-exposure.md`), with no node. Marks as
 above; **(m)** measured by the tests named. `docs/PRINCIPLES.md` holds over this section. No 171-byte script is changed.
 
@@ -868,3 +872,217 @@ Section 11 stands: the floor is still the one promise, and an owner moved by spi
 gives its free coins to whoever is first. With these corrections that is whoever is ready, standing order or loop, and
 not whom the owner picks. A reserve's legs on a market nobody with a feed watches stay a gap, now named by every facing
 loop. No race was measured on testnet-10.
+
+---
+
+## As built, the corrections of review IR10 (7 December 2026)
+
+Built at branch `par/ir10` from `acd9bca` (review IR10, `docs/audit/REVIEW-IR10-ir9-and-legacy.md`), with no node. Marks
+as above; **(m)** measured by the tests named, **(c)** computed here. `docs/PRINCIPLES.md` holds over this section.
+
+### What was built
+
+| Finding | The correction | Where | Bytes (m) |
+|---|---|---|---|
+| IR10-1 | **The copies' quiet.** A match of a side behind spends its own copy and each take's only where that copy stood `QUIET` (20 DAA) unspent, as the reserve: its lock time is at least each copy's landing and 20 | `KpfOrderMatchBehind`, `KpfOrderMatchBehindFee` | see the next row |
+| IR10-1 | **The firm end through the copies.** An order that names a reserve ends in a copy of its book's match (entry `end`), beside a copy of its book's take and its reserve, each 40 DAA (`QUIET` twice) unspent: its owner's cancel, or anyone's refund at its expiry. `KpfOrderCancelBehind` keeps the orders of a side in the position, and the ninety days' refund of any | the two matches; `KpfOrderCancelBehind` | 3,178 to 4,145; 3,317 to 4,284; 1,772 to 1,457 |
+| IR10-1 | **Two copies of each** of the four scripts a match of a side behind runs at a genesis of one copy each (`RACE_COPIES`); `library copy` writes more (IR10-7) | `bilateral_build.rs` | the genesis 11,663 to 11,837 bytes, storage mass 476,328 to 483,601 at 11 KAS a copy; still 12 KAS a copy at the tool's least |
+| IR10-1 | The loop builds each match on copies that stood their quiet, at random among those free, and on a refused input builds it again at once on others | `bwatch.rs` (`quiet_copy`, `refused_input`), `bwatch_either.rs` | tool |
+| IR10-2 | **The expiry ends the order again**: anyone refunds an order behind a reserve from its expiry, on the firm end's terms; the facing loop keeps an expired order in view, takes it where it is off the market and refunds it where it is not | the firm end; `either_build::refund_behind`; `bwatch_either.rs` (`refund_expired`) | above |
+| IR10-3 | Kept, and said (below) | `TOLD_WAIT` | tool |
+| IR10-4 | The coins brought beyond the new leg's floor are said to be given to the reserve | the loop's `took` line, `order match`; this section | tool |
+| IR10-6 | `TOLD_FIRM`, `TOLD_WAIT`, `show` and `order place --expiry` say what the expiry and a part do | `either_cmds.rs` | tool |
+| IR10-7 | `library copy`, `library check` and `library status` serve the library of the live forms; the loop's alarms name the command whole, and a new one names a script a match of a side behind runs with one copy at the node | `bilateral_cmds.rs`, `lib.rs`, `bwatch.rs` | tool |
+| IR10-8 | The library of the live forms writes the same 122 scripts with the feature `legacy`; `thin_model` widened; the tests of the families behind the feature that did not build or did not pass mended | `bilateral_build.rs` (`bilateral_lib_names`), nine test files (below) | tests |
+| IR10-9 | The committee's line counts the reserves and positions of the 249 form, not the 171 family's; a file read as of the family only where it is one of its; the generator compiles the families after the default library's with this compile's `KpfPriceCite` and fee pool | `bilateral_cmds.rs`, `lib.rs`, `kpf-artifacts` | tool |
+| IR10-10 | The documents the review names | `docs/README.md`, `docs/spec/scripts/README.md`, `docs/GLOSSARY.md`, `docs/DESIGN-STEP3-OFFERED.md` | docs |
+
+The family is 28 scripts, 79,397 to 81,016 bytes. `KpfResTakeLeg` and `KpfResTakeLegFee` are byte for byte as they were,
+and so is the take's address the matches hold. The model: `copies_quiet_from`, `firm_from` (`firm_until` with the two
+copies' landings and 40), `refundable_from`. The builders: `match_built` sets the lock time to the copies' quiet too;
+`Firm` (a reserve, a copy of the take, the order's terms whole) and `book_scripts`; `cancel_behind` and `refund_behind`
+build the firm end in a copy of the book's match where the order names a reserve, `KpfOrderCancelBehind` where not.
+IR10-5 (the 57 at the live library's genesis) is not done: it is the founder's (below).
+
+### IR10-1: the race open to every taker, and why this fix
+
+**What the jam was.** Every take of a reserve's order spends, beside the order and the reserve, a copy of the match and a
+copy of the take, outputs of the library that anyone may spend (`KpfLibCopy.copy` asks no key). A copy spent just before
+the rest's end, and a match built on the copy as that spend writes it again, chained, lands at the rest's end while every
+match prepared on the copy as it stood is a double spend (`ir2_3`: C 71.6, P4 96.52; review IR10).
+
+**Three candidates, weighed.**
+
+1. **More copies, chosen at random, no quiet.** A jam must then spend, in the block before the rest's end, every copy a
+   rival may build on: all of one script's copies. Its cheapest spend is a match of the jammer's own orders (m,
+   `ir10_1_a_copy_spent_before_the_rest_ends_gives_no_edge`: a match of a side behind costs its sender 0.0224 KAS of fee
+   and 0.004 of oracle fees, about 0.026 KAS, with one order of its own behind a quiet reserve of its own per copy); by
+   `KpfLibCopy` it is 0.0117 KAS of fee and a copy more of 12 KAS put away (11 in the test's library), 5,863 bytes. The
+   prize the jam takes is what the drain pays beyond doing nothing, `G - W0`: 25.72 KAS in `ir2_3`'s P4, 0.8 in P1, and
+   up to a reserve's free coins in general (c). At 0.026 KAS a spend the jam passes P4's prize only at about 990 copies,
+   11,870 KAS put away at 12 KAS a copy; a reserve of 10,000 KAS free asks some 385,000 copies (c). The copies' price is
+   fixed while the prize grows with the reserve, and a rival that builds again on the jam's outputs still loses by its
+   own latency: no number of copies is a rule. Not built as the fix; two copies of each are written, for what follows.
+2. **The match not depending on a shared copy.** Kaspa has no reference inputs, and every operation of the library runs
+   from a copy of its script that the transaction spends; an object's script accepts any input under the library's id
+   as a script of it. An order that carried the match's code would be an object that is also a script of the library:
+   every reader of orders changes (the placement, the end, both matches, both takes, the Indexer, the tool), and the one
+   trust `KpfObject` rests on (an output under the library's id is a script of the library) would need a second kind of
+   input. Far beyond IR10, and the next candidate closes the edge for about a thousand bytes. Not built.
+3. **A quiet on the copies** (built). A match that spends a copy written less than 20 DAA before its lock time is
+   refused, so a jam's spend must land 20 DAA before any match may build on what it wrote, and every taker sees it land
+   (m: C's KpfLibCopy of the first copy of the match at 7,599; C's match on the copy written again refused at 7,600 and
+   7,618, valid from 7,619; D's prepared match a double spend, as before, and built again at once on the second copy,
+   quiet since the genesis, it lands at 7,600: D 71.6 KAS, P4 96.52, A 30 (5.08), C nothing. The take's copy spent
+   instead: the same. Every copy of the match spent at 7,599: no match before 7,619, then C's and D's alike). The jam
+   gives no edge at any number of copies; a spend of a copy just before the rest's end is a delay of 2 s for every
+   taker, the jammer's friend among them.
+
+**Does the quiet just move the jam?** It moves it to the copies, where it gives nobody an edge; what is left there is a
+**veto**: an owner that sees a rival ready keeps every copy of the match (or of the take) busy from the rest's end, so that
+no take lands, until it may cancel. With the cancel in its own script that costs a spend of each copy every 20 DAA for
+the 600 DAA of the open time, 60 spends with two copies, about 1.6 KAS at 0.026 a spend (c): a cheap way back to the
+owner choosing when the race happens, which IR9-1 closed for the reserve. So the firm end runs where a take runs: in a
+copy of the order's book's match, beside a copy of its take and its reserve, each 40 DAA unspent. A jam of the copies, as
+one of the reserve, stops the takes and the end alike, and once it stops every take may land 20 DAA before the end (m,
+`ir10_1_a_jam_of_the_copies_ends_in_no_cancel`: both copies of the match spent through 8,190; D's match valid from
+8,210, B's cancel from 8,230; in a ledger D's lands and B's is a double spend; a cancel beside a take's copy written at
+8,190 waits as long, and beside copies quiet since the genesis it waits for the firm time alone, 8,200). The end's three
+places name the order, the reserve and the take's copy; the copy it runs in is its own input.
+
+**What it costs.**
+
+- **Bytes.** Each match of a side behind carries 967 bytes more of script (about 0.001 KAS of fee at the relay floor):
+  a match of two sides behind, both orders resting, 15,722 to 16,707 bytes and a transient mass of 62,888 to 66,828 of
+  100,000 (m, `exposure.rs`). The firm end is a transaction of 9,656 bytes and 19,312 priority mass, 0.0193 KAS of
+  fee (IR9's cancel: 3,289 bytes and 13,607), its deepest stack 47 of 244; a refund 9,591 bytes.
+- **Throughput.** A copy serves one match each 20 DAA: with two copies of each script, two matches of a side behind of
+  each book each 2 s across the registry; and an order's firm end waits for a copy of each that stood 40 DAA, so in a
+  registry whose copies are seldom that quiet an owner's cancel waits too. `library copy` writes more, 12 KAS a copy at
+  the tool's least, put away for good.
+- **Holding every match back.** Anyone may stop every match of a side behind by spending every copy of one script every
+  20 DAA: with two copies, 3,600 spends an hour, about 94 KAS an hour by its own matches (each an order rested and a
+  reserve quiet), and it gains nobody anything: every match waits with every other, and no end may land while it lasts.
+  By `KpfLibCopy` each spend writes a copy more that must be spent too, so it cannot be kept up. The loop alarms where
+  the node lists one copy of such a script.
+- **The genesis.** Two outputs more, 24 KAS at 12 KAS a copy.
+
+**The loop.** It builds each match on a copy of each script that stood 20 DAA unspent at the present, chosen at random
+among those no send of its own and no transaction waiting at the node spends, and where the node refuses the match for
+an input another transaction spent, it builds it again at once on other copies (four tries a round), not a quiet later.
+Its refund of an expired order takes copies that stood 40 DAA.
+
+**The other single-copy scripts a reserve's race depends on.** `KpfResTakeLeg` and `KpfResTakeLegFee`: their copies are
+held by the match (`takeAt`), and they run only beside a match. `KpfOrderMatchBehindFee`: as the match (m: a fee book's
+match on a copy of its match, or of its take, written at 7,599 refused at 7,600 and valid from 7,619). `KpfOfferTakeBehind`
+and `KpfBiHandOverBehind`: no race; the offer names the one key that takes it, a hand-over is signed by the sides, and a
+newcomer behind a reserve enters by a match. `KpfOrderCancelBehind`: no longer in the race; the end of an order behind a
+reserve is the match's.
+
+### IR10-2: an expired order ends again
+
+No script can refuse a match after a time: a lock time and an input's landing bound the present from below only. So the
+expiry ends the order for whoever refunds it, and anyone may from the expiry: on the firm end's terms (its reserve shown
+and written again as it was, the reserve and the two copies 40 DAA unspent, no sooner than the firm time; the take holds
+the expiry 1,200 DAA after the landing at the least), so a refund ends no jam either (m,
+`ir10_2_an_expired_order_behind_a_reserve_is_refunded_at_its_expiry`: refused at 8,199, landed at 8,200, B paid all its
+order held, R written again; C's match at 40,000 a double spend; R spent at 8,190, a take valid from 8,210 and the
+refund from 8,230; a fee book's order expiring a day on refunded then, and the match two days on a double spend, so no
+leg is born with days of its fee due; an order of a side in the position refunded as before with a coin that landed at
+or after its expiry, 7,999 refused). The facing loop keeps an order behind the reserve it faces in view after its expiry:
+where it is off the market it takes it, as any; where it is not (or no price is read), it refunds it, once a while
+(m, `auditIR10_cli::ir10_2_*`: at 32,300 after the expiry, the market at 10, its crossing order placed; at the market,
+refunded, and not again at 32,320). The tool's `order match` keeps its day's limit for a fee book.
+
+### IR10-3: a part restarts the firm time, kept
+
+A part filled writes what rests of the order as a new output, which waits its own rest and is firm 1,200 DAA from its own
+landing. Kept, because the other way opens the race it protects: what rests of a part taken at 7,600 landed at 7,610 is
+takeable from 8,210, and a firm time counted from the first landing (8,200) would let the owner cancel it before anyone
+may take it, so a part its friend took at the rest's end would end the exposure of all the rest (m,
+`ir10_3_each_part_starts_the_firm_time_again_by_design`: what rests firm until 8,810 and takeable from 8,210, 600 DAA
+open; a second part, firm until 9,420). The owner who does not want its quote held longer places it whole (one
+position, `buy`/`sell --reserve`'s default) or with a min fill. `TOLD_WAIT` says it.
+
+### IR10-4: what a take brings
+
+`take_shortfall` asks what the gate over every row and the floors ask beyond what the reserve holds less what it owes.
+Up to the new leg's floor the coins brought come back with that floor when the leg ends; what is beyond the floor, where
+the gate binds, stays in the reserve as its owner's free coins; and where the reserve is called first, all of them are
+shared as its coins. The sentence of "As built, the corrections of review IR9" ("the coins brought go into R up to the
+new leg's floor and come back with that floor") holds only where the floors bind; the loop says which (its `took` line
+counts what is beyond the floor as given and spent), and so does `order match --add-max`.
+
+### IR10-7, IR10-8, IR10-9, IR10-10
+
+- **`library copy --lib GENESIS-tx.json --copy NAME [--count K] [--scripts DIR]`** writes 1 to 8 more copies of a script of
+  the live library (not the two that collect), each holding what the copy it is made from holds, the copies found at the
+  node or in the folder `library create` wrote; `library check` reads the genesis and a registry; `library status` lists
+  the live copies at the node and says a script a match runs with one copy. Given the default library's genesis, each
+  answers the 171 family's one line. The loop's alarm of one copy of the dispute names `library copy --lib GENESIS-tx.json
+  --copy KpfStmtDisputePoint --node URL`, and a new alarm the four scripts a match of a side behind runs.
+- **The feature `legacy`** put the thin position family's twenty-six into `SCRIPTS`, and the library of the live forms
+  wrote them too: 148 scripts, a genesis above a block's storage mass at 11 KAS a copy, so every engine test of the live
+  forms failed with the feature, not only the two counts the review names. The library of the live forms now writes
+  the last 75 of `SCRIPTS`, the same 122 in both builds (its pins hold with the feature); `thin_model` takes the thin
+  family's scripts as of neither the shared nor the moved; `auditT1_builders` and `auditT18_option_entry` did not build
+  with the feature (a method and a builder renamed by the naming audit) and are mended. Run with the feature
+  (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --features legacy -p kpf-protocol`): 1,311 tests in 114 binaries, all pass
+  (the first run 1,298 and 13 failing in seven binaries that did not read the family's sources where they moved, funded
+  a default library of 101 scripts with 1,000 KAS, or asserted a dispute period of 50 that the fixtures no longer had:
+  mended, and the seven run again). `kpf-cli` builds with the feature, but its fifteen test files of the family run
+  commands the tool refuses since 7 December 2026 (`library create` with no form first) and fail at the refusal, as the
+  move means (for the founder, below).
+- **The tool still read the family**: the committee's line now counts the pots of the positions of both live forms and
+  the gross of the reserves of the 249 form in `--dir` at 6.92 %, and none of the 171 family's (whose reader is removed);
+  a file is read as of the family only where its state stands under `backed` or `thin`, and a market's or a key's file
+  is answered by the command it was given to; the generator compiles the bilateral, 249 and 171 families with this
+  compile's `KpfPriceCite` and fee pool, so one `write` after a change of either leaves nothing stale.
+- **Documents**: `docs/README.md` says `ARCHITECTURE.md` is the 171 family's design and names where the live forms' are;
+  the family is "`KpfRes*` but those of a switch a side" in both READMEs; the glossary marks the family's flags and words
+  "(legacy)"; `DESIGN-STEP3-OFFERED.md` points the reserve-backed line here; `PRINCIPLES.md`'s gap lines say what is
+  built.
+
+### Tests
+
+- `crates/kpf-protocol/tests/auditIR10_ir9.rs`, 5 tests: the review's three turned
+  (`ir10_1_a_copy_spent_before_the_rest_ends_gives_no_edge`,
+  `ir10_2_an_expired_order_behind_a_reserve_is_refunded_at_its_expiry`,
+  `ir10_3_each_part_starts_the_firm_time_again_by_design`), one more (`ir10_1_a_jam_of_the_copies_ends_in_no_cancel`),
+  and the review's check (`ir10_4_*`).
+- `crates/kpf-cli/tests/auditIR10_cli.rs`, 2 tests: `ir10_2_the_loop_keeps_an_expired_order_in_view_and_refunds_it` (the
+  review's, turned) and `ir10_7_library_copy_serves_the_live_library`.
+- Turned: `auditIR9_exposure.rs`, `exposure.rs`, `either_engine.rs` (the firm end through the copies; the sizes; the
+  pins), `auditIR9_exposure_cli.rs` (the cancel's `--script` is the match's copy, `--take` the take's), `either_cli.rs`
+  (the library's line), `indexer_cli.rs` (133 copies), `help_cli.rs` (29 refused commands), `thin_model.rs`; with the
+  feature `legacy`, `auditT1_builders.rs`, `auditT18_option_entry.rs`, `auditT24_match.rs`, `auditT25_matchpart.rs`,
+  `auditT3_legtime.rs`, `bilateral_step1.rs`, `stmt_void_refund.rs`, `thin_builders.rs` and `thin_proof.rs`.
+- The pins that move: the 249 manifest `dbd7d9d7` to `7693b2fd`; all 122, `c067902c` to `d6e478a6`; the genesis
+  `71293c39` to `8d427664` (11,663 to 11,837 bytes, storage mass 476,328 to 483,601); the registry `481e2747` to
+  `b34af074`; the first 94 (`f85c4f86`) and the 183 manifest unchanged.
+- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR10_ir9`, and `-p kpf-cli --test auditIR10_cli`.
+  Counts: the whole default workspace suite, 1,010 tests in 128 binaries, all pass (1,008 before: one more in each of
+  `auditIR10_ir9` and `auditIR10_cli`). `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh compile.
+
+### What is left, said plainly
+
+Section 11 stands: the floor is still the one promise, and an owner moved by spite, or with no rival watching, still
+gives its free coins to whoever is first. The race at the rest's end is now open to every taker through every output a
+take spends: the order, the reserve and the copies, each quiet, and the end held behind all of them. What a jam can still
+do is hold every match back for as long as it pays for it, which helps nobody. The race itself (latency, parallel
+blocks, replacements) was not measured on testnet-10, nor how many copies a busy registry wants.
+
+### For the founder
+
+1. **How many copies of the scripts a match of a side behind runs should a library's genesis write?** Built: two of each
+   (24 KAS more a genesis). More copies make holding the matches back dearer and let more matches through a block; each
+   is 12 KAS put away for good, and anyone may add them with `library copy`. Recommended: two at the genesis on
+   testnet-10, and measure there how busy they get before choosing a number for mainnet.
+2. **The fifty-seven of the 171 family at the live library's genesis** (IR10-5: about 1,059 KAS of a mainnet genesis that
+   no command uses). These corrections change three scripts of the 249 form, so the next library is a new one anyway.
+   Recommended: write the next library without the fifty-seven, once the founder agrees that a library without them is
+   the live one.
+3. **The fifteen command-line test files of the 171 family behind the feature `legacy`** run commands the tool refuses,
+   so `--features legacy` does not pass for `kpf-cli`. Recommended: move them under a feature of their own that nothing
+   turns on (they are records of the family's tool, read again when it is ported to the 249 form), so that the feature
+   `legacy` passes as a whole; or delete them with the family's commands.

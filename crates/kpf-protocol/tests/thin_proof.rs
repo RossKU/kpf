@@ -292,7 +292,7 @@ fn a_disputed_liquidation_is_proved_and_waits_a_window_again() {
     // Proved, it is not settled at once: a dispute period again, in which the side still cures.
     let f4 = [fund(xk(&w.b), 43)];
     let b = liq_settle(&w.lib, &plive, &w.script("KpfTLiqSettle"), Payer { funds: &f4, change_to: xk(&w.b), rate: MIN_FEE_RATE }).unwrap();
-    assert_eq!(b.tx.inputs[0].sequence, 50);
+    assert_eq!(b.tx.inputs[0].sequence, 600, "the position's dispute period (the fixture's, 600; review IR10-8)");
     let ss = signed("settle a proved liquidation", &b, &w.keys);
     assert_eq!((ss.tx.outputs[0].value, &ss.tx.outputs[0].script_public_key), ((lq.liq.fee + lq.liq.bond) as u64, &p2pk_spk(&xk(&w.w))));
     let f5 = [fund(xk(&w.a), 44)];

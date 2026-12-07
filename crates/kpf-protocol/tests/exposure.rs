@@ -223,6 +223,22 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
     TERMS.with(|m| m.borrow().get(h).cloned()).unwrap_or_else(|| h.to_vec())
 }
 
+/// `o`'s cancel by its owner `who` as the builder builds it (`checked`), or as the scripts are shown it whatever the
+/// builder says (a test's forgery): behind `r`, its firm end in a copy of its book's match beside the first copy of its
+/// book's take (review IR10-1); with no reserve, by `KpfOrderCancelBehind`.
+fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo], checked: bool) -> kpf_protocol::error::Result<OBuilt> {
+    let terms = shown(&o.s.tpl);
+    let (m, t) = eb::book_scripts(&terms);
+    let take = w.takes(t).0;
+    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    if checked {
+        eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
+    } else {
+        eb::cancel_behind_as(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
+    }
+}
+
 #[derive(Clone)]
 struct Opened {
     r: OLive<Reserve>,
@@ -617,7 +633,7 @@ fn x_new_price_or_a_part_starts_the_rest_again() {
     let r = open(&w, &w.b, 300 * KAS, 500);
     let old = place_at(&w, &order(&w, &w.b, Some(&r), 2, n, P10, 0), 501, 7_000);
     let fc = coin(&w.b, 502);
-    let cb = eb::cancel_behind(&w.lib, &old, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).unwrap();
+    let cb = cancel_of(&w, &old, Some(&r.r), &w.b, &fc, true).unwrap();
     assert_eq!(cb.tx.lock_time, 8_200, "firm 1,200 DAA");
     refused("B cancels its order 1,199 DAA after it landed", &at_lock(&cb, 8_199), &w.keys, 1);
     ok("B cancels its order", &cb, &w.keys);
@@ -854,7 +870,7 @@ fn x_sizes_and_stacks() {
         println!("{name}: {} bytes", eb_len(name));
     }
     assert_eq!((eb_len("KpfOrderPlaceBehind"), eb_len("KpfResTakeLeg"), eb_len("KpfResTakeLegFee")), (948, 3_612, 3_765), "the pinned sizes");
-    assert_eq!(eb_len("KpfOrderCancelBehind"), 1_772, "the firm cancel's size");
+    assert_eq!(eb_len("KpfOrderCancelBehind"), 1_457, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
     for (name, d) in w.most.borrow().iter() {

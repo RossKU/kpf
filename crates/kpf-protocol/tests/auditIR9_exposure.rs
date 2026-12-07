@@ -229,6 +229,22 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
     TERMS.with(|m| m.borrow().get(h).cloned()).unwrap_or_else(|| h.to_vec())
 }
 
+/// `o`'s cancel by its owner `who` as the builder builds it (`checked`), or as the scripts are shown it whatever the
+/// builder says (a test's forgery): behind `r`, its firm end in a copy of its book's match beside the first copy of its
+/// book's take (review IR10-1); with no reserve, by `KpfOrderCancelBehind`.
+fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo], checked: bool) -> kpf_protocol::error::Result<OBuilt> {
+    let terms = shown(&o.s.tpl);
+    let (m, t) = eb::book_scripts(&terms);
+    let take = w.takes(t).0;
+    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    if checked {
+        eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
+    } else {
+        eb::cancel_behind_as(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
+    }
+}
+
 #[derive(Clone)]
 struct Opened {
     r: OLive<Reserve>,
@@ -455,14 +471,14 @@ fn ir9_1_the_owner_cannot_cancel_while_its_order_is_open() {
         assert_eq!(db.tx.lock_time, 7_600);
         // B's cancel: firm until 8,200, its reserve shown beside it.
         let fc = coin(&w.b, k + 13);
-        let cb = eb::cancel_behind(&w.lib, &bo, Some(&r1.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+        let cb = cancel_of(&w, &bo, Some(&r1.r), &w.b, &fc, true).expect("B's cancel");
         assert_eq!(cb.tx.lock_time, 8_200, "firm until 1,200 DAA after the order landed");
         assert_eq!(firm_until(7_000, r1.r.daa as i64), 8_200);
         refused("B's cancel at 7,599, before any take", &at_lock(&cb, 7_599), &w.keys, 1);
         refused("B's cancel at 8,199", &at_lock(&cb, 8_199), &w.keys, 1);
-        let bare = eb::cancel_behind_as(&w.lib, &bo, None, &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("built");
+        let bare = cancel_of(&w, &bo, None, &w.b, &fc, false).expect("built");
         refused("B's cancel showing no reserve, at 8,200", &at_lock(&bare, 8_200), &w.keys, 1);
-        assert!(eb::cancel_behind(&w.lib, &bo, None, &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).is_err(), "the builder asks the reserve");
+        assert!(cancel_of(&w, &bo, None, &w.b, &fc, true).is_err(), "the builder asks the reserve");
         ok("B's cancel at 8,200, alone", &cb, &w.keys);
         // D's match lands at the rest's end; B's cancel after it is a double spend.
         let mut ledger = Ledger::new(&w);
@@ -512,7 +528,7 @@ fn ir9_1_a_jam_of_the_reserve_does_not_end_in_a_cancel() {
     assert_eq!(db.tx.lock_time, 8_210, "R's quiet");
     refused("D's match at 8,209", &at_lock(&db, 8_209), &w.keys, input_of(&db, "KpfResTakeLeg"));
     let fc = coin(&w.b, k + 14);
-    let cb = eb::cancel_behind(&w.lib, &bo, Some(&rj.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+    let cb = cancel_of(&w, &bo, Some(&rj.r), &w.b, &fc, true).expect("B's cancel");
     assert_eq!(cb.tx.lock_time, 8_230, "R's quiet twice after its last landing");
     refused("B's cancel at 8,229", &at_lock(&cb, 8_229), &w.keys, 1);
     // (B's cancel showing R as it stood before its addition is no cancel: that output is spent.)
@@ -632,31 +648,31 @@ fn ir9_honest_the_firm_order_is_cancelled_once_firm() {
     let r2 = open(&w, &w.b, 100 * KAS, k + 1);
     let bo = place_at(&w, &order(&w, &w.b, Some(&r), 2, n, P10, 0), k + 2, 7_000);
     let fc = coin(&w.b, k + 3);
-    let cb = eb::cancel_behind(&w.lib, &bo, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+    let cb = cancel_of(&w, &bo, Some(&r.r), &w.b, &fc, true).expect("B's cancel");
     assert_eq!(cb.tx.lock_time, 8_200);
     let sg = ok("B's cancel at 8,200", &cb, &w.keys);
     assert_eq!(paid_to(&sg, &xk(&w.b)) >= bo.value as i64, true, "all the order held, back to B");
     let again = sg.tx.outputs.iter().find(|o| o.script_public_key == hash_spk(&w.lib, &r.r.s.hash())).expect("R written again");
     assert_eq!(again.value, r.r.value, "R holds what it held");
-    w.stack_of("KpfOrderCancelBehind", &sg);
+    w.stack_of("KpfOrderMatchBehind", &sg);
     println!("B's cancel, its reserve shown: {} bytes, {} priority mass", sg.mass.size, sg.mass.priority_mass);
     // R spent 30 DAA before: the cancel waits for 40 DAA after R's landing.
     let rl = Opened { r: OLive { daa: 8_170, ..r.r.clone() }, seed: r.seed };
-    let cl = eb::cancel_behind(&w.lib, &bo, Some(&rl.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+    let cl = cancel_of(&w, &bo, Some(&rl.r), &w.b, &fc, true).expect("B's cancel");
     assert_eq!(cl.tx.lock_time, 8_210);
     refused("B's cancel 39 DAA after R landed", &at_lock(&cl, 8_209), &w.keys, 1);
     ok("B's cancel 40 DAA after R landed", &cl, &w.keys);
     // Another reserve of B's shown: refused.
-    assert!(eb::cancel_behind(&w.lib, &bo, Some(&r2.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).is_err(), "the builder refuses another reserve");
-    let other = eb::cancel_behind_as(&w.lib, &bo, Some(&r2.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("built");
+    assert!(cancel_of(&w, &bo, Some(&r2.r), &w.b, &fc, true).is_err(), "the builder refuses another reserve");
+    let other = cancel_of(&w, &bo, Some(&r2.r), &w.b, &fc, false).expect("built");
     refused("B's cancel showing another reserve of B's", &other, &w.keys, 1);
     // A side in the position: at once.
     let ao = place_at(&w, &order(&w, &w.a, None, 1, n, P10, 10 * KAS), k + 4, 7_000);
     let fa = coin(&w.a, k + 5);
-    let ca = eb::cancel_behind(&w.lib, &ao, None, &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &fa)).expect("A's cancel");
+    let ca = cancel_of(&w, &ao, None, &w.a, &fa, true).expect("A's cancel");
     assert_eq!(ca.tx.lock_time, 0, "an order of a side in the position is firm for no time");
     ok("A's cancel at once", &ca, &w.keys);
-    assert!(eb::cancel_behind(&w.lib, &ao, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &fa)).is_err(), "no reserve is shown for it");
-    let shown = eb::cancel_behind_as(&w.lib, &ao, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &fa)).expect("built");
+    assert!(cancel_of(&w, &ao, Some(&r.r), &w.a, &fa, true).is_err(), "no reserve is shown for it");
+    let shown = cancel_of(&w, &ao, Some(&r.r), &w.a, &fa, false).expect("built");
     refused("A's cancel showing a reserve", &at_lock(&shown, 8_200), &w.keys, 1);
 }

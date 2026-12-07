@@ -59,10 +59,19 @@ of both forms read the form from the file; these are the bilateral form's flags
   library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   the library of the live
                    kinds: the 75 scripts every library wrote first (the 171-byte family's fifty-seven among them, as
                    written, in legacy since 7 December 2026: no command spends them), the nineteen of both margins in
-                   the position and the thirty of a side behind its own reserve (124, a second take and a
-                   second take of a fee; 12 KAS a copy unless --carrier), and a bilateral registry of it, anchors of
-                   tag 28 (with --lib: a registry of that library alone). It has no fee pool: the oracle fee of each
-                   operation stays in the copy it used
+                   the position and the thirty of a side behind its own reserve (124, a second copy of each script
+                   a match of a side behind runs: the match, the take and their twins of a fee book; 13 KAS a copy
+                   unless --carrier), and a bilateral registry of it, anchors of tag 28 (with --lib: a registry of
+                   that library alone). It has no fee pool: the oracle fee of each operation stays in the copy it used
+  library copy     --lib GENESIS-tx.json --copy NAME [--count K] [--scripts DIR]   anyone: K more copies (1 to 8) of
+                   the library's script NAME, each holding what the copy it is made from holds, put away for good
+                   (KpfLibCopy; the two that collect the oracle fees are not copied). A match of a side behind spends a
+                   copy of each script it runs only where that copy stood 20 DAA unspent: more copies are more matches
+                   a block, and more that whoever would hold matches back must keep spending. The copies are found at
+                   the node, or are the files of --scripts DIR
+  library check    --lib GENESIS-tx.json [--registry REGISTRY-tx.json]   the genesis wrote the scripts of the live
+                   kinds and nothing else under its id; the registry, anchors of it and nothing else
+  library status   --lib GENESIS-tx.json --node URL   the live copies of each script of the library at the node
   buy | sell       --dir DIR --market M.json --units N --price KAS | --at-market [--slippage 3] --margin KAS
                    (--lib GENESIS-tx.json | --anchor FILE) --registry REGISTRY-tx.json [--counter-margin-bps N]
                    [--margin-cap-bps N] [--dispute-period 600] [--bond-bps 1000] [--market-only] [--committee FILE]
@@ -115,7 +124,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    one long and the one short order of a folder. Default: all both allow, at the price of the order
                    whose output landed first; an order past its expiry (the present: --daa NOW, or the node's) is
                    refused unless --past-expiry
-  order cancel     --order FILE   its owner takes it off
+  order cancel     --order FILE   its owner takes it off (an order of tag 32 behind a reserve is firm: below)
   order refund     --order FILE   anyone ends it after its expiry, for one min fill's share of its tip
   position deposit --position FILE --side a|b --amount KAS   anyone adds to a side's margin (0.2 KAS or more)
   position close   --position FILE --both --to-a KAS --to-b KAS   both sign (--key twice), any split; the two parts
@@ -692,7 +701,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts and a second copy of KpfResTakeLeg and of KpfResTakeLegFee: the thirty of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind, KpfResTakeLeg, KpfOrderMatchBehindFee and KpfResTakeLegFee (review IR10-1; `library copy` writes more): the thirty of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)
@@ -704,6 +713,107 @@ pub fn lib_cmd(a: &Args) -> R<()> {
     let rs = r.sign(&keys).map_err(e)?;
     sent(a, "library create --form bilateral: a bilateral registry of the library", &rs, net, &mut node, &lib, &made)?;
     println!("registry {}: {anchors} bilateral anchors (tag 28) of the library, {} KAS each. Its genesis' file (the second written above) is --registry; the library's is --lib", to_hex(&rid), fmt_kas(ANCHOR_VALUE_MIN as i128));
+    Ok(())
+}
+
+/// The library `--lib` of `library copy`, `check` and `status`: one of the live forms; the default library, the 171-byte
+/// family's, is answered by that family's one line.
+fn live_lib_of(a: &Args) -> R<[u8; 32]> {
+    lib_of(a).map_err(|x| match a.get("lib").and_then(|v| tx_file(v).ok()) {
+        Some(tx) if kpf_protocol::thin_build::lib_check(&tx).is_ok() => crate::entrance::legacy_171("`library copy`, `library check` or `library status` of the default library"),
+        _ => x,
+    })
+}
+
+/// A copy of `name` in the library `lib` for `library copy`: the newest file of it in `--scripts DIR` (the folder
+/// `library create --form bilateral` wrote), or one found at the node among those no waiting transaction spends.
+fn lib_copy_of(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
+    let mut s = a.with_only(&["node", "network"]);
+    if let Some(d) = a.get("scripts") {
+        let want = format!("script-{name}.json");
+        let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(d).map_err(|x| format!("--scripts {d}: {x}"))?.flatten().map(|f| f.path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
+        files.sort();
+        let f = files.last().ok_or_else(|| format!("--scripts {d} holds no copy of {name}"))?;
+        s.set("script", &f.display().to_string());
+    }
+    script_in(&s, lib, name, node, net)
+}
+
+/// `library copy --lib GENESIS-tx.json --copy NAME [--count K]` of a library of the live forms (review IR10-7): K more
+/// copies (1 to 8, one transaction) of its script NAME, each holding what the copy it is made from holds, by
+/// `KpfLibCopy.copy`, which anyone sends; the two scripts that collect the oracle fees are not copied. Every operation
+/// spends a copy of its script, and a match of a side behind a reserve spends only a copy that stood 20 DAA unspent
+/// (review IR10-1): more copies are more matches a block, and more that whoever wants to hold matches back must keep
+/// spending. The copies are found at the node (`--node`), or are the files of `--scripts DIR`.
+pub fn lib_copy_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["lib", "lib-unchecked", "copy", "count", "scripts"])?;
+    let mut node = connect(a)?;
+    let lib = live_lib_of(a)?;
+    let want = a.need("copy")?;
+    let name = tb::bilateral_lib_names().into_iter().find(|n| *n == want).ok_or_else(|| format!("--copy {want}: not a script of a library of the live forms"))?;
+    if kpf_protocol::thin_artifacts::COLLECTORS.contains(&name) {
+        return Err(format!("--copy {name}: the two scripts that collect the oracle fees are not copied"));
+    }
+    let k = int_or(a, "count", 1)?;
+    let many = kpf_protocol::thin_build::COPY_MANY as i64;
+    if !(1..=many).contains(&k) {
+        return Err(format!("--count: 1 to {many} copies a transaction (run it again for more)"));
+    }
+    let copier = lib_copy_of(a, &lib, "KpfLibCopy", &mut node, net)?;
+    let of = lib_copy_of(a, &lib, name, &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let b = tb::bilateral_lib_copy(&lib, &copier, &of, k as usize, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("{k} more cop{} of {name}, each holding {} KAS (put away in the library for good: a sweep keeps each copy at its floor), written beside the copy they are made from", if k == 1 { "y" } else { "ies" }, fmt_kas(of.value as i128));
+    let mut made = vec![Made2::Script(0, "KpfLibCopy")];
+    if name != "KpfLibCopy" {
+        made.push(Made2::Script(1, name));
+    }
+    made.extend((0..k as usize).map(|i| Made2::Script(2 + i, name)));
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "library copy (KpfLibCopy)", &sg, net, &mut node, &lib, &made)
+}
+
+/// `library check --lib GENESIS-tx.json [--registry REGISTRY-tx.json]` of a library of the live forms: its genesis wrote
+/// the scripts of the live forms and nothing else under its id, and the registry anchors of it and nothing else.
+pub fn lib_check_cmd(a: &Args) -> R<()> {
+    opts(a, &["lib", "lib-unchecked", "registry"])?;
+    let lib = live_lib_of(a)?;
+    if let Some(path) = a.get("registry") {
+        let id = tb::bilateral_registry_check(&tx_file(path)?, &lib).map_err(|x| format!("{path}: {x}"))?;
+        println!("registry {}: its genesis writes bilateral anchors of this library and nothing else under its id", to_hex(&id));
+    }
+    Ok(())
+}
+
+/// `library status --lib GENESIS-tx.json --node URL` of a library of the live forms: the live copies of each of its
+/// scripts at the node this moment, one query; a script a match of a side behind runs with one copy is said (review
+/// IR10-1: whoever spends that copy every 20 DAA holds back every such match).
+pub fn lib_status_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["lib", "lib-unchecked"])?;
+    let mut node = connect(a)?;
+    let lib = live_lib_of(a)?;
+    let Some(n) = &mut node else { return Err("library status reads the node: give --node URL".into()) };
+    let names = tb::bilateral_lib_names();
+    let addrs: Vec<String> = names.iter().map(|m| p2sh_address(tb::code_of(m).expect("a script of the library"), net)).collect();
+    let list = n.utxos(&addrs)?;
+    let mut none = vec![];
+    let mut one = vec![];
+    for name in names {
+        let spk = tb::bilateral_script_spk(name).map_err(e)?;
+        let of: Vec<_> = list.iter().filter(|u| u.spk.as_ref() == Some(&spk) && u.covenant_id.map(|c| c.as_bytes()) == Some(lib)).collect();
+        println!("{name:<34} {} live, {} KAS", of.len(), fmt_kas(of.iter().map(|u| u.amount as i128).sum()));
+        if of.is_empty() {
+            none.push(name);
+        } else if of.len() == 1 && tb::RACE_COPIES.contains(&name) {
+            one.push(name);
+        }
+    }
+    if !one.is_empty() {
+        println!("NOTE: one copy at the node of {}: a match of a side behind spends a copy that stood 20 DAA unspent, so whoever spends it every 2 s holds back every such match; `library copy --copy NAME --count K` writes more", one.join(", "));
+    }
+    if !none.is_empty() {
+        println!("NOTE: no live copy this moment of {} (in a transaction not yet in a block)", none.join(", "));
+    }
     Ok(())
 }
 
@@ -739,7 +849,7 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
         let given = committees_given(a, &mut node, net)?;
         let c = given.iter().find(|(g, _)| *g == committee).map(|(_, c)| c.clone()).ok_or_else(|| format!("--committee is not the committee {} the market names", &to_hex(&committee)[..16]))?;
         let under: i128 = match a.get("dir") {
-            Some(dir) => loaded_in(dir, &mut node, net)?.iter().filter_map(|(_, l)| if let BilateralObj::Position(y) = &l.obj { Some(y) } else { None }).filter(|y| y.legs.iter().any(|g| g.committee == committee)).map(|y| y.pot() as i128).sum(),
+            Some(dir) => positions_in(dir, &mut node, net)?.iter().filter(|y| y.legs.iter().any(|g| g.committee == committee)).map(|y| y.pot() as i128).sum(),
             None => 0,
         };
         // (The order's margin, and as much again of whoever fills it: the position it makes.)
@@ -2793,6 +2903,36 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
 
 /// The bilateral objects of the files of the folder `dir`, each with its file's path (a file of no bilateral object is
 /// left out).
+/// The positions of the folder `dir` as the committee's line counts their pots: of both margins in the position (183
+/// bytes) and of a side behind a reserve (249 bytes: its 183 bytes' pot, the margin of a side in the position and the
+/// least of a side behind; review IR10-9).
+fn positions_in(dir: &str, node: &mut N, net: Network) -> R<Vec<Bilateral>> {
+    Ok(loaded_in(dir, node, net)?.into_iter().filter_map(|(_, l)| match l.obj {
+        BilateralObj::Position(y) => Some(y),
+        BilateralObj::Either(kpf_protocol::either::EitherObj::Position(p)) => Some(p.x),
+        _ => None,
+    }).collect())
+}
+
+/// The gross of the reserves of the 249 form in the folder `dir`, each once, of its rows in `markets` at each market's
+/// price (review IR10-9: the line read the 171-byte family's reserves, which no live command makes, and none of these).
+fn reserves_gross_in(dir: &str, markets: &[([u8; 32], i64)], node: &mut N, net: Network) -> R<i128> {
+    let (mut seen, mut all) = (vec![], 0i128);
+    for (_, l) in loaded_in(dir, node, net)? {
+        let BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { r, .. }) = &l.obj else { continue };
+        if seen.contains(&r.sid) {
+            continue;
+        }
+        seen.push(r.sid);
+        for x in r.rows.iter().filter(|x| !x.no_market() && x.scale > 0) {
+            if let Some((_, p)) = markets.iter().find(|(m, _)| *m == x.key.market) {
+                all += x.gross as i128 * *p as i128 / x.scale as i128;
+            }
+        }
+    }
+    Ok(all)
+}
+
 pub(crate) fn loaded_in(dir: &str, node: &mut N, net: Network) -> R<Vec<(String, Loaded)>> {
     let mut files: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("{dir}: {x}"))?.flatten().map(|en| en.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
     files.sort();
@@ -2877,7 +3017,8 @@ const QUORUM_LIES: &str = "on a bilateral position a quorum that lies takes your
 /// The line of one committee `c` (4.1): the fewest members that make a quorum and the least stake of one, its judge
 /// block's aged stake held by keys that are not members (of the stakes `--judge-stake FILE` names: a free stake stands
 /// at its owner's own address, and no list of them is kept), its measured answer time `C`, and what stands under it
-/// (`pots` of bilateral positions, and the reserve-backed gross of `--dir` in `markets` at 6.92 %) against half the least
+/// (`pots` of the positions, of both forms, and the gross of the reserves of the 249 form in `--dir` in `markets` at
+/// 6.92 %; review IR10-9) against half the least
 /// stake of a quorum. `Err`: what stands under it passes the line.
 #[allow(clippy::too_many_arguments)]
 fn line_of(a: &Args, id: &[u8; 32], c: &kpf_protocol::committee::Committee, pots: i128, markets: &[([u8; 32], i64)], priced: bool, node: &mut N, net: Network) -> R<Result<String, String>> {
@@ -2894,7 +3035,7 @@ fn line_of(a: &Args, id: &[u8; 32], c: &kpf_protocol::committee::Committee, pots
         }).count()
     };
     let gross = match a.get("dir") {
-        Some(dir) => crate::reserve_cmds::backed_gross_in(dir, markets, node, net)?,
+        Some(dir) => reserves_gross_in(dir, markets, node, net)?,
         None => 0,
     };
     let backed = gross * 692 / 10_000;
@@ -2916,7 +3057,7 @@ fn line_of(a: &Args, id: &[u8; 32], c: &kpf_protocol::committee::Committee, pots
     };
     let (_, cm, measured) = loop_measure(a);
     let text = format!(
-        "the committee {}: {} member(s) with {} KAS at stake; the fewest that make a quorum: {fewest}, with {} KAS at the least; its judge block {}: a charge decided by stakes aged {} DAA, {judged}; its answer time C {:.0} s{}; under it: {} KAS of bilateral pots and the reserve-backed line {} KAS (6.92 % of {} KAS of legs{}){}. NOTE: {QUORUM_LIES}",
+        "the committee {}: {} member(s) with {} KAS at stake; the fewest that make a quorum: {fewest}, with {} KAS at the least; its judge block {}: a charge decided by stakes aged {} DAA, {judged}; its answer time C {:.0} s{}; under it: {} KAS of the positions' pots and the reserves' line {} KAS (6.92 % of {} KAS of legs the reserves back{}){}. NOTE: {QUORUM_LIES}",
         &to_hex(id)[..16],
         c.members.iter().filter(|m| m.taken()).count(),
         fmt_kas(total as i128),
@@ -3199,7 +3340,7 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     let delta = if a.has("delta") { price(a, "delta")? } else { 0 };
     let sets = maintenance_prices(a, &x)?;
     let under: Vec<Bilateral> = match a.get("dir") {
-        Some(dir) => loaded_in(dir, &mut node, net)?.into_iter().filter_map(|(_, l)| if let BilateralObj::Position(y) = l.obj { Some(y) } else { None }).collect(),
+        Some(dir) => positions_in(dir, &mut node, net)?,
         None => vec![],
     };
     match committee_line(a, &x, &under, sets.first().map(|s| s.1.as_slice()), delta, &mut node, net)? {
