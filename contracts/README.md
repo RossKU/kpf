@@ -155,7 +155,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiMergeHoldingFee.sil` | 2,599 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
 | `KpfBiNetHoldingFee.sil` | 6,902 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
 
-### A switch a side (28)
+### A switch a side (30)
 
 | Script | Bytes | What it is |
 |---|---|---|
@@ -164,7 +164,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfOrderCancelBehind.sil` | 1,772 | KpfOrderCancelBehind cancels an order of a side that may be behind a reserve. |
 | `KpfResTakeLeg.sil` | 3,612 | KpfResTakeLeg puts the leg of a new position into the ledger of the reserve behind one of its sides. |
 | `KpfOrderMatchBehind.sil` | 3,178 | KpfOrderMatchBehind matches two crossing orders of tag 32 into a position of one futures leg in which a side, or both, is behind a reserve. |
-| `KpfBiStateBehind.sil` | 2,157 | KpfBiStateBehind states the end of a position of 249 bytes, a side or both behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4), anyone's where the side said is behind a called reserve, shown and written again. |
+| `KpfBiStateBehind.sil` | 2,472 | KpfBiStateBehind states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark (kind 2, one leg, no holding fee, one side behind; its one output flag 3, computed from the last row), a liquidation (kind 3) or a close (kind 4), anyone's where the side said is behind a called reserve, shown and written again. |
 | `KpfBiAnswerCloseBehind.sil` | 2,871 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve; a close of a side behind whoever states it. |
 | `KpfBiAnswerPriceBehind.sil` | 1,703 | KpfBiAnswerPriceBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve. |
 | `KpfResApplyLeftBilateral.sil` | 4,760 | KpfResApplyLeftBilateral applies a note of a position of 249 bytes to the reserve behind one of its sides; its leg's floor is paid at once, and a note it cannot pay from what it holds free of its floors and its claims calls it. |
@@ -187,6 +187,8 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiHandOverBehind.sil` | 2,705 | KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer in the position, the leaver in the position or behind a reserve of its own. |
 | `KpfOfferTakeBehind.sil` | 3,069 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver in the position or behind a reserve of its own, the newcomer in the position; the side that stays signs where the side's backing changes. |
 | `KpfResCallPayBilateral.sil` | 3,148 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its part as due: what it asks where it is counted whole, else the same multiple of its floor as every other claim not counted whole, never more than it asks, never first come; the last claim paid or ended ends the call. |
+| `KpfBiAnswerWithdrawBehind.sil` | 2,504 | KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2) on a position of 249 bytes, one side in the position and the other behind its reserve: the stater's floor, the other side's line, the least gain of a settle, the position after (docs/DESIGN-MARK-LIVE.md). |
+| `KpfBiApplyWithdrawBehind.sil` | 4,937 | KpfBiApplyWithdrawBehind applies a mark that stood with the reserve behind in one transaction (the leg's new entry in the position and in the reserve's row together, the reserve paying only from free coins, the same move kept free for every other row), or gives the position back; one grid step after the mark could first be applied, anyone gives it back, paid from the stater's bond. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

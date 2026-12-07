@@ -3,14 +3,15 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/either/manifest.json:
 //! `KpfResOpenBilateral` 771, `KpfOrderPlaceBehind` 948, `KpfOrderCancelBehind` 1,772, `KpfResTakeLeg` 3,612,
-//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,157, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
+//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,472, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
 //! 1,703, `KpfResApplyLeftBilateral` 4,760, `KpfResWithdrawBilateral` 2,020, `KpfBiDepositBehind` 589,
 //! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,169, `KpfBiAnswerCloseLegsBehind` 2,961,
 //! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 7,136,
 //! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,765,
 //! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 8,227,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side
-//! `KpfBiHandOverBehind` 2,705, `KpfOfferTakeBehind` 3,069; of a called reserve `KpfResCallPayBilateral` 3,148.
+//! `KpfBiHandOverBehind` 2,705, `KpfOfferTakeBehind` 3,069; of a called reserve `KpfResCallPayBilateral` 3,148; of a mark `KpfBiAnswerWithdrawBehind` 2,504 and `KpfBiApplyWithdrawBehind` 4,937
+//! (docs/DESIGN-MARK-LIVE.md, "As built, step 1", which changed `KpfBiStateBehind` too: it takes kind 2).
 //! Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them, rebuild C ("As built, rebuild C")
 //! twelve, the corrections of review IR5 ("As built, the corrections of review IR5") five: the three payers and the two
 //! statements; branch par/script ("As built, the script's open items") two; and rebuild D (docs/DESIGN-RESERVE-SOUND.md,
@@ -30,14 +31,20 @@ use std::sync::OnceLock;
 
 use silverscript_abi::SilAbiArtifact;
 
-/// The twenty-eight, in the order a library's genesis writes them after the bilateral family's: the reserve, the order,
+/// The thirty, in the order a library's genesis writes them after the bilateral family's: the reserve, the order,
 /// its cancel, the take (whose address the match holds), the match, the statement, its two answers, the payer, the
 /// owner's withdrawal (a reserve of this form takes no statement), an addition, a close by both; then of several legs
 /// the statement's, the two answers' and the close by both's twins, the payer of several legs, the merge and the net;
 /// then of a holding fee (`FEE_TWINS_BEHIND`) the take (before the match that holds its address), the match, the price's
-/// answer, the payer, the merge and the net; then the two of a hand-over and an offered side (`HAND_OVER_BEHIND`) and
-/// the pay of a called reserve (`CALL_BEHIND`).
-pub const EITHER: [&str; 28] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral"];
+/// answer, the payer, the merge and the net; then the two of a hand-over and an offered side (`HAND_OVER_BEHIND`), the
+/// pay of a called reserve (`CALL_BEHIND`) and the two of a mark (`MARK_BEHIND`).
+pub const EITHER: [&str; 30] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfBiApplyWithdrawBehind"];
+
+/// The two of a mark on this form (docs/DESIGN-MARK-LIVE.md, "As built, step 1"): the end of a withdrawal of the whole
+/// (kind 2) of one side in the position and one behind, and its apply with the reserve in one transaction (or the
+/// position given back). `KpfBiStateBehind` takes kind 2 since. A library written before them has none, and its
+/// objects stay under it.
+pub const MARK_BEHIND: [&str; 2] = ["KpfBiAnswerWithdrawBehind", "KpfBiApplyWithdrawBehind"];
 
 /// The six twins of a holding fee on this form (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee"): a library of
 /// 113 written before them has none, and its objects stay under it.
@@ -54,7 +61,7 @@ pub const CALL_BEHIND: [&str; 1] = ["KpfResCallPayBilateral"];
 pub const FEE_TWINS_BEHIND: [&str; 6] = ["KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
-const TEXTS: [(&str, &str); 28] = [
+const TEXTS: [(&str, &str); 30] = [
     ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
     ("KpfOrderPlaceBehind", include_str!("../../../contracts/artifacts/either/KpfOrderPlaceBehind.json")),
     ("KpfOrderCancelBehind", include_str!("../../../contracts/artifacts/either/KpfOrderCancelBehind.json")),
@@ -83,13 +90,15 @@ const TEXTS: [(&str, &str); 28] = [
     ("KpfBiHandOverBehind", include_str!("../../../contracts/artifacts/either/KpfBiHandOverBehind.json")),
     ("KpfOfferTakeBehind", include_str!("../../../contracts/artifacts/either/KpfOfferTakeBehind.json")),
     ("KpfResCallPayBilateral", include_str!("../../../contracts/artifacts/either/KpfResCallPayBilateral.json")),
+    ("KpfBiAnswerWithdrawBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerWithdrawBehind.json")),
+    ("KpfBiApplyWithdrawBehind", include_str!("../../../contracts/artifacts/either/KpfBiApplyWithdrawBehind.json")),
 ];
 
 pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of the twenty-eight.
+/// (name, the artifact's text) of the thirty.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }

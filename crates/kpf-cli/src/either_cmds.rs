@@ -10,7 +10,7 @@
 use std::path::Path;
 
 use kaspa_consensus_core::tx::Transaction;
-use kpf_protocol::bilateral::{stater_of, BilateralObj, BilateralTerms, FeeTerms, HoldingFee, PosWithdraw, Pointed, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
+use kpf_protocol::bilateral::{stater_of, BilateralObj, BilateralTerms, FeeTerms, HoldingFee, PosWithdraw, Pointed, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
 use kpf_protocol::either::*;
@@ -73,6 +73,18 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    behind its called reserve R, judged for the funder: a funder that is neither side's key is held to
                    the committee's spread on both sides (review IR4-2), so state the committee's own price
   position deposit --position P --side a|b --amount KAS   anyone adds to the margin of a side in the position
+  position withdraw --position P --side a|b --amount KAS --price X --t0 T [--reserve R] [--shade]   a mark (kind 2,
+                   docs/DESIGN-MARK-LIVE.md, step 1) by the side in the position: its gain or loss settled, the leg
+                   from X, and KAS out of its margin (its floor kept); --amount 0 settles only (a gain of at least the
+                   larger of 0.2 KAS and the tolerance of the notional). The reserve behind (R, or its file beside the
+                   position's) pays a gain only from free coins, the same move kept free for every other row it keeps:
+                   the tool states it only where it would pay now. One leg, no holding fee, one side behind
+  position mark --position P --price X --t0 T [--reserve R] [--shade]   the same by the side behind its reserve, which
+                   takes nothing out: its gain banked in its reserve as room for new trades
+  statement apply --statement S [--reserve R | --give-back]   a mark that stood: applied with the reserve behind in one
+                   transaction, or the position given back where the reserve does not pay it (the stater's time then
+                   t0 + max delay + dispute period + 1: it closes at the next grid time); --give-back one grid step
+                   after it could first be applied, by anyone, paid 0.1 KAS of the stater's bond (review IR11-1)
   position close --both --position P (--price X | --prices X,Y,...) --key OTHER   the two sides sign; the note an
                    end at those prices writes, only where it asks no reserve anything (rebuild D: a gain a reserve owes
                    closes by a statement)
@@ -123,7 +135,7 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   reserve back --reserve R   anyone writes a called reserve not called where it holds what its claims ask and its
                    floors, and no share was paid (KpfResWithdrawBilateral.back, after its owner's `reserve deposit`);
                    its claims then count whole and are paid whole by `reserve apply-note`
-  Not built, refused: a withdrawal from the position, a key apart, a refund of such an order; a write-off of what
+  Not built, refused: a mark of several legs, of a leg with a holding fee or with both sides behind; a key apart, a refund of such an order; a write-off of what
                    claims owe a reserve (`reserve forgo`, `reserve withdraw --forgo`: gone, review IR1-1); at the command
                    line a lapse and a dismiss (the loop sends them).
   LIMITS (docs/DESIGN-IR-CORRECTIONS.md, section 6), told again before every entry of this form is signed:
@@ -200,7 +212,11 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         "position hand-over" if k("position").is_some() => hand_over(a),
         "offer place" if k("position").is_some() => offer_place(a),
         "offer take" if k("position").is_some() => offer_take(a),
-        "position withdraw" if k("position").is_some() => Err(not_built(&format!("`{cmd}` of a position with a side behind a reserve"))),
+        // (A mark, docs/DESIGN-MARK-LIVE.md, step 1: `position withdraw` of a side in the position, `--amount 0` to
+        // settle only; `position mark` of a side behind, which withdraws nothing. `position mark` of any other file is
+        // the 171-byte family's, refused.)
+        "position withdraw" if k("position").is_some() => mark_cmd(a, false),
+        "position mark" if k("position").is_some() => mark_cmd(a, true),
         "statement apply" if k("statement").is_some() => apply(a),
         "statement dispute" if k("statement").is_some() => dispute(a),
         "statement answer" if k("statement").is_some() => answer(a),
@@ -930,11 +946,17 @@ fn state(a: &Args, kind: i64) -> R<()> {
 }
 
 fn apply(a: &Args) -> R<()> {
-    let net = net_of(a, &["statement", "script"])?;
+    let net = net_of(a, &["statement", "script", "reserve", "give-back"])?;
     let mut node = connect(a)?;
-    let (g, st, _, on, q, note) = statement_at(a.need("statement")?, &mut node, net)?;
+    let (g, st, tk, on, q, note) = statement_at(a.need("statement")?, &mut node, net)?;
     if q.is_some() {
         return Err("a disputed statement is answered, not applied".into());
+    }
+    if st.kind == KIND_POSITION_WITHDRAW {
+        return apply_mark(a, net, &mut node, &g, &st, &tk, &on);
+    }
+    if a.has("reserve") || a.has("give-back") {
+        return Err("--reserve and --give-back are of a mark's apply (a statement of kind 2): an end writes its note, applied to its reserve by `reserve apply-note`".into());
     }
     let s = bc::script_in(a, &g.lib, "KpfStmtApply", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
@@ -944,6 +966,140 @@ fn apply(a: &Args) -> R<()> {
     let o0 = st.outs.list()[0];
     println!("applied: the note of side {}'s reserve, holding {} KAS; apply it to its reserve with `reserve apply-note`", if note.side == SIDE_A { "A" } else { "B" }, fmt_kas(o0.value as i128));
     done(a, "statement apply (KpfStmtApply)", &sg, net, &mut node, &g.lib, &[Made::Note(0, note, on.x.legs.clone(), on.x.fees.clone())], &[Made2::Script(1, "KpfStmtApply")]).map(|_| ())
+}
+
+/// What the side marking is told before it signs (docs/DESIGN-MARK-LIVE.md, "Second writing (IR11)" and "As built,
+/// step 1").
+pub(crate) fn mark_told() -> Vec<String> {
+    vec![
+        "A MARK (docs/DESIGN-MARK-LIVE.md): your gain or loss to the statement's time is settled where each side keeps its margin, the leg starts again from the price stated, and a side in the position takes out what is above its floor; nothing moves until it stood its dispute period (about 70 s)".into(),
+        "  the reserve behind pays a gain only from free coins, where after it, with every floor kept, it still holds free the same move for every other row it keeps, of either side; otherwise the position is given back as it was, your bond back, and you close from the next grid time (the reserve's state at the apply decides it: another counterparty's close, a hedge or a take of its owner's order before your apply can make it fail)".into(),
+        "  a mark stands at its time's price one grid step (100 DAA) after it could first be applied: after that anyone gives the position back, paid 0.1 KAS of your bond (review IR11-1); your loop applies it at once".into(),
+        "  a side behind banks room for new trades in its reserve, not coins it can withdraw while the leg is open; a side in the position banks coins it can withdraw".into(),
+        "  after a mark your side's cooldown is odd for good: the position is merged or netted by the other side's key alone or by both, never by yours alone or by nobody (review IR11-9)".into(),
+        "  each apply spends the reserve's output: its takes wait 20 DAA after it, and marks of others are a jam of it open to anyone, bounded by each side's cooldown (review IR11-6)".into(),
+        "  not built (step 1): a mark of several legs, of a leg with a holding fee, or of a position with both sides behind (refused)".into(),
+    ]
+}
+
+/// `position mark` (a side behind its reserve, which takes nothing out) and `position withdraw` of this form (a side in
+/// the position; `--amount 0` settles only, a gain of at least the larger of 0.2 KAS and the tolerance of the notional):
+/// a mark, a withdrawal of the whole (kind 2), of one leg, no holding fee, one side behind (docs/DESIGN-MARK-LIVE.md,
+/// "As built, step 1"). The reserve behind is read (`--reserve FILE`, or its file beside the position's): the tool
+/// states a mark only where that reserve passes the mark's test now (review IR11-3), and shows it where the gain it
+/// asks is beyond what the position holds (review IR5-3).
+fn mark_cmd(a: &Args, behind: bool) -> R<()> {
+    let net = net_of(a, &["position", "side", "amount", "price", "t0", "script", "reserve", "shade"])?;
+    let mut node = connect(a)?;
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    let Some((pin, back)) = p.mark_sides() else { return Err(not_built("a mark of a position with both sides behind their reserves (cell c, docs/DESIGN-MARK-LIVE.md, 7)")) };
+    if !p.markable() {
+        return Err(not_built("a mark of a position of several legs, or under the flag of a holding fee (docs/DESIGN-MARK-LIVE.md, 3.8)"));
+    }
+    let side = if behind {
+        if a.has("side") && side_of(a)? != back {
+            return Err("REFUSED: `position mark` is of the side behind its reserve; a side in the position marks by `position withdraw` (`--amount 0` settles only)".into());
+        }
+        if a.has("amount") {
+            return Err("REFUSED: a side behind takes nothing out of the position: its gain is banked in its reserve, as room for new trades".into());
+        }
+        back
+    } else {
+        let s = side_of(a)?;
+        if s != pin {
+            return Err("REFUSED: `position withdraw` of this form is of the side in the position; the side behind marks by `position mark`, taking nothing out".into());
+        }
+        s
+    };
+    let t0 = int_or(a, "t0", 0)?;
+    let mut x = price(a, "price")?;
+    let stater = p.x.key_of(side).ok_or("the side")?;
+    let up = kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, &p.x.legs[0]);
+    if a.has("shade") {
+        x = crate::bwatch::shade_up(x, up, &p.x.legs[0], p.x.t.g_bps);
+        println!("--shade: the price moved {} basis points against the stater: {} KAS", kpf_protocol::thin::spread_most(p.x.t.g_bps), fmt_kas(x as i128));
+    } else {
+        println!("E5: a price in the stater's favour beyond the committee's spread (at most {} basis points) is answered WRONG and loses the bond; --shade moves it against the stater", kpf_protocol::thin::spread_most(p.x.t.g_bps));
+    }
+    let held = g.f.amount as i64;
+    let amount = if behind { 0 } else if a.has("amount") { price(a, "amount")? } else { p.mark_max(side, x, t0) };
+    let s = bc::script_in(a, &g.lib, "KpfBiStateBehind", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    if !keys.has(&stater) {
+        return Err(format!("REFUSED: a mark is stated by side {}'s key: no such key was given (--key)", if side == SIDE_A { "A" } else { "B" }));
+    }
+    // (The reserve behind: its file given, or beside the position's.)
+    let rf = match a.get("reserve") {
+        Some(f) => f.to_string(),
+        None => {
+            let beside = Path::new(a.need("position")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+            reserve_file(&beside, &p.sid_of(back), &mut node, net).ok_or_else(|| format!("REFUSED: a mark reads the reserve behind side {} (whether it pays the mark now, review IR11-3): give --reserve FILE, its file as it stands now (none of its id is beside the position's file)", if back == SIDE_A { "A" } else { "B" }))?
+        }
+    };
+    let (gr, r, seed) = reserve_at(&rf, &mut node, net)?;
+    if r.sid != p.sid_of(back) {
+        return Err("REFUSED: --reserve is not the reserve behind the side behind".into());
+    }
+    let rows = p.x.trace_without_at(&[x], 0, t0);
+    let row = rows.first().ok_or("a row")?;
+    let ri = r.rows.iter().take(kpf_protocol::reserve::RESERVE_ROWS).position(|w| w.head() == kpf_protocol::reserve::RowHead::of(&p.x.legs[0])).ok_or("the reserve has no row of the leg's market: it is not the reserve that took it")?;
+    if let Err(why) = mark_test(&r, back, &p.x.legs[0], ri, x, row.gain, &row.h) {
+        return Err(format!("REFUSED: the reserve behind does not pay this mark now: {why}. A mark it would give back costs you a statement and a dispute period; close instead (`position close`), or mark a smaller move. Nothing is sent"));
+    }
+    let shown = p.mark_shows(side, x, t0, held).is_some();
+    let pos = g.live(p.clone());
+    let rl = gr.live(r);
+    let (b, st, tk, m) = eb::mark_behind(&g.lib, &pos, &s, side, amount, x, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|y| format!("REFUSED: {y}"))?;
+    for l in mark_told() {
+        println!("{l}");
+    }
+    let gq = -m.gain;
+    println!("the mark at {} KAS: side {} {}; the reserve {} {} {} KAS; the position goes on holding {} KAS, its leg from {} KAS; its bond {} KAS (twice what it asks of another's reserve at the bond rate: review IR11-5)", fmt_kas(x as i128), if side == SIDE_A { "A" } else { "B" }, if amount > 0 { format!("takes out {} KAS", fmt_kas(amount as i128)) } else { "takes nothing out".into() }, &to_hex(&r.sid)[..16], if gq < 0 { "pays" } else { "is paid" }, fmt_kas(gq.abs() as i128), fmt_kas(m.value as i128), fmt_kas(x as i128), fmt_kas(st.bond as i128));
+    let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+    let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
+    let mut made = vec![Made::Statement(0, st, tk.said(), on, NO_NOTE)];
+    if shown {
+        if let Some(at) = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())) {
+            made.push(Made::Reserve(at, r, seed));
+        }
+    }
+    done(a, if behind { "position mark" } else { "position withdraw (a mark)" }, &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, "KpfBiStateBehind")]).map(|_| ())
+}
+
+/// `statement apply` of a mark: with the reserve behind (`--reserve FILE`, or its file beside the statement's), applied
+/// where that reserve pays it, the position given back otherwise (`KpfBiApplyWithdrawBehind.apply`); `--give-back`: one
+/// grid step after it could first be applied, anyone gives it back, the funder paid 0.1 KAS of the stater's bond, no
+/// reserve shown (`back`; review IR11-1).
+fn apply_mark(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk: &PosWithdraw, on: &Either) -> R<()> {
+    let s = bc::script_in(a, &g.lib, "KpfBiApplyWithdrawBehind", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let obj = g.live(*st);
+    let landed = g.f.daa.ok_or("the mark's landing is not known: give --node, or its file's `daa`")? as i64;
+    let first = mark_first(st, landed);
+    if a.has("give-back") {
+        let b = eb::give_back_mark(&g.lib, &obj, on, tk, &s, fk, pay).map_err(e)?;
+        println!("give back: the mark stood at its price from DAA {first}; one grid step after (DAA {}), anyone gives the position back, the funder paid {} KAS of the stater's bond (review IR11-1); the stater's time written again as DAA {} (review IR11-3)", first + MARK_STANDS_DAA, fmt_kas(MARK_ENDER_PAY as i128), mark_given_back(on, tk.side, st.t0).x.time_of(tk.side).unwrap_or(0));
+        let sg = b.sign(&keys).map_err(e)?;
+        return done(a, "statement apply --give-back (KpfBiApplyWithdrawBehind.back)", &sg, net, node, &g.lib, &[Made::Position(0, mark_given_back(on, tk.side, st.t0))], &[Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
+    }
+    let (_, q) = on.mark_sides().ok_or("a mark of step 1 has one side behind")?;
+    let rf = match a.get("reserve") {
+        Some(f) => f.to_string(),
+        None => {
+            let beside = Path::new(a.need("statement")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+            reserve_file(&beside, &on.sid_of(q), node, net).ok_or("a mark is applied with the reserve behind its side behind: give --reserve FILE (none of its id is beside the statement's file), or --give-back once its grid step is past")?
+        }
+    };
+    let (gr, r, seed) = reserve_at(&rf, node, net)?;
+    let (b, ma) = eb::apply_mark_behind(&g.lib, &obj, on, tk, &gr.live(r), &s, pay).map_err(e)?;
+    if ma.whole {
+        println!("applied: the leg from {} KAS in the position and in reserve {} together; the reserve {} {} KAS; the stater is paid {} KAS (its amount and its bond)", fmt_kas(tk.rows[0].a as i128), &to_hex(&r.sid)[..16], if ma.moved < 0 { "pays" } else { "is paid" }, fmt_kas(ma.moved.abs() as i128), fmt_kas(ma.to_stater as i128));
+    } else {
+        println!("given back: {}; the position as it was, the stater's time DAA {} (it closes from the next grid time), its bond back; the reserve written again as it was", ma.why.unwrap_or("the reserve does not pay it"), ma.position.x.time_of(tk.side).unwrap_or(0));
+    }
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "statement apply (KpfBiApplyWithdrawBehind)", &sg, net, node, &g.lib, &[Made::Position(0, ma.position.clone()), Made::Reserve(2, ma.reserve, seed)], &[Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ())
 }
 
 fn dispute(a: &Args) -> R<()> {
@@ -976,7 +1132,11 @@ fn answer(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let obj = g.live(q);
-    let (b, right, name, cited) = if at == 0 {
+    let (b, right, name, cited) = if at == 0 && st.kind == KIND_POSITION_WITHDRAW {
+        let s = bc::script_in(a, &g.lib, "KpfBiAnswerWithdrawBehind", &mut node, net)?;
+        let (b, r) = eb::answer_withdraw_behind(&g.lib, &obj, &on, &tk, &s, fk, pay, None).map_err(e)?;
+        (b, r, "KpfBiAnswerWithdrawBehind", false)
+    } else if at == 0 {
         let s = bc::script_in(a, &g.lib, on.named("KpfBiAnswerCloseBehind"), &mut node, net)?;
         let (b, r) = eb::answer_close_behind(&g.lib, &obj, &on, &tk, &s, fk, pay, None).map_err(e)?;
         (b, r, on.named("KpfBiAnswerCloseBehind"), false)

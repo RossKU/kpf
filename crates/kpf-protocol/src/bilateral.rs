@@ -910,7 +910,7 @@ impl BilateralObj {
             }
             29 | 30 => {
                 let (on, at) = position_read(rest)?;
-                let (st, n) = stated_read(&rest[at..]).ok_or_else(|| bad("a statement"))?;
+                let (st, n) = stated_read(&rest[at..]).filter(|(st, _)| !st.outs.is_mark()).ok_or_else(|| bad("a statement (a mark's flag 3 is of the 249 form alone)"))?;
                 let mut at = at + n;
                 let q = if *kind == 30 {
                     if rest.len() < at + 40 {
@@ -1620,7 +1620,9 @@ pub(crate) fn stated_read(b: &[u8]) -> Option<(Statement, usize)> {
     if b.len() < end || n == 0 || n > 4 {
         return None;
     }
-    let outs = Outs::read(&b[81..81 + 41 * n])?;
+    // (A mark on a position of 249 bytes writes flag 3: docs/DESIGN-MARK-LIVE.md. A file's statement is held to its
+    // position after it is read, and KpfBiState states no flag 3.)
+    let outs = Outs::read_249(&b[81..81 + 41 * n])?;
     let at = 81 + 41 * n;
     let s = Statement {
         position: b[..32].try_into().ok()?,

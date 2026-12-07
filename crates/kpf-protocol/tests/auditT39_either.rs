@@ -576,22 +576,22 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (122 names with those of several legs, of the holding fee, of a hand-over and the
-/// pay of a called reserve, since rebuild D retired `KpfResTakeHandOver`; 131 copies at one copy each, four of the dispute
-/// and of KpfBiState since rebuild C) at 11 and 12 KAS a copy, with and without the fee pool of a committee,
-/// and with one script more (a third copy of `KpfResTakeLeg` standing for a 123rd): its bytes and storage mass, against a
-/// block's 500,000.
+/// Item 6: the genesis of the library (124 names with those of several legs, of the holding fee, of a hand-over, the
+/// pay of a called reserve, since rebuild D retired `KpfResTakeHandOver`, and the two of a mark; 133 copies at one copy
+/// each, four of the dispute and of KpfBiState since rebuild C) at 11 and 12 KAS a copy, with and without the fee pool of
+/// a committee, and with one script more (a third copy of `KpfResTakeLeg` standing for a 125th): its bytes and storage
+/// mass, against a block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 122);
+    assert_eq!(names.len(), 124);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("122", &names, None), ("122 and a fee pool", &names, cmt), ("123 and a fee pool", &more, cmt), ("123", &more, None)] {
+    for (what, list, committee) in [("124", &names, None), ("124 and a fee pool", &names, cmt), ("125 and a fee pool", &more, cmt), ("125", &more, None)] {
         for value in [11i64, 12] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));

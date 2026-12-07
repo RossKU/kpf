@@ -1,32 +1,40 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiStateBehind states the end of a position of 249 bytes, a side or both
-// behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4).
-// It is KpfBiState of that form, but for what it holds of the outputs. The end
-// writes one ledger note, its first output, to the reserve of a side behind.
-// The note is rebuilt here from the position: its reserve, its leg, the side,
-// who it pays and to which key. The stater says only which side's note it is
-// and what it asks. A second output pays the side in the position. The
-// amounts are answered at a dispute (KpfBiAnswerCloseBehind).
+// KpfBiStateBehind states a change of a position of 249 bytes, a side or both
+// behind a reserve, with a bond: a mark (kind 2, a withdrawal of the whole), a
+// liquidation (kind 3) or a close (kind 4). It is KpfBiState of that form, but
+// for what it holds of the outputs. An end writes one ledger note, its first
+// output, to the reserve of a side behind. The note is rebuilt here from the
+// position: its reserve, its leg, the side, who it pays and to which key. The
+// stater says only which side's note it is and what it asks. A second output
+// pays the side in the position. The amounts are answered at a dispute
+// (KpfBiAnswerCloseBehind). A mark writes no note: its one output is the
+// position as it goes on, flag 3, computed here from the last row, which only
+// KpfBiApplyWithdrawBehind applies, with the reserve, in one transaction. Its
+// end is answered by KpfBiAnswerWithdrawBehind.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
 //         form, ns, asked, rfixed, rmoving, s)
-//       The stater signs (s). Of kind 4 it is the key of the side said, or
-//       anyone's where that side is behind a called reserve, shown by its
+//       The stater signs (s). Of kinds 2 and 4 it is the key of the side
+//       said, or, of kind 4 alone, anyone's where that side is behind a
+//       called reserve, shown by its
 //       fixed hash and moving part (rfixed, rmoving) and written again as it
 //       was. Of kind 3 it is the other side's key, the side said being in the
 //       position. A side's own statement shows the reserve its note asks the
 //       same way where that is another's reserve and the note asks it more
 //       than the position holds (review IR5-3). t0 is a multiple of 100 DAA. `ns` is the side whose
 //       note the end writes, and `asked` what the note asks of its reserve.
+//       Of a mark, `ns` is the side behind and `asked` the gain of the side
+//       in the position where that side won, nothing otherwise.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a position of 249 bytes. `form` is its terms and the root of its
 // legs, 122 bytes. Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
-// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6 and 9.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6 and 9; of a mark,
+// docs/DESIGN-MARK-LIVE.md, 3.3.
 contract KpfBiStateBehind(int init_version) {
     int version = init_version;
 
@@ -123,9 +131,8 @@ contract KpfBiStateBehind(int init_version) {
         byte[] mv = byte[](moving);
         require(blake2b(p33(fixed) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
-        // The kind. A liquidation is 3 and a close 4. No withdrawal is stated
-        // on a position of this form.
-        require(kind == 3 || kind == 4);
+        // The kind. A mark is 2, a liquidation 3 and a close 4.
+        require(kind == 2 || kind == 3 || kind == 4);
 
         // The form. The position is shown by its terms and the root of its
         // legs, which close its fixed part.
@@ -211,35 +218,83 @@ contract KpfBiStateBehind(int init_version) {
             if (sr == ns) { rh = iAt(rm, 67); }
         }
 
-        // The note. It is the first output, the object going on (flag 0) as
-        // the note of the side `ns`, which is behind. Its reserve, its root,
-        // its side, its payee and its key are the position's: the other side's
-        // reserve, nothing where it is in the position, and the other side's
-        // key. What it asks is the stater's, nothing or more.
+        // The stater's time. The position the statement binds has the stater's
+        // time written: t0 and twice the longest a statement lives, its max
+        // delay and two dispute periods, and one more. It is odd, which tells
+        // it from a time a hand-over writes.
+        int disputePeriod = iAt(mv, DISPUTE_AT);
+        int timeAt = ATIME_AT + 9 * (who2 - 1);
+        byte[] bound = mv.slice(0, timeAt) + byte[]((t0 + 2 * (maxDelay + 2 * disputePeriod) + 1) as byte[8]) + mv.slice(timeAt + 8, 249);
+
+        // The side behind. `ns` is a side behind, and `asked` nothing or
+        // more.
         require(ns == 1 || ns == 2);
         require(mv.slice(151 + 33 * ns, 183 + 33 * ns) != z32);
         require(asked >= 0);
         int o = 3 - ns;
-        require(outs.slice(0, 33) == byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * ns, 183 + 33 * ns) + i9(NOTE_BEHIND) + p33(byte[32](form.slice(90, 122))) + i9(ns) + mv.slice(150 + 33 * o, 183 + 33 * o) + mv.slice(33 * o - 33, 33 * o) + i9(asked))));
-
-        // The payment. A second output, where there is one, pays the other
-        // side, which is in the position, at its key.
-        require(outs.length == 41 || outs.length == 82);
-        if (outs.length == 82) {
-            require(mv.slice(151 + 33 * o, 183 + 33 * o) == z32);
-            require(outs.slice(41, 74) == byte[](0x01) + mv.slice(33 * o - 32, 33 * o));
-        }
-
-        // What is paid. Each entry pays at least PAY_MIN, and they sum to no
-        // more than the position holds, so that the statement can be applied.
         int held = tx.inputs[j].value;
-        int sum = 0;
-        for (i, 0, outs.length / 41, 2) {
-            int v = int(byte[8](outs.slice(41 * i + 33, 41 * i + 41)));
-            require(v >= PAY_MIN);
-            sum = sum + v;
+        if (kind == 2) {
+            // A mark. It is of one leg, under no flag of a holding fee, with
+            // the other side in the position, and names no leg: its apply
+            // takes no other (docs/DESIGN-MARK-LIVE.md, 3.3).
+            // The amount is nothing or a payment, and nothing for a side
+            // behind. The side in the position, `o`, has its gain at the
+            // last row's price in its margin, less the amount where it
+            // states, not below nothing. What the note of a close would ask
+            // is that gain where it won, which the reserve behind pays, and
+            // nothing otherwise: the bond counts it.
+            require(said.length == 228);
+            require(int(byte[8](said.slice(16, 24))) == 0);
+            int count = iAt(mv, 157) % 10000;
+            require(count == 1 || count == 1001);
+            require(mv.slice(151 + 33 * o, 183 + 33 * o) == z32);
+            int amount = iAt(said, 8);
+            require(amount == 0 || amount >= PAY_MIN);
+            if (side == ns) { require(amount == 0); }
+            int gain = iAt(said, 124);
+            if (o == 2) { gain = 0 - gain; }
+            int mo = iAt(mv, 58 + 9 * o) + gain;
+            if (side == o) { mo = mo - amount; }
+            require(mo >= 0);
+            if (gain > 0) {
+                require(asked == gain);
+            } else {
+                require(asked == 0);
+            }
+
+            // The position as it goes on, flag 3: its leg at the price of the
+            // last row (its second chain), that margin, the stater's time
+            // written, holding what it held, the gain more (less where it
+            // lost) and the amount less. Only KpfBiApplyWithdrawBehind takes
+            // the flag, with the reserve.
+            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + bound.slice(0, 58 + 9 * o) + byte[](mo as byte[8]) + bound.slice(66 + 9 * o, 249))) + byte[]((held + gain - amount) as byte[8]));
+        } else {
+            // The note. It is the first output, the object going on (flag 0)
+            // as the note of the side `ns`. Its reserve, its root, its side,
+            // its payee and its key are the position's: the other side's
+            // reserve, nothing where it is in the position, and the other
+            // side's key. What it asks is the stater's, nothing or more.
+            require(outs.slice(0, 33) == byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * ns, 183 + 33 * ns) + i9(NOTE_BEHIND) + p33(byte[32](form.slice(90, 122))) + i9(ns) + mv.slice(150 + 33 * o, 183 + 33 * o) + mv.slice(33 * o - 33, 33 * o) + i9(asked))));
+
+            // The payment. A second output, where there is one, pays the other
+            // side, which is in the position, at its key.
+            require(outs.length == 41 || outs.length == 82);
+            if (outs.length == 82) {
+                require(mv.slice(151 + 33 * o, 183 + 33 * o) == z32);
+                require(outs.slice(41, 74) == byte[](0x01) + mv.slice(33 * o - 32, 33 * o));
+            }
+
+            // What is paid. Each entry pays at least PAY_MIN, and they sum to
+            // no more than the position holds, so that the statement can be
+            // applied.
+            int sum = 0;
+            for (i, 0, outs.length / 41, 2) {
+                int v = int(byte[8](outs.slice(41 * i + 33, 41 * i + 41)));
+                require(v >= PAY_MIN);
+                sum = sum + v;
+            }
+            require(sum <= held);
         }
-        require(sum <= held);
 
         // The bond. It is twice the greatest of the lesser of the two
         // margins, the counter margin the other side asked of the stater, and
@@ -268,14 +323,6 @@ contract KpfBiStateBehind(int init_version) {
         lesser = lesser + lesser;
         int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;
         if (bond < NOTE_MIN) { bond = NOTE_MIN; }
-
-        // The stater's time. The position the statement binds has the stater's
-        // time written: t0 and twice the longest a statement lives, its max
-        // delay and two dispute periods, and one more. It is odd, which tells
-        // it from a time a hand-over writes.
-        int disputePeriod = iAt(mv, DISPUTE_AT);
-        int timeAt = ATIME_AT + 9 * (who2 - 1);
-        byte[] bound = mv.slice(0, timeAt) + byte[]((t0 + 2 * (maxDelay + 2 * disputePeriod) + 1) as byte[8]) + mv.slice(timeAt + 8, 249);
 
         // The change. The object goes on under the hash of the change, and it
         // holds the bond more. The copy goes on.

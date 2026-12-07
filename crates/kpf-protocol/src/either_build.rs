@@ -416,6 +416,101 @@ pub fn answer_close_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
     Ok((d.finish()?, right))
 }
 
+/// `KpfBiStateBehind.state` of a mark (kind 2, docs/DESIGN-MARK-LIVE.md, step 1): `side` takes out `amount` (nothing: it
+/// settles only; a side behind takes out nothing) at the price `a` of `t0` (the model's `marked_by`). `shown` is the
+/// reserve behind the side behind, shown and written again as it is, where the gain it is asked is beyond what the
+/// position holds (review IR5-3). Output 0 the statement, 1 the copy.
+#[allow(clippy::too_many_arguments)]
+pub fn mark_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, amount: i64, a: i64, t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.marked_by(side, amount, a, t0, position.value as i64, shown.map(|r| &r.s))?;
+    Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
+}
+
+/// `KpfBiAnswerWithdrawBehind.answer`: the point 0 of a disputed mark on `on` (the position as the statement binds it).
+/// The verdict is the model's (`Either::mark_end_right`); with `force` the one given.
+#[allow(clippy::too_many_arguments)]
+pub fn answer_withdraw_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    point_of(obj, on, tk)?;
+    let q = &obj.s;
+    let c = &q.st;
+    if c.kind != crate::thin::KIND_POSITION_WITHDRAW {
+        return invalid("KpfBiAnswerWithdrawBehind answers a mark (kind 2)");
+    }
+    let right = force.unwrap_or_else(|| on.mark_end_right(tk, &c.stater_key, &c.outs, c.held));
+    if force.is_none() && q.point != 0 && right {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement", 0)?;
+    let mut args = head(0);
+    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving())]);
+    args.extend(point_args(q, tk.said(), 0, rkey, right));
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerWithdrawBehind", "answer", args)?;
+    point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
+    Ok((d.finish()?, right))
+}
+
+/// `KpfBiApplyWithdrawBehind.apply`: the mark `obj` (its trace `tk`) that stood on `on` (the position as it binds it),
+/// with the reserve behind its side behind (input 2): applied, or the position given back where the reserve does not
+/// pay (`either::mark_applied`). Output 0 the position, 1 the copy, 2 the reserve; the stater's amount and bond the last.
+/// Its lock time is the first time the mark could be applied (`mark_first`).
+pub fn apply_mark_behind(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, reserve: &OLive<Reserve>, script: &LibScript, p: Payer) -> Result<(OBuilt, MarkApplied)> {
+    let ma = mark_applied(on, tk, &obj.s, &reserve.s)?;
+    Ok((apply_mark_behind_as(lib, obj, on, tk, reserve, script, &ma, p)?, ma))
+}
+
+/// The same with what is written as given (a test's forgeries).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, reserve: &OLive<Reserve>, script: &LibScript, ma: &MarkApplied, p: Payer) -> Result<OBuilt> {
+    let c = &obj.s;
+    let rs = &reserve.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let leg = on.x.legs.first().ok_or_else(|| Error::Invalid("a mark is of one leg".into()))?;
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(leg_bytes(leg)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64)];
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "apply", args)?;
+    slot_in(&mut d, lib, reserve, &rs.hash(), 1, 1, "reserve", 0)?;
+    d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
+    let to = if ma.whole { c.outs.list()[0].to } else { ma.position.hash() };
+    d.out(ma.value as u64, hash_spk(lib, &to), Some((0, id)), if ma.whole { "the position, marked" } else { "the position, given back" }, None);
+    keep_out(&mut d, script, 1, lid)?;
+    let rv = (reserve.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
+    d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "reserve", None);
+    d.fund(p.funds, &p.change_to);
+    d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+    d.finish()
+}
+
+/// `KpfBiApplyWithdrawBehind.back` (review IR11-1): one grid step after the mark `obj` could first be applied, anyone
+/// gives the position back whatever the reserve holds, `ender` paid `MARK_ENDER_PAY` of the stater's bond. No reserve
+/// is shown. Output 0 the position given back, 1 the copy; the ender at the one before the last, the stater the last.
+pub fn give_back_mark(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
+    let c = &obj.s;
+    if c.kind != crate::thin::KIND_POSITION_WITHDRAW || !c.outs.is_mark() || on.hash() != c.position || tk.arg() != c.arg {
+        return invalid("the statement is not a mark on this position (as it binds it)");
+    }
+    give_back_mark_at(lib, obj, on, tk, script, ender, mark_first(c, obj.daa as i64) + MARK_STANDS_DAA, p)
+}
+
+/// The same at the lock time `lock` (a test's: before the grid step).
+#[allow(clippy::too_many_arguments)]
+pub fn give_back_mark_at(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, script: &LibScript, ender: [u8; 32], lock: i64, p: Payer) -> Result<OBuilt> {
+    let c = &obj.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
+    let mut args = head(0);
+    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "back", args)?;
+    d.lock(lock.max(0) as u64);
+    d.out(c.held as u64, hash_spk(lib, &mark_given_back(on, tk.side, c.t0).hash()), Some((0, id)), "the position, given back", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.last(MARK_ENDER_PAY, &ender, "who gave it back", &p.change_to);
+    d.payout(c.bond - MARK_ENDER_PAY, &c.stater_key, "the stater's bond less what the ender is paid");
+    d.finish()
+}
+
 /// `KpfBiAnswerPriceBehind.answer` (one leg) or `KpfBiAnswerPriceLegsBehind.answer` (several): the point 2i (the price
 /// of row i, its leg's) of a disputed end on `on`, answered by a citation (input 2).
 #[allow(clippy::too_many_arguments)]

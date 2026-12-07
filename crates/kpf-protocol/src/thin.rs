@@ -732,6 +732,9 @@ pub struct Outs {
     e: [Out; OUTS_MAX],
     /// Which of them are ledger notes to a reserve: objects under the object's own id, of the state hash `to`.
     note: [bool; OUTS_MAX],
+    /// Whether the one output is a mark's position as it goes on (flag 3: docs/DESIGN-MARK-LIVE.md, 3.3), which
+    /// `KpfStmtApply` refuses and `KpfBiApplyWithdrawBehind` alone applies, with the reserve.
+    mark: bool,
 }
 
 impl Outs {
@@ -751,7 +754,20 @@ impl Outs {
             e[i] = *o;
             note[i] = *is_note;
         }
-        Some(Outs { n: v.len(), e, note })
+        Some(Outs { n: v.len(), e, note, mark: false })
+    }
+
+    /// The one output of a mark on a position of 249 bytes (flag 3): the position as it goes on, of the state hash
+    /// `to`, holding `value`.
+    pub fn mark_of(to: [u8; 32], value: i64) -> Outs {
+        let mut e = [Out { key: true, to: [0; 32], value: 0 }; OUTS_MAX];
+        e[0] = Out { key: false, to, value };
+        Outs { n: 1, e, note: [false; OUTS_MAX], mark: true }
+    }
+
+    /// Whether these are a mark's one output (flag 3).
+    pub fn is_mark(&self) -> bool {
+        self.mark
     }
 
     pub fn list(&self) -> &[Out] {
@@ -761,6 +777,15 @@ impl Outs {
     /// Whether the output `i` is a note to a reserve.
     pub fn is_note(&self, i: usize) -> bool {
         i < self.n && self.note[i]
+    }
+
+    /// The outputs a statement on a position of 249 bytes shows, read back: a mark's one output (flag 3) or what
+    /// `read` reads. The flag 3 is no other statement's: `read` refuses it.
+    pub fn read_249(b: &[u8]) -> Option<Outs> {
+        if b.len() == 41 && b[0] == 3 {
+            return Some(Outs::mark_of(b[1..33].try_into().expect("32 bytes"), crate::state::int8(&b[33..41])));
+        }
+        Outs::read(b)
     }
 
     /// The outputs a statement shows, read back.
@@ -774,7 +799,7 @@ impl Outs {
 
     /// 41 bytes an output: a flag (0 the object, 1 a key, 2 a note), the 32 bytes, the value.
     pub fn bytes(&self) -> Vec<u8> {
-        self.list().iter().enumerate().flat_map(|(i, o)| [&[if self.note[i] { 2 } else { o.key as u8 }][..], &o.to, &sm8(o.value)].concat()).collect()
+        self.list().iter().enumerate().flat_map(|(i, o)| [&[if self.mark { 3 } else if self.note[i] { 2 } else { o.key as u8 }][..], &o.to, &sm8(o.value)].concat()).collect()
     }
 
     pub fn hash(&self) -> [u8; 32] {

@@ -915,7 +915,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_772), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_772), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_472), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfBiApplyWithdrawBehind", 4_937)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -946,7 +946,8 @@ fn built_scripts_unchanged() {
 /// three scripts of the 249 form, `KpfOrderCancelBehind`, `KpfResTakeLeg` and `KpfResTakeLegFee`, and so the 249
 /// manifest, the 122 and the two ids; the move changes none of them. `P_PRICE` changes one shared script,
 /// `KpfStmtDisputePoint`, and so the first 94, the 122 and the two ids, not the two manifests nor the genesis's mass:
-/// docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back".)
+/// docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back". Marks, step 1, change
+/// `KpfBiStateBehind` and add `KpfBiAnswerWithdrawBehind` and `KpfBiApplyWithdrawBehind`: the library is of 124.)
 #[test]
 fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     use sha2::{Digest, Sha256};
@@ -954,7 +955,7 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 122);
+    assert_eq!(names.len(), 124);
     let first: Vec<u8> = names[..94].iter().flat_map(|n| code_of(n).expect("a script of the library").to_vec()).collect();
     let all: Vec<u8> = names.iter().flat_map(|n| code_of(n).expect("a script of the library").to_vec()).collect();
     let (f, keys) = (kp(9), {
@@ -970,19 +971,25 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     let rs = ok("the registry's genesis", &r, &keys);
     let said = (hex(&first), hex(&all), gs.tx.id().to_string(), gs.mass.size, gs.mass.storage, rs.tx.id().to_string());
     println!("the library of the live forms: {said:?}");
-    assert_eq!(said, (LIB_94.to_string(), LIB_122.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
+    assert_eq!(said, (LIB_94.to_string(), LIB_124.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
 }
 
 // (Taken at 68559d9, before the 171 family moved, and the 249 manifest, the 122 and the two ids again with the
 // corrections of review IR9 (they were 80ded36f, d03f12db, ce1ec76d and 15d017f8); the move changes none of them.
-// With P_PRICE the first 94, the 122 and the two ids again (they were f85c4f86, c067902c, 71293c39 and 481e2747).)
-const EITHER_MANIFEST: &str = "dbd7d9d7183d7ccba34485c505cd74a3bd60b3c37c98e7858c6a563408adb574";
+// With P_PRICE the first 94, the 122 and the two ids again (they were f85c4f86, c067902c, 71293c39 and 481e2747).
+// Marks on the live forms, step 1 (docs/DESIGN-MARK-LIVE.md, "As built, step 1"): KpfBiStateBehind takes kind 2 and the
+// two of a mark follow the 122, so the 249 manifest, the whole library (124), the genesis's id and mass and the
+// registry's id move again; its first 94 do not. Merged with P_PRICE (docs/DESIGN-MARK-LIVE.md, "As built, merged with
+// P_PRICE"): the 249 manifest is the mark's (dbd7d9d7 before it), the first 94 P_PRICE's, the genesis's mass the
+// mark's, and the 124, the genesis's id and the registry's of the two together (the mark alone: dd97a574, 529640bd and
+// 55189e4f; P_PRICE alone: f50d5215 of 122, b9b2c3f7 and 26e367d2).)
+const EITHER_MANIFEST: &str = "1f82e85666db40ac81a7faf1bb8bc587648ed423087fd1704364ad17a3ff6c38";
 const LIB_94: &str = "91f939efe17a70fb19af3e8d62fe4d97beb6ced1cde8912a2efb416999171aa5";
-const LIB_122: &str = "f50d52159b5531317a4a40dd14fca4f705721bda12692af77036efd77f41580c";
-const LIB_GENESIS: &str = "b9b2c3f7ed535fef6c6a2d814ed898f4180788dcedc1faa3551d5c44fef641c0";
-const LIB_GENESIS_SIZE: u64 = 11_663;
-const LIB_GENESIS_STORAGE: u64 = 476_328;
-const REGISTRY_GENESIS: &str = "26e367d2f8119a80d1a06b93d007e9b76aa802fa53eb21aad944509251f8ddf2";
+const LIB_124: &str = "85fd0bef89e81770fc3c9c7766166b8386e8eac0c3ce741fb4a30c98f54caa9e";
+const LIB_GENESIS: &str = "dc3cfbbb9c42f25947cb7e31e1b76d9207977d654f49e53d59e81ac762499b44";
+const LIB_GENESIS_SIZE: u64 = 11_837;
+const LIB_GENESIS_STORAGE: u64 = 483_601;
+const REGISTRY_GENESIS: &str = "f10313d5ccda9fe5896b1628c455dd50c9cbff6f5f8709726c98a362473e4952";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

@@ -1,0 +1,688 @@
+# Design: marks on the live forms (7 December 2026)
+
+Status: a design by one protocol designer, at branch `par/mark` from `944c2ef`, written a second time after review
+IR11 (`docs/audit/REVIEW-IR11-mark-design.md`). The first writing was on paper; step 1 of the build order is built
+since, and where it and this page differ the code is the fact ("As built, step 1", at the end). `docs/PRINCIPLES.md`
+holds over this page. It answers the founder's decision of 7 December 2026 (three kinds of position; the 171-byte
+family's features ported to the live forms, marks first). The founder accepts the eight recommendations of section 9
+and the reviewer's agreement with them, with the reviewer's changes.
+
+**Second writing (IR11).** What changed from the first writing (commit `b73d2a0`), each to close a finding of the review:
+
+- **IR11-1 (high), a stood mark is an option on its `t0` price.** A stood mark that is not applied within one grid
+  step (100 DAA) after it could first be applied is given back by anyone, whatever the reserve holds, paid `ENDER_PAY`
+  (0.1 KAS, as `KpfStmtVoid`) from the stater's bond, the rest of the bond to the stater (3.5, 4.5). "So nobody chooses
+  it" is struck: the stater chose the time; now it has one grid step.
+- **IR11-2, the test counts every other row.** In the mark's test `x` sums the `|net|` part of every other row of the
+  paying reserve, whichever side it is on; in the marked leg's own row, the part on the leg's side, as the payer does
+  (3.5). A mark then takes no more than an immediate call would pay that leg, on every book.
+- **IR11-3, a give-back does not cost the side its close.** A give-back writes the stater's cooldown as the first time
+  the statement could surely have been applied, made odd: `t0 + maxDelay + disputePeriod + 1` (701 at the reference
+  terms), so the side closes at the next grid time (3.5). The tool states a mark only where the paying reserve passes
+  the test at the statement's time (7, 6).
+- **IR11-4, a companion reads written state.** If cell (c) is ever split, the companion decides by the state the main
+  script writes (the paying reserve's output script, or the position's), never by an output's value (3.9).
+- **IR11-5, the statement holds what the apply needs.** Kind 2 is refused under the fee flag, of several legs, and of
+  both sides behind until their applies exist; `asked` is the last row's gain where the loser is behind, not the
+  stater's number; the outputs' sum test does not refuse cell (a), where the position holds more after; the apply
+  counts the id's inputs and outputs (3.3, 3.5).
+- **IR11-6 to IR11-10, said plainly**: contention (4.4), the short liar's 25 of 30 at 0.806 (4.1, M1), 4.3's R1 numbers
+  corrected (10.84 and 6.15), fee legs within a sompi a mark (4.4, 4.6), a mark leaves the stater's cooldown odd for good
+  (4.8), and `P_PRICE` keeps inside the cooldown by 101 DAA only (4.9).
+
+Marks on numbers: **(c)** computed here by `node -e` from the reference terms of `docs/ECONOMICS-AS-BUILT.md`
+(maintenance 5 %, tolerance g 50 bp, bond rate 1,000 bp, max delay 100 DAA, dispute period 600 DAA); **(m)** measured,
+quoted from the page or test named; **(e)** estimated; **(a)** assumed. Byte estimates are given twice: my reading, and
+the copied part plus four times the new part, because past estimates came in three to four times low (IR6-11). **Plan on
+the second.** Words: side A, side B; **R** the reserve of the side that lost, **W** the reserve of the side that won;
+**G** the gain moved; **free coins** what a reserve holds beyond its floors `F` and what it owes.
+
+## 0. The answer first
+
+1. **A mark in the 171 family** let side A take out what one leg had gained without closing it: the leg was entered
+   again at a price that left twice the tolerance in it (the band), the reserve paid the gain to A's key as far as it
+   held, the rest an IOU, and the reserve's basis moved by the same amount so its equity stayed whole (section 1).
+2. **The 183 form already has it**, under another name: a withdrawal of the whole (kind 2, `KpfBiState` and
+   `KpfBiAnswerWithdraw`) enters every leg again at its stated price, moves the gain to the winner's margin and pays the
+   stater what is above its floor. **No script changes on the 183 form.**
+3. **The 249 form gets the same kind 2, with one rule for all three cells**: each side's gain or loss to the statement's
+   time is settled where that side keeps its margin (in the position, or in its own reserve); every leg starts again
+   from its stated price; a side in the position may take out what is above its floor. The part that touches a reserve
+   is applied **in one transaction with the reserve(s)**, not by a note applied later, so the position's legs and the
+   reserves' rows never disagree.
+4. **A reserve pays a mark only from free coins**, and only where, after it and with every floor kept (the marked leg's
+   at its new entry), it still holds free the same move for every other row it keeps, on either side (in the marked
+   leg's own row, the part on the leg's side). Otherwise nothing moves: the position is given back as it was, the
+   stater's cooldown at `t0 + maxDelay + disputePeriod + 1`, and the side may close at the next grid time (its floor at
+   once). A stood mark not applied within one grid step after it could first be applied is given back by anyone, paid
+   0.1 KAS from the stater's bond. **A mark never takes a floor, never writes a claim, never calls a reserve, and is
+   given back while either reserve is called.**
+5. **No band.** A close on the live forms takes none, and E5 holds a stater's own shade to the citation's spread; marks
+   telescope, so any number of them followed by a close pay what the close alone pays, to the sompi (c).
+6. **Scripts**: `KpfBiStateBehind` takes kind 2 (changed); `KpfBiAnswerWithdrawBehind` answers its end (new);
+   `KpfBiApplyWithdrawBehind` applies it with the reserve(s) or gives the position back (new); for both sides behind a
+   small companion if the stack asks it, deciding by the state the main script writes (IR11-4). No shared statement
+   script, payer, call, withdrawal, take, net or merge changes. About 10,000 bytes more at my reading, 19,000 to 20,000
+   at four times (section 3.9).
+7. **What it is worth**: a gain banked without the exposure rule's minute, a second spread and a new entry: about
+   0.029 KAS a mark against 0.044 and 0.12 of shade for a close and a new entry on 100 KAS (e). A side behind banks
+   room for new trades (about 91 % of the gain), not coins it can withdraw while the leg is open (c).
+8. **The worst it adds**: a lie by a side in the position is worth its gain less the floor it must leave behind (22.85
+   of 30 KAS in the reference book for a long liar, break-even 0.792; 25 of 30 for a short liar, 0.806; rising toward a
+   close's 0.833 as the lie grows, never above it, q = 1, c); a lie by a side behind
+   leaves the coins in its own reserve, where the victim's next close reaches them. Marks made early on a reserve that is
+   called later have banked their part whole (section 4.3): told, as for closes.
+
+## 1. What a mark did in the 171 family
+
+The founder's model: "a gain becomes usable by a mark, which the other side signs or which waits a dispute period"
+(`docs/GOAL.md` 29); "the entry is moved to a signed price, so that the gain becomes margin" (45); row 4 of the goal (13).
+The 171 family built the second way (`docs/ARCHITECTURE.md` 16.3, 16.9 to 16.11):
+
+| What | Where |
+|---|---|
+| Side A states (kind 13 of `KpfStmtState`) that leg `skip` is from now entered at a price it says; no unit moves, the leg stays in its market with its size | `contracts/legacy/backed/KpfBackedAnswerMark.sil` 3-26, 154-160 |
+| Side A's alone, at or after the position's time, of a leg that gained something up to the new entry; it writes A's next time, `t0` + 2 (max delay + 2 dispute periods) | 254, 259-264 |
+| The band: what the leg keeps unrealized beyond its new entry is at least the band a close of it takes (twice g of its notional), so a mark and the close together ask what the close alone asks | 266-268; `crates/kpf-protocol/src/backed.rs` 596-614 (`mark_entry`, the nearest entry, 64 price steps) |
+| The position passes a withdrawal's test (coins less a note's least at least the maintenance and tolerance of all legs, and what the others lost) | 270-277 |
+| Applied: the position with the leg at its new entry, and a note of kind 13 (the leg as it was, the new entry, A's key, the gain asked) | 279-286; `backed.rs` 1041-1068 (`c_mark_end`) |
+| The note: the gain is recomputed from the leg and its two entries, and a note asking anything else is applied by nothing; the basis moves by exactly the gain, so the reserve's equity is the same at every price; no row is read, whatever the rows hold by then (N13) | `KpfResApplyMark.sil` 3-16, 113-147 |
+| Paid to A's key as far as the reserve holds; the rest owed and written as an IOU | 155-197; `crates/kpf-protocol/src/reserve.rs` 1178-1190 (`marked`, `marked_class`) |
+| Under a call nothing is paid; the ask is counted in the first class, or the second where the leg is young at the call | `KpfResApplyMarkCalled.sil` 156-189 |
+| The statement's bond holds 5 KAS for the note (`NOTE_BACK`), at the apply, the lapse and the void | `contracts/KpfStmtApply.sil` 150-160; `KpfStmtDisputePoint.sil` 187-194; `KpfStmtVoid.sil` 171 |
+| Builders and tests (behind the feature `legacy`) | `crates/kpf-protocol/src/thin_build.rs` 3281, 3624-3650, 4710; `tests/thin_withdraw.rs` 2755 (`a_gain_is_taken_out_of_a_leg_that_stays_and_the_band_is_taken_once`), 2951, 6050; `Cargo.toml` 274-278 |
+
+What review 59 and 60 left (ARCHITECTURE 16.8, 16.10): marking a leg that lost was built and taken back (N15: it cost the
+user the band at every dip that came back); F107 (a mark, a fall of the band, the leaving: the band not taken) was said,
+not closed; F108 (a mark's note not yet applied ends a draw) was closed in `KpfTDrawNote`. The band was there because
+the 171 close takes a band and states within g on both sides; neither is true of the live forms (section 2).
+
+## 2. What the live forms have, and what they lack
+
+- **183**: kind 2 is a withdrawal of the whole (`KpfBiState.sil` 187-189, 242-256): every leg entered again at the
+  last row's price (its second chain, `KpfStmtAnswerRow.sil` 336-346), A's gain moved to A's margin, the amount (0.1 KAS
+  at the least) to the stater. Its end (`KpfBiAnswerWithdraw.sil` 222-297): the stater is the side's key, no margin
+  below zero, the side keeps its floor (the maintenance and g of its notional, or the counter margin asked of it, at
+  most its due), and the other side is not left below its line (the maintenance less g). Applied by `KpfStmtApply` (flag
+  0, the position; flag 1, the amount). The tool has it: `position withdraw`, the loop's `--withdraw-surplus`
+  (`crates/kpf-cli/src/bilateral_cmds.rs` 123, 161). That is a mark.
+- **249**: no withdrawal at all. `KpfBiStateBehind.sil` 126-128 takes kinds 3 and 4 only ("no withdrawal is stated on
+  a position of this form"; `docs/DESIGN-RESERVE-EITHER-SIDE.md` 9.7 lists it as a twin still to build). Every end writes
+  one note of kind 33 to one reserve (219-231), applied later by a payer (`KpfResApplyLeftBilateral`).
+- **The shared machinery takes kind 2 as it is**: the row answer (`KpfStmtAnswerRow.sil` 198-199) and the price answers
+  of this form (`KpfBiAnswerPriceBehind.sil` 181-182, `...LegsBehind` 187-188, `...HoldingFeeBehind` 188-189, the fee
+  row `KpfBiAnswerRowHoldingFee.sil` 194-195, which moves the fee's clock in the second chain, 276-283) answer kinds 2
+  to 4; the dispute takes kinds 2 to 15 (`KpfStmtDisputePoint.sil` 126-128) and lapses kinds 2 to 4 with both bonds back
+  (210-221); the void's late refund is of kinds 2 to 4, 282 bytes shown for this form (`KpfStmtVoid.sil` 178, 202).
+  Kind 13 would ask the default library's row answer to change and carries the 171 note's `NOTE_BACK`. **So the mark on
+  249 is kind 2.**
+
+## 3. The design
+
+### 3.1 The rule, the same in every cell
+
+**A withdrawal of the whole (kind 2): every leg is entered again at its price stated at `t0`; each side's gain or loss to
+then is settled where that side keeps its margin; the stater then takes out `amount` of its own margin in the position,
+keeping its floor; nobody is left below its line.** Either side states it, of its own side, by its key; a stranger
+never. A side behind has no margin in the position, so it states only a gain, with `amount` nothing. A side that lost
+states it only to take something out (`amount` at least 0.1 KAS), as on 183. With `amount` nothing ("settle only")
+the gain moved is at least the larger of 0.2 KAS and g of the leg's notional at its entry (0.5 KAS on 100 KAS, c).
+
+| Cell | Winner | Loser | G goes | Spent with the statement |
+|---|---|---|---|---|
+| 183 | in the position | in the position | the loser's margin to the winner's (built) | nothing |
+| 249 (a) | in the position | behind R | R to the position, into the winner's margin | R |
+| 249 (b) | behind W | in the position | the loser's margin out of the position into W | W |
+| 249 (c) | behind W | behind R | R to W | R and W |
+
+In every 249 cell the reserve that pays passes **the mark's test** (3.5) or nothing moves. The gain waits what a close's
+gain waits: the grid time, the max delay, a dispute period (about 70 s; ECONOMICS "Times").
+
+### 3.2 The 183 form
+
+No script changes. Its rule is section 3.1's: the amount at least 0.1 KAS, so no "settle only" (it would change only
+entries: a gain in a margin and a gain unrealized count the same there), and no least gain. Its gain goes to the
+winner's wallet by the stater's withdrawal; to another position by an addition (principle 8's own hand). A mark signed
+by both with no wait (the founder's "which the other side signs") would be a small new script on this form alone;
+question 7.
+
+### 3.3 The statement: `KpfBiStateBehind`, kind 2 (changed)
+
+- `kind == 2 || kind == 3 || kind == 4`. For kind 2: the stater is the key of the side said (no stranger's branch);
+  `said` as a 183 withdrawal (116 bytes, `skip` nothing, the market fields empty, one row of 112); `t0` on the grid; the
+  side's cooldown passed and written (278), as every statement.
+- **What the apply cannot take is refused here** (IR11-5): an undisputed kind 2 on a position the apply cannot apply
+  would stand for good (`KpfStmtApply` refuses its flag 3, no lapse reaches it undisputed and no void once it landed in
+  time). So kind 2 is refused under the count's fee flag (`f`), of several legs (already: the fixed part of several
+  legs fails the form test, 132-133), and, until cell (c)'s apply exists, where both sides are behind. Each is taken
+  once its apply is built.
+- `amount` is nothing or at least 0.1 KAS, and nothing for a side behind; no margin of a side in the position falls
+  below nothing.
+- `outs` is **one entry of 41 bytes with the flag 3**: the new position's state hash (the legs at their stated prices,
+  the box margins moved by A's gain where they are in the position, the stater's amount out, the stater's cooldown
+  written) and the value it holds, **computed here from the last row**, as `KpfBiState` holds a withdrawal's outputs
+  (review T29-6). `KpfStmtApply` takes only the flags 0 and 1 in its first entry (`KpfStmtApply.sil` 134-140), so **it
+  can never apply a kind 2 of this form**: only the apply of 3.5 does, with the reserves. The value is `held + g_in -
+  g_out - amount`, above `held` in cell (a): the outputs' sum test of the ends (`sum <= held`, 242) is not asked of kind
+  2 (IR11-5).
+- The bond, E2's rule as it stands (256-270), with **`asked` held to the last row** (IR11-5): `ns` is the side behind,
+  and `asked` is the gain of the side in the position where that side won (R pays it), nothing otherwise; a stated
+  `asked` of anything else is refused. (Kind 2 writes no note, so nothing else would hold the stater's number: a liar
+  would state `asked` nothing and stake the base bond, 1 KAS instead of 6 in the reference book, break-even 0.958.) A
+  mark that asks another's reserve stakes twice G at the bond rate (a fifth of G), capped by what that reserve holds
+  where shown (and shown where G is above what the position holds).
+- Bytes: about +350 mine, +1,400 at four times (3.9).
+
+### 3.4 The end: `KpfBiAnswerWithdrawBehind` (new; point 0 of kind 2)
+
+`KpfBiAnswerWithdraw` read for 249 bytes, with `KpfBiAnswerCloseBehind`'s switches (226-232). Right where all hold:
+
+1. one row, its chain the position's root; the count one leg (`count % 1000 == 1`) and, in the first step, no fee flag;
+   `skip` nothing;
+2. the stater is the side's key; the position holds its margins and 1 KAS a side behind;
+3. the side said is in the position, or behind with `amount` nothing and A's gain on its side above nothing;
+4. `amount` nothing or at least 0.1 KAS; nothing only where |G| is at least max(0.2 KAS, g x the leg's notional at
+   entry) and the side won;
+5. a box margin moves by A's gain (`am' = am + g`, `bm' = bm - g`, each only where that side is in the position), less
+   the stater's amount; none below zero;
+6. a stater in the position keeps its floor: `due - amount >= max((mmr + g) x notional at the price, the counter
+   margin asked of it)` (`KpfBiAnswerWithdraw.sil` 234-269);
+7. the other side, where it is in the position, is not below its line at the price (271-288); a side behind is never
+   liquidated in the position and is judged by its reserve at the apply;
+8. `outs` is exactly the flag-3 entry: the new position's hash and value `held + g_in - g_out - amount`, where `g_in` is
+   what R pays in (cell a) and `g_out` what the position pays to W (cell b).
+
+The ends of the dispute are those of every answer (`ends`, half of a bond to whoever answers). Rows and prices are
+answered by the shared scripts (section 2). Bytes: about 2,800 mine, 4,600 at four times.
+
+### 3.5 The apply: `KpfBiApplyWithdrawBehind` (new; anyone, nobody signs)
+
+It spends **the statement object, and every reserve behind the position**, after the statement stood
+(`landed >= t0`, `landed - t0 <= maxDelay`, a dispute period unless it stands again: `KpfStmtApply.sil` 102-116's tests,
+the period read from the transaction's lock time against the statement's landing, so that the reserve need not be as
+old as the statement: `KpfObject` asks the age it is given of every object a script names). It counts the id's inputs
+(the statement and each reserve) and outputs, as the payer does (the stray guard, `KpfResApplyLeftBilateral.sil`
+147-151, 398-400; IR11-5).
+It is shown the change's preimage (`position`, `t0`, `said`, `outs`, `bond`, `stater`, `held`), the position's terms,
+root and 249 bytes (hashing to `position`), the leg (111 bytes, hashing to the root), and each reserve whole (terms,
+rows, ledger, moving part: 750 bytes; its id the position's at 183..216 or 216..249). It computes, from the leg and the
+row's price `e'`, the new leg (`leg[0..103] + e'`) and `G = |wof(n, e') - wof(n, e)|` (the row answer's own arithmetic,
+`KpfStmtAnswerRow` `quoteAt`), and holds the new position's hash to the one `outs` names.
+
+**The mark's test**, for the reserve that pays (cells a and c), all at the moment of the apply:
+
+```
+not called (130 nothing), for every reserve shown (paying or receiving)
+F'    = F - floor_down(e) + floor_up(e')            // the leg's floor moved to its new entry (4.1 of RESERVE-SOUND)
+free' = held - owed - G - F'                         // nothing of any floor is paid
+x     = the sum over EVERY other row, either side, of its |net|'s part of what its legs were entered at, and, in the
+        marked leg's own row with the leg out of it, that part where the row is on the leg's side (IR11-2)
+whole = free' >= 0  and  G * x / (wof(n, e) + 1) <= free'      // the same move for every other row, from free coins
+```
+
+It is the payer's own-move rule with three changes: the floors are not credited (the payer adds `x` at the floor's
+rate, 311: a close's floors are paid at once and leave; a mark's stay), the new floor is kept, and every other row
+counts whatever its side (IR11-2: a reserve long one market and short another loses on both when they move apart, so
+a row on the other side is no hedge across markets; in one market, the row's own opposite legs do gain at its move).
+With it a mark never takes more than an immediate call would pay the leg (the review's Checked 1, extended to every
+book: 0 of 107,309 random books over, c). The receiving reserve is held to `free' >= 0` alone (its coins rise by G and
+its floor by 5 % of it at the most). **Where `whole`**: the position is written as `outs` names it; R's held falls by
+G; W's (or the position's) rises by G; the stater is paid its amount and its bond. **Otherwise the position is given
+back**: the object is the position the statement binds with the stater's cooldown written again as **the first time
+the statement could surely have been applied, made odd: `t0 + maxDelay + disputePeriod + 1`** (701 at the reference
+terms; one more where the terms make it even, so the parity rule of `docs/spec/forms.md` holds), holding what it held,
+the bond to the stater (no fault of its own), every reserve written again as it was (IR11-3: else the side that tried
+to bank its gain would wait 260 s from `t0` for its close, just when R is short).
+
+**The time it stands at its price** (IR11-1). The apply cannot bound the present from above, and a mark's price is
+fixed at `t0`: a stater whose mark fails the test at the standing could wait, its side unliquidatable while the
+statement holds the position, and apply whole when R's coins come back, at a price the market has since taken back (A
+long 10 at 10, marked at 13, applied an hour later at 8: A +22.85 KAS instead of -10; c). So: **one grid step (100
+DAA) after the statement could first be applied** (its landing and a dispute period where it landed before `t0 +
+maxDelay + disputePeriod`, else its landing), **anyone gives the position back whatever the reserves hold, paid
+`ENDER_PAY` (0.1 KAS) from the stater's bond**, the rest of the bond to the stater. The whole path stays valid until
+then, and after: the stater applies within the step or races. The give-back by anyone shows no reserve (it moves none).
+Before the step, a give-back is taken only where `whole` fails, and pays nobody. Said with the mark: "a mark stands at
+its `t0` price for one grid step after it could be applied; after that anyone gives it back".
+
+### 3.6 What each reserve's numbers do
+
+For the reserve backing side `s` of the leg (`u` its units, long above nothing):
+
+| Number | Change | Rounding |
+|---|---|---|
+| held (67) | paying: `- G`; receiving: `+ G` | exact |
+| basis (121) | `+ (wof(e') - wof(e))` where it is long, `-` where short: exactly the coins moved, so its equity is the same at every price | exact (c: R long 10 at 10, held 100, marked at 7: equity 50, 70, 120 at 5, 7, 12, before and after) |
+| the row's entries (97) | `+ wof(e') - wof(e)`, not below nothing; units and gross unchanged | as a take and a payer round |
+| F (ledger 19) | `- floor_down(e) + floor_up(e')`; the fee's bound unchanged (it is the fee rate times the units, `KpfResTakeLegFee.sil` 241) | high by 1 sompi a mark at most, never low |
+
+The later close of the leg leaves at `e'` (the note's root is the position's), so the payer takes off exactly what the
+mark wrote: the rows, the basis and `F` end as a close alone would leave them, `F` and a short's basis high by a sompi or
+two (c, to be held by a test). The withdrawal's keep (`KpfResWithdrawBilateral.sil` 110-134) moves with the basis: a
+paying reserve's keep falls by G as its coins do; a receiving reserve's rises by G as its coins do (the most the leg can
+lose from its new entry), so **a side behind cannot withdraw a gain it banked while the leg is open**. Its gate (rows at
+5.5 % and 3.13 % of their entries) gains 91.4 % of G and its floor room 95 % (c): it may take on more.
+
+### 3.7 What does not change
+
+The shared scripts (`KpfStmtDisputePoint`, `KpfStmtVoid`, `KpfStmtApply`, `KpfStmtAnswerRow`, `KpfPriceCite`), the
+price answers of the form, the three payers, `KpfResCallPayBilateral`, `KpfResWithdrawBilateral`, the takes, the
+matches, nets, merges, hand-overs, offers, closes by both and their answers. A marked leg is a leg with another entry.
+`KpfBiAnswerCloseBehind` refuses kind 2 (its kinds are 3 and 4) and `KpfBiAnswerWithdraw` refuses 249 bytes ("the form is
+the length"). The 249 library's manifest, its registry's ids and the genesis pins follow the new names.
+
+### 3.8 Fee legs, several legs
+
+- **A leg with a holding fee** (129 bytes): the row's gain already holds the fee to `t0` and its second chain moves the
+  clock (`KpfBiAnswerRowHoldingFee.sil` 262-283). The apply splits G into the price part (basis, entries) and the fee
+  part (coins only); the bound stays. A mark is then also the fee paid to date, so the 30 days a reserve holds are
+  never passed where it pays: 1 bp a day on 100 KAS owes 0.9 KAS over 90 days with 0.3 held; a mark every 25 days
+  settles 0.25 each time (c). It needs the fee's statement and the apply's fee branch: about +700 / +2,800 bytes.
+- **Several legs** (`KpfBiStateLegsBehind`, an answer and an apply of their own, as the closes are): the test of 3.5 leg
+  by leg, each on its own market's row, the legs' G summed in `free'`. A later step; until then kind 2 of several legs
+  is refused.
+
+### 3.9 Sizes
+
+| Script | Base (m, manifest) | Bytes, mine | Bytes, four times | Stack of 244, mine / four times (e) |
+|---|---|---|---|---|
+| `KpfBiStateBehind` (changed) | 2,157 | 2,510 | 3,560 | +5 / +20 |
+| `KpfBiAnswerWithdrawBehind` (new) | `KpfBiAnswerWithdraw` 2,189 | 2,800 | 4,630 | 115 / 150 |
+| `KpfBiApplyWithdrawBehind`, one reserve (new) | about 3,300 copied of `KpfResApplyLeftBilateral` 4,760 and `KpfStmtApply` 1,579 | 4,800 | 9,300 | 150 / 190 |
+| the same with both reserves (cell c) | | +1,000 | +4,000 | 175 / **240** |
+| `KpfResSettleBilateral`, the receiving reserve beside it, only if cell (c) is split | | 2,200 | 4,800 | 95 / 125 |
+
+**The stack is the first thing to measure** (the four-times rule is a rule for bytes: rebuild D's stacks came in at the
+"mine" column, the review's Checked 6). If cell (c) in one script passes about 200, the receiving reserve moves to the
+companion, which holds it to the statement shown and **decides by the state the main script writes, never by an
+output's value** (IR11-4): R's output's script (R's state as it was: given back; else applied), or the position's (the
+position `outs` names: applied; the bound one: given back). A value cannot decide it: the main script asks R's output to
+hold at least its input less G, so an applier who leaves R's output at its input value would have the main script
+apply and a companion by coins give back, W's gain stranded in R's output beyond its state for good (no script pays a
+reserve's value above its `held`). Library: two or three names more, about 10,000 bytes at my
+reading and 19,000 to 20,000 at four times; the genesis's storage mass about +3,333 an output (c: 439,960 - 436,627, m), which may
+raise the least copy from 12 to 13 KAS (ECONOMICS E, "Four copies").
+
+| Transaction | Bytes, mine / four times | Fee at the relay floor (e) |
+|---|---|---|
+| A mark stated | about a close's statement (9,025 g, m: LIVE-35) | 0.009 KAS |
+| Applied with one reserve | 7,500 / 12,000; transient mass 30,000 / 48,000 of 100,000 | 0.011 / 0.018 KAS |
+| Applied with two | 10,000 / 17,000; transient 40,000 / 68,000 | 0.015 / 0.026 KAS |
+| Its end answered (a dispute only) | 5,000 / 7,000 | 0.008 / 0.011 KAS |
+
+## 4. Safety
+
+### 4.1 A mark at a lied price
+
+The gain waits the dispute period: nothing moves before the statement stood, as for a close. Its price is the
+statement's, answered with the committee's citation where disputed (`docs/RESEARCH-COMMITTEE-ONCHAIN.md`); nothing reads
+a feed. What differs from a lied close is that the liar stays in the position.
+
+| Who lies (reference book: A long 10 at 10, margin 10; R 100 free; lie 13, truth 10) | Taken | Left for the victim | Net to the liar | Bond | Break-even q = 1 / q = 0 (c) |
+|---|---|---|---|---|---|
+| A close by the side in the position (for comparison) | 30 | 0 | 30 | 6 | 0.833 / 0.99968 |
+| A mark by the side in the position (cell a): it takes out all above its floor at 13, 7.15 | 32.85 out | its margin 7.15, taken by R's side's liquidation at 10 | **22.85** | 6 | **0.792** / 0.99958 |
+| The same by a short in the position (short 10 at 10, lie 7, truth 10): its floor is the counter margin R's order asked, 5 (IR11-7) | 35 out | its margin 5 | **25** | 6 | **0.806** / 0.99962 |
+| A mark by a side behind W, the loser in the position (cell b): its lowest price leaves A at its line (9.4241) | 5.76 into W | A's close at 10 asks W 5.76: 4.71 of floor at once, 1.05 from free coins | about 0 where W keeps its free coins | 1 | (row 8: 0.851 / 0.9983 where W gave them away) |
+| A mark by a side behind W, the loser behind R (cell c) | 30 into W, locked by W's keep | R's side's close asks W 30: 6.5 of floor at once, 23.5 from free coins | about 0 where W keeps its free coins | 6 | as 0.833 where W gave them away |
+
+M1's 22.85 and 0.792 are the long liar's: a long's floor rises with the lied price (5.5 % of 130), a short's falls with
+it to the counter margin. As the lie grows the floor is the counter margin and the break-even tends to a close's,
+`1 / (1 + 2r)` = 0.833: 0.816 at a long's lie to 20, 0.825 at a short's lie to 1 (c, IR11-7). "Worth less than a
+close's lie" holds at every size; 22.85 is no bound.
+
+So a mark adds no lie a close does not have, and the lie is worth less: the liar in the position must leave its floor
+behind, and a liar behind a reserve leaves the coins where its own reserve's keep holds them and its victim's close
+reaches them. What can still empty W in between is the owner's gift of free coins through takes others may race (N9
+under the exposure rule) and more legs taken on the lied coins (each with a floor of its own): said.
+
+### 4.2 A reserve drained below its floor
+
+Not possible by a mark: `free' >= 0` with the marked leg's new floor in `F'`, so `held - owed >= F` after every mark
+(the invariant of `docs/DESIGN-RESERVE-SOUND.md` 4.1). A mark takes less than a close in a shortfall: a close is paid
+its floor at once and the rest as a claim; a mark takes free coins or nothing. A one-sided reserve at its gate
+(86.3 KAS, ten legs of 100, floors 50) pays no mark at a 5 % move: after the first it would hold 31.55 free, less than
+the 45 the same move asks for the nine others (c); each side then closes and is paid its 5 from its floor at once.
+
+### 4.3 The reserve's test, and first come
+
+Three tests were weighed on that book, ten sides marking in turn at a 5 % move, then all closing at a second move
+(each note bringing its 0.8 KAS), shares by floor weight (c):
+
+| Test | Reserve 86.3, then 10 % | Reserve 120, then 15 % | Its cost |
+|---|---|---|---|
+| No marks | 9.43 each | 12.8 each | |
+| **(R2, recommended)** the same move to every other leg from free coins, floors kept | no mark paid; 9.43 each | five paid; then the five that marked 15, the five that did not 10.6 | the payer's loop less one line |
+| (R1) the close's test, floors credited | seven paid; then 10.84 for them, 6.15 for the three (IR11-8; the first writing said 10 and 8.1) | all ten paid; 12.8 each | the same |
+| (R3) only coins the owner could withdraw (`held >= keep`) | none | none | a reserve that holds its worst case: almost none |
+
+No test short of marking every side at once keeps a later call's shares equal: a side that marked has banked its part
+whole, as a side that closed has. R2 is the one under which, at the moment of each mark, every other row of the
+reserve could still be paid the same move from free coins, so no mark takes what another side's same move needs; it
+counts a leg marked before at its new entry, so it refuses some marks that could be paid (at 120, five of ten): those
+sides close. The table's book is one-sided, where counting every row (IR11-2) changes nothing; on a book with rows on
+both sides it refuses more marks, and the sides close. R1 moves more to those who mark than the first writing said.
+Told: "a mark banks your gain so far; if this reserve is called later, sides that marked have had that part whole".
+
+### 4.4 Repeated marks: fees, holds, contention
+
+- **Fees**: the stater pays the statement and its bond, the applier the apply. A give-back where the reserve fails the
+  test is applied by whoever wants the position back, R's side most often, for one apply's fee (0.016 KAS, e): the first
+  writing's "the counterparty pays none" was not so (IR11-1). After one grid step anyone gives it back for 0.1 KAS of
+  the stater's bond, so every loop ends stale marks and none pays for it.
+- **Shade**: each mark may be stated within the spread in the stater's favour (E5), but the next statement starts from
+  that price: a long of 10 from 10 marked at 12.012 and closed at 11.5, 12.012 or 13 is paid 15, 20.12 or 30 KAS, what
+  the close alone pays (c). At most one spread over any number of marks: 0.10 to 0.12 KAS on 100 KAS. **Futures legs
+  telescope to the sompi** (the row's gain and the payer's entry worth are both `quoteAt`, rounded down each); **a fee
+  leg within a sompi a mark** (its fee is rounded up at each statement, `KpfBiAnswerRowHoldingFee.sil` 271: k marks cost
+  the fee's payer up to k sompi more than one close; IR11-8).
+- **Holds**: a statement holds the position for its life, about 700 of the stater's 2,601 DAA (26.9 %, c), as a close's
+  does (rows 4 and 5), and a stood mark at most one grid step more before anyone gives it back (IR11-1): the stater's
+  side is not liquidated while it stands. A side can state a right kind 2 only above its floor, at least 1 % of the
+  notional above its line (5.5 % against 4.5 %, c).
+- **Contention** (IR11-6): each apply spends the paying reserve, so its takes wait 20 DAA and its owner's cancel 40 after
+  it (IR9). The least gain binds only "settle only": a side in the position marks with 0.1 KAS out at any move, nothing
+  included, and a give-back needs none. And only the owner adds to its reserve (`KpfBackedDeposit`; REVIEW-IR9, Checked
+  6), so **marks are the first jam of a reserve open to others**, bounded by the stater's cooldown alone: 10 positions
+  facing R keep it quiet 7.7 % of the time, 50 positions 38 %, 130 always, about 1,250 KAS a day of fees (c: 130 x 332
+  x 0.029). It stops R's takes and the owner's firm cancel (40 DAA unspent); closes go on (a payer needs no quiet), and
+  when it stops every take has 20 DAA first.
+
+### 4.5 Races
+
+- **A liquidation**: the statement holds the position, so the other side cannot state a liquidation for its life and,
+  once it stood, for one grid step more at the most (IR11-1); a right kind 2 leaves the other side in the position above
+  its line at the stated price (3.4, 7), and a side below its own floor states none. After the apply or the give-back,
+  either side states as before (the stater from its cooldown).
+- **A call**: a mark is given back while either reserve is called, and never calls one. A mark that stood and finds R
+  called at its apply gives the position back; the side then closes (any key may close a called reserve's side) and
+  shares.
+- **Racing the test** (IR11-3): anyone who lowers R's free coins or raises its rows before the apply makes the mark fail
+  (another counterparty's close paid whole, a hedge, a take of the owner's standing order by a friend). The give-back
+  then costs the side one apply's fee and, with the cooldown written at `t0 + 701`, no time past the next grid time.
+- **The exposure rule**: a mark is no entry (no order, no new leg, its price the statement's, open to dispute), so it
+  needs no rest; it is no way round the rule, which is about entries at prices nobody checks.
+- **IR9's firm order**: a mark neither places nor cancels; a firm order of R stays takeable while R's output waits.
+- **The holding fee**: settled to `t0` as part of G, one signed number agreed at entry, only the net moving (3.8).
+
+### 4.6 Rounding
+
+G and the basis move are the row's arithmetic, exact; equity is kept to the sompi. Entries and `F` are rounded as a take
+(up) and a payer (down) round, so `F` reads high by a sompi a mark at most, never low; entries are never below nothing.
+The box margins move by G exactly. A fee leg's fee is rounded up at each statement: within a sompi a mark (4.4).
+
+### 4.7 By both
+
+A mark signed by both sides that asks a reserve anything is refused, as a close by both is (`docs/DESIGN-RESERVE-SOUND.md`,
+"Choices", 1): the owner and a colluder would move free coins at any price with no race and no wait. Where no reserve
+pays (183, and cell b, coins going into W), by both is safe; not proposed now (question 7).
+
+### 4.8 A mark leaves the stater's cooldown odd for good (IR11-9)
+
+A statement writes an odd cooldown, and the parity tells "has stated on this position" from then on. `KpfBiNetBehind`
+(224-236) and `KpfBiMergeBehind` (242-256) take a side's time odd only where the other side signs. So after a mark the
+position is merged or netted by the other side's key alone or by both; by the stater's key alone, or by nobody, no
+longer, and a later hedge of it by the stater stays a second position. The 183 tool says so of a withdrawal (review
+T32-8); on 249 a loop that marks every fee position every 25 days would make every such position so. Told with the mark.
+
+### 4.9 The committee-posts work's `P_PRICE` (IR11-10)
+
+Another branch adds members' kept signatures on a dispute and lets a disputed price point wait `P_PRICE` = 1,800 DAA
+before it lapses (`docs/RESEARCH-COMMITTEE-ONCHAIN.md`). A mark is answered as a close is, so no script conflicts. The
+times do, a little: a disputed mark lives to `t0 + 100 + 600 + 1,800 = t0 + 2,500`, inside the cooldown `t0 + 2,601` by
+101 DAA only. That holds while `P_PRICE <= maxDelay + 3 disputePeriod` (1,900 at the reference terms); with a dispute
+period of 300 and the same `P_PRICE` a lapsed statement is followed by the next at once (row 4's "one life in two" lost,
+for every kind). The cooldown should count `P_PRICE` on that branch. IR11-1's window, and the time the stater's side
+cannot be liquidated, grow from about 70 s to about 250 s for a disputed mark; a friend's dispute of one's own right mark
+holds the position 2,500 of every 2,601 DAA where no member posts. Said; for that branch's review to settle.
+
+## 5. Economics
+
+**Rows the mark adds to `docs/ECONOMICS-AS-BUILT.md`, "After the corrections", B** (F249 unless said):
+
+| # | Who, and the act | Gains | Stakes | Break-even | Now |
+|---|---|---|---|---|---|
+| M1 | A side in the position marks at a lie the other side's reserve pays | the lie less the floor it leaves: 22.85 of 30 a long, 25 of 30 a short (c) | 2r x G: 6 KAS (`asked` held to the row, IR11-5) | 0.792 a long, 0.806 a short (q = 1), toward 0.833 as the lie grows; 0.99958 (q = 0) | as row 8, smaller |
+| M2 | A side behind marks at a lie | coins into its own reserve, reached by the victim's close | 1 KAS (b), 2r x G (c) | about 0 where that reserve keeps its free coins | bounded by N9 |
+| M3 | A mark's hold | the position held 26.9 % of a side's time, one grid step more once it stood | fees | | as rows 4 and 5 |
+| M4 | Marks as a jam of R | 20 DAA of quiet an apply; open to others, bounded by the cooldown alone (130 positions: always, about 1,250 KAS a day) | fees | | the first jam open to others (IR11-6) |
+| M5 | Marks banked before a call | the marked part whole (120 KAS book: 15 against 10.6 and 12.8) | nothing | | told, as for closes |
+| M6 | A stood mark held as an option on its `t0` price (IR11-1) | closed: one grid step after it could be applied anyone gives it back for 0.1 KAS of the bond | | | closed |
+
+Rows that change: **3** (the shade) stays bounded to one spread whatever the marks; **N2** (racing a call) gains no new
+path: a mark never races a call (refused under it, R2 before it); **N5** (the fee beyond thirty days) shrinks where the
+payer reserve has free coins: a mark within 30 days settles the fee, so the bound is never passed (c, 3.8); **8** is
+M1's row for marks. The break-even of M1 at another bond rate r is about `(G - floor) / (G - floor + 2 r G)`.
+
+**What it costs honest users** (e): a mark about 0.029 KAS (the statement 0.009, the apply 0.016, two copies 0.004),
+its bond (a fifth of G where a reserve pays) for about 70 s; a close and a new entry about 0.044 KAS, plus the new
+entry's shade (0.12 KAS on 100) and the exposure rule's minute for a side behind. A side in the position banks coins it
+can withdraw; a side behind banks room for trades, not withdrawable coins (3.6).
+
+## 6. Tests to write
+
+Model (`crates/kpf-protocol/tests/either_model.rs` or a new `either_mark.rs`):
+
+- `a_mark_keeps_every_reserves_equity`: random positions of each cell, three price sets, every reserve's
+  held + value - basis unchanged to the sompi.
+- `a_mark_and_the_close_ask_what_the_close_asks`: random legs, marks at random prices then a close, to the sompi; with
+  and later without a fee.
+- `the_floor_reads_high_never_low_after_marks` and `the_rows_entries_follow_the_leg`: after k marks and the leave, `F`
+  and the entries as a close alone leaves them, high by at most k sompi.
+- `a_mark_never_takes_a_floor`: 4,000 random books, `held - owed >= F` after every apply.
+- `a_mark_is_given_back_when`: a reserve called (each side), `free'` below nothing, R2 failing; the book at its gate.
+- `ten_sides_mark_and_a_later_call`: section 4.3's table.
+- The review's attacks, each now failing: the free option of IR11-1 (a mark stood and not applied, the price taken back,
+  given back by anyone after the grid step and paid; the whole path refused before it where the test fails); IR11-2's
+  long/short book (the mark of 25 given back, the largest that passes 15.38); IR11-3's cooldown (a give-back lets the
+  side close at the next grid time); a give-back where the reserve fails the test.
+
+At the engine (`either_engine.rs` or a new `mark_engine.rs`):
+
+- each cell applied, and given back for each reason; the reserves written as they were when given back;
+- the end at its edges: the floor kept and a sompi less, the other side's line and a sompi beyond, the least gain and a
+  sompi less, an amount of 0.1 KAS less a sompi, a side behind with an amount, a loser behind, a stranger, two legs;
+- the shared scripts on kind 2 of 249: a row and a price disputed and answered (a lie at the price answered WRONG, half
+  its bond to the answerer), a lapse with both bonds back, a late statement voided with 282 bytes shown, and
+  `KpfStmtApply` refusing the statement (flag 3);
+- E2's bond on a mark that asks another's reserve (R shown where G is above what the position holds);
+- M1 at the engine (22.85) and M2 (the victim's close recovers 30);
+- a mark stood, R called by another note, then the apply gives back; a mark applied, then a call: shares by floor weight;
+- sizes and stacks printed and pinned (`sizes_and_masses`), the 249 manifest, the genesis mass.
+
+Command line and loop (`either_cli.rs`, `either_watch_cli.rs`): `position withdraw` of each cell, `--amount 0`; the loop
+applies a stood mark or gives it back, disputes a wrong one, judges its price one-sided; the told lines.
+
+## 7. Build order
+
+The founder's order (question 8, with the reviewer's note): one side behind and one leg without a fee first; measure
+the one-reserve apply's stack before cell (c); fee legs may come before cell (c), since a fee mark is what shrinks N5.
+
+1. **Step 1, the one cell a reserve pays or is paid alone** (cells a and b): the model (`either.rs`: the end, the test
+   of 3.5, the apply and the give-backs), `KpfBiStateBehind` kind 2 (one leg, no fee, one side behind),
+   `KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawBehind` (the apply with the reserve in one transaction, the
+   give-back where the test fails, and the give-back by anyone after the grid step); bytes and stack measured against
+   3.9; the library rebuilt (artifacts, manifest, `SHA256SUMS`, the pins); the tool (`position mark`, a side behind,
+   withdrawing nothing; `position withdraw` of a side in the position, `--amount 0` settling only) and the loop's
+   handling (watch, answer, apply, give back). Then several legs, if it fits.
+2. Fee legs (3.8), the loop's 25-day settle.
+3. Cell (c) in the same script where it measures under about 200, else `KpfResSettleBilateral` (IR11-4).
+4. Papers: `docs/spec/forms.md`, `docs/spec/scripts/`, `contracts/README.md`, the gap line of `docs/PRINCIPLES.md`,
+   `GLOSSARY.md`. Each step its own review.
+
+## 8. The later ports
+
+- **The step 4 re-price** (`docs/DESIGN-RESERVE-SOUND.md` 5.5) is this apply with another trigger: a leg's entry moved in
+  the position and in every reserve behind it, together. **Helps.**
+- **Token legs**: tokens are margin, not exposure; a mark moves none. The end's floor test counts their worth at a
+  discount, as the 171 end did (`KpfBackedAnswerMark.sil` 218-221, 270-276). Not blocked.
+- **Options**: an option leg's worth bends at its strike; the row answer already prices options, the apply's row path is
+  futures only. A twin later, or options never marked (the 171 family's rule). Not blocked.
+- **Bids, offers and parts**: an offered side's note binds the position's legs (`docs/spec/forms.md`, "The note of an
+  offered side", `h`), so a mark makes a standing offer or bid on that position untakeable; the tool places it again, or
+  the port binds the legs without their entries. **A small conflict, said.**
+- **Several legs and fee legs**: the same rule, steps of their own (3.8).
+
+## 9. Questions for the founder
+
+Answered: the founder accepts the eight recommendations below and the reviewer's agreement with them, with the
+reviewer's changes (written into this page: the top note).
+
+1. **Is the mark the 183 form's withdrawal of the whole, on every form?** Your gain or loss to now is settled where each
+   side keeps its margin, every leg starts again from the stated price, and you may take out what is above your floor:
+   one command, `position withdraw` (`--amount 0` to settle only), one rule. *Recommended: yes; "mark" in the papers.*
+   Answered yes, with the command `position mark` for a side behind, which withdraws nothing.
+2. **When the other side's reserve cannot pay the whole gain from its free coins**, does nothing happen (you may close
+   and are paid as a close is), or is part paid and the reserve called? *Recommended: nothing happens. A mark never
+   takes a floor and never calls.* Answered so, with IR11-1 (a stood mark not applied at once is given back by anyone,
+   paid) and IR11-3 (the give-back does not cost the side its close).
+3. **How strict is the reserve's test** (4.3)? *Recommended: R2, the same move kept free for every other leg on that
+   side. R1 lets more marks through and lets the first ones bank more before a call; R3 is almost never usable.*
+   Answered R2, counting every other row on either side (IR11-2).
+4. **No band** (the 171 family kept twice the tolerance in the leg)? *Recommended: no band; the one-sided price check
+   does that work, and marks do not add up a shade.* Answered: no band; futures telescope to the sompi, fee legs within
+   a sompi a mark (IR11-8).
+5. **The least for "settle only"**: 0.2 KAS and the tolerance of the leg's notional (0.5 KAS on 100)? *Recommended: yes.*
+   Answered yes; it bounds "settle only", not marks that withdraw (IR11-6, 4.4).
+6. **A side behind a reserve banks room for new trades, not coins it can withdraw**, while its leg is open (its reserve
+   keeps the most the leg can lose from the new entry). Accept and tell? *Recommended: yes; withdrawing it would need a
+   price at the withdrawal, which review T39 took out.* Answered: accept and tell (consistent with principle 8: the
+   review's Checked 5).
+7. **Marks signed by both, with no wait**: never where a reserve pays; on both-margins positions, later if wanted?
+   *Recommended: not now.* Answered: not now.
+8. **Order**: one leg without a fee and one side behind first, then both behind, then fee legs, then several legs?
+   *Recommended: yes.* Answered yes, measuring the one-reserve apply's stack before cell (c); fee legs may come before
+   cell (c) (section 7).
+
+## 10. Not known
+
+- The stacks and bytes of 3.9 (nothing compiled); cell (c) in one script is the first doubt.
+- Whether a node relays a mark's apply of two reserves (17,000 bytes at four times) at the floor fee as it relays the
+  heaviest match (15,514 bytes, m).
+- How often a mark is given back on real books: it depends on how much reserves keep free, which no run has shown.
+- The catch probability p and the answering probability q (ECONOMICS C): every break-even above rests on them as the
+  closes' do.
+
+## As built, step 1
+
+Branch `par/mark`, after the second writing. Step 1 of section 7: a mark on the 249 form with one side in the position
+and the other behind its own reserve (cells a and b), one leg, no holding fee. Not built in it, refused at the statement
+and at the command line: several legs, a leg with a holding fee, both sides behind (cell c). Where this section and the
+design above differ, this section is the fact.
+
+**Scripts** (compiled bytes, version 1; the deepest stack each asked at the engine, of the engine's 244 and the
+project's budget of 230; m, `auditM1_mark.rs` and `either_engine.rs`):
+
+| Script | Bytes | Design's "mine" / four times | Stack |
+|---|---|---|---|
+| `KpfBiStateBehind` (changed: kind 2) | 2,472 (was 2,157: +315) | 2,510 / 3,560 | 112 |
+| `KpfBiAnswerWithdrawBehind` (new) | 2,504 | 2,800 / 4,630 | 108 |
+| `KpfBiApplyWithdrawBehind` (new; `apply` and `back`) | 4,937 | 4,800 / 9,300 | 185 applied, 182 given back |
+
+The sizes landed at the "mine" column, as rebuild D's did. The apply's stack (185) leaves 45 of the project's 230 for a
+second reserve: cell (c) in one script is unlikely to fit, so step 3 measures it first and, if it does not, builds the
+companion that decides by written state (IR11-4).
+
+**The statement** (`KpfBiStateBehind`, kind 2). As 3.3: the stater the side's own key; `said` one row (228 bytes), no
+leg named; the count one leg, marked or not, under no fee flag (`count % 10000` is 1 or 1,001); the side behind `ns` and
+the other in the position (so not both behind); the amount nothing or 0.1 KAS and up, nothing for a side behind; the
+margin of the side in the position after its gain (and the amount where it states) not below nothing; `asked` exactly
+the gain of the side in the position where it won, else nothing (IR11-5); `outs` exactly `0x03`, the position after
+(computed here from the last row: its second chain, the margin moved, the stater's time written) and `held` with that
+gain and less the amount. The ends' outputs and sum test are not asked of kind 2. The bond is E2's, unchanged.
+
+**The end** (`KpfBiAnswerWithdrawBehind`, point 0). As 3.4, with one difference: **the least gain of a settle is counted
+at the notional at the price stated** (the row's `wa`, `wb`), not at entry, because the end is shown no leg; the two
+differ by g of G (0.5 % of the gain: 0.505 against 0.5 KAS on 100 KAS at 10.1). The other side's line is asked only
+where the side behind states (a side in the position's other side is behind, judged by its reserve).
+
+**The apply** (`KpfBiApplyWithdrawBehind`). Two entries:
+
+- `apply` spends the mark and the reserve behind (the stray guard: two inputs and two outputs of the id). **The standing
+  is read from the lock time** (`tx.daa >= landed + disputePeriod` where the mark landed before `t0 + maxDelay +
+  disputePeriod`), not from an age: `KpfObject` asks the age a script names of every object it names, so an age would
+  hold the reserve to the statement's age too, which a reserve spent every few DAA never has. It computes the leg's move
+  from the leg itself (`quoteAt` at the entry and at the row's price) and is **whole** only where the row states that
+  move and the leg at its new entry in its second chain (else an undisputed row out of step with its leg would put the
+  position and the reserve out of step), the reserve is not called, holds `free' >= 0` with the leg's floor at its new
+  entry, and, where it pays, passes the test of 3.5 with IR11-2's `x`. Whole: the position as `outs` names it, the
+  reserve's held and basis by its side's gain, its row's entries by the leg's (not below nothing), `F` to the new entry
+  (out rounded down, in up), the stater paid its amount and its bond at the last output. Otherwise given back: the
+  position as the statement bound it with the stater's time `t0 + maxDelay + disputePeriod + 1`, made odd (IR11-3), the
+  reserve written again as it was, the bond to the stater.
+- `back` spends the mark alone, one grid step after it could first be applied (`tx.daa >= first + 100`, IR11-1): the
+  position given back as above, `ENDER_PAY` (0.1 KAS) to the key the ender names at the output before the last, the
+  bond less it to the stater at the last; the bond is at least 0.2 KAS (the least bond), so both are payments.
+
+**The model** (`either.rs`): `Either::marked_by`, `mark_next`, `mark_outs`, `mark_end_right`, `mark_max`, `mark_shows`;
+`mark_test`, `mark_applied`, `mark_given_back`, `mark_first`; `MARK_STANDS_DAA`, `MARK_ENDER_PAY`, `SETTLE_LEAST`,
+`NO_NOTE` (a mark's file keeps no note). `Outs` carries the flag 3 (`Outs::mark_of`, `is_mark`), read by `Outs::read_249`
+where a statement of the 249 form is read; `Outs::read` refuses it still (no other statement writes it), and a 183
+statement's file holding it is refused. `state_refusal` and
+`end_right` take kind 2. **Builders** (`either_build.rs`): `mark_behind`, `answer_withdraw_behind`, `apply_mark_behind`
+(and `_as`), `give_back_mark` (and `_at`).
+
+**The tool.** `position withdraw` of a position of this form, by the side in the position (`--amount KAS`; left out,
+all above its floor at the price; `--amount 0` settles only); `position mark`, by the side behind, which takes nothing
+out (`position mark` of any other file stays the 171 family's refusal). Both read the reserve behind (`--reserve FILE`,
+or its file beside the position's) and **state the mark only where that reserve passes the test now** (IR11-3); they
+show the reserve where the gain asked of it is beyond what the position holds (IR5-3), and print the mark's told lines
+(the grid step, the give-back, room not coins for a side behind, the odd cooldown, the jam). `statement apply` of a
+mark applies it with the reserve (`--reserve`, or found beside) or gives it back; `--give-back` is `back`, the funder
+paid. `statement answer` of a mark's point 0 is `KpfBiAnswerWithdrawBehind`. The loop: a mark is judged and disputed as
+any statement (its end by `mark_end_right`, its price one-sided); once it stood, its stater's loop applies it at once
+with the folder's reserve (whole or given back), another's loop at its drawn time, and past the grid step another's loop
+gives it back for pay (`back`), as does any loop past the step where the folder does not hold the reserve. The Indexer
+rebuilds a mark's statement (no note), the position after it or given back, and the reserve after its apply.
+
+**Not as the design said, or said here first:**
+
+1. "Room for the notes it sees pending" (IR11-3): the tool and the loop test the reserve as its file stands; pending
+   notes are not counted. A note applied before the mark makes it fail, and it is given back.
+2. The give-back's shorter cooldown lets a mark that fails be stated again every 800 DAA (not 2,601), each spending the
+   reserve once at its apply. A jam's cost is per spend (a statement and an apply), unchanged; the positions needed to
+   keep a reserve spent every 20 DAA fall from about 130 to about 40.
+3. Several legs: not built in this step. The one-leg apply already asks 185 of the stack; a twin of several legs (the
+   test leg by leg over up to six rows, the legs' moves summed) is its own step.
+4. `lib_has_either` still asks every name of the thirty; the library's line at the command line counts the names its
+   genesis wrote, so a library written before the marks (122) is read and said as such.
+
+**The library and its pins.** The 249 list is thirty (`MARK_BEHIND`, the two new ones, after `CALL_BEHIND`); the library
+of the live forms is 124 names, 133 copies at one copy each. A library written before the marks (122) is still read
+(`bilateral_lib_check`). Moved, in `either_engine.rs`: the 249 manifest `dbd7d9d7…b574` to `1f82e856…6c38`; all 124
+`dd97a574…ba2c` (all 122 was `c067902c…05ba`); the genesis of one copy each at 11 KAS `71293c39…8e13` (11,663 bytes,
+storage mass 476,328) to `529640bd…dd66` (11,837 bytes, 483,601); the registry of four anchors `481e2747…d966` to
+`55189e4f…8cde`. Unchanged: the first 94 (`f85c4f86…a7ea`), the 183 manifest, the default library's and the 171
+family's. The tool's least copy stays 12 KAS (11 KAS is still taken: 483,601 of 500,000). The counts 122 and 131 in the
+tests of the library and of the tool move to 124 and 133.
+
+**Tests.** `crates/kpf-protocol/tests/auditM1_mark.rs` (engine): each cell applied, and a later close telescoping with
+the mark to the sompi (R pays 20 at the mark and 10 at the close: 30, a close at 13 alone; W is paid 30 at 8 then 7);
+every line of the apply a sompi off refused (the three outputs, R's held, basis, floors and row's entries, the position
+written the other way); the end at its edges (the floor and a sompi beyond, the least gain and a sompi below, an amount
+of 0.1 KAS less a sompi, `asked` nothing or a sompi below the gain); a lied mark (13 against 10, all above the floor out,
+bond 6 KAS) answered WRONG with the committee's citation; IR11-1 (R of 25 KAS: the whole path forged and refused, the
+apply gives back; stated again, given back by a stranger at the grid step, refused a DAA before it); IR11-2 (the
+long/short book: 25 given back, the largest passing 15.38, 15 applied); IR11-3 (A's close at `t0 + 800` after a
+give-back, refused at `t0 + 700`); a mark given back while R is called; 4,000 random books (`held - owed >= F` and the
+equity kept after every mark applied); sizes. `crates/kpf-cli/tests/auditM1_mark_cli.rs` (command line): `position
+withdraw` and `position mark` with their refusals, `statement apply` and `--give-back`, the tool refusing a mark the
+reserve would not pay; the loop applying its own mark, giving back another's past the step, and disputing a lie. Run
+with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditM1_mark` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditM1_mark_cli`; a reader test in the loop
+(`a_mark_its_apply_and_its_give_back_are_read`). The default run: 1,019 passed, 0 failed (128 binaries; 1,003 at
+`944c2ef`); the artifacts match a fresh compile.
+
+## As built, merged with P_PRICE
+
+Branch `par/mark` merged into the line that carries the committee's posts and `par/lib` (`P_PRICE`: a disputed price
+point, an even point above 0 of kinds 2 to 4, lapses at `max(disputePeriod, P_PRICE)`, 1,800 DAA, in
+`KpfStmtDisputePoint`; the roll one epoch back; docs/RESEARCH-COMMITTEE-ONCHAIN.md, sections 9 and 10). No script of
+one side is a script of the other: the artifacts the generator writes at the merge are both sides' byte for byte, and
+the pinned artifacts match a fresh compile. **Pins** (`either_engine.rs`): the 249 manifest is the mark's,
+`1f82e856…6c38`; the default manifest `P_PRICE`'s, `11a84c86…bf50`; the first 94 `P_PRICE`'s, `91f939ef…1aa5`; and,
+moved by the two together, all 124 `85fd0bef…aa9e` (the mark alone `dd97a574…ba2c`, `P_PRICE` alone all 122
+`f50d5215…580c`), the genesis of one copy each at 11 KAS `dc3cfbbb…9b44`, 11,837 bytes, storage mass 483,601 (the mark
+alone `529640bd…dd66`, `P_PRICE` alone `b9b2c3f7…41c0`), and the registry of four anchors `f10313d5…4952` (the mark
+alone `55189e4f…8cde`, `P_PRICE` alone `26e367d2…ddf2`). The 183 manifest, the 171 family's and the committee's are as
+`P_PRICE` left them.

@@ -68,7 +68,7 @@ bid match, bid cancel, reserve call, reserve call-close, reserve call-end, reser
 library copy, library check, library status, registry create, registry read, fees sweep, fees pay, price
 write-expiry; library create with no --form; buy, sell or book with a --reserve that is not of the 249 form; book
 --form reserve-backed; executor run --reserve; registry sync of the default library; and every command given a file
-of that family.
+of that family. (`position mark` of a position of 249 bytes is the live form's mark: docs/DESIGN-MARK-LIVE.md.)
 
 The book
   Every command that sends a transaction takes --funder KEY (who signs and pays the network's fee), --node URL or
