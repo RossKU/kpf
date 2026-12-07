@@ -6,18 +6,18 @@ pragma silverscript ^0.1.0;
 // order is spent in the same transaction, placed by the reserve's owner, and
 // naming this reserve. The leg is within that order's units and limit. An
 // order of tag 32 is spent by KpfOrderMatchBehind or KpfOrderCancelBehind
-// alone, and the cancel spends no other object of the id. So the match spends
-// it here, and the match holds this script's address. The gate is that of an
-// entry into a reserve, over every row: what the reserve holds covers the
-// leg's row with the leg and each other row at what its legs were entered at,
-// or the leg asks no more of its row. Beside it, whatever the rows say, the
-// reserve holds the floors of its legs with this one's: what each was entered
-// at, at the terms' maintenance and 5 % at the least. Coins its owner adds in
-// the same transaction are counted (docs/DESIGN-RESERVE-SOUND.md, 4.1). The
-// side enters only through its own order that stood 600 DAA unspent since it
-// landed, open to anyone to take first; the order asks the other side at most
-// twice the floor's rate; and the reserve's output stood 20 DAA unspent
-// (docs/RESEARCH-RESERVE-EXPOSURE.md, the exposure rule).
+// alone, and the cancel spends no other object of the id but the reserve the
+// order names, written again as it was. So the match spends it here, and the
+// match holds this script's address. The gate is that of an entry into a
+// reserve, over every row: what the reserve holds covers the leg's row with
+// the leg and each other row at what its legs were entered at, or the leg asks
+// no more of its row. Beside it the reserve holds the floors of its legs with
+// this one's: what each was entered at, at the maintenance and 5 % at the
+// least. Coins the transaction brings into it, from anyone, are counted
+// (docs/DESIGN-RESERVE-SOUND.md, 4.1). The side enters only through its own
+// order that stood 600 DAA unspent since it landed, open to anyone to take
+// first, asking the other side the maintenance and no more, and the
+// reserve's output stood 20 DAA unspent (docs/RESEARCH-RESERVE-EXPOSURE.md).
 //
 // Entries:
 //   take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo,
@@ -182,13 +182,14 @@ contract KpfResTakeLeg(int init_version) {
             // could take it first: an order spent and written again, a part
             // filled or a new price, is a new output and waits again. Its
             // expiry, where it has one, leaves it takeable OPEN after that. It
-            // asks the other side at most twice the floor's rate, so that a
-            // stranger needs little money to take it.
+            // asks the other side the maintenance and no more, which every
+            // order accepts unless it says otherwise, so that the orders
+            // standing on the book may take it.
             int landed = OpTxInputDaaScore(jo);
             require(tx.daa >= landed + REST);
             int e = iAt(f, 73);
             require(e == 0 || e >= landed + REST + OPEN);
-            require(iAt(f, 46) <= fb + fb);
+            require(iAt(f, 46) <= iAt(t, 10));
         }
 
         // The jam. The reserve's own output stood QUIET unspent: its owner

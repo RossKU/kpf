@@ -1,9 +1,10 @@
 //! The exposure rule at the command line (docs/RESEARCH-RESERVE-EXPOSURE.md, built after rebuild D): an order behind a
-//! reserve is told the wait before it is signed, shows its terms whole, and asks at most twice the floor's rate of
-//! counter margin; `show` says when it is takeable; `order match` before then is refused; `buy` with a reserve rests an
-//! order and says so, never crossing at once. And the participant's own loop, facing a reserve, takes that reserve's
-//! off-market order: its crossing order placed within the rest at the reserve's limit, the match sent at the rest's end,
-//! and what it took said; within a budget, else at the market's price; a delegate never takes. From files, with no node.
+//! reserve is told the wait before it is signed, shows its terms whole, and asks the maintenance of counter margin and
+//! no more (review IR9-1); `show` says when it is takeable; `order match` before then is refused; `buy` with a reserve
+//! rests an order and says so, never crossing at once. And the participant's own loop, facing a reserve, takes that
+//! reserve's off-market order: its crossing order placed 100 DAA before the rest's end at the reserve's limit, the match
+//! sent at the rest's end, and what it took said; within a budget, else at the market's price; a delegate never takes.
+//! From files, with no node.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -58,12 +59,12 @@ fn the_wait_is_told_and_a_buy_with_a_reserve_rests() {
     let bo = h.obj(&d, "either-order", 30_200);
     let shown = h.ok(&["show", "--object", &bo]);
     assert!(shown.contains("takeable by anyone from DAA 30800 (it landed at 30200"), "{shown}");
-    // Its counter margin above twice the floor's rate (1,000 basis points here), or an expiry inside the rest and 600.
-    let (ok, _, err, _) = place(&mut h, &["--counter-margin-bps", "1001"], 2);
-    assert!(!ok && err.contains("at most 1000 basis points of counter margin"), "{err}");
+    // Its counter margin above the maintenance (500 basis points here: review IR9-1), or an expiry inside the rest and 600.
+    let (ok, _, err, _) = place(&mut h, &["--counter-margin-bps", "501"], 2);
+    assert!(!ok && err.contains("at most 500 basis points of counter margin, the maintenance"), "{err}");
     let (ok, _, err, _) = place(&mut h, &["--expiry", "31700", "--daa", "30500"], 2);
     assert!(!ok && err.contains("its expiry is at least 1200 DAA after it lands"), "{err}");
-    let (ok, out, _, _) = place(&mut h, &["--counter-margin-bps", "1000", "--expiry", "31800", "--daa", "30500"], 3);
+    let (ok, out, _, _) = place(&mut h, &["--counter-margin-bps", "500", "--expiry", "31800", "--daa", "30500"], 3);
     assert!(ok, "at the cap, and an expiry 1,300 DAA on: {out}");
     // A's crossing order in the position; the match before B's order's rest is refused, at its end taken.
     let (d, _) = h.build(&a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "20", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
@@ -91,8 +92,10 @@ fn the_wait_is_told_and_a_buy_with_a_reserve_rests() {
 
 /// The participant's own loop takes an off-market order of a reserve it faces (the founder's word of 7 December 2026).
 /// A faces B's reserve R. B places an order behind R, long 10 at 20, while A's feed reads 10. A's loop, at its first
-/// round, places a crossing order of A's short 10 at 20 within the rest, sized to its budget, and says why; at a round
-/// before the rest's end it waits; at the rest's end it sends the match at the reserve's limit and says what it took.
+/// round, judges it and says when it places its crossing order: 100 DAA before the rest's end (review IR9-4); at that
+/// round it places a crossing order of A's short 10 at 20, sized to its budget, and says why; at a round before the
+/// rest's end it waits; at the rest's end it sends the match at the reserve's limit and says what it took. Each round
+/// reads a fresh feed (review IR9-5).
 /// With a budget that covers no take it trades the order at the market's price instead. A delegate never takes.
 #[test]
 fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
@@ -129,16 +132,22 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     }
     let out = round(&h, &w, "31100", &[]);
     assert!(out.contains("jobs keep,watch,take"), "the taker is on by default in the participant's own loop: {out}");
-    assert!(out.contains("take: the reserve ") && out.contains("'s order long 10 at 20 KAS is 100.0 % off the market's 10 KAS (your feed at DAA 31000)") && out.contains("your crossing order short 10 at 20 KAS is placed at its own limit, to take it, with 10 KAS of margin; the match follows at the rest's end, DAA 31600"), "{out}");
+    assert!(out.contains("take: the reserve ") && out.contains("'s order long 10 at 20 KAS is 100.0 % off the market's 10 KAS (your feed at DAA 31000)") && out.contains("your crossing order is placed from DAA 31500, 100 DAA before the rest's end at 31600"), "{out}");
+    assert!(!std::path::Path::new(&format!("{w}/dry-run")).exists(), "nothing placed a minute early: {out}");
+    let fresh = |tick: u64| std::fs::write(&feed, format!("{}\n", json!({"tick": tick, "t": 1_700_000_000_000u64 + tick * 100, "p": 10}))).unwrap();
+    fresh(31_500);
+    let out = round(&h, &w, "31500", &[]);
+    assert!(out.contains("your crossing order short 10 at 20 KAS is placed at its own limit, to take it, with 10 KAS of margin; the match follows at the rest's end, DAA 31600"), "{out}");
     let placed = h.objs(&format!("{w}/dry-run"), "either-order", 31_200);
     assert_eq!(placed.len(), 1, "A's crossing order: {out}");
     assert_eq!(read(&placed[0])["owner"], read(&a)["publicKey"], "the crossing order is A's");
     assert_eq!(read(&placed[0])["sid"], json!("0000000000000000000000000000000000000000000000000000000000000000"), "in the position");
     into(&w, &placed[0], 31_200);
     std::fs::remove_dir_all(format!("{w}/dry-run")).unwrap();
-    let out = round(&h, &w, "31500", &[]);
+    let out = round(&h, &w, "31550", &[]);
     assert!(out.contains("waits for its rest's end: takeable from DAA 31600") && !out.contains("took:"), "{out}");
     assert!(!std::path::Path::new(&format!("{w}/dry-run")).exists(), "nothing sent, no second crossing order: {out}");
+    fresh(31_700);
     let out = round(&h, &w, "31700", &[]);
     assert!(out.contains("took: the reserve ") && out.contains("your side short 10 at 20 KAS against it, from DAA 31600; at the market your gain is 100 KAS"), "{out}");
     let taken = h.objs(&format!("{w}/dry-run"), "either-position", 31_710);
@@ -150,7 +159,8 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     for (f, daa) in [(&pos, 30_900), (&r2, 30_900), (&off, 31_000)] {
         into(&w2, f, daa);
     }
-    let out = round(&h, &w2, "31100", &["--take-budget", "5"]);
+    fresh(31_500);
+    let out = round(&h, &w2, "31500", &["--take-budget", "5"]);
     assert!(out.contains("your crossing order short 1.66666666 at 20 KAS is placed at its own limit, to take it, with 1.66666666 KAS of margin"), "{out}");
     // B's order taken whole or not at all (its min fill all of it): the same budget covers no take, and the loop trades it
     // at the market's price instead (10 units at 10: 5 KAS of counter margin, no bond).
@@ -161,7 +171,8 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     for (f, daa) in [(&pos, 30_900), (&r2, 30_900), (&whole, 31_000)] {
         into(&w4, f, daa);
     }
-    let out = round(&h, &w4, "31100", &["--take-budget", "5"]);
+    fresh(31_500);
+    let out = round(&h, &w4, "31500", &["--take-budget", "5"]);
     assert!(out.contains("your crossing order short 10 at 10 KAS is placed at the market's price, which only trades it there (the budget covers no take), with 5 KAS of margin"), "{out}");
     // A budget of 0: nothing is placed.
     let w3 = h.p("w3");
@@ -169,7 +180,7 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     for (f, daa) in [(&pos, 30_900), (&r2, 30_900), (&off, 31_000)] {
         into(&w3, f, daa);
     }
-    let out = round(&h, &w3, "31100", &["--take-budget", "0"]);
+    let out = round(&h, &w3, "31500", &["--take-budget", "0"]);
     assert!(!out.contains("take: "), "{out}");
     // A delegate holds no key of the participant's: it never takes.
     let (ok, _, err) = h.run(&["executor", "run", "--dir", &w3, "--watch-for", &a, "--jobs", "keep,watch,take", "--scripts", &lib.dir, "--daa", "31100", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--feed-log", &feed_arg]);

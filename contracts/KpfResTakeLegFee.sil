@@ -176,13 +176,14 @@ contract KpfResTakeLegFee(int init_version) {
             // could take it first: an order spent and written again, a part
             // filled or a new price, is a new output and waits again. Its
             // expiry, where it has one, leaves it takeable OPEN after that. It
-            // asks the other side at most twice the floor's rate, so that a
-            // stranger needs little money to take it.
+            // asks the other side the maintenance and no more, which every
+            // order accepts unless it says otherwise, so that the orders
+            // standing on the book may take it.
             int landed = OpTxInputDaaScore(jo);
             require(tx.daa >= landed + REST);
             int e = iAt(f, 73);
             require(e == 0 || e >= landed + REST + OPEN);
-            require(iAt(f, 46) <= fb + fb);
+            require(iAt(f, 46) <= iAt(t, 10));
         }
 
         // The jam. The reserve's own output stood QUIET unspent: its owner

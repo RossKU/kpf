@@ -2,12 +2,12 @@
 //! checked by `kpf-artifacts`; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9): a list of their own.
 //!
 //! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/either/manifest.json:
-//! `KpfResOpenBilateral` 771, `KpfOrderPlaceBehind` 948, `KpfOrderCancelBehind` 1,418, `KpfResTakeLeg` 3,603,
+//! `KpfResOpenBilateral` 771, `KpfOrderPlaceBehind` 948, `KpfOrderCancelBehind` 1,772, `KpfResTakeLeg` 3,612,
 //! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,157, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
 //! 1,703, `KpfResApplyLeftBilateral` 4,760, `KpfResWithdrawBilateral` 2,020, `KpfBiDepositBehind` 589,
 //! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,169, `KpfBiAnswerCloseLegsBehind` 2,961,
 //! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 7,136,
-//! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,756,
+//! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,765,
 //! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 8,227,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side
 //! `KpfBiHandOverBehind` 2,705, `KpfOfferTakeBehind` 3,069; of a called reserve `KpfResCallPayBilateral` 3,148.
@@ -19,7 +19,10 @@
 //! built, the exposure rule") five: the placement (the terms whole), the two takes (the rest, the quiet, the expiry and
 //! the counter margin's cap), and the match's two by the take's address; and the corrections of review IR8
 //! (docs/DESIGN-RESERVE-SOUND.md, "As built, the corrections of review IR8") one, the call's pay, which holds a claim's
-//! root and the counter claim's to be a claim's.
+//! root and the counter claim's to be a claim's; and the corrections of review IR9 (docs/RESEARCH-RESERVE-EXPOSURE.md,
+//! "As built, the corrections of review IR9") five: the cancel (an order that names a reserve firm 1,200 DAA after it
+//! landed, its reserve shown and its output 40 DAA unspent; refunded by anyone only once idle), the two takes (the
+//! counter margin at most the maintenance), and the match's two by the take's address.
 //! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;

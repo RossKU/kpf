@@ -174,10 +174,14 @@ of both forms read the form from the file; these are the bilateral form's flags
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
                    liquidate, one merge or net, and its own notes cancelled at expiry or placed again (--reoffer); the
                    exposure rule's taker (job take, on by default where the loop holds the keys: an order behind a reserve
-                   a key faces, off its feed's newest reading or the committee's note of that time by more than the
-                   tolerance and --margin-bps, is taken: a crossing order of that key at the reserve's limit placed in its
-                   rest, sized to --take-budget KAS of counter margin and bond (100 unless said, 0 none), else at the
-                   market's price; the match sent at the rest's end, and what it took said; docs/RESEARCH-RESERVE-EXPOSURE.md);
+                   a key faces, of a fee book or not, off its feed's newest reading no older than 150 DAA (or the
+                   committee's note of that time) by more than the tolerance and --margin-bps, is taken: a crossing order
+                   of that key placed 100 DAA before the rest's end, at the price and units that bring in the most within
+                   --take-budget KAS (one budget for every take not closed: counter margin, bond and what it brings into
+                   the reserve; 100 unless said, 0 none; never the coins the watched disputes may ask), its limit where
+                   that fits, else at the market's price; cancelled once the order is no longer off the market; the match
+                   sent at the rest's end and again 20 DAA on, what it took said, and the position closed at the next
+                   time of the grid; each reserve's market it holds no feed of named; docs/RESEARCH-RESERVE-EXPOSURE.md);
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never

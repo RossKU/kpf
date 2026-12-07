@@ -579,6 +579,10 @@ taker from the first day.
 
 ## As built, the exposure rule (7 December 2026)
 
+Corrected by review IR9 (below, "As built, the corrections of review IR9"): a reserve's order asks the maintenance of
+counter margin and no more, not twice the floor's rate; it is firm, cancelled no sooner than 1,200 DAA after it lands;
+and the loop's take is sized, timed, judged and closed as said there.
+
 Built at branch `review/2026-12-07` from `362f527` (rebuild D), in the working tree; not committed, not sent to a node.
 The founder's defaults of section 12 are taken: a rest of one minute for every market, a close by both that pays
 nothing out of a reserve (built in rebuild D), the rule in place of step 4's entry dispute (step 4 is not built), a
@@ -697,3 +701,170 @@ Section 11 stands. The floor is still the one promise: an owner moved by spite, 
 gives its free coins to whoever is first (5.08 of 30 in `ir2_3`'s book). No race was measured: the testnet-10 work of
 9.2 (two loops racing, the jam's edge without `QUIET`, how often whole-only orders appear) waits for a node. Under
 silence, exits still rest on disputes.
+
+---
+
+## As built, the corrections of review IR9 (7 December 2026)
+
+Built at branch `par/ir9` from `68559d9` (review IR9, `docs/audit/REVIEW-IR9-exposure.md`), with no node. Marks as
+above; **(m)** measured by the tests named. `docs/PRINCIPLES.md` holds over this section. No 171-byte script is changed.
+
+### What was built
+
+| Finding | The correction | Where | Bytes (m) |
+|---|---|---|---|
+| IR9-1 | **The firm order.** An order that names a reserve is cancelled no sooner than `REST + OPEN` (1,200 DAA) after it landed, so its price stands while anyone may take it. The cancel shows the reserve the order names (its 203 bytes of state: of the order's owner, of a dispute period of nothing, of the order's `sid`), spends it and writes it again as it was, and asks that the reserve's output stood `QUIET` twice (40 DAA) unspent. Anyone refunds such an order only once it stood `IDLE_DAA` (ninety days), whatever its expiry. An order of a side in the position is cancelled at any time, as before | `KpfOrderCancelBehind` | 1,418 to 1,772 |
+| IR9-1 | **The counter margin.** A reserve's order asks the other side the maintenance and no more (it was twice the floor's rate). Every order accepts the maintenance unless it says otherwise (its margin cap nothing), so every order standing on the book that can be matched at all can take a reserve's order | `KpfResTakeLeg`, `KpfResTakeLegFee` | 3,603 to 3,612; 3,756 to 3,765 |
+| IR9-1 | The match's two, by the take's address they hold | `KpfOrderMatchBehind`, `KpfOrderMatchBehindFee` | 3,178, 3,317 (unchanged) |
+| IR9-2 | The loop takes the four kinds it passed over (below) | `bwatch_either.rs` (`takes`, `plan`, `plan_at`) | tool |
+| IR9-3 | The tool brings what a take lacks (below) | `either::take_shortfall`; `either_build::match_behind_fee_adding`; `order match --add-max`; the loop | tool |
+| IR9-4 | The loop's crossing order stands seconds and is taken off once the price moves through (below) | `bwatch_either.rs` (`TAKE_LEAD`, `cancel_mine`) | tool |
+| IR9-5 | No reading older than 150 DAA is the market (below) | `bwatch_either.rs` (`present_price`, `TAKE_STALE_DAA`) | tool |
+| IR9-6 | The resend, one budget, the disputes' coins kept, what the loop took closed (below) | `bwatch_either.rs`, `bwatch.rs` (`State::took`) | tool |
+
+The family is 28 scripts, 79,025 to 79,397 bytes. The model: `counter_margin_cap` is the maintenance; `firm_until`, the
+first DAA a cancel of such an order may land at (the later of its landing and 1,200, and its reserve's landing and
+40); `take_shortfall`, the least a take needs brought into its reserve. The builders: `cancel_behind` takes the reserve
+and sets the lock time to `firm_until` (`cancel_behind_as` builds a test's forgeries); `match_behind_fee_adding` is
+`match_behind_adding` of a fee book.
+
+### IR9-1: the owner no longer chooses when the race happens
+
+**The firm order.** Once B's order lands, it stands for two minutes whatever B sees. D's crossing order shown in the
+rest is no signal B can act on: B's cancel is refused before 8,200 (m: 7,599 and 8,199 refused, 8,200 taken), and D's
+match lands at 7,600. `ir2_3`'s book (m, `ir9_1_the_owner_cannot_cancel_while_its_order_is_open`):
+
+| | B's order | D's crossing order | B's cancel | D's match | C | A | D |
+|---|---|---|---|---|---|---|---|
+| P1 | long 10 at 20, landed 7,000 | landed 7,300 | refused until 8,200 | lands 7,600 | 0 | 30 | 71.6 |
+| P4 | long 1 at 1,900 | the same | the same | the same | 0 | 5.08 | 96.52 |
+
+The coins still leave R in P4 (the honest limit of section 11): to the stranger who was ready, not to the owner's
+friend. So a try that a rival is ready for costs the owner `G`, which is what section 5.4's deterrence assumes; its
+tables hold for the firm order. Section 5.3's "C sends first because it planned it: none after the rest" holds too: C's
+crossing order may stand an hour, and so may D's, and both race at the rest's end.
+
+**The jam does not end in a cancel.** The review's second slower veto was the owner's additions to R
+(`KpfBackedDeposit`, a 171-byte script this correction does not change): each stops every take for `QUIET`. With the
+cancel asking R's output 40 DAA unspent, a jam that stops leaves 20 DAA in which every take may land before the cancel
+may (m, `ir9_1_a_jam_of_the_reserve_does_not_end_in_a_cancel`: the last addition lands at 8,190; D's match valid from
+8,210, B's cancel from 8,230; D's lands first). A jam that never stops is an addition of a note's least (0.2 KAS) into R
+every 2 s, and a fee each, for as long as the order stands: the owner's coins put behind the facing sides, and the order
+still takeable when it ends. The review's other veto, a withdrawal so that R holds less than the new leg's floor, is the
+taker's cost now (IR9-3), not a veto.
+
+**The standing book takes it** (m, `ir9_1_the_standing_book_takes_any_reserves_order`). B's order asking 501 basis
+points is refused by the builder and, shown to the scripts, at the take. Asking the maintenance (0 or 500), it is taken
+by D's sell that stood since 6,000, long before B's order, and by a plain new order. So a rival need not show its hand
+within the rest at all. This narrows the founder's question 4 ("at most twice the kept-aside part") to the maintenance,
+which the founder's own reason favours (a stranger needs little money to take a bad price). Its cost is the one that
+answer names: an owner who wants more protection from the other side keeps a larger floor of its own.
+
+**What it costs an honest owner.** A quote cannot be pulled for two minutes after it lands: at 5 % a day the price moves
+about 18.6 basis points in two minutes at one standard deviation (section 10's table), so the owner quotes wider. A
+cancel shows the reserve and waits for its output to stand 4 s: its transaction is 3,289 bytes and 13,607 of priority
+mass (the review's cancel: 2,376 and 13,400), its deepest stack 98 of 244.
+
+### IR9-2: the four kinds the loop passed over
+
+Measured at the command line (`ir9_2_the_loop_takes_the_four_kinds`), A's loop facing R (300 KAS), its defaults:
+
+| Order behind R | Before | As corrected |
+|---|---|---|
+| long 10 at 20 in the fee book of 1 bp a day | said, not taken | taken: a crossing order of the same book, the match of the fee book (`KpfOrderMatchBehindFee`, `KpfResTakeLegFee`) at the rest's end |
+| long 10 at 20 on a second market, no feed of it | "not judged" | the loop names, every round, each market of each reserve it faces that it holds no feed of (from the reserve's rows and its orders' terms), and says what that leaves: an order there is taken by no loop of the participant's until it gives `--feed-log M=FILE`; the loops of those who hold a feed of that market take it; the participant's own floor is kept. It places nothing at a price it cannot read. Given the feed, it takes it |
+| long 12 at 200 on a book at 100, whole only | nothing placed (240 KAS of counter margin at the old cap) | taken whole at 112.5, short of its limit: 67.5 KAS of counter margin, 30 of bond, 97.5 of the budget, a gain of 150 |
+| P4, long 1 at 1,900 | only traded at the market | taken at 305.3125: its gain is all R holds free (295 KAS), for 74.3 KAS of the budget |
+
+**How the loop sizes a take** (`plan`). Of 64 prices from the reserve's limit toward the market, and at each the most
+units within what is left of the budget (a part where the order allows one; all of it where it is taken whole only),
+the loop takes the one whose gain beyond what it brings into the reserve is the most, the cheaper of two that bring in
+the same. The gain counts no more than the reserve holds beyond its other legs' floors and what it owes, and the bond is
+twice that at the bond rate (E2). A fee it pays counts a day. Where no take brings in more than 0.1 KAS, the loop trades
+the whole order at the market within the budget, which only slows its owner down (a part would only start its rest
+again), and closes that position too (IR9-6).
+
+**Not done: a reserve's legs only on markets its opening names** (the paper's fix, section 2). It changes the opening
+and every payer that empties a row. It stays a gap, now said by every facing loop.
+
+### IR9-3: the shortfall, brought by the tool
+
+**Chosen: the tool builds the match that brings the shortfall; the rule stands.** Rebuild D counts coins a match brings
+into the reserve so that an owner's hedge brings its own floor (4.1). A rule that counted none would end that; one that
+counted only the owner's would hand the order to the owner's friend. So the tool brings them:
+
+- `take_shortfall` is the least the take needs: the gate's and the floors' ask beyond what the reserve holds less what
+  it owes (m: one sompi in `ir2_3`'s book with B's order at 1,900 KAS and 20 sompi).
+- `order match` refuses with the amount, and brings it with `--add-max KAS` from the funder (m,
+  `ir9_3_the_shortfall_is_brought_or_needed_not`: refused, then built, R holding the sompi more).
+- The loop weighs it in every price it plans: it brings coins only where its gain beyond them is above 0.1 KAS and
+  within the budget, and else takes at a price whose floor the reserve holds, so nothing is brought (m: the same order
+  taken short of its limit).
+
+The coins brought go into R up to the new leg's floor and come back with that floor when the leg ends, unless R is
+called first; then they are a claim's part like any floor. At the engine a stranger brings the sompi and lands first;
+the owner's friend's match is a double spend (m, `ir9_3_a_stranger_brings_the_shortfall_and_takes_it`: D about 96.5, A
+about 5.1, C nothing).
+
+### IR9-4: the crossing order, placed late and taken off
+
+The loop places its crossing order `TAKE_LEAD` (100 DAA, ten seconds) before the rest's end, not at its first round, and
+says from when. Every round it judges the reserve's order again against a present reading; where the order is no longer
+off by the band, or the reading is too old, it cancels its crossing order, as it does where the aim is gone. After the
+rest's end its order is matched or cancelled, never left up. Measured (`ir9_4_*`): placed at 31,500; the feed moves to
+25 at 31,550; at 31,560 the loop cancels it, all it holds back to A; it places none again while the market stands there.
+
+**Reconciled with the firm order.** The firm time binds an order that names a reserve: its price is the prize. The
+loop's crossing order names none, so it is cancelled at any moment; its cancel takes nothing from anyone. What is left:
+a move through the limit in the seconds between two rounds, before the loop's cancel lands, can still fill it at the
+old limit. That is a market risk of seconds, not of a minute.
+
+### IR9-5: a reading of the present
+
+The take job judges only against its feed's newest reading no older than `TAKE_STALE_DAA` (150 DAA: a grid interval and
+a half, so that a feed that reads at each time of the grid always has one), at the round that places the crossing order
+and again at every round to the match, and says its age where it refuses (m, `ir9_5_a_stale_reading_is_refused`: a
+reading 30,500 DAA old refused, nothing placed; one of 31,400 judged). The committee's price note of that time is taken
+where the folder holds it, as before.
+
+### IR9-6: the loop's other numbers
+
+- **The resend.** A match the loop sent is sent again `TAKE_WAIT` after it, the reserve's quiet (20 DAA), not 100 (m:
+  not at 31,610, again at 31,620).
+- **One budget.** `--take-budget` (100 KAS unless said) counts every crossing order of the loop's that stands and every
+  position it took and has not closed, each at what it asks: its counter margin, the bond of its close, what it brought
+  into the reserve, a day of a fee it pays (m: two takes of 30 KAS each at a budget of 30: the first placed, the second
+  "not taken", 0 KAS left). A position's ask is counted until 2,400 DAA after its file left the folder.
+- **The disputes' coins kept.** The take uses no more than the funder holds beyond the bonds and fees a lie on each
+  watched position may ask, `--bond-max` and its fees at the least (m: a funder of 120 KAS and `--bond-max 100` takes
+  with 19.97).
+- **What the loop took is closed.** At the next time of the grid after it lands, the position a take or a trade at the
+  market made is closed by the participant's own statement at its prices, its gain brought in and the trade at the
+  market undone (m: closed at DAA 31,700). Where it cannot be closed, an alarm says its gain is at the market's risk
+  until closed by hand.
+
+### Tests
+
+- `crates/kpf-protocol/tests/auditIR9_exposure.rs`, 5 tests: the three of the review turned to show the attacks refused
+  (`ir9_1_the_owner_cannot_cancel_while_its_order_is_open`, `ir9_1_the_standing_book_takes_any_reserves_order`,
+  `ir9_3_a_stranger_brings_the_shortfall_and_takes_it`), and two more
+  (`ir9_1_a_jam_of_the_reserve_does_not_end_in_a_cancel`; the honest path,
+  `ir9_honest_the_firm_order_is_cancelled_once_firm`: a cancel at 8,200 with R written again as it was, at 8,210 where R
+  landed at 8,170, another reserve refused, a side in the position's order cancelled at once).
+- `crates/kpf-cli/tests/auditIR9_exposure_cli.rs`, 6 tests: the three of the review turned (`ir9_2_*`, `ir9_4_*`,
+  `ir9_5_*`), and three more (`ir9_1_the_order_is_firm_at_the_command_line`,
+  `ir9_3_the_shortfall_is_brought_or_needed_not`, `ir9_6_one_budget_the_resend_and_the_close`).
+- Turned: `exposure.rs` (the cap 501 and 500, `firm_until`, a new price placed after the firm cancel, the sizes),
+  `exposure_cli.rs` (the cap; the loop's crossing order 100 DAA before the rest's end, a fresh reading each round),
+  `either_engine.rs` (the cancel shows its reserve; the sizes).
+- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR9_exposure`, and `-p kpf-cli --test
+  auditIR9_exposure_cli`. Counts: the whole default workspace suite, 1,525 tests in 154 binaries, all pass (five more
+  than before: two in `auditIR9_exposure`, three in `auditIR9_exposure_cli`). `cargo run -p kpf-artifacts -- check`: the
+  pinned artifacts match a fresh compile.
+
+### What is left, said plainly
+
+Section 11 stands: the floor is still the one promise, and an owner moved by spite, or with no rival watching, still
+gives its free coins to whoever is first. With these corrections that is whoever is ready, standing order or loop, and
+not whom the owner picks. A reserve's legs on a market nobody with a feed watches stay a gap, now named by every facing
+loop. No race was measured on testnet-10.

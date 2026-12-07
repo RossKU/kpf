@@ -579,9 +579,10 @@ fn owner_leave() {
     refused_at("a take at a price above the long order's limit", &with_arg(&b, 4, 14, iv(P10 + 1)), &w.keys, 4);
     // The match with no take for its side behind: the take's input named is the reserve.
     refused_at("a match whose take is not a take", &with_arg(&b, 2, 12, iv(3)), &w.keys, 2);
-    // The cancel spends no other object of the id beside the order: so no take runs beside a cancel.
+    // The cancel spends no other object of the id beside the order and the reserve it names, written again as it was:
+    // so no take runs beside a cancel.
     let f = coin(&w.a, 205);
-    let c = eb::cancel_behind(&w.lib, &long, &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &f)).expect("a cancel");
+    let c = eb::cancel_behind(&w.lib, &long, Some(&oa.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &f)).expect("a cancel");
     let sc = ok("the owner cancels", &c, &w.keys);
     w.note_stack("KpfOrderCancelBehind", &sc, 1);
     refused_at("a cancel beside another object of the id", &push_in(&w, &c, &oa.r.s.hash(), oa.r.value, 206, 1, 0), &w.keys, 1);
@@ -914,7 +915,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_603), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_756), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_772), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");

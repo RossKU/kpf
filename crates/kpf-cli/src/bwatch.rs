@@ -147,8 +147,11 @@ struct State {
     salt: String,
     /// The exposure rule's takes the loop placed a crossing order for (docs/RESEARCH-RESERVE-EXPOSURE.md): the hash of
     /// the reserve's order aimed at, the hash of the loop's own order, the DAA it was sent, the DAA the match was sent
-    /// (0: not yet).
-    taking: Vec<(String, String, i64, i64)>,
+    /// (0: not yet), what it asks of the take budget.
+    taking: Vec<(String, String, i64, i64, i64)>,
+    /// The positions the loop's takes made (review IR9-6): the position's hash, what it asks of the take budget, the
+    /// DAA it was taken, the DAA its close was sent (0: not yet).
+    took: Vec<(String, i64, i64, i64)>,
 }
 
 impl State {
@@ -170,7 +173,8 @@ impl State {
             voided: strs("voided").iter().filter_map(|x| Some((x.get("statement")?.as_str()?.to_string(), x.get("first")?.as_i64()?, x.get("rounds")?.as_u64()? as u32))).collect(),
             landings: strs("landings").iter().filter_map(|x| Some((x.get("again")?.as_str()?.to_string(), x.get("landed")?.as_i64()?))).collect(),
             salt: v.get("salt").and_then(Value::as_str).map(String::from).unwrap_or_default(),
-            taking: strs("taking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0)))).collect(),
+            taking: strs("taking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0), x.get("cost").and_then(Value::as_i64).unwrap_or(0)))).collect(),
+            took: strs("took").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("cost").and_then(Value::as_i64).unwrap_or(0), x.get("taken")?.as_i64()?, x.get("closed").and_then(Value::as_i64).unwrap_or(0)))).collect(),
         }
     }
 
@@ -203,7 +207,8 @@ impl State {
                 "voided": self.voided.iter().map(|(s, f, r)| json!({"statement": s, "first": f, "rounds": r})).collect::<Vec<_>>(),
                 "landings": self.landings.iter().map(|(s, d)| json!({"again": s, "landed": d})).collect::<Vec<_>>(),
                 "salt": self.salt,
-                "taking": self.taking.iter().map(|(a, m, s, t)| json!({"aim": a, "mine": m, "sent": s, "matched": t})).collect::<Vec<_>>(),
+                "taking": self.taking.iter().map(|(a, m, s, t, c)| json!({"aim": a, "mine": m, "sent": s, "matched": t, "cost": c})).collect::<Vec<_>>(),
+                "took": self.took.iter().map(|(p, c, t, d)| json!({"position": p, "cost": c, "taken": t, "closed": d})).collect::<Vec<_>>(),
             }),
         )
     }

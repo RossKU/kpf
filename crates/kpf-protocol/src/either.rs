@@ -644,16 +644,25 @@ pub const OPEN_DAA: i64 = 600;
 /// How long the reserve's own output stands unspent before a take may spend it (`QUIET`): the jam.
 pub const QUIET_DAA: i64 = 20;
 
-/// The most counter margin a reserve's order may ask of the other side: twice the floor's rate (10 % at the
-/// reference terms), so that a stranger needs little money to take it.
+/// The most counter margin a reserve's order may ask of the other side: the terms' maintenance, which every order
+/// accepts unless it says otherwise (its margin cap nothing), so that the orders standing on the book may take it
+/// (`KpfResTakeLeg`; review IR9-1: one basis point above the maintenance shut every standing order out).
 pub fn counter_margin_cap(t: &crate::cross::XTerms) -> i64 {
-    2 * floor_bps(t)
+    t.mmr_bps
 }
 
 /// The first DAA a take of a reserve's order that landed at `order_landed`, from a reserve whose output landed at
 /// `reserve_landed`, may land at: its lock time, as `KpfResTakeLeg` reads it.
 pub fn takeable_from(order_landed: i64, reserve_landed: i64) -> i64 {
     (order_landed + REST_DAA).max(reserve_landed + QUIET_DAA)
+}
+
+/// The first DAA a cancel, or a refund at its expiry, of an order that names a reserve may land at
+/// (`KpfOrderCancelBehind`; review IR9-1): `REST_DAA + OPEN_DAA` after the order landed, so that its price is firm
+/// while anyone may take it, and `2 x QUIET_DAA` after its reserve's output landed, so that an owner that spends its
+/// reserve to stop the takes cannot end the order before every take has had `QUIET_DAA` in which to land.
+pub fn firm_until(order_landed: i64, reserve_landed: i64) -> i64 {
+    (order_landed + REST_DAA + OPEN_DAA).max(reserve_landed + 2 * QUIET_DAA)
 }
 
 impl EitherOrder {
@@ -666,7 +675,7 @@ impl EitherOrder {
         }
         let cap = counter_margin_cap(t);
         if self.counter_margin > cap {
-            return no(format!("an order behind a reserve asks the other side at most {cap} basis points of counter margin, twice the floor's rate (docs/RESEARCH-RESERVE-EXPOSURE.md): this one asks {}", self.counter_margin));
+            return no(format!("an order behind a reserve asks the other side at most {cap} basis points of counter margin, the maintenance, which every order standing on the book accepts (docs/RESEARCH-RESERVE-EXPOSURE.md): this one asks {}", self.counter_margin));
         }
         if self.expiry != 0 && self.expiry < landed + REST_DAA + OPEN_DAA {
             return no(format!("an order behind a reserve stays takeable {OPEN_DAA} DAA after its rest of {REST_DAA}: its expiry is DAA {} at the least where it landed at {landed}, not {}", landed + REST_DAA + OPEN_DAA, self.expiry));
@@ -818,6 +827,26 @@ pub fn take_adding(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>, r:
     s.basis = basis;
     s.held = held;
     Ok(s.with_floors(floors))
+}
+
+/// The least coins a match must bring into the reserve for its take of the leg `l` (with the fee `f`) to pass
+/// (`take_adding`): nothing where the take passes as it is; what its gate over every row and its floors ask beyond
+/// what the reserve holds less what it owes, where they are all that refuses it (review IR9-3: an order whose take
+/// passes only where the match brings coins). `None` where no amount makes it pass (the reserve is called, the row is
+/// another market's, its books are beyond what is counted).
+pub fn take_shortfall(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>, r: usize) -> Option<i64> {
+    if take_adding(rs, side, l, f, r, 0).is_ok() {
+        return Some(0);
+    }
+    let row = rs.rows.get(r)?;
+    let units = units_as(side, l);
+    let net = row.net.checked_add(units)?;
+    let gross = row.gross.checked_add(l.size)?;
+    let (need, before) = (need_up(net, gross, l, &rs.t).checked_add(bound_of(side, l, f)?)?, need_up(row.net, row.gross, l, &rs.t));
+    let gate = if need > before { others_need(rs, r)?.checked_add(need)? } else { 0 };
+    let floors = floor_in(&rs.t, side, l, f)?.checked_add(rs.floors())?;
+    let added = gate.max(floors).checked_sub(rs.held - rs.owed)?.max(1);
+    take_adding(rs, side, l, f, r, added).is_ok().then_some(added)
 }
 
 /// `KpfResApplyLeftBilateral`'s ledger: the reserve with the leg it backs as `side` out of its row.

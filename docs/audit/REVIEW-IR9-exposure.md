@@ -90,6 +90,14 @@ miss that this makes every try free. Section 5.3's "C sends first because it pla
 5. The paper's 5.3 and 5.4, and the as-built line "a rival taker wins the gift", say that this holds only for a firm
    order.
 
+**As corrected** (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR9"): an order that names a
+reserve is firm. `KpfOrderCancelBehind` cancels it no sooner than 1,200 DAA after it landed, its reserve shown, written
+again as it was, and 40 DAA unspent, so a jam stops every take and the cancel alike and ends with 20 DAA in which every
+take may land first; anyone refunds it only once it is ninety days idle (1,418 to 1,772 bytes). A reserve's order asks
+the maintenance of counter margin and no more (`KpfResTakeLeg`, `KpfResTakeLegFee`, 3,603 to 3,612 and 3,756 to 3,765),
+so the standing book takes it. Measured: B's cancel refused at 7,599 and 8,199; D's match lands at 7,600: D 71.6 (P4
+96.52), A 30 (5.08), C nothing.
+
 ## IR9-2 (medium): orders the facing loop passes over
 
 **Path.** The founder's word makes every loop a taker "from the first day". The owner chooses the order, and four kinds
@@ -121,6 +129,12 @@ unit; at 10 KAS a unit a trade at the market always fits 100 KAS.
    what is left and holds two positions' leasts, so that a loop takes a part within its budget. And the default budget
    is said in words beside the gift it covers.
 
+**As corrected** (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR9"): the loop takes a fee
+book's order by the fee twins; names, every round, each market of a reserve it faces that it holds no feed of, and
+places nothing at a price it cannot read; weighs 64 prices from the reserve's limit toward the market and the units each
+allows within the budget, so a whole-only order is taken short of its limit (12 at 112.5 for 97.5 KAS) and P4 is taken
+at 305.3125 for 74.3 KAS. A trade at the market is of the whole order only.
+
 ## IR9-3 (medium): an order only a match that brings coins takes
 
 **Path.** A take counts coins the transaction brings into R (rebuild D: a hedge brings coins for its own floor,
@@ -139,6 +153,12 @@ market still passes (the floor of a leg at 10 is 0.50), but it gives no gift and
 `added` that passes) and bring it where the gain at the market covers it; the line told says so. No script change. The
 taker's coins go into R up to the new leg's floor and come back with that floor at its close, paid at once, unless R is
 called before.
+
+**As corrected** (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR9"): the tool builds the
+match that brings the shortfall, and the rule stands (rebuild D's hedge brings its own floor). `take_shortfall` gives
+the least; `order match` refuses with the amount and brings it with `--add-max`; the loop brings it only where its gain
+beyond it is above 0.1 KAS, else takes at a price whose floor the reserve holds. At the engine a stranger brings the
+sompi and lands first: D about 96.5, C nothing.
 
 ## IR9-4 (medium): the loop's crossing order stands once the price is no longer off
 
@@ -161,6 +181,12 @@ orders, each crossing order is sized to the whole budget (IR9-6).
 crossing order, as it does where the aim is gone; and it places its crossing order late (IR9-1, correction 4), so that
 it stands seconds, not a minute.
 
+**As corrected** (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR9"): the loop places its
+crossing order 100 DAA before the rest's end, judges the order every round against a present reading, and cancels its
+crossing order once the order is no longer off by the band. The firm time binds only an order that names a reserve; the
+loop's names none, so it is cancelled at any moment. Measured: placed at 31,500, cancelled at 31,560 after the market
+moved to 25.
+
 ## IR9-5 (medium): a reading of any age is the market
 
 **Path.** The take job's price is `newest(w, market)` (`bwatch.rs:942-946`): the last line of the feed log on the grid,
@@ -174,6 +200,10 @@ round is at 31,100, 30,100 DAA (50 minutes) later. The loop says "100.0 % off th
 
 **Proposed correction.** Judge only against a reading no older than the max delay less 60 DAA (as `grid_tick_of`), and
 judge again at the match against a reading of the rest's end; say the age of the reading in the line told.
+
+**As corrected** (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR9"): the take job judges
+only against a reading no older than 150 DAA (a grid interval and a half), at every round to the match, and says the age
+it refuses: a reading 30,500 DAA old places nothing.
 
 ## IR9-6 (low): the loop's other numbers
 
@@ -192,6 +222,12 @@ judge again at the match against a reading of the rest's end; say the age of the
 - **A taken position stays open.** The loop closes a position by itself only where its reserve is called; the gain of a
   take is "brought in by your close" by hand. Correction: state the close at the next grid reading, or say plainly that
   the gain is at market risk until then.
+
+**As corrected** (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR9"): the match is sent again
+after 20 DAA (the quiet); one budget counts every standing crossing order and every position taken and not closed; the
+take uses no coin the watched positions' disputes may ask (`--bond-max` and fees at the least); the position a take or a
+trade at the market made is closed by the participant's own statement at the next time of the grid, or an alarm says its
+gain is at the market's risk.
 
 ---
 
@@ -257,3 +293,7 @@ judge again at the match against a reading of the rest's end; say the age of the
   `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR9_exposure_cli`: 3 passed.
 - Each test passes when the path it shows works. `[[test]]` entries added to both crates' `Cargo.toml`. No script,
   model, builder, tool code or existing test changed; `exposure` (13) and `exposure_cli` (2) still pass.
+
+**As corrected** (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR9"): the six tests are
+turned to show the attacks refused or the loop's behaviour fixed, and five are added for the jam and the honest paths:
+`auditIR9_exposure` of five tests, `auditIR9_exposure_cli` of six.
