@@ -4151,13 +4151,18 @@ mod tests {
         let (s1, s2) = ([0x11u8; 32], [0x22u8; 32]);
         let landed = 31_030;
         let at: Vec<i64> = (0..200).map(|k| lapse_at(&s1, &q(6_500 + 100 * k, 4), landed)).collect();
-        assert!(at.iter().all(|x| (landed + 600..landed + 1_200).contains(x)), "inside one period after the period's end");
+        // (A price point may lapse P_PRICE after its dispute, 1,800 DAA, where that is longer than the period: the draw is
+        // within one period after that. A row point lapses at the period.)
+        assert_eq!(q(6_500, 4).lapse_age(), 1_800);
+        assert!(at.iter().all(|x| (landed + 1_800..landed + 2_400).contains(x)), "inside one period after the price point may lapse");
+        let row = Pointed { point: 1, ..q(6_500, 4) };
+        assert!((landed + 600..landed + 1_200).contains(&lapse_at(&s1, &row, landed)), "a row point: within one period after the period");
         let distinct: HashSet<i64> = at.iter().copied().collect();
         assert!(distinct.len() > 150, "drawn: {} distinct of 200", distinct.len());
-        assert!(at.iter().filter(|x| **x == landed + 600).count() < 5, "not at the period's end");
+        assert!(at.iter().filter(|x| **x == landed + 1_800).count() < 5, "not at the time it may lapse");
         assert_eq!(lapse_at(&s1, &q(6_500, 4), landed), at[0], "the same each round");
         assert!((0..200).any(|k| lapse_at(&s2, &q(6_500 + 100 * k, 4), landed) != at[k as usize]), "another loop's number draws others");
-        assert_ne!(lapse_at(&s1, &q(6_500, 4), landed) - landed - 600, apply_delay(&s1, &st(6_500)), "a draw of its own, not the apply's");
+        assert_ne!(lapse_at(&s1, &q(6_500, 4), landed) - landed - 1_800, apply_delay(&s1, &st(6_500)), "a draw of its own, not the apply's");
         let mut w = Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, Path::new("."), true);
         w.funder = [9; 32];
         assert!(lapse_now(&w, &q(6_500, 4), None, false).is_none(), "nothing needs it: at the drawn time");

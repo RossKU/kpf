@@ -554,8 +554,11 @@ subscription per position; no stream of the node's transactions.
 - The citation in those answers reads the test node's sequencing commitment: each chain block's header carries the
   commitment of its native lane, folded as `kpf_protocol::cite` folds it, with a lane proof of no step (one lane in the
   tree). A real node's proofs have steps; that path is LIVE-26's, unchanged.
-- The default run (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`): 1,016 passed, 0 failed, in 128 binaries (1,003
-  before: the three unit tests of `post.rs`, the two of `post_engine` and the eight of `posts_cli` are new).
+- The default run (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`) at form P's first head: 1,016 passed, 0 failed, in
+  128 binaries (1,003 before). After the hint's gap was closed, `par/lib` merged and the tool made to follow it (9.7):
+  1,032 passed, 0 failed, in 129 binaries (par/lib's 1,014 and form P's tests: four unit tests of `post.rs`, two of
+  `post_engine`, ten of `posts_cli`, two more of `par_tool_cli`); the pinned artifacts match a fresh compile
+  (`kpf-artifacts`'s `pinned`).
 
 ### 9.5 What is left
 
