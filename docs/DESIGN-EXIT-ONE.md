@@ -2,7 +2,7 @@
 
 Status: a design on paper by one protocol designer, at branch `par/exit` (first writing `d634321`; this second writing
 after review IR12, `docs/audit/REVIEW-IR12-exit-design.md`, at `4bd7b00`). Nothing compiled, run or sent to a node; no
-script or source changed. `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of 7 December
+script or source changed (built since: "As built", at the end). `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of 7 December
 2026 ("closing and selling must be one thing; put it in"), its refinement the same day ("without TP and SL that an
 Executor or the counterparty processes automatically, it isn't smooth"), and the direction given during the review
 ("the cleanest form: merges and other operations take priority and simply invalidate the TP/SL ticket").
@@ -519,3 +519,202 @@ last coin; `--anyone` with no bond in coins; `--at` of a side behind refused; th
     seconds after anything ends it, with your key online (a delegate executes but never renews). Recommended: yes.
 12. **Build order:** the lock-time fix now and alone, since it closes a hole that is live today; the front door with no
     script change; the 16 scripts after marks and the IR10 corrections. Recommended: yes.
+
+## As built (8 December 2026)
+
+Built on branch `par/exitb` over the integration of the live t0 fix, marks step 1, the corrections of review IR10 and
+of review IR13 and P_PRICE (`55d45a1`), in four commits: the tool alone (`5d57681`), the sixteen scripts with the model
+and the builders (`cfc324c`), the artifacts and the pins (`d01a2c5`), the tests and the tool on the scripts (`ade63b3`).
+No node was used. The founder accepted the twelve recommendations of section 5 on 8 December 2026; what follows is what
+the code does, and where it differs from the sections above, the code holds and the choice is said.
+
+### The plan, rebased on what is there now
+
+- **The live t0 fix (4.1)** was built alone before this (`4819f5b`, "As built, the live t0 fix" in
+  `docs/DESIGN-RESERVE-SOUND.md`); it is not built again. The sizes "now" of 4.2 are older than it: the rebuild starts
+  from `KpfBiState` 1,932, `KpfBiStateBehind` 2,486 (with the mark), `KpfBiStateLegsBehind` 2,183,
+  `KpfBiAnswerWithdrawBehind` 2,504 (marks step 1), `KpfOrderMatchBehind` 4,145 and `KpfOrderMatchBehindFee` 4,284
+  (review IR10).
+- **Marks step 1** gave the 249 form a kind 2 (`KpfBiStateBehind`, `KpfBiAnswerWithdrawBehind`,
+  `KpfBiApplyWithdrawBehind`). (D) is written where the mark's position as it goes on is hashed: the state script's
+  flag-3 output and its answer; the apply takes that hash and is unchanged ("to be checked at build", 4.2: it is).
+- **Review IR10's** quiet of 20 DAA a copy, the `end` entry of the two 249 matches and the second copies at the genesis
+  are untouched: (E) adds the stamp to each match's position and nothing else.
+- **Review IR13**: every statement carries the position's legs in its payload; the exit's statement is built by the
+  same builders and carries them (`post::legs_bilateral`, `post::legs_either`). The committee and epoch tables of IR13
+  are not read by any script changed here.
+- **P_PRICE**: a disputed exit's price lapses at t0 + 2,500, within the stater's time t0 + 2,601 where one is written;
+  where none is written (a stranger) nothing waits on it.
+- **Copies (2.9)**: the genesis cannot hold four of `KpfBiStateBehind`, `KpfBiStateLegsBehind` and
+  `KpfOfferPlaceBilateral`: with three more of each its storage mass is 523,603 grams, above a block's 500,000 (m). They
+  are `bilateral_build::EXIT_COPIES`, written by `library copy` after the genesis, three more of each in one transaction
+  a script (`four_copies_by_library_copy`). The genesis is as before.
+
+### The scripts (sixteen, none new)
+
+| Script | Bytes before | After | Deepest stack seen (of 244) | What changed |
+|---|---|---|---|---|
+| `KpfBiState` | 1,932 | 2,822 | 115 (an exit) | the exit through the note at the second and third places of `who`; `xn`; the trigger at g/2; who writes a time; the fee's entry; (D) in a withdrawal's position after |
+| `KpfBiStateBehind` | 2,486 | 3,491 | 116 (an exit) | the same on 249, the note at the third place; a stranger's close of a called reserve's side writes no time; (D) in a mark's flag-3 output |
+| `KpfBiStateLegsBehind` | 2,183 | 3,108 | 133 (an exit) | the same, no mark |
+| `KpfBiAnswerClose` | 3,298 | 3,307 | 121 | a close by any key; `ob`, the outputs shown, an exit's last entry read |
+| `KpfBiAnswerCloseBehind` | 2,871 | 2,958 | 113 | the same; below the maintenance and the tolerance more the side's own key alone (IR12-5) |
+| `KpfBiAnswerCloseLegsBehind` | 2,961 | 3,047 | 122 | the same |
+| `KpfBiAnswerPrice` | 1,686 | 1,703 | 113 | whose favour by the stater's key, a stranger at the spread both ways |
+| `KpfBiAnswerPriceHoldingFee` | 1,687 | 1,704 | 113 | the same |
+| `KpfStmtVoid` | 1,643 | 1,635 | 79 | a 183 statement by neither key voided when late, its cut burned |
+| `KpfBiAnswerWithdraw` | 2,189 | 2,273 | 116 | (D): the other side's time raised in the position after |
+| `KpfBiAnswerWithdrawBehind` | 2,504 | 2,589 | 108 | (D) in the mark's position after |
+| `KpfOrderMatch` | 3,061 | 3,089 | 119 | (E): each side's time the later landing of the two orders, even |
+| `KpfOrderMatchHoldingFee` | 3,220 | 3,248 | 119 | (E) |
+| `KpfOrderMatchBehind` | 4,145 | 4,173 | 129 | (E) |
+| `KpfOrderMatchBehindFee` | 4,284 | 4,312 | 140 | (E) |
+| `KpfOfferPlaceBilateral` | 1,789 | 8,241 | 60 | `replace` (one to three notes in, none to three out) and `placeMany` (one to nine notes) |
+
+(m: the artifacts; the stacks from `auditX1_exit.rs` `sizes_and_stacks`, every path of that file on one world, and
+from `either_engine.rs` and `bilateral_fee.rs` for the legs close answer, the fee price answer and the two fee
+matches.) Every one is within the project's budget of 230. The design's estimate was +2,340 bytes, 9,380 at four
+times; measured +9,761, about four times, of which `KpfOfferPlaceBilateral` is +6,452: the loops of `replace` (three) and
+`placeMany` (nine) are unrolled, about 386 bytes a note.
+
+**How the scripts differ from 2.3 and 4.2 (the code holds):**
+
+- **The note is checked by its script, not by its slot.** The state script holds the note's input to the position's own
+  redeem script with the note's state in it (an object of the same library under the same id), which costs less than
+  reading the note's signature script, and binds the same.
+- **The fee's entry is read from the outputs shown.** 2.3 had the close answers take F as an argument held by the outs
+  hash. An argument an answerer chooses would let anyone answer a right close WRONG by giving another F, so the three
+  close answers take `ob`, the outputs, check `blake2b(ob)` against the statement's hash and accept the dues, or the
+  dues and one more entry to the stater (kind 4 only). Consequence: a side's own close may end with one more payment to
+  itself, of at most what the position holds beyond its margins (whoever applies the close has it otherwise); a
+  liquidation's outputs stay exact.
+- **The side's own key may spend its note** (its own loop executing its own ticket in one transaction); it writes its
+  own time, as its close does.
+- **The trigger reads the first row's price** (`said` 116..124), the tolerance from the form (19..27), q = g/2
+  rounded down.
+- **(D)** is `raised_time(T, t0) = later(T, t0)`, plus one where the parity would change, plus 2; on 183 in the
+  withdrawal's first output (the state script and `KpfBiAnswerWithdraw`), on 249 in the mark's flag-3 output (the
+  state script and `KpfBiAnswerWithdrawBehind`).
+- **(E)** is `OpTxInputDaaScore` of the two order inputs, the later, plus one where odd; a match must wait for both
+  orders to be accepted (a mempool reads an unaccepted input's landing otherwise).
+- **`replace`** takes the key once and the notes' fields in 104 bytes each (h, side, base, price, gift, to, expiry):
+  note i at place i of `who`, the places after the last naming it again, all under one id, the id's outputs exactly the
+  new notes; where the coins go is the key's, which signs the whole transaction. **`placeMany`** writes the notes
+  first and the anchor last.
+- **Storage mass, measured:** a note is an output under a covenant, two storage units, so a note of 0.2 KAS weighs
+  200,000 grams (KIP-9: C p^2 / value), four times the 50,000 the design counted (2.9). So `placeMany` places two
+  tickets of 0.2 KAS in a transaction (443,400 grams), not nine; nine fit at 0.85 KAS each (466,922 grams); a
+  `replace` of three is 144,027 grams (its inputs count). The script keeps nine; the tool places as many as fit.
+
+### The ticket's binding, as built (2.2)
+
+`hu = blake2b(push(fixed) + i9(T))`, on the 249 form `+ push(sid)` (`exit::hu_183`, `exit::hu_249`). The rule holds at
+the engine (`auditX1_exit.rs`): the counterparty's hand-over leaves the ticket alive and an execution after it passes;
+the user's hand-over, its statement that came back, a merge, and a withdrawal of either side applied (D) each end it,
+refused by the model and by the script; the counterparty's two withdrawals, the second back at the old entry, leave the
+old legs and entries with A's time risen twice, and the old ticket is refused; a position of the same terms, legs and
+entries born later at the engine's match is stamped with its orders' later landing (8,002 there) and the old ticket is
+refused on it. The one way back that remains is the design's: two births of identical positions whose later order
+landed at the same DAA score.
+
+### The fee, as built (2.7)
+
+The note's coins are the last entry of the close (flag 1, the stater's key, all the note holds), held in the statement
+beside the position's coins; `KpfStmtApply` pays them with the dues, and the stater's bond after them. A late exit
+voided gives the position back holding the note's coins (a stranger's cut burned, 0.1 KAS to the ender, the stater the
+rest of the rule's bond); a lie answered WRONG the same; the dispute's bond is the rule's. The tool keeps F between
+0.2 KAS and the late void's cut of the side's close (`exit::fee_cap`).
+
+### The pins (`either_engine.rs`, from the fresh compile)
+
+The default manifest 26004ef0 to a240b3ef (`KpfStmtVoid`), the 183 manifest ab923f5b to 8d182135, the 249 manifest
+aa9adc72 to 1d925fb9, the first 94 2f8a2210 to 00d03db6, all 124 774e884f to 3c44ff19, the genesis b0477730 to 4219ca3c,
+the registry 03a760c7 to 15ef5c08. The genesis is 12,011 bytes and its storage mass 490,874 grams of 500,000, both as
+before. The sizes of the sixteen are pinned as in the table above; `KpfBiState.state` takes 13 arguments (`xn`),
+`KpfBiAnswerClose.answer` 21 (`ob`), the offer script has six entries.
+
+### What the founder decides
+
+1. **`placeMany` of nine.** A ticket of 0.2 KAS weighs 200,000 grams of a block's 500,000 (a covenant output is two
+   storage units), so one transaction places two tickets of 0.2 KAS, or nine of 0.85 KAS. The script's nine cost 6.4 kB
+   of script that every place, cancel, refund and replace of a note now carries (about 0.00006 KAS a transaction at
+   the least fee rate). Recommendation: keep the script as built (the tool places as many as fit), and decide the
+   default ticket coins with the next fee review: at 0.2 KAS a user with ten positions places five transactions.
+2. **Four copies.** The genesis holds no more copies (523,603 grams with them). Recommendation: the library's creator
+   runs `library copy` three times after `library create` (three more of `KpfBiStateBehind`, `KpfBiStateLegsBehind`
+   and `KpfOfferPlaceBilateral`), and the tool says so; a library written before keeps the old scripts anyway.
+3. **A side's own close may carry one more payment to itself** of what the position holds beyond its margins (the
+   price of reading an exit's fee from the outputs' shape, not from an argument an answerer could choose).
+   Recommendation: accept; that surplus is whoever applies the close's today, and the side applies its own close.
+
+### What the user sees (the tool)
+
+One entrance for the three kinds of position, read from the file: `kpf position exit --position P --side a|b`.
+
+| The user types | What happens | Times (c, design 2.8) |
+|---|---|---|
+| (nothing more), `--now` | its own close at the last grid time (`position close` of the form, as it is) | first transaction 3 to 5 s; coins about 75 s after t0 |
+| `--stop X`, `--take Y`, `--after DAA`, `--anyone`, `--fee KAS`, `--dir DIR` | a ticket: the offer note to the exit's mark, levels by the side's direction (levels only where the legs are of one market), F 0.2 KAS by default, refused above the late void's cut of the side's close; told before it is signed where each level fires and fills, F and its bound, that levels are public, what ends a ticket without the user, the times; a stop that fills within two grid moves (11 bp) of the close band refused unless `--force`; `--dir` keeps one stop, one take-profit and one time a market and direction (`DIR/exits.json`) | placed in one transaction; executed within a grid or two of the crossing, coins about 75 s after |
+| `--replace`, `--cancel` | one `replace` transaction (up to three standing tickets in, the new one out, their coins moved); a cancel by file or by folder, dead tickets of the key with it | 3 to 5 s |
+| `--execute --ticket T --position P (--price X \| --prices ...) --t0 DAA [--reserve R]` | anyone executes a ticket: the funder states the side's close through it; refused for a dead ticket or a price short of the line; says whose time is written | 3 to 5 s; the fee paid at the apply |
+| `--ask-counterparty [--pay-bps 5] [--previous FILE]` | a close by both written partly signed, funded by one coin of the user's; a rebuild first spends the previous partial's coin to the user's own key (IR12-7); on 249 only where no reserve owes a gain; the counterparty lands it with `key sign` | 3 to 5 s; coins at once |
+| `--at PRICE` | the side offered (`offer place`); refused for a side behind a reserve | when taken |
+
+`offer place --to` refuses a key that begins with the exit's mark; `show --object TICKET [--position P]` says a ticket,
+where its levels fill and whether it is live on P.
+
+The loop (`executor run`), job `exits`, on by default and open to a delegate: a ticket whose trigger holds is executed
+at its first grid time (the line, half the tolerance past the level, once the reading is within the stater's spread
+less 5 bp of it; the reading past the line; or the time come), others' tickets within `--exit-bonds KAS` (20 a round
+by default), the user's own through its note in one transaction; the existing apply job applies it and the fee is
+paid then. Every dead ticket is spent at once and renewed in the same `replace` (three a transaction); a side with no
+ticket gets one at the folder's levels by `placeMany` (as many as fit a block's storage mass: two of 0.2 KAS); a
+ticket a week from ninety idle days is renewed. The 183 watch judges a price by the stater's key, as the 249 one; both
+dispute an exit stated by another key of their participant's side beyond the committee's spread and its margin (26 bp
+where the epoch table is given, `--epoch-table`; else the most spread and its margin, 28 bp). The readers (the loop,
+`registry sync`) rebuild a match's position with its stamp from the two orders' landings, and an exit's statement with
+the note's coins.
+
+### Tests
+
+- **At the engine,** `crates/kpf-protocol/tests/auditX1_exit.rs` (15 tests): a stop executed by a stranger, by the
+  counterparty and by the user's own key through the note, the time each writes (none, the counterparty's own, the
+  user's own), applied with the fee and the bond to the stater; a stranger's stop past the line where the committee's
+  price is at the level answered WRONG at its price, RIGHT at the line, the other verdict refused; the counterparty 12 bp
+  in its own favour answered WRONG on 183 (by the side said it was right); a late exit voided and a lie answered WRONG,
+  the position again holding the note's coins, the bonds the rule's; the counterparty's hand-over leaving the ticket
+  alive; the user's hand-over, its statement that came back, a withdrawal of either side and a merge each ending it, by
+  the model and the script; a dead ticket never firing again after the counterparty's two withdrawals back at the old
+  entry, nor on a position of the same terms born later at the engine's match (stamped 8,002), whose first close passes
+  at the next grid time; every line a sompi off refused (the low and high lines, the time, the fee's entry a sompi short
+  and a sompi more, the note on the other side, a note of A's time a DAA off); IR12-1 through the note (a stop dated
+  ahead refused at the copy alone, the counterparty before its own time refused and at it taken, a stranger's failed
+  exit holding nothing); the 249 form (a stranger's stop applied with its fee; another key's exit below the line refused
+  by the model and its end answered WRONG, the side's own there with the fee; the counterparty's mark raising A's time);
+  the legs form's stop by a stranger applied; point 0 of a stranger's stop answered RIGHT through `ob`; (D) at both
+  withdrawal answers; `replace` of three and of two into none, `placeMany` of two at 0.2 KAS and of nine at 0.85 KAS
+  (three at 0.2 refused by the storage mass); three more copies of each of `EXIT_COPIES` by `library copy`; the sixteen
+  scripts' bytes and stacks.
+- **At the command line,** `crates/kpf-cli/tests/exit_cli.rs` (7 tests): the own close on 183 and 249; a ticket placed,
+  read back, shown live and dead, a second refused, replaced in one transaction, cancelled by file and by folder with a
+  dead one; F above the cut and a stop at the band refused; a short side's levels and "close by anyone"; the close by
+  both asked, cosigned, rebuilt on the previous partial's spent coin, on 249 too and refused where a reserve would owe a
+  gain; the sale at a limit and its refusal for a side behind; `offer place --to` of the mark refused; an Executor's loop
+  executing another key's ticket on 183 (no time written) and applying it with the fee to the Executor; the
+  counterparty executing by hand (its own time); a price short of the line refused; a 249 execution; the loop spending a
+  dead ticket and placing a new one in one `replace`; the 183 watch disputing the counterparty's 40 bp shade (by the
+  side said it stood under 66); match stamps read back from the orders' landings.
+- **Moved by the rebuild,** each with its reason: the matches stamped where a test writes the model's match itself;
+  the other side's time raised by an applied withdrawal (a leaver's offer note, ended by the stayer's applied
+  withdrawal, now stays dead when the entries are struck back: the T34-2 case of re-striking is closed for offers too);
+  anyone's close of a called reserve's side writing no time; a stranger's late statement on 183 bytes voided; argument
+  counts and sizes; at the command line, a merge's coin after the stamp and an offer's time.
+- **The default run:** 1,099 passed, 0 failed (138 binaries); `kpf-artifacts check`: the pinned artifacts match a fresh compile.
+
+### Not built
+
+- The counterparty's job `close-both` (2.8): the counterparty lands a partial close by both with `key sign`.
+- IR12-1 point 3: the tool and the Indexer reporting a side's time more than 2,601 DAA past the present as a lock (a
+  position of a library written before the live fix keeps the hole).
+- The Indexer telling a ticket from an offer in its listing, and the web page's panel (4.5, step 4).
+- `library create` writing the three `library copy` transactions itself: the library's creator runs them.
