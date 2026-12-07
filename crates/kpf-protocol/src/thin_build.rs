@@ -2258,6 +2258,12 @@ pub fn stated_apply(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, 
 /// `KpfStmtDisputePoint.dispute`: `disputer` disputes one point of a stated withdrawal on a position (0 the end, 2i - 1 row i, 2i
 /// the price of row i), with a bond as large as the stater's.
 pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, p: Payer) -> Result<(OBuilt, Pointed)> {
+    point_dispute_with(lib, obj, script, disputer, point, None, p)
+}
+
+/// `point_dispute` with the hint `ask` in its payload (docs/RESEARCH-COMMITTEE-ONCHAIN.md, form P: the committee, the
+/// market and the time whose price the dispute asks; no script reads it, and a member never trusts it).
+pub fn point_dispute_with(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, ask: Option<&crate::post::Ask>, p: Payer) -> Result<(OBuilt, Pointed)> {
     let c = &obj.s;
     if !c.in_time(obj.daa) || !(crate::thin::KIND_POSITION_WITHDRAW..=crate::backed::KIND_C_TOK_SOLD).contains(&c.kind) || point < 0 {
         return invalid("the statement is not one on a position that landed in time, or the point is below zero");
@@ -2273,6 +2279,9 @@ pub fn point_dispute(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript,
     d.out(obj.value + c.bond as u64, hash_spk(lib, &next.hash()), Some((0, id)), "disputed point", None);
     keep(&mut d, script, lid)?;
     d.fund(p.funds, &p.change_to);
+    if let Some(a) = ask {
+        d.payload = a.payload();
+    }
     Ok((d.finish()?, next))
 }
 

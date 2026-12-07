@@ -50,6 +50,7 @@ pub mod legacy;
 #[cfg(feature = "legacy")]
 pub use legacy::sim;
 pub mod posobj;
+pub mod post;
 pub mod artifacts;
 pub mod bond;
 pub mod ledger;
