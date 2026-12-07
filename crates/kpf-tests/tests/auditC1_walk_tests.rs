@@ -348,7 +348,7 @@ fn paid(map: &mut HashMap<[u8; 32], i64>, t: &T) {
 
 fn epoch_table_at(t0: i64) -> LEpochTable {
     let from = t0.div_euclid(1_000) * 1_000;
-    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS1, from, until: from + 1_000, quorum_bps: 6_700, spread_bps: 50 })
+    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS1, from, until: from + 1_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] })
 }
 
 /// The three largest members sign `p` for the time `t0` of the walk's market.

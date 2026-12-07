@@ -1,7 +1,7 @@
 //! Review IR13 (docs/audit/REVIEW-IR13-posts-and-price-lapse.md): form P and P_PRICE at the command line, the attacks.
 //!
-//! Each test PASSES BY SHOWING THE DEFECT: it asserts what the tool does today, which is the finding. Where the tool is
-//! corrected, the assertions marked "THE DEFECT" turn.
+//! The review's tests showed the defects; the tool corrected (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, the
+//! corrections of review IR13"), each now holds the corrected behaviour, at the assertions marked "THE CORRECTION".
 //!
 //! The world and the node are those of `posts_cli.rs` (copied: a test file is its own crate): a committee of three
 //! members (30, 22 and 15 KAS) rolled into [33,000, 36,000), its market, a library, A's reserve behind a long leg against
@@ -351,9 +351,10 @@ const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: 
 /// The world: a committee of three members rolled into [33,000, 36,000), its market, a library, A's reserve behind a
 /// long leg of 10 units at 10 KAS against B in the position, and B's close at `price` KAS of the time `t0` (landed
 /// `t0 + 10`); every transaction of it in the node's chain, and two coins of 20 KAS at each member's key. With `topped`:
-/// after the roll to 33,000, a stranger tops member 2 up by 1 KAS (`member top-up`: anyone may, `KpfCommittee.topUp`)
-/// and the committee is rolled to 36,000; its tables then serve [33,000, 39,000) with member 2 at 16 KAS. The files the
-/// members and the loops are given (`committee`, `table`) stay those of the roll to 33,000; the newer are `newer`.
+/// after the roll to 33,000, a stranger tops member 2 up by 1 KAS at 33,400 (`member top-up`: anyone may,
+/// `KpfCommittee.topUp`) and the committee is rolled to 36,000; the table changed since the last roll, so its tables serve
+/// [36,000, 39,000) alone, with member 2 at 16 KAS. The files the members and the loops are given (`committee`, `table`)
+/// stay those of the roll to 33,000; the newer are `newer`.
 struct W {
     h: H,
     node: Arc<Mutex<Fake>>,
@@ -369,6 +370,8 @@ struct W {
     market: String,
     lib: Lib,
     stmt: String,
+    /// The statement's own transaction (it carries the position's legs in its payload).
+    stmt_tx: Transaction,
     t0: u64,
     coins: String,
     /// With `topped`: the committee and the epoch table the roll to 36,000 wrote.
@@ -398,12 +401,15 @@ fn world_with(tag: &str, price: &str, t0: u64, topped: bool) -> W {
     fake.block(33_000, vec![tx_in(&d)]);
     let table = h.obj(&d, "epoch table", 33_000);
     let committee = h.obj(&d, "committee", 33_000);
+    // (The top-up and the roll after it are put in blocks after the position's, in the order of their DAA scores, as a
+    // node's chain holds them.)
+    let mut later: Vec<(u64, Transaction)> = vec![];
     let newer = if topped {
         let (d, _) = h.build(&stranger, &["member", "top-up", "--committee", &committee, "--genesis", &committee_file, "--member", "2", "--amount", "1"]);
-        fake.block(33_060, vec![tx_in(&d)]);
-        let c2 = h.obj(&d, "committee", 33_060);
+        later.push((33_400, tx_in(&d)));
+        let c2 = h.obj(&d, "committee", 33_400);
         let (d, _) = h.build(&funder, &["committee", "roll", "--committee", &c2, "--daa", "36000"]);
-        fake.block(36_000, vec![tx_in(&d)]);
+        later.push((36_000, tx_in(&d)));
         Some((h.obj(&d, "committee", 36_000), h.obj(&d, "epoch table", 36_000)))
     } else {
         None
@@ -429,9 +435,13 @@ fn world_with(tag: &str, price: &str, t0: u64, topped: bool) -> W {
     let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
     fake.block(33_300, vec![tx_in(&d)]);
     let pos = h.obj(&d, "either-position", 33_300);
+    for (daa, t) in later {
+        fake.block(daa, vec![t]);
+    }
     let t = t0.to_string();
     let (d, _) = h.build(&b, &["position", "close", "--position", &pos, "--side", "b", "--price", price, "--t0", &t, "--script", &s(&h, "KpfBiStateBehind")]);
-    fake.block(t0 + 10, vec![tx_in(&d)]);
+    let stmt_tx = tx_in(&d);
+    fake.block(t0 + 10, vec![stmt_tx.clone()]);
     let stmt = h.obj(&d, "either-statement", t0 + 10);
     for (i, m) in members.iter().chain(std::iter::once(&outsider)).enumerate() {
         let key = kpf_cli::keys::party(m, Network::Testnet10).unwrap();
@@ -445,7 +455,7 @@ fn world_with(tag: &str, price: &str, t0: u64, topped: bool) -> W {
     let node = Arc::new(Mutex::new(fake));
     let url = serve(node.clone());
     let coins = h.funding_at(1_000, 30_000);
-    W { h, node, url, funder, a, b, stranger, members, outsider, committee, table, market, lib, stmt, t0, coins, newer }
+    W { h, node, url, funder, a, b, stranger, members, outsider, committee, table, market, lib, stmt, stmt_tx, t0, coins, newer }
 }
 
 impl W {
@@ -546,8 +556,8 @@ fn posts(v: &[Transaction]) -> Vec<Post> {
 
 
 /// `n` chain blocks of no transaction from `daa` on, a DAA apart: the chain a node adds while nothing of the world
-/// happens (testnet-10 adds about ten blocks a second; a reader's log begins `BEGIN_BACK`, thirty, selected parents
-/// behind the sink).
+/// happens (testnet-10 adds about ten blocks a second; a reader's log once began thirty selected parents behind the sink,
+/// and now begins `KEEP_DAA` behind the present).
 fn empty_blocks(w: &W, daa: u64, n: u64) {
     for k in 0..n {
         w.block(daa + k, vec![]);
@@ -562,23 +572,19 @@ fn keypair(path: &str) -> secp256k1::Keypair {
 
 // ---------------------------------------------------------------- the tests
 
-/// IR13-1 (high). A reader's log of the chain begins thirty selected parents behind the node's sink the first time it
-/// is needed (`ChainLog::begin`), and a transaction is read only from a block of that log (`posts::body`), even where its
-/// output still stands at the address read. A loop reads posts only while a price is disputed in its folder
-/// (`posts_pass`), so the log of the loop that should write the note begins when that loop first sees the dispute.
+/// IR13-1 (high), corrected. A reader's log begins `KEEP_DAA` behind the present (by the headers' DAA scores), however
+/// late it begins, so the loop that writes the note reads every post of a dispute still answerable.
 ///
 /// B's right close is disputed by a stranger; the three members post (in a block at 33,545). The chain then grows by 31
-/// blocks (a few seconds on testnet-10). B's loop begun before the posts (a round at 33,535) reads them and writes the
-/// note; the same loop begun after them (a fresh folder at 33,580) reads none of the three, writes no note, and writes
-/// the legs again for a dispute that carries them (it cannot read the dispute either); `price posts` by hand reads none,
-/// though every post's change still stands at its member's address (docs/RESEARCH-COMMITTEE-ONCHAIN.md 9.2 b says a
-/// reader "reads it only where its coin still stands at its address": it does not).
+/// blocks (a few seconds on testnet-10). B's loop begun before the posts reads them and writes the note; the same loop
+/// begun after them (a fresh folder at 33,580) reads the three as well and writes the note; it writes no legs (the
+/// dispute and the statement carry them). `price posts` and `price write --from-chain` with fresh folders read the three
+/// and attest the price.
 #[test]
-fn ir13_1_a_reader_begun_after_the_posts_landed_reads_none() {
+fn ir13_1_a_reader_begun_after_the_posts_landed_reads_them() {
     let mut w = world("late", "10", 33_500);
     let stranger = w.stranger.clone();
     let (_, pointed) = w.disputed(&stranger);
-    // B's loop that saw the dispute early: its log begins at 33,535.
     let early = w.folder("b-early", &pointed, 33_530);
     let out = w.round(&w.b, &early, 33_535, &[]);
     assert!(out.contains("0 of the 3 member(s)"), "nothing posted yet: {out}");
@@ -591,34 +597,29 @@ fn ir13_1_a_reader_begun_after_the_posts_landed_reads_none() {
     let sent: Vec<Transaction> = w.submitted().into_iter().filter(|t| post_of(t).is_some()).collect();
     assert_eq!(sent.len(), 3);
     empty_blocks(&w, 33_546, 31);
-    // The posts' changes stand at the members' addresses (nothing spent them).
-    let outs = w.node.lock().unwrap().outputs();
-    assert!(sent.iter().all(|t| outs.contains_key(&(t.id().to_string(), 0))), "every post's coin still stands");
-    // The loop begun early reads them on from its log, and writes the note.
     let out = w.round(&w.b, &early, 33_580, &["--submit"]);
     assert!(out.contains("3 of the 3 member(s)") && out.contains("price write: the committee's price of the market"), "{out}");
     assert_eq!(files(&early, "-note.json").len(), 1, "{out}");
-    // THE DEFECT: the same loop begun after the posts landed (a fresh folder) reads none of them and writes no note.
+    // THE CORRECTION: the same loop begun after the posts landed (a fresh folder) reads all three and writes the note.
     let late = w.folder("b-late", &pointed, 33_530);
     let out = w.round(&w.b, &late, 33_580, &[]);
-    assert!(out.contains("0 of the 3 member(s)"), "THE DEFECT: the posts landed before its log began are not read: {out}");
-    assert!(files(&late, "-note.json").is_empty(), "{out}");
-    // (It cannot read the dispute's own transaction either, and writes the position's legs again, though the dispute
-    // carries them.)
-    assert!(out.contains("carries no legs of its position: they are written at the address of side B"), "{out}");
-    // THE DEFECT, by hand: `price posts` and `price write --from-chain` with a fresh folder read no post.
+    assert!(out.contains("3 of the 3 member(s)") && out.contains("price write: the committee's price of the market"), "THE CORRECTION: {out}");
+    assert_eq!(files(&late, "-note.json").len(), 1, "{out}");
+    assert!(!out.contains("== price legs"), "no legs written: {out}");
+    // THE CORRECTION, by hand: `price posts` and `price write --from-chain` with fresh folders.
     let out = w.h.ok(&["price", "posts", "--market", &w.market, "--t0", "33500", "--epoch-table", &w.table, "--node", &w.url, "--dir", &w.h.p("reader-late")]);
-    assert!(out.contains("0 post(s) of them read") && out.contains("no price:"), "THE DEFECT: {out}");
-    let (ok, _, err) = w.h.run(&["price", "write", "--from-chain", "--market", &w.market, "--lib", &w.lib.genesis, "--t0", "33500", "--epoch-table", &w.table, "--node", &w.url, "--dir", &w.h.p("writer-late"), "--funder", &w.funder, "--funding", &w.coins, "--out-dir", &w.h.p("writer-late.out")]);
-    assert!(!ok && err.contains("no price from the posts"), "THE DEFECT: {err}");
+    assert!(out.contains("3 post(s) of them read") && out.contains("attested: 10 KAS at DAA 33500, from 3 member(s)' posts"), "THE CORRECTION: {out}");
+    let o = w.h.p("writer-late.out");
+    let out = w.h.ok(&["price", "write", "--from-chain", "--market", &w.market, "--lib", &w.lib.genesis, "--t0", "33500", "--epoch-table", &w.table, "--node", &w.url, "--dir", &w.h.p("writer-late"), "--funder", &w.funder, "--funding", &w.coins, "--out-dir", &o]);
+    assert!(out.contains("attested from the posts: 10 KAS at DAA 33500, 3 member(s)"), "THE CORRECTION: {out}");
 }
 
-/// IR13-1 (high), the member's side. A member whose `--answer` loop begins (or begins again with a log older than
-/// `KEEP_DAA`) after a dispute landed never sees that dispute: `disputes_of` reads a dispute only from a block of its
-/// log. Members 1 and 2 post (37 KAS of the 45 a price needs); member 0, which kept its signature of 33,500, starts its
-/// answer loop 31 blocks after the dispute landed and says nothing of it; A's loop reads two posts and no quorum.
+/// IR13-1 (high), the member's side, corrected. A member whose `--answer` loop begins after a dispute landed reads it
+/// (its log reaches `KEEP_DAA` back). Members 1 and 2 post (37 KAS of the 45 a price needs); member 0, which kept its
+/// signature of 33,500, starts its answer loop 31 blocks after the dispute landed, too late in the grid time to sign it
+/// anew (it says so), and posts its kept signature; A's loop reads three posts and writes the note.
 #[test]
-fn ir13_1_a_member_started_after_the_dispute_landed_never_sees_it() {
+fn ir13_1_a_member_started_after_the_dispute_landed_answers_it() {
     let mut w = world("latemember", "7", 33_500);
     let a = w.a.clone();
     let (_, pointed) = w.disputed(&a);
@@ -633,74 +634,69 @@ fn ir13_1_a_member_started_after_the_dispute_landed_never_sees_it() {
     }
     w.mine(33_545);
     empty_blocks(&w, 33_546, 31);
-    // THE DEFECT: member 0's loop, begun at 33,580, holds its kept signature of 33,500 and reads no dispute.
+    // THE CORRECTION: member 0's loop, begun at 33,580, reads the dispute and posts its kept signature of 33,500.
     let out = w.answer(&w.members[0], 33_580, &[]);
-    assert!(!out.contains("price post") && !out.contains("the dispute "), "THE DEFECT: the dispute landed before its log began is not seen: {out}");
-    assert_eq!(posts(&w.submitted()).len(), 2);
+    assert!(out.contains("NOT SIGNED for DAA 33500: the present is "), "a late start signs no past time (IR13-9): {out}");
+    assert!(out.contains("price post: 1 record(s), DAA 33500") && out.contains("SUBMITTED"), "THE CORRECTION: {out}");
+    assert_eq!(posts(&w.submitted()).len(), 3);
+    w.mine(33_585);
     let out = w.round(&w.a, &wa, 33_590, &[]);
-    assert!(out.contains("2 of the 3 member(s)") && out.contains("reach no quorum"), "{out}");
+    assert!(out.contains("3 of the 3 member(s)") && out.contains("price write: the committee's price of the market"), "{out}");
 }
 
-/// IR13-2 (high). Anyone tops a member up by 1 KAS (`member top-up`, `KpfCommittee.topUp`: no key, at least 1 KAS);
-/// from the next roll the epoch tables carry the new weights. A member's loop and a writer's loop find the epoch table
-/// of a time only among the tables given and the tables of the same member table at the node (`posts::table_for`), and
-/// a member's roll only from the committee's file or rolls of it (`committee_live`). So after the stranger's top-up and
-/// the roll to 36,000, every member's loop given the files it began with posts nothing for 36,100 and cannot roll,
-/// and B's loop reads no post; given the newer table, the same member posts.
+/// IR13-2 (high), corrected. Anyone tops a member up by 1 KAS; the committee is rolled to 36,000 (its table changed, so
+/// its tables serve [36,000, 39,000) alone, IR13-5). Every member's loop and B's loop, given the files of before the
+/// top-up, follow the committee on chain by its id: they read the roll in their log, take its tables (member 2 at 16 KAS,
+/// the roller's key named), and post and write the note as before. Nobody restarts with new files.
 #[test]
-fn ir13_2_a_top_up_by_anyone_stops_the_posts_until_every_loop_is_given_new_files() {
+fn ir13_2_a_top_up_by_anyone_is_followed_and_the_posts_go_on() {
     let mut w = world_with("topup", "10", 36_100, true);
     let (_, newer_table) = w.newer.clone().expect("the roll after the top-up");
+    let nt = read(&newer_table);
     let stranger = w.stranger.clone();
     let (_, pointed) = w.disputed(&stranger);
     for m in &w.members {
         w.sign(m, 36_120);
     }
-    // THE DEFECT: each member's loop with the files it was started with.
-    for m in &w.members {
-        let out = w.answer(m, 36_140, &["--committee", &w.committee]);
-        assert!(out.contains("not posted for DAA 36100: no epoch table of the committee covers DAA 36100 at the node"), "THE DEFECT: {out}");
-        assert!(out.contains("NOT ROLLED") && out.contains("give its newest file"), "{out}");
-        assert!(!out.contains("== price post"), "{out}");
+    // THE CORRECTION: each member's loop with the files it was started with.
+    for (i, m) in w.members.iter().enumerate() {
+        let out = w.answer(m, 36_140 + i as u64, &["--committee", &w.committee]);
+        assert!(out.contains("followed on chain by its id") && out.contains("the step `roll` read from the chain"), "THE CORRECTION: {out}");
+        assert!(out.contains("price post: 1 record(s), DAA 36100") && out.contains("SUBMITTED"), "THE CORRECTION: {out}");
+        assert!(!out.contains("NOT ROLLED") && !out.contains("== committee roll"), "{out}");
     }
-    assert!(posts(&w.submitted()).is_empty());
-    // The writer's side: B's loop with the table it was given reads nothing.
+    assert_eq!(posts(&w.submitted()).len(), 3);
+    w.mine(36_145);
+    // The writer's side: B's loop with the table it was given follows the committee too, and writes the note.
     let wb = w.folder("b-loop", &pointed, 36_130);
-    let out = w.round(&w.b, &wb, 36_150, &[]);
-    assert!(out.contains("the members' posts of the market") && out.contains("were not read: no epoch table of the committee covers DAA 36100 at the node"), "THE DEFECT: {out}");
-    // Given the newer table, member 0 posts at once: the files, not the members, were the gap.
-    let out = w.answer(&w.members[0], 36_160, &["--epoch-table", &newer_table]);
-    assert!(out.contains("price post: 1 record(s), DAA 36100"), "{out}");
+    let out = w.round(&w.b, &wb, 36_150, &["--submit"]);
+    assert!(out.contains("3 of the 3 member(s) of the epoch table [36000, 39000)") && out.contains("price write: the committee's price of the market"), "THE CORRECTION: {out}");
+    let note = files(&wb, "-note.json");
+    assert_eq!(note.len(), 1, "{out}");
+    // (The table the loops found is the one the roll wrote: the newer file's.)
+    let kept: Value = read(&files(&wb, ".json").into_iter().find(|f| f.contains("committee-")).expect("the loop's record of the committee"));
+    assert!(kept["tables"].as_array().unwrap().iter().any(|t| t["txid"] == nt["outpoint"]["txid"]), "{kept}");
 }
 
-/// IR13-3 (high). The members read a hint-less dispute's market from the position's legs at a side's address, found by
-/// a walk from the coins at the two sides' addresses that reads `WALK_MAX` (48) transactions a key at the most, 96 for
-/// the two, the largest id first and each coin's spends depth first (`posts::txs_at`). Side A, the griefer, disputes
-/// B's right close with no hint; B's loop writes the legs at B's address, as built. A then lands 96 transactions of its
-/// own at its own address, a chain whose last id sorts above the legs' transaction: the walk spends its 96 steps on A's
-/// chain and never reads B's legs. The members post nothing; no note is written; the right close lapses at P_PRICE.
-/// What A's chain costs: 96 times the fee of a self-transfer of one input and one output (measured below).
+/// IR13-3 (high), corrected. The members read a hint-less dispute's market from the statement's own transaction, which
+/// carries the position's legs (every statement the tool writes does), found from the dispute by the object's own
+/// lineage: no address a side writes to is walked. Side A disputes B's right close with an empty payload; members 0 and 2
+/// post at once; A lands 96 self-transfers at its own address, the last one's id above any; member 1, begun only after
+/// them, reads the legs all the same and posts; B's loop writes no legs, writes the note and answers RIGHT; no lapse.
 #[test]
-fn ir13_3_a_side_fills_the_walk_with_its_own_transactions_and_the_legs_are_never_read() {
+fn ir13_3_a_side_filling_its_own_address_hides_nothing() {
     let mut w = world("pad", "10", 33_500);
     let a = w.a.clone();
     let (dtx, pointed) = w.disputed_with(&a, vec![]);
     assert!(dtx.payload.is_empty(), "no hint, no legs");
-    // The members' loops run from before (their logs begin here): no legs yet, no post, as built.
-    for m in &w.members {
+    for m in [&w.members[0], &w.members[2]] {
         w.sign(m, 33_520);
         let out = w.answer(m, 33_540, &[]);
-        assert!(out.contains("carries no hint, and its market is not read yet: no legs of the position are published yet") && !out.contains("== price post"), "{out}");
+        assert!(out.contains("read from the statement's legs (the statement's own transaction), held to its own transaction") && out.contains("price post: 1 record(s), DAA 33500"), "THE CORRECTION: {out}");
     }
-    let wb = w.folder("b-loop", &pointed, 33_530);
-    let out = w.round(&w.b, &wb, 33_550, &["--submit"]);
-    assert!(out.contains("== price legs: a position's legs for the members"), "B's loop writes the legs, as built: {out}");
-    w.mine(33_552);
-    let legs_tx = w.submitted().into_iter().find(|t| t.payload.starts_with(kpf_protocol::post::LEGS_TAG)).expect("the legs' transaction");
-    let legs_id = legs_tx.id().to_string();
-    // A's chain: a self-transfer of A's key (one input, its change back to A), as A signs it; then 95 more, each
-    // spending the one before, each in a block of its own; the last one's id made to sort above the legs' (A varies
-    // its payload until it does: a few tries; a griefer that builds the chain first aims at an id beginning ffff).
+    w.sign(&w.members[1], 33_520);
+    w.mine(33_545);
+    // A's chain: a self-transfer of A's key (one input, its change back to A), then 95 more, each in a block of its own.
     let akp = keypair(&a);
     let akey = akp.x_only_public_key().0.serialize();
     let coin = kpf_protocol::tx::KeyUtxo { outpoint: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([0xa7; 32]), index: 0 }, amount: 10 * KAS, daa: 33_500, key: akey };
@@ -708,9 +704,6 @@ fn ir13_3_a_side_fills_the_walk_with_its_own_transactions_and_the_legs_are_never
     let mut ks = kpf_protocol::tx::KeySet::new();
     ks.add_keypair(akp);
     let one = kpf_protocol::post::legs_tx(&coin, &akey, &pad(0), kpf_protocol::tx::MIN_FEE_RATE).unwrap().sign(&ks).unwrap();
-    assert_eq!((one.tx.inputs.len(), one.tx.outputs.len()), (1, 1));
-    assert_eq!(one.tx.outputs[0].script_public_key, kpf_protocol::tx::p2pk_spk(&akey), "its change at A's address");
-    let fee = one.fee;
     let mut chain: Vec<Transaction> = vec![];
     for k in 0..96u64 {
         let mut t = one.tx.clone();
@@ -721,39 +714,29 @@ fn ir13_3_a_side_fills_the_walk_with_its_own_transactions_and_the_legs_are_never
         t.finalize();
         chain.push(t);
     }
-    let mut nonce = 1_000u64;
-    while chain[95].id().to_string() <= legs_id {
-        nonce += 1;
-        let mut t = chain[95].clone();
-        t.payload = pad(nonce).payload();
-        t.finalize();
-        chain[95] = t;
-    }
     for (k, t) in chain.iter().enumerate() {
         w.block(33_560 + k as u64, vec![t.clone()]);
     }
-    // (m) What the chain cost A: 96 fees of a self-transfer at the relay floor.
-    println!("a self-transfer of A: {fee} sompi; 96 of them: {} sompi", 96 * fee);
-    assert!(96 * fee < 20_000_000, "under 0.2 KAS: {}", 96 * fee);
-    // THE DEFECT: the members read no legs and post nothing.
-    for m in &w.members {
-        let out = w.answer(m, 33_700, &[]);
-        assert!(out.contains("carries no hint, and its market is not read yet: no legs of the position are published yet") && !out.contains("== price post"), "THE DEFECT: {out}");
-    }
+    // THE CORRECTION: member 1, begun after A's chain, reads the legs from the statement's own transaction and posts.
+    let out = w.answer(&w.members[1], 33_700, &[]);
+    assert!(out.contains("read from the statement's legs (the statement's own transaction), held to its own transaction") && out.contains("price post: 1 record(s), DAA 33500"), "THE CORRECTION: {out}");
+    w.mine(33_702);
+    let wb = w.folder("b-loop", &pointed, 33_530);
     let out = w.round(&w.b, &wb, 33_710, &["--submit"]);
-    assert!(out.contains("0 of the 3 member(s)") && !out.contains("== price legs"), "no note, and the legs are not written again: {out}");
-    // The right close lapses P_PRICE after the dispute: its position again, the close undone.
-    let out = w.round(&w.b, &wb, 35_931, &[]);
-    assert!(out.contains("lapse: nobody answered the point 2"), "{out}");
+    assert!(out.contains("3 of the 3 member(s)") && out.contains("price write: the committee's price of the market") && !out.contains("== price legs"), "{out}");
+    w.mine(33_712);
+    let out = w.round(&w.b, &wb, 33_720, &["--submit"]);
+    assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "THE CORRECTION: the right close is answered: {out}");
 }
 
-/// IR13-4 (medium). Where the statement's legs are not read (no legs published: a hint-less or wrongly hinted dispute
-/// on a position whose sides publish nothing), the members take the market of the dispute's hint, believed only of the
-/// dispute's own time. A griefer's dispute of B's close, a statement of market X, carries a hint naming market Y of the
-/// same committee: Y's members post their prices of Y at 33,500, from the budget of their key (`--post-max`, one for all
-/// the markets a key serves); X's members post nothing. What one such post costs a member is read from its journal.
+/// IR13-4 (medium), corrected. A hint names nothing a member believes: the market is read from the statement's legs, or
+/// nothing is posted. A griefer's dispute of B's close (market X) hinting market Y: Y's member posts nothing; X's member
+/// posts for X. A dispute of a statement whose own transaction carries no legs (another tool's), hinting the statement's
+/// own market and time: nobody posts, on a hint alone. The budget is a market's: what one market's disputes spend is
+/// counted against that market alone (`posts_cli`, the budget test). What one post costs a member is read from its
+/// journal.
 #[test]
-fn ir13_4_a_hint_naming_another_market_makes_its_members_post() {
+fn ir13_4_a_hint_alone_makes_no_member_post() {
     let mut w = world("hint", "10", 33_500);
     let feed2 = w.h.p("feed2.txt");
     std::fs::write(&feed2, FEED.replace("example underlying", "another underlying")).unwrap();
@@ -762,7 +745,7 @@ fn ir13_4_a_hint_naming_another_market_makes_its_members_post() {
     let yid = kpf_protocol::error::hex32(read(&y)["id"].as_str().unwrap()).unwrap();
     assert_ne!(yid, w.market_id());
     let stranger = w.stranger.clone();
-    let (_, _) = w.disputed_with(&stranger, Ask { committee: w.committee_id(), market: yid, t0: 33_500 }.payload());
+    let (dtx, _) = w.disputed_with(&stranger, Ask { committee: w.committee_id(), market: yid, t0: 33_500 }.payload());
     let m0 = w.members[0].clone();
     let dy = format!("{m0}.y.dir");
     std::fs::create_dir_all(&dy).unwrap();
@@ -770,18 +753,32 @@ fn ir13_4_a_hint_naming_another_market_makes_its_members_post() {
     w.at(33_540);
     let o = format!("{m0}.y.out");
     let out = w.h.ok(&["member", "run", "--answer", "--once", "--daa", "33540", "--node", &w.url, "--lib", &w.lib.genesis, "--epoch-table", &w.table, "--price", "7", "--market", &y, "--key", &m0, "--dir", &dy, "--submit", "--out-dir", &o]);
-    // THE DEFECT: Y's member posts its price of Y for a dispute of a statement of X.
-    assert!(out.contains("is taken from its hint alone: the statement's legs are not read (no legs of the position are published yet"), "{out}");
-    assert!(out.contains("price post: 1 record(s), DAA 33500") && out.contains("SUBMITTED"), "THE DEFECT: {out}");
-    let p = posts(&w.submitted());
-    assert_eq!((p.len(), p[0].records[0].market), (1, yid), "a post of market Y");
-    // X's members (the statement's market) post nothing for it.
+    // THE CORRECTION: Y's member posts nothing for a dispute of a statement of X.
+    assert!(!out.contains("== price post"), "THE CORRECTION: {out}");
+    assert!(posts(&w.submitted()).is_empty());
+    // X's member (the statement's market) posts for it, the hint overridden.
     w.sign(&w.members[1], 33_520);
     let out = w.answer(&w.members[1], 33_541, &[]);
-    assert!(!out.contains("== price post"), "{out}");
-    // (m) What the post cost member 0, from its journal; the posts its default budget of 1 KAS a day pays.
-    let j = std::fs::read_to_string(format!("{m0}.posted.jsonl")).unwrap();
+    assert!(out.contains("the statement's legs (read from the statement's own transaction, held to its own transaction) say the market") && out.contains("price post: 1 record(s), DAA 33500"), "{out}");
+    // A statement another tool wrote (no legs in its own transaction), disputed with a hint of its own market and time:
+    // no post on the hint alone.
+    let mut bare = w.stmt_tx.clone();
+    bare.payload = vec![];
+    bare.lock_time = 33_600;
+    bare.finalize();
+    w.block(33_610, vec![bare.clone()]);
+    let mut d = dtx.clone();
+    let k = d.inputs.iter().position(|i| kpf_protocol::thin_read::slot_of(&i.signature_script).is_some()).unwrap();
+    d.inputs[k].previous_outpoint = kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: bare.id(), index: 0 };
+    d.payload = Ask { committee: w.committee_id(), market: w.market_id(), t0: 33_500 }.payload();
+    d.finalize();
+    w.block(33_620, vec![d]);
+    w.sign(&w.members[2], 33_520);
+    let out = w.answer(&w.members[2], 33_630, &[]);
+    assert!(out.contains("disputes a price whose market is not read (its hint names the market") && out.contains("a hint alone is not believed, and no post is paid on it"), "THE CORRECTION: {out}");
+    // (m) What the post cost member 1, from its journal; the posts its default budget of 1 KAS a day a market pays.
+    let j = std::fs::read_to_string(format!("{}.posted.jsonl", w.members[1])).unwrap();
     let fee: u64 = j.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter_map(|v| v["fee"].as_u64()).sum();
-    println!("a post of one record: {fee} sompi; the default budget pays {} a day", KAS / fee);
+    println!("a post of one record: {fee} sompi; the default budget pays {} a day a market", KAS / fee);
     assert!(fee > 0 && KAS / fee >= 250, "{fee}");
 }

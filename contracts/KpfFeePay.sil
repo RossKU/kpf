@@ -31,7 +31,7 @@ contract KpfFeePay(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABL
     // The most one payment shares, 300,000 KAS. Then the units times a member's
     // weight in units stay below 2^63.
     int constant POT_MAX = 30000000000000;
-    int constant EPOCH_TABLE_STATE_LEN = 648;
+    int constant EPOCH_TABLE_STATE_LEN = 681;
     int constant ATTEST_TAG_AT = 1145;
     int constant ATTEST_HEAD = 1153;
     int constant LOCK_TIME_THRESHOLD = 500000000000;

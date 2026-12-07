@@ -104,7 +104,7 @@ fn world_of(weights: &[i64]) -> World {
     for (i, w) in weights.iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: w * KAS1 };
     }
-    let r = Committee { p: rp, from: 6_000, members: table, holds: NO_HOLDS };
+    let r = Committee { p: rp, from: 6_000, members: table, holds: NO_HOLDS, last: [0; 32] };
     let total: i64 = weights.iter().sum();
     let committee = OLive { s: r, value: (total * KAS1) as u64 + COMMITTEE_CARRIER, id: Some(rid), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([1; 32]), index: 0 }, daa: 6_000 };
     World { rid, members, me, judge1, judge2, thief, keys, jm, committee, n: Cell::new(2) }
@@ -447,7 +447,7 @@ fn c5_holds_a_charge_leaves_only_with_its_own_stake() {
     let has = |n: &[u8]| cr.windows(n.len()).any(|x| x == n);
     let le2 = |v: usize| vec![0x02, v as u8, (v >> 8) as u8];
     let (rl, el) = (CObj::Committee(held.s).redeem().len(), CObj::Exit(exit.s).redeem().len());
-    assert_eq!((rl, el), (17_421, 4_639));
+    assert_eq!((rl, el), (16_796, 4_639));
     assert!(has(&le2(rl)) || has(&le2(318 + rl)), "the committee's length is in the charge's script");
     assert!(has(&le2(el)) || has(&le2(318 + el)), "the exit's length is in the charge's script");
     for (what, sg) in [("committee slash", &slash_sg), ("committee clear", &clear_sg), ("exit clear", &xclear_sg)] {

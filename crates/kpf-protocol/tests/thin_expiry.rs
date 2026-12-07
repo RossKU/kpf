@@ -72,7 +72,7 @@ impl World {
     }
     fn epoch_table(&self) -> OLive<EpochTable> {
         let rp = CommitteeParams::testnet();
-        OLive { s: EpochTable { members: self.table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(self.rid), op: op(20), daa: 6_000 }
+        OLive { s: EpochTable { members: self.table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(self.rid), op: op(20), daa: 6_000 }
     }
     fn attest_at(&self, t: &OLive<EpochTable>, market: [u8; 32], t0: i64, price: i64) -> Option<Attestation> {
         let signed_prices: Vec<SignedPrice> = self.members.iter().map(|k| sign_price(k, &self.rid.as_bytes(), &market, t0, price)).collect();

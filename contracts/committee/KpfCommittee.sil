@@ -5,8 +5,10 @@ pragma silverscript ^0.1.0;
 // copy of the member table) and its exits (KpfExit, a stake on its way out) carry the same id.
 //
 // State (redeem bytes from 1): the parameters epochDaa, exitDaa, minMemberStake, quorumBps, spreadBps, minTotal, epoch tables,
-// epochTableValue; from, the start of the current epoch; members, 15 x (x-only key 32, weight 8) in one 600-byte push. A member is empty
-// iff its weight is 0. The committee's value is at least the sum of the weights, which every entry checks of what it writes.
+// epochTableValue; from, the start of the current epoch; members, 15 x (x-only key 32, weight 8) in one 600-byte push; the
+// holds; the judge block and the charge parameters; last, the blake2b of the table the last roll wrote (zero before the
+// first roll). A member is empty iff its weight is 0. The committee's value is at least the sum of the weights, which
+// every entry checks of what it writes.
 //
 // Epochs are [from + kE, from + (k + 1)E), fixed by arithmetic: a script reads no clock, only lower bounds on the
 // present. A change of the table (join, topUp, leave) takes effect with the next roll, whose epoch tables copy the table as
@@ -19,11 +21,13 @@ pragma silverscript ^0.1.0;
 //                     the holder's stake leaves as a KpfExit (the second output of the id) released at from + E + U
 //   topUp(i, amount)  anyone: a taken member's weight and the value grow by amount (at least 1 KAS)
 //   leave(i, s, ePre, eSuf)   the member's key (SIGHASH_ALL): the member is empty, its stake a KpfExit as above
-//   roll(m, tPre, tSuf)   anyone, m >= 1, tx.daa >= from + mE: from becomes from + mE; `epoch tables` KpfEpochTables of the new
-//                     epoch are written (the outputs of the id after the first), each with the table as it stands, its
-//                     sum, the window [from' - E, from' + E) and the quorum, each holding at least epochTableValue; the
-//                     sum is at least minTotal and at most this UTXO's value. The window reaches one epoch back: a roll
-//                     that jumps past a time's epoch still serves that time, and a time two epochs back is served by none
+//   roll(m, tPre, tSuf, payKey)   anyone, m >= 1, tx.daa >= from + mE: from becomes from + mE and last the hash of the
+//                     table; `epoch tables` KpfEpochTables of the new epoch are written (the outputs of the id after the
+//                     first), each with the table as it stands, its sum, the window [from' - E, from' + E) where the table
+//                     is the last roll's and [from', from' + E) where it changed since, the quorum and payKey (whom its
+//                     retire pays), each holding at least epochTableValue; the sum is at least minTotal and at most this
+//                     UTXO's value. The window reaches one epoch back: a roll that jumps past a time's epoch still serves
+//                     that time where no stake came or went since the last roll, and a time two epochs back is served by none
 // join, topUp and leave need this UTXO to be REST_DAA old (CSV); roll does not. So after every change of the table
 // there are REST_DAA blocks in which only a roll can spend the committee: nobody keeps an epoch from starting by
 // respending the committee on every block (review C1, C1-F5).
@@ -74,7 +78,8 @@ contract KpfCommittee(
     byte[480] init_holds,
     byte[87] init_judge,
     int init_chargeBond,
-    int init_chargeDaa
+    int init_chargeDaa,
+    byte[32] init_last
 ) {
     int epochDaa = init_epochDaa;        // E
     int exitDaa = init_exitDaa;          // U
@@ -90,6 +95,7 @@ contract KpfCommittee(
     byte[87] judge = init_judge;         // the judge block of this committee's charges, byte for byte a KpfStake's
     int chargeBond = init_chargeBond;    // what a charge costs its author unless the judge refutes the signed price
     int chargeDaa = init_chargeDaa;      // how long a charge waits for a contest
+    byte[32] last = init_last;           // * the hash of the table the last roll wrote (zero before the first roll)
 
     byte constant SIGHASH_ALL = 0x01;
     int constant N = 15;
@@ -116,7 +122,8 @@ contract KpfCommittee(
     int constant DEPTH = 8;
     // Redeem offsets (the state starts at byte 1): the payload of `from` [74..82), the push of the table [82..685)
     // with its payload from 85, the push of the holds [685..1168) with its payload from 688, the judge block and the
-    // charge parameters [1168..1275), the end of the state 1275.
+    // charge parameters [1168..1275) (what an exit and a charge copy), the push of `last` [1275..1308), the end of the
+    // state 1308.
     int constant FROM_AT = 74;
     int constant TABLE_AT = 82;
     int constant MEMBERS_AT = 85;
@@ -529,7 +536,14 @@ contract KpfCommittee(
     // DAA at the tool's terms) is less than an epoch after t0, every roll before it goes to t0's epoch or the next and
     // serves t0 (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back"). The tables still
     // retire a whole window after until (KpfEpochTable.retire), at nf + 3E.
-    entry roll(int m, byte[] tPre, byte[] tSuf) {
+    // DESIGN: review IR13 (IR13-5): the tables carried the table as it stood at the roll, so stake that joined (or a
+    // top-up) after a time was stated priced that time's epoch: a quorum bought after a dispute answered the epoch before.
+    // The roll keeps the hash of the table it writes (`last`), and reaches back only where the table is still the last
+    // roll's, which is the table of the epoch before (a change takes effect with the next roll): elsewhere the window is
+    // [nf, nf + E), the epoch before served by the last roll's tables alone. A roll that jumps past an epoch nobody rolled
+    // serves it only where no stake came or went. Only roll writes `last`, so no other entry grows.
+    // DESIGN: review IR13 (IR13-6): the tables name payKey, whom their retire pays (the roller's choice, its own key).
+    entry roll(int m, byte[] tPre, byte[] tSuf, byte[32] payKey) {
         int self = this.activeInputIndex;
         byte[32] rid = OpInputCovenantId(self);
         require(OpCovInputCount(rid) == 1);
@@ -542,12 +556,22 @@ contract KpfCommittee(
         require(tx.daa >= nf);
         int total = sumOf(byte[](members));
         require(total >= minTotal);
+        require(total <= tx.inputs[self].value);
         require(OpCovOutputCount(rid) == epochTables + 1);
-        cont(nf, byte[](members), byte[](holds), tx.inputs[self].value);
-        require(blake3(byte[](tPre.length as byte[8]) + tPre + byte[](tSuf.length as byte[8]) + tSuf) == EPOCH_TABLE_TPL);
+        // (As cont, with from = nf and last the hash of the table.)
         byte[] rs = ownRs();
-        byte[] spk = byte[](new ScriptPubKeyP2SHFromRedeemScript(tPre + rs.slice(TABLE_AT, TABLE_END) + i9(total) + i9(nf - epochDaa) + i9(nf + epochDaa)
-            + i9(quorumBps) + i9(spreadBps) + tSuf));
+        byte[32] h = blake2b(byte[](members));
+        int c = OpCovOutputIdx(rid, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, FROM_AT) + byte[](nf as byte[8])
+            + rs.slice(FROM_AT + 8, STATE_END) + byte[](0x20) + byte[](h) + rs.slice(STATE_END + 33, this.bytecodeSize))));
+        require(tx.outputs[c].value >= tx.inputs[self].value);
+        require(blake3(byte[](tPre.length as byte[8]) + tPre + byte[](tSuf.length as byte[8]) + tSuf) == EPOCH_TABLE_TPL);
+        int back = 0;
+        if (last == zero32() || h == last) {
+            back = epochDaa;
+        }
+        byte[] spk = byte[](new ScriptPubKeyP2SHFromRedeemScript(tPre + rs.slice(TABLE_AT, TABLE_END) + i9(total) + i9(nf - back) + i9(nf + epochDaa)
+            + byte[](0x20) + byte[](payKey) + i9(quorumBps) + i9(spreadBps) + tSuf));
         for (k, 1, epochTables + 1, MAX_EPOCH_TABLES) {
             int o = OpCovOutputIdx(rid, k);
             require(tx.outputs[o].scriptPubKey == spk);

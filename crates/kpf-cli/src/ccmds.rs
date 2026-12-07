@@ -890,7 +890,8 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     // the dispute of a library it serves asks; it listens to the two dispute scripts' addresses between grid times.)
     let answer = if a.has("answer") { Some(answer_of(a, &m, key_path, &kp, &dir, live)?) } else { None };
     let listened = dispute_listen(answer.is_some(), &mut node, network(a)?);
-    let (mut signed, mut failed, mut rounds, mut last) = (0i64, 0i64, 0i64, -1i64);
+    let (mut signed, mut failed, mut late, mut rounds, mut last) = (0i64, 0i64, 0i64, 0i64, -1i64);
+    let mid = m.id();
     loop {
         if live && at.elapsed().as_secs() >= sync {
             base = now(a, &mut node)? as i64;
@@ -901,10 +902,18 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
         // signed price of the future is one a charge can call false.
         let est = if live { base + (at.elapsed().as_millis() as i64) * 95 / 10_000 } else { base };
         let t0 = ((est - lag) / grid) * grid;
-        if t0 > last && t0 >= 0 {
+        // (Review IR13, IR13-9: a loop begun late in a grid time signed the feed of then as the price of its time. A time is
+        // signed only within SIGN_LATE of its lag; later, it is passed over and the next one waited for.)
+        if t0 > last && t0 >= 0 && live && est - t0 > lag + SIGN_LATE {
             last = t0;
             rounds += 1;
-            let out = dir.join(format!("price-{t0}-{key8}.json"));
+            late += 1;
+            println!("NOT SIGNED for DAA {t0}: the present is {} DAA after it, beyond the lag of {lag} and {SIGN_LATE} more: a price is signed at its time, never later (the next grid time is signed)", est - t0);
+        } else if t0 > last && t0 >= 0 {
+            last = t0;
+            rounds += 1;
+            // (The kept file names the market: one key's two markets in one folder overwrote each other's, IR13-9.)
+            let out = dir.join(crate::posts::kept_name(t0, &kp.x_only_public_key().0.serialize(), &mid));
             match feed_price(a).and_then(|p| sign_and_write(key_path, &kp, &m, t0, p, Some(out), false)) {
                 Ok((t, out)) => {
                     signed += 1;
@@ -919,7 +928,7 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
             if let Ok(rd) = std::fs::read_dir(&dir) {
                 for f in rd.flatten() {
                     let name = f.file_name().to_string_lossy().into_owned();
-                    let old = name.strip_prefix("price-").and_then(|r| r.strip_suffix(&format!("-{key8}.json"))).and_then(|n| n.parse::<i64>().ok()).is_some_and(|n| n < t0 - keep * grid);
+                    let old = name.strip_prefix("price-").and_then(|r| r.strip_suffix(&format!("-{key8}-{}.json", &to_hex(&mid)[..8])).or_else(|| r.strip_suffix(&format!("-{key8}.json")))).and_then(|n| n.parse::<i64>().ok()).is_some_and(|n| n < t0 - keep * grid);
                     if old {
                         let _ = std::fs::remove_file(f.path());
                     }
@@ -947,12 +956,15 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
             base += grid;
         }
     }
-    println!("{signed} signed price(s) signed, {failed} not signed");
-    if signed == 0 {
+    println!("{signed} signed price(s) signed, {failed} not signed{}", if late > 0 { format!(", {late} passed over (begun too late in its grid time)") } else { String::new() });
+    if signed == 0 && late == 0 {
         return Err("no signed price was signed".into());
     }
     Ok(())
 }
+
+/// How late after its lag `member run` still signs a grid time (review IR13, IR13-9): three seconds.
+const SIGN_LATE: i64 = 30;
 
 /// What `member run --answer` answers with: its libraries (`--lib GENESIS-tx.json`, each checked), its budget (`--post-max`
 /// KAS a day, 1 by default), the epoch tables given and the committee's file it rolls (`--committee`).

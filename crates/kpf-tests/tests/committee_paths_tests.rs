@@ -106,7 +106,7 @@ fn a_look_alike_of_the_epoch_table_is_not_a_epoch_table() {
     // An epoch table that is being retired gives no price: the transaction that retires it holds no continuation, and the
     // pair reads attest's tag.
     let old = epoch_table(&EpochTable { from: 4_000, until: 5_000, ..lt.s });
-    let mut outs = vec![out(lp.value, pend_spk(&w), None), change(1), change(1)];
+    let mut outs = vec![out(lp.value, pend_spk(&w), None), pay_out(&old), change(1)];
     seal(&mut outs, 0, 0, lp.op);
     let t = build_ext(&[pair_in(&lp, "propose", args(1)), epoch_table_in(&old, "retire", vec![]), exec_in(60)], outs, 6_500, &[]);
     let v = run(&t.0, &t.1).expect("bindings");

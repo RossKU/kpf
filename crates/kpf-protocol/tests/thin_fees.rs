@@ -80,7 +80,7 @@ impl World {
     }
     fn epoch_table(&self, rid: Hash) -> OLive<EpochTable> {
         let rp = CommitteeParams::testnet();
-        OLive { s: EpochTable { members: self.table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 }
+        OLive { s: EpochTable { members: self.table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 }
     }
     /// The three members' signatures for a signed price of some market of the committee `rid`.
     fn attest(&self, t: &OLive<EpochTable>, rid: Hash) -> Attestation {
@@ -370,7 +370,7 @@ fn fifteen_members_are_paid_in_one_transaction_and_an_empty_member_is_passed_ove
         w.table[i] = Member { key: xk(&keys[i]), weight };
     }
     let rp = CommitteeParams::testnet();
-    let epoch_table = OLive { s: EpochTable { members: w.table, total, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(w.rid), op: op(20), daa: 6_000 };
+    let epoch_table = OLive { s: EpochTable { members: w.table, total, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(w.rid), op: op(20), daa: 6_000 };
     let market = [0xfe; 32];
     let signed_prices: Vec<SignedPrice> = keys.iter().enumerate().filter(|(i, _)| *i != 4).map(|(_, k)| sign_price(k, &w.rid.as_bytes(), &market, T0, 1_000_000_000)).collect();
     let att = Attestation::collect(&epoch_table.s, &w.rid.as_bytes(), &market, T0, &signed_prices).expect("a quorum");

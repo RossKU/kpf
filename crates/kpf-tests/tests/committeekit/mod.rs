@@ -290,8 +290,12 @@ pub fn roll_outs(l: &LCommittee, m: i64) -> (Committee, EpochTable, Vec<Transact
     let nf = l.s.from + m * p.epoch;
     let mut r = l.s;
     r.from = nf;
-    // (The window is the new epoch and the one before it: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 10.)
-    let t = EpochTable { members: l.s.members, total: l.s.total(), from: nf - p.epoch, until: nf + p.epoch, quorum_bps: p.quorum_bps, spread_bps: p.spread_bps };
+    r.last = kpf_protocol::committee::table_hash(&l.s.members);
+    // (The window is the new epoch and the one before it: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 10; the new epoch
+    // alone where the table changed since the last roll, and the tables name the roller: "As built, the corrections of
+    // review IR13".)
+    let back = if l.s.changed() { 0 } else { p.epoch };
+    let t = EpochTable { members: l.s.members, total: l.s.total(), from: nf - back, until: nf + p.epoch, quorum_bps: p.quorum_bps, spread_bps: p.spread_bps, pay: KIT_PAY };
     let mut outs = vec![out(l.value, committee_spk(&r), bind(0, RID))];
     for _ in 0..p.epoch_tables {
         outs.push(out(p.epoch_table_value as u64, epoch_table_spk(&t), bind(0, RID)));
@@ -304,7 +308,7 @@ pub fn roll_tx(l: &LCommittee, m: i64, lock: u64, tweak: impl FnOnce(&mut Vec<Tr
     let (_, _, mut outs) = roll_outs(l, m);
     tweak(&mut outs);
     let [pre, suf] = pre_suf(&ck().epoch_table_t);
-    build_ext(&[committee_in(l, "roll", vec![iv(m), pre, suf]), exec_in(60)], outs, lock, &[])
+    build_ext(&[committee_in(l, "roll", vec![iv(m), pre, suf, bv(&KIT_PAY)]), exec_in(60)], outs, lock, &[])
 }
 
 /// An attest with the given arguments at a lock time of `lock`: the epoch table continues at output 0.
@@ -315,8 +319,17 @@ pub fn attest_tx(l: &LEpochTable, a: &Attestation, lock: u64, tweak: impl FnOnce
     build_ext(&[epoch_table_in(l, "attest", args), exec_in(60)], outs, lock, &[])
 }
 
+/// The key the kit's rolls name in their tables, whom a retire pays (review IR13, IR13-6).
+pub const KIT_PAY: [u8; 32] = [0x5a; 32];
+
+/// What a retire of `l` pays at the table's own index: its value to the key its roll named (review IR13, IR13-6).
+pub fn pay_out(l: &LEpochTable) -> TransactionOutput {
+    out(l.value, ScriptPublicKey::new(0, [vec![0x20], l.s.pay.to_vec(), vec![0xac]].concat().into()), None)
+}
+
+/// A retire: out 0 the table's value to the key its roll named.
 pub fn retire_tx(l: &LEpochTable, lock: u64, tweak: impl FnOnce(&mut Vec<TransactionOutput>)) -> T {
-    let mut outs = vec![change(1)];
+    let mut outs = vec![pay_out(l), change(1)];
     tweak(&mut outs);
     build_ext(&[epoch_table_in(l, "retire", vec![]), exec_in(60)], outs, lock, &[])
 }

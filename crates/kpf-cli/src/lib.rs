@@ -29,6 +29,7 @@ mod bsync;
 mod reserve_cmds;
 mod ncmds;
 mod posts;
+mod cfollow;
 pub mod xcmds;
 
 use args::Args;

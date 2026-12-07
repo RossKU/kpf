@@ -10,10 +10,10 @@
     },
     "KpfFeePay": {
       "artifact": "KpfFeePay.json",
-      "artifact_sha256": "29518978a275e64eec3f4d1435bf239cd5289e573962921a4c97d0efdd7491ac",
+      "artifact_sha256": "624a7a175f71d1c1fd3e982e90df70231b66bc03ce8a2b5499b476d043238349",
       "script_len": 2075,
       "source": "contracts/KpfFeePay.sil",
-      "source_sha256": "399664f09eef89ab389012b21a05585152510a9d176404208e954709f9a29008"
+      "source_sha256": "bdf8f799868ebec23fb9a148383538800fada78a4ea232da7413f39477f69ca7"
     },
     "KpfFeePool": {
       "artifact": "KpfFeePool.json",
@@ -59,17 +59,17 @@
     },
     "KpfPriceWrite": {
       "artifact": "KpfPriceWrite.json",
-      "artifact_sha256": "32fb37e86806478ef73981cd2cf4cb30e35f681b09e384a5cc876a0484adeb17",
+      "artifact_sha256": "b4e82d19c108e2a301dbecfcfd785e52cce531d991584ae344b7741a6b2c4922",
       "script_len": 726,
       "source": "contracts/KpfPriceWrite.sil",
-      "source_sha256": "8c1a2cb79d133d02bb97ee50e901ba9312e752710714b454b1979ca9279483d4"
+      "source_sha256": "b6406e1c94913b933412165eea5919fc7e4a9fc7981c592a3c22dbaa5e7b8eb7"
     },
     "KpfPriceWriteExpiry": {
       "artifact": "KpfPriceWriteExpiry.json",
-      "artifact_sha256": "63c657edf680e840e9522c37943a5cc625af052e6db7945d7a6e5c8884ce7400",
+      "artifact_sha256": "cba02741a907bc2ab2d81f373a97224b067b1113caecc6e005733bd83ff9b112",
       "script_len": 761,
       "source": "contracts/KpfPriceWriteExpiry.sil",
-      "source_sha256": "2ed956f1d443b39ba3418fd673520ab3ea808ba292d8f88a9b63d2e18f7f0be2"
+      "source_sha256": "f23f9cad665392a581c72982ca811f832f31dd898a042a6ad04f37fdb97e9c3d"
     },
     "KpfStmtAnswerClose": {
       "artifact": "KpfStmtAnswerClose.json",
@@ -206,10 +206,10 @@
     },
     "KpfTExitRefute": {
       "artifact": "KpfTExitRefute.json",
-      "artifact_sha256": "d62c869e2e016754649510009bbcc11b42d5d74d8eb6cdacccc35fe57f636fee",
+      "artifact_sha256": "cbec772d4c7a38104dbf7ba8acb56621534ad84923a90dd4f88d5a2acd7e1fcb",
       "script_len": 1506,
       "source": "contracts/legacy/positions/KpfTExitRefute.sil",
-      "source_sha256": "3fff3b89279643ad12982bcab14abdd5514ea53e9075ca2469c9d296496cd267"
+      "source_sha256": "9d296d1b1cfd8572d42bc0e31f34bd974dd16681a6bd4c76bfd321d59968fef6"
     },
     "KpfTFold": {
       "artifact": "KpfTFold.json",
@@ -255,10 +255,10 @@
     },
     "KpfTLiqProve": {
       "artifact": "KpfTLiqProve.json",
-      "artifact_sha256": "105b69ae4434416d7aa3885e13b3badb4eb38b6ae921f2458d169ae4d6e2ff2d",
+      "artifact_sha256": "94a753903a6f3a0987929fdd286f7e8373f7c5e8b63b672c8c56b95d974b28c9",
       "script_len": 4935,
       "source": "contracts/legacy/positions/KpfTLiqProve.sil",
-      "source_sha256": "828589a62c3bc565fd61db2722c1510f01ab59903a98bd5a9211f6595c180121"
+      "source_sha256": "b656e4724718b6974721118cc1b89b771335103e115d37990ec59ce3a6d9fe90"
     },
     "KpfTLiqSettle": {
       "artifact": "KpfTLiqSettle.json",
@@ -304,10 +304,10 @@
     },
     "KpfTProve": {
       "artifact": "KpfTProve.json",
-      "artifact_sha256": "d92f71c70f06a921bb474c2dcc5f65a5b775442d061d9c088fcc0841e636fa7a",
+      "artifact_sha256": "8896423dea3ac43e484eeb403d3104724916ab644dc8c92dac5b464f1ef989b0",
       "script_len": 3220,
       "source": "contracts/legacy/positions/KpfTProve.sil",
-      "source_sha256": "e46508d2ff87d16dea03aebd65e17d59fba7de176fa2f14e9c41271498543d01"
+      "source_sha256": "99774a63b0950061ca8ff2c969e1444c3eedabe6de6274188fb542f0388844ae"
     },
     "KpfTReplace": {
       "artifact": "KpfTReplace.json",

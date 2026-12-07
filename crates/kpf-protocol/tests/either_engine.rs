@@ -139,7 +139,7 @@ fn world() -> W {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
     }
-    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
     let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
@@ -975,19 +975,23 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
 
 // (Taken at 68559d9, before the 171 family moved, and the 249 manifest, the 122 and the two ids again with the
 // corrections of review IR9 (they were 80ded36f, d03f12db, ce1ec76d and 15d017f8); the move changes none of them.
-// With P_PRICE the first 94, the 122 and the two ids again (they were f85c4f86, c067902c, 71293c39 and 481e2747).)
+// With P_PRICE the first 94, the 122 and the two ids again (they were f85c4f86, c067902c, 71293c39 and 481e2747). With
+// the corrections of review IR13 (an epoch table's state 33 bytes longer, so `KpfPriceWrite`, `KpfPriceWriteExpiry` and
+// `KpfFeePay` read 681 bytes of it and pin its new template) the first 94, the 122 and the two ids again (they were
+// 91f939ef, f50d5215, b9b2c3f7 and 26e367d2); the genesis's mass the same.)
 const EITHER_MANIFEST: &str = "dbd7d9d7183d7ccba34485c505cd74a3bd60b3c37c98e7858c6a563408adb574";
-const LIB_94: &str = "91f939efe17a70fb19af3e8d62fe4d97beb6ced1cde8912a2efb416999171aa5";
-const LIB_122: &str = "f50d52159b5531317a4a40dd14fca4f705721bda12692af77036efd77f41580c";
-const LIB_GENESIS: &str = "b9b2c3f7ed535fef6c6a2d814ed898f4180788dcedc1faa3551d5c44fef641c0";
+const LIB_94: &str = "9f94af400245b4aeb62ae36edcfb54a0d080d0f86009160a8eba892dd9d33f1b";
+const LIB_122: &str = "78a7f204d67097a1b90edbf1e707fb2203f3a5be2de6663a805d122f45b04525";
+const LIB_GENESIS: &str = "9923d51a6e670252294fd759f87d8d8a76a013edfccad34c87e272e5b8cd4b6d";
 const LIB_GENESIS_SIZE: u64 = 11_663;
 const LIB_GENESIS_STORAGE: u64 = 476_328;
-const REGISTRY_GENESIS: &str = "26e367d2f8119a80d1a06b93d007e9b76aa802fa53eb21aad944509251f8ddf2";
+const REGISTRY_GENESIS: &str = "925752794724864e43d75be6e400c3e67d13332963dba69391b18eb9752f66a6";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
-// manifest is the second line here. With P_PRICE, KpfStmtDisputePoint moves the default manifest: it was 40f188d6.)
-const DEFAULT_MANIFEST: &str = "11a84c86622099d5c68f9a467d02c048997ec99c28ee7a8878568ee9b10ebf50";
+// manifest is the second line here. With P_PRICE, KpfStmtDisputePoint moves the default manifest: it was 40f188d6. With
+// the corrections of review IR13, the three library scripts that read an epoch table: it was 11a84c86.)
+const DEFAULT_MANIFEST: &str = "378fff29e2ea6740ff14fcedd1b4f1cbf699a01b76bfc43457303cb52e505be4";
 const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e8d16fc3f5e95488";
 const BILATERAL_MANIFEST: &str = "261e59ce8cd3e2cedbc925a999c121303bd1995c51e05d5a3e678f4637bc3857";
 

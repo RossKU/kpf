@@ -451,7 +451,7 @@ fn c9_holds_an_attest_beside_a_retire_or_the_committee_mints_nothing() {
     // The count made equal with an output of the id nobody wrote: the retire still wants none and to be alone.
     let mut forged = EMPTY_TABLE;
     forged[0] = Member { key: x(&keypair(77)), weight: 100 * KAS1 };
-    let fake = EpochTable { members: forged, total: 100 * KAS1, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50 };
+    let fake = EpochTable { members: forged, total: 100 * KAS1, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] };
     let outs = vec![out(lt.value, epoch_table_spk(&lt.s), bind(0, RID)), out(KAS1 as u64, epoch_table_spk(&fake), bind(1, RID)), change(1)];
     let t = build_ext(&ins, outs, 8_000, &[]);
     let v = run(&t.0, &t.1).expect("bindings");

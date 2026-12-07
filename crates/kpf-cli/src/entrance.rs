@@ -160,7 +160,7 @@ pub(crate) fn epoch_told(late: i64, period: i64, epoch: Option<i64>) -> Option<S
     let need = epoch_need(late, period);
     let why = format!("a time's last answer under these terms comes {need} DAA after it (a max delay of {late}, a dispute period of {period}, a price point's lapse {} after its dispute)", period.max(kpf_protocol::thin::P_PRICE));
     match epoch {
-        Some(e) if need > e => Some(format!("WARNING: {why}, beyond the committee's epoch of {e} DAA: a roll that jumps past a time's epoch may leave that time unanswerable (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.5)")),
+        Some(e) if need > e => Some(format!("WARNING: {why}, beyond the committee's epoch of {e} DAA: such a time is answerable while a table that serves it stands, and a committee rolled every epoch keeps one until {} DAA after its epoch begins where its members did not change, {} at the least where they did; a time whose epoch nobody rolled is left unanswerable by a roll two epochs past it (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.5 and 11)", 4 * e, 2 * e)),
         None if need > EPOCH_LEAST => Some(format!("WARNING: {why}, beyond {EPOCH_LEAST} DAA, the least epoch a committee is made with: it holds only where the market's committee has an epoch of {need} DAA or more (`committee show`)")),
         _ => None,
     }

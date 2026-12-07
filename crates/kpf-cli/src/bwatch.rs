@@ -1163,24 +1163,24 @@ fn posted_att(leg: &kpf_protocol::cross::XLeg, t0: i64) -> Result<(OLive<kpf_pro
 
 /// Form P, items 3 and 4 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: where no `--signed-prices DIR` is given, the
 /// members' posts of each price point of the folder disputed within its period (of either form) and of no note in the
-/// folder, read at the node (`posts::posts_of`: waiting, and in the chain of the loop's log `posts-chain.json`), each held
-/// to the epoch table of its time (`posts::table_for`: an `--epoch-table FILE`, or the same members' table of that epoch
-/// at the node). What a note is written from and a price judged at (`attested`, `committee_price`). Two prices of one key
-/// for one market and time among the posts read are proof against it: sent `member forfeit` (`forfeit_pass`). The node
-/// is asked only while a price is disputed: the two lists of the members' addresses, the chain's ids from the log, the
-/// blocks of the posts.
+/// folder, read at the node (`posts::posts_of`: waiting, and in the chain of the loop's log `posts-chain.json`, which
+/// reaches `KEEP_DAA` back however late the loop began: review IR13, IR13-1), each held to the epoch table of its time
+/// (`posts::table_for`: an `--epoch-table FILE`, or a table of the committee followed on chain, `cfollow`, whatever files
+/// the loop began with: IR13-2). What a note is written from and a price judged at (`attested`, `committee_price`). Two
+/// prices of one key for one market and time among the posts read are proof against it: sent `member forfeit`
+/// (`forfeit_pass`). The node is asked only while a price is disputed: the two lists of the members' addresses, the
+/// chain's ids from the log, the committee's address, the blocks of the posts. The members read a disputed leg's market
+/// from the statement's own transaction, which carries the position's legs (IR13-3): the loop writes none.
 fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>) {
     POSTED.with(|p| p.borrow_mut().clear());
     if w.a.has("signed-prices") {
         return;
     }
     let mut wanted: Vec<(kpf_protocol::cross::XLeg, i64)> = vec![];
-    // (The disputes of a price the loop wants answered, with the position's legs and its sides' keys: `legs_pass`.)
-    let mut legs_of: Vec<(TransactionOutpoint, kpf_protocol::cross::XLeg, kpf_protocol::post::Legs, [u8; 32], [u8; 32])> = vec![];
     for en in all {
-        let (q, legs, shown, keys) = match &en.l.obj {
-            BilateralObj::Pointed { q, on, .. } => (q, on.legs.clone(), kpf_protocol::post::Legs { fixed: on.fixed_hash(), legs: (0..on.legs.len()).map(|i| on.leg_bytes_at(i)).collect() }, (on.a_key, on.b_key)),
-            BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, on, .. }) => (q, on.x.legs.clone(), kpf_protocol::post::Legs { fixed: on.fixed(), legs: (0..on.x.legs.len()).map(|i| on.x.leg_bytes_at(i)).collect() }, (on.x.a_key, on.x.b_key)),
+        let (q, legs) = match &en.l.obj {
+            BilateralObj::Pointed { q, on, .. } => (q, on.legs.clone()),
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, on, .. }) => (q, on.x.legs.clone()),
             _ => continue,
         };
         let Some(landed) = en.l.f.daa else { continue };
@@ -1191,7 +1191,6 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         if note_of(w, None, &leg.market, Some(&leg.committee), q.st.t0).is_some() {
             continue;
         }
-        legs_of.push((en.l.f.op, *leg, shown, keys.0, keys.1));
         if wanted.iter().any(|(l, t)| l.market == leg.market && l.committee == leg.committee && *t == q.st.t0) {
             continue;
         }
@@ -1210,19 +1209,7 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             given.push(t);
         }
     }
-    // (A market of a committee no epoch table is given of: its posts cannot be held to a member table, and nothing is
-    // read; where the loop would answer, it says why.)
-    let none = "no epoch table of the committee is given (--epoch-table FILE: its member table says whose posts make a price), and no --signed-prices DIR";
-    wanted.retain(|(leg, t0)| {
-        let held = given.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(leg.committee));
-        if !held {
-            POSTED.with(|p| p.borrow_mut().push(Posted { committee: leg.committee, market: leg.market, t0: *t0, got: Err(none.to_string()) }));
-        }
-        held
-    });
-    if wanted.is_empty() {
-        return;
-    }
+    let anchors: Vec<_> = w.a.all("committee").iter().filter_map(|f| crate::posts::committee_file(f, w.net)).collect();
     let log = match crate::posts::ChainLog::at(&w.dir.join(crate::posts::LOG), n, now.max(0) as u64) {
         Ok(l) => l,
         Err(x) => {
@@ -1230,13 +1217,24 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             return;
         }
     };
-    legs_of.retain(|(_, leg, _, _, _)| wanted.iter().any(|(l, _)| l.committee == leg.committee));
-    legs_pass(w, node, pool, &log, &legs_of, alarms);
-    let n = node.as_mut().expect("a node");
-    let mut read: Vec<([u8; 32], Vec<kpf_protocol::post::Record>)> = vec![];
+    let mut read: Vec<([u8; 32], Vec<kpf_protocol::post::Record>, Option<OLive<kpf_protocol::committee::Committee>>)> = vec![];
+    let mut followed: Vec<([u8; 32], crate::cfollow::Followed)> = vec![];
     for (leg, t0) in wanted {
+        if !followed.iter().any(|(c, _)| *c == leg.committee) {
+            let f = crate::cfollow::follow(n, &log, w.net, &w.dir, &leg.committee, &anchors, &given, now.max(0) as u64);
+            for s in &f.said {
+                println!("{s}");
+            }
+            followed.push((leg.committee, f));
+        }
+        let f = &followed.iter().find(|(c, _)| *c == leg.committee).expect("followed").1;
         let got = (|| -> Result<_, String> {
-            let table = crate::posts::table_for(&given, &leg.committee, t0, Some(&mut *n), w.net)?;
+            let mut tables = given.clone();
+            tables.extend(f.tables.iter().cloned());
+            if !tables.iter().any(|t| t.id.map(|h| h.as_bytes()) == Some(leg.committee)) {
+                return Err("no epoch table of the committee is given (--epoch-table FILE) nor found on chain (no roll of it in the loop's log), and no --signed-prices DIR: a member table says whose posts make a price".into());
+            }
+            let table = crate::posts::table_for(&tables, &leg.committee, t0, Some(&mut *n), w.net)?;
             let keys: Vec<[u8; 32]> = table.s.members.iter().filter(|m| m.taken()).map(|m| m.key).collect();
             let seen = crate::posts::posts_of(n, &log, w.net, &keys, t0.max(0) as u64)?;
             let records = crate::posts::records_of(&seen, &leg.committee);
@@ -1247,9 +1245,9 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
                 crate::posts::seen_line(&w.dir, "posts-seen.jsonl", json!({ "committee": to_hex(&leg.committee), "market": to_hex(&leg.market), "t0": t0, "key": to_hex(&sp.key), "price": sp.price }));
             }
             println!("posts: the market {} at DAA {t0}: {} of the {} member(s) of the epoch table [{}, {}) posted ({} post(s) read: waiting at the node, or in the chain)", &to_hex(&leg.market)[..16], signed.len(), keys.len(), table.s.from, table.s.until, seen.len());
-            match read.iter_mut().find(|(c, _)| *c == leg.committee) {
-                Some((_, v)) => v.extend(records),
-                None => read.push((leg.committee, records)),
+            match read.iter_mut().find(|(c, _, _)| *c == leg.committee) {
+                Some((_, v, _)) => v.extend(records),
+                None => read.push((leg.committee, records, f.c.clone())),
             }
             Ok((table, signed))
         })();
@@ -1258,53 +1256,8 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         }
         POSTED.with(|p| p.borrow_mut().push(Posted { committee: leg.committee, market: leg.market, t0, got }));
     }
-    for (committee, records) in read {
-        forfeit_pass(w, node, pool, &committee, &records, now, alarms);
-    }
-}
-
-/// The members read the market of a disputed leg from the position's legs, held to the statement's own transaction (`post::
-/// Shown`), never from a hint alone where those are published. A dispute the loop wants answered whose own payload does
-/// not carry this position's legs (a dispute with no hint, or another tool's) has them written by the loop, once, at
-/// the address of a side (`post::legs_tx`: the funder's own where it is a side's key, else 0.2 KAS to the watched side's
-/// key, which a reader lists there). A mark in the folder says it was sent.
-fn legs_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, log: &crate::posts::ChainLog, legs_of: &[(TransactionOutpoint, kpf_protocol::cross::XLeg, kpf_protocol::post::Legs, [u8; 32], [u8; 32])], alarms: &mut Vec<String>) {
-    let map = log.map();
-    let mut c = crate::posts::Bodies::default();
-    let mut waiting: Option<Vec<Transaction>> = None;
-    for (op, leg, legs, a, b) in legs_of {
-        let id = op.transaction_id.to_string();
-        let mark = w.dir.join(format!("legs-{}.sent", &id[..16]));
-        if mark.exists() {
-            continue;
-        }
-        // (The dispute's own transaction: in the log, else waiting at the node; not found, the legs are written.)
-        let Some(n) = node.as_mut() else { return };
-        let mut tx = crate::posts::body(n, &map, &id, &mut c).ok().flatten().map(|(t, _)| t);
-        if tx.is_none() {
-            let v = waiting.get_or_insert_with(|| crate::posts::waiting(n, &crate::posts::dispute_addresses(w.net)).unwrap_or_default());
-            tx = v.iter().find(|t| t.id() == op.transaction_id).cloned();
-        }
-        if tx.as_ref().is_some_and(|t| kpf_protocol::post::legs_in(&t.payload).as_ref() == Some(legs)) {
-            continue;
-        }
-        let to = if w.funder == *a || w.funder == *b { w.funder } else if w.me.contains(b) && !w.me.contains(a) { *b } else if w.me.contains(a) { *a } else { *a };
-        let r = (|| -> R<()> {
-            let coin = coin_of(w, pool)?;
-            let built = kpf_protocol::post::legs_tx(&coin, &to, legs, crate::ocmds::rate(&w.a)?).map_err(e)?;
-            let sg = built.sign(&w.keys).map_err(e)?;
-            println!("legs: the dispute {} of the market {} carries no legs of its position: they are written at the address of side {} ({}), where the members read them and hold them to the statement's own transaction (no hint is trusted)", &id[..16], &to_hex(&leg.market)[..16], if to == *a { "A" } else { "B" }, p2pk_address(&to, w.net));
-            crate::ocmds::finish_signed(&send_args(w), "price legs: a position's legs for the members", &sg, w.net, node, w.a.has("submit"))?;
-            w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
-            w.rt.change.borrow_mut().extend(change_of(w, &sg));
-            Ok(())
-        })();
-        match r {
-            Ok(()) => {
-                let _ = std::fs::write(&mark, "sent\n");
-            }
-            Err(x) => alarms.push(format!("the legs of the position of the dispute {} were not written for the members: {x}", &id[..16])),
-        }
+    for (committee, records, c) in read {
+        forfeit_pass(w, node, pool, &committee, &records, now, alarms, c.as_ref());
     }
 }
 
@@ -1313,7 +1266,8 @@ fn legs_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, log: &crate::post
 /// written into the folder (`proof-KEY-T0-a.json`, `-b.json`, as `price sign` writes one); the forfeit is sent where the
 /// loop holds the committee's file (`--committee FILE`) and the key is a member's, or an unbonding stake's file
 /// (`--exit FILE`) of that key; once, a mark in the folder saying it was sent.
-fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u8; 32], records: &[kpf_protocol::post::Record], now: i64, alarms: &mut Vec<String>) {
+#[allow(clippy::too_many_arguments)]
+fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u8; 32], records: &[kpf_protocol::post::Record], now: i64, alarms: &mut Vec<String>, followed: Option<&OLive<kpf_protocol::committee::Committee>>) {
     for (a, b) in kpf_protocol::post::twice(committee, records) {
         let (pa, pb) = match crate::posts::proof_files(&w.dir, committee, &a, &b) {
             Ok(x) => x,
@@ -1330,7 +1284,7 @@ fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u
         let r = (|| -> R<bool> {
             let coin = coin_of(w, pool)?;
             let rate = crate::ocmds::rate(&w.a)?;
-            let built = match crate::posts::forfeit_built(&w.a, node, w.net, committee, &a, &b, &coin, w.funder, rate, now)? {
+            let built = match crate::posts::forfeit_built(&w.a, node, w.net, committee, &a, &b, &coin, w.funder, rate, now, followed)? {
                 Some(x) => x,
                 None => return Ok(false),
             };

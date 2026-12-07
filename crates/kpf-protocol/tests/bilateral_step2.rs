@@ -182,7 +182,7 @@ fn world() -> W {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
     }
-    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
@@ -1167,9 +1167,10 @@ fn two2_void_deliberate_rounds() {
     // shown and the script's 290); a late round 0.991346 (B's quarter, 0.975, in its margin, 0.004 to the copies, 0.006968
     // and 0.005378 of fees); banked, beyond the window, as a time ahead. (Review T35's rule; it was 2.016212 and
     // 0.216613 at `9ddee78`. Branch par/script: the void's script 498 bytes longer, its relay fee about 0.0005 KAS
-    // more: 2.016882 and 0.991880.)
-    const AHEAD_ROUND: i64 = 201_688_200;
-    const LATE_ROUND: i64 = 99_188_000;
+    // more: 2.016882 and 0.991880. Review IR13: the statement carries the position's legs in its payload, 0.00031 KAS
+    // more: 2.017192 and 0.992190.)
+    const AHEAD_ROUND: i64 = 201_719_200;
+    const LATE_ROUND: i64 = 99_219_000;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1193,7 +1194,8 @@ fn two2_void_the_other_side() {
     // (Pinned at the relay floor: B's net of outputs where it ends A's late statement; A's own late round at the least
     // bond.)
     const B_ENDS: i64 = 9_208_800;
-    const SMALL_LATE_ROUND: i64 = 4_187_800;
+    // (Review IR13: the statement's legs in its payload, 31,000 sompi more.)
+    const SMALL_LATE_ROUND: i64 = 4_218_800;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1333,7 +1335,8 @@ fn two2_void_the_quarter_in_the_margin() {
         println!("  {r:?}");
     }
     assert_eq!(rows.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), vec![(NOTE_MIN, 2_500_000), (217_000_000, 51_750_000), (4 * KAS, 97_500_000)]);
-    const OWN_ROUNDS: [i64; 3] = [4_187_800, 53_438_000, 99_188_000];
+    // (Review IR13: the statement's legs in its payload, 31,000 sompi more each.)
+    const OWN_ROUNDS: [i64; 3] = [4_218_800, 53_469_000, 99_219_000];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 

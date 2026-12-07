@@ -60,7 +60,7 @@ fn c4_holds_the_forfeits_and_a_epoch_table_of_fifteen_signers_pass_the_nodes_cou
     for (i, k) in members.iter().enumerate() {
         table[i] = Member { key: xk(k), weight: 10 * KAS1 };
     }
-    let r = Committee { p: rp, from: 6_000, members: table, holds: kpf_protocol::committee::NO_HOLDS };
+    let r = Committee { p: rp, from: 6_000, members: table, holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] };
     let committee = OLive { s: r, value: (150 * KAS1) as u64 + COMMITTEE_CARRIER, id: Some(rid), op: op(1), daa: 6_000 };
 
     // Member 3 signed 10.00 and 10.01 for the time 6,500. Anyone slashes it: the committee's script holds two data
@@ -100,7 +100,7 @@ fn c4_holds_the_forfeits_and_a_epoch_table_of_fifteen_signers_pass_the_nodes_cou
 
     // The script with the most: an epoch table, fifteen data signatures whatever entry runs. A renewal in which every one
     // of the fifteen members signed, and the epoch table's retirement.
-    let epoch_table = OLive { s: EpochTable { members: table, total: 150 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(2), daa: 6_000 };
+    let epoch_table = OLive { s: EpochTable { members: table, total: 150 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(2), daa: 6_000 };
     let signed_prices: Vec<SignedPrice> = members.iter().map(|k| sign_price(k, &rid.as_bytes(), &m.id(), 8_000, FEED)).collect();
     let att = Attestation::collect(&epoch_table.s, &rid.as_bytes(), &m.id(), 8_000, &signed_prices).expect("fifteen members");
     assert_eq!(att.bits.count_ones(), 15);

@@ -562,7 +562,8 @@ pub(crate) fn keep_with(d: &mut ODraft, script: &LibScript, lid: Hash, more: i64
 
 /// `KpfBiState.state`: the statement `st` on the position (input 0), as it is given; its stater signs. Output 0 the
 /// statement, holding the position's coins and the bond; output 1 the copy. The transaction's lock time is `t0`, so
-/// that it lands no earlier. Nothing is checked here: what the script refuses is refused when it is run.
+/// that it lands no earlier. Its payload carries the position's legs (`post::Legs`), where the members read the market of
+/// a disputed price (review IR13, IR13-3). Nothing is checked here: what the script refuses is refused when it is run.
 pub fn bilateral_state(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
     if blake2b(said) != st.arg {
         return invalid("what is shown as stated is not what the statement's argument is the hash of");
@@ -574,6 +575,7 @@ pub fn bilateral_state(lib: &[u8; 32], position: &OLive<Bilateral>, script: &Lib
     args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiState", "state", args)?;
     d.lock(st.t0 as u64);
+    d.payload = crate::post::legs_bilateral(a).payload();
     d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "bilateral statement", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);

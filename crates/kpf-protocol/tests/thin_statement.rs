@@ -146,7 +146,7 @@ fn world() -> World {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS1 };
     }
-    let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
     // (Two copies of each of fifty scripts at 10 KAS: more than one coin of the funder's.)
     // (A fourth coin: a library of 90 scripts in two copies.)
     let funds = vec![fund(xk(&f), 200), fund(xk(&f), 202), fund(xk(&f), 204), fund(xk(&f), 206)];

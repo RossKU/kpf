@@ -1,19 +1,20 @@
 //! Review IR13 (docs/audit/REVIEW-IR13-posts-and-price-lapse.md): the roll one epoch back at the engine.
 //!
-//! Each test PASSES BY SHOWING WHAT THE SCRIPTS TAKE TODAY, which is the finding. Every transaction is built by the
-//! library's builders, signed and run in the rusty-kaspa engine (`verify::verify`).
+//! The review's tests showed the defects; corrected (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, the corrections of
+//! review IR13"), each now holds the corrected behaviour. Every transaction is built by the library's builders, signed
+//! and run in the rusty-kaspa engine (`verify::verify`).
 //!
-//! IR13-5: a quorum bought after a dispute prices the epoch before it. A roll to `nf` writes tables of
-//! `[nf - E, nf + E)`, so stake that joins after a time was stated, and before the roll that begins the next epoch,
-//! makes a quorum of that time's price. Chargeable by anyone with the bond, judged by the judge's stake.
-//! IR13-6: anyone retires the tables a member's roll paid for, and takes what they hold.
+//! IR13-5: the committee keeps the hash of the table its last roll wrote (`last`); a roll reaches one epoch back only
+//! where the table is still that one, so stake that joins (or tops up) after a time was stated prices no time of the
+//! epoch before.
+//! IR13-6: a roll names the key its tables' retire pays (the roller's); anyone may send the retire, the KAS go to it.
 
 use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::bilateral_build::{bilateral_lib_genesis, bilateral_lib_scripts};
 use kpf_protocol::cmarket::CMarket;
 use kpf_protocol::committee::{sign_price, Attestation, Committee, CommitteeParams, EpochTable, Member, SignedPrice, EMPTY_TABLE, NO_HOLDS};
-use kpf_protocol::committee_build::{self as cb, CObj, Staked, COMMITTEE_CARRIER};
+use kpf_protocol::committee_build::{self as cb, CObj, COMMITTEE_CARRIER};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
 use kpf_protocol::thin_build::{self as thb, LibScript, Payer};
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
@@ -99,7 +100,7 @@ fn committee(w: &W) -> OLive<Committee> {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&w.members[i]), weight: wt * KAS };
     }
-    OLive { s: Committee { p, from: 6_000, members: table, holds: NO_HOLDS }, value: (67 * KAS) as u64 + COMMITTEE_CARRIER, id: Some(w.cid), op: op(400), daa: 6_000 }
+    OLive { s: Committee { p, from: 6_000, members: table, holds: NO_HOLDS, last: [0; 32] }, value: (67 * KAS) as u64 + COMMITTEE_CARRIER, id: Some(w.cid), op: op(400), daa: 6_000 }
 }
 
 /// A roll of `m` epochs paid by F: the committee after it, its first epoch table, and the signed roll.
@@ -132,58 +133,89 @@ fn signed_by(keys: &[&Keypair], w: &W, t0: i64, price: i64) -> Vec<SignedPrice> 
     keys.iter().map(|k| sign_price(k, &w.cid.as_bytes(), &w.market.id(), t0, price)).collect()
 }
 
-/// IR13-5 (medium). A lie of 11,800 (the last 200 DAA of the epoch [9,000, 12,000)) is disputed; the three members'
-/// note of 11,800 at 10 KAS is taken beside the roll to 9,000's table. D joins after it (at 11,900) with 140 KAS, more
-/// than twice the 67 KAS standing, and the committee is rolled to 12,000: its tables serve [9,000, 15,000) and D alone is
-/// their quorum (139 KAS of 207). D alone signs 11,800 at 20 KAS and its note is taken beside the new table: two notes
-/// of one time, 10 and 20 KAS, and no member signed twice. Before the roll reached back, the roll to 12,000 served
-/// [12,000, 15,000) and D could price no time before it joined. D's price is chargeable by anyone with the bond
-/// (`KpfCommittee.charge` checks D's signature, not the table of the time); what a slash takes is the judge's NO total
-/// at the most (`takeOf`).
+/// IR13-5 (medium), corrected. A lie of 11,800 (the last 200 DAA of the epoch [9,000, 12,000)) is disputed; the three
+/// members' note of 11,800 at 10 KAS is taken beside the roll to 9,000's table ([6,000, 12,000)). D joins after it (at
+/// 11,900) with 140 KAS, more than twice the 67 KAS standing, and the committee is rolled to 12,000: the table changed
+/// since the last roll, so the roll's tables serve [12,000, 15,000) alone. D, alone their quorum, prices no time before
+/// 12,000: its note of 11,800 beside them is refused by the epoch table's own window. The epoch before stays the last
+/// roll's: the members' note of 11,800 is taken beside it still. A roll whose table did not change reaches back as
+/// before, a jump past an epoch nobody rolled included; after a change, a jump leaves that epoch unserved (the cost, said
+/// in the page), and anyone's 1 KAS top-up is such a change.
 #[test]
-fn ir13_5_a_quorum_bought_after_a_dispute_prices_the_epoch_before() {
+fn ir13_5_a_quorum_bought_after_a_dispute_prices_no_time_of_the_epoch_before() {
     let w = world();
     let c = committee(&w);
     let (c1, t1, _) = rolled(&w, &c, 1, 1);
-    assert_eq!((t1.s.from, t1.s.until), (6_000, 12_000));
+    assert_eq!((t1.s.from, t1.s.until), (6_000, 12_000), "the first roll reaches back (no roll before it)");
+    assert_eq!(c1.s.last, kpf_protocol::committee::table_hash(&c.s.members), "the roll keeps the hash of the table it wrote");
+    assert!(!c1.s.changed());
     let t0 = 11_800;
     let all: Vec<&Keypair> = w.members.iter().collect();
-    assert!(note(&w, &t1, t0, &signed_by(&all, &w, t0, P10), 2).is_ok(), "the members' note of 11,800 at 10 KAS, beside the old table");
+    assert!(note(&w, &t1, t0, &signed_by(&all, &w, t0, P10), 2).is_ok(), "the members' note of 11,800 at 10 KAS, beside the roll to 9,000's table");
     // D buys the quorum after the lie and its dispute.
     let c1 = OLive { daa: 9_000, ..c1 };
     let (bj, c2, _) = cb::join(&c1, 3, xk(&w.d), 140 * KAS, &[fund_at(xk(&w.d), 3, 6_000)], &xk(&w.d), MIN_FEE_RATE).expect("D joins");
     let c2 = nth(&ok("D joins", &bj, &w.keys), 0, c2, 11_900);
+    assert!(c2.s.changed(), "the table is no longer the last roll's");
     let (c3, t2, _) = rolled(&w, &c2, 1, 4);
-    assert_eq!((t2.s.from, t2.s.until), (9_000, 15_000));
-    assert!(t2.s.covers(t0));
-    assert!(t2.s.quorum() <= 140 * KAS && t2.s.quorum() > 67 * KAS, "D alone is the quorum, the three members are not: {}", t2.s.quorum());
-    // THE DEFECT (accepted by the builder, 10.5): D alone prices a time of the epoch before it joined.
+    assert_eq!((t2.s.from, t2.s.until), (12_000, 15_000), "THE CORRECTION: the table changed, the roll serves its new epoch alone");
+    assert!(!t2.s.covers(t0));
+    assert!(t2.s.quorum() <= 140 * KAS && t2.s.quorum() > 67 * KAS, "D alone is the quorum of the new table: {}", t2.s.quorum());
+    // D's note of 11,800 at 20 KAS: no table of the roll serves it (the attest reads `from` from its own state, which
+    // the committee's roll wrote). Its attestation made as if the window reached back is refused by the builder.
     let lie = 2 * P10;
-    assert!(note(&w, &t2, t0, &signed_by(&[&w.d], &w, t0, lie), 5).is_ok(), "THE DEFECT: D's note of 11,800 at 20 KAS beside the new table");
-    assert!(note(&w, &t2, t0, &signed_by(&all, &w, t0, P10), 6).is_err(), "the three members make no quorum of the new table");
-    // Before the roll reached back, the table of the roll to 12,000 did not serve 11,800.
-    assert!(!EpochTable { from: 12_000, ..t2.s }.covers(t0));
-    // Chargeable by anyone with the bond: S charges D's price.
-    let sp = sign_price(&w.d, &w.cid.as_bytes(), &w.market.id(), t0, lie);
-    let (bc, _, _) = cb::charge(&Staked::Member(&c3, 3), &w.market.id(), &sp, xk(&w.s), &[fund_at(xk(&w.s), 7, 6_000)], &xk(&w.s), MIN_FEE_RATE).expect("a charge");
-    ok("anyone charges D's price of 11,800", &bc, &w.keys);
+    let rid = t2.id.expect("an id").as_bytes();
+    assert!(note(&w, &t2, t0, &signed_by(&[&w.d], &w, t0, lie), 5).is_err(), "THE CORRECTION: D's note of 11,800 beside the new table");
+    let att = Attestation::collect(&EpochTable { from: 9_000, ..t2.s }, &rid, &w.market.id(), t0, &signed_by(&[&w.d], &w, t0, lie)).expect("D's signature alone is a quorum of the new members");
+    let funds = vec![fund_at(xk(&w.f), 5, 6_000)];
+    let built = thb::price_write(&w.lib, &w.script("KpfPriceWrite"), (&t2, &att), xk(&w.f), Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE });
+    assert!(built.is_err_and(|e| e.to_string().contains("outside the epoch table's")), "THE CORRECTION: refused");
+    // The epoch before is the last roll's: the members' note of 11,800 is taken beside it still (it retires at 18,000).
+    assert_eq!(t1.s.retire_from(), 18_000);
+    assert!(note(&w, &t1, t0, &signed_by(&all, &w, t0, P10), 6).is_ok());
+    // From the roll to 12,000 on, the new table is the last roll's: the next roll reaches back again ([12,000, 18,000)).
+    assert!(!c3.s.changed());
+    let (_, t3, _) = rolled(&w, &c3, 1, 7);
+    assert_eq!((t3.s.from, t3.s.until), (12_000, 18_000));
+    // A jump past an epoch nobody rolled serves it where the table did not change: from the roll to 9,000 straight to
+    // 15,000, the epoch [12,000, 15,000) is served.
+    let (_, tj, _) = rolled(&w, &c1, 2, 8);
+    assert_eq!((tj.s.from, tj.s.until), (12_000, 18_000));
+    // After a change it does not: the cost, said in the page. Anyone's top-up of 1 KAS is a change.
+    let (bt, ct) = cb::top_up(&c1, 2, KAS, &[fund_at(xk(&w.s), 9, 6_000)], &xk(&w.s), MIN_FEE_RATE).expect("anyone tops member 2 up");
+    let ct = nth(&ok("a top-up by anyone", &bt, &w.keys), 0, ct, 9_100);
+    let (_, tt, _) = rolled(&w, &ct, 2, 10);
+    assert_eq!((tt.s.from, tt.s.until), (15_000, 18_000), "a jump after a change leaves the epoch nobody rolled unserved");
+    // (The engine takes every roll above with the window it wrote: the committee's script computes the same.)
 }
 
-/// IR13-6 (medium). The member's loop rolls each epoch (recommendation 4, `roll_duty`) and pays the four tables' 4 KAS;
-/// it means to take them back by retiring the tables at `nf + 3E` (`retire_duty`). `KpfEpochTable.retire` asks no key:
-/// S, anyone, retires the table at that DAA and takes the KAS it held.
+/// IR13-6 (medium), corrected. The member's loop rolls each epoch and pays the four tables' 4 KAS; the roll names its
+/// key (F's), and the tables' retire pays it. S, anyone, may send the retire at `nf + 3E` (paying the fee), and the KAS go
+/// to F; a retire that pays S is refused by the epoch table's script.
 #[test]
-fn ir13_6_anyone_retires_a_members_roll_and_takes_its_tables() {
+fn ir13_6_a_retire_pays_the_roller_whoever_sends_it() {
     let w = world();
     let c = committee(&w);
     let (_, t, roll) = rolled(&w, &c, 1, 10);
     let paid: u64 = roll.tx.outputs[1..=4].iter().map(|o| o.value).sum();
     assert_eq!(paid, 4 * KAS as u64, "the roller paid the four tables 4 KAS");
-    // THE DEFECT: S retires the roller's table at nf + 3E and takes its KAS.
+    assert_eq!(t.s.pay, xk(&w.f), "the tables name the roller's key");
+    // S sends the retire: the table's KAS go to F, S pays the fee.
     let b = cb::retire(&t, &[fund_at(xk(&w.s), 11, 6_000)], &xk(&w.s), MIN_FEE_RATE).expect("a retire by anyone");
     assert_eq!(b.tx.lock_time, (9_000 + 3 * E) as u64);
-    let sg = ok("S retires the table the member's roll paid", &b, &w.keys);
+    let sg = ok("S retires the table, paying F", &b, &w.keys);
+    assert_eq!(sg.tx.outputs[0].script_public_key, p2pk_spk(&xk(&w.f)));
+    assert!(sg.tx.outputs[0].value >= t.value, "THE CORRECTION: the table's KAS are F's");
     let to_s: u64 = sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&w.s))).map(|o| o.value).sum();
-    assert_eq!(to_s, 1_000 * KAS as u64 + t.value - sg.fee, "the table's KAS are S's");
-    assert!(t.value >= KAS as u64);
+    assert_eq!(to_s, 1_000 * KAS as u64 - sg.fee, "S has its coin back less the fee, and nothing of the table");
+    // A retire that pays S is refused.
+    let mut b = cb::retire(&t, &[fund_at(xk(&w.s), 12, 6_000)], &xk(&w.s), MIN_FEE_RATE).expect("built");
+    b.tx.outputs[0].script_public_key = p2pk_spk(&xk(&w.s));
+    let sg = b.sign(&w.keys).expect("signed");
+    assert!(!kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "THE CORRECTION: a retire that pays another key is refused");
+    // Nor before its time, whoever it pays.
+    let mut b = cb::retire(&t, &[fund_at(xk(&w.f), 13, 6_000)], &xk(&w.f), MIN_FEE_RATE).expect("built");
+    b.tx.lock_time -= 1;
+    let sg = b.sign(&w.keys).expect("signed");
+    assert!(!kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok());
 }

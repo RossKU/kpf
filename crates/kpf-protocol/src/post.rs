@@ -14,9 +14,10 @@
 //! The market of a disputed leg is read without trusting anyone from the position's **legs** ([`Legs`]: `kpf-legs-1` ‖
 //! the position's fixed part's hash ‖ the bytes of each leg), held to the statement's own `state` transaction
 //! ([`Shown`]): that transaction shows the position's fixed part's hash, its moving part and its terms with the root of its
-//! legs, and the hash of those is the position it spent. The legs travel after the hint in the dispute's payload, or in
-//! a payload of their own at a side's address (the sides' keys are in the moving part), written by a loop that holds the
-//! position: a dispute with no hint, or with a hint that names another market, is so priced all the same.
+//! legs, and the hash of those is the position it spent. The legs travel in the statement's own transaction's payload
+//! (every statement the tool writes carries them: review IR13, IR13-3), and after the hint in the dispute's payload: a
+//! dispute with no hint, or with a hint that names another market, is so priced all the same, from a transaction the
+//! stater wrote and nobody else can change.
 
 use kaspa_consensus_core::tx::Transaction;
 
@@ -248,6 +249,16 @@ impl Legs {
         }
         Some((l[34..66].try_into().ok()?, l[1..33].try_into().ok()?))
     }
+}
+
+/// The legs of a position of the 183 form, as its fixed part commits to them.
+pub fn legs_bilateral(a: &crate::bilateral::Bilateral) -> Legs {
+    Legs { fixed: a.fixed_hash(), legs: (0..a.legs.len()).map(|i| a.leg_bytes_at(i)).collect() }
+}
+
+/// The legs of a position of the 249 form, as its fixed part commits to them.
+pub fn legs_either(a: &crate::either::Either) -> Legs {
+    Legs { fixed: a.fixed(), legs: (0..a.x.legs.len()).map(|i| a.x.leg_bytes_at(i)).collect() }
 }
 
 /// The legs a payload carries: after a hint, or alone.

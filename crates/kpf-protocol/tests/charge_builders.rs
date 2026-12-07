@@ -66,7 +66,7 @@ fn world() -> World {
     for (i, w) in [30, 22, 15].into_iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: w * KAS1 };
     }
-    let r = Committee { p: rp, from: 6_000, members: table, holds: NO_HOLDS };
+    let r = Committee { p: rp, from: 6_000, members: table, holds: NO_HOLDS, last: [0; 32] };
     let committee = OLive { s: r, value: (67 * KAS1) as u64 + COMMITTEE_CARRIER, id: Some(rid), op: op(1), daa: 6_000 };
     World { rid, members, me, judge1, judge2, keys, jm, committee }
 }
