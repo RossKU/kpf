@@ -7,8 +7,9 @@
 //! that spends what a waiting transaction spends, and a block takes a waiting transaction only where its inputs still
 //! stand (one that lost a race, and every transaction chained on it, leave the node).
 //!
-//! A test `ir5_<n>_...` builds the attack of finding IR5-n and passes where the attack succeeds; it prints what it
-//! measured (`cargo test ... -- --nocapture`).
+//! A test `ir5_<n>_..._refused` builds the attack of finding IR5-n and shows it refused (docs/DESIGN-IR-CORRECTIONS.md,
+//! "As built, the corrections of review IR5"); another shows the honest path. Each prints what it measured (`cargo test
+//! ... -- --nocapture`).
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
@@ -441,23 +442,33 @@ fn table_of(m: &Made, coins: u32) -> BTreeMap<String, Vec<Value>> {
 
 // ================================================================================================== the findings
 
-/// IR5-1 (high): one dispute of a round taken first drops every dispute chained on it, and the loop never rebuilds them.
+/// The listening loop of A's delegate over `m`'s folder against `mini` until DAA `end`, its funder C, `--bond-max 20`:
+/// what it submitted, in order, with the DAA of each.
+fn listen_until(m: &Made, mini: Mini, end: u64) -> (Rc<RefCell<Shared>>, Vec<(u64, Transaction)>) {
+    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end, mini: Some(mini), ..Default::default() }));
+    let feed = format!("{}={}", m.market, m.feed);
+    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
+    if let Err(x) = run_args(args, st.clone()) {
+        println!("the loop ended: {x}");
+    }
+    let subs = subs_of(&st);
+    (st, subs)
+}
+
+/// IR5-1 (high), refused: one dispute of a round taken first no longer strands the chain nor the coin.
 ///
-/// Two lies of B (closes at 20 while the feed reads 10) land at 31,010 on two positions of A and B; a third lands at
-/// 31,300. A's delegate, listening, finds the copies of the scripts at the node (no `--scripts`) and holds one coin of
-/// 1,000 KAS. Since review IR3-2 every dispute of a round goes on the change and on the copy the one before wrote. The
-/// round's first dispute loses its race: another watcher's dispute of the same lie (through another node) is taken in
-/// the block before it. The loop's first dispute cannot land, and its second, chained on it, is an orphan; both leave the
-/// node. What follows, read from the loop's code (`bwatch.rs`, round step 0, `coin_of`, `send_with`):
-/// - the second dispute is kept in the loop's state (`unwaited`) and sent again unchanged each round (an orphan: refused),
-///   and its lie is skipped as "its dispute was sent" (`disputing`): it is never disputed again;
-/// - the funder's coin, spent only by the dropped transaction, stays in `Runtime::spent` while the node lists it, so it
-///   is never taken again in this process; the two changes that never stood stay in `Runtime::change` and are offered
-///   first, so every later send of the loop is built on an output that does not exist.
-/// The attack succeeds where the second lie passes its last time to dispute (31,700) undisputed, and the third lie's
-/// disputes are each built on a change that never stood, while the funder's 1,000 KAS coin stands unspent.
+/// The review's race: two lies of B (closes at 20 while the feed reads 10) land at 31,010 on two positions of A and B; a
+/// third lands at 31,300. A's delegate, listening, finds the copies of the scripts at the node and holds one coin of
+/// 1,000 KAS. Its first round disputes both lies, the second on the first's change (one coin), on another copy of
+/// `KpfStmtDisputePoint` than the first wrote. Another watcher's dispute of the first lie is taken in the block before
+/// the loop's: the loop's first dispute cannot land, and its second, chained on it, leaves the node with it. The loop's
+/// next round finds both gone (not waiting, the funder's coin still listed): what they took is given back
+/// (`bwatch::reconcile`), neither is sent again unchanged, and the second lie's dispute is built anew on the funder's
+/// coin and lands before its last time (31,700); the third lie's dispute is built on a coin that stands and lands. As
+/// built the loop sent 46 transactions to 31,720, 44 refused as orphans, the second and third lies undisputed and the
+/// coin never spent.
 #[test]
-fn ir5_1_one_dispute_taken_first_drops_the_chain_and_strands_the_coin() {
+fn ir5_1_one_dispute_taken_first_drops_the_chain_refused() {
     let mut m = made_n("ir5-1", 3);
     let (p1, p2, p3) = (m.positions[0].clone(), m.positions[1].clone(), m.positions[2].clone());
     let d1 = lie_dir(&mut m, &p1, 31_000);
@@ -484,61 +495,82 @@ fn ir5_1_one_dispute_taken_first_drops_the_chain_and_strands_the_coin() {
     let (s1, s2, s3) = (TransactionOutpoint { transaction_id: l1.id(), index: 0 }, TransactionOutpoint { transaction_id: l2.id(), index: 0 }, TransactionOutpoint { transaction_id: l3.id(), index: 0 });
     mini.first.push((s1, theirs[0].clone()));
     mini.first.push((s2, theirs[1].clone()));
-    let st = Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_720, mini: Some(mini), ..Default::default() }));
-    let feed = format!("{}={}", m.market, m.feed);
-    let args: Vec<String> = ["executor", "run", "--dir", &m.w, "--watch-for", &m.a, "--listen", "--node", "ws://fake:1", "--feed-log", &feed, "--bond-max", "20", "--funder", &m.c, "--out-dir", &m.w, "--submit"].iter().map(|s| s.to_string()).collect();
-    if let Err(x) = run_args(args, st.clone()) {
-        println!("the loop ended: {x}");
-    }
-    let subs = subs_of(&st);
+    let (st, subs) = listen_until(&m, mini, 31_720);
     let s = st.borrow();
     let mini = s.mini.as_ref().unwrap();
     let chain: Vec<&Transaction> = mini.chain.iter().flat_map(|(_, _, b)| b.iter()).collect();
     let in_chain = |t: &Transaction| chain.iter().any(|x| x.id() == t.id());
-    // The loop's first round: a dispute of each lie, the second chained on the first.
+    let landed_at = |t: &Transaction| mini.chain.iter().find(|(_, _, b)| b.iter().any(|x| x.id() == t.id())).map(|(_, d, _)| *d);
+    // The attack: the loop's first round disputes both lies, the second on the first's change; the other watcher's
+    // dispute of the first is taken first, and the loop's two leave the node.
     let disputes: Vec<&(u64, Transaction)> = subs.iter().filter(|(_, t)| spends(t, &s1) || spends(t, &s2)).collect();
     assert!(disputes.len() >= 2, "both lies disputed in the first round");
     let f = disputes[0].1.clone();
     let (sa, sb, won) = if spends(&f, &s1) { (s1, s2, &theirs[0]) } else { (s2, s1, &theirs[1]) };
     let g = disputes.iter().find(|(_, t)| spends(t, &sb)).map(|(_, t)| t.clone()).expect("the other lie's dispute");
     assert_eq!(disputes[0].0, disputes.iter().find(|(_, t)| t.id() == g.id()).unwrap().0, "both in one round");
-    assert!(g.inputs.iter().filter(|i| i.previous_outpoint.transaction_id == f.id()).count() >= 1, "the second dispute is chained on the first (its change, its copy)");
+    assert!(g.inputs.iter().any(|i| i.previous_outpoint.transaction_id == f.id()), "the second dispute is chained on the first (its change: one coin)");
+    assert!(!g.inputs.iter().any(|i| i.previous_outpoint == TransactionOutpoint { transaction_id: f.id(), index: 1 }), "the second dispute takes another copy than the one the first wrote");
     assert!(in_chain(won), "the other watcher's dispute of the first lie was taken first");
     assert!(chain.iter().any(|t| spends(t, &sa)), "the first lie is disputed (by the other watcher)");
-    assert!(!in_chain(&f) && !in_chain(&g), "the loop's two disputes never landed");
-    // The second lie: never disputed in a block by its last time (31,700); its dispute sent again unchanged, refused.
-    assert!(!chain.iter().any(|t| spends(t, &sb)), "the second lie stands undisputed past 31,700");
+    assert!(!in_chain(&f) && !in_chain(&g), "the loop's two first disputes never landed");
+    // Refused: the second lie is disputed anew, on the funder's coin, before its last time; nothing is sent again
+    // unchanged and nothing is built on an output that never stood.
     let again = subs.iter().filter(|(_, t)| t.id() == g.id()).count();
-    let rebuilt = subs.iter().filter(|(_, t)| spends(t, &sb) && t.id() != g.id()).count();
-    assert!(again >= 2, "the dropped dispute is sent again unchanged: {again}");
-    assert_eq!(rebuilt, 0, "no new dispute of the second lie is ever built");
-    // The third lie: each dispute of it is built on an output of a transaction that never stood; none lands.
-    let third: Vec<&(u64, Transaction)> = subs.iter().filter(|(_, t)| spends(t, &s3)).collect();
-    let never: HashSet<String> = subs.iter().map(|(_, t)| t.id().to_string()).filter(|id| !chain.iter().any(|x| x.id().to_string() == *id)).collect();
-    let on_phantom = third.iter().filter(|(_, t)| t.inputs.iter().any(|i| never.contains(&i.previous_outpoint.transaction_id.to_string()))).count();
-    assert!(!third.is_empty(), "the third lie is judged wrong and its dispute sent");
-    assert_eq!(on_phantom, third.len(), "every dispute of the third lie spends a change that never stood");
-    assert!(!chain.iter().any(|t| spends(t, &s3)), "the third lie is not disputed in a block");
-    assert!(!chain.iter().any(|t| spends(t, &coin)), "the funder's 1,000 KAS coin stands unspent");
+    assert_eq!(again, 1, "the dropped dispute is never sent again unchanged");
+    let anew = chain.iter().find(|t| spends(t, &sb)).expect("the second lie is disputed again, in a block");
+    assert!(anew.id() != g.id() && landed_at(anew).unwrap() < 31_700, "built anew, landed by its last time: DAA {:?}", landed_at(anew));
+    assert!(spends(anew, &coin), "the funder's coin of 1,000 KAS given back and spent by it");
+    let never: HashSet<String> = [f.id().to_string(), g.id().to_string()].into_iter().collect();
+    let on_phantom = subs.iter().filter(|(_, t)| t.id() != g.id() && t.inputs.iter().any(|i| never.contains(&i.previous_outpoint.transaction_id.to_string()))).count();
+    assert_eq!(on_phantom, 0, "no later send spends an output of the two that never stood");
+    let third = chain.iter().find(|t| spends(t, &s3)).expect("the third lie is disputed in a block");
+    assert!(third.inputs.iter().all(|i| !never.contains(&i.previous_outpoint.transaction_id.to_string())), "on a coin that stands");
     let orphans = mini.refused.iter().filter(|(_, why)| why.contains("orphan")).count();
+    assert_eq!(orphans, 0, "nothing refused as an orphan");
     println!(
-        "IR5-1: the loop sent {} transaction(s); {} refused as orphans, {} dropped; the second lie (last time 31,700) and the third stand undisputed at DAA {} while the funder's coin of 1,000 KAS was never spent again (the third lie's {} dispute(s) each on a change that never stood)",
+        "IR5-1 refused: the loop sent {} transaction(s), none refused as an orphan, {} left the node; the second lie disputed anew on the funder's coin, landed at DAA {:?}; the third at DAA {:?}",
         subs.len(),
-        orphans,
         mini.dropped.len(),
-        s.daa,
-        third.len()
+        landed_at(anew),
+        landed_at(third)
     );
 }
 
-/// IR5-3 (medium), the tool's part. With no `--bond-max`, the loop's limit is counted each round from what it watches,
-/// a standing statement's own bond among them (`bwatch::bonds_of`), so a statement's bond is never above it: the loop
-/// posts whatever bond a liar chose. A market listed at ten times its index (a limit of 100 KAS); A's reserve RA of 20
-/// KAS backs A short 10 at 10; B is long in the position. B's close at the limit asks RA 900 KAS, RA unshown: a bond of
-/// 180 KAS (RA shown: 4). A's delegate with 1,000 KAS posts a dispute of 180 KAS for a lie that can take RA's 20 KAS; with
-/// 100 KAS it cannot dispute at all. The attack (a bond the defender must match, chosen by the liar) succeeds.
+/// IR5-1, the honest path: each dispute of a round on a coin of its own. Two lies land at 31,010; the funder holds two
+/// coins of 1,000 KAS. The loop's round disputes both, each on its own coin and on its own copy of
+/// `KpfStmtDisputePoint` (neither spends what the other wrote), and both land.
 #[test]
-fn ir5_3_the_loop_posts_the_bond_a_liar_chose() {
+fn ir5_1_each_dispute_of_a_round_on_a_coin_of_its_own() {
+    let mut m = made_n("ir5-1b", 2);
+    let (p1, p2) = (m.positions[0].clone(), m.positions[1].clone());
+    let d1 = lie_dir(&mut m, &p1, 31_000);
+    let d2 = lie_dir(&mut m, &p2, 31_000);
+    let (l1, l2) = (tx_in(&d1), tx_in(&d2));
+    let mut mini = Mini::new("c0", 31_000, table_of(&m, 2));
+    mini.sends.push((31_010, l1.clone()));
+    mini.sends.push((31_010, l2.clone()));
+    let (s1, s2) = (TransactionOutpoint { transaction_id: l1.id(), index: 0 }, TransactionOutpoint { transaction_id: l2.id(), index: 0 });
+    let (st, subs) = listen_until(&m, mini, 31_100);
+    let s = st.borrow();
+    let mini = s.mini.as_ref().unwrap();
+    let chain: Vec<&Transaction> = mini.chain.iter().flat_map(|(_, _, b)| b.iter()).collect();
+    let d1 = subs.iter().find(|(_, t)| spends(t, &s1)).map(|(_, t)| t.clone()).expect("the first lie disputed");
+    let d2 = subs.iter().find(|(_, t)| spends(t, &s2)).map(|(_, t)| t.clone()).expect("the second lie disputed");
+    assert!(!d2.inputs.iter().any(|i| i.previous_outpoint.transaction_id == d1.id()) && !d1.inputs.iter().any(|i| i.previous_outpoint.transaction_id == d2.id()), "neither dispute is chained on the other");
+    assert!(chain.iter().any(|t| t.id() == d1.id()) && chain.iter().any(|t| t.id() == d2.id()), "both land");
+    println!("IR5-1, honest: two disputes of one round, each on its own coin and copy; both landed");
+}
+
+/// IR5-3 (medium), the tool's part, refused. A market listed at ten times its index (a limit of 100 KAS); A's reserve RA
+/// of 20 KAS backs A short 10 at 10; B is long in the position. B's close at the limit asks RA 900 KAS. As built B left RA
+/// unshown and staked 180 KAS, and A's delegate with no `--bond-max` posted a dispute of 180 KAS (with 100 KAS it
+/// disputed nothing). Now `position close` refuses the close with RA unshown (its note asks another's reserve more than
+/// the position holds), unless RA's file is beside the position's, which it then shows; showing RA it stakes 4 KAS. The
+/// delegate with no `--bond-max` says the bound it counts from the positions it watches (4.2 KAS: twice the rate of the
+/// greater of what the position holds, 21 KAS, and what RA's file holds, 20), and with 100 KAS disputes the lie at 4.
+#[test]
+fn ir5_3_the_loop_posts_the_bond_a_liar_chose_refused() {
     let mut h = H::new("ir5-3");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let genesis = h.p("committee.json");
@@ -557,26 +589,33 @@ fn ir5_3_the_loop_posts_the_bond_a_liar_chose() {
     let (d, _) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
     let pos = h.obj(&d, "either-position", 30_300);
     let ra2 = h.objs(&d, "either-reserve", 30_300).first().cloned().unwrap_or(ra.clone());
-    let (d, said) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "100", "--t0", "31000", "--script", &s(&h, "KpfBiStateBehind")]);
+    // The attack as built: B's close at the limit with RA unshown (no file of RA beside the position's). Refused.
+    let lone = h.p("lone");
+    std::fs::create_dir_all(&lone).unwrap();
+    let lone_pos = format!("{lone}/position.json");
+    std::fs::copy(&pos, &lone_pos).unwrap();
+    let fund = h.funding_at(100_000, 0);
+    let out_dir = h.p("unshown");
+    let (ok, out, err) = h.run(&["position", "close", "--position", &lone_pos, "--side", "a", "--price", "100", "--t0", "31000", "--script", &s(&h, "KpfBiStateBehind"), "--funder", &b, "--funding", &fund, "--out-dir", &out_dir]);
+    assert!(!ok && format!("{out}{err}").contains("IR5-3"), "the close with RA unshown is refused:\n{out}\n{err}");
+    // RA's file beside the position's: shown, 4 KAS; and so with `--reserve`.
+    let (_, said) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "100", "--t0", "31000", "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(said.contains("it shows that reserve, its file beside the position's") && said.contains("its bond 4 KAS"), "B's close shows RA, found beside the position, and stakes 4 KAS:\n{said}");
+    let (d, said) = h.build(&b, &["position", "close", "--position", &pos, "--side", "a", "--price", "100", "--t0", "31000", "--reserve", &ra2, "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(said.contains("its bond 4 KAS"), "B's close showing RA stakes 4 KAS:\n{said}");
     let lie = h.obj(&d, "either-statement", 31_010);
-    println!("B's close at the limit, as the tool says it:\n{said}");
+    let ra3 = h.obj(&d, "either-reserve", 31_010);
     let w = h.p("loop");
     std::fs::create_dir_all(&w).unwrap();
     std::fs::copy(&lie, format!("{w}/lie.json")).unwrap();
-    std::fs::copy(&ra2, format!("{w}/reserve.json")).unwrap();
+    std::fs::copy(&ra3, format!("{w}/reserve.json")).unwrap();
     let feed = h.p("feed.log");
     std::fs::write(&feed, format!("{}\n", json!({"tick": 31000, "t": 1_700_000_000_000u64, "p": 10}))).unwrap();
-    let round = |h: &mut H, kas: u64| {
-        let coins = h.funding_at(kas, 30_000);
-        h.ok(&["executor", "run", "--dir", &w, "--watch-for", &a, "--scripts", &lib.dir, "--daa", "31020", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &format!("{market}={feed}")])
-    };
-    let out = round(&mut h, 1_000);
-    println!("A's delegate, 1,000 KAS, no --bond-max:\n{out}");
-    assert!(out.contains("dispute: the point 2, a bond of 180 KAS"), "the loop posts the bond the liar chose: {out}");
-    let _ = std::fs::remove_dir_all(format!("{w}/dry-run"));
-    let out = round(&mut h, 100);
+    let coins = h.funding_at(100, 30_000);
+    let out = h.ok(&["executor", "run", "--dir", &w, "--watch-for", &a, "--scripts", &lib.dir, "--daa", "31020", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &format!("{market}={feed}")]);
     println!("A's delegate, 100 KAS, no --bond-max:\n{out}");
-    assert!(!out.contains("== statement dispute"), "with 100 KAS nothing is disputed: {out}");
+    assert!(out.contains("--bond-max not given: the loop posts a price point's dispute up to 4.2 KAS"), "the default said, from the positions it watches (twice the rate of the greater of the position's 21 KAS and RA's 20): {out}");
+    assert!(out.contains("dispute: the point 2, a bond of 4 KAS"), "the lie disputed at 4 KAS: {out}");
 }
 
 // ------------------------------------------------------------------------------------------- the harness (copied)

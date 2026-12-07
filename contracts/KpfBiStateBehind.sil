@@ -16,8 +16,9 @@ pragma silverscript ^0.1.0;
 //       anyone's where that side is behind a called reserve, shown by its
 //       fixed hash and moving part (rfixed, rmoving) and written again as it
 //       was. Of kind 3 it is the other side's key, the side said being in the
-//       position. A side's own statement may show the reserve its note asks
-//       the same way. t0 is a multiple of 100 DAA. `ns` is the side whose
+//       position. A side's own statement shows the reserve its note asks the
+//       same way where that is another's reserve and the note asks it more
+//       than the position holds (review IR5-3). t0 is a multiple of 100 DAA. `ns` is the side whose
 //       note the end writes, and `asked` what the note asks of its reserve.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
@@ -177,10 +178,11 @@ contract KpfBiStateBehind(int init_version) {
         // A stranger's close. Where the stater is not that side's key, it is a
         // close of a side behind whose reserve is called: the reserve is
         // shown, under the position's id, its id the side's, of a bilateral
-        // registry, its call place not nothing. A side's own statement may
-        // show the reserve of the side `ns` whose note it writes, called or
-        // not. A reserve shown is written again as it was, the id's second
-        // output. No price beyond the position's is said. `rh` is what the
+        // registry, its call place not nothing. A side's own statement shows
+        // the reserve of the side `ns` whose note it writes, called or not,
+        // where the bond asks it (below), and may show it otherwise. A reserve shown is written again as
+        // it was, the id's second output: no script reads an output it does
+        // not spend. No price beyond the position's is said. `rh` is what the
         // note's reserve holds where it is shown, else below nothing.
         byte[32] id = OpInputCovenantId(j);
         int nr = 0;
@@ -244,8 +246,13 @@ contract KpfBiStateBehind(int init_version) {
         // what the note asks of a reserve that is not the stater's own, at
         // the position's bond rate, rounded down, and a note's least at the
         // least. A statement that asks another's reserve stakes as much as it
-        // asks, at that rate; where that reserve is shown, no more than it
-        // holds, which is the most its note can be paid.
+        // asks, at that rate, but no more than that reserve holds when the
+        // statement lands: where it asks more than the position holds, a
+        // side's own statement shows that reserve, so that no stater chooses a
+        // bond beyond twice the rate of the greater of the two (review IR5-3). Coins that come into the reserve before the note is
+        // applied may pay the note more than the bond counted. A stranger's
+        // close shows the called reserve; where its note asks the other
+        // side's reserve, it stakes the whole ask.
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
         int keep = iAt(mv, BKEEP_AT - 9 * (who2 - 1));
@@ -253,7 +260,10 @@ contract KpfBiStateBehind(int init_version) {
         if (mv.slice(33 * ns - 32, 33 * ns) != byte[](stater)) {
             int ak = asked;
             if (rh >= 0 && rh < ak) { ak = rh; }
-            if (ak > lesser) { lesser = ak; }
+            if (ak > lesser) {
+                require(rh >= 0 || st == 1 || ak <= held);
+                lesser = ak;
+            }
         }
         lesser = lesser + lesser;
         int bond = (lesser / BPS) * iAt(mv, BOND_AT) + ((lesser % BPS) * iAt(mv, BOND_AT)) / BPS;

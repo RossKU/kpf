@@ -240,6 +240,19 @@ fn stated(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: i64, n: u32) -> (
     (sg, live, e)
 }
 
+/// As `stated`, showing `r`, the other side's reserve its note asks more of than the position holds (review IR5-3: a
+/// side's own end then shows that reserve, written again as it was).
+fn stated_shown(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, kind: i64, side: i64, a: i64, n: u32) -> (OSigned, OLive<Statement>, EitherEnd) {
+    let key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
+    let who = w.who_of(&key);
+    let f = coin(who, n);
+    let (b, st, _, e) = eb::end_behind_shown(&w.lib, pos, r, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, &vec![a; pos.s.x.legs.len()], T0, w.payer(who, &f)).expect("a statement showing its note's reserve");
+    let sg = ok("a statement showing its note's reserve", &b, &w.keys);
+    assert!(writes(w, &sg, &r.s.hash()), "the reserve shown, written again as it was");
+    let live = nth(&sg, 0, st, (T0 + 10) as u64);
+    (sg, live, e)
+}
+
 /// A statement that stood, applied (`KpfStmtApply`, sent by F): its note.
 fn applied(w: &W, live: &OLive<Statement>, e: &EitherEnd, n: u32) -> OLive<EitherNote> {
     let f = coin(&w.f, n);
@@ -274,8 +287,9 @@ fn output_to(sg: &OSigned, spk: &kaspa_consensus_core::tx::ScriptPublicKey, valu
 
 // ================================================================================== item 13: late statements
 
-/// Item 13 (N10), F249, the honest side. P249-1: A's true close at 13 asks R (B's reserve) 30 KAS, so it stakes twice
-/// that at the bond rate, 6 KAS (E2). It lands 300 DAA after its time. As built the void read 216 bytes shown alone: A
+/// Item 13 (N10), F249, the honest side. P249-1: A's true close at 13 asks R (B's reserve) 30 KAS, more than the
+/// position holds, so it shows R (review IR5-3) and stakes twice that at the bond rate, 6 KAS (E2). It lands 300 DAA
+/// after its time. As built the void read 216 bytes shown alone: A
 /// lost the whole 6 KAS, 3 to whoever ended it and 3 burned, a fifth of its gain. Now the stake that prices lateness is
 /// the position's bond of A's side, 1 KAS (twice the 5 KAS B asked of A, at 10 %): F has 0.1 KAS; a quarter of the
 /// rest, 0.225 KAS, is burned (B is behind a reserve and keeps no margin in the position); A has 5.675 KAS back. The
@@ -284,8 +298,9 @@ fn output_to(sg: &OSigned, spk: &kaspa_consensus_core::tx::ScriptPublicKey, valu
 #[test]
 fn n10_a_late_close_of_249_bytes_keeps_what_it_staked_on_its_ask() {
     let w = world();
-    let (pos, _) = p249_1(&w, 100);
-    let (_, live, _) = stated(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, P13, 110);
+    let (pos, r) = p249_1(&w, 100);
+    assert_eq!(pos.s.end_shows(KIND_POSITION_CLOSE, SIDE_A, &[P13], T0, pos.value as i64), Some(SIDE_B), "A's close shows R");
+    let (_, live, _) = stated_shown(&w, &pos, &r.r, KIND_POSITION_CLOSE, SIDE_A, P13, 110);
     assert_eq!(live.s.bond, 6 * KAS, "E2: twice the 30 KAS asked of R, at 10 %");
     let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
     let (b, shown, late) = void_late(&w, &live, &on, 111);

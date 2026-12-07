@@ -19,6 +19,10 @@ the three "As built" ones included) and reviews IR1 to IR4. `docs/PRINCIPLES.md`
 | IR5-4 | low | A side's own statement may now spend the reserve it shows, called or not: any counterparty can move a reserve's output from under the transactions of that reserve in flight | reading |
 | IR5-5 | low | Words: "no more than it holds, which is the most its note can be paid"; the default bond bound "up to a fifth of all that reserve holds"; the limits told and the gap line say nothing of other markets' rows or of a merge that makes a note of several legs | reading |
 
+As corrected (7 December 2026): IR5-1 and IR5-2 closed; IR5-3 in part (its timing told, a stranger's close of a
+called reserve's winning side left); IR5-4 kept and said; IR5-5 done. See the line "As corrected" under each finding and
+`docs/DESIGN-IR-CORRECTIONS.md`, "As built, the corrections of review IR5".
+
 ---
 
 ## IR5-1 (high): one lost race drops the round's chain, and the loop stays stuck
@@ -76,6 +80,15 @@ transaction spends, and a block takes a waiting transaction only where its input
 attack succeeds; turned, the second lie is disputed again on the funder's coin before 31,700, and the third on a
 standing coin.
 
+**As corrected** (docs/DESIGN-IR-CORRECTIONS.md, "As built, the corrections of review IR5", item 1; tool, no bytes). Each
+send of the loop is kept until it is seen landed; at a round's start one that left the node and cannot land (its coin
+still listed and its statement taken, or chained on one that left) gives back its coin, its change and its copies, with
+every send chained on it, and its dispute is built anew in the round on a coin and a copy that stand; a coin is spent
+and a change offered only while a send that has not left the node holds them; a dispute takes a coin of its own and a
+copy no waiting send of the loop spends before it chains. Turned: `auditIR5_tool_cli::ir5_1_one_dispute_taken_first_drops_the_chain_refused`
+(to 31,720 the loop sent 7 transactions, none refused as an orphan; the second lie disputed anew on the funder's
+coin, in a block at 31,012, the third at 31,301); honest: `ir5_1_each_dispute_of_a_round_on_a_coin_of_its_own`.
+
 ## IR5-2 (medium): one share is avoided by a note of several legs and by another market's row
 
 **Where.** `contracts/KpfResApplyLeftBilateral.sil` 148-182 (`us`: the units the leg's own row keeps on its side) and
@@ -126,6 +139,16 @@ In the merged book, cp0 takes 11.14 KAS more than its share, and cp1 and cp2 los
 **Tests.** `auditIR5_rebuildC::ir5_2_a_merge_makes_a_note_of_two_legs_paid_first_come`,
 `ir5_2_notes_of_another_markets_row_are_paid_first_come` (both pass while the attack succeeds).
 
+**As corrected** (item 2; script: `KpfResApplyLeftBilateral` 2,940 to 3,867 bytes, `KpfResApplyLeftManyBilateral` 5,070 to
+6,229, `KpfResApplyLeftFeeBilateral` 6,793 to 7,739). Every note with legs and a key, of one leg or several, calls its
+reserve where the rows the reserve keeps on the side of its legs, every market, would ask more at the note's move (a part
+of what their legs were entered at) than it then holds free: the review's rule for several legs and its rule for other
+rows, one count in the three payers. The merge is unchanged. Cost, told: one market's move is taken for the others on that
+side, so a reserve short in two markets can be called while it could pay, and is brought back by anyone. Turned:
+`ir5_2_a_merged_note_of_two_legs_takes_one_share_refused` (of the 36.92 KAS R holds: 18.46 KAS to cp0, 9.23 to cp1 and to cp2), `ir5_2_notes_of_another_markets_row_take_one_share_refused`
+(each claim 9.43 KAS); honest: `checked_a_note_of_two_legs_of_a_reserve_that_can_pay_is_paid_whole`,
+`checked_a_reserve_hedged_across_markets_pays_whole`.
+
 ## IR5-3 (medium): the bond's cap is the stater's option, and it reads the reserve too early
 
 **Where.** `contracts/KpfBiStateBehind.sil` 195-209 (a side's own statement *may* show the note's reserve) and 241-259
@@ -174,6 +197,17 @@ is the largest of `bonds_of`), 1659-1692 (`bonds_of` counts every standing state
 **Tests.** `auditIR5_rebuildC::ir5_3_a_liar_leaves_the_reserve_unshown_and_raises_the_disputes_bond`,
 `ir5_3_the_cap_reads_what_the_reserve_holds_before_coins_come_in`; `auditIR5_tool_cli::ir5_3_the_loop_posts_the_bond_a_liar_chose`.
 
+**As corrected, in part** (item 3; script: `KpfBiStateBehind` 2,139 to 2,157 bytes, `KpfBiStateLegsBehind` 2,151 to 2,169).
+A side's own statement whose note asks the other side's reserve more than the position holds, where that raises the bond,
+shows that reserve: no stater chooses a bond beyond twice the rate of the greatest of the lesser margin, the counter
+margin, what the position holds and what the reserve holds (the review's rule, narrowed to asks the position cannot
+cover, so that small closes do not spend the reserve: IR5-4). `position close` shows the reserve found beside the
+position's file, or refuses; the loop's default bound counts positions alone and is said. Left: the timing (told; no note
+carries what its bond counted), and a stranger's close of a called reserve's winning side, which shows only the called
+reserve and stakes the whole ask. Turned: `ir5_3_a_liar_leaves_the_reserve_unshown_refused` (unshown refused at 180 and at 4
+KAS; shown 4 KAS, disputed by a holder of 100), `auditIR5_tool_cli::ir5_3_the_loop_posts_the_bond_a_liar_chose_refused`;
+told: `ir5_3_coins_that_come_in_before_the_apply_pay_the_note_more_told`.
+
 ## IR5-4 (low): a side's own statement may spend the reserve it shows
 
 **Where.** `KpfBiStateBehind.sil` 187-209 (`KpfBiStateLegsBehind.sil` 192-214): since rebuild C a side's own statement
@@ -188,6 +222,11 @@ every such statement shows the reserve.
 **Correction.** Tool: a send that spends a reserve is built again at once where the node says that reserve's output is
 spent by a statement (as `point_sent` does for a copy). Say it on `reserve open`.
 
+**As corrected: kept, and said** (item 4). No script reads an output it does not spend, and IR5-3 needs what the reserve
+holds: a statement that shows the reserve spends and writes it again. Narrowed by IR5-3's rule to closes that ask the
+reserve more than the position holds; said on `reserve open`, in the limits told and in `PRINCIPLES.md`'s gap line. The
+rebuild at once is not built: a send refused for it is built again in a round soon.
+
 ## IR5-5 (low): words
 
 - `KpfBiStateBehind.sil` 247-248, `KpfBiStateLegsBehind.sil` 252-253: "where that reserve is shown, no more than it
@@ -197,6 +236,9 @@ spent by a statement (as `point_sent` does for a copy). Say it on `reserve open`
 - `either_cmds.rs` 356 (`limits_told`), `docs/PRINCIPLES.md` 80-86 and `docs/DESIGN-IR-CORRECTIONS.md` 985 ("every
   claim then takes one share"): nothing says that notes of another market's row are paid first come, or that a
   counterparty can make its note one of several legs by a merge nobody signs (IR5-2).
+
+**As corrected** (item 5). The two statements' comments, this review's lines of `docs/DESIGN-IR-CORRECTIONS.md` (each with a
+bracket), `limits_told`, the help, `show` and `reserve open`, and `PRINCIPLES.md`'s gap line (its eight lines unchanged).
 
 ---
 

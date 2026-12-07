@@ -162,10 +162,49 @@ fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
     let o = &sg.tx.outputs[i];
     OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
 }
-fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+fn find<T: 'static>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     let spk = hash_spk(&w.lib, h);
     let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
-    nth(sg, i, s, daa)
+    let o = nth(sg, i, s, daa);
+    saw(&o);
+    o
+}
+
+// (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows that
+// reserve. The helpers show it as they last wrote it: the engine reads the state shown, and its bond counts what that
+// state holds.)
+thread_local! {
+    static SEEN: RefCell<std::collections::HashMap<[u8; 32], OLive<Reserve>>> = RefCell::new(std::collections::HashMap::new());
+}
+/// A reserve a helper wrote, kept as the last of its id.
+fn saw<T: 'static>(o: &OLive<T>) {
+    if let Some(r) = (o as &dyn std::any::Any).downcast_ref::<OLive<Reserve>>() {
+        SEEN.with(|m| m.borrow_mut().insert(r.s.sid, r.clone()));
+    }
+}
+/// The reserve of id `sid` as a helper last wrote it.
+fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
+    SEEN.with(|m| m.borrow().get(sid).cloned())
+}
+/// `Either::ends_by`, showing the note's reserve as last written where the end must (review IR5-3).
+fn ends_seen(pos: &Either, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> kpf_protocol::error::Result<(Statement, PosWithdraw, EitherEnd)> {
+    match pos.end_shows(kind, side, a, t0, held).and_then(|ns| seen(&pos.sid_of(ns))) {
+        Some(r) => pos.ends_by_shown(kind, side, a, t0, held, &r.s),
+        None => pos.ends_by(kind, side, a, t0, held),
+    }
+}
+/// `either_build::end_behind_at`, showing the note's reserve as last written where the end must (review IR5-3).
+#[allow(clippy::too_many_arguments)]
+fn end_built(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    match pos.s.end_shows(kind, side, a, t0, pos.value as i64).and_then(|ns| seen(&pos.s.sid_of(ns))) {
+        Some(r) => eb::end_behind_shown(lib, pos, &r, script, kind, side, a, t0, p),
+        None => eb::end_behind_at(lib, pos, script, kind, side, a, t0, p),
+    }
+}
+/// `either_build::end_behind` (every leg at `a`), as `end_built`.
+#[allow(clippy::too_many_arguments)]
+fn end_built1(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: i64, t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    end_built(lib, pos, script, kind, side, &vec![a; pos.s.x.legs.len()], t0, p)
 }
 fn writes(w: &W, sg: &OSigned, h: &[u8; 32]) -> bool {
     let spk = hash_spk(&w.lib, h);
@@ -286,7 +325,7 @@ fn stated_at(w: &W, pos: &OLive<Either>, kind: i64, side: i64, a: &[i64], t0: i6
     let key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&key);
     let f = coin(who, n);
-    let (b, st, tk, e) = eb::end_behind_at(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, t0, w.payer(who, &f)).expect("a statement");
+    let (b, st, tk, e) = end_built(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, a, t0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     stack::deepest(pos.s.named("KpfBiStateBehind"), &sg);
     let live = nth(&sg, 0, st, (t0 + 10) as u64);
@@ -798,11 +837,15 @@ fn ir4_5_the_bond_follows_what_the_reserve_holds_refused() {
     let e = enter(&w, &long, &short, None, Some(&ob), n, P10, 9_803);
     let (pos, r) = (e.pos, e.rb.unwrap());
     let held = pos.value as i64;
-    let (st0, _, en0) = pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P20], T0, held).unwrap();
-    assert_eq!((en0.note.asked, st0.bond), (100 * KAS, 20 * KAS), "as built: the bond twice the rate of the nominal ask");
+    // (Review IR5-3: the close unshown is now refused, its note asking R more than the position holds; the bond it
+    // would have staked as built is the model's of the nominal ask.)
+    assert!(pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[P20], T0, held).is_err(), "unshown: refused (review IR5-3)");
+    let n0 = pos.s.end_note(KIND_POSITION_CLOSE, SIDE_A, &[P20], T0, held).unwrap();
+    let st0_bond = pos.s.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, n0.side, n0.asked, &xk(&w.a));
+    assert_eq!((n0.asked, st0_bond), (100 * KAS, 20 * KAS), "as built: the bond twice the rate of the nominal ask");
     let thin = Either { x: Bilateral { bond_bps: 10_000, ..pos.s.x.clone() }, ..pos.s.clone() };
-    assert_eq!(thin.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, en0.note.side, en0.note.asked, &xk(&w.a)), 200 * KAS, "200 KAS at 10,000 bp");
-    assert_eq!(thin.bond_of_end_shown(KIND_POSITION_CLOSE, SIDE_A, en0.note.side, en0.note.asked, &xk(&w.a), Some(r.s.held)), 20 * KAS, "20 KAS with R shown");
+    assert_eq!(thin.bond_of_end(KIND_POSITION_CLOSE, SIDE_A, n0.side, n0.asked, &xk(&w.a)), 200 * KAS, "200 KAS at 10,000 bp");
+    assert_eq!(thin.bond_of_end_shown(KIND_POSITION_CLOSE, SIDE_A, n0.side, n0.asked, &xk(&w.a), Some(r.s.held)), 20 * KAS, "20 KAS with R shown");
     // A's close showing R: 2 KAS.
     let (st, tk, en) = pos.s.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[P20], T0, held, &r.s).unwrap();
     assert_eq!((en.note.asked, st.bond), (100 * KAS, 2 * KAS), "twice the rate of what R holds");

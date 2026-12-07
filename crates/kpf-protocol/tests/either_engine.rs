@@ -152,10 +152,49 @@ fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
     OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
 }
 /// The output of `sg` that is the object of the state `h`.
-fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+fn find<T: 'static>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     let spk = hash_spk(&w.lib, h);
     let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
-    nth(sg, i, s, daa)
+    let o = nth(sg, i, s, daa);
+    saw(&o);
+    o
+}
+
+// (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows that
+// reserve. The helpers show it as they last wrote it: the engine reads the state shown, and its bond counts what that
+// state holds.)
+thread_local! {
+    static SEEN: RefCell<std::collections::HashMap<[u8; 32], OLive<Reserve>>> = RefCell::new(std::collections::HashMap::new());
+}
+/// A reserve a helper wrote, kept as the last of its id.
+fn saw<T: 'static>(o: &OLive<T>) {
+    if let Some(r) = (o as &dyn std::any::Any).downcast_ref::<OLive<Reserve>>() {
+        SEEN.with(|m| m.borrow_mut().insert(r.s.sid, r.clone()));
+    }
+}
+/// The reserve of id `sid` as a helper last wrote it.
+fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
+    SEEN.with(|m| m.borrow().get(sid).cloned())
+}
+/// `Either::ends_by`, showing the note's reserve as last written where the end must (review IR5-3).
+fn ends_seen(pos: &Either, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> kpf_protocol::error::Result<(Statement, PosWithdraw, EitherEnd)> {
+    match pos.end_shows(kind, side, a, t0, held).and_then(|ns| seen(&pos.sid_of(ns))) {
+        Some(r) => pos.ends_by_shown(kind, side, a, t0, held, &r.s),
+        None => pos.ends_by(kind, side, a, t0, held),
+    }
+}
+/// `either_build::end_behind_at`, showing the note's reserve as last written where the end must (review IR5-3).
+#[allow(clippy::too_many_arguments)]
+fn end_built(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    match pos.s.end_shows(kind, side, a, t0, pos.value as i64).and_then(|ns| seen(&pos.s.sid_of(ns))) {
+        Some(r) => eb::end_behind_shown(lib, pos, &r, script, kind, side, a, t0, p),
+        None => eb::end_behind_at(lib, pos, script, kind, side, a, t0, p),
+    }
+}
+/// `either_build::end_behind` (every leg at `a`), as `end_built`.
+#[allow(clippy::too_many_arguments)]
+fn end_built1(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: i64, t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    end_built(lib, pos, script, kind, side, &vec![a; pos.s.x.legs.len()], t0, p)
 }
 
 #[derive(Debug)]
@@ -360,7 +399,7 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
     let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&st_key);
     let f = coin(who, n);
-    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
+    let (b, st, _, e) = end_built1(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     w.note_stack(pos.s.named("KpfBiStateBehind"), &sg, 1);
     let live = nth(&sg, 0, st, LANDED);
@@ -413,7 +452,7 @@ fn cycle(w: &W, k: u32, ba: bool, bb: bool, kind: i64, side: i64, p: i64, held: 
         return false;
     }
     let e = enter(w, &long, &short, oa.as_ref(), ob.as_ref(), n, P10);
-    if e.pos.s.ends_by(kind, side, &[p], T0, e.pos.value as i64).is_err() {
+    if ends_seen(&e.pos.s, kind, side, &[p], T0, e.pos.value as i64).is_err() {
         return false;
     }
     let coins_in = long.value + short.value + oa.as_ref().map(|o| o.r.value).unwrap_or(0) + ob.as_ref().map(|o| o.r.value).unwrap_or(0);
@@ -549,9 +588,9 @@ fn winner_in_the_position() {
     let short = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), 303);
     let e = enter(&w, &long, &short, None, Some(&ob), n, P10);
     let p = P10 * 112 / 100;
-    assert!(e.pos.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[p], T0, e.pos.value as i64).is_err(), "the model refuses the liquidation");
+    assert!(ends_seen(&e.pos.s, KIND_POSITION_LIQUIDATE, SIDE_A, &[p], T0, e.pos.value as i64).is_err(), "the model refuses the liquidation");
     // B states it anyway, as its close's outputs with a fee: disputed at point 0, answered wrong.
-    let (st, tk, en) = e.pos.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[p], T0, e.pos.value as i64).unwrap();
+    let (st, tk, en) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, SIDE_A, &[p], T0, e.pos.value as i64).unwrap();
     let fee = 10 * KAS;
     let tk3 = PosWithdraw { amount: fee, ..tk.clone() };
     let bound = e.pos.s.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0);
@@ -597,7 +636,7 @@ fn forms_apart() {
     let short = place(&w, &order(&w, &w.b, Some(&ob), 2, n, P10, 0, true), 403);
     let e = enter(&w, &long, &short, None, Some(&ob), n, P10);
     let f = coin(&w.a, 404);
-    let (b, ..) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, P10, T0, w.payer(&w.a, &f)).unwrap();
+    let (b, ..) = end_built1(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, P10, T0, w.payer(&w.a, &f)).unwrap();
     let sg = ok("a statement", &b, &w.keys);
     let mv = e.pos.s.moving();
     assert!(swapped_fails(&sg, 1, &mv, &mv[..183]), "KpfBiStateBehind refuses 183 bytes");
@@ -796,7 +835,7 @@ fn price_answered() {
     let e = enter(&w, &long, &short, None, Some(&ob), n, P10);
     let p = P10 * 105 / 100;
     let f = coin(&w.a, 704);
-    let (b, st, tk, _) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, p, T0, w.payer(&w.a, &f)).unwrap();
+    let (b, st, tk, _) = end_built1(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, p, T0, w.payer(&w.a, &f)).unwrap();
     let sg = ok("a statement", &b, &w.keys);
     let live = nth(&sg, 0, st, LANDED);
     let bound = e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
@@ -852,7 +891,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_365), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_139), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 2_940), ("KpfResWithdrawBilateral", 1_926), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_151), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 5_070), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_517), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 6_793), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 3_368), ("KpfBiHandOverBehind", 3_003), ("KpfOfferTakeBehind", 3_334), ("KpfResCallPayBilateral", 2_181)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_365), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 3_867), ("KpfResWithdrawBilateral", 1_926), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 6_229), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_517), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 7_739), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 3_368), ("KpfBiHandOverBehind", 3_003), ("KpfOfferTakeBehind", 3_334), ("KpfResCallPayBilateral", 2_181)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -1056,7 +1095,7 @@ fn several_legs_merged_netted_and_ended() {
     let ra = find(&w, &sg, &a.reserve.hash(), a.reserve, 6_000);
     assert_eq!((ra.s.rows[0].net, ra.s.rows[0].gross, ra.s.held), (u(7), u(7), 316 * KAS), "the pieces left A's row, B's 16 KAS came in");
     // B's close at 10 asking 30 KAS where the rule asks 5: stated by the twin, its end answered WRONG by the twin.
-    let (right, tk, e) = pn.s.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[p10, p10], T0, pn.value as i64).expect("a close");
+    let (right, tk, e) = ends_seen(&pn.s, KIND_POSITION_CLOSE, SIDE_B, &[p10, p10], T0, pn.value as i64).expect("a close");
     assert_eq!(e.note.asked, 5 * KAS);
     let lie = EitherNote { asked: 30 * KAS, ..e.note };
     let mut entries = vec![Out { key: false, to: lie.hash(), value: e.note_value }];
@@ -1346,7 +1385,7 @@ fn fee_net_rows_and_prices() {
     // A lie on the leg left: a close of B stated at the true price with A's gain raised; its row answered wrong by the
     // fee's row twin, a right row's answer refused; the price answered right by the fee's price twin.
     let pos2 = find(&w, &sn, &after.hash(), after.clone(), 6_300);
-    let (st, tk, en) = pos2.s.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, pos2.value as i64).unwrap();
+    let (st, tk, en) = ends_seen(&pos2.s, KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, pos2.value as i64).unwrap();
     let mut rows = tk.rows.clone();
     rows[0].gain += 3 * KAS;
     let tk2 = PosWithdraw { rows, ..tk.clone() };
@@ -1370,7 +1409,7 @@ fn fee_net_rows_and_prices() {
     let (note2, _, _) = end(&w, &pos2, KIND_POSITION_CLOSE, SIDE_B, P10, 4_930);
     let live_st = {
         let fb = coin(&w.b, 4_932);
-        let (b, st, tk, _) = eb::end_behind(&w.lib, &pos2, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_B, P10, T0, w.payer(&w.b, &fb)).unwrap();
+        let (b, st, tk, _) = end_built1(&w.lib, &pos2, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_B, P10, T0, w.payer(&w.b, &fb)).unwrap();
         let s = ok("the close again", &b, &w.keys);
         (nth(&s, 0, st, LANDED), tk)
     };
@@ -1707,9 +1746,13 @@ fn call_book(w: &W, k: u32, held: i64, legs: &[(i64, i64, u8)], jump: i64, forge
         let was = first.s;
         let (s2, a) = apply_legs(w, first, &note, &legs, n + 2);
         if mine && was.called == 0 {
-            // (Rebuild C, E4 (4b): or the note's own move on its row, the units the row keeps on the leg's side asking more
-            // at it than R then holds free.)
-            let own_move = legs.len() == 1 && own_move_calls(&Reserve { held: was.held + a.came, ..leave(&was, e.note.side, &legs[0]).unwrap().0 }, e.note.side, &legs[0], e.note.asked);
+            // (Rebuild C, E4 (4b), and review IR5-2: or the note's own move, of one leg or several, the rows R keeps on its
+            // legs' side, every market, asking more at it than R then holds free.)
+            let mut left = was;
+            for l in &legs {
+                left = leave(&left, e.note.side, l).unwrap().0;
+            }
+            let own_move = own_move_calls_legs(&Reserve { held: was.held + a.came, ..left }, e.note.side, &legs, e.note.asked);
             if e.note.asked > was.held + a.came - was.owed || own_move {
                 assert_eq!((a.paid, a.reserve.called), (0, CALLED), "the first note R cannot pay, or whose own move R cannot meet, calls it, nothing paid");
             } else {
@@ -2011,7 +2054,7 @@ fn a_healthy_reserve_is_never_called() {
     refused_at("a stranger's close of a reserve not called", &b, &w.keys, 1);
     // B's lie at 100: disputed at its price by R's owner, answered WRONG, the position again.
     let fb = coin(&w.b, 9_604);
-    let (b, st, tk, en) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, 10 * P10, T0, w.payer(&w.b, &fb)).unwrap();
+    let (b, st, tk, en) = end_built1(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, 10 * P10, T0, w.payer(&w.b, &fb)).unwrap();
     assert_eq!(en.note.asked, 900 * KAS, "applied, it would call R");
     let live = nth(&ok("B's close at 100", &b, &w.keys), 0, st, LANDED);
     let fa = coin(&w.a, 9_605);
@@ -2169,7 +2212,7 @@ fn legs_of_several_markets() {
     // B closes at 12 KAS in the first market and 18 in the second: A gains 20 and 10.
     let prices = [P10 * 12 / 10, P10 * 18 / 10];
     let fb = coin(&w.b, 9_411);
-    let (b, st, tk, en) = eb::end_behind_at(&w.lib, &pos, &w.script(pos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_B, &prices, T0, w.payer(&w.b, &fb)).expect("a close at a price a market");
+    let (b, st, tk, en) = end_built(&w.lib, &pos, &w.script(pos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_B, &prices, T0, w.payer(&w.b, &fb)).expect("a close at a price a market");
     let sg = ok("a close of two markets", &b, &w.keys);
     w.note_stack(pos.s.named("KpfBiStateBehind"), &sg, 1);
     assert!(pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0).end_right(KIND_POSITION_CLOSE, &tk, &st.stater_key, &st.outs, st.held), "the end the rule writes at a price a market");
@@ -2200,7 +2243,7 @@ fn legs_of_several_markets() {
     // reserve holds, so the note calls it, nothing paid first.
     let call_at = [P10 * 12 / 10, P10 * 25 / 10];
     let fb = coin(&w.b, 9_432);
-    let (b, st, tk, e) = eb::end_behind_at(&w.lib, &cpos, &w.script(cpos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_A, &call_at, T0, w.payer(&w.b, &fb)).expect("B's close at a price a market");
+    let (b, st, tk, e) = end_built(&w.lib, &cpos, &w.script(cpos.s.named("KpfBiStateBehind")), KIND_POSITION_CLOSE, SIDE_A, &call_at, T0, w.payer(&w.b, &fb)).expect("B's close at a price a market");
     let g = cpos.s.x.trace_without_at(&call_at, 0, T0).last().unwrap().gain;
     assert_eq!(e, cpos.s.end_of_gain(g, 0).unwrap(), "the end at each market's price");
     assert_eq!(e.note.asked, 45 * KAS, "B's gain: 20 KAS in the first market and 25 in the second");

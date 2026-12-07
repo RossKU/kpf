@@ -493,6 +493,15 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
     let mut unjudged = None;
     for (i, r) in tk.rows.iter().enumerate() {
         let Some(leg) = on.x.legs.get(i) else { break };
+        // (Item 5: at the committee's price where the loop holds it, exactly as its citation answers, for whoever
+        // states: `super::committee_price`.)
+        let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.x.a_key, &on.x.b_key, leg);
+        if let Ok(h) = super::committee_price(w, leg, st.t0) {
+            if !kpf_protocol::thin::price_right_stated(leg, r.a, h.price, on.x.t.g_bps, h.spread, up) {
+                return Ok(Some((2 * (i as i64 + 1), super::held_said(r.a, &h, on.x.t.g_bps, st.t0))));
+            }
+            continue;
+        }
         if log_of(w, &leg.market).is_none() {
             unjudged.get_or_insert(format!("the market {} has no log of its own (--feed-log MARKET=FILE): its leg is not judged (no blind dispute)", &to_hex(&leg.market)[..16]));
             continue;
@@ -502,10 +511,10 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
             continue;
         };
         // (Review IR4-2: for whoever states it, a key that is neither side's held to the spread on both sides.)
-        let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.x.a_key, &on.x.b_key, leg);
         if ls.iter().all(|l| super::beyond_stated(r.a, *l, on.x.t.g_bps, w.margin_bps, up)) {
             return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.x.t.g_bps, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|l| r.a > *l)), st.t0))));
         }
+        super::band_kept(w, st, &position_id(&on.x), 2 * (i as i64 + 1), r.a, &ls, leg, on.x.t.g_bps, up);
     }
     match unjudged {
         Some(x) => Err(x),
@@ -517,7 +526,7 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
 /// its answer chained on the dispute's output and change.
 #[allow(clippy::too_many_arguments)]
 fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l: &Loaded, on: &Either, st: &Statement, said: &[u8], note: &EitherNote, tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
-    let coin = coin_of(w, pool)?;
+    let coin = coin_for(w, pool, st.bond.saturating_add(DISPUTE_FEES))?;
     let lib = l.lib;
     // (Review IR3-4: a copy held by a waiting transaction is met at once: `point_sent`.)
     let made = |q: Pointed| either(EitherObj::Pointed { on: on.clone(), q, said: said.to_vec(), note: *note });
@@ -725,10 +734,24 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 let Some(tk) = PosWithdraw::read(said) else { continue };
                 let Some(landed) = en.l.f.daa else { continue };
                 let st = &q.st;
-                // ---- 5: a late dispute dismissed; a point nobody answered lapsed.
+                // ---- 5: a late dispute dismissed; a point nobody answered lapsed (items 6 and 14: at a time of the
+                // loop's own drawing within a dispute period after its period, at once where the watched side needs the
+                // position: its liquidation due, a called reserve's position, the funder short of the bonds).
                 let late = landed as i64 > st.last_dispute();
                 if late || landed as i64 + st.dispute_period <= now {
                     if keep {
+                        if !late {
+                            let at = super::lapse_at(&salt, q, landed as i64);
+                            let due = if called_of(on) { Some("a position of a called reserve the watched keys face is to be closed") } else { (w.jobs.contains(&"liquidate") && liquidation_due(w, on, en.l.f.amount as i64 - 2 * st.bond, now).ok().flatten().is_some()).then_some(super::LIQUIDATION_DUE) };
+                            let need = super::lapse_now(w, q, due, super::funder_short(w, pool, all));
+                            if now < at && need.is_none() {
+                                retry.push(at as u64);
+                                continue;
+                            }
+                            if let Some(why) = need {
+                                println!("lapse at once: {why} ({})", en.path);
+                            }
+                        }
                         let r = coin_of(w, pool).and_then(|c| {
                             let s = script(w, &en.l.lib, "KpfStmtDisputePoint", node)?;
                             let obj = OLive { daa: landed, ..live(&en.l, *q) };
@@ -753,12 +776,31 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     continue;
                 }
                 let mine = ours_stated(st);
-                // ---- 2, 3, 4 on a price (E1): answered with the committee's price note: RIGHT where the loop's funder
-                // stated it, WRONG where the loop judges it wrong (another's statement).
+                // (Items 4 and 9: a dispute none of the loop's own keys or funder sent; another's statement the loop
+                // judges right whole. A right point of a statement wrong elsewhere (a shield) is not answered right:
+                // unanswered it lapses, and the position comes back.)
+                let ours_disputed = w.me.contains(&q.disputer) || q.disputer == w.funder;
+                let verdict = if mine { Ok(None) } else { judged(w, on, st, &tk) };
+                let whole_right = matches!(verdict, Ok(None));
+                let allow = |right: bool| if right { !ours_disputed && (mine || whole_right) } else { !mine };
+                // ---- 2, 3, 4 on a price (E1, items 4, 5 and 9): answered with the committee's price note by the verdict
+                // of its citation: WRONG where the statement is another's; RIGHT where the dispute is not the loop's
+                // own and the statement is its funder's, or another's right whole (its own key holding it off).
                 if q.point != 0 && q.point % 2 == 0 {
-                    let judged_wrong = !mine && judged(w, on, st, &tk).ok().flatten().is_some_and(|(p, _)| p == q.point);
-                    if (mine && q.disputer != st.stater_key) || judged_wrong {
-                        match price_answer(w, node, pool, en, on, q, note, &tk) {
+                    let i = (q.point / 2) as usize;
+                    let (Some(leg), Some(row)) = (on.x.legs.get(i.wrapping_sub(1)), tk.rows.get(i.wrapping_sub(1))) else { continue };
+                    let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.x.a_key, &on.x.b_key, leg);
+                    let held = super::committee_price(w, leg, st.t0);
+                    let answering = match &held {
+                        Ok(h) => allow(kpf_protocol::thin::price_right_stated(leg, row.a, h.price, on.x.t.g_bps, h.spread, up)),
+                        // (No committee's price held: said where the loop would answer it.)
+                        Err(_) => (mine && !ours_disputed) || (!mine && matches!(&verdict, Ok(Some((p, _))) if *p == q.point)) || (!mine && !ours_disputed && whole_right && q.disputer == st.stater_key),
+                    };
+                    if answering {
+                        if !mine && q.disputer == st.stater_key {
+                            println!("the other side's own key disputes its price of {} (point {}): it holds the position off (item 9); answered by the committee's price note", en.path, q.point);
+                        }
+                        match held.and_then(|_| price_answer(w, node, pool, en, on, q, note, &tk, &allow)) {
                             Ok(said) => println!("{said}"),
                             Err(x) => {
                                 // (Told where no quorum's signatures are found, two rounds before the period ends at the
@@ -773,11 +815,12 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     continue;
                 }
                 // ---- 2, 3, 4 on a row (review IR1-2 b): judged exactly, answered WRONG where wrong and not the loop's
-                // own, RIGHT where it is the loop's funder's and right.
+                // own, RIGHT where the dispute is not the loop's own and the statement its funder's or right whole
+                // (item 9).
                 if q.point % 2 == 1 {
                     let built = coin_of(w, pool).and_then(|c| row_answer_built(w, node, &en.l.lib, &live(&en.l, *q), on, &tk, q.point, &c));
                     match built {
-                        Ok((_, right, _)) if (!right && !mine) || (right && mine && q.disputer != st.stater_key) => {
+                        Ok((_, right, _)) if allow(right) => {
                             if let Err(x) = answer_row(w, node, pool, &en.l.lib, live(&en.l, *q), on, note, &tk, q.point, false) {
                                 alarms.push(format!("the answer of {} was not sent: {x}", en.path));
                                 unfinished.push(format!("the answer of {}", en.path));
@@ -790,9 +833,13 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     continue;
                 }
                 // ---- 2, 3, 4: the end answered: the other side's wrong end (half its bond), the loop's own right one
-                // (review IR1-2 a: its funder's statements too).
+                // (review IR1-2 a: its funder's statements too), and (item 9) the other side's right end, its statement
+                // right whole, that a key not the loop's disputes (its own key holding the position off).
                 let right = on.end_right(st.kind, &tk, &st.stater_key, &st.outs, st.held);
-                if (!right && !mine) || (right && mine && q.disputer != st.stater_key) {
+                if allow(right) {
+                    if right && !mine {
+                        println!("a right end of the other side's is disputed by {} ({}): answered RIGHT (item 9)", if q.disputer == st.stater_key { "its own key, which holds the position off" } else { "another key" }, en.path);
+                    }
                     if let Err(x) = answer(w, node, pool, &en.l.lib, live(&en.l, *q), on, note, &tk, false) {
                         alarms.push(format!("the answer of {} was not sent: {x}", en.path));
                         unfinished.push(format!("the answer of {}", en.path));
@@ -891,76 +938,30 @@ pub(crate) fn shown_of(on: &Either) -> Vec<u8> {
 /// committee's price note of the leg's market at the statement's time. The note is a file of the loop's folder (`price
 /// note`, as `price write` writes it); where none is, the loop writes it from the members' signed prices of
 /// `--signed-prices DIR` (what `member run` writes: `price-T0-KEY.json`), attested on `--epoch-table FILE` of the
-/// leg's committee, where they reach a quorum. The answer cites the note once its transaction is in a block (the
-/// citation reads the chain block that accepted it: with `--node`), RIGHT or WRONG by the citation's own spread. `Err`:
+/// leg's committee, where they reach a quorum (`super::cited_for`, shared with the form of both margins). The answer
+/// cites the note once its transaction is in a block (the citation reads the chain block that accepted it: with
+/// `--node`), RIGHT or WRONG by the citation's own spread, and is sent only where `allow` takes that verdict. `Err`:
 /// why it is not answered this round.
 #[allow(clippy::too_many_arguments)]
-fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, on: &Either, q: &Pointed, note: &EitherNote, tk: &PosWithdraw) -> R<String> {
+fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, on: &Either, q: &Pointed, note: &EitherNote, tk: &PosWithdraw, allow: &dyn Fn(bool) -> bool) -> R<String> {
     let st = q.st;
     let i = (q.point / 2) as usize;
     let leg = *on.x.legs.get(i.wrapping_sub(1)).ok_or("the point is no leg's price")?;
     let lib = en.l.lib;
-    if let Some(path) = note_in(w, &lib, &leg.market, st.t0) {
-        let Some(n) = node.as_mut() else {
-            return Err(format!("the committee's price note {path} is in the folder; its citation reads the chain block that accepted it (give --node)"));
-        };
-        let (cited, commit) = crate::ncmds::cited_of(&path, n)?;
-        kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
-        let copy = crate::ncmds::copy_at(&lib, "KpfPriceCite", node, w.net, &[])?;
-        let name = eb::price_twin_of(on, i - 1);
-        let s = script(w, &lib, name, node)?;
-        let coin = coin_of(w, pool)?;
-        let (b, right) = eb::answer_price_behind(&lib, &live(&en.l, *q), on, tk, &s, (&copy, &cited), w.funder, payer(w, &coin), None).map_err(e)?;
-        let made = if right { EitherObj::Statement { on: on.clone(), st: st.again(), said: tk.said(), note: *note } } else { EitherObj::Position(on.clone()) };
-        send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + st.dispute_period)), &lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
-        return Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, q.point, st.t0, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" }));
-    }
-    // No note yet: written from the members' signed prices.
-    let dir = w.a.get("signed-prices").ok_or("no committee's price note of the leg's market at its time is in the folder, and no --signed-prices DIR to write one from (the members' signed prices, as `member run` writes them)")?;
-    let signed: Vec<kpf_protocol::committee::SignedPrice> = std::fs::read_dir(dir).map_err(|x| format!("--signed-prices {dir}: {x}"))?.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(".json")).filter_map(|p| crate::ccmds::price_from(&p, &leg.committee, &leg.market).ok()).filter(|t| t.t0 == st.t0).collect();
-    if signed.is_empty() {
-        return Err(format!("no member's signed price of the market {} at DAA {} is in --signed-prices {dir}", &to_hex(&leg.market)[..16], st.t0));
-    }
-    let mut table = None;
-    for f in w.a.all("epoch-table") {
-        let mut b = w.a.with_only(&["node", "network"]);
-        b.set("epoch-table", f);
-        if let Ok(t) = crate::ccmds::epoch_table_of(&b, "epoch-table", node, w.net) {
-            if t.id.map(|h| h.as_bytes()) == Some(leg.committee) {
-                table = Some(t);
-            }
-        }
-    }
-    let table = table.ok_or("no --epoch-table FILE of the leg's committee: the members' signed prices are attested on it")?;
-    let att = kpf_protocol::committee::Attestation::collect(&table.s, &leg.committee, &leg.market, st.t0, &signed).map_err(|x| format!("the members' signed prices of DAA {} reach no quorum: {x}", st.t0))?;
-    let s = script(w, &lib, "KpfPriceWrite", node)?;
-    let coin = coin_of(w, pool)?;
-    let (b, nt) = kpf_protocol::thin_build::price_write(&lib, &s, (&table, &att), w.funder, payer(w, &coin)).map_err(e)?;
-    let from = match node.as_mut() {
-        Some(n) => {
-            let mut h = n.dag()?.1;
-            for _ in 0..30 {
-                let (b, _) = n.block(&h, false)?;
-                h = b.get("verboseData").and_then(|v| v.get("selectedParentHash")).and_then(serde_json::Value::as_str).ok_or("a block without its selected parent")?.to_string();
-            }
-            h
-        }
-        None => String::new(),
+    let (copy, cited) = match super::cited_for(w, node, pool, &lib, &leg, st.t0, &en.path)? {
+        Ok(c) => c,
+        Err(said) => return Ok(said),
     };
-    let sg = send(w, node, "price write", b, None, &lib, &[Made2::Script(1, "KpfPriceWrite")])?;
-    let tag: String = sg.tx.id().to_string().chars().take(8).collect();
-    let v = serde_json::json!({ "kind": "price note", "library": to_hex(&lib), "txid": sg.tx.id().to_string(), "from": from, "committee": to_hex(&nt.committee), "market": to_hex(&nt.market), "t0": nt.t0, "price": nt.price, "spreadBps": nt.spread_bps, "owner": to_hex(&nt.owner) });
-    let p = w.dir.join(format!("{tag}-note.json"));
-    crate::files::write_json(&p, &v)?;
-    Ok(format!("price write: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), from {} member(s)' signed prices; its note {} is cited in a round once it is in a block, and the disputed price of {} answered by it", &to_hex(&nt.market)[..16], nt.t0, fmt_kas(nt.price as i128), nt.spread_bps, att.bits.count_ones(), p.display(), en.path))
-}
-
-/// The committee's price note of `market` at `t0` under the library `lib` among the folder's files, if one is there.
-fn note_in(w: &Watch, lib: &[u8; 32], market: &[u8; 32], t0: i64) -> Option<String> {
-    let rd = std::fs::read_dir(&w.dir).ok()?;
-    rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with("-note.json")).find(|p| {
-        crate::files::read_json(p).is_ok_and(|v| v.get("kind").and_then(serde_json::Value::as_str) == Some("price note") && v.get("market").and_then(serde_json::Value::as_str) == Some(&to_hex(market)) && v.get("library").and_then(serde_json::Value::as_str) == Some(&to_hex(lib)) && v.get("t0").and_then(serde_json::Value::as_i64) == Some(t0))
-    })
+    let name = eb::price_twin_of(on, i - 1);
+    let s = script(w, &lib, name, node)?;
+    let coin = coin_of(w, pool)?;
+    let (b, right) = eb::answer_price_behind(&lib, &live(&en.l, *q), on, tk, &s, (&copy, &cited), w.funder, payer(w, &coin), None).map_err(e)?;
+    if !allow(right) {
+        return Err(format!("the committee's price note answers it {}, which is not the loop's to send", if right { "RIGHT" } else { "WRONG" }));
+    }
+    let made = if right { EitherObj::Statement { on: on.clone(), st: st.again(), said: tk.said(), note: *note } } else { EitherObj::Position(on.clone()) };
+    send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + st.dispute_period)), &lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
+    Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, q.point, st.t0, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" }))
 }
 
 // ---------------------------------------------------------------- a called reserve: the loop
@@ -1096,7 +1097,7 @@ fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now
     // (Review IR4-5: a side's own close shows the reserve its note asks, where the folder holds it and it is not the
     // side's own, so that its bond counts no more of the ask than that reserve holds.)
     let kc = kpf_protocol::bilateral::KIND_POSITION_CLOSE;
-    let shown = if own { p.ends_by(kc, side, &prices, t0, held).ok().map(|(_, _, e)| e.note.side).filter(|ns| *ns != side && p.behind(*ns)).and_then(|ns| reserve_in(all, &p.sid_of(ns))) } else { None };
+    let shown = if own { p.end_note(kc, side, &prices, t0, held).ok().map(|n| n.side).filter(|ns| *ns != side && p.behind(*ns)).and_then(|ns| reserve_in(all, &p.sid_of(ns))) } else { None };
     let end = match (&shown, own) {
         (Some((_, rs, _)), true) => p.ends_by_shown(kc, side, &prices, t0, held, rs),
         (None, true) => p.ends_by(kc, side, &prices, t0, held),
@@ -1165,26 +1166,36 @@ thread_local! {
     static CALLED: std::cell::RefCell<HashSet<[u8; 32]>> = std::cell::RefCell::new(HashSet::new());
 }
 
-/// Duty 6 on a position of this form: the other side, in the position, liquidated where it stands below its
-/// maintenance less the tolerance at the newest grid reading of its market (its whole gain counted), and the watched
-/// side's own time passed (`position liquidate`, the watched side's key).
-fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
-    let Some(mine) = [SIDE_A, SIDE_B].into_iter().find(|s| p.x.key_of(*s).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k))) else { return Ok(()) };
+/// Duty 6's test, and items 6 and 14's (a disputed point lapsed at once where it is due): where the participant's own
+/// loop liquidates the other side of `p`, in the position and holding `held`, at the newest grid reading of its markets
+/// moved against the liquidator (E5), its own time passed: its side, the other, the reading's time, the first leg's
+/// reading and the prices stated. `Ok(None)`: not due, or not this loop's; `Err`: a market with no reading of the time.
+type Due = (i64, i64, i64, i64, Vec<i64>);
+fn liquidation_due(w: &Watch, p: &Either, held: i64, now: i64) -> R<Option<Due>> {
+    let Some(mine) = [SIDE_A, SIDE_B].into_iter().find(|s| p.x.key_of(*s).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k))) else { return Ok(None) };
     let other = 3 - mine;
     if p.behind(other) {
-        return Ok(());
+        return Ok(None);
     }
     // (A price a leg, each its market's reading of the one grid time, never of another: review T42-8.)
-    let Some((t0, prices)) = prices_at(w, p)? else { return Ok(()) };
+    let Some((t0, prices)) = prices_at(w, p)? else { return Ok(None) };
     let price = prices[0];
     // (E5: each price moved against the liquidator, its stater: `shade`.)
     let prices: Vec<i64> = p.x.legs.iter().zip(&prices).map(|(l, x)| shade(*x, kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, l, p.x.t.g_bps)).collect();
     if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(mine).unwrap_or(0) {
-        return Ok(());
+        return Ok(None);
     }
-    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, en.l.f.amount as i64).is_err() {
-        return Ok(());
+    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, held).is_err() {
+        return Ok(None);
     }
+    Ok(Some((mine, other, t0, price, prices)))
+}
+
+/// Duty 6 on a position of this form: the other side, in the position, liquidated where it stands below its
+/// maintenance less the tolerance at the newest grid reading of its market (its whole gain counted), and the watched
+/// side's own time passed (`position liquidate`, the watched side's key).
+fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
+    let Some((mine, other, t0, price, prices)) = liquidation_due(w, p, en.l.f.amount as i64, now)? else { return Ok(()) };
     if p.x.bond_of(mine) > w.bond_max.get() {
         return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(p.x.bond_of(mine) as i128)));
     }
@@ -1271,12 +1282,18 @@ mod tests {
         // (The lie asks A's reserve, not the stater's: its bond takes the ask, docs/DESIGN-IR-CORRECTIONS.md E2.)
         let st = Statement { outs: Outs::of(&entries).expect("entries"), bond: x.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, lie_note.side, lie_note.asked, &xk(&b)), ..right };
         assert_eq!(st.bond, 6 * KAS);
-        let bt = eb::state_behind(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), lie_note.side, lie_note.asked, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
+        // (Review IR5-3: the lie asks A's reserve more than the position holds: unshown it is refused, and it shows it.)
+        let unshown = eb::state_behind(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), lie_note.side, lie_note.asked, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
+        let su = unshown.sign(&keys).expect("signed");
+        assert!(!kpf_protocol::verify::verify(&su.tx, &su.entries).is_ok(), "KpfBiStateBehind refuses the lie unshown");
+        let r_on = OLive { value: (r.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: r, id: Some(id), op: op(601), daa: 6_000 };
+        let bt = eb::state_behind_shown(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), lie_note.side, lie_note.asked, Some(&r_on), payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
         let sg = bt.sign(&keys).expect("signed");
-        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfBiStateBehind takes the lie");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "KpfBiStateBehind takes the lie showing A's reserve");
         // The reader: the statement and its note, from the arguments the copy showed.
         let l = Loaded { f: crate::files::ObjFile { op: p_on.op, amount: p_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &x.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Position(x.clone())), v: serde_json::json!({}) };
-        let made = made_of(&sg.tx, &l, &[], &[]).expect("its spender is read");
+        let lr = Loaded { f: crate::files::ObjFile { op: r_on.op, amount: r_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &r.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [0x31; 32] }), v: serde_json::json!({}) };
+        let made: Vec<(usize, BilateralObj)> = made_of(&sg.tx, &l, &[&lr], &[]).expect("its spender is read").into_iter().filter(|(_, o)| !matches!(o, BilateralObj::Either(EitherObj::Reserve { .. }))).collect();
         let (on, read, note) = match &made[..] {
             [(0, BilateralObj::Either(EitherObj::Statement { on, st, note, .. }))] => (on.clone(), *st, *note),
             o => panic!("the statement at output 0, not {o:?}"),
@@ -1461,7 +1478,8 @@ mod tests {
         // A note of B's gain of 50 KAS (its end written by hand, as an end at 5 KAS writes it): A's reserve of 12 KAS
         // cannot pay it, and is called by it.
         let p5 = P10 / 2;
-        let (_, _, en) = x.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[p5], T0, x.pot()).expect("B's close at 5");
+        // (Review IR5-3: B's close asks A's reserve more than the position holds: it shows that reserve.)
+        let (_, _, en) = x.ends_by_shown(KIND_POSITION_CLOSE, SIDE_B, &[p5], T0, x.pot(), &r1).expect("B's close at 5");
         assert_eq!(en.note.asked, 50 * KAS);
         let n_on = OLive { value: en.note_value as u64, s: en.note, id: Some(id), op: op(701), daa: 6_000 };
         let (b1, ap) = eb::apply_behind(&lib, &r_on, &n_on, &x.x.legs, &script("KpfResApplyLeftBilateral"), payer(xk(&f), &[coin(xk(&f), 2)])).expect("the note applied");

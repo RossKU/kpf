@@ -210,7 +210,7 @@ fn a_lie_on_a_position_with_a_side_behind_is_read_from_the_chain_and_disputed() 
     assert_eq!(stated.len(), 1, "the lie, rebuilt: {stated:?}");
     assert_eq!(files(&format!("{d2}/spent"), "either-order").len(), 2);
     assert_eq!(files(&format!("{d2}/spent"), "either-position").len(), 1);
-    assert_eq!(files(&format!("{d2}/spent"), "either-reserve").len(), 1, "the reserve as opened");
+    assert_eq!(files(&format!("{d2}/spent"), "either-reserve").len(), 2, "the reserve as opened, and after its take (B's close shows it and writes it again as it was: review IR5-3)");
     let trades = std::fs::read_to_string(format!("{d2}/trades.jsonl")).unwrap();
     assert_eq!(trades.lines().count(), 1, "{trades}");
     // A's delegate, begun from the Indexer's folder, at DAA 31,020: the close is WRONG at its price; disputed.
@@ -239,7 +239,9 @@ fn a_lie_on_a_position_with_a_side_behind_is_read_from_the_chain_and_disputed() 
     for f in files(&w, "either-statement") {
         std::fs::rename(&f, format!("{w}/spent/{}", PathBuf::from(&f).file_name().unwrap().to_string_lossy())).unwrap();
     }
-    let out = round(&h, &a, "31700", None);
+    // (Items 6 and 14 of docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool's open items": lapsed at a time of the
+    // loop's own drawing within a dispute period after its period, 31,630: by 32,230.)
+    let out = round(&h, &a, "32230", None);
     assert!(out.contains("lapse: nobody answered the point 2"), "{out}");
     let again = files(&format!("{w}/dry-run"), "either-position");
     assert_eq!(again.len(), 1, "the position again: {out}");
@@ -252,7 +254,7 @@ fn a_lie_on_a_position_with_a_side_behind_is_read_from_the_chain_and_disputed() 
         std::fs::write(&p, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         p
     };
-    let pos2 = landed_at(&again[0], 31_710, &h.p(""));
+    let pos2 = landed_at(&again[0], 32_240, &h.p(""));
     let (d, out) = h.build(&b, &["position", "close", "--position", &pos2, "--side", "b", "--price", "9", "--t0", "33700", "--script", &state_copy]);
     assert!(out.contains("the end at 9 KAS"), "{out}");
     let st2 = h.obj(&d, "either-statement", 33_710);
@@ -804,13 +806,16 @@ fn b_folder(k: &Called) -> String {
 /// 13 (its note asks R 900 KAS, which would take nearly all R holds from B). B's delegate runs from its own folder (its
 /// claim and R alone) with the registry's folder as `--sync-dir`: its first round learns C's statement (a position
 /// naming a called reserve B is owed by); its second disputes its price, with no `--bond-max` (the statement's bond of
-/// 180 KAS, a fifth of its ask, counted: E2). Before, nothing of C's was ever learnt, and the lie stood.
+/// 5.16 KAS: a fifth of its ask, E2, counted no further than R holds, as C's close shows R, review IR5-3). Before,
+/// nothing of C's was ever learnt, and the lie stood.
 #[test]
 fn a_claimants_loop_from_its_own_folder_disputes_a_close() {
     let mut k = called("own-lie");
     let s = |k: &Called, name: &str| k.h.obj(&k.lib.dir, &format!("script-{name}"), 30_050);
     let (d, out) = k.h.build(&k.c, &["position", "close", "--position", &k.c_pos, "--side", "a", "--price", "100", "--t0", "31800", "--script", &s(&k, "KpfBiStateBehind")]);
-    assert!(out.contains("asks 900 KAS") && out.contains("its bond 180 KAS"), "the bond said before signing: {out}");
+    // (Review IR5-3: the close asks R more than the position holds, so it shows R, found beside the position's file: its
+    // bond counts no more than R's 25.8 KAS, 5.16 KAS, where it staked 180 unshown.)
+    assert!(out.contains("asks 900 KAS") && out.contains("its bond 5.16 KAS"), "the bond said before signing: {out}");
     k.ch.block(31_810, vec![tx_in(&d)]);
     let w = b_folder(&k);
     let out1 = k.h.p("b-out1");

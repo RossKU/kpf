@@ -25,10 +25,14 @@ close is counted where the note's reserve is not its stater's own (the stater ma
 posts the bond the change names, as before. An honest winner posts the larger bond for about one dispute period and the
 max delay, and has it back when the statement is applied.
 **What the reserve holds** (rebuild C, review IR4-5): where the reserve the note asks is shown, the ask counts no more
-than that reserve holds (its 67..75), the most its note can be paid. Anyone's close shows the side's called reserve
-(capped where it is the note's); a side's own statement may show the note's reserve (`who` at places 1 and 2, called
-or not, of a bilateral registry, written again as it was). A true close asking 100 KAS of a reserve of 10 stakes 2 KAS
-showing it, 20 not.
+than that reserve holds when the statement lands (its 67..75; coins that come into it before the note is applied may
+pay the note more: told). Anyone's close shows the side's called reserve (capped where it is the note's; where its note
+asks the other side's reserve, the whole ask counts). **A side's own statement shows the note's reserve** (`who` at
+places 1 and 2, called or not, of a bilateral registry, written again as it was: no script reads an output it does not
+spend) wherever its note asks that reserve more than the position holds and the ask would raise the bond (review IR5-3);
+otherwise it may. So no stater chooses a bond beyond twice the rate of the greatest of the lesser margin, the counter
+margin asked, what the position holds and what the reserve holds. A true close asking 100 KAS of a reserve of 10 stakes 2
+KAS showing it, and is refused unshown; a lie at the limit asking 900 KAS of a reserve of 20 stakes 4 KAS.
 
 **The outputs are rebuilt, not chosen.** One or two entries. The first is flag 0, the note of kind 33 rebuilt from the
 position: the id of side `ns` (behind), the root of the legs, side `ns`, payee the other side's id, key the other side's
@@ -36,5 +40,6 @@ key, asking `asked`; the second, where there is one, flag 1 to the key of a side
 can misstate an amount, never who is paid nor which reserve pays. A position of several markets is stated at a price a
 leg, each its market's at `t0`; each row is answered against its leg's market.
 
-**Sizes and stack.** `KpfBiStateBehind` 2,139 bytes (2,025 before the reserve a side's own statement shows; 1,964 before
-E2; 1,688 before anyone's close), 126 of 244 (123); `KpfBiStateLegsBehind` 2,151 (2,040; 1,979; 1,701), 128 (125).
+**Sizes and stack.** `KpfBiStateBehind` 2,157 bytes (2,139 before review IR5's corrections; 2,025 before the reserve a
+side's own statement shows; 1,964 before E2; 1,688 before anyone's close), 126 of 244 (126); `KpfBiStateLegsBehind`
+2,169 (2,151; 2,040; 1,979; 1,701), 128 as before (not run again apart).
