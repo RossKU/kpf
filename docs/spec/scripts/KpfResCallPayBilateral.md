@@ -50,6 +50,14 @@ by age: its key ends it. **What is written off is counted apart** (28..36 of the
 The payment that makes what was paid and written off equal what is owed ends the call, rows open or not: not called,
 owing nothing, its counts and 37..53 nothing; what is left is the owner's.
 
+**A claim's root** (review IR8-1, IR8-2). The claim shown is a note of this form, as an end note is; what tells them
+apart is the root. A payer writes a claim's root as its floor (0..8), its mark (8), the call count (16..24), and nothing
+at 9..16 and 24..32; an end note's root is the chain of its legs, a hash. The pay holds the claim's root, and the
+counter claim's of a sweep by age, to those fifteen bytes of nothing (`claimRoot`), which a hash is once in 2^120. So a
+note a leg left reaches the reserve by the payer alone: its floor at once, its rest a claim. Before (`362f527`), an end
+note shown here was paid as a claim counted whole (its bytes 8..16 read as the mark): its whole ask at once, ahead of
+every claim, its legs never leaving the rows; and an end note of the payee passed as its claim to the reserve.
+
 **Brought back** (`KpfResWithdrawBilateral.back`). Anyone, signing nothing: a called reserve of which no share was paid
 and nothing written off, holding at least what its claims ask and its floors, is not called again; its claims then
 count whole (45..53 what it owes, 37..45 nothing, the call count at 61..69 one more) and are paid whole by the payer.
@@ -68,6 +76,6 @@ own 0.2 KAS, beside those later shares, which are its owner's at a call's end as
 its key with its part. To close a ring by the script asks every reserve of it and every claim of it shown (six objects
 for three), two copies at once, and its owners' counts each held to its claim: not built.
 
-**Sizes and stack.** `KpfResCallPayBilateral` 3,095 bytes (2,181 before rebuild D; 1,863 before the payee's claim shown;
-1,843 before the sweep by age; 1,710 before the sweep and the end), 159 of 244 at its deepest in `auditIR7_rebuildD.rs`
-(134).
+**Sizes and stack.** `KpfResCallPayBilateral` 3,148 bytes (3,095 before review IR8's claim root; 2,181 before rebuild D;
+1,863 before the payee's claim shown; 1,843 before the sweep by age; 1,710 before the sweep and the end), 162 of 244 at
+its deepest in `auditIR8_rebuildD.rs` (159 before).

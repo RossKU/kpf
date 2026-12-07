@@ -2574,6 +2574,14 @@ pub fn position_open(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Po
     if a.reserve != Some(crate::reserve::reserve_sid(&seed, &committee, &a.terms(), &a.periods())) {
         return invalid("a reserve-backed position has its reserve's terms, max delay, dispute period and bond rate: the reserve's id is of them, of its committee and of its opening (the seed)");
     }
+    if a.dispute_period == 0 {
+        return invalid("a reserve-backed position of 171 bytes has a dispute period: a reserve of none is of a bilateral registry, and backs no such position (review IR8-3)");
+    }
+    position_open_as(lib, anchor, script, a, seed, committee, p)
+}
+
+/// As `position_open`, the position as it is given (for whoever tests what the script refuses).
+pub fn position_open_as(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, a: &Position, seed: [u8; 32], committee: [u8; 32], p: Payer) -> Result<OBuilt> {
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let mut args = slot_head();
     args.extend([bv(a.terms()), bv(a.moving()), bv(seed.to_vec()), bv(committee.to_vec()), Arg::Sig(a.a_key), Arg::Sig(a.b_key)]);
@@ -3006,6 +3014,9 @@ pub fn open_leg_state_fee(lib: &[u8; 32], position: &OLive<Position>, reserve: &
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub fn open_leg_state_until(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, script: &LibScript, seed: [u8; 32], leg: crate::cross::XLeg, unit: i64, end: i64, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve)> {
     let s = &reserve.s;
+    if s.dispute_period == 0 {
+        return invalid("a reserve of a bilateral registry (a dispute period of nothing) takes no leg of a position of 171 bytes (review IR8-3)");
+    }
     if !s.of_committee(&seed, &leg) {
         return invalid("the leg is not of the reserve's committee (the reserve's id is the hash of its opening, its committee, and the terms and periods of its positions)");
     }
@@ -3064,6 +3075,9 @@ pub fn open_leg_state_as(lib: &[u8; 32], position: &OLive<Position>, reserve: &O
 #[allow(clippy::too_many_arguments)]
 pub fn open_leg_option_state(lib: &[u8; 32], position: &OLive<Position>, reserve: &OLive<crate::reserve::Reserve>, ledger: &crate::ledger::Ledger, script: &LibScript, seed: [u8; 32], committee: [u8; 32], leg: crate::cross::XLeg, more: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, crate::backed::CEnterSaid, crate::backed::Marked, Position, crate::reserve::Reserve, crate::ledger::Ledger)> {
     let s = &reserve.s;
+    if s.dispute_period == 0 {
+        return invalid("a reserve of a bilateral registry (a dispute period of nothing) takes no leg of a position of 171 bytes (review IR8-3)");
+    }
     if s.sid != crate::reserve::reserve_sid(&seed, &committee, &s.terms(), &s.moving()[93..120]) {
         return invalid("the committee given is not the reserve's (the reserve's id is the hash of its opening, its committee, and the terms and periods of its positions)");
     }

@@ -78,6 +78,12 @@ i9(N))`, show the three numbers to the payers and the call's pay, and recompute 
 scripts). The model's `share_of_claim` already refuses a note that is not a claim, so the builders follow; add a test
 that shows an end note refused at the script.
 
+**As corrected** (7 December 2026; `docs/DESIGN-RESERVE-SOUND.md`, "As built, the corrections of review IR8"):
+`KpfResCallPayBilateral` holds `croot` to a claim's (`claimRoot`: bytes 9..16 and 24..32 nothing, as a payer writes it;
+a chain of legs is so once in 2^120, not 2^64), 3,095 to 3,148 bytes; `EitherNote::is_claim` reads the same. Both
+books above refused at the engine; the payer's path pays A 30 and C and D the same multiple of their floors
+(`ir8_1_end_note_refused_as_a_claim`, `ir8_1_call_not_ended_early_the_claim_paid`).
+
 ## IR8-2 (low): the counter claim of an aged sweep is not held to be a claim
 
 **Where.** `KpfResCallPayBilateral.sil` 245: the payee's claim to R, shown at place 2 for a sweep at thirty days while
@@ -92,6 +98,10 @@ moved, before R_C pays; what R_C pays then goes to R_A's other claims or, at the
 notes and R_A untouched thirty days.
 
 **Correction.** As IR8-1: the counter's root held to be a claim's.
+
+**As corrected** (7 December 2026): `droot` held by the same `claimRoot`, in the same 3,148 bytes. An end note of the
+payee shown at place 2 refused at the engine; the payee's real claim still lets the claim be swept at thirty days
+(`ir8_2_an_end_note_refused_as_the_counter_claim`).
 
 ## IR8-3 (medium): the 171 family's opening of a leg takes a reserve of this form
 
@@ -126,6 +136,20 @@ unless such a payer runs.
 `require(mv.slice(103, 111) != z8)` (a reserve-backed position is answered by statements, which ask 600 DAA), and the same test of `sm.slice(103, 111)` in `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` (about 12 bytes
 each). Then run every 171 script of the library on a reserve of this form in one test, as review T39-5 did for
 `KpfBackedDeposit`, and list the ones that still take it.
+
+**As corrected** (7 December 2026): `KpfBackedOpen` refuses a dispute period of nothing (684 to 697 bytes);
+`KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a reserve whose dispute period is nothing (3,342 to 3,355; 4,421
+to 4,434), the builders too. Both doors refused at the engine; a reserve of `KpfResOpen` (600 DAA) still opens a
+position and takes its leg (`ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form`,
+`ir8_3_a_171_reserve_still_opens_a_position_and_a_leg`). The exit, traced (reading): before this, a coin could leave R
+through `F`. The kind-10 statement on a position of a dispute period of nothing stood at once (`KpfStmtApply` asks
+`ageb` of the period), undisputed, and its first output writes any state under the registry's id: a ledger note of tag
+6 of the 171 leg asking all R holds, which `KpfResApplyLeft` pays `min(ask, held)` with no regard to `F`, or a note
+of this form of an honest side's leg, whose floor the payer pays at once out of `F`. The id of a position holds its
+periods, so no position of 171 bytes names R now. The other 171 scripts were read, not run, on such a reserve: those
+of option rows and expiries ask a path to a tree root at 36..69, which R's level root is not; `KpfStmtState` asks
+600 DAA; the payers, voids, IOUs, marks and calls of the 171 family ask an object only a 171 position or statement of R
+writes. `KpfBackedDeposit` still takes it, as designed (the owner's addition; review T39-5).
 
 ---
 
@@ -186,5 +210,10 @@ succeeds at the engine.
   A's claim counted whole then spent by the payer with nothing paid.
 - `ir8_3_a_171_leg_enters_a_reserve_of_this_form_with_no_floor`: IR8-3, the 171 opening and entry taken at the engine.
 
-Run: `cargo test -p kpf-protocol --test auditIR8_rebuildD --jobs 2 -- --nocapture`: 3 passed, 0 failed (about 20 s). Deepest stacks
+Run: `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR8_rebuildD -- --nocapture`: 3 passed, 0 failed (about 20 s). Deepest stacks
 measured here: `KpfResTakeLeg` 163, `KpfResApplyLeftBilateral` 138, `KpfOrderMatchBehind` 128 of 244.
+
+**As corrected** (7 December 2026): the three tests are turned, each passing where the engine refuses the attack beside
+the honest path it still takes: `ir8_1_end_note_refused_as_a_claim`, `ir8_1_call_not_ended_early_the_claim_paid`,
+`ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form`; two are added, `ir8_2_an_end_note_refused_as_the_counter_claim`
+and `ir8_3_a_171_reserve_still_opens_a_position_and_a_leg`. Run: 5 passed, 0 failed (about 25 s).

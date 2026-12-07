@@ -685,8 +685,10 @@ pub fn level_root(eu: i64, cr: i64, calls: i64) -> [u8; 32] {
 }
 
 /// The root of a claim of rebuild D (a note with no leg): its floor `e` (the floors of the legs whose note wrote it),
-/// whether it is counted whole (`capped`), the reserve's call count at its writing, and eight bytes of nothing. A chain of
-/// legs ends in eight bytes of nothing only by chance (one in 2^64): so `EitherNote::is_claim` reads them.
+/// whether it is counted whole (`capped`), the reserve's call count at its writing, and eight bytes of nothing. Its mark
+/// is one byte and the seven after it nothing. A chain of legs, a hash, has nothing at those fifteen bytes once in 2^120:
+/// so `EitherNote::is_claim` reads them, as `KpfResCallPayBilateral` does of the claim and of the counter claim (review
+/// IR8-1, IR8-2).
 pub fn claim_root(e: i64, capped: bool, calls: i64) -> [u8; 32] {
     let mut r = [0u8; 32];
     r[0..8].copy_from_slice(&sm8(e));
@@ -942,9 +944,10 @@ impl EitherNote {
     }
 
     /// A note with no leg: a claim (its root `claim_root`: a floor, a mark, a call count and eight bytes of nothing), or
-    /// coins brought to a reserve (its root nothing). A chain of legs ends in eight bytes of nothing only by chance.
+    /// coins brought to a reserve (its root nothing). Read as `KpfResCallPayBilateral` reads it: the root's bytes 9..16
+    /// and 24..32 nothing, which a chain of legs is once in 2^120 (review IR8-1).
     pub fn is_claim(&self) -> bool {
-        self.root[24..32] == [0u8; 8]
+        self.root[9..16] == [0u8; 7] && self.root[24..32] == [0u8; 8]
     }
 }
 

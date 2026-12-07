@@ -117,9 +117,13 @@ contract KpfBackedOpen(int init_version) {
         // terms, max delay, dispute period and bond rate of every position
         // under it. A position with a dispute period of its own would settle
         // what nobody had the time to dispute. A position with terms of its own
-        // would be answered within them.
+        // would be answered within them. The dispute period is not nothing.
+        // A reserve of a dispute period of nothing is one of a bilateral
+        // registry, which backs no position of 171 bytes. And a statement on a
+        // position with none would stand at once, undisputed.
         require(mv.slice(138, 139) == byte[](0x20));
         require(mv.slice(139, 171) == byte[](blake2b(byte[](seed) + byte[](committee) + byte[](terms) + mv.slice(93, 120))));
+        require(mv.slice(103, 111) != byte[](0 as byte[8]));
 
         // The coins. Side A's margin is not below zero and at most
         // MARGIN_MAX.

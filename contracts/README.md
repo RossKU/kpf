@@ -175,7 +175,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiNetHoldingFeeBehind.sil` | 4,547 | KpfBiNetHoldingFeeBehind is KpfBiNetBehind of a position of 249 bytes under the flag of a holding fee: two legs of opposite directions are set off by the smaller's size, each piece at its entry with its fee and clock, and the fees of the units that cancel are paid at the net as KpfBiNetHoldingFee pays them. |
 | `KpfBiHandOverBehind.sil` | 2,705 | KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer in the position, the leaver in the position or behind a reserve of its own. |
 | `KpfOfferTakeBehind.sil` | 3,069 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver in the position or behind a reserve of its own, the newcomer in the position; the side that stays signs where the side's backing changes. |
-| `KpfResCallPayBilateral.sil` | 3,095 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its part as due: what it asks where it is counted whole, else the same multiple of its floor as every other claim not counted whole, never more than it asks, never first come; the last claim paid or ended ends the call. |
+| `KpfResCallPayBilateral.sil` | 3,148 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its part as due: what it asks where it is counted whole, else the same multiple of its floor as every other claim not counted whole, never more than it asks, never first come; the last claim paid or ended ends the call. |
 
 ### The earlier family, side B always behind a reserve (58)
 
@@ -195,9 +195,9 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBackedHandOver.sil` | 614 | KpfBackedHandOver hands a reserve-backed position to another key. |
 | `KpfBackedMerge.sil` | 1,625 | KpfBackedMerge makes one reserve-backed position of two reserve-backed positions of one side A under one reserve. |
 | `KpfBackedNet.sil` | 2,400 | KpfBackedNet makes two futures legs of a reserve-backed position one. |
-| `KpfBackedOpen.sil` | 684 | KpfBackedOpen opens a reserve-backed position through an anchor of the registry. |
-| `KpfBackedOpenLeg.sil` | 3,342 | KpfBackedOpenLeg states the opening of a leg into a reserve-backed position, a statement of kind 10. |
-| `KpfBackedOpenLegOption.sil` | 4,421 | KpfBackedOpenLegOption states the opening of a leg with an expiry, an option leg, in a reserve-backed position. |
+| `KpfBackedOpen.sil` | 697 | KpfBackedOpen opens a reserve-backed position through an anchor of the registry. |
+| `KpfBackedOpenLeg.sil` | 3,355 | KpfBackedOpenLeg states the opening of a leg into a reserve-backed position, a statement of kind 10. |
+| `KpfBackedOpenLegOption.sil` | 4,434 | KpfBackedOpenLegOption states the opening of a leg with an expiry, an option leg, in a reserve-backed position. |
 | `KpfBackedPayOwed.sil` | 1,154 | KpfBackedPayOwed pays what a reserve-backed position owes its reserve, and applies that payment to the reserve. |
 | `KpfBackedPayVaultNote.sil` | 955 | KpfBackedPayVaultNote pays a vault note. |
 | `KpfBidCancel.sil` | 571 | KpfBidCancel withdraws a bid. |

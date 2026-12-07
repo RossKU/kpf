@@ -64,3 +64,5 @@ The same as in KpfBackedOpenLeg: see `docs/spec/scripts/KpfBackedOpenLeg.md`.
   review T16, Z9.
 - The reserve's time and the entries of times ahead of the chain: reviews 56 and 57, F100, F103.
 - A note's least at the least, as a reserve-backed position's other statements: review 56, F100, F102.
+- The reserve's dispute period is not nothing: a reserve of a bilateral registry is refused, as in
+  KpfBackedOpenLeg. Its ledger's 36..69 is no tree of option rows either. Review IR8-3.

@@ -1,5 +1,6 @@
-//! Review IR8 of rebuild D (commit 362f527): the engine's verdict on the attacks the review found or ruled out.
-//! A test that shows an attack passes when the attack succeeds at the engine. Each runs real transactions through the
+//! Review IR8 of rebuild D (commit 362f527): the engine's verdict on the attacks the review found, as corrected
+//! (docs/DESIGN-RESERVE-SOUND.md, "As built, the corrections of review IR8"). A test of an attack passes where the
+//! engine refuses it, beside the honest path it still takes. Each runs real transactions through the
 //! rusty-kaspa engine by the builders of `either_build` (and of `thin_build` for the 171 family's scripts), as
 //! `auditIR7_rebuildD.rs` runs them; its helpers are copied here so that this file stands alone.
 #![allow(dead_code)]
@@ -423,7 +424,16 @@ impl<'a> Run<'a> {
     }
 }
 
-// ---------------------------------------------------------------- IR8-1: an end note paid as a claim
+/// An object of `like`'s registry written by hand (as if it stood: the engine is shown its output).
+fn by_hand<T>(s: T, value: i64, like: &OLive<Reserve>, n: u32) -> OLive<T> {
+    OLive { s, value: value as u64, id: like.id, op: op(n), daa: 6_900 }
+}
+fn writes(w: &W, sg: &OSigned, h: &[u8; 32]) -> bool {
+    let spk = hash_spk(&w.lib, h);
+    sg.tx.outputs.iter().any(|o| o.script_public_key == spk)
+}
+
+// ---------------------------------------------------------------- IR8-1: an end note shown as a claim
 
 /// The book of IR8-1: R (100 KAS, owner B) backs three sides, each short against a side in the position: A long 10 at
 /// 10 (floor 5), C short 10 at 20 (R long at its owner's price, floor 10: `ir2_3`'s P1) and D long 1 at 10 (floor 0.5).
@@ -452,158 +462,219 @@ fn ir8_1_book(w: &W, k: u32, d_price: i64) -> Ir81 {
     let (a_claim, c_claim) = (run.claims[1].clone(), run.claims[0].clone());
     assert_eq!((a_claim.s.asked, claim_parts(&a_claim.s.root).1), (25 * KAS, true), "A's claim of 25, counted whole");
     assert_eq!((c_claim.s.asked, claim_parts(&c_claim.s.root).1), (90 * KAS, false), "C's claim of 90, not counted whole");
+    assert!(a_claim.s.is_claim() && c_claim.s.is_claim(), "a payer's claims read as claims");
     assert_eq!((run.r.s.owed, run.r.s.floors()), (115 * KAS, 50_000_000), "R owes 115 in claims and keeps D's floor");
     println!("IR8-1: R holds {} after C and A (the notes' coins with it), owes {}", kas(run.r.s.held), kas(run.r.s.owed));
-    // D's close at 100, a lie its other side (R's owner) lets stand: its note asks R 90 KAS.
+    // D's close at `d_price`, a lie its other side (R's owner) lets stand: its note asks R its gain.
     let n = run.n();
     let d_note = closed(w, &pd, d_price, T1, n);
     assert_eq!((d_note.s.asked, d_note.s.side, d_note.s.key), (d_price - P10, SIDE_B, xk(&w.w)), "D's end note asks R its gain");
     Ir81 { run_r: run.r, a_claim, c_claim, d_note, d_pos: pd, a_at_once: aa.paid }
 }
 
-/// What `KpfResCallPayBilateral` writes when it is shown an end note as a claim: the note's leg chain is read as a
-/// claim's root, its side's place (the side R backs) as what the claim was paid. Its bytes 8..16, a hash's, are not
-/// nothing, so the script counts it whole: due what the note asks, at once, ahead of every claim (`share_paid` of the
-/// same numbers with a claim's root marked whole, the note written again with its own root where it is not whole).
+/// What `KpfResCallPayBilateral` before review IR8's correction wrote when it was shown an end note as a claim: the
+/// note's leg chain read as a claim's root, its side's place (the side R backs) as what the claim was paid. Its bytes
+/// 8..16, a hash's, are not nothing, so the script counted it whole: due what the note asks, at once, ahead of every
+/// claim (`share_paid` of the same numbers with a claim's root marked whole, the note written again with its own root
+/// where it is not whole).
 fn end_note_as_claim(r: &Reserve, note: &OLive<EitherNote>) -> SharePaid {
     let (_, capped, n) = claim_parts(&note.s.root);
-    assert!(capped || n < r.calls(), "the script reads the leg chain's bytes 8..16 (or 16..24) as a claim counted whole");
-    assert!(!note.s.is_claim(), "the note is an end note, not a claim (its root's last eight bytes are not nothing)");
+    assert!(capped || n < r.calls(), "the leg chain's bytes 8..16 (or 16..24) read as a claim counted whole");
+    assert!(!note.s.is_claim(), "the note is an end note, not a claim (its root's bytes 9..16 and 24..32 are not nothing)");
     let mut sp = share_paid(r, &EitherNote { root: claim_root(0, true, 0), ..note.s }, note.value as i64).expect("the numbers");
     sp.again = sp.again.map(|x| EitherNote { root: note.s.root, ..x });
     sp
 }
 
-/// IR8-1 (critical): `KpfResCallPayBilateral` takes `croot` as an argument and never checks that it is a claim's root
-/// (its last eight bytes nothing, as `EitherNote::is_claim` reads it; before rebuild D the script hashed 32 zero bytes
-/// there). So an end note of a leg (kind 33, its root the legs' chain, its side 1 or 2) is paid by the call's pay as a
-/// claim counted whole: what it asks at once, first come, never through the payer, so its legs never leave R's rows and
-/// its floor never leaves F.
+/// IR8-1 (high), TURNED. `KpfResCallPayBilateral` took `croot` as an argument and never checked that it is a claim's
+/// root, so an end note of a leg (kind 33, its root the legs' chain, its side 1 or 2) was paid by the call's pay as a
+/// claim counted whole: what it asks at once, first come, never through the payer. The correction: the claim's root is
+/// a claim's (`claimRoot`: its bytes 9..16 and 24..32 nothing, as a payer writes it; a chain of legs, a hash, is so
+/// once in 2^120), and the model's `is_claim` reads the same.
 ///
-/// In the book of `ir8_1_book`, D (R's owner's colluder, a lie at 100 that stands) shows its end note to the call's pay:
-/// the engine pays D 86.1 KAS (all R holds beyond the 0.5 of D's own floor) where the payer would pay it its floor of
-/// 0.5 at once and a claim of 89.5 not counted whole. A's claim of 25, counted whole, is then due nothing (R holds only
-/// D's floor) and waits for a sweep that never comes (D's unit stays in R's rows), so A ends it by its key with
-/// nothing: A has 5 (its floor) where the honest path pays it 30. The call cannot end: what was paid and written off
-/// passes what R owes.
+/// In the book of `ir8_1_book`, D (R's owner's colluder, a lie at 100 that stands) shows its end note to the call's
+/// pay: refused by the model and at the engine (as built before, the engine paid D 86.1 KAS at once and A had 5 of
+/// 30). The honest path at the engine: D's note goes through the payer (its floor of 0.5 at once, a claim of 89.5 not
+/// counted whole); A's claim of 25, counted whole, is paid whole (A has 30), and C's and D's claims are paid the same
+/// multiple of their floors (10 and 0.5); the call ends with the last claim.
 #[test]
-fn ir8_1_end_note_paid_as_a_claim() {
+fn ir8_1_end_note_refused_as_a_claim() {
     let w = world();
     let b = ir8_1_book(&w, 2_000, 100 * KAS);
     let r = b.run_r.clone();
     let k = 2_100;
 
-    // The honest path, in the model: D's note through the payer pays its floor, its rest a claim not counted whole;
-    // then A's claim is paid whole.
-    let honest = apply_fees(&r.s, &b.d_note.s, &b.d_pos.s.x.legs, &b.d_pos.s.x.fees, b.d_note.value as i64).expect("the payer");
-    assert_eq!((honest.paid, honest.claim.map(|c| c.0.asked)), (50_000_000, Some(8_950_000_000)), "the payer: D's floor 0.5 at once, a claim of 89.5");
-    let a_honest = share_paid(&honest.reserve, &b.a_claim.s, b.a_claim.value as i64).expect("A's share");
-    assert_eq!(a_honest.paid, 25 * KAS, "the payer's path: A's claim of 25 paid whole, A 30 in all");
-
-    // The attack: D's end note shown to the call's pay as a claim. Taken by the engine.
+    // The attack: D's end note shown to the call's pay as a claim. The model refuses it; so does the engine.
+    let err = share_paid(&r.s, &b.d_note.s, b.d_note.value as i64).expect_err("the model refuses an end note as a claim");
+    assert!(err.to_string().contains("a claim is paid its part by its reserve of this form, called"), "{err}");
     let sp = end_note_as_claim(&r.s, &b.d_note);
+    assert_eq!(sp.paid, r.s.held - r.s.floors(), "as built before: D paid at once all R holds beyond F");
     let f = coin(&w.f, k);
     let bt = eb::call_pay_behind_as(&w.lib, &r, &b.d_note, &w.script("KpfResCallPayBilateral"), &sp, w.payer(&w.f, &f)).expect("built");
-    let sg = ok("an end note paid by the call's pay as a claim", &bt, &w.keys);
-    let to_d = paid_to(&sg, &xk(&w.w));
-    let free = r.s.held - r.s.floors();
-    assert!(free > 25 * KAS, "R holds beyond F more than A's claim counted whole");
-    assert_eq!(to_d, free, "D is paid at once all R holds beyond F");
-    let r2 = find(&w, &sg, &sp.reserve.hash(), sp.reserve, 7_000);
-    assert_eq!((r2.s.held, r2.s.floors(), r2.s.gross_sum()), (50_000_000, 50_000_000, SC), "R holds D's floor alone; D's unit and floor stay in R");
-    assert_eq!((r2.s.owed, r2.s.claims.paid1), (115 * KAS, free), "the call counts D's part paid against claims that never asked it");
+    refused("IR8-1: an end note paid by the call's pay as a claim", &bt, &w.keys, 1);
 
-    // A's claim, counted whole, is now due nothing: it waits while a row has a unit, and D's unit never leaves.
-    let err = share_paid(&r2.s, &b.a_claim.s, b.a_claim.value as i64).expect_err("A waits");
-    assert!(err.to_string().contains("a row of the reserve has a unit"), "{err}");
-    let fa = coin(&w.f, k + 1);
-    let (be, se) = eb::call_end_claim_behind(&w.lib, &r2, &b.a_claim, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &fa)).expect("A ends its claim");
-    let sge = ok("A ends its claim by its key", &be, &w.keys);
-    assert_eq!(se.paid, 0, "A's claim of 25 is paid nothing");
-    let r3 = find(&w, &sge, &se.reserve.hash(), se.reserve, 7_000);
-    println!("IR8-1: D paid {} at once (the payer: 0.5 and a claim at the level); A paid {} in all (honest path 30)", kas(to_d), kas(b.a_at_once + se.paid));
-    assert_eq!(b.a_at_once + se.paid, 5 * KAS, "A has its floor alone");
-
-    // C's claim too is due nothing beyond R's free coins (none): ended by its key, what was paid and written off
-    // passes what R owes, and the call never ends.
-    let fc = coin(&w.f, k + 2);
-    let (bc, scc) = eb::call_end_claim_behind(&w.lib, &r3, &b.c_claim, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &fc)).expect("C ends its claim");
-    let sgc = ok("C ends its claim by its key", &bc, &w.keys);
-    let r4 = find(&w, &sgc, &scc.reserve.hash(), scc.reserve, 7_000);
-    assert_eq!(scc.paid, 0);
-    assert!(r4.s.claims.paid1 + r4.s.claims.paid2 > r4.s.owed && r4.s.called != 0, "R stays called: paid {} and written off {} of {} owed", kas(r4.s.claims.paid1), kas(r4.s.claims.paid2), kas(r4.s.owed));
+    // The honest path, at the engine: D's note through the payer, then every claim paid as due.
+    let mut run = Run { w: &w, r: r.clone(), claims: vec![b.c_claim.clone(), b.a_claim.clone()], k: k + 10 };
+    let ad = run.apply(&b.d_note, &b.d_pos);
+    assert_eq!((ad.paid, ad.claim.map(|c| c.0.asked)), (50_000_000, Some(8_950_000_000)), "the payer: D's floor 0.5 at once, a claim of 89.5");
+    assert_eq!((run.r.s.gross_sum(), run.r.s.floors()), (0, 0), "D's unit and floor leave R");
+    let got = run.finish();
+    let (a_got, c_got, d_got) = (got[&xk(&w.a)], got[&xk(&w.c)], got[&xk(&w.w)]);
+    println!("IR8-1 turned: A paid {} in all (its claim {}); C paid {} on a floor of 10, D {} on a floor of 0.5", kas(b.a_at_once + a_got), kas(a_got), kas(c_got), kas(d_got));
+    assert_eq!(b.a_at_once + a_got, 30 * KAS, "A's claim counted whole is paid whole: A has 30");
+    assert!((c_got - 20 * d_got).abs() <= 20 && d_got > 0, "C and D are paid the same multiple of their floors, to the sompi (the last ended takes the rounding)");
+    assert_eq!((run.r.s.called, run.r.s.owed), (0, 0), "the call ends with its last claim");
 }
 
-// ---------------------------------------------------------------- IR8-3: a leg of the 171 family enters R
-
-/// IR8-3 (medium): the library of a bilateral registry holds the 171 family's scripts, and two of them take a reserve
-/// of this form. `KpfBackedOpen` opens a reserve-backed position whose reserve id is R's: the id is the hash of the
-/// seed, the committee, the terms and the periods, and nothing asks the position's dispute period to be above nothing.
-/// `KpfBackedOpenLeg` (both keys sign: R's owner and a colluder) then writes a leg into R's row under the 171 family's
-/// gate of that row alone, with no floor added to F (the ledger's 19..27 copied as it was), and writes the 171 time
-/// into the moving part's 85..93, which this form reads as what other reserves owe R. After it R keeps units F does not
-/// cover, its rows never empty while that leg stands (so F never resets and no unsigned sweep of a call is ever
-/// allowed), and its count of what it is owed reads a time.
+/// IR8-1, the call ended early, TURNED: the same book, D's lie sized so that its part and C's end would fill what R
+/// owes while A's claim stands (D states a close at 35 KAS and 2 sompi, asking 25 KAS and 2 sompi). As built before,
+/// the call's pay paid D's note 25 KAS whole, C (the owner's colluder) ended its claim by its key, the call ended, and
+/// A's claim of 25 was then spent by anyone with nothing paid. Now D's note is refused at the engine. The honest path:
+/// D's note through the payer; C ends its claim by its key at once; the call stands, and A's claim is paid whole.
 #[test]
-fn ir8_3_a_171_leg_enters_a_reserve_of_this_form_with_no_floor() {
-    let w = world();
-    let r = open(&w, &w.b, 100 * KAS, 3_000);
-    assert_eq!((r.r.s.floors(), r.r.s.cooldown, r.r.s.dispute_period), (0, 0, 0));
-    let committee = w.tpl().committee;
-    let pos = kpf_protocol::thin::Position { t: terms(), legs: vec![], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, cooldown: 0, dispute_period: 0, bond_bps: 1_000, a_counter_margin: 0, b_counter_margin: 0, reserve: Some(r.r.s.sid) };
-    // The 171 family's opening of a reserve-backed position naming R, its dispute period nothing: taken.
-    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(3_001), daa: 6_000 };
-    let f = coin(&w.f, 3_002);
-    let bo = thb::position_open(&w.lib, &anchor, &w.script("KpfBackedOpen"), &pos, r.seed, committee, w.payer(&w.f, &f)).expect("built");
-    let sgo = ok("a reserve-backed position of the 171 family naming a reserve of this form", &bo, &w.keys);
-    let live = find(&w, &sgo, &pos.hash(), pos.clone(), 6_000);
-    // R's owner and the colluder state a leg into R by KpfBackedOpenLeg: taken.
-    let leg = w.tpl().leg(10 * SC, P10);
-    let f2 = vec![fund_at(xk(&w.f), 3_003, 6_600)];
-    let (b, _, _, _, _, next) = thb::open_leg_state(&w.lib, &live, &r.r, &w.script("KpfBackedOpenLeg"), r.seed, leg, 0, &[], T0, w.payer(&w.f, &f2)).expect("built");
-    let sg = ok("a leg of the 171 family written into a reserve of this form", &b, &w.keys);
-    let after = find(&w, &sg, &next.hash(), next, 6_600);
-    println!("IR8-3: R after the 171 entry: gross {} units, F {} KAS, owed-to count (85) {}", after.s.gross_sum() / SC, kas(after.s.floors()), after.s.cooldown);
-    assert_eq!(after.s.gross_sum(), 10 * SC, "R's row keeps the leg's ten units");
-    assert_eq!(after.s.floors(), 0, "and F holds no floor for it (rebuild D's take would have added 5 KAS)");
-    assert!(after.s.cooldown > 0, "R's count of what it is owed (85..93) now reads the 171 time");
-    // Rebuild D's own take of the same leg adds its floor.
-    assert_eq!(take(&r.r.s, SIDE_B, &leg, 0).expect("the take").floors(), 5 * KAS);
-}
-
-/// IR8-1, the call ended early: the same book, D's lie sized so that its part and C's end fill what R owes while A's
-/// claim stands. D states a close at 35 KAS and 2 sompi (asks 25 KAS and 2 sompi) and shows the note to the call's pay:
-/// paid 25 KAS whole (its side's place, 2, read as paid). C, the owner's colluder, ends its claim by its key: its part at
-/// the level, the rest written off; what was paid and written off is now what R owes, so the call ends and R owes
-/// nothing. A's claim of 25, counted whole and paid nothing, is then "more than the reserve owes" to the payer's claim
-/// path, which anyone sends: spent, nothing paid. A has its floor (5) of 30; R is not called, D's unit stays in its row.
-#[test]
-fn ir8_1_call_ended_early_and_a_claim_spent_by_anyone() {
+fn ir8_1_call_not_ended_early_the_claim_paid() {
     let w = world();
     let b = ir8_1_book(&w, 2_200, 3_500_000_002);
     let r = b.run_r.clone();
     let k = 2_300;
     assert_eq!(b.d_note.s.asked, 25 * KAS + 2);
-    // D's note, as a claim counted whole: paid whole (25 KAS), spent.
     let sp = end_note_as_claim(&r.s, &b.d_note);
-    assert!(sp.again.is_none(), "whole: the note is spent");
+    assert!(sp.again.is_none(), "as built before: whole, the note spent");
     let f = coin(&w.f, k);
     let bt = eb::call_pay_behind_as(&w.lib, &r, &b.d_note, &w.script("KpfResCallPayBilateral"), &sp, w.payer(&w.f, &f)).expect("built");
-    let sg = ok("D's end note paid whole by the call's pay", &bt, &w.keys);
-    assert_eq!(paid_to(&sg, &xk(&w.w)), 25 * KAS + b.d_note.value as i64, "D: 25 KAS and its note's coins");
-    let r2 = find(&w, &sg, &sp.reserve.hash(), sp.reserve, 7_000);
-    // C ends its claim by its key: the call ends.
+    refused("IR8-1: D's end note paid whole by the call's pay", &bt, &w.keys, 1);
+
+    // The honest path: D's note through the payer; C ends its claim by its key; A's claim is paid whole.
+    let mut run = Run { w: &w, r: r.clone(), claims: vec![b.a_claim.clone()], k: k + 10 };
+    let ad = run.apply(&b.d_note, &b.d_pos);
+    assert_eq!(ad.paid, 50_000_000, "D's floor at once");
     let fc = coin(&w.f, k + 1);
-    let (bc, scc) = eb::call_end_claim_behind(&w.lib, &r2, &b.c_claim, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &fc)).expect("C ends its claim");
+    let (bc, scc) = eb::call_end_claim_behind(&w.lib, &run.r, &b.c_claim, &w.script("KpfResCallPayBilateral"), w.payer(&w.f, &fc)).expect("C ends its claim");
     let sgc = ok("C ends its claim by its key", &bc, &w.keys);
-    let r3 = find(&w, &sgc, &scc.reserve.hash(), scc.reserve, 7_000);
-    println!("IR8-1 (early end): C paid {} by the level; R after: called {}, owes {}, holds {}, F {}", kas(scc.paid), r3.s.called, kas(r3.s.owed), kas(r3.s.held), kas(r3.s.floors()));
-    assert_eq!((r3.s.called, r3.s.owed), (0, 0), "the call ended with A's claim standing");
-    // Anyone applies A's claim to the payer: spent, nothing paid.
-    let (sga, aa, r4) = apply_e(&w, &r3, &b.a_claim, &[], &[], k + 2);
-    assert_eq!((aa.paid, paid_to(&sga, &xk(&w.a))), (0, 0), "A's claim of 25, counted whole, is spent with nothing paid");
-    assert_eq!(b.a_at_once, 5 * KAS, "A has its floor alone");
-    // R is not called and owes nothing; D's unit, whose note never reached the payer, stays in its row for good.
-    assert_eq!((r4.s.called, r4.s.owed, r4.s.gross_sum(), r4.s.floors()), (0, 0, SC, 50_000_000));
-    println!("IR8-1 (early end): A paid {} in all (honest path 30); D paid 25; R holds {} with D's unit for good", kas(b.a_at_once + aa.paid), kas(r4.s.held));
+    run.r = find(&w, &sgc, &scc.reserve.hash(), scc.reserve, 7_000);
+    assert!(run.r.s.called != 0 && run.r.s.owed > 0, "the call stands: A's and D's claims are owed");
+    let got = run.finish();
+    println!("IR8-1 (early end) turned: C paid {} by its key; A paid {} in all (its claim {}); D {}", kas(scc.paid), kas(b.a_at_once + got[&xk(&w.a)]), kas(got[&xk(&w.a)]), kas(got[&xk(&w.w)]));
+    assert_eq!(b.a_at_once + got[&xk(&w.a)], 30 * KAS, "A has 30: its claim counted whole is paid whole");
+    assert_eq!((run.r.s.called, run.r.s.owed, run.claims.len()), (0, 0, 0), "the call ends with its last claim, none left");
+}
+
+// ---------------------------------------------------------------- IR8-2: the counter claim of a sweep by age
+
+/// IR4-1's book: R1 (A's) is called with one claim, R2's (to R2's reserve, W's key), of 50 KAS, paid 10; R1 holds
+/// nothing more and is owed 40 KAS (85..93). Returns R1, the claim, and R1's and R2's openings.
+fn ir8_2_book(w: &W, k: u32) -> (OLive<Reserve>, OLive<EitherNote>, Opened, Opened) {
+    let o1 = open(w, &w.a, 10 * KAS, k);
+    let o2 = open(w, &w.w, 10 * KAS, k + 1);
+    let r1 = Reserve { called: CALLED, owed: 50 * KAS, basis: 40 * KAS, held: 0, cooldown: 40 * KAS, claims: kpf_protocol::reserve::Claims { paid1: 10 * KAS, ..o1.r.s.claims }, ..o1.r.s }.with_level(5 * KAS, 0, 0);
+    let rl = OLive { s: r1, value: KAS as u64, op: op(k + 3), ..o1.r.clone() };
+    let c1 = claim_with(r1.sid, 10 * KAS, o2.r.s.sid, xk(&w.w), 50 * KAS, claim_root(5 * KAS, false, 0));
+    let cl = by_hand(c1, NOTE_MIN, &o1.r, k + 4);
+    (rl, cl, o1, o2)
+}
+
+/// IR8-2 (low), TURNED. The sweep at thirty days of a claim to a reserve while R1 is still owed asks the payee's own
+/// claim to R1, at place 2, its rest at least what R1 is owed (review IR4-1). Its root `droot` was free, so an end note
+/// of the payee R2 whose payee is R1 (both sides behind, R2 owing R1 on it, not yet applied) passed as that claim. Now
+/// the counter's root is held to be a claim's, as the claim's is: such an end note is refused by the model and at the
+/// engine; R2's real claim to R1 still lets the claim be swept at thirty days, written again as it was.
+#[test]
+fn ir8_2_an_end_note_refused_as_the_counter_claim() {
+    let w = world();
+    let (rl, cl, o1, o2) = ir8_2_book(&w, 2_400);
+    let leg = w.tpl().leg(10 * SC, P10);
+    // R2's end note of a leg whose other side is behind R1: its root the leg's chain, its side 2, its rest beyond what
+    // R1 is owed.
+    let end = EitherNote { sid: o2.r.s.sid, root: kpf_protocol::either::root_of(&leg), side: SIDE_B, payee: o1.r.s.sid, key: xk(&w.a), asked: 41 * KAS };
+    assert!(!end.is_claim(), "an end note is no claim");
+    let end_l = by_hand(end, BEHIND_LEAST, &o2.r, 2_405);
+    assert!(share_paid_at(&rl.s, &cl.s, NOTE_MIN, STALE_DAA, Some(&end)).is_err(), "the model refuses the end note as the counter claim");
+    // R2's real claim to R1: the sweep at thirty days, its parts as the model gives them.
+    let d = claim_with(o2.r.s.sid, 0, o1.r.s.sid, xk(&w.a), 41 * KAS, claim_root(KAS, false, 0));
+    assert!(d.is_claim());
+    let dl = by_hand(d, NOTE_MIN, &o2.r, 2_406);
+    let f = coin(&w.f, 2_407);
+    let (b, sp) = eb::call_pay_behind_at(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), STALE_DAA, Some(&dl), w.payer(&w.f, &f)).expect("the sweep by age");
+    assert_eq!((sp.paid, sp.age, sp.counter, sp.reserve.called), (0, STALE_DAA, Some(d), 0), "swept at thirty days; R1's call ends");
+    // The attack: the same sweep with R2's end note shown at place 2. Refused at the engine.
+    let fa = coin(&w.f, 2_408);
+    let ba = eb::call_pay_behind_shown(&w.lib, &rl, &cl, &w.script("KpfResCallPayBilateral"), &sp, Some(&end_l), w.payer(&w.f, &fa)).expect("built");
+    refused("IR8-2: an end note shown as the payee's claim to the reserve", &ba, &w.keys, 1);
+    // The honest sweep, at the engine.
+    let sg = ok("IR8-2: the sweep by age, the payee's claim shown", &b, &w.keys);
+    w.stack_of("KpfResCallPayBilateral", &sg);
+    assert!(writes(&w, &sg, &d.hash()), "the payee's claim written again as it was");
+    println!("IR8-2 turned: an end note of the payee shown as its claim refused; the payee's real claim shown, the claim of 50 swept at thirty days");
+}
+
+// ---------------------------------------------------------------- IR8-3: the 171 family and a reserve of this form
+
+/// A position of 171 bytes of A and B (R's owner) naming `sid`, of the dispute period `dispute`, no leg, 20 KAS of A's.
+fn position_171(w: &W, sid: [u8; 32], dispute: i64) -> kpf_protocol::thin::Position {
+    kpf_protocol::thin::Position { t: terms(), legs: vec![], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 20 * KAS, b_margin: 0, cooldown: 0, dispute_period: dispute, bond_bps: 1_000, a_counter_margin: 0, b_counter_margin: 0, reserve: Some(sid) }
+}
+
+/// IR8-3 (medium), TURNED. The library of a bilateral registry holds the 171 family's scripts. `KpfBackedOpen` opened
+/// a reserve-backed position whose reserve id is R's (a reserve of this form, its dispute period nothing): the id is the
+/// hash of the seed, the committee, the terms and the periods, and nothing asked the dispute period to be above
+/// nothing. `KpfBackedOpenLeg` (both keys signing: R's owner and a colluder) then wrote a leg into R's row with no floor
+/// in F and the 171 time into 85..93. The correction: `KpfBackedOpen` refuses a dispute period of nothing, and
+/// `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a reserve whose dispute period is nothing (the mark of this
+/// form). Both refused by the builders and at the engine: the opening built past its builder, and the leg's opening
+/// with such a position shown by hand (as if one stood).
+#[test]
+fn ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form() {
+    let w = world();
+    let r = open(&w, &w.b, 100 * KAS, 3_000);
+    assert_eq!((r.r.s.floors(), r.r.s.cooldown, r.r.s.dispute_period), (0, 0, 0));
+    let committee = w.tpl().committee;
+    let pos = position_171(&w, r.r.s.sid, 0);
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(3_001), daa: 6_000 };
+    let f = coin(&w.f, 3_002);
+    assert!(thb::position_open(&w.lib, &anchor, &w.script("KpfBackedOpen"), &pos, r.seed, committee, w.payer(&w.f, &f)).is_err(), "the builder refuses a 171 position of no dispute period");
+    let bo = thb::position_open_as(&w.lib, &anchor, &w.script("KpfBackedOpen"), &pos, r.seed, committee, w.payer(&w.f, &f)).expect("built");
+    refused("IR8-3: a reserve-backed position of 171 bytes naming a reserve of this form", &bo, &w.keys, 1);
+
+    // The leg's opening, with such a position shown by hand.
+    let live = OLive { s: pos.clone(), value: pos.pot() as u64, id: r.r.id, op: op(3_003), daa: 6_000 };
+    let leg = w.tpl().leg(10 * SC, P10);
+    let f2 = vec![fund_at(xk(&w.f), 3_004, 6_600)];
+    assert!(thb::open_leg_state(&w.lib, &live, &r.r, &w.script("KpfBackedOpenLeg"), r.seed, leg, 0, &[], T0, w.payer(&w.f, &f2)).is_err(), "the builder refuses a 171 leg into a reserve of this form");
+    let row = r.r.s.row_for(&kpf_protocol::reserve::RowHead::of(&leg)).expect("a row");
+    let end = kpf_protocol::holding::end_at(T0, 0);
+    let next = r.r.s.entered(&kpf_protocol::backed::leg_entered_until(&leg, T0, 0, end), row, T0).expect("the 171 entry, in the model");
+    let (st, said, _, _) = live.s.c_enter_until(leg, 0, end, 0, row as i64, &[], T0, live.value as i64).expect("the statement");
+    let bl = thb::open_leg_state_as(&w.lib, &live, &r.r, &w.script("KpfBackedOpenLeg"), r.seed, leg.committee, &st, &said, &next, w.payer(&w.f, &f2)).expect("built");
+    refused("IR8-3: a leg of the 171 family written into a reserve of this form", &bl, &w.keys, 1);
+    assert_eq!(take(&r.r.s, SIDE_B, &leg, 0).expect("the take").floors(), 5 * KAS, "rebuild D's own take of the same leg adds its floor");
+    println!("IR8-3 turned: the 171 opening of a position naming a reserve of this form, and of a leg into it, refused");
+}
+
+/// IR8-3, the honest path: a reserve of the 171 family (`KpfResOpen`, a dispute period of 600) still backs a position
+/// of 171 bytes of that dispute period (`KpfBackedOpen`), and takes its leg (`KpfBackedOpenLeg`).
+#[test]
+fn ir8_3_a_171_reserve_still_opens_a_position_and_a_leg() {
+    let w = world();
+    let committee = w.tpl().committee;
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(3_100), daa: 6_000 };
+    let f = coin(&w.b, 3_101);
+    let (bo, res) = thb::reserve_open(&w.lib, &anchor, &w.script("KpfResOpen"), terms(), committee, xk(&w.b), 100 * KAS, 0, 600, 1_000, w.payer(&w.b, &f)).expect("built");
+    let sgr = ok("a reserve of the 171 family", &bo, &w.keys);
+    let r = find(&w, &sgr, &res.hash(), res, 6_000);
+    let seed = thb::reserve_seed(&anchor);
+    assert_eq!(r.s.dispute_period, 600);
+    let pos = position_171(&w, r.s.sid, 600);
+    let a2: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(3_102), daa: 6_000 };
+    let f2 = coin(&w.f, 3_103);
+    let bp = thb::position_open(&w.lib, &a2, &w.script("KpfBackedOpen"), &pos, seed, committee, w.payer(&w.f, &f2)).expect("built");
+    let sgp = ok("a 171 position of a dispute period of 600 naming its reserve", &bp, &w.keys);
+    let live = find(&w, &sgp, &pos.hash(), pos.clone(), 6_000);
+    let leg = w.tpl().leg(10 * SC, P10);
+    let f3 = vec![fund_at(xk(&w.f), 3_104, 6_600)];
+    let (b, _, _, _, _, next) = thb::open_leg_state(&w.lib, &live, &r, &w.script("KpfBackedOpenLeg"), seed, leg, 0, &[], T0, w.payer(&w.f, &f3)).expect("built");
+    let sg = ok("a 171 leg into its reserve", &b, &w.keys);
+    w.stack_of("KpfBackedOpenLeg", &sg);
+    let after = find(&w, &sg, &next.hash(), next, 6_600);
+    assert_eq!(after.s.gross_sum(), 10 * SC, "the reserve's row keeps the leg's ten units");
+    println!("IR8-3, the honest path: a 171 reserve of a dispute period of 600 opens a position and takes a leg");
 }

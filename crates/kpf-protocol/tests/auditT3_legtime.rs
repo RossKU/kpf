@@ -1158,7 +1158,7 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_liquidation
     // the committee found in the row of the entry's name.)
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfResCallClose", 7_665), ("KpfBackedOpenLeg", 3342), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfResVoidLeft", 2244), ("KpfStmtAnswerPrice", 1838)]);
+    assert_eq!(sizes, vec![("KpfResCallClose", 7_665), ("KpfBackedOpenLeg", 3355), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfResVoidLeft", 2244), ("KpfStmtAnswerPrice", 1838)]);
     let ledger: Vec<(&str, usize)> = ["KpfResOpen", "KpfResCallPay", "KpfResAnswerWithdraw", "KpfResAnswerPrice", "KpfResAnswerCall"].iter().map(|n| (*n, kit.script(n).unwrap().len())).collect();
     assert_eq!(ledger, vec![("KpfResOpen", 801), ("KpfResCallPay", 2461), ("KpfResAnswerWithdraw", 1891), ("KpfResAnswerPrice", 2367), ("KpfResAnswerCall", 1963)]);
     let base = seeded(&w);
@@ -1203,7 +1203,9 @@ fn t3_b5_the_sizes_of_the_scripts_that_changed_and_of_an_entry_and_a_liquidation
     // bytes where it was 120; `KpfBackedOpenLeg` is 2 bytes more. Docs 17.8i: 5,754 with a row of 232 bytes; of 256, 24 more.)
     // (docs/DESIGN-SWITCHES.md, B.5: an entry stated was 5,946 and the steps 9,217, 9,269 and 9,865: `KpfBackedOpenLeg` is 190
     // bytes more and `KpfResCallClose` 252. The legs have no fee: nothing else of the transactions changes.)
-    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (6_136, 9_469, 9_521, 10_117)); // (Docs 17.8f, S1's rate: an entry 34 bytes more, 5,912 before: `KpfBackedOpenLeg` 3,152 from 3,118.) // (Docs 15.19, a futures leg's fee: `KpfBackedOpenLeg` 79 bytes more, `KpfResCallClose` 870.) // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
+    // (Review IR8-3: an entry stated was 6,136: `KpfBackedOpenLeg` refuses a reserve of a dispute period of nothing, 13
+    // bytes more.)
+    assert_eq!((entry.mass.size, steps[0].1, steps[1].1, steps[2].1), (6_149, 9_469, 9_521, 10_117)); // (Docs 17.8f, S1's rate: an entry 34 bytes more, 5,912 before: `KpfBackedOpenLeg` 3,152 from 3,118.) // (Docs 15.19, a futures leg's fee: `KpfBackedOpenLeg` 79 bytes more, `KpfResCallClose` 870.) // (17.8j, A1: the root, 33 bytes, and 22 of script. C1: a step 1,050 more, an option leg's branch.)
 }
 
 // ================================================================================================================

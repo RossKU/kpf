@@ -23,14 +23,16 @@ pragma silverscript ^0.1.0;
 //       The claim asks `amount`, has been paid `paid`, and its root
 //       `croot` holds its floor, whether it is counted whole, and the call
 //       count at its writing: one written before the reserve was last brought
-//       back counts whole. A key is paid at its output; a reserve, by a note
-//       of coins. The claim is spent where it is whole or ended, and written
-//       again otherwise. Once no row has a unit, a part below a note's least
-//       ends the claim, unsigned, where nothing is owed to the reserve; of a
-//       claim to a reserve, also at thirty days (ageb) where that payee alone
-//       owes this reserve: its claim to it (paid dpaid of damount, to dkey,
-//       its root droot) at place 2, as old, its rest at least what is owed to
-//       this reserve, written again as it was.
+//       back counts whole. The root is a claim's, not a chain of legs, so
+//       that a note a leg left is paid by the payer alone. A key is paid at
+//       its output; a reserve, by a note of coins. The claim is spent where
+//       it is whole or ended, and written again otherwise. Once no row has a
+//       unit, a part below a note's least ends the claim, unsigned, where
+//       nothing is owed to the reserve; of a claim to a reserve, also at
+//       thirty days (ageb) where that payee alone owes this reserve: its claim
+//       to it (paid dpaid of damount, to dkey, its root droot, a claim's) at
+//       place 2, as old, its rest at least what is owed to this reserve,
+//       written again as it was.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -87,6 +89,15 @@ contract KpfResCallPayBilateral(int init_version) {
         int c = 0;
         if (q > 0 && oo > 0) { c = (q / oo) * hh + ((q % oo) * hh) / oo; }
         return c;
+    }
+
+    // A claim's root. A payer writes its floor at 0..8, its mark at 8 and
+    // the call count at 16..24, and nothing at 9..16 and 24..32. The root of
+    // a note a leg left is the legs' chain, a hash. A hash has nothing at
+    // those fifteen bytes once in 2^120.
+    function claimRoot(byte[32] r) {
+        byte[] b = byte[](r);
+        require(b.slice(9, 16) + b.slice(24, 32) == byte[](0 as byte[7]) + byte[](0 as byte[8]));
     }
 
     // The object at input j. Its redeem script is the last slotLen bytes of the
@@ -155,14 +166,15 @@ contract KpfResCallPayBilateral(int init_version) {
         require(OpCovInputCount(id) == 2 + nd);
 
         // The claim. A note of this form with no leg, its side's place what
-        // it has been paid, its root `croot`. It asks no more than the reserve
-        // owes, and more than it has been paid. Its key is a key.
+        // it has been paid, its root `croot`, a claim's. It asks no more than
+        // the reserve owes, and more than it has been paid. Its key is a key.
         require(paid >= 0);
         require(paid < amount);
         int owed = iAt(mv, 76);
         require(amount <= owed);
         require(byte[](key) != z32);
         require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(croot) + i9(paid) + p33(payee) + p33(key) + i9(amount)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+        claimRoot(croot);
 
         // The part. A claim counted whole (marked so, or of a call count
         // below the reserve's: written before it was last brought back) is
@@ -220,9 +232,10 @@ contract KpfResCallPayBilateral(int init_version) {
         // below): nothing comes into it by any rule, so the part is final. Where the reserve is still owed, a claim to a reserve so
         // ends once the reserve and the claim are thirty days old, and only
         // where that payee alone owes the reserve: its own claim to this
-        // reserve is shown at place 2, as old, and its rest is at least what
-        // is owed to this reserve, so that no third reserve's later share is
-        // written off. Nothing came in, and nothing it waits for moved.
+        // reserve is shown at place 2, as old, a claim, and its rest is at
+        // least what is owed to this reserve, so that no third reserve's
+        // later share is written off. Nothing came in, and nothing it waits
+        // for moved.
         // Otherwise a part is paid, a ledger note's least or more where the
         // claim stays.
         int ends = 0;
@@ -243,6 +256,7 @@ contract KpfResCallPayBilateral(int init_version) {
                     byte[] ds = slotOf(jd, slotLen);
                     require(OpInputCovenantId(jd) == id);
                     require(blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(droot) + i9(dpaid) + mv.slice(138, 171) + p33(dkey) + i9(damount)) == byte[32](ds.slice(STATE_AT, STATE_AT + 32)));
+                    claimRoot(droot);
                     require(damount - dpaid >= iAt(mv, 85));
                     aged = 1;
                 }

@@ -1073,3 +1073,100 @@ After rebuild D: **the exposure rule**, built in place of step 4's entry dispute
 "As built, the exposure rule"). A side behind a reserve enters only through its own order that stood 600 DAA in the
 clear; the reserve's output stands 20 DAA before a take; the told floor line (`TOLD_FLOOR`) no longer says that nothing
 checks the price of a trade the reserve takes: every such price was open to anyone for a minute.
+
+---
+
+## As built, the corrections of review IR8 (7 December 2026)
+
+Built at branch `par/ir8` from `b62992f` (rebuild D, `362f527`, and review IR8,
+`docs/audit/REVIEW-IR8-rebuild-D.md`); not sent to a node. Marks as above: **(m)** measured by the tests named, in
+`crates/kpf-protocol/tests/auditIR8_rebuildD.rs`.
+
+### What was built
+
+| Script | Rule | Bytes | Stack |
+|---|---|---|---|
+| `KpfResCallPayBilateral` | the claim's root, and the counter claim's of a sweep by age, held to a claim's (`claimRoot`): bytes 9..16 and 24..32 nothing, as a payer writes it (IR8-1, IR8-2) | 3,095 to 3,148 | 162 (the sweep by age, its counter shown); 161 in `auditIR7_rebuildD` (159 before) |
+| `KpfBackedOpen` | a dispute period of nothing refused (IR8-3) | 684 to 697 | |
+| `KpfBackedOpenLeg` | a reserve whose dispute period is nothing refused (IR8-3) | 3,342 to 3,355 | 239, as before |
+| `KpfBackedOpenLegOption` | the same (IR8-3) | 4,421 to 4,434 | |
+
+The family of a switch a side is 28 scripts, 79,025 bytes (78,972 before, with the exposure rule; 78,789 and 78,736 at
+`par/ir8`, without it). Three scripts of the default library
+change (78 scripts, 39 bytes more), and so its manifest (`contracts/artifacts/manifest.json`, whose hash
+`either_engine::built_scripts_unchanged` holds). The library genesis of a bilateral registry is as before: its storage
+mass 436,627 at 12 KAS a copy, 439,960 with a fee pool, 476,319 at 11 KAS (m, `auditT39_either::library_genesis_masses`;
+the outputs hold a script's hash, not the script). An entry stated by `KpfBackedOpenLeg` is 6,149 bytes (6,136).
+
+The model and the builders follow. `EitherNote::is_claim` reads a claim's root as the call's pay does (bytes 9..16 and
+24..32 nothing; before, 24..32 alone), so `share_of_claim` refuses an end note as the claim or as the counter claim.
+`thin_build::position_open` refuses a dispute period of nothing, and `open_leg_state_until` and
+`open_leg_option_state` a reserve of one; `position_open_as` builds an opening as given, for whoever tests what the
+script refuses.
+
+### Choices
+
+1. **The claim's root by its bytes, not a tag** (IR8-1's correction gave both). A claim's root keeps its layout (its
+   floor, its mark, its call count, eight bytes of nothing), and the call's pay asks fifteen of its bytes to be nothing:
+   9..16 (the mark is one byte) and 24..32. A note a leg left has the chain of its legs at its root, a hash of one leg or
+   more (a position of this form holds one to six; a net leaves one or more), so it passes once in 2^120: an owner and a
+   colluder who make legs at will to find one search 2^120 chains. The review's eight bytes alone left 2^64, within reach
+   of whoever owns hash power. A tag (`blake2b(i9(CLAIM_TAG) + ...)`) leaves no such chance but asks the claim's three
+   numbers shown in four scripts (about 40 bytes each), the payers' roots written again and every reader of a claim
+   changed; the bytes ask one script, 53 bytes, and nothing else. The payers needed nothing: a note with no leg is a
+   claim there only with its side's place nothing, and an end note's is 1 or 2.
+2. **The 171 family's door closed at the opening.** A reserve of this form is told by its dispute period of nothing
+   (`KpfResOpenBilateral` writes it; `KpfResOpen` asks 600 DAA or more, and both are in the reserve's id). A position of
+   171 bytes names a reserve by an id that holds its own periods, so with `KpfBackedOpen` refusing a period of nothing no
+   such position names a reserve of this form. `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse such a reserve
+   too, so that the leg's door does not lean on the opening alone.
+
+### The 171 exit, traced (reading)
+
+Before this correction a coin could leave R through `F`. The leg's way in was a statement of kind 10 on a position of a
+dispute period of nothing. `KpfStmtApply` applies a statement once it stood its dispute period (`ageb >= 0` here), so
+that statement stood at once, undisputed, and its first output writes whatever state it says under the registry's id.
+Such a state is any object of the registry:
+
+- a ledger note of tag 6 of the 171 leg in R's row, asking all R holds: `KpfResApplyLeft` (R not called) pays
+  `min(ask, held)` to its key, with no regard to `F`, which it does not read;
+- a note of this form of an honest side's leg in R's row, asking anything: `KpfResApplyLeftBilateral` pays its floor
+  at once out of `F` and takes its units out of the row, so that the honest side's own note is refused after.
+
+Without such a statement (a statement of `KpfStmtState` asks 600 DAA of the position) the 171 leg left only by
+`KpfBackedCancelLeg`, a note asking nothing. Now none enters. The other scripts of the 171 family were read, not run, on
+a reserve of this form: those of option rows and expiries ask a path to a tree's root at 36..69, which R's level root
+is not; `KpfStmtState` asks 600 DAA; its payers, voids, IOUs, marks, calls and bids ask an object that only a position of
+171 bytes naming R, or a statement on R, writes. `KpfBackedDeposit` takes it, as designed (the owner's addition,
+review T39-5).
+
+### Tests
+
+`auditIR8_rebuildD.rs`, its three tests turned and two added, each at the engine:
+
+- `ir8_1_end_note_refused_as_a_claim`: D's end note (a lie at 100 that stood) shown to the call's pay as a claim,
+  refused by the model and at the engine (as built before: D 86.1 at once, A 5 of 30). The honest path: D's note through
+  the payer (0.5 at once, a claim of 89.5); A's claim counted whole paid whole (A 30); C and D paid the same multiple of
+  their floors, 58.95238095 on 10 and 2.94761905 on 0.5 (the last ended takes the rounding, a sompi); the call ends.
+- `ir8_1_call_not_ended_early_the_claim_paid`: D's note sized to end the call early, refused. The honest path: C ends
+  its claim by its key, the call stands, A's claim is paid whole (A 30), the call ends with its last claim.
+- `ir8_2_an_end_note_refused_as_the_counter_claim`: IR4-1's book; an end note of the payee shown at place 2 refused by
+  the model and at the engine; the payee's real claim swept at thirty days, written again as it was.
+- `ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form`: `KpfBackedOpen` of a dispute period of nothing
+  naming R, and `KpfBackedOpenLeg` into R with such a position shown, refused by the builders and at the engine.
+- `ir8_3_a_171_reserve_still_opens_a_position_and_a_leg`: a reserve of `KpfResOpen` (600 DAA) backs a position of
+  171 bytes of 600 DAA and takes its leg.
+
+Turned beside them: `auditT1_builders::t1b_fixed_f64_...` (a position of a dispute period of nothing is no longer opened
+under the id of its own terms either) and `auditT30_statements::i_a_position_of_a_dispute_period_below_600_...` (the
+attacker's position of a period of nothing refused by the builder and at the engine; one of a block is opened in its
+place, and the statements on it, of 0, 1 and 599 DAA refused and of 600 taken, are as before). Pins: the sizes held in
+`auditT1_builders`, `auditT3_legtime`, `auditT6_claims` and `either_engine`, the entry's bytes in `auditT3_legtime`,
+and the default manifest's hash in `either_engine`, follow.
+
+Counts: the whole default workspace suite, 1,499 tests in 150 binaries, all pass (1,497 at `b62992f`: two more in
+`auditIR8_rebuildD`, now 5). `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh compile.
+
+Brought onto the exposure rule (`c3864d0`): `auditIR8_rebuildD`'s orders show their terms whole at their placement, as
+the other files' do. The whole default workspace suite, 1,514 tests in 152 binaries, all pass (1,509 at `c3864d0`);
+`cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh compile.

@@ -45,7 +45,9 @@ A number is 8 bytes after `0x08`.
 - **The dispute period** (102..111) of the object stated on is 600 DAA or more (`DISPUTE_MIN`), of every form,
   or no statement is taken. `KpfResOpen` opens no reserve of less. `KpfBackedOpen` holds a position's periods to
   its reserve's id alone, so a position of a shorter period names no reserve that can be opened: it takes no leg and
-  no statement, and side A ends it (`KpfBackedCloseEmpty`).
+  no statement, and side A ends it (`KpfBackedCloseEmpty`). A period of nothing is refused at the opening (review
+  IR8-3): a reserve of a bilateral registry has one, and `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse such
+  a reserve too.
 - **The stater** is held to the object's keys. On a reserve, A (1..33) is the owner: a withdrawal (kind 5) is its
   alone; a call (11) is anyone's. On a reserve-backed position, A is the side in the position: its own kinds (7, 8, 12, 13, 14) are A's
   alone; a liquidation (9) and a sale (15) are A's or B's (34..66). `KpfStmtState` is not shown the reserve: B is the
@@ -331,7 +333,9 @@ the floor's rate (`KpfResTakeLeg`).
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
 coins brought to a reserve, and for a claim (rebuild D) its floor (the floors of the legs whose note wrote it), 1 where
-it is counted whole, the reserve's call count at its writing, each 8 bytes, and 8 zero bytes; `side` 1 or 2, the side the reserve backs (0 with no leg); `payee` 32
+it is counted whole, the reserve's call count at its writing, each 8 bytes, and 8 zero bytes (`KpfResCallPayBilateral`
+holds a claim's root, and the counter claim's of a sweep by age, to bytes 9..16 and 24..32 of nothing, which a chain of
+legs is once in 2^120: review IR8); `side` 1 or 2, the side the reserve backs (0 with no leg); `payee` 32
 zero bytes (`asked` is paid to `key`) or the reserve `asked` is paid into; `key` the key paid, or the key a claim is to,
 or 32 zero bytes where what it asks is owed to this reserve by another reserve's payer. A claim's `side` holds what a
 call has paid of it. What the note's output holds beyond the applier's 0.2 KAS (and beyond a side's least where a

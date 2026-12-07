@@ -164,10 +164,10 @@
     },
     "KpfResCallPayBilateral": {
       "artifact": "KpfResCallPayBilateral.json",
-      "artifact_sha256": "b17368c755f622408a205039c39b89c15ac7a18e6b22db9589dacf0e793eef2f",
-      "script_len": 3095,
+      "artifact_sha256": "637cf99263c192c7c44ed4d7075ed6a2b04118f4832831c2731f3b31e1cca71d",
+      "script_len": 3148,
       "source": "contracts/KpfResCallPayBilateral.sil",
-      "source_sha256": "7b89ca1d615b42caaf8fa044d19db812f0042b440a7f21c55f29ae66b92f4677"
+      "source_sha256": "0016dfb149f6c9db74d77e9ebac80073181526dfca4dc11394d6d9e5155e8280"
     },
     "KpfResOpenBilateral": {
       "artifact": "KpfResOpenBilateral.json",

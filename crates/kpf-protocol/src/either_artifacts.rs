@@ -10,14 +10,16 @@
 //! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,756,
 //! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 8,227,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side
-//! `KpfBiHandOverBehind` 2,705, `KpfOfferTakeBehind` 3,069; of a called reserve `KpfResCallPayBilateral` 3,095.
+//! `KpfBiHandOverBehind` 2,705, `KpfOfferTakeBehind` 3,069; of a called reserve `KpfResCallPayBilateral` 3,148.
 //! Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them, rebuild C ("As built, rebuild C")
 //! twelve, the corrections of review IR5 ("As built, the corrections of review IR5") five: the three payers and the two
 //! statements; branch par/script ("As built, the script's open items") two; and rebuild D (docs/DESIGN-RESERVE-SOUND.md,
 //! "As built, rebuild D") ten, the match's two by the take's address they hold, and retired `KpfResTakeHandOver`
 //! (3,368), which took a side into a newcomer's reserve; the exposure rule (docs/RESEARCH-RESERVE-EXPOSURE.md, "As
 //! built, the exposure rule") five: the placement (the terms whole), the two takes (the rest, the quiet, the expiry and
-//! the counter margin's cap), and the match's two by the take's address.
+//! the counter margin's cap), and the match's two by the take's address; and the corrections of review IR8
+//! (docs/DESIGN-RESERVE-SOUND.md, "As built, the corrections of review IR8") one, the call's pay, which holds a claim's
+//! root and the counter claim's to be a claim's.
 //! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;

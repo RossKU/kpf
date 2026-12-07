@@ -1602,7 +1602,7 @@ fn t6_the_sizes_of_the_transactions_of_a_claim_and_of_a_calls_end() {
     // first round: K1's output is 5 bytes.)
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfBackedOpenLeg 3,152 from 3,118.)
-    assert_eq!(sizes, vec![("KpfResCallPay", 2461), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfResVoidLeft", 2244), ("KpfResApplyMark", 1216), ("KpfResVoidWithdrawByNote", 1742), ("KpfBackedOpenLeg", 3342), ("KpfResAnswerPrice", 2367), ("KpfResAnswerRow", 2169)]);
+    assert_eq!(sizes, vec![("KpfResCallPay", 2461), ("KpfResApplyLeft", 1892), ("KpfResApplyLeftMany", 5369), ("KpfResVoidLeft", 2244), ("KpfResApplyMark", 1216), ("KpfResVoidWithdrawByNote", 1742), ("KpfBackedOpenLeg", 3355), ("KpfResAnswerPrice", 2367), ("KpfResAnswerRow", 2169)]);
     let due = reserve_of(&base, 0, 0, 0, 0, 0).s.claims_time().unwrap();
     let fl = [coin(xk(&w.f), 36, due)];
     let pay_s = w.script("KpfResCallPay");
