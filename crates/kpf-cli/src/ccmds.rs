@@ -264,7 +264,7 @@ fn show_committee(r: &OLive<Committee>, t: Option<i64>) {
 
 /// `committee show`: the member table, each member's share and what it takes to outbid it.
 pub fn committee_show_cmd(a: &Args) -> R<()> {
-    a.only(&["committee", "node", "daa"])?;
+    a.only(&["committee", "node", "daa", "seen"])?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let r = committee_of(a, "committee", &mut node, net)?;
@@ -272,6 +272,15 @@ pub fn committee_show_cmd(a: &Args) -> R<()> {
     println!("committee {}", r.id.map(|h| h.to_string()).unwrap_or_default());
     println!("{}", committee_words(&r.s.p));
     show_committee(&r, t);
+    // (Item 7 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: who posted for the disputed prices of the last day, as the loops'
+    // folders `--seen DIR` read them from the chain.)
+    let seen = a.all("seen");
+    if !seen.is_empty() {
+        let t = t.ok_or("--seen: give --daa N or --node URL (the last day is counted back from the present)")?;
+        let members: Vec<(usize, [u8; 32])> = r.s.members.iter().enumerate().filter(|(_, m)| m.taken()).map(|(i, m)| (i, m.key)).collect();
+        crate::posts::silence_said(&members, &r.id.map(|h| h.as_bytes()).unwrap_or([0; 32]), &seen, t.max(0) as u64);
+        println!("a member silent at a disputed price is not charged (a charge for silence drains a member that was offline); it is paid from the fee pool by weight as the others are");
+    }
     Ok(())
 }
 
@@ -426,7 +435,7 @@ pub fn exit_withdraw_cmd(a: &Args) -> R<()> {
 
 // ---------------------------------------------------------------- signed prices
 
-fn price_json(t: &SignedPrice, committee: &[u8; 32], market: &[u8; 32]) -> Value {
+pub(crate) fn price_json(t: &SignedPrice, committee: &[u8; 32], market: &[u8; 32]) -> Value {
     json!({ "format": "kpf-signed-price/1", "committeeId": to_hex(committee), "market": to_hex(market), "t0": t.t0, "price": t.price, "key": to_hex(&t.key), "sig": to_hex(&t.sig) })
 }
 
@@ -837,7 +846,10 @@ pub(crate) fn feed_prices(a: &Args) -> R<(i64, i64, i64)> {
 /// once every `--sync-secs` (default 60) and the clock counts between. When the price source fails nothing is
 /// signed: a market without signed prices is closed, not wrong.
 pub fn member_run_cmd(a: &Args) -> R<()> {
-    a.only(&["market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa"])?;
+    a.only(&["market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate"])?;
+    if !a.has("answer") && ["lib", "post-max", "epoch-table", "committee", "submit"].iter().any(|f| a.has(f)) {
+        return Err("--lib, --post-max, --epoch-table, --committee and --submit are of --answer (the member posts its kept signature of a disputed price)".into());
+    }
     let mut node = connect(a)?;
     let m = cmarket_from(a.need("market")?)?.0;
     let key_path = a.need("key")?;
@@ -867,6 +879,10 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     let mut at = std::time::Instant::now();
     let key8 = to_hex(&kp.x_only_public_key().0.serialize())[..8].to_string();
     println!("member {key8}…: signing market {} every {grid} DAA into {}; the node is asked once every {sync} s", &to_hex(&m.id())[..16], dir.display());
+    // (Form P, docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2 item 1: `--answer`, the member posts its kept signature of a price
+    // the dispute of a library it serves asks; it listens to the two dispute scripts' addresses between grid times.)
+    let answer = if a.has("answer") { Some(answer_of(a, &m, key_path, &kp, &dir, live)?) } else { None };
+    let listened = dispute_listen(answer.is_some(), &mut node, network(a)?);
     let (mut signed, mut failed, mut rounds, mut last) = (0i64, 0i64, 0i64, -1i64);
     loop {
         if live && at.elapsed().as_secs() >= sync {
@@ -902,13 +918,24 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
                     }
                 }
             }
-            if count > 0 && rounds >= count {
-                break;
+        }
+        if let Some(mb) = &answer {
+            match crate::posts::answer_round(mb, &mut node, est.max(0) as u64) {
+                Ok(r) if r.posts > 0 => println!("posted: {} post(s), {} record(s)", r.posts, r.records),
+                Ok(_) => {}
+                Err(x) => println!("NOT ANSWERED this round: {x}"),
             }
+        }
+        if count > 0 && rounds >= count {
+            break;
         }
         if live {
             let next = t0 + grid + lag;
-            std::thread::sleep(std::time::Duration::from_millis((((next - est).max(1)) as u64 * 100).min(sync * 1000)));
+            let wait = std::time::Duration::from_millis((((next - est).max(1)) as u64 * 100).min(sync * 1000));
+            match (&listened, node.as_mut()) {
+                (Some(addrs), Some(n)) => wait_disputes(n, addrs, wait),
+                _ => std::thread::sleep(wait),
+            }
         } else {
             base += grid;
         }
@@ -918,6 +945,70 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
         return Err("no signed price was signed".into());
     }
     Ok(())
+}
+
+/// What `member run --answer` answers with: its libraries (`--lib GENESIS-tx.json`, each checked), its budget (`--post-max`
+/// KAS a day, 1 by default), the epoch tables given and the committee's file it rolls (`--committee`).
+fn answer_of<'a>(a: &'a Args, m: &'a CMarket, key_path: &'a str, kp: &secp256k1::Keypair, dir: &std::path::Path, live: bool) -> R<crate::posts::Member<'a>> {
+    if !live {
+        return Err("--answer reads the disputes and posts at the node: give --node URL".into());
+    }
+    let mut libs = vec![];
+    for l in a.all("lib") {
+        let mut b = a.with_only(&["lib-unchecked"]);
+        b.set("lib", l);
+        libs.push(crate::bilateral_cmds::lib_of(&b)?);
+    }
+    if libs.is_empty() {
+        return Err("--answer: give --lib GENESIS-tx.json, once for each library whose disputes the member answers".into());
+    }
+    let net = network(a)?;
+    let mut tables = vec![];
+    for f in a.all("epoch-table") {
+        let mut b = a.with_only(&[]);
+        b.set("epoch-table", f);
+        tables.push(epoch_table_of(&b, "epoch-table", &mut None, net)?);
+    }
+    let post_max = if a.has("post-max") { kas(a.need("post-max")?)? } else { KAS_ONE };
+    let mut keys = kpf_protocol::tx::KeySet::new();
+    let key = keys.add_keypair(*kp);
+    println!("--answer: the disputes of {} librar{} read at the node; a disputed price of this market at a time this member kept a signature of is posted once, at most {} KAS of posts a day{}", libs.len(), if libs.len() == 1 { "y" } else { "ies" }, fmt_kas(post_max as i128), if a.has("submit") { "" } else { " (a dry run: add --submit)" });
+    Ok(crate::posts::Member { a, net, key_path, keys, key, m, dir: dir.to_path_buf(), libs, post_max: post_max as u64, tables: std::cell::RefCell::new(tables), committee: std::cell::RefCell::new(a.get("committee").map(str::to_owned)), change: std::cell::RefCell::new(vec![]) })
+}
+
+const KAS_ONE: i64 = 100_000_000;
+
+/// The dispute scripts' addresses listened to (`UtxosChanged`), where the member answers and the node notifies them.
+fn dispute_listen(answer: bool, node: &mut N, net: Network) -> Option<Vec<String>> {
+    let n = node.as_mut().filter(|_| answer)?;
+    let addrs = crate::posts::dispute_addresses(net);
+    let scopes: Vec<crate::node::Scope> = addrs.iter().map(|x| crate::node::Scope::Utxos(x.clone())).collect();
+    match n.t.subscribe(&scopes) {
+        Ok(()) => Some(addrs),
+        Err(x) => {
+            println!("the node does not notify outputs ({x}): disputes are read at each grid time");
+            None
+        }
+    }
+}
+
+/// Waits `wait` at the most, or until the outputs of a dispute script's address change (a dispute, or its end).
+fn wait_disputes(n: &mut crate::node::Node<WsTransport>, addrs: &[String], wait: std::time::Duration) {
+    let began = std::time::Instant::now();
+    let Ok(h) = n.t.heard() else { return std::thread::sleep(wait) };
+    let mut mark = h.utxo_seq;
+    loop {
+        let left = wait.saturating_sub(began.elapsed());
+        if left.is_zero() || n.t.next_note(left.min(std::time::Duration::from_secs(1))).is_err() {
+            return;
+        }
+        let Ok(h) = n.t.heard() else { return };
+        let (touched, blind) = h.since(mark);
+        mark = h.utxo_seq;
+        if blind || touched.iter().any(|x| addrs.contains(x)) {
+            return;
+        }
+    }
 }
 
 /// `price sign`: a member signs its price for a signed price of a market. Offline with `--t0`; with `--node` the signed price is the

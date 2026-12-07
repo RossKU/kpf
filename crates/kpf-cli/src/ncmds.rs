@@ -148,7 +148,10 @@ pub(crate) fn copy_at(lib: &[u8; 32], name: &'static str, node: &mut N, net: Net
 /// `--statement FILE` in place of `--position`, a statement of the 171-byte family, is refused (that family moved to
 /// contracts/legacy/ on 7 December 2026); with the feature `legacy`, the price of that statement at its time.
 pub fn note_write_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "change", "statement", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2"])?;
+    only(a, &["position", "change", "statement", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2", "from-chain", "epoch-table", "lib", "lib-unchecked", "dir"])?;
+    if a.has("from-chain") {
+        return note_from_chain(a);
+    }
     // (A statement of the 171-byte family, moved to contracts/legacy/ on 7 December 2026: the feature `legacy` keeps it
     // for that family's tests.)
     if a.has("statement") && !cfg!(feature = "legacy") {
@@ -199,6 +202,67 @@ pub fn note_write_cmd(a: &Args) -> R<()> {
     println!("price note: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points); what it holds, {} KAS, returns to {}", to_hex(&note.market), note.t0, fmt_kas(note.price as i128), note.spread_bps, fmt_kas(kpf_protocol::thin::NOTE_VALUE as i128), p2pk_address(&note.owner, net));
     let submit = a.has("submit");
     let r = finish_signed(a, "price write", &sg, net, &mut node, submit);
+    if !a.has("no-save") {
+        let dir = out_dir(a, !(submit && r.is_ok()));
+        let tag: String = sg.tx.id().to_string().chars().take(8).collect();
+        let v = json!({ "kind": "price note", "library": to_hex(&lib), "txid": sg.tx.id().to_string(), "from": from, "committee": to_hex(&note.committee), "market": to_hex(&note.market), "t0": note.t0, "price": note.price, "spreadBps": note.spread_bps, "owner": to_hex(&note.owner) });
+        let p = dir.join(format!("{tag}-note.json"));
+        write_json(&p, &v)?;
+        println!("written: {}", p.display());
+        crate::tcmds::write_made(&sg.tx, &[Made::Script(1, "KpfPriceWrite")], &lib, net, &dir)?;
+    }
+    r
+}
+
+/// `price write --from-chain` (item 3 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2): the note of a market at a time written from
+/// the members' posts, read at the node (`posts::read_market`: waiting, and in the chain of the log `--dir DIR`), in place of
+/// `--signed-price1...`. The market and the library: `--market M.json --lib GENESIS-tx.json` (a library of the live forms),
+/// or the leg `--leg N` of `--position FILE`; `--t0 T0`; the epoch table of that time: `--epoch-table T.json` (or another
+/// epoch's table of the same members, found at the node).
+fn note_from_chain(a: &Args) -> R<()> {
+    if a.has("signed-price1") || a.has("signed-price2") || a.has("statement") || a.has("change") {
+        return Err("--from-chain takes the signatures from the members' posts: no --signed-price1/2, --statement or --change".into());
+    }
+    let net = network(a)?;
+    let mut node = connect(a)?;
+    let t0 = crate::cmds::int(a, "t0")?;
+    let (lib, committee, market) = if a.has("position") {
+        let (l, x) = position_of(a, &mut node, net)?;
+        let leg = int_or(a, "leg", 1)? as usize;
+        let g = x.x.legs.get(leg.wrapping_sub(1)).filter(|g| g.size > 0).ok_or("--leg is 1, or 2 for a position of two legs")?;
+        (l.lib, g.committee, g.market)
+    } else {
+        let m = crate::ccmds::cmarket_from(a.need("market").map_err(|_| "--from-chain: give --market M.json --lib GENESIS-tx.json, or --position FILE".to_string())?)?.0;
+        (crate::bilateral_cmds::lib_of(a)?, m.committee_id, m.id())
+    };
+    let mut given = crate::posts::tables_given(a, "epoch-table", net)?;
+    given.extend(crate::posts::tables_given(a, "epoch-table1", net)?);
+    let dir = std::path::PathBuf::from(a.get("dir").or(a.get("out-dir")).unwrap_or("kpf-out"));
+    let n = node.as_mut().ok_or("--from-chain: --node URL (the posts are read at the node)")?;
+    let (table, signed) = crate::posts::read_market(n, net, &dir, &given, &committee, &market, t0, true)?;
+    let att = kpf_protocol::committee::Attestation::collect(&table.s, &committee, &market, t0, &signed).map_err(|x| format!("no price from the posts: {x}"))?;
+    println!("attested from the posts: {} KAS at DAA {t0}, {} member(s)", fmt_kas(att.p as i128), att.bits.count_ones());
+    let s = script_of(a, &lib, "KpfPriceWrite", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, note) = tb::price_write(&lib, &s, (&table, &att), fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let from = match node.as_mut() {
+        Some(n) => {
+            let mut h = n.dag()?.1;
+            for _ in 0..30 {
+                let Ok((b, _)) = n.block(&h, false) else { break };
+                match b.get("verboseData").and_then(|v| v.get("selectedParentHash")).and_then(Value::as_str) {
+                    Some(p) => h = p.to_string(),
+                    None => break,
+                }
+            }
+            h
+        }
+        None => String::new(),
+    };
+    let sg = b.sign(&keys).map_err(e)?;
+    println!("price note: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), from the members' posts; what it holds, {} KAS, returns to {}", to_hex(&note.market), note.t0, fmt_kas(note.price as i128), note.spread_bps, fmt_kas(kpf_protocol::thin::NOTE_VALUE as i128), p2pk_address(&note.owner, net));
+    let submit = a.has("submit");
+    let r = finish_signed(a, "price write --from-chain", &sg, net, &mut node, submit);
     if !a.has("no-save") {
         let dir = out_dir(a, !(submit && r.is_ok()));
         let tag: String = sg.tx.id().to_string().chars().take(8).collect();

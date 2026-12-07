@@ -28,6 +28,7 @@ mod bsync;
 #[allow(dead_code)]
 mod reserve_cmds;
 mod ncmds;
+mod posts;
 pub mod xcmds;
 
 use args::Args;
@@ -130,7 +131,9 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    [--epoch-tables N] [--epoch-table-value KAS] [--from DAA] [--out COMMITTEE.json]   a new, empty
                    committee; COMMITTEE.json holds its id and the facts the id is recomputed from
   committee check  --committee COMMITTEE.json [--object R.json]   the id is that of one empty committee
-  committee show   --committee R.json [--daa N | --node URL]   the members, their shares, what it takes to outbid each
+  committee show   --committee R.json [--daa N | --node URL] [--seen DIR...]   the members, their shares, what it takes
+                   to outbid each; with --seen (a member's or a loop's folder), the disputed prices of the last day each
+                   member posted for and those it did not, as that folder read them from the chain
   committee roll   --committee R.json [--steps M] [--wait]   anyone: start the epoch that holds the present and write
                    its epoch tables (until someone rolls, no price can be signed)
   committee retire-table --epoch-table T.json   an epoch table a whole epoch after its end; its carrier to the funder
@@ -142,7 +145,12 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
   member withdraw  --exit E.json   anyone: a released unbonding stake to its key
   member run       --market M.json --key MEMBER (--price-file F | --price-cmd CMD | --price P) --node URL [--dir DIR]
                    [--grid DAA] [--count N | --once] [--sync-secs S] [--keep N]   a member signs unattended: every
-                   grid time (default 100 DAA) the feed's price; members on one grid sign the same times
+                   grid time (default 100 DAA) the feed's price; members on one grid sign the same times. With --answer
+                   --lib GENESIS-tx.json... [--post-max KAS] [--epoch-table T.json] [--committee R.json] [--submit]: it
+                   reads the disputes of those libraries at the node (waiting, and in the chain) and posts its kept
+                   signature of a disputed price of its market, once a time (several in one post), at most --post-max
+                   KAS a day (1); never a price it did not sign at the time; where no epoch table covers the present it
+                   rolls the committee, and retires the tables its rolls wrote
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member
                    that signed two prices for one time is slashed; a tenth to the sender
   member forfeit   --exit E.json --signed-price A.json --signed-price B.json   the same, of an unbonding stake
@@ -152,8 +160,15 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
   price write      (--position FILE | --change FILE) [--leg N] --epoch-table1 T.json --signed-price1 F... [--t0 DAA]
                    a price note: the committee's price at a time, written once under the library's id, of a
                    position of the thin position family (`statement answer --price-note` cites a note); the loop of
-                   the live forms writes its own (`executor run --signed-prices`). --statement FILE, a statement of
-                   the 171-byte family: refused
+                   the live forms writes its own (from the members' posts, or `executor run --signed-prices`).
+                   --statement FILE, a statement of the 171-byte family: refused. --from-chain (--market M.json --lib
+                   GENESIS-tx.json | --position FILE [--leg N]) --t0 DAA --epoch-table T.json [--dir DIR]: the
+                   signatures from the members' posts on chain
+  price post       --signed-price FILE... --key MEMBER (--node URL | --funding FILE) [--dir DIR]   a member posts its
+                   signed prices by hand: one transaction of its own key, the records in its payload (`kpf-post-1`);
+                   a time it posted is refused
+  price posts      --market M.json --t0 DAA --epoch-table T.json --node URL [--dir DIR]   the posts of a market and a
+                   time, waiting and on chain, each checked against the epoch table of that time; the price they attest
   price cite       --price-note FILE   a citation of a price note and nothing else
   price reclaim    --price-note FILE   what the price note holds returns to its writer's key
   charge create    (--committee R.json [--member I] | --exit E.json) --signed-price T.json [--pay-to KEY|HEX|ADDR]
@@ -218,7 +233,7 @@ pub const COMMANDS: &[&str] = &[
     "library create", "registry sync",
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
-    "price sign", "price check", "price write", "price cite", "price reclaim",
+    "price sign", "price check", "price write", "price post", "price posts", "price cite", "price reclaim",
     "charge create", "charge stake", "charge contest", "charge answer", "charge decide", "charge settle",
     "charge hold-witness",
     "key create", "key address", "key sign", "key coins", "key send",
@@ -519,6 +534,8 @@ fn run_one(a: &Args) -> Result<(), String> {
         "price sign" => ccmds::price_sign_cmd(a),
         "price check" => ccmds::price_check_cmd(a),
         "price write" => ncmds::note_write_cmd(a),
+        "price post" => posts::price_post_cmd(a),
+        "price posts" => posts::price_posts_cmd(a),
         "price cite" => ncmds::note_cite_cmd(a),
         "price reclaim" => ncmds::note_reclaim_cmd(a),
         "charge create" => ccmds::charge_cmd(a),

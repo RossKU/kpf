@@ -8,7 +8,7 @@ const SWITCHES: &[&str] = &[
     "submit", "json", "brief", "priority", "show-secret", "unlist", "help", "example", "no-save", "allow-in-repo", "update",
     "allow-dead-evidence", "accept-untraced", "any-slot", "void-ok", "unchecked", "second-price", "once", "wait", "max", "at-market",
     "private", "lib-unchecked", "registry-unchecked", "mutual", "no-rest", "past-expiry", "inputs-unchecked", "from-now", "catch-up",
-    "small", "net", "force", "listen",
+    "small", "net", "force", "listen", "answer", "from-chain",
 ];
 
 /// The objects of `kpf <object> <verb>` (docs/NAMING-AUDIT.md 4): the word after one of them is its verb.

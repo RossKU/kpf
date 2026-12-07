@@ -164,7 +164,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
   executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take]
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
-                   [--signed-prices DIR --epoch-table FILE [...]]
+                   [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now | --catch-up]]
@@ -218,6 +218,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    basis points against their stater. --bond-max bounds a price point's dispute alone (an end or a row
                    is disputed whatever its bond); without it, the largest bond a statement on what it watches can
                    carry, counted each round.
+                   Form P (docs/RESEARCH-COMMITTEE-ONCHAIN.md, \"As built\"): where no --signed-prices DIR is given, the
+                   members' posts of each price disputed in the folder are read at the node (waiting, and in the chain
+                   of DIR/posts-chain.json), held to the epoch table of their time (an --epoch-table FILE, or the same
+                   members' table of that epoch at the node), and the note is written from them; a dispute of a price
+                   writes the hint kpf-ask-1 in its payload; two prices of one key read are proof (DIR/proof-*.json),
+                   and with --committee R.json (or --exit E.json of that key) the loop sends `member forfeit`, once.
                    The tool's open items (docs/DESIGN-IR-CORRECTIONS.md): a price is judged at the committee's price
                    of its time where the loop holds it (a price note in DIR, or the members' signed prices of
                    --signed-prices on --epoch-table), exactly as its citation answers; where it holds none, at the
@@ -1696,7 +1702,8 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
-    let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
+    let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, crate::bwatch::ask_of(&on.legs, &st, point).as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", st.dispute_period);
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
@@ -2087,7 +2094,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
