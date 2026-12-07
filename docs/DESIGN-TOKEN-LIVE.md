@@ -1,0 +1,407 @@
+# Design: token collateral on the live forms (8 December 2026)
+
+Status: a design on paper by one protocol designer, at branch `par/token` from `55d45a1`. Nothing compiled, run or sent
+to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of
+7 December 2026 (three kinds of position; the 171-byte family's features ported to the live forms, marks first, then
+token collateral).
+
+Marks on numbers: **(c)** computed here with `node -e` from the reference terms of `docs/ECONOMICS-AS-BUILT.md`
+(maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond rate 1,000 bp, grid and max delay 100 DAA, dispute
+period 600 DAA, `P_PRICE` 1,800 DAA; ten DAA a second); **(m)** measured or read, with where; **(e)** estimated;
+**(a)** assumed. Bytes are given twice: my reading, and the copied part plus four times the new part
+(`DESIGN-MARK-LIVE.md` 3.9's rule). Plan on the second. Words: *the token's side* is the side whose margin a token
+is; *the other side* the side it faces; **TK** what the token counts; **p\*** the price it counts and pays at; **h**
+its haircut; **cap** the most a unit counts at; **V** the vault's id; **R** the token's side's shortfall at the end
+(its loss and fee beyond its coins). **P183-T**, the example throughout: A long 10 units at 10 KAS (100 KAS of
+notional), margins 10 and 10 KAS, and 100 tokens of A's added at 0.5 KAS a token, cap 0.5, h 30 %.
+
+## 0. The answer first
+
+1. **The 171 family** let a reserve-backed position hold a token in a vault of its own, counted at the stated price
+   less a discount, for its standing and for coins out; tokens left by the user's statement (kind 14) or were sold to
+   a stranger for KAS when the position owed its reserve (kind 15); a debt state carried what nobody bought (section 1).
+2. **One rule for both forms.** A token leg is margin of a side in the position, never of a reserve. It counts as
+   coins worth TK = worth(amount, p\*) x (1 - h), p\* = min(the stated price, its cap), for its side's standing
+   only: never for a coin that leaves. At the end its side's coins pay first; the shortfall R is paid in its tokens at
+   p\* (1 - h) a unit to the key of the other side; the rest goes back. One price and one haircut, for counting and
+   paying. No debt, no buyer, no sale (2.1).
+3. **The price** is a market of the position's own committee, named by the token: the price at which a set depth of
+   the token sells into the bids, averaged over ten minutes (a). Stated and disputed as any price, answered by the
+   committee's note on a dispute; the committee outputs nothing continuously (2.3).
+4. **A reserve holds no token** and its floor, gate, call and withdrawal do not change: a reserve takes no price
+   (rebuild D) and pays its floors at once in coins. Tokens owed to a side behind go to its owner's key (4.3).
+5. **Custody is the 171 vault** (born once, one output under its id, the tokens owned by it), with new tags; the
+   position's end never waits on a token's transfer: it writes a vault note that anyone pays later (2.4).
+6. **No built script changes.** A token position's fixed part carries a tag, and its token leg is 144 bytes: every
+   built script that opens a position or a leg refuses it (2.5). Eight new scripts: **19,980 bytes by my reading,
+   32,028 at four times**; the 183 step alone 11,790 / 19,098 (3.1, 4.1).
+7. **Safety, in numbers** (c): a 2x pump of a token worth 1,000 KAS takes 400 KAS of the other side without a cap and
+   nothing with one; a 30 % haircut covers 250 s on a token of 50 % daily volatility whose leg is a tenth of its book
+   (18.6 %), not 30 minutes (31.8 %); a dump that must hold ten minutes costs about 3,600 KAS on a 2,000 KAS book
+   against 140 KAS it can win (section 6).
+8. **Recommended: wait.** Build nothing of it before run W3 shows the 249 form on a node and `par/exit` has merged;
+   then the 183 step alone, a testnet run of it, then the 249 step. Now, with no script: log one KOB token's executable
+   bid and depth for a week to set the haircut by measurement (section 9).
+
+## 1. What the 171 family did
+
+| What | Where (file:line) |
+|---|---|
+| A token leg is direction 7: the market, V in the committee's place, scale, price limit, amount, 7, the discount in bp. The market's name is the hash of the token (its covenant id, its template's hash, its extension) under tag 18: no token is priced as another | `contracts/legacy/backed/KpfBackedDepositToken.sil` 110-131, 142-144; `crates/kpf-protocol/src/backed.rs` 60-87, 124-127 |
+| The discount is at least the liquidation fee's rate and twice the tolerance, the whole at most | `KpfBackedDepositToken.sil` 133-140; `backed.rs` 648-651 |
+| Tokens enter with no statement ("more margin is safe at once"), the user and the reserve's holder signing; the vault born in the same transaction, its id recomputed as the consensus derives a genesis (so one output under V); the tokens owned by V (scheme 4), borrowing off; the token's program held to its template's hash and two lengths; the position waits by its own time; a leg more counted | `KpfBackedDepositToken.sil` 3-17, 146-209; `crates/kpf-protocol/src/thin_build.rs` 3705-3772 |
+| The vault's state (tag 16 under 12): the id its position's objects are under, the token, the amount. The vault note (14 under 12): the leg alone and a key | `KpfBackedDepositToken.sil` 19-24; `backed.rs` 89-122 |
+| Counted in a sixth sum TK of a 120-byte row: the worth at the row's price less the discount, rounded down, and a sompi; taken as coins for the standing **and for coins out** (the user withdrew its coins against its tokens); "every leg" refused while TK is something | `backed.rs` 305-308; `docs/ARCHITECTURE.md` 16.14 (step 2) |
+| Kind 14, tokens leave: the user's, the position standing without them by a withdrawal's test | `contracts/legacy/backed/KpfBackedAnswerTokenOut.sil` 267-281 |
+| Kind 15, a sale: of a position that owes its reserve; the stater pays at least the worth less the liquidation fee's rate, the reserve paid first by a ledger note; its bond a hundredth of the payment at least; ended by anyone after its life | `KpfBackedAnswerTokenOut.sil` 282-310, 315-363; `backed.rs` 683-692, 1104-1111 |
+| A position that owes (bytes 76..84): a liquidation leaves it owing what the coins did not pay; the call close goes on with its token legs, owing; anyone pays it | `docs/ARCHITECTURE.md` 16.17-16.21; `backed.rs` 661-676; `crates/kpf-protocol/src/reserve.rs` 875-879 |
+| The vault note is paid by anyone, nobody signing: the tokens whole to its key, no output under V | `contracts/legacy/backed/KpfBackedPayVaultNote.sil` 3-10, 101-146; `thin_build.rs` 3774-3804 |
+| The token row's price is the reserve's committee's, opened from the reserve's seed | `docs/ARCHITECTURE.md` 16.14 (step 3); `thin_build.rs` 2927-2929 |
+| Sizes (m): a deposit 6,446 bytes, storage mass 124,873, the vault and the tokens a KAS each; a payment 5,403 bytes, 43,216, its payer 1.187 KAS better off; scripts 1,466, 3,847, 955 and 1,154 bytes | `docs/ARCHITECTURE.md` 16.24; the legacy manifests |
+| Left open: a position owing more than its tokens are worth owes for good (N41); coins reaching a called reserve after its last claim go to its owner (F114); run at the engine only, never on a node | `docs/ARCHITECTURE.md` 16.19, 16.22, 16.24, 16.26 |
+
+The documents: the goal's row "a token held in the position counts at a discount; a spot purchase and a futures sale
+in one transaction" (`docs/GOAL.md` 46, 70); a statement's bond counts a token's worth among what a lie moves
+(`docs/DESIGN-WHOLE.md` 90, 131, 141); `docs/MARKETS.md` names no token market.
+
+**Tokens on Kaspa.** The consensus has one asset, KAS (a); tokens are covenant programs under the KCC conventions:
+KCC-20's state (amount, owner, owner scheme, borrow scheme and guard, extension), and five owner schemes, the last a
+covenant id that needs an input of that lineage (`docs/RESEARCH-KASPA-PLATFORM.md` 338-347); a vProg holds KAS only
+today (231-234). KOB knows two state codecs, `kcc20` (112 bytes) and `kron` (46), and gives each program a profile:
+its slots, carrier floor and powers (mint, burn, freeze, seize, blacklist) (`vendor/kob/docs/spec/token-programs.md`
+9-44, 147-163). The reference KCC-20 has only `transfer` and `transfer_delegator`, three token outputs at most, exact
+conservation, a covenant-id owner authorized by any input of that id (`vendor/kob/contracts/kcc20/KCC20Ref.sil` 39,
+81-84, 108-144, 205). The bridged stables (kUSDT, kzUSDC) are `kcc20` holders whose backing rests on a bridge's
+signers (`token-programs.md` 318-374). The 171 vault takes any `kcc20` program by its template's hash and two
+lengths (`KpfBackedDepositToken.sil` 163-176); the tool built the reference's only. `kron` needs a codec of its own.
+
+**Kept, dropped, changed in the port.** Kept: the vault and its custody, the market named by the token, the deposit
+signed by both, the floor of the haircut. Dropped: coins out against tokens, the sale to a stranger, the debt.
+Changed: payment in kind at one price; a cap; V moved to the leg's tail so the committee keeps its place; new tags.
+
+## 2. The rule, and its objects
+
+### 2.1 The rule (both forms, every cell, with the holding fee or without)
+
+1. **A token leg is margin of one side in the position.** A side behind keeps its margin in its reserve, and a reserve
+   holds no token; so cell (c) of the 249 form, both behind, takes none.
+2. **It counts for staying, never for leaving.** TK = worth(amount, scale, p\*) x (10,000 - h) / 10,000, rounded down,
+   counts in its side's standing: whether it is liquidated, whether it is below its line, whether another key's exit
+   of it is WRONG (`par/exit`, IR12-5). A withdrawal's floor and a mark's floor count no token: no coin leaves
+   against it.
+3. **At the end, coins first, then tokens.** R = what the token's side owes beyond its coins (its loss and its fee).
+   u = R x scale x 10,000 / (p\* x (10,000 - h)), rounded up, at most the amount, goes to the key at the other side's
+   place; the rest to the key at the token's side's place (a price of 0: 2.3). Beyond all the tokens, the gap is the
+   other side's, as a gap beyond coins is today.
+4. **No end waits on a token.** The end writes a vault note under the registry's id; anyone pays it.
+
+### 2.2 The token leg and the position (bytes)
+
+| Bytes | What |
+|---|---|
+| 0..33 | push(name): `blake2b(i9(18) + push(token id) + push(template hash) + push(extension))`, as `backed.rs` 82-87 |
+| 33..66 | push(committee): the position's own committee (the tool: the first leg's; both sign it) |
+| 66..75, 75..84 | the scale; **the cap**, in the price limit's place |
+| 84..93 | the amount, in the token's units |
+| 93..102 | the direction: 71 where it is side A's margin, 72 where B's |
+| 102..111 | h in basis points, in the entry's place: at least the liquidation fee's rate and twice g (150 bp at testnet terms), below 10,000 |
+| 111..144 | push(V) |
+
+The position's fixed part is `blake2b(terms(90) + push(root) + i9(35))`, `root = blake2b(pre + leg)`, `pre` the chain of
+its futures legs: **the token leg is the last leg**. Its count counts it (six legs at most). Its output holds the
+margins, 1 KAS for each side behind (`BEHIND_LEAST`), and **VL = 1 KAS more for its vault note**. A statement's trace
+has one row a leg, so the token row is the last row: its price is the token's, its sums are the row before's, and both
+its chains append the leg as it is (no entry moves).
+
+### 2.3 The token's price
+
+- **A market of the position's committee**, named by the token. Its feed (the market's file; a): the price at which D
+  KAS of the token sells into the bids of its venues (the executable bid, not the last trade or the middle), averaged
+  over the last W = 10 minutes of grid times. Members sign it each grid time and keep the signatures; a dispute is the
+  request, and their posts on it are the answer's inputs (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 0, 9). One committee
+  for every leg of a position adds no committee a position depends on.
+- **The cap** (both sign it at the deposit): p\* = min(the stated price, the cap). The tool proposes the lower of the
+  ten-minute average and the day's median at the deposit (a). A pump above the cap counts and pays nothing more.
+- **A price of 0.** In a close (kind 4) stated by either side's key it is right by construction: the token counts
+  nothing, and where R is something its units go to the side that did not state it (the stater gives up its claim on
+  them), else back to their owner. Stated by any other key, and in a liquidation (kind 3), 0 is judged by the
+  citation like any price (nothing sells), and then every unit goes to the other side where R is something. So each
+  side can always close, whether or not the token's market is answered: the other side giving up its cover, the
+  token's side giving its units, or keeping them where it added coins first (`KpfBiDeposit` and `KpfBiDepositBehind`
+  take a token position, 2.5).
+
+### 2.4 The vault and the vault note
+
+- **The vault** is the 171 one: an object (`KpfObject`'s slot) under an id of its own, born by the deposit, exactly one
+  output under V (its id recomputed: `KpfBackedDepositToken.sil` 152-161), the tokens owned by V (scheme 4), borrowing
+  off, the program held to its template's hash. Its state takes **tag 37** (`i9(12) + i9(37) + push(rid) + push(id) +
+  push(tpl) + i9(pre) + i9(suf) + push(ext) + i9(amount)`), so the legacy `KpfBackedPayVaultNote` (tag 16) opens none.
+  It and its tokens' output hold 1 KAS each.
+- **The vault note**: `blake2b(i9(12) + i9(36) + push(blake2b(32 zero bytes + leg)) + push(to) + i9(u) + push(owner))`
+  under the registry's id, holding VL. It is a flag-2 entry of the end's `outs`, which `KpfStmtApply` writes under the
+  statement's id (`contracts/KpfStmtApply.sil` 162-180); the token state scripts hold its form (tag, the leg, the keys
+  at their places, u at most the amount), the end its u. Every other write under the live registry is held by its
+  script (`docs/DESIGN-RESERVE-EITHER-SIDE.md` 9.6), so nothing else writes one.
+- **Paid by anyone** (`KpfBiPayVaultNote`): u units to `to`, the rest to `owner`, one output where either is nothing;
+  no output under V; the vault's two KAS carry the two outputs.
+
+### 2.5 Why no built script changes, and which take a token position
+
+- **Refuse it** (they rebuild the fixed part from the terms and root, without a tag or with `i9(34)`): the three state
+  scripts (`KpfBiState.sil` 140, `KpfBiStateBehind.sil` 140, `KpfBiStateLegsBehind.sil` 138), the ends' and the
+  withdrawals' answers (`KpfBiAnswerClose.sil` 151; `KpfBiAnswerCloseLegsBehind.sil` 168), the price answers
+  (`KpfBiAnswerPrice.sil` 142; `KpfBiAnswerPriceLegsBehind.sil` 150), merges, nets, the 249 closes by both, hand-overs
+  and offers, and the mark's apply.
+- **Cannot open its token row**: `KpfStmtAnswerRow` takes the position's hash and so answers its futures rows rightly,
+  but its leg is 111 bytes and its opening is a `require` (`KpfStmtAnswerRow.sil` 236). **This is why the leg is 144
+  bytes**: a 111-byte leg of direction 7 would be answered there as a short futures leg (direction % 8 is no option
+  code: 249-258, 304-305), so anyone could answer an honest token row WRONG.
+- **Take it, the fixed part unopened**: `KpfBiDeposit`, `KpfBiDepositBehind` (coins added: wanted), `KpfBiHandOver`,
+  `KpfOfferTakeBilateral` (183: the side goes with its tokens, both sign: wanted), and `KpfBiCloseBoth` (183: it would
+  end the position with its vault unpaid for good; both keys sign it, so nobody else loses; the tool refuses it).
+  The shared `KpfStmtDisputePoint`, `KpfStmtApply` and `KpfStmtVoid` take a statement by its hash, as for any.
+
+## 3. The 183 form (step T1)
+
+### 3.1 Scripts
+
+| Script (new) | From (bytes, m) | What it adds | Mine | Four times |
+|---|---|---|---|---|
+| `KpfBiDepositToken` | 171 `KpfBackedDepositToken` 1,466 | both keys sign; the token's side in the position; no token leg yet (its fixed part opens untagged) and no fee flag; the leg of 2.2; V born; the tokens to V; the position with the leg last, the tag, a leg more counted, VL more, its cooldown written as `KpfBiDeposit` writes it | 1,850 | 3,002 |
+| `KpfBiStateToken` | `KpfBiState` 1,932 | kinds 3 and 4 (and `par/exit`'s executor); `tx.daa >= t0`; the leg shown, last; the token row last; `outs` the built entries and then the vault note's flag-2 entry in its form; the bond of S9 | 2,380 | 3,724 |
+| `KpfBiAnswerCloseToken` | `KpfBiAnswerClose` 3,298 | point 0: TK in the standing and in the fee's `avail`; R, u (split as `quoteAt` is, so no product passes 64 bits); price 0's rule; `outs` exactly | 3,900 | 5,706 |
+| `KpfBiAnswerPriceToken` | `KpfBiAnswerPriceBehind` 1,703 | every even point of a token position, of both forms: futures rows as built, the token row by its market's citation or price 0's rule; the token row's odd point (sums carried, both chains append the leg, a price not below 0) | 2,500 | 4,891 |
+| `KpfBiPayVaultNote` | 171 `KpfBackedPayVaultNote` 955 | 2.4's vault note, in one or two outputs | 1,160 | 1,775 |
+| **T1** | | five new; no built script changes | **11,790** | **19,098** |
+
+### 3.2 The end, on P183-T (c)
+
+`KpfBiAnswerClose`'s dues and fee, with TK in A's standing (`mine = m + gain + TK`) and in what A has for its fee;
+then R and u. A is liquidated below 9.4241 without its tokens, below 5.7592 with TK 35, below 7.2251 where the token's
+price is 0.3 (TK 21).
+
+| A's long at | Token | TK | A's standing / its lower level | End | R | Units to B (worth at p) | Back to A |
+|---|---|---|---|---|---|---|---|
+| 8.5 | 0.5 | 35 | 30 / 3.825 | stands (A's close would pay R in tokens) | 5 | 15 (7.5) | 85 |
+| 6.0 | 0.5 | 35 | 5 / 2.700 | stands | 30 | 86 (43) | 14 |
+| 5.7 | 0.5 | 35 | 2 / 2.565 | liquidated, fee 0.285 | 33.285 | 96 (48) | 4 |
+| 7.1 | 0.3 | 21 | 2 / 3.195 | liquidated, fee 0.355 | 19.355 | 93 (27.9) | 7 |
+| 5.0 (a gap) | 0.5 | 35 | -5 / 2.250 | liquidated, fee 0.25 | 40.25 | 100 (50) | 0 |
+
+At 8.5 A's own loop adds 5 KAS before it closes: 15 tokens are 7.5 KAS of worth. B, paid 96 tokens at 5.7, is whole
+while the token falls up to 30 % before B sells (48 x 0.7 = 33.6 against 33.285 owed).
+
+**`outs`**: A's due, B's due, the fee (each 0.1 KAS or more, a smaller added to the other's, as built), the vault note
+(VL): four entries, `KpfStmtApply`'s most (`KpfStmtApply.sil` 121). A close by an executor (`par/exit`): the two dues,
+the vault note and F's entry, four. So **one token leg a position** in T1; a second needs a fifth entry (T3).
+
+## 4. The 249 form (step T2)
+
+### 4.1 Scripts
+
+| Script (new) | From (bytes, m) | What it adds | Mine | Four times |
+|---|---|---|---|---|
+| `KpfBiDepositTokenBehind` | 171 `KpfBackedDepositToken` 1,466 | as T1's, of 249 bytes: the token's side in the position (its id 32 zero bytes), the other side's key its reserve owner's; no reserve spent; not both behind | 1,950 | 3,402 |
+| `KpfBiStateTokenBehind` | `KpfBiStateLegsBehind` 2,183 | as T1's, with anyone's close of a side behind a called reserve (`KpfBiStateLegsBehind.sil` 17, 121, 186-189), and the note's root `pre`: the futures legs alone, which the built payers apply | 2,680 | 4,171 |
+| `KpfBiAnswerCloseTokenBehind` | `KpfBiAnswerCloseLegsBehind` 2,961 | as T1's, with the end of 9.5 of `DESIGN-RESERVE-EITHER-SIDE.md` | 3,560 | 5,357 |
+| **T2** | | three new; T1's price answer and payment serve both forms | **8,190** | **12,930** |
+
+### 4.2 The end
+
+p is the side in the position and holds the token, q the side behind its reserve Q. **p loses**: `c` from p's coins
+into q's note as built (`asked` 0), then u units to q's key (Q's owner). **p wins**: Q pays `asked` as built; u is 0.
+A liquidation of p (kind 3 by q's key) counts TK. `outs`: q's note (flag 0), p's due (flag 1), the vault note (flag 2),
+and F's entry where an executor states it: four.
+
+### 4.3 The reserve floor, the calls, the payee
+
+- **Nothing of a reserve changes.** No token is in a reserve, its rows, its notes or its claims, and the note's root
+  names the futures legs alone; F, the take's gate, the move rule, the call's level, `back` and the owner's withdrawal
+  read coins and rows as built (`docs/DESIGN-RESERVE-SOUND.md` 4.1-4.4).
+- **Why a reserve holds none.** A reserve of this form takes no statement, so no price: its withdrawal keeps what its
+  units are worth at their limits, and its floor is paid at once at a leg's end (`docs/PRINCIPLES.md`, the gaps). A
+  token there would need a price for the whole reserve, which the form refuses by design.
+- **Under a call.** A token position facing a called reserve is closed by anyone, a stranger's token row at the
+  committee's price (2.3); its note is the built one, so the call reaches its end.
+- **The payee rule, one departure.** Coins a side behind receives go into its reserve; tokens to its owner's key,
+  called or not. A gain of Q's in tokens then never reaches Q's claimants; rebuild D counts no gain of a reserve's own
+  (`DESIGN-RESERVE-SOUND.md` 4.1), so nothing promised to them is taken. Told at the deposit (question 5).
+- **The exposure rule.** A token deposit is no entry: no order, no unit in a row, no reserve spent or written. The side
+  behind's leave is its owner's signature, its loop's by a policy the owner sets. The rule's guard for a reserve's
+  other facing sides holds, because a token never changes what a reserve owes or holds.
+
+## 5. With the rest
+
+- **Marks** (`docs/DESIGN-MARK-LIVE.md`). A mark settles gains in coins only and never moves a token: the stater's
+  floor counts none, the other side's line counts its own; a gain beyond the loser's coins is not banked, it waits for
+  the end, where tokens pay it. The built mark (one leg) refuses a token position; on 183 kind 2 of a token position
+  is a twin of `KpfBiAnswerWithdraw` and the state twin's kind 2 (about 2,600 / 3,800 bytes, e), in T3; on 249 the
+  mark of several legs, not built, passes the token leg through.
+- **The exit and its TP/SL ticket** (`par/exit`, `DESIGN-EXIT-ONE.md` 2.1-2.3). The ticket binds the fixed part, which
+  a deposit changes: a deposit ends both sides' tickets, and since both sign it neither ends the other's alone; the
+  tool replaces both. The executor's close of a token position is the token state script's (the note at its place,
+  the trigger on the first row, a futures row; F last); another key's exit of a side below its line, TK counted, is
+  WRONG on both forms. An executor that is neither side's key states the committee's token price (2.3).
+- **The holding fee.** A token leg pays and earns no fee: it is margin, not a leg between the two. The fee owed beyond
+  the coins is part of R. T1 and T2 refuse the fee flag, because the fee legs' price answers rebuild the fixed part;
+  T3 teaches `KpfBiAnswerPriceToken` the 129-byte legs.
+- **Hand-overs, offers, additions** on 183 take a token position unchanged (2.5): the side goes with its tokens. On
+  249 the built hand-over and taking refuse it: the plain form (close, enter). Merges and nets refuse it everywhere.
+
+## 6. Safety
+
+**S1, a token pumped to drain the other side.** A deposits tokens worth V = 1,000 KAS at h 30 % and pushes their price
+2x: counted and paid at the pushed price, B loses V (k (1 - h) - 1) = 400 KAS (1.5x: 50; 3x: 1,100), for a one-shot
+push costing 243 KAS on a constant-product book of K = 2,000 KAS (c: K (k^1/4 - k^-1/4)^2). **With the cap at the
+deposit's reading: nothing**, at any k. A pump before the deposit is the cap's reading's: it must hold through the
+average and the day's median (a).
+
+**S2, a token dumped to take it cheap.** B pushes the price down to liquidate A and take more units. One grid of a 2x
+dump moves a ten-minute average 0.83 % (c); held through the window it costs about 3,612 KAS on K = 2,000 (sixty
+re-pushes of 1.41x, half the gap taken back by others each grid: e), against what it can win, R (r - 1), at most TK:
+140 KAS for a leg kept to a tenth of the book (c). **The depth rule** (the tool refuses a leg whose capped worth is
+above D, and D at most a tenth of the book) makes both S1 and S2 unprofitable on these numbers.
+
+**S3, the haircut against the move.** B bears the token's move from `t0` to its sale: about 70 s undisputed, 250 s
+where a price waits `P_PRICE` (the latest an answer lands), and then its sale. h at least 1.5 % (the floor) and the
+move at 99.9 % and the leg's slippage (c):
+
+| Daily volatility | Leg a hundredth of the book: 250 s / 250 s and 30 min to sell | A tenth: 250 s / and 30 min |
+|---|---|---|
+| 5 % | 3.3 % / 4.8 % | 11.4 % / 12.9 % |
+| 20 % | 5.8 % / 11.6 % | 13.9 % / 19.7 % |
+| 50 % | 10.5 % / 23.7 % | 18.6 % / 31.8 % |
+| 100 % | 17.8 % / 40.4 % | 25.9 % / 48.5 % |
+
+A thin token sold over half an hour needs 20 % to 50 %. The jump between two grid times is covered by the maintenance,
+as for coins (the gap row of 3.2). The volatility and depth of KOB's tokens are not measured: T0 measures them.
+
+**S4, a token that cannot be sold at its stated price.** The price is the executable bid at D, so a thin book's price
+is what D fetches; selling 1 %, 5 %, 10 %, 25 % of a constant-product book's KAS loses 0.99 %, 4.76 %, 9.09 %, 20 %
+(c). Bids that vanish lower the price (A is liquidated sooner, B covered); where nothing sells the committee says 0,
+and every unit goes to B where R is something.
+
+**S5, a token whose program blocks the transfer.** Freeze, seize and blacklist are powers of some programs
+(`vendor/kob/docs/user-guide.md` 104, 113): the end never waits on the token (2.4), so only the vault note's tokens
+wait; no coin, no reserve, no call waits. The tool takes only programs whose registry lists none of those powers, of
+the `kcc20` codec; the reference has none and needs only V among the inputs (`KCC20Ref.sil` 81-84), which the payment
+spends. A bridged stable's signers cannot stop a transfer, but its backing can fail: that is its price, and its h.
+
+**S6, dust and storage mass.** An output of v sompi weighs about 10^12 / v grams (c): 1 KAS 10,000; 0.2 KAS 50,000; 0.1
+KAS 100,000. So the vault, its tokens' output and the vault note each hold 1 KAS (VL is 1 KAS, not a note's 0.2, for
+that reason), 3 KAS locked a token leg and all of it back at the payment; the payment's two token outputs fit
+KCC-20's three (`KCC20Ref.sil` 39, 125); u rounded up costs the owner one unit at most; a stray owned by V leaves with
+whoever pays the vault note (171's V4); borrowing is off, so nobody adds to V's output.
+
+**S7, a statement held by disputes on the token row.** Where the committee does not answer the token's market, any
+key can dispute its price and lapse every statement with both bonds back. A price of 0 stated by either side's key
+is right by construction (2.3), so each side still closes, the stater giving up its claim on the units. Under a call
+a stranger's close where R is something waits for the committee; Q's owner can close it at 0. **Said, not closed**: a
+token's side that owes beyond its coins and disputes every stranger's token price holds a called reserve's call open
+while the members do not answer its market. One committee for the whole position keeps this to a committee that
+answers futures and not the token.
+
+**S8, the built scripts** (2.5). The tag and the leg's length keep every built script off a token position but four
+harmless ones and `KpfBiCloseBoth`, which both keys must sign. The static test of custody (171's N27) is run again over
+the live library with tags 36 and 37.
+
+**S9, the bond.** A lie of the token's price moves at most TK at the cap in tokens. The bond counts it as E2 counts a
+reserve's ask: a fifth of TK at the cap more. On P183-T, 2 KAS built and 7 more (c).
+
+**S10, consent.** The other side signs every deposit (the token, the amount, the cap, h, the committee). Nobody's
+token, cap or haircut is anyone else's choice.
+
+## 7. Economics
+
+- **For the token's side.** Margin from what it holds, without selling it: on P183-T the long is liquidated below 5.76
+  instead of 9.42 (c). The price: a loss beyond its coins is paid at p\* (1 - h), 3.1 %, 11.1 %, 42.9 % more token
+  worth than the shortfall at h 3 %, 10 %, 30 % (c). Its own loop adds coins first, the cheaper way.
+- **For the other side.** It bears the token's move from `t0` to its sale and its slippage, and is paid h's part for
+  it where it is paid in tokens. Nothing by role: its price for agreeing is its quote, or the holding fee both sign
+  (principle 5). A liquidity the haircut does not cover is its loss, as a gap is.
+- **Costs** (e, at the relay floor, 1.105 grams a byte: `ECONOMICS-AS-BUILT.md`): a deposit about 6.6 kB, 0.007 KAS;
+  the end's apply one output more (+10,000 storage grams); the vault paid about 5.6 kB, 0.006 KAS, its payer keeping
+  about 1 KAS (two outputs) or 2 (one), so anyone's loop pays it. 3 KAS locked a leg, returned.
+- **The committee**: a market more a token, signatures kept, posts only on a dispute: 0.05 to 0.09 KAS an answered
+  dispute with three members (`RESEARCH-COMMITTEE-ONCHAIN.md` 0, 3).
+- **The library**: eight names more (124 to 132), 144 outputs, the genesis about 439,880 storage grams at 13 KAS a copy
+  (415,265 m, and 8 x 3,077 c); the least copy 12.80 KAS (c): 13 KAS as now.
+- **Worth it now?** On the thin books S3 sets, a token counts 50 % to 80 % of its worth, and only for staying: little
+  for most users until a liquid token (a bridged stable, a deep KOB pair) has a committee market.
+
+## 8. Tests
+
+At the engine (`crates/kpf-protocol/tests/auditTK1_token.rs`, the reference KCC-20 running, as `auditT2_vault.rs`):
+
+| What | Shown by |
+|---|---|
+| The deposit: V born, one output under it, the tokens owned by it, the leg last, the tag, VL; refused without either key, with borrowing on, a second output under V, another program (one byte), a cap of 0, h below 150 bp or at 10,000, a second token leg, a side behind (T2), the fee flag | `deposit_*` |
+| Built scripts refuse a token position: the three states, five answers, merges, nets, 249 closes by both, hand-overs and offers, the mark's apply; `KpfStmtAnswerRow` and the built price answers cannot open the token row | `built_scripts_refuse` |
+| The ends of 3.2 and 4.2: each row of 3.2's table, each line a sompi or a unit off refused; the cap clamping a pumped price; the gap | `ends_183`, `ends_249` |
+| Price 0: right by construction in a close by either side's key, the units to the side that did not state it where R is something (by the other side u 0, by the token's side every unit), back to their owner where R is 0; by a stranger or in a liquidation judged by the citation, every unit to B where R is something; a stranger's 0 against a citation of more WRONG | `price_zero` |
+| The vault note paid in one and two outputs, to another key or a unit off refused, its form written by no other script; a stray swept | `vault_paid` |
+| Under a call (T2): a stranger closes a token position of the called reserve's side; the note applied by the built payer; the call ends | `called_reserve` |
+| The exit (after `par/exit`): an executor's stop of a token position, F's entry fourth; a stop below the line WRONG | `exit_token` |
+| Masses: the deposit, the end's apply, the payment (bytes, compute, storage, transient), each script's size and stack | `sizes_and_masses` |
+| The model (`either.rs` and the 183 model): 4,000 random positions with a token leg, every coin and unit accounted, TK never letting a coin out | `token_model.rs` |
+
+At the command line (`crates/kpf-cli/tests/auditTK1_cli.rs`): `position deposit-token`, `vault pay`, the refusals
+(a program with powers, a leg above D, a close by both of a token position), the loop judging a token row, adding
+coins before its own close, paying vault notes.
+
+## 9. Build order, and whether to build now
+
+**Recommended: wait.** Build none of it before run W3 has shown the 249 form on a node and `par/exit` has merged; then
+T1 on the 183 form, a testnet run, then T2. Why:
+
+1. Principle 7 and the founder's word: the skeleton (four combinations from one entrance) is not yet run where 249 is
+   concerned; a feature on it now multiplies what W3 must cover.
+2. Every token state and answer script copies one that `par/exit` rebuilds (16 scripts, `DESIGN-EXIT-ONE.md` 4.2):
+   written now, they are written twice.
+3. The price needs a token market of the committee, a KOB feed of the executable bid, which does not exist; the
+   committee's posts and `P_PRICE` have not answered a dispute on a node either.
+4. The vault ran at the engine only (`docs/ARCHITECTURE.md` 16.24, 16.26): a deposit carries the token's program of
+   about 2.9 kB and weighs 124,873 storage grams (m); its relay is unseen.
+5. On thin books a token counts 50 % to 80 % and only for staying (S3, 7): the first value is small.
+
+**The order.** T0, now, no script: a feed that logs one KOB token's executable bid, its depth and its ten-minute
+average for a week, so S3's table is measured. T1 (after W3 and `par/exit`): the 183 model, builders, five scripts,
+commands, the loop's jobs, the engine tests, then a testnet run (a deposit, a close paid partly in tokens, a
+liquidation, a vault paid by a stranger). T2: the 249 side in the position, three scripts, engine tests, a run. T3:
+kind 2 with a token leg (marks and withdrawals; the token leg leaving before the end), the fee flag, a 249 hand-over,
+two token legs (a fifth `outs` entry), an order that brings tokens at its match (the goal's "a spot purchase and a
+futures sale in one transaction").
+
+## 10. What waits for other branches
+
+- `par/exit`: the state and answer scripts the token twins copy (the note at its place, the trigger, F's entry, the
+  times (D) and (E)); written on its merged sources.
+- `par/mark`'s later steps: the mark of several legs, through which a 249 token position is marked.
+- The committee's posts and `P_PRICE` (merged, unrun on a node) answering a token market; members running a KOB feed.
+- Run W3. And from KOB, read only: its books' depth, and its program registry's powers for the tool's allowlist.
+
+## 11. Questions for the founder
+
+1. **Build now, or after a run?** Recommended: after run W3 and `par/exit`'s merge; the 183 form first, run on
+   testnet before the 249 form. Only the price log (T0) now.
+2. **Tokens only as margin in a position, never in a reserve?** Recommended: yes. A reserve takes no price and pays
+   its floors at once in coins; a token there would need both.
+3. **Tokens keep a side from liquidation, but never let coins out?** Recommended: yes for now. The 171 family let
+   coins out against tokens; that is the path a pumped token drains (S1). Revisit after a run.
+4. **When the token's side loses more than its coins, the other side is paid in tokens at the price less the haircut,
+   the rest back to the owner** (instead of selling the tokens to a stranger for KAS and carrying a debt, as the 171
+   family did)? Recommended: yes. It needs no buyer, no debt, and works for a token nobody wants.
+5. **Tokens owed to a participant whose side is behind a reserve go to that participant's key, not into its
+   reserve?** Recommended: yes, told at the deposit. The reserve's claimants never counted on its gains.
+6. **Which tokens first?** Recommended: programs of the `kcc20` codec with no power to freeze, seize or blacklist,
+   priced by the position's own committee, one token leg a position, with a cap and a haircut both sign, and a leg no
+   larger than a tenth of its book.
+7. **How a token's price is read?** Recommended: the price at which a set depth sells into the bids, averaged over ten
+   minutes; the depth and the window set from the week's log.
+
+## 12. Not known
+
+The stacks of `KpfBiAnswerCloseToken` and `KpfBiAnswerCloseTokenBehind` (their bases are the largest ends; past 230, a
+companion that decides by the state the main script writes, IR11-4); the volatility and depth of KOB's tokens; whether
+a node relays the deposit beside the token's program; whether members will run a KOB feed; the `kron` codec's vault;
+whether `KpfStmtApply`'s four entries can grow for a second token leg without a twin.
