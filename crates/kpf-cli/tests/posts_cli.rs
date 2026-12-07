@@ -679,7 +679,10 @@ fn members_below_the_quorum_make_no_note_and_the_point_lapses() {
     // (Item 7: who posted for the disputed price, as the loop's folder read it.)
     let out = w.h.ok(&["committee", "show", "--committee", &w.committee, "--daa", "33560", "--seen", &wa]);
     assert!(out.contains("disputed prices of the last day, as the folders given read them: 1") && out.contains("member  0  posted for 0 of 1") && out.contains("member  1  posted for 0 of 1") && out.contains("member  2  posted for 1 of 1"), "{out}");
-    let out = w.round(&w.a, &wa, 34_731, &[]);
+    // (A price point lapses P_PRICE after its dispute, 35,330, at a time of the loop's drawing within a period after.)
+    let out = w.round(&w.a, &wa, 35_329, &[]);
+    assert!(!out.contains("lapse: nobody answered"), "not before P_PRICE: {out}");
+    let out = w.round(&w.a, &wa, 35_931, &[]);
     assert!(out.contains("lapse: nobody answered the point 2"), "{out}");
     assert!(files(&wa, "-note.json").is_empty(), "{out}");
 }
@@ -835,7 +838,7 @@ fn outsiders_bad_signatures_ends_and_rows_are_passed_over() {
     let (d1, _) = w.disputed(&a);
     w.sign(&w.outsider, 33_520);
     let out = w.answer(&w.outsider, 33_540, &[]);
-    assert!(out.contains("not posted for DAA 33500: this key is not in the epoch table of its epoch [33000, 36000)"), "{out}");
+    assert!(out.contains("not posted for DAA 33500: this key is not in the epoch table of its epoch [30000, 36000)"), "{out}");
     assert!(posts(&w.submitted()).is_empty());
     // Members 0 and 2 post from their loops, member 1 by hand (`price post`); a copy of member 0's post with its price
     // changed lands too, and a payment to member 0's address whose payload is the outsider's signed price.
@@ -894,7 +897,7 @@ fn an_epoch_nobody_rolled_is_rolled_by_the_members_loop_before_it_posts() {
     let (_, _) = w.disputed(&a);
     w.sign(&w.members[0], 35_920);
     let out = w.answer(&w.members[0], 36_050, &["--committee", &w.committee]);
-    let roll = out.find("roll: no epoch table covers the present DAA 3605").filter(|_| out.contains("the committee rolled by 1 epoch(s) to [36000, 39000)")).unwrap_or_else(|| panic!("{out}"));
+    let roll = out.find("roll: no epoch table covers the present DAA 3605").filter(|_| out.contains("the committee rolled by 1 epoch(s) to the epoch [36000, 39000), its 4 epoch tables (serving [33000, 39000))")).unwrap_or_else(|| panic!("{out}"));
     let post = out.find("price post: 1 record(s), DAA 35900").unwrap_or_else(|| panic!("{out}"));
     assert!(roll < post && out.contains("== committee roll (a member's loop)"), "{out}");
     assert_eq!(w.submitted().len(), 2, "the roll and the post");

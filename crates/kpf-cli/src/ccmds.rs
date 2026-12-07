@@ -201,6 +201,12 @@ pub fn committee_create_cmd(a: &Args) -> R<()> {
         },
     };
     p.check().map_err(|x| format!("the parameters fail the contract's bounds: {x}"))?;
+    // (The founder's bound on the epoch, docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.5: a time's last answer, max delay + P +
+    // max(P, P_PRICE) after it, 2,500 DAA at the tool's terms, comes within one epoch, so that a roll one epoch back still
+    // serves it.)
+    if p.epoch < crate::entrance::EPOCH_LEAST {
+        return Err(format!("REFUSED: an epoch of {} DAA is below {} DAA: a time's last answer comes {} DAA after it at the tool's terms (a max delay of 100, a dispute period of 600 and a price point's lapse at P_PRICE, {}), and a roll that reaches one epoch back serves it only where that is within one epoch", p.epoch, crate::entrance::EPOCH_LEAST, crate::entrance::EPOCH_LEAST, kpf_protocol::thin::P_PRICE));
+    }
     p.charge.judge.p.check().map_err(|x| format!("the judge block fails the judge's bounds ({x}): no stake could judge this committee's charges"))?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     // The first epoch starts at the present, rounded down to a whole epoch: epochs are fixed by arithmetic.
@@ -408,7 +414,7 @@ pub fn committee_roll_cmd(a: &Args) -> R<()> {
         r.s.roll_steps(t).ok_or(format!("the epoch has not ended: it runs to DAA {} (now {t}); nothing to roll", r.s.from + r.s.p.epoch))?
     };
     let (b, r2, tk) = roll(&r, m, &fu, &fk, rate(a)?).map_err(e)?;
-    // (The tables serve the new epoch and the one before it: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9.)
+    // (The tables serve the new epoch and the one before it: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 10.)
     println!("epoch [{}, {}) with {} epoch tables, which serve signed prices [{}, {}); total stake {} KAS, a price needs {} KAS of it", r2.from, r2.from + r2.p.epoch, r2.p.epoch_tables, tk.from, tk.until, fmt_kas(tk.total as i128), fmt_kas(tk.quorum() as i128));
     finish(a, "committee roll", &b, &keys, net, &mut node)
 }
@@ -1124,6 +1130,11 @@ pub(crate) fn position_of_markets(x: &Cross, known: &[CMarket]) -> Result<(), St
         return Err(format!("its terms are not those of its markets: it carries {:?} and its markets give {:?}", x.t, want));
     }
     Ok(())
+}
+
+/// The epoch of the committee of the market file `path`, where the file carries the committee's genesis facts.
+pub(crate) fn committee_epoch_of(path: &str) -> Option<i64> {
+    cmarket_from(path).ok().and_then(|(_, g)| g).map(|g| g.p.epoch)
 }
 
 pub(crate) fn cmarket_from(path: &str) -> R<(CMarket, Option<Genesis>)> {

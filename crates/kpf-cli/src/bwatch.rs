@@ -583,7 +583,7 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
             }
             BilateralObj::Pointed { q, .. } | BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, .. }) => {
                 if let Some(l) = landed {
-                    at(l + q.st.dispute_period);
+                    at(l + q.lapse_age());
                 }
             }
             BilateralObj::Offer(o) => at(o.expiry),
@@ -1133,7 +1133,7 @@ fn attested(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64, node: &mut N) -
 }
 
 thread_local! {
-    /// Form P (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built"): the members' posts this round read, for each disputed
+    /// Form P (docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9): the members' posts this round read, for each disputed
     /// price of the folder (`posts_pass`): the epoch table of its time and the signed prices it takes, or why none.
     static POSTED: RefCell<Vec<Posted>> = const { RefCell::new(vec![]) };
 }
@@ -1184,7 +1184,7 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             _ => continue,
         };
         let Some(landed) = en.l.f.daa else { continue };
-        if !kpf_protocol::post::price_point(q.st.kind, q.point) || landed as i64 + q.st.dispute_period <= now {
+        if !kpf_protocol::post::price_point(q.st.kind, q.point) || landed as i64 + q.lapse_age() <= now {
             continue;
         }
         let Some(leg) = legs.get((q.point / 2 - 1) as usize) else { continue };
@@ -1500,21 +1500,22 @@ fn price_answer_183(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry
         return Err(format!("the committee's price note answers it {}, which is not the loop's to send", if right { "RIGHT" } else { "WRONG" }));
     }
     let made = if right { BilateralObj::Statement { on: on.clone(), st: st.again(), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
-    send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + st.dispute_period)), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
+    send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age())), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
     Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, q.point, st.t0, if right { "RIGHT: the statement stands again; a quarter of the disputer's bond to the funder" } else { "WRONG: the position again; half the stater's bond to the funder" }))
 }
 
 // ---------------------------------------------------------------- the lapse (items 6 and 14)
 
 /// Items 6 and 14 (review IR3-7's rule, for the lapse): when the loop lapses a disputed point nobody answered. At a time
-/// of its own drawing (`State::salt` and the dispute), below one dispute period after the point's period ends, known to
+/// of its own drawing (`State::salt` and the dispute), below one dispute period after the point may lapse (its age
+/// `Pointed::lapse_age`: the period, or `P_PRICE` where a price point waits longer), known to
 /// nobody else: a lapse at a time the other side chose says nothing of whether the loop is up, and a liar that wants
 /// its bond back lapses its own point first, for its own fee. It stays inside that period: the loop holds a position
 /// frozen no longer by its choice. Earlier only where the watched side needs the position (`lapse_now`).
 pub fn lapse_at(salt: &[u8; 32], q: &Pointed, landed: i64) -> i64 {
     let h = blake2b(&[&salt[..], &b"lapse"[..], &q.hash()[..]].concat());
     let n = u64::from_le_bytes(h[..8].try_into().expect("eight bytes"));
-    landed + q.st.dispute_period + (n % q.st.dispute_period.max(1) as u64) as i64
+    landed + q.lapse_age() + (n % q.st.dispute_period.max(1) as u64) as i64
 }
 
 /// Items 6 and 14: why a lapse is sent at once where the watched side's liquidation is due.
@@ -1968,7 +1969,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 }
                 continue;
             }
-            if (landed as i64) + st.dispute_period <= now {
+            if (landed as i64) + q.lapse_age() <= now {
                 if keep {
                     // (Items 6 and 14: lapsed at a time of the loop's own drawing within a dispute period after the
                     // period, never at once on an event the other side chose; at once where the watched side needs the
@@ -2013,8 +2014,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                             match price_answer_183(w, node, &mut pool, en, on, q, &tk, &allow) {
                                 Ok(said) => println!("{said}"),
                                 Err(x) => {
-                                    alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + st.dispute_period));
-                                    if now + RETRY_DAA < landed as i64 + st.dispute_period {
+                                    alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
+                                    if now + RETRY_DAA < landed as i64 + q.lapse_age() {
                                         retry.push((now + RETRY_DAA) as u64);
                                     }
                                 }
@@ -2029,8 +2030,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                             // (No committee's price held: said where the loop would answer it.)
                             let would = (ours_stated && !ours_disputed) || (!ours_stated && wrong_at == Some(q.point)) || (!ours_stated && !ours_disputed && whole_right && q.disputer == st.stater_key);
                             if would {
-                                alarms.push(format!("the price of {} (point {}) is disputed and not answered: {why}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + st.dispute_period));
-                                if now + RETRY_DAA < landed as i64 + st.dispute_period {
+                                alarms.push(format!("the price of {} (point {}) is disputed and not answered: {why}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
+                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
                                     retry.push((now + RETRY_DAA) as u64);
                                 }
                             }
@@ -2580,7 +2581,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLi
     println!("answer{}: the point {at} is {}", if chained.is_some() { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" });
     let made = if right { BilateralObj::Statement { on: on.clone(), st: st.again(), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
     // (A dispute period after the dispute landed a lapse may come first; chained, the dispute has not landed yet.)
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + st.dispute_period)), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name)]).map(|_| ())
+    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + obj.s.lapse_age())), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name)]).map(|_| ())
 }
 
 /// Duty 2 (Z7): a right point of a wrong statement disputed (a shield) answered right at once, and the wrong point
@@ -2614,7 +2615,7 @@ fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l
         return Err(format!("the point {at} disputed is not right after all: it is answered wrong as it is"));
     }
     let again = q.st.again();
-    let sg = send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.st.dispute_period)), &lib, &[Made2::Obj(0, BilateralObj::Statement { on: on.clone(), st: again, said: tk.said() }, None), Made2::Script(1, name)])?;
+    let sg = send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &[Made2::Obj(0, BilateralObj::Statement { on: on.clone(), st: again, said: tk.said() }, None), Made2::Script(1, name)])?;
     let o = &sg.tx.outputs[0];
     // (The statement stands again at once, read as a statement of the point disputed's landing: chained on it.)
     let stmt = OLive { s: again, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: obj.daa };

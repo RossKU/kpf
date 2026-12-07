@@ -129,7 +129,8 @@ The registry (the library of the live forms and its registry: `library create --
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]
                    [--epoch-tables N] [--epoch-table-value KAS] [--from DAA] [--out COMMITTEE.json]   a new, empty
-                   committee; COMMITTEE.json holds its id and the facts the id is recomputed from
+                   committee; COMMITTEE.json holds its id and the facts the id is recomputed from; an epoch of 2,500
+                   DAA at the least (a time's last answer within one epoch: RESEARCH-COMMITTEE-ONCHAIN.md 10.5)
   committee check  --committee COMMITTEE.json [--object R.json]   the id is that of one empty committee
   committee show   --committee R.json [--daa N | --node URL] [--seen DIR...]   the members, their shares, what it takes
                    to outbid each; with --seen (a member's or a loop's folder), the disputed prices of the last day each

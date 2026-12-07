@@ -218,7 +218,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    basis points against their stater. --bond-max bounds a price point's dispute alone (an end or a row
                    is disputed whatever its bond); without it, the largest bond a statement on what it watches can
                    carry, counted each round.
-                   Form P (docs/RESEARCH-COMMITTEE-ONCHAIN.md, \"As built\"): where no --signed-prices DIR is given, the
+                   Form P (docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9): where no --signed-prices DIR is given, the
                    members' posts of each price disputed in the folder are read at the node (waiting, and in the chain
                    of DIR/posts-chain.json), held to the epoch table of their time (an --epoch-table FILE, or the same
                    members' table of that epoch at the node), and the note is written from them; a dispute of a price
@@ -731,6 +731,9 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     }
     // (What the tool shows before a signature: docs/DESIGN-STEP3-OFFERED.md 4.1 to 4.3.)
     period_held(a, tpl.t.late_daa, tpl.dispute_period, "the terms")?;
+    if let Some(w) = crate::entrance::epoch_told(tpl.t.late_daa, tpl.dispute_period, crate::ccmds::committee_epoch_of(a.need("market")?)) {
+        println!("{w}");
+    }
     if a.has("committee") {
         let given = committees_given(a, &mut node, net)?;
         let c = given.iter().find(|(g, _)| *g == committee).map(|(_, c)| c.clone()).ok_or_else(|| format!("--committee is not the committee {} the market names", &to_hex(&committee)[..16]))?;
@@ -1151,6 +1154,9 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     };
     told(cell).iter().for_each(|s| println!("{s}"));
     crate::entrance::watch_told(tpl.bond_bps, tpl.t.g_bps, tpl.t.late_daa, tpl.dispute_period, true).iter().for_each(|s| println!("{s}"));
+    if let Some(w) = crate::entrance::epoch_told(tpl.t.late_daa, tpl.dispute_period, crate::ccmds::committee_epoch_of(a.need("market")?)) {
+        println!("{w}");
+    }
     for p in &passed {
         println!("passed over: {p}");
     }
@@ -1706,7 +1712,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
     let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", st.dispute_period);
+    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back{}", q.lapse_age(), if q.lapse_age() > st.dispute_period { " (a price point waits P_PRICE, the members' time to post)" } else { "" });
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
     sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Pointed { on, q, said }, None), Made2::Script(1, "KpfStmtDisputePoint")])
@@ -1779,8 +1785,8 @@ pub fn answer_cmd(a: &Args) -> R<()> {
         println!("answered: the point {at} is WRONG: the position again (its stater's cooldown written); the disputer's bond back, half of the stater's, {} KAS, to the funder", fmt_kas((st.bond / 2) as i128));
         BilateralObj::Position(on)
     };
-    // (A dispute period after the dispute landed, a lapse may come first.)
-    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(obj.daa as i64 + st.dispute_period))?;
+    // (A dispute period after the dispute landed, a lapse may come first; of a price point, P_PRICE after: `Pointed::lapse_age`.)
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
     let mut m = vec![Made2::Obj(0, made, None), Made2::Script(1, name)];
     if cited {
         m.push(Made2::Script(2, "KpfPriceCite"));
@@ -1858,6 +1864,19 @@ pub fn lapse_cmd(a: &Args, dismiss: bool) -> R<()> {
     let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, q) };
+    // (`KpfStmtDisputePoint.lapse` takes a point no younger than its age, `Pointed::lapse_age`: the period, or P_PRICE of a
+    // price point. Refused before it where the present is known.)
+    if !dismiss {
+        let from = obj.daa as i64 + obj.s.lapse_age();
+        if a.has("daa") || node.is_some() {
+            let now = crate::ocmds::now(a, &mut node)? as i64;
+            if now < from {
+                return Err(format!("REFUSED: the point {} may lapse from DAA {from} ({} DAA after its dispute landed{}); now {now}", obj.s.point, obj.s.lapse_age(), if obj.s.lapse_age() > obj.s.st.dispute_period { ": a price point waits P_PRICE, the members' time to post" } else { "" }));
+            }
+        } else {
+            println!("the point {} may lapse from DAA {from}", obj.s.point);
+        }
+    }
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     // (A lapse races the stater's answer from the moment it may be sent. A late dispute is never lapsed: a dismiss races
     // an answer alone, and one that does not land costs nothing, so it is signed at the relay floor. Review T35-1.)
@@ -1912,6 +1931,9 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
     }
     // (What the newcomer is told before it signs: docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool's open items".)
     crate::entrance::watch_told(x.bond_bps, x.t.g_bps, x.t.late_daa, x.dispute_period, true).iter().for_each(|s| println!("{s}"));
+    if let Some(w) = crate::entrance::epoch_told(x.t.late_daa, x.dispute_period, None) {
+        println!("{w}");
+    }
     let made = [Made2::Obj(0, BilateralObj::Position(next.clone()), None), Made2::Script(1, "KpfBiHandOver")];
     let Some(path) = a.get("partial") else {
         let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
@@ -2187,8 +2209,8 @@ pub fn run_cmd(a: &Args) -> R<()> {
         Some(q) => {
             println!("disputed at its point {} by {}", q.point, if q.disputer == me { "you" } else { "another key" });
             let answerable = |pt: i64| pt == 0 || pt % 2 == 1 || (pt as usize + 1) / 2 > tk.rows.len();
-            if now >= landed as i64 + st.dispute_period {
-                println!("nobody answered within the dispute period: it lapses (kpf statement lapse --statement {path}), the position again, both bonds back");
+            if now >= landed as i64 + q.lapse_age() {
+                println!("nobody answered within the dispute period (of a price point, P_PRICE): it lapses (kpf statement lapse --statement {path}), the position again, both bonds back");
                 return Ok(());
             }
             match wrong {
@@ -3219,6 +3241,9 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
         println!("{w}");
     }
     crate::entrance::watch_told(x.bond_bps, x.t.g_bps, x.t.late_daa, x.dispute_period, true).iter().for_each(|s| println!("{s}"));
+    if let Some(w) = crate::entrance::epoch_told(x.t.late_daa, x.dispute_period, None) {
+        println!("{w}");
+    }
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let (b, next) = tb::bilateral_offer_take(&l.lib, &pos, &live(&ol, o), &script, fk, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let paid = kpf_protocol::bilateral::offer_paid_least(&x, &o, ol.f.amount as i64).unwrap_or(0);

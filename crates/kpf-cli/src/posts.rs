@@ -1,6 +1,6 @@
-//! Form P at the command line (docs/RESEARCH-COMMITTEE-ONCHAIN.md, its "As built"): what reads the members' posts and
-//! the disputes that ask for them, from the node alone; a member's own posts, its journal and its budget; the epoch table
-//! of a time.
+//! Form P at the command line (docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9): what reads the members' posts and the
+//! disputes that ask for them, from the node alone; a member's own posts, its journal and its budget; the epoch table of
+//! a time.
 //!
 //! No message passes off chain and nothing here is trusted by a script. A post is the member's own transaction, read
 //! back from the node's waiting transactions or from the chain; the attest of whatever note is written from it checks its
@@ -388,18 +388,22 @@ pub(crate) fn table_for<T: Transport>(given: &[OLive<EpochTable>], committee: &[
         return Err(format!("no epoch table given covers DAA {t0} (and without a node no other epoch's is looked for)"));
     };
     let mut tried = HashSet::new();
+    // (A roll to `nf` writes tables of the window [nf - E, nf + E), two epochs wide (docs/RESEARCH-COMMITTEE-ONCHAIN.md
+    // 10.1): the rolls whose windows hold t0 are those to the epoch that holds it and to the one after.)
     for t in ours {
-        let e = t.s.until - t.s.from;
+        let e = (t.s.until - t.s.from) / 2;
         if e <= 0 {
             continue;
         }
         let k = (t0 - t.s.from).div_euclid(e);
-        let p = EpochTable { from: t.s.from + k * e, until: t.s.until + k * e, ..t.s };
-        if !tried.insert(p.from) {
-            continue;
-        }
-        if let Some(l) = table_at(n, &p, committee, net)? {
-            return Ok(l);
+        for j in [k - 1, k] {
+            let p = EpochTable { from: t.s.from + j * e, until: t.s.until + j * e, ..t.s };
+            if !p.covers(t0) || !tried.insert(p.from) {
+                continue;
+            }
+            if let Some(l) = table_at(n, &p, committee, net)? {
+                return Ok(l);
+            }
         }
     }
     Err(format!("no epoch table of the committee covers DAA {t0} at the node: its epoch was not rolled, it was rolled with other members than the tables given, or its tables retired"))
@@ -649,7 +653,8 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             println!("passed over: {what} disputes {}: it asks no post", match s.d.point { Some(0) => "an end".to_string(), Some(p) if p % 2 == 1 => format!("a row (point {p})"), Some(p) => format!("the point {p}, no price of a position"), None => "a whole statement".to_string() });
             continue;
         }
-        if s.daa.is_some_and(|d| d as i64 + s.d.dispute_period <= now as i64) {
+        // (A price point is answered until it may lapse: its period, or P_PRICE where that is longer.)
+        if s.daa.is_some_and(|d| d as i64 + s.d.dispute_period.max(kpf_protocol::thin::P_PRICE) <= now as i64) {
             continue;
         }
         // (The market of the leg disputed: the statement's legs, held to its own transaction, whatever the hint says;
@@ -823,7 +828,7 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
         let live = committee_live(&path, node, mb.net, now as i64)?;
         let Some(m) = live.s.roll_steps(now as i64) else {
             // (The committee is rolled to the present, by another member's loop: its tables are learnt.)
-            let p = EpochTable { members: live.s.members, total: live.s.total(), from: live.s.from, until: live.s.from + live.s.p.epoch, quorum_bps: live.s.p.quorum_bps, spread_bps: live.s.p.spread_bps };
+            let p = EpochTable { members: live.s.members, total: live.s.total(), from: live.s.from - live.s.p.epoch, until: live.s.from + live.s.p.epoch, quorum_bps: live.s.p.quorum_bps, spread_bps: live.s.p.spread_bps };
             let n = node.as_mut().expect("a node");
             if let Some(t) = table_at(n, &p, &committee, mb.net)? {
                 println!("the committee was rolled to [{}, {}) by another: its epoch table learnt", t.s.from, t.s.until);
@@ -841,7 +846,7 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
             coins.push(c);
         }
         let (b, r2, t) = kpf_protocol::committee_build::roll(&live, m, &coins, &mb.key, mb.rate()).map_err(crate::cmds::e)?;
-        println!("roll: no epoch table covers the present DAA {now}: the committee rolled by {m} epoch(s) to [{}, {}), its {} epoch tables paid by this member's key", t.from, t.until, live.s.p.epoch_tables);
+        println!("roll: no epoch table covers the present DAA {now}: the committee rolled by {m} epoch(s) to the epoch [{}, {}), its {} epoch tables (serving [{}, {})) paid by this member's key", r2.from, r2.from + r2.p.epoch, live.s.p.epoch_tables, t.from, t.until);
         let sg = mb.send(node, "committee roll (a member's loop)", &b)?;
         let id = sg.tx.id();
         let o = &sg.tx.outputs[1];
@@ -852,7 +857,6 @@ fn roll_duty(mb: &Member, node: &mut crate::tcmds::N, now: u64) {
         if cf.exists() {
             *mb.committee.borrow_mut() = Some(cf.display().to_string());
         }
-        let _ = r2;
         if mb.submit() {
             seen_line(mb.rolled_path().parent().unwrap_or(Path::new(".")), &mb.rolled_path().file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default(), json!({ "committee": to_hex(&committee), "txid": id.to_string(), "table": to_hex(&CObj::EpochTable(t).redeem()), "retireFrom": t.retire_from() }));
         }

@@ -560,7 +560,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj:
     let st = obj.s.st;
     println!("answer{}: the end of a statement on a position with a side behind is {}", if chained { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" });
     let made = if right { EitherObj::Statement { on: on.clone(), st: st.again(), said: tk.said(), note: *note } } else { EitherObj::Position(on.clone()) };
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + st.dispute_period)), lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, on.named("KpfBiAnswerCloseBehind"))]).map(|_| ())
+    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + obj.s.lapse_age())), lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, on.named("KpfBiAnswerCloseBehind"))]).map(|_| ())
 }
 
 /// The answer of a row (the odd point `at`) of a disputed statement of this form (review IR1-2 b): by `KpfStmtAnswerRow`
@@ -573,7 +573,7 @@ fn answer_row(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], 
     let st = obj.s.st;
     println!("answer{}: the row {} of a statement on a position with a side behind is {}", if chained { ", chained on the dispute" } else { "" }, (at + 1) / 2, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" });
     let made = if right { EitherObj::Statement { on: on.clone(), st: st.again(), said: tk.said(), note: *note } } else { EitherObj::Position(on.clone()) };
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + st.dispute_period)), lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, name)]).map(|_| ())
+    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + obj.s.lapse_age())), lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, name)]).map(|_| ())
 }
 
 /// The answer of the row `at` of the disputed statement `obj` on `on`, built: the transaction, its verdict, its script.
@@ -740,7 +740,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 // loop's own drawing within a dispute period after its period, at once where the watched side needs the
                 // position: its liquidation due, a called reserve's position, the funder short of the bonds).
                 let late = landed as i64 > st.last_dispute();
-                if late || landed as i64 + st.dispute_period <= now {
+                if late || landed as i64 + q.lapse_age() <= now {
                     if keep {
                         if !late {
                             let at = super::lapse_at(&salt, q, landed as i64);
@@ -807,8 +807,8 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                             Err(x) => {
                                 // (Told where no quorum's signatures are found, two rounds before the period ends at the
                                 // least: every round from then.)
-                                alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + st.dispute_period));
-                                if now + RETRY_DAA < landed as i64 + st.dispute_period {
+                                alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
+                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
                                     retry.push((now + RETRY_DAA) as u64);
                                 }
                             }
@@ -962,7 +962,7 @@ fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, on
         return Err(format!("the committee's price note answers it {}, which is not the loop's to send", if right { "RIGHT" } else { "WRONG" }));
     }
     let made = if right { EitherObj::Statement { on: on.clone(), st: st.again(), said: tk.said(), note: *note } } else { EitherObj::Position(on.clone()) };
-    send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + st.dispute_period)), &lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
+    send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age())), &lib, &[Made2::Obj(0, either(made), None), Made2::Script(1, name), Made2::Script(2, "KpfPriceCite")])?;
     Ok(format!("answer: the price of {} (point {}) by the committee's price note of DAA {}: {}", en.path, q.point, st.t0, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" }))
 }
 

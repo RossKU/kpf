@@ -487,6 +487,9 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     for s in told(behind, takes) {
         println!("{s}");
     }
+    if let Some(w) = crate::entrance::epoch_told(tpl.t.late_daa, tpl.dispute_period, crate::ccmds::committee_epoch_of(a.need("market")?)) {
+        println!("{w}");
+    }
     for s in crate::entrance::watch_told(tpl.bond_bps, tpl.t.g_bps, tpl.t.late_daa, tpl.dispute_period, false) {
         println!("{s}");
     }
@@ -1010,7 +1013,7 @@ fn answer(a: &Args) -> R<()> {
     };
     println!("the point {at} is {}", if right { "RIGHT: the statement stands again, and the stater has a quarter of the disputer's bond" } else { "WRONG: the position again; the disputer's bond back, half of the stater's to the funder" });
     // (A dispute period after the dispute landed a lapse may come first.)
-    let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Before(obj.daa as i64 + st.dispute_period))?;
+    let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
     let made = if right { vec![Made::Statement(0, st.again(), tk.said(), on, note)] } else { vec![Made::Position(0, on)] };
     let mut scripts = vec![Made2::Script(1, name)];
     if cited {
@@ -1224,6 +1227,9 @@ fn trade(a: &Args, buy: bool) -> R<()> {
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = bc::Book { terms: BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? }, k: FeeTerms::k_of(buy, crate::entrance::fee_bps_signed(a, true)?.unwrap_or(0)) };
+    if let Some(w) = crate::entrance::epoch_told(tpl.terms.t.late_daa, tpl.terms.dispute_period, crate::ccmds::committee_epoch_of(a.need("market")?)) {
+        println!("{w}");
+    }
     let (_, mine, _) = reserve_at(a.need("reserve")?, &mut node, net)?;
     let limit = price(a, "price")?;
     let mut want = parse_amount(a.need("units")?, scale)?;
@@ -1529,6 +1535,9 @@ fn hand_over(a: &Args) -> R<()> {
     for l in limits_told() {
         println!("{l}");
     }
+    if let Some(w) = crate::entrance::epoch_told(p.x.t.late_daa, p.x.dispute_period, None) {
+        println!("{w}");
+    }
     for l in crate::entrance::watch_told(p.x.bond_bps, p.x.t.g_bps, p.x.t.late_daa, p.x.dispute_period, false) {
         println!("{l}");
     }
@@ -1669,6 +1678,9 @@ fn offer_take(a: &Args) -> R<()> {
     fees_told(&p, o.side, now);
     for l in limits_told() {
         println!("{l}");
+    }
+    if let Some(w) = crate::entrance::epoch_told(p.x.t.late_daa, p.x.dispute_period, None) {
+        println!("{w}");
     }
     for l in crate::entrance::watch_told(p.x.bond_bps, p.x.t.g_bps, p.x.t.late_daa, p.x.dispute_period, false) {
         println!("{l}");

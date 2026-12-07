@@ -143,6 +143,29 @@ pub(crate) fn break_even(bond_bps: i64) -> String {
 /// commands said none; the 249 form's limits say it), the bond rate's break-even, the loop's band where it holds no
 /// committee's price, the lapse, and the funder a watch needs. `late` and `period`: the terms' max delay and dispute
 /// period.
+/// The least epoch `committee create` makes (the founder's decision on the epoch bound, docs/RESEARCH-COMMITTEE-ONCHAIN.md
+/// 10.5): `maxDelay + P + max(P, P_PRICE)` at the tool's terms (100, 600): a time's last answer within one epoch of it.
+pub const EPOCH_LEAST: i64 = 100 + 600 + kpf_protocol::thin::P_PRICE;
+
+/// How long after a time its last answer can come under terms of the max delay `late` and the dispute period `period`:
+/// the last dispute lands `late + period` after it and lapses `max(period, P_PRICE)` after that.
+pub(crate) fn epoch_need(late: i64, period: i64) -> i64 {
+    late + period + period.max(kpf_protocol::thin::P_PRICE)
+}
+
+/// The warning of a command that makes or takes a pair's terms where a time's last answer under them comes later than
+/// one epoch of the committee (`epoch`, where the market file says it; else the least epoch a committee is made with): a
+/// roll that reaches one epoch back may then leave a time unanswerable.
+pub(crate) fn epoch_told(late: i64, period: i64, epoch: Option<i64>) -> Option<String> {
+    let need = epoch_need(late, period);
+    let why = format!("a time's last answer under these terms comes {need} DAA after it (a max delay of {late}, a dispute period of {period}, a price point's lapse {} after its dispute)", period.max(kpf_protocol::thin::P_PRICE));
+    match epoch {
+        Some(e) if need > e => Some(format!("WARNING: {why}, beyond the committee's epoch of {e} DAA: a roll that jumps past a time's epoch may leave that time unanswerable (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.5)")),
+        None if need > EPOCH_LEAST => Some(format!("WARNING: {why}, beyond {EPOCH_LEAST} DAA, the least epoch a committee is made with: it holds only where the market's committee has an epoch of {need} DAA or more (`committee show`)")),
+        _ => None,
+    }
+}
+
 pub(crate) fn watch_told(bond_bps: i64, g_bps: i64, late: i64, period: i64, price_line: bool) -> Vec<String> {
     let spread = g_bps.max(0) / 4;
     let margin = crate::bwatch::MARGIN_BPS_LEAST;
@@ -152,7 +175,7 @@ pub(crate) fn watch_told(bond_bps: i64, g_bps: i64, late: i64, period: i64, pric
     }
     v.push(format!("  the bond rate is {bond_bps} basis points: a statement's bond is twice its base at that rate (the lesser margin or the counter margin asked; on a position with a side behind, also what its note asks of a reserve not the stater's). A lie that can take no more than that base loses on average only where it is caught and answered more than 1/(1 + 2r) of the time: {} at this rate (0.833 at 1,000 basis points, 0.909 at 500, 0.980 at 100, 0.9998 at 1). A lower rate makes every lie cheaper to try; where the committee does not sign, a price lie costs fees alone at any rate", break_even(bond_bps)));
     v.push(format!("  a loop judges a price at the committee's price of its time where it holds it (a price note in its folder, or the members' signed prices it is given: --signed-prices DIR --epoch-table FILE), exactly as the citation answers. Where it holds none it judges at its feed: it disputes a price in the stater's favour only beyond {} basis points (the most spread a citation carries, {spread}, and its margin, {margin}) and one against the stater only beyond {} (the tolerance, {g_bps}, and {margin}). A wrong price inside that band stands unless somebody disputes it by hand; the loop says each one it sees", spread + margin, g_bps + margin));
-    v.push(format!("  a disputed point nobody answers lapses: the position again, both bonds back, and the position frozen until then. A loop lapses it at a time of its own drawing within one dispute period ({period} DAA) after its period ends, or at once where the watched side needs the position (its liquidation due, its funder short of bonds); anyone may lapse it sooner. A right point of the other side's that its own key disputes, to hold the position off, is answered RIGHT by the loop where it can (a price only with the committee's price note)"));
+    v.push(format!("  a disputed point nobody answers lapses: the position again, both bonds back, and the position frozen until then. A loop lapses it at a time of its own drawing within one dispute period ({period} DAA) after it may lapse (its period; a price point's {} DAA, P_PRICE, where that is longer: the members' time to post), or at once where the watched side needs the position (its liquidation due, its funder short of bonds); anyone may lapse it sooner. A right point of the other side's that its own key disputes, to hold the position off, is answered RIGHT by the loop where it can (a price only with the committee's price note)", period.max(kpf_protocol::thin::P_PRICE)));
     v.push("  a loop disputes every lie of a round as far as its funder holds each bond and about 0.03 KAS of fees: to meet a lie on every position it watches at once, the funder holds all their bonds at once (on a position with a side behind a lie stakes up to twice the bond rate of all the reserve it asks: a reserve of 100 KAS facing ten positions asks 200 KAS at 1,000 basis points). It alarms each round where the funder holds less".into());
     v
 }

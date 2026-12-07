@@ -152,7 +152,7 @@ pub fn post_tx(coin: &KeyUtxo, post: &Post, rate: u64) -> Result<OBuilt> {
 /// Whether a dispute of a statement of `kind` at `point` disputes a price: a point of kind 2, 3 or 4 at an even number
 /// above 0 (`KpfStmtAnswerPrice`, `KpfBiAnswerPrice*`: the point 2i is the price of the row i).
 pub fn price_point(kind: i64, point: i64) -> bool {
-    (crate::thin::KIND_POSITION_WITHDRAW..=crate::thin::KIND_POSITION_CLOSE).contains(&kind) && point > 0 && point % 2 == 0
+    crate::thin::is_price_point(kind, point)
 }
 
 /// What a dispute's own transaction shows of what it disputes: its statement's kind, time, stater and dispute period,

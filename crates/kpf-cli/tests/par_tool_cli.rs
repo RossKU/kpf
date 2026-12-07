@@ -300,7 +300,7 @@ fn item5_a_price_is_judged_at_the_committees_price_and_the_band_is_said() {
 
 /// Items 6 and 14: the lapse is not a probe. B's lie (a close at 20 KAS while the market is at 10) is disputed by A's
 /// delegate; nobody answers its price, which lapses. The loop no longer lapses it at its period's end, on an event the
-/// liar chose: at the period's end (34,130) nothing is sent; at a time of the loop's own drawing within the next period
+/// liar chose: at the time it may lapse (35,330: a price point waits P_PRICE, 1,800 DAA) nothing is sent; at a time of the loop's own drawing within the next period
 /// the lapse is sent (both bonds back, the position again). Where the watched side needs the position, at once: here
 /// the funder holds 5 KAS, short of the 8 KAS bond the loop's own dispute holds.
 #[test]
@@ -315,7 +315,9 @@ fn items6_14_the_lapse_is_at_a_drawn_time_or_at_once_where_needed() {
         BilateralObj::Pointed { q, .. } => q,
         o => panic!("a dispute, not {}", o.kind()),
     };
-    let end = 33_530 + q.st.dispute_period;
+    // (A price point may lapse P_PRICE after its dispute, where that is longer than the period: `Pointed::lapse_age`.)
+    assert_eq!(q.lapse_age(), 1_800);
+    let end = 33_530 + q.lapse_age();
     let (salt, at) = (1u8..=255).map(|s| ([s; 32], kpf_cli::bwatch::lapse_at(&[s; 32], &q, 33_530))).find(|(_, at)| *at >= end + 100).expect("a number");
     assert!(at < end + q.st.dispute_period, "inside one period after the period's end");
     let state = json!({"format": "kpf-watch/1", "salt": kpf_protocol::error::to_hex(&salt)}).to_string();
@@ -421,4 +423,53 @@ fn item17_the_limits_are_told_before_signing_and_in_the_help() {
     let help = k.h.ok(&["help"]);
     assert!(help.matches("1/(1 + 2r)").count() >= 2 && help.contains("LIMITS, told before every entry of this form is signed") && help.contains("WATCH (docs/DESIGN-IR-CORRECTIONS.md"), "both forms' help: {help}");
     assert!(help.contains("lapsed at a time of the loop's own drawing within one") && help.contains("answered on both forms with the committee's price note"), "the loop's help: {help}");
+}
+
+/// P_PRICE at the command line (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.8, the tool's part): `statement lapse` of a price
+/// point is refused before `max(period, P_PRICE)` after its dispute landed and built from it; a row point lapses at the
+/// period.
+#[test]
+fn p_price_the_lapse_of_a_price_point_waits_and_a_row_does_not() {
+    let mut k = cm("pprice", 2);
+    let pos = k.position(0);
+    let lie = k.close_by_b(&pos, "20");
+    let c = k.c.clone();
+    let copy = k.script("KpfStmtDisputePoint");
+    let price = k.dispute(&c, &lie, "2", 33_530);
+    let fund = k.h.funding_at(1_000, 30_000);
+    let lapse = |k: &Cm, f: &str, daa: &str| k.h.run(&["statement", "lapse", "--statement", f, "--script", &copy, "--daa", daa, "--funder", &k.c, "--funding", &fund, "--out-dir", &k.h.p("lapses")]);
+    let (ok, out, err) = lapse(&k, &price, "34130");
+    assert!(!ok && err.contains("REFUSED: the point 2 may lapse from DAA 35330 (1800 DAA after its dispute landed: a price point waits P_PRICE"), "at the period, refused: {err}\n{out}");
+    let (ok, out, err) = lapse(&k, &price, "35329");
+    assert!(!ok && err.contains("may lapse from DAA 35330"), "a DAA before, refused: {err}\n{out}");
+    let (ok, out, err) = lapse(&k, &price, "35330");
+    assert!(ok && out.contains("lapsed: nobody answered"), "at P_PRICE, built: {err}\n{out}");
+    let row = k.dispute(&c, &lie, "1", 33_530);
+    let (ok, out, err) = lapse(&k, &row, "34130");
+    assert!(ok && out.contains("lapsed: nobody answered"), "a row point at the period: {err}\n{out}");
+}
+
+/// The founder's bound on the epoch (docs/RESEARCH-COMMITTEE-ONCHAIN.md 10.5): `committee create` refuses an epoch below
+/// 2,500 DAA; a command that makes a pair's terms warns where `maxDelay + P + max(P, P_PRICE)` passes the committee's
+/// epoch (an order of a dispute period of 1,200 on a committee of 3,000: 3,100), and not at the tool's terms (2,500).
+#[test]
+fn the_epoch_bound_refused_at_creation_and_warned_at_the_terms() {
+    let mut k = cm("epochbound", 2);
+    let fund = k.h.funding_at(1_000, 30_000);
+    let small = k.h.p("small-committee.json");
+    let (ok, _, err) = k.h.run(&["committee", "create", "--daa", "30000", "--epoch-daa", "2400", "--out", &small, "--funder", &k.funder, "--funding", &fund, "--out-dir", &k.h.p("small")]);
+    assert!(!ok && err.contains("REFUSED: an epoch of 2400 DAA is below 2500 DAA"), "{err}");
+    let funder = k.funder.clone();
+    let (_, out) = k.h.build(&funder, &["committee", "create", "--daa", "30000", "--epoch-daa", "2500", "--out", &small]);
+    assert!(out.contains("committee id"), "2,500 is taken: {out}");
+    let place = k.script("KpfOrderPlace");
+    let (a, market, anchor, registry) = (k.a.clone(), k.market.clone(), k.lib.anchors[0].clone(), k.lib.registry.clone());
+    let order = |k: &mut Cm, period: &str| -> String {
+        let (_, out) = k.h.build(&a, &["order", "place", "--direction", "long", "--market", &market, "--units", "1", "--price", "10", "--margin", "40", "--anchor", &anchor, "--registry", &registry, "--script", &place, "--dispute-period", period]);
+        out
+    };
+    let out = order(&mut k, "1200");
+    assert!(out.contains("WARNING: a time's last answer under these terms comes 3100 DAA after it") && out.contains("beyond the committee's epoch of 3000 DAA"), "{out}");
+    let out = order(&mut k, "600");
+    assert!(!out.contains("a time's last answer under these terms"), "the tool's terms: 2,500 within 3,000: {out}");
 }
