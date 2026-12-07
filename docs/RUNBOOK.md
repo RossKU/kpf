@@ -287,12 +287,16 @@ or kill them past their time; so its disputes past the last time to dispute.
 2. Signing on a grid: `kpf member run --market M.json --key MEMBER --price-file FEED --node URL [--grid DAA]`
    (signs the time at each whole multiple of the grid; nothing when the source fails).
 3. **When asked for a citation.** A disputed price point is answered only by a price note of the statement's own `t0`
-   (K2; `KpfStmtAnswerPrice.sil` 232-275). No command delivers the request: by hand, whoever needs the price note asks the
-   members off chain (`DESIGN-COMMITTEE.md` 7: "seats publish ticks off chain"). Read the feed at that `t0`, then
-   `kpf price sign --market M.json --price P --t0 T0 --key MEMBER --out SIGNED-PRICE.json` and hand SIGNED-PRICE.json over. The
-   journal beside the key refuses a second price for a time it signed: keep it, or a restart is proof against you
-   (`member forfeit`). Anyone then writes the price note: `kpf price write --statement FILE --market M.json --epoch-table1
-   T.json --signed-price1 SIGNED-PRICE.json...` (6.1 kB, 20 s with its block: LIVE-26).
+   (K2; `KpfStmtAnswerPrice.sil` 232-275). The dispute is the request (form P, `RESEARCH-COMMITTEE-ONCHAIN.md` 9): run
+   `kpf member run ... --answer --lib GENESIS-tx.json --epoch-table T.json --committee R.json --submit`, and the loop
+   posts the signature it kept of that `t0` on chain, from a coin of the member's own key (keep a few coins there; at most
+   `--post-max` KAS a day), rolls the committee where no epoch table covers the present, and never posts a second price
+   (its journal of posts beside the key, and the chain). By hand: `kpf price post --signed-price FILE --key MEMBER --node
+   URL --submit`. The journal beside the key refuses a second price for a time it signed: keep it, or a restart is proof
+   against you (`member forfeit`). Anyone then writes the price note from the posts: a loop does it by itself;
+   `kpf price posts --market M.json --t0 T0 --epoch-table T.json --node URL` lists them, and `kpf price write
+   --from-chain --market M.json --lib GENESIS-tx.json --t0 T0 --epoch-table T.json` writes it (6.1 kB, 20 s with its
+   block: LIVE-26).
 4. **What refusing does.** It cannot be charged (K2). With a third of the weight it is a silence: on a reserve-backed
    position the stater loses its whole bond, half to the disputer and half burned (step 1; it went through the
    copy to the fee pool that pays the members: K1); on a bilateral position both bonds come

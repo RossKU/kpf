@@ -106,7 +106,9 @@ kept is a party whose role is to clear for others.
   by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions (a claimant's
   loop learns them from the registry's folder, `--sync-dir`), its claims paid their share and swept, a reserve made
   whole brought back; a late statement voided). A disputed price is answered with the committee's price note, which
-  the loop writes from the members' signed prices it is given, or by hand; where the members do not sign, by nobody.
+  the loop writes from the members' posts on chain (each member's loop posts its kept signature of the time a dispute
+  asks: docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built"), from signed prices it is given, or by hand; where members
+  holding the quorum do not post, by nobody. Not run on testnet-10 yet (run W3).
 - A holding fee is built with both margins in the position, paid by either side (`--fee-bps N`: what this side pays a
   day, below zero what it is paid), and merged and netted, and on the 249 form (`--fee-bps` of an order of tag 32),
   with no end (thirty days of it are held where a reserve pays it). With both margins in the position, a merge of

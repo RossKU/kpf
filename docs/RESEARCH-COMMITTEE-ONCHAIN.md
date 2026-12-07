@@ -4,6 +4,8 @@ Status: research on paper by one protocol researcher, at branch `push/clean`. No
 no script or source changed. Arithmetic by `node -e`. `docs/PRINCIPLES.md` holds over this page. Nothing here adds a
 party: members post their own prices, and anyone writes the note, as anyone does today.
 
+Since built on the tool's side, with no script change: section 9, "As built".
+
 Marks: **(c)** computed here from constants in code; **(m)** measured in a run or test named; **(e)** estimated;
 **(a)** assumed. Script sizes are given twice, my reading and four times its growth, because past estimates came in
 three to four times low (`docs/DESIGN-RESERVE-SOUND.md`, IR6-11). **Plan on the second.** Fees are at the relay floor,
@@ -415,3 +417,124 @@ Questions, each with the answer recommended:
    to whoever lands it.
 8. **How many members before W3?** Recommended: at least five independent members on testnet-10 (two silent to stop
    it, q 0.92 at 90 % up), seven where found (q 0.97). Three equal members make each one a veto.
+
+## 9. As built: form P, the tool's side (branch `par/post`)
+
+Built on the founder's answers to section 8 (all eight as recommended). No script changed; the library pins, the
+committee and its epoch tables are as before; the answer period stays the pair's (600 DAA at the tool's default) and the
+roll is today's. `docs/PRINCIPLES.md` holds: a post is a member's own transaction, anyone writes the note, nobody is paid
+for a role, and no message passes off chain.
+
+### 9.1 What was built, item by item (7.2)
+
+1. **`member run --answer --lib GENESIS-tx.json...`** (`crates/kpf-cli/src/posts.rs`, `answer_round`). The member still
+   signs every grid time and keeps the file. Each round (each grid time, and between them whenever the node notifies a
+   change of the outputs of the two dispute scripts' addresses, which the loop subscribes to) it reads the disputes of its
+   libraries: the copies of `KpfStmtDisputePoint` and `KpfStmtDispute` the node lists under each library's id, waiting
+   (`getMempoolEntriesByAddresses`) and in the chain, walked back along each copy's spends. For a dispute whose own
+   transaction disputes a price point (kind 2 to 4, an even point above 0) of its market at a time it holds a kept
+   signature of, with its key in that time's epoch table, it posts once a market and a time; several times of one round
+   go in one post (six records at the most a post, a payload of 907 bytes). `--post-max KAS` a day (1 KAS unless said),
+   counted from its journal of posts (`KEY.posted.jsonl`, beside the key, written before the post leaves the tool, a
+   refused one marked). Before it posts it reads its own posts, waiting and in the chain, and its journal: a time it
+   posted is not posted again, and a second price is never posted (nor signed: a past time is never signed anew). Where no
+   epoch table of the committee covers the present it rolls the committee (`--committee FILE`, paid by its own key: the
+   least steps to the present), and it retires the tables its rolls wrote once they may be retired (its journal
+   `KEY.rolled.jsonl`), their carriers back to its key. Recommendation 4 so: members' loops roll each epoch.
+2. **The post** (`crates/kpf-protocol/src/post.rs`): a version-1 transaction, one input from the member key's P2PK coin,
+   one change output back to it, payload `kpf-post-1` ‖ committee id ‖ r ‖ r records of market, t0, price, x-only key,
+   signature (`Post::payload`, `Post::read`, `post_tx`). `price post --signed-price FILE... --key MEMBER` posts by hand
+   (a time it posted is refused); `price posts --market M.json --t0 T0 --epoch-table T.json --node URL` lists the posts of
+   that market and time, each checked against the epoch table of t0's epoch (the signature, the key in the table), and
+   the price they attest.
+3. **`price write --from-chain`** (`--market M.json --lib GENESIS-tx.json`, or `--position FILE --leg N`; `--t0`; the
+   epoch table of the time): the signatures from posts in place of `--signed-price1...`. The loop's price writer reads
+   posts where no `--signed-prices DIR` is given (`bwatch.rs`, `posts_pass`: the posts of each price point disputed in its
+   folder within its period and of no note there, read once a round; `attested` and `committee_price` take them). The
+   183 form's loop has the same writer by the same change (see 9.2, a).
+4. **Two prices of one key** read in posts, by any loop (the executor's `forfeit_pass`, a member's `member_forfeit`, and
+   `price posts`): the two signed prices are written into the folder (`proof-KEY-T0-a.json`, `-b.json`, as `price sign`
+   writes one, so `member forfeit` takes them by hand) and, where the loop holds the committee's file (`--committee
+   FILE`; an unbonding stake's with `--exit FILE`), `member forfeit` (or the exit's) is sent, once (a mark in the folder).
+5. **The hint**: every dispute of a price point the tool builds (the loop's, its replacement and its second dispute after
+   a shield; `statement dispute` of either form) writes `kpf-ask-1` ‖ committee ‖ market ‖ t0 in its payload
+   (`thin_build::point_dispute_with`, `bilateral_build::bilateral_point_asking`). No script reads it and no member trusts
+   it (9.2, c).
+6. **A right price disputed by its own stater's key** is answered RIGHT from posts by any loop that holds the position:
+   the path of item 9 of review IR1 (`bwatch_either.rs`, the `Pointed` branch) now holds the committee's price from posts,
+   so the other side's loop writes the note and answers.
+7. **`committee show --seen DIR...`** prints, for each member, the disputed prices of the last day it posted for and
+   those it did not, as the folders given read them (each loop's and each member's folder keeps `disputed.jsonl` and
+   `posts-seen.jsonl`). Silence is shown, not charged.
+
+### 9.2 Where the page and the code differed (the code is fact)
+
+- a. **The 183 form's loop writes notes already** (`price_answer_183`, by `cited_for`, the writer it shares with the 249
+  form's loop); the page's "writes none" (`bwatch.rs` 1371-1376) was of an older tree. One change to `attested` and
+  `committee_price` serves both.
+- b. **No call of the node gives a transaction by its id.** A reader keeps a log of the chain's accepted ids
+  (`posts-chain.json` in its folder, `KEEP_DAA` = 3,000 DAA, read on from its tip each time it reads; begun 30 selected
+  parents behind the sink) and reads a transaction from the block that accepted it, found from an output the node lists
+  at the addresses read (the table's members', at most fifteen; or the two dispute scripts') and walked back along that
+  coin's spends (48 transactions a coin at the most). So a reader begun after a post landed reads it only where its coin
+  still stands at its address, or while it waits; a member's earlier post spent by its next one is reached by the walk.
+  A loop reads posts only while a price is disputed in its folder.
+- c. **The market of a dispute is read from its hint alone.** The dispute's own transaction shows the statement's kind,
+  time, point, stater and period (its copy's arguments, `post::dispute_of`), but the position's legs only as the hash of
+  its fixed part. So the hint is believed only where that transaction disputes a price point at the hint's own time and
+  the hint names the member's committee and market; a dispute with no hint (a tool that writes none) asks no post of this
+  tool, and says so. A false market in a hint costs a member at most one post of a price it kept, within its budget.
+- d. **`KpfStmtDispute`** disputes only a withdrawal of the 171-byte family, whole: its disputes are read and passed over
+  (no point, no post).
+- e. **The hint is 81 bytes**, not 82: the tag `kpf-ask-1` is nine.
+- f. **The epoch table of t0's epoch**: an `--epoch-table FILE` covering t0, else the table of t0's epoch by the same
+  members, looked for at the node (a roll copies the committee's member table into its tables, so the table of another
+  epoch of an unchanged committee is the given table from another `from`; it is held to the node by its address and the
+  committee's id). After members change, the newer table's file is given.
+- g. **A member's roll** needs the committee's file (`--committee`). Where another member's loop rolled first, the file's
+  committee rolled by some epochs is found at the node and taken; after a join, a leave or a forfeit, the newest file is
+  needed. One market a `member run` process, as before: several records of one round are of several times.
+
+### 9.3 Node load, stated
+
+A member's loop: one subscription of two addresses; each round, the chain's ids from its log's tip, the two lists of the
+dispute scripts' addresses, and for each new dispute its accepting block and that block's merge set's bodies; where it
+posts, the two lists of its own address. A loop that writes a note, only while a price is disputed in its folder: the
+chain's ids from its log's tip, the two lists of the table's members' addresses, the blocks of the posts read. No
+subscription per position; no stream of the node's transactions.
+
+### 9.4 Tests
+
+- Engine (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test post_engine`): a note whose attest takes the
+  signatures read from three posts' payloads is accepted; the same with one post's price changed by a sompi is passed over
+  by the reader and, put into the attest's arguments anyway, refused by the epoch table's input. Unit tests of the
+  payloads, the post's shape and the pairs of prices in `post.rs`.
+- Tool (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test posts_cli`), the commands run as the binary against a
+  node of the test on this machine that answers from the world's transactions: a lie on a 249 position disputed by A's
+  loop with the hint, three `member run --answer` post, A's loop with no `--signed-prices` anywhere writes the note at
+  10 KAS from two posts in a block and one waiting and, the note in a block, cites it and answers the lie WRONG within the
+  period; a member restarted posts nothing new, its journal of posts gone or not; a right close disputed by a stranger
+  (the stater's loop) and by its own stater (the other side's loop, item 9's line): the note from the posts, then the
+  answer RIGHT; two posts of one member at 10 and 11 KAS: the proof written and `member forfeit` sent,
+  the committee 30 KAS lighter, once; members below the quorum: the alarm, no note, the lapse, and `committee show --seen`
+  saying who posted; three disputes at one time and at three times: one post of three records, a member whose budget is
+  below a post's fee posts nothing, a round after nothing again; a member outside the table does not post, a post of a key
+  outside the table (a payment to a member's address carrying it) and a post whose price was changed are passed over by
+  `price posts` and by `price write --from-chain`, which writes the note from the three members' posts; a dispute of an
+  end or a row asks no post; an epoch nobody rolled: the member's loop rolls it before it
+  posts, and not again once its table covers the present.
+- The citation in those answers reads the test node's sequencing commitment: each chain block's header carries the
+  commitment of its native lane, folded as `kpf_protocol::cite` folds it, with a lane proof of no step (one lane in the
+  tree). A real node's proofs have steps; that path is LIVE-26's, unchanged.
+- The default run (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`): 1,016 passed, 0 failed, in 128 binaries (1,003
+  before: the three unit tests of `post.rs`, the two of `post_engine` and the eight of `posts_cli` are new).
+
+### 9.5 What is left
+
+- **Run W3 on testnet-10** with posts: seconds from the dispute to the last post of the quorum, to the note, to the
+  answer; prices answered in time out of those disputed; members' post fees a day. Nothing here was run on a node.
+- **The script changes** (another engineer, in parallel): `P_PRICE` (a disputed price point lapses at `max(period,
+  P_PRICE)`) and the roll whose tables reach one epoch back. Until they land, the answer must land within the pair's
+  dispute period after the dispute (60 s at 600 DAA), and a roll that jumps past an epoch leaves its times unanswerable
+  for good (members' loops rolling each epoch close it while they run). `KEEP_DAA` (3,000) stays above a dispute's last
+  answer with `P_PRICE` of 1,800 (2,500 DAA).
