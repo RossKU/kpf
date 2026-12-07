@@ -1,26 +1,37 @@
 pragma silverscript ^0.1.0;
 
 // KpfOrderCancelBehind cancels an order of a side that may be behind a
-// reserve. It is KpfOrderCancel of that order. Its owner cancels it at any
-// time, or anyone refunds it after its expiry for a part of its tip. The owner
-// is paid at the order's own index, and nothing stays under its id. The order
-// is the one object of its id the transaction spends, so no reserve is spent
-// beside it (KpfResTakeLeg). The order's state is as KpfOrderPlaceBehind
-// writes it.
+// reserve. It is KpfOrderCancel of that order. Its owner cancels it, or anyone
+// refunds it after its expiry for a part of its tip. The owner is paid at the
+// order's own index. An order that names a reserve is firm: its owner cancels
+// it no sooner than REST and OPEN after it landed, so that its price stands
+// while anyone may take it, its reserve shown beside it and written again as
+// it was, the reserve's output QUIET twice unspent. An owner that spends its
+// reserve every QUIET stops every take and this cancel too; one that stops
+// lets every take land QUIET before it may cancel
+// (docs/RESEARCH-RESERVE-EXPOSURE.md). Anyone refunds such an order only once
+// it is IDLE_DAA old. Otherwise the order is the one object of its id the
+// transaction spends. No take runs beside it (KpfResTakeLeg). The order's
+// state is as KpfOrderPlaceBehind writes it.
 //
 // Entries:
 //   cancel(who, ageb, slotLen, tpl, owner, sid, direction, left, price,
-//          margin, tip, counterMargin, marginCap, minFill, expiry, s)
-//       The owner signs (s). It is paid all the order holds.
+//          margin, tip, counterMargin, marginCap, minFill, expiry, rshown, s)
+//       The owner signs (s). It is paid all the order holds. Where the order
+//       names a reserve, `who` names the order twice and the reserve third,
+//       and `rshown` is the reserve's state (its 32 fixed bytes and its 171);
+//       else `who` names the order three times and `rshown` is nothing.
 //   refund(who, ageb, slotLen, tpl, owner, sid, direction, left, price,
 //          margin, tip, counterMargin, marginCap, minFill, expiry, f)
 //       Anyone sends it. Input f landed at or after the expiry. An order of no
-//       expiry is IDLE_DAA old. The sender keeps one min fill's share of the
-//       tip, and the owner is paid the rest, a note's least at the least.
+//       expiry, or one that names a reserve, is IDLE_DAA old. The sender keeps
+//       one min fill's share of the tip, and the owner is paid the rest, a
+//       note's least at the least.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// Reads: an order of tag 32. Layouts: docs/spec/forms.md.
+// Reads: an order of tag 32, and the reserve it names. Layouts:
+// docs/spec/forms.md.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.3 and 9.
 contract KpfOrderCancelBehind(int init_version) {
     int version = init_version;
@@ -41,6 +52,12 @@ contract KpfOrderCancelBehind(int init_version) {
     // Ninety days at ten blocks a second. An order of no expiry that stood
     // unchanged this long is refunded by anyone.
     int constant IDLE_DAA = 77760000;
+    // The exposure rule, as KpfResTakeLeg holds it: a take of an order that
+    // names a reserve lands REST after the order and QUIET after the reserve.
+    // The order stays takeable OPEN after its rest.
+    int constant REST = 600;
+    int constant OPEN = 600;
+    int constant QUIET = 20;
     byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
@@ -86,39 +103,83 @@ contract KpfOrderCancelBehind(int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
-    // The order at input j, held to the fields shown.
+    // The order at input j, held to the fields shown. The first two places
+    // name it.
     function orderAt(byte[24] who, int slotLen, byte[32] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry) : int {
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
-        require(who.slice(16, 24) == who.slice(0, 8));
         byte[] rs = slotOf(j, slotLen);
         require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(ORDER_TAG) + p33(tpl) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry)));
         return j;
     }
 
-    // The order at input j ends. It is the one object of its id here, and
-    // none stays under the id. Its owner is paid at least v at index j.
-    function back(int j, byte[32] owner, int v) {
+    // Whether the order names a reserve. Where it does not, the third place
+    // names the order too, and nothing is shown.
+    function named(byte[24] who, byte[32] sid, byte[] rshown) : int {
+        byte[] z8 = byte[](0 as byte[8]);
+        int nr = 1;
+        if (byte[](sid) == z8 + z8 + z8 + z8) {
+            require(who.slice(16, 24) == who.slice(0, 8));
+            require(rshown.length == 0);
+            nr = 0;
+        }
+        return nr;
+    }
+
+    // The firm order. The order at input j names the reserve sid of its owner.
+    // It ends REST and OPEN after it landed, no sooner. The reserve is at the
+    // third place: its state is the one its object carries, of the owner, of
+    // a dispute period of nothing and of the id sid. Its output stood QUIET
+    // twice unspent. It is written again as it was, the first output of the
+    // id.
+    function firm(byte[24] who, int j, int slotLen, byte[32] owner, byte[32] sid, byte[] rshown) {
+        int r = int(byte[8](who.slice(16, 24)));
+        require(r != j);
+        byte[] rs = slotOf(r, slotLen);
         byte[32] id = OpInputCovenantId(j);
-        require(OpCovInputCount(id) == 1);
-        require(OpCovOutputCount(id) == 0);
+        require(OpInputCovenantId(r) == id);
+        require(rshown.length == 203);
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(byte[](0x20) + rshown));
+        require(rshown.slice(32, 65) == p33(owner));
+        require(rshown.slice(135, 143) == byte[](0 as byte[8]));
+        require(rshown.slice(170, 203) == p33(sid));
+        int at = OpTxInputDaaScore(j) + REST + OPEN;
+        int q = OpTxInputDaaScore(r) + QUIET + QUIET;
+        if (q > at) { at = q; }
+        require(tx.daa >= at);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == tx.inputs[r].scriptPubKey);
+        require(tx.outputs[c].value >= tx.inputs[r].value);
+    }
+
+    // The order at input j ends. It is the one object of its id here beside
+    // nr reserves, and only they stand under the id after. Its owner is paid
+    // at least v at index j.
+    function back(int j, byte[32] owner, int v, int nr) {
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1 + nr);
+        require(OpCovOutputCount(id) == nr);
         require(tx.outputs[j].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(owner))));
         require(tx.outputs[j].value >= v);
     }
 
-    entry cancel(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, sig s) {
+    entry cancel(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, byte[] rshown, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
-        // One object. The three places name the same input, the order. Its
-        // state is built from the fields shown.
+        // The order. The first two places name it. Its state is built from the
+        // fields shown.
         int j = orderAt(who, slotLen, tpl, owner, sid, direction, left, price, margin, tip, counterMargin, marginCap, minFill, expiry);
+
+        // The reserve it names, where it names one: the order is firm.
+        int nr = named(who, sid, rshown);
+        if (nr == 1) { firm(who, j, slotLen, owner, sid, rshown); }
 
         // Who signs. The owner signs the whole transaction (s).
         signedBy(s, byte[](owner));
 
         // The owner. It is paid all the order holds, at the order's index.
-        back(j, owner, tx.inputs[j].value);
+        back(j, owner, tx.inputs[j].value, nr);
 
         // The copy goes on.
         goesOn();
@@ -131,17 +192,20 @@ contract KpfOrderCancelBehind(int init_version) {
         // One object. The three places name the same input, the order. Its
         // state is built from the fields shown.
         int j = orderAt(who, slotLen, tpl, owner, sid, direction, left, price, margin, tip, counterMargin, marginCap, minFill, expiry);
+        require(who.slice(16, 24) == who.slice(0, 8));
 
-        // The time. Where the order has an expiry, input f of the transaction
-        // landed at or after it. Where it has none, the order's input is
-        // IDLE_DAA old, which KpfObject holds it to.
-        if (expiry > 0) {
+        // The time. Where the order has an expiry and names no reserve, input
+        // f of the transaction landed at or after it. Else the order's input
+        // is IDLE_DAA old, which KpfObject holds it to: an order that names a
+        // reserve is firm, and its owner cancels it.
+        byte[] z8 = byte[](0 as byte[8]);
+        require(expiry >= 0);
+        if (expiry > 0 && byte[](sid) == z8 + z8 + z8 + z8) {
             require(expiry < LOCK_TIME_THRESHOLD);
             require(f >= 0);
             require(f < tx.inputs.length);
             require(OpTxInputDaaScore(f) >= expiry);
         } else {
-            require(expiry == 0);
             require(int(ageb) >= IDLE_DAA);
         }
 
@@ -166,7 +230,7 @@ contract KpfOrderCancelBehind(int init_version) {
         if (k > v - NOTE_MIN) { k = v - NOTE_MIN; }
 
         // The owner. It is paid the rest, at the order's index.
-        back(j, owner, v - k);
+        back(j, owner, v - k, 0);
 
         // The copy goes on.
         goesOn();

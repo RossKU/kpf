@@ -1,17 +1,18 @@
-//! Review IR9 of the exposure rule (commit 6346ded; docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the exposure rule"),
-//! at the engine. Each test shows a path the review found; it passes when the path works as the review says.
+//! Review IR9 of the exposure rule (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the exposure rule"), at the engine,
+//! as corrected ("As built, the corrections of review IR9"). Each test shows a path the review found refused, or the
+//! honest path beside it.
 //!
-//! - `ir9_1_the_owner_cancels_*`: the owner of a reserve cancels its order when a rival shows its crossing order within
-//!   the rest. The cancel needs no lock time, so it lands before any take is valid; the rival's match is then a double
-//!   spend. The owner loses nothing, tries again when nobody is ready, and its friend takes the gift. A cancel is also
-//!   about an eighth of a match's priority mass, so a replacement by fee per gram costs the owner little (printed).
-//! - `ir9_1_a_counter_margin_*`: the orders already on the book cannot take the owner's order where it asks one basis
-//!   point of counter margin above the maintenance (an order accepts the maintenance unless it says more). Only an order
-//!   placed after the owner's can take it, and that is the order the owner sees and cancels against.
-//! - `ir9_3_*`: an order whose take passes only where the match brings coins into the reserve. The reserve's free coins
-//!   stand one sompi short of the new leg's floor: the match the tool builds (`match_behind`, no coins added) is refused
-//!   by the builder and, shown to the scripts, at the take; the owner's friend adds a few sompi
-//!   (`match_behind_adding`, which no command of the tool builds) and takes the gift (`ir2_3` P4: A 5.08 of 30).
+//! - `ir9_1_the_owner_cannot_cancel_*`: an order behind a reserve is firm. Its owner's cancel lands no sooner than
+//!   1,200 DAA after the order landed, its reserve shown beside it; a stranger's crossing order shown within the rest
+//!   is no signal to cancel against: the stranger's match lands at the rest's end and takes the gift.
+//! - `ir9_1_a_jam_*`: the owner's additions to its reserve stop every take while they go on, but its cancel waits 40
+//!   DAA after the reserve's last landing, and every take may land 20 DAA after it.
+//! - `ir9_1_the_standing_book_*`: a reserve's order asks the maintenance of counter margin and no more, so the orders
+//!   standing on the book take it.
+//! - `ir9_3_*`: an order whose take passes only where the match brings coins into the reserve: the least it needs
+//!   (`take_shortfall`) is what the tool brings (`order match --add-max`, the loop), and a stranger takes it.
+//! - `ir9_honest_*`: the honest cancels: once firm, with its reserve written again as it was; of a side in the position,
+//!   at once.
 //!
 //! The scaffolding is `exposure.rs`'s, copied (each test file of this crate is its own crate).
 
@@ -433,78 +434,106 @@ impl<'a> Run<'a> {
 }
 
 
-// ---------------------------------------------------------------- IR9-1: the owner's cancel is a veto at every moment
+// ---------------------------------------------------------------- IR9-1: the order is firm while anyone may take it
 
 /// `ir2_3`'s book (R 100 KAS; A long 10 at 10 in the position; B, R's owner, short behind R). B places an order behind R
-/// long 10 at 20 at 7,000 while the market is 10. D, a rival, places its crossing order short 10 at 20 at 7,300, within
-/// the rest, as the tool's loop does, where B sees it. B cancels at 7,599: a cancel has no lock time, and it lands; D's
-/// match, valid from 7,600, is then a double spend. B places the same order again at 8,000, when no rival shows a
-/// crossing order; C, acting with B, placed its own at 7,990; at 8,600 C's match lands. C is paid 71.6 KAS at 10, A 30
-/// at 13, D nothing: the try that D was ready for cost B the fees of a placement and a cancel, not the gift. With P4 (one
-/// unit at 1,900): C 96.52, A 5.08. Printed: the priority masses of B's cancel and D's match.
+/// long 10 at 20 at 7,000 while the market is 10. D, a stranger, places its crossing order short 10 at 20 at 7,300,
+/// within the rest, where B sees it. B's cancel is firm until 8,200, 1,200 DAA after its order landed: at 7,599 and at
+/// 8,199 the scripts refuse it, and a cancel that does not show the reserve the order names is refused at any time. D's
+/// match lands at the rest's end, 7,600, and B's cancel after it is a double spend. D is paid 71.6 KAS at 10, A 30 at
+/// 13, C nothing. With P4 (one unit at 1,900): D 96.52, A 5.08: the coins still leave R (the honest limit), but to the
+/// stranger who was ready, not to the owner's friend. Printed: the priority masses of B's cancel and D's match.
 #[test]
-fn ir9_1_the_owner_cancels_when_a_rival_shows_its_crossing_order() {
+fn ir9_1_the_owner_cannot_cancel_while_its_order_is_open() {
     let w = world();
-    for (k, n, x, margin, want_a, want_c) in [(100u32, 10 * SC, P20, 10 * KAS, 30 * KAS, 7_160_000_000i64), (300, SC, 1_900 * KAS, 95 * KAS, 508_000_000, 9_652_000_000)] {
+    for (k, n, x, margin, want_a, want_d) in [(100u32, 10 * SC, P20, 10 * KAS, 30 * KAS, 7_160_000_000i64), (300, SC, 1_900 * KAS, 95 * KAS, 508_000_000, 9_652_000_000)] {
         let r0 = open(&w, &w.b, 100 * KAS, k);
         let (pa, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, 10 * SC, P10, k + 1, 6_100);
-        // B's order, and D's crossing order shown within the rest.
         let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, x, 0), k + 10, 7_000);
         let dl = place_at(&w, &order(&w, &w.d, None, 2, n, x, margin), k + 11, 7_300);
-        let (db, _) = match_of(&w, &bo, &dl, Some(&r1), None, n, x, k + 12).expect("D's match");
+        let (db, dm) = match_of(&w, &bo, &dl, Some(&r1), None, n, x, k + 12).expect("D's match");
         assert_eq!(db.tx.lock_time, 7_600);
-        ok("D's match at the rest's end, alone", &db, &w.keys);
-        // B's cancel waits for nothing: it lands at 7,599, before any take is valid.
+        // B's cancel: firm until 8,200, its reserve shown beside it.
         let fc = coin(&w.b, k + 13);
-        let cb = eb::cancel_behind(&w.lib, &bo, &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
-        assert_eq!(cb.tx.lock_time, 0, "a cancel has no lock time");
+        let cb = eb::cancel_behind(&w.lib, &bo, Some(&r1.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+        assert_eq!(cb.tx.lock_time, 8_200, "firm until 1,200 DAA after the order landed");
+        assert_eq!(firm_until(7_000, r1.r.daa as i64), 8_200);
+        refused("B's cancel at 7,599, before any take", &at_lock(&cb, 7_599), &w.keys, 1);
+        refused("B's cancel at 8,199", &at_lock(&cb, 8_199), &w.keys, 1);
+        let bare = eb::cancel_behind_as(&w.lib, &bo, None, &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("built");
+        refused("B's cancel showing no reserve, at 8,200", &at_lock(&bare, 8_200), &w.keys, 1);
+        assert!(eb::cancel_behind(&w.lib, &bo, None, &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).is_err(), "the builder asks the reserve");
+        ok("B's cancel at 8,200, alone", &cb, &w.keys);
+        // D's match lands at the rest's end; B's cancel after it is a double spend.
         let mut ledger = Ledger::new(&w);
-        let csg = ledger.land("B's cancel at 7,599", &cb, &w.keys).expect("B's cancel lands before the rest's end");
-        let lost = ledger.land("D's match at 7,600", &db, &w.keys).expect_err("D's match after B's cancel");
+        let dsg = ledger.land("D's match at 7,600", &db, &w.keys).expect("D's match lands: nothing can take the order off before it");
+        let lost = ledger.land("B's cancel at 8,200", &cb, &w.keys).expect_err("B's cancel after D's match");
         assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
-        let dsg = db.sign(&w.keys).unwrap();
+        let csg = cb.sign(&w.keys).unwrap();
         println!(
-            "priority mass: B's cancel {} ({} bytes), D's match {} ({} bytes): {:.1} times; at one fee per gram the cancel costs {:.1} % of the match",
-            csg.mass.priority_mass,
-            csg.mass.size,
-            dsg.mass.priority_mass,
-            dsg.mass.size,
-            dsg.mass.priority_mass as f64 / csg.mass.priority_mass as f64,
-            100.0 * csg.mass.priority_mass as f64 / dsg.mass.priority_mass as f64
+            "priority mass: B's cancel {} ({} bytes, its reserve shown), D's match {} ({} bytes): the cancel lands no sooner than 8,200, the match from 7,600",
+            csg.mass.priority_mass, csg.mass.size, dsg.mass.priority_mass, dsg.mass.size
         );
-        assert!(dsg.mass.priority_mass > 3 * csg.mass.priority_mass, "a cancel is far lighter than a match");
-        // B tries again when no rival shows a crossing order. C's was placed before B's order.
-        let co = place_at(&w, &order(&w, &w.c, None, 2, n, x, margin), k + 14, 7_990);
-        let bo2 = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, x, 0), k + 15, 8_000);
-        let (cm, mm) = match_of(&w, &bo2, &co, Some(&r1), None, n, x, k + 16).expect("C's match");
-        assert_eq!(cm.tx.lock_time, 8_600);
-        let mut ledger = Ledger::new(&w);
-        let msg = ledger.land("C's match", &cm, &w.keys).expect("C's match lands: no rival raced it");
-        let e = wrote(&w, &msg, &mm, 8_610);
-        assert_eq!(e.pos.s.x.b_key, xk(&w.c), "the position is C's");
+        let e = wrote(&w, &dsg, &dm, 7_610);
+        assert_eq!(e.pos.s.x.b_key, xk(&w.d), "the position is the stranger's");
         let mut run = Run { w: &w, r: e.ra.clone().unwrap(), claims: vec![], k: k + 50 };
-        let ac = run.close(&e.pos, P10, T0);
+        let ad = run.close(&e.pos, P10, T0);
         let aa = run.close(&pa, P13, T1);
         let got = run.finish();
         let a_total = aa.paid + got.get(&xk(&w.a)).copied().unwrap_or(0);
-        let c_total = ac.paid + got.get(&xk(&w.c)).copied().unwrap_or(0);
-        let d_total = got.get(&xk(&w.d)).copied().unwrap_or(0);
-        println!("the owner cancelled when D showed its hand and tried again: C paid {}, A {} of 30, D {}", kas(c_total), kas(a_total), kas(d_total));
-        assert_eq!((a_total, c_total, d_total), (want_a, want_c, 0), "the gift went to the owner's friend");
+        let d_total = ad.paid + got.get(&xk(&w.d)).copied().unwrap_or(0);
+        let c_total = got.get(&xk(&w.c)).copied().unwrap_or(0);
+        println!("the owner could not take its order off once D showed its hand: D paid {}, A {} of 30, C {}", kas(d_total), kas(a_total), kas(c_total));
+        assert_eq!((a_total, d_total, c_total), (want_a, want_d, 0), "the gift went to the stranger who was ready, not to the owner's friend");
     }
 }
 
-// ---------------------------------------------------------------- IR9-3: an order only a match that adds coins takes
+/// The owner's jam does not end in a cancel. B spends R by an addition (`KpfBackedDeposit`) every 20 DAA from before the
+/// rest's end, so no take lands while it goes on; its last addition lands at 8,190. A take of B's order built on R's new
+/// output is valid from 8,210 (its quiet); B's cancel from 8,230, 40 DAA after R's landing. In a ledger D's match lands at
+/// 8,210 and B's cancel at 8,230 is a double spend: a jam stops every take while it lasts, and once it stops every take
+/// lands 20 DAA before the owner may cancel. (A jam that never stops is an addition of a note's least to R every two
+/// seconds, the owner's coins, for as long as the order stands.)
+#[test]
+fn ir9_1_a_jam_of_the_reserve_does_not_end_in_a_cancel() {
+    let w = world();
+    let k = 900u32;
+    let n = 10 * SC;
+    let r0 = open(&w, &w.b, 100 * KAS, k);
+    let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, n, P10, k + 1, 6_100);
+    let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, P20, 0), k + 10, 7_000);
+    let dl = place_at(&w, &order(&w, &w.d, None, 2, n, P20, 10 * KAS), k + 11, 7_300);
+    // B's last addition of its jam lands at 8,190.
+    let fa = coin(&w.b, k + 12);
+    let (ab, after) = thb::reserve_deposit(&w.lib, &r1.r, &w.script("KpfBackedDeposit"), KAS, w.payer(&w.b, &fa)).expect("an addition");
+    let asg = ok("B's addition to R", &ab, &w.keys);
+    let rj = Opened { r: find(&w, &asg, &after.hash(), after, 8_190), seed: r1.seed };
+    let (db, _) = match_of(&w, &bo, &dl, Some(&rj), None, n, P20, k + 13).expect("D's match on R's new output");
+    assert_eq!(db.tx.lock_time, 8_210, "R's quiet");
+    refused("D's match at 8,209", &at_lock(&db, 8_209), &w.keys, input_of(&db, "KpfResTakeLeg"));
+    let fc = coin(&w.b, k + 14);
+    let cb = eb::cancel_behind(&w.lib, &bo, Some(&rj.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+    assert_eq!(cb.tx.lock_time, 8_230, "R's quiet twice after its last landing");
+    refused("B's cancel at 8,229", &at_lock(&cb, 8_229), &w.keys, 1);
+    // (B's cancel showing R as it stood before its addition is no cancel: that output is spent.)
+    let mut ledger = Ledger::new(&w);
+    ledger.land("D's match at 8,210", &db, &w.keys).expect("D's match lands");
+    let lost = ledger.land("B's cancel at 8,230", &cb, &w.keys).expect_err("B's cancel after D's match");
+    assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+    println!("the jam's last addition at 8,190: D's match valid from 8,210, B's cancel from 8,230: D's match lands first");
+}
+
+// ---------------------------------------------------------------- IR9-3: a stranger brings the shortfall
 
 /// `ir2_3`'s book. R holds 100 KAS, owes nothing and keeps A's floor of 5: 95 free. B's order behind R is long one unit
-/// at 1,900 KAS and 20 sompi, whose floor is 95 KAS and one sompi: one sompi more than R holds free. The match the tool
-/// builds (`match_behind`, as the loop and `order match` do) is refused by the builder at the floors; shown to the
-/// scripts with no coins added, the take refuses it. C's match, built by `match_behind_adding` (a builder no command of
-/// the tool calls), brings the shortfall into R (one sompi) and lands at the rest's end. C closes at 10, A at 13: C is
-/// paid about 96.5 KAS, A about 5.1 of 30, as P4 of rebuild D. A stranger with the tool could only trade the order at the
-/// market (the floor of a leg at 10 is far smaller), which the owner sees within the rest (IR9-1).
+/// at 1,900 KAS and 20 sompi, whose floor is 95 KAS and one sompi: one sompi more than R holds free. The plain match is
+/// refused by the builder at the floors and, shown to the scripts, at the take. The least the take needs brought in
+/// (`take_shortfall`) is one sompi; the tool brings it where the gain covers it (`order match --add-max`, the loop). D, a
+/// stranger, builds the match bringing it (`match_behind_adding`), and it lands at the rest's end; C's match, adding the
+/// same, is then a double spend. D closes at 10 and is paid about 96.5 KAS, A about 5.1 of 30: the owner's lever of a
+/// reserve a sompi short now favours whoever is ready with the tool, not the owner's friend.
 #[test]
-fn ir9_3_an_order_only_a_match_that_adds_coins_takes() {
+fn ir9_3_a_stranger_brings_the_shortfall_and_takes_it() {
     let w = world();
     let k = 500u32;
     let r0 = open(&w, &w.b, 100 * KAS, k);
@@ -516,16 +545,15 @@ fn ir9_3_an_order_only_a_match_that_adds_coins_takes() {
     let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, x, 0), k + 10, 7_000);
     let co = place_at(&w, &order(&w, &w.c, None, 2, n, x, x / 10), k + 11, 6_990);
     let dl = place_at(&w, &order(&w, &w.d, None, 2, n, x, x / 10), k + 12, 7_300);
-    // The match the tool builds: refused at the floors.
     let err = match_of(&w, &bo, &dl, Some(&r1), None, n, x, k + 13).err().expect("the builder refuses the plain match");
     assert!(err.to_string().contains("the floors"), "{err}");
-    // The least the match must bring into R.
     let tpl = w.tpl();
     let leg = tpl.leg(n, x);
-    let added = (1..=10_000i64).find(|a| take_adding(&r1.r.s, SIDE_A, &leg, None, 0, *a).is_ok()).expect("a few sompi");
-    println!("R holds {} free; the new leg's floor asks {} more: the match must bring {added} sompi into R", kas(free), kas(added));
+    let added = take_shortfall(&r1.r.s, SIDE_A, &leg, None, 0).expect("a shortfall the match can bring");
+    println!("R holds {} free; the new leg's floor asks {} more: the match brings {added} sompi into R", kas(free), kas(added));
     assert_eq!(added, 1);
-    // Shown to the scripts with no coins added (R written as the take writes it, its holding unchanged): refused.
+    assert_eq!(take_shortfall(&r1.r.s, SIDE_A, &tpl.leg(n, P20), None, 0), Some(0), "nothing where the take passes as it is");
+    // Shown to the scripts with nothing added: refused at the take.
     let mut plain = take_adding(&r1.r.s, SIDE_A, &leg, None, 0, added).unwrap();
     plain.held -= added;
     let m = either_match(&tpl, &bo.s, bo.value as i64, &dl.s, dl.value as i64, n, x).unwrap();
@@ -533,64 +561,102 @@ fn ir9_3_an_order_only_a_match_that_adds_coins_takes() {
     let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &t1 };
     let f = coin(&w.f, k + 14);
     let forged = eb::match_behind_as(&w.lib, &tpl.bytes(), &bo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, x, &m, Some(&plain), None, w.payer(&w.f, &f)).unwrap();
-    assert_eq!(forged.tx.lock_time, 7_600);
-    refused("D's match with nothing added, shown to the scripts", &forged, &w.keys, input_of(&forged, "KpfResTakeLeg"));
-    // C's match brings the sompi and lands at the rest's end.
-    let f = coin(&w.f, k + 15);
-    let (cb, mb) = eb::match_behind_adding(&w.lib, &tpl, &bo, &co, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, x, added, 0, w.payer(&w.f, &f)).expect("C's match, adding");
-    assert_eq!(cb.tx.lock_time, 7_600);
+    refused("the match with nothing added, shown to the scripts", &forged, &w.keys, input_of(&forged, "KpfResTakeLeg"));
+    // D's match brings the sompi and lands at the rest's end; C's, the same, after it.
+    let f = coin(&w.d, k + 15);
+    let (dbt, dmb) = eb::match_behind_adding(&w.lib, &tpl, &bo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, x, added, 0, w.payer(&w.d, &f)).expect("D's match, adding");
+    let f = coin(&w.c, k + 16);
+    let (cbt, _) = eb::match_behind_adding(&w.lib, &tpl, &bo, &co, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, x, added, 0, w.payer(&w.c, &f)).expect("C's match, adding");
+    assert_eq!((dbt.tx.lock_time, cbt.tx.lock_time), (7_600, 7_600));
     let mut ledger = Ledger::new(&w);
-    let sg = ledger.land("C's match, adding one sompi", &cb, &w.keys).expect("C's match lands");
-    let e = wrote(&w, &sg, &mb, 7_610);
-    assert_eq!(e.pos.s.x.b_key, xk(&w.c));
+    let sg = ledger.land("D's match, adding one sompi", &dbt, &w.keys).expect("D's match lands");
+    assert!(ledger.land("C's match", &cbt, &w.keys).is_err(), "C's match after D's: a double spend");
+    let e = wrote(&w, &sg, &dmb, 7_610);
+    assert_eq!(e.pos.s.x.b_key, xk(&w.d));
     let mut run = Run { w: &w, r: e.ra.clone().unwrap(), claims: vec![], k: k + 50 };
-    let ac = run.close(&e.pos, P10, T0);
+    let ad = run.close(&e.pos, P10, T0);
     let aa = run.close(&pa, P13, T1);
     let got = run.finish();
     let a_total = aa.paid + got.get(&xk(&w.a)).copied().unwrap_or(0);
-    let c_total = ac.paid + got.get(&xk(&w.c)).copied().unwrap_or(0);
-    println!("an order only a match that adds coins takes: C paid {}, A {} of 30", kas(c_total), kas(a_total));
-    assert!(c_total > 95 * KAS && a_total < 6 * KAS, "C {} A {}", kas(c_total), kas(a_total));
+    let d_total = ad.paid + got.get(&xk(&w.d)).copied().unwrap_or(0);
+    let c_total = got.get(&xk(&w.c)).copied().unwrap_or(0);
+    println!("an order a sompi short, taken by a stranger who brings the sompi: D paid {}, A {} of 30, C {}", kas(d_total), kas(a_total), kas(c_total));
+    assert!(d_total > 95 * KAS && a_total < 6 * KAS && c_total == 0, "D {} A {} C {}", kas(d_total), kas(a_total), kas(c_total));
 }
 
-// ---------------------------------------------------------------- IR9-1: the standing book cannot take it
+// ---------------------------------------------------------------- IR9-1: the standing book takes any reserve's order
 
-/// The race is not open to the orders already on the book. An order of a side in the position accepts, unless it says
-/// otherwise, a counter margin of the maintenance at the most (its margin cap 0: 500 basis points here). B's order behind
-/// R asks 501, one basis point more (within the cap of 1,000). D's standing sell, placed at 6,000, long before B's order,
-/// with margin enough, cannot take it: the builder refuses the match and, shown to the scripts, `KpfOrderMatchBehind`
-/// refuses it at the margin cap. Only an order placed after B's, with a margin cap of 501 or more, takes it: D's fresh
-/// order at 7,300 does, alone, at the rest's end. That fresh order is the one B sees within the rest and cancels against
-/// (`ir9_1_the_owner_cancels_when_a_rival_shows_its_crossing_order`).
+/// A reserve's order asks the other side the maintenance and no more, which every order accepts unless it says
+/// otherwise. B's order behind R asking 501 basis points, one above the maintenance, is refused by the builder and,
+/// shown to the scripts with a crossing order that accepts it, at the take. B's order asking the maintenance is taken by
+/// D's sell that stood on the book since 6,000, long before B's order, and by a plain new order of D's as well.
 #[test]
-fn ir9_1_a_counter_margin_above_the_maintenance_shuts_out_the_standing_book() {
+fn ir9_1_the_standing_book_takes_any_reserves_order() {
     let w = world();
     let k = 700u32;
     let n = 10 * SC;
     let r0 = open(&w, &w.b, 100 * KAS, k);
     let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, n, P10, k + 1, 6_100);
+    assert_eq!(counter_margin_cap(&terms()), 500, "the maintenance");
     let standing = place_at(&w, &order(&w, &w.d, None, 2, n, P20, 30 * KAS), k + 10, 6_000);
-    // With the maintenance asked, the standing sell takes B's order.
-    let plain = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, P20, 0), k + 11, 7_000);
-    let (b, _) = match_of(&w, &plain, &standing, Some(&r1), None, n, P20, k + 12).expect("the standing sell takes an order asking the maintenance");
-    ok("the standing sell, B asking the maintenance", &b, &w.keys);
-    // One basis point more: the standing book is shut out.
+    // One basis point above the maintenance: refused.
     let bo = place_at(&w, &EitherOrder { counter_margin: 501, ..order(&w, &w.b, Some(&r1), 1, n, P20, 0) }, k + 13, 7_000);
-    let err = match_of(&w, &bo, &standing, Some(&r1), None, n, P20, k + 14).err().expect("the builder refuses");
-    println!("the standing sell and B's order asking 501 bp: {err}");
-    // (The match as the scripts see it: the model's position and take, of a copy of the standing sell that accepted 501;
-    // the scripts are shown the standing sell as it is.)
-    let tpl = w.tpl();
-    let accepting = EitherOrder { margin_cap: 501, ..standing.s };
-    let m = either_match(&tpl, &bo.s, bo.value as i64, &accepting, standing.value as i64, n, P20).expect("the model's match of the copy");
-    let ra = take(&r1.r.s, SIDE_A, &tpl.leg(n, P20), 0).expect("R's take");
-    let (t1, _) = w.takes("KpfResTakeLeg");
-    let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &t1 };
-    let f = coin(&w.f, k + 15);
-    let forged = eb::match_behind_as(&w.lib, &tpl.bytes(), &bo, &standing, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, P20, &m, Some(&ra), None, w.payer(&w.f, &f)).expect("built");
-    refused("the standing sell, B asking 501 bp, shown to the scripts", &forged, &w.keys, input_of(&forged, "KpfOrderMatchBehind"));
-    // A fresh order that accepts 501 takes it.
-    let fresh = place_at(&w, &EitherOrder { margin_cap: 501, ..order(&w, &w.d, None, 2, n, P20, 30 * KAS) }, k + 16, 7_300);
-    let (b, _) = match_of(&w, &bo, &fresh, Some(&r1), None, n, P20, k + 17).expect("a fresh order accepting 501 bp");
-    ok("D's fresh order accepting 501 bp", &b, &w.keys);
+    let accepting = place_at(&w, &EitherOrder { margin_cap: 501, ..order(&w, &w.d, None, 2, n, P20, 30 * KAS) }, k + 14, 7_300);
+    let err = match_of(&w, &bo, &accepting, Some(&r1), None, n, P20, k + 15).err().expect("the builder refuses");
+    assert!(err.to_string().contains("at most 500 basis points"), "{err}");
+    let forged = match_shown(&w, &bo, &accepting, Some(&r1), None, n, P20, k + 16);
+    refused("B's order asking 501 bp, shown to the scripts", &forged, &w.keys, input_of(&forged, "KpfResTakeLeg"));
+    // The maintenance: the standing sell takes it, and so does a plain new order.
+    for (cm, kk) in [(0i64, 20u32), (500, 30)] {
+        let plain = place_at(&w, &EitherOrder { counter_margin: cm, ..order(&w, &w.b, Some(&r1), 1, n, P20, 0) }, k + kk, 7_000);
+        let (b, _) = match_of(&w, &plain, &standing, Some(&r1), None, n, P20, k + kk + 1).expect("the standing sell");
+        ok("the standing sell, B asking the maintenance", &b, &w.keys);
+        let fresh = place_at(&w, &order(&w, &w.d, None, 2, n, P20, 30 * KAS), k + kk + 2, 7_300);
+        let (b, _) = match_of(&w, &plain, &fresh, Some(&r1), None, n, P20, k + kk + 3).expect("a plain new order");
+        ok("a plain new order of D's", &b, &w.keys);
+    }
+}
+
+// ---------------------------------------------------------------- the honest paths
+
+/// The firm order's honest paths. B's order behind R lands at 7,000 with R quiet: its cancel lands at 8,200, all it held
+/// back to B, and R written again as it was (its state and its coins). Where R's output landed at 8,170, the cancel
+/// waits for 8,210. A cancel showing another reserve of B's is refused by the builder and, forged, by the scripts. An
+/// order of a side in the position is cancelled at once, with no reserve shown and no lock time.
+#[test]
+fn ir9_honest_the_firm_order_is_cancelled_once_firm() {
+    let w = world();
+    let k = 1_100u32;
+    let n = 10 * SC;
+    let r = open(&w, &w.b, 100 * KAS, k);
+    let r2 = open(&w, &w.b, 100 * KAS, k + 1);
+    let bo = place_at(&w, &order(&w, &w.b, Some(&r), 2, n, P10, 0), k + 2, 7_000);
+    let fc = coin(&w.b, k + 3);
+    let cb = eb::cancel_behind(&w.lib, &bo, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+    assert_eq!(cb.tx.lock_time, 8_200);
+    let sg = ok("B's cancel at 8,200", &cb, &w.keys);
+    assert_eq!(paid_to(&sg, &xk(&w.b)) >= bo.value as i64, true, "all the order held, back to B");
+    let again = sg.tx.outputs.iter().find(|o| o.script_public_key == hash_spk(&w.lib, &r.r.s.hash())).expect("R written again");
+    assert_eq!(again.value, r.r.value, "R holds what it held");
+    w.stack_of("KpfOrderCancelBehind", &sg);
+    println!("B's cancel, its reserve shown: {} bytes, {} priority mass", sg.mass.size, sg.mass.priority_mass);
+    // R spent 30 DAA before: the cancel waits for 40 DAA after R's landing.
+    let rl = Opened { r: OLive { daa: 8_170, ..r.r.clone() }, seed: r.seed };
+    let cl = eb::cancel_behind(&w.lib, &bo, Some(&rl.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
+    assert_eq!(cl.tx.lock_time, 8_210);
+    refused("B's cancel 39 DAA after R landed", &at_lock(&cl, 8_209), &w.keys, 1);
+    ok("B's cancel 40 DAA after R landed", &cl, &w.keys);
+    // Another reserve of B's shown: refused.
+    assert!(eb::cancel_behind(&w.lib, &bo, Some(&r2.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).is_err(), "the builder refuses another reserve");
+    let other = eb::cancel_behind_as(&w.lib, &bo, Some(&r2.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("built");
+    refused("B's cancel showing another reserve of B's", &other, &w.keys, 1);
+    // A side in the position: at once.
+    let ao = place_at(&w, &order(&w, &w.a, None, 1, n, P10, 10 * KAS), k + 4, 7_000);
+    let fa = coin(&w.a, k + 5);
+    let ca = eb::cancel_behind(&w.lib, &ao, None, &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &fa)).expect("A's cancel");
+    assert_eq!(ca.tx.lock_time, 0, "an order of a side in the position is firm for no time");
+    ok("A's cancel at once", &ca, &w.keys);
+    assert!(eb::cancel_behind(&w.lib, &ao, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &fa)).is_err(), "no reserve is shown for it");
+    let shown = eb::cancel_behind_as(&w.lib, &ao, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &fa)).expect("built");
+    refused("A's cancel showing a reserve", &at_lock(&shown, 8_200), &w.keys, 1);
 }

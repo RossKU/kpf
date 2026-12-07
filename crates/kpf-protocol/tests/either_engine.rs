@@ -579,9 +579,10 @@ fn owner_leave() {
     refused_at("a take at a price above the long order's limit", &with_arg(&b, 4, 14, iv(P10 + 1)), &w.keys, 4);
     // The match with no take for its side behind: the take's input named is the reserve.
     refused_at("a match whose take is not a take", &with_arg(&b, 2, 12, iv(3)), &w.keys, 2);
-    // The cancel spends no other object of the id beside the order: so no take runs beside a cancel.
+    // The cancel spends no other object of the id beside the order and the reserve it names, written again as it was:
+    // so no take runs beside a cancel.
     let f = coin(&w.a, 205);
-    let c = eb::cancel_behind(&w.lib, &long, &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &f)).expect("a cancel");
+    let c = eb::cancel_behind(&w.lib, &long, Some(&oa.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.a, &f)).expect("a cancel");
     let sc = ok("the owner cancels", &c, &w.keys);
     w.note_stack("KpfOrderCancelBehind", &sc, 1);
     refused_at("a cancel beside another object of the id", &push_in(&w, &c, &oa.r.s.hash(), oa.r.value, 206, 1, 0), &w.keys, 1);
@@ -914,7 +915,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_603), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_756), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_772), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -941,7 +942,9 @@ fn built_scripts_unchanged() {
 /// before the 171 family moved to `contracts/legacy/` (7 December 2026; docs/DESIGN-RESERVE-SOUND.md, "As built, the
 /// 171 family to legacy"): the two manifests of the 183 and 249 forms, the scripts its genesis writes in their order
 /// (the 75 written before the bilateral family's, the 171 family's among them, and the nineteen), the genesis of one
-/// copy each at 11 KAS (its id and its mass) and a registry of four anchors of it.
+/// copy each at 11 KAS (its id and its mass) and a registry of four anchors of it. (The corrections of review IR9 change
+/// three scripts of the 249 form, `KpfOrderCancelBehind`, `KpfResTakeLeg` and `KpfResTakeLegFee`, and so the 249
+/// manifest, the 122 and the two ids; the move changes none of them.)
 #[test]
 fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     use sha2::{Digest, Sha256};
@@ -968,14 +971,15 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     assert_eq!(said, (LIB_94.to_string(), LIB_122.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
 }
 
-// (Taken at 68559d9, before the 171 family moved; the move changes none of them.)
-const EITHER_MANIFEST: &str = "80ded36f751b2aa98b928f742cacc52771fbe5127b28ab7ab32595573a27f1da";
+// (Taken at 68559d9, before the 171 family moved, and the 249 manifest, the 122 and the two ids again with the
+// corrections of review IR9 (they were 80ded36f, d03f12db, ce1ec76d and 15d017f8); the move changes none of them.)
+const EITHER_MANIFEST: &str = "dbd7d9d7183d7ccba34485c505cd74a3bd60b3c37c98e7858c6a563408adb574";
 const LIB_94: &str = "f85c4f86f9ebb9e05a8689eee7c7b0268be66108aee958edaa3a06c336f4a7ea";
-const LIB_122: &str = "d03f12dbccc7ca070c4caab8ae513974f083b07ceb24711074e4a7c7464617b8";
-const LIB_GENESIS: &str = "ce1ec76d0ac6a77f6887ddb4a8ba412d489712ee618ee1220b8c4d1f67bd7298";
+const LIB_122: &str = "c067902cf227e69d7578d19e0335fee67f598427b0a5929261dfab2c052105ba";
+const LIB_GENESIS: &str = "71293c396d2dd56f029269224bc1ea7f2aa07924a29ab29da161c02783188e13";
 const LIB_GENESIS_SIZE: u64 = 11_663;
 const LIB_GENESIS_STORAGE: u64 = 476_328;
-const REGISTRY_GENESIS: &str = "15d017f8275febf79605d0cbc8a957e093c057d1ef151009651a304be06008e2";
+const REGISTRY_GENESIS: &str = "481e27472997f1f4b058cfe61638469f543fd9e8f5df475b387afa3a0c66d966";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

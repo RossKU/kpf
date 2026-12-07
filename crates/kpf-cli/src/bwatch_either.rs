@@ -384,6 +384,10 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfBiStateBehind") {
                 v.extend(closed_by_anyone_of(p, &[&[l][..], others].concat()));
             }
+            // (A firm order's cancel shows the reserve it names and writes it again as it was: review IR9-1.)
+            if name == "KpfOrderCancelBehind" {
+                v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
+            }
             if args_of("KpfResWithdrawBilateral").is_some_and(|p| p.get(4).is_some_and(|b| b.len() == 32)) {
                 v.extend(ei::brought_back(r).ok().map(|after| either(EitherObj::Reserve { r: after, seed: *seed })));
             }
@@ -997,7 +1001,7 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
                 if !closing.insert(p.sid_of(side)) {
                     continue;
                 }
-                close_called(w, en, p, side, all, now)
+                close_side(w, en, p, side, all, now, "call").map(|_| ())
             }
             EitherObj::Note { n, legs, .. } if legs.is_empty() && n.key != ei::NONE && (w.me.contains(&n.key) || mine(&n.payee)) && !paying.contains(&n.sid) => {
                 let Some((ren, rs, seed)) = reserve_in(all, &n.sid) else { continue };
@@ -1060,11 +1064,13 @@ pub(super) fn call_duties(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all:
     }
 }
 
-/// A position of a called reserve, its side `side` behind it, closed at the newest grid time of its first leg's market
-/// (a reading of that time for each leg): the side's own close where a watched key is that side's, else anyone's close
-/// of that side stated by the funder, the reserve shown (`position close --reserve`).
-fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now: i64) -> R<()> {
-    let Some((t0, prices)) = prices_at(w, p)? else { return Ok(()) };
+/// A position's side `side` closed at the newest grid time of its first leg's market (a reading of that time for each
+/// leg): the side's own close where a watched key is that side's (a side in the position the loop took, review IR9-6),
+/// else, where `side` is behind a called reserve, anyone's close of that side stated by the funder, the reserve shown
+/// (`position close --reserve`). `why` begins what is said. `Ok(false)`: no reading of a grid time recent enough, or
+/// of one after the side's time, yet.
+fn close_side(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now: i64, why: &str) -> R<bool> {
+    let Some((t0, prices)) = prices_at(w, p)? else { return Ok(false) };
     let own = p.x.key_of(side).is_some_and(|k| w.me.contains(&k) && w.keys.has(&k));
     // (E5: each price moved against its stater, which it favours: `shade`. Review IR4-2: anyone's close is judged for
     // its stater, the funder; a funder that is neither side's key is held to the committee's spread on both sides, so
@@ -1086,9 +1092,8 @@ fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now
         println!("call: anyone's close of {} is judged within the committee's spread on both sides (review IR4-2): stated at the reading where no committee's price note of DAA {t0} is in the folder, it loses its bond where the reading is further than that spread from the committee's price", en.path);
     }
     if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(side).unwrap_or(0) {
-        return Ok(());
+        return Ok(false);
     }
-    let (ren, r, _) = reserve_in(all, &p.sid_of(side)).ok_or("the called reserve's file")?;
     // (Review IR4-3: the bond it posts, said before it is stated and held to --bond-max: with E2 a close that asks
     // another's reserve stakes a fifth of its ask.)
     let held = en.l.f.amount as i64;
@@ -1096,23 +1101,25 @@ fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now
     // side's own, so that its bond counts no more of the ask than that reserve holds.)
     let kc = kpf_protocol::bilateral::KIND_POSITION_CLOSE;
     let shown = if own { p.end_note(kc, side, &prices, t0, held).ok().map(|n| n.side).filter(|ns| *ns != side && p.behind(*ns)).and_then(|ns| reserve_in(all, &p.sid_of(ns))) } else { None };
-    let end = match (&shown, own) {
-        (Some((_, rs, _)), true) => p.ends_by_shown(kc, side, &prices, t0, held, rs),
-        (None, true) => p.ends_by(kc, side, &prices, t0, held),
-        _ => p.closed_by_anyone(side, &prices, t0, held, w.funder, &r),
+    let called = if own { None } else { Some(reserve_in(all, &p.sid_of(side)).ok_or("the called reserve's file")?) };
+    let end = match (&shown, &called) {
+        (Some((_, rs, _)), None) => p.ends_by_shown(kc, side, &prices, t0, held, rs),
+        (None, None) => p.ends_by(kc, side, &prices, t0, held),
+        (_, Some((_, r, _))) => p.closed_by_anyone(side, &prices, t0, held, w.funder, r),
     };
     let bond = end.map(|(st, _, _)| st.bond).map_err(|x| format!("its close at the reading is refused by the model: {x}"))?;
     if w.bond_said && bond > w.bond_max.get() {
         return Err(format!("not stated: the close's bond is {} KAS, above --bond-max {} KAS (E2: a fifth of what its note asks of a reserve not the stater's); close it by hand, or raise --bond-max", fmt_kas(bond as i128), fmt_kas(w.bond_max.get() as i128)));
     }
-    println!("call: {} has side {} behind the called reserve {}: closed {} at its prices of DAA {t0}, {}, its bond {} KAS", en.path, side_word(side), &to_hex(&p.sid_of(side))[..16], if own { "by that side's own key" } else { "by anyone's close, the funder stating it" }, if at_note == p.x.legs.len() { "the committee's price of its price note (review IR4-2)".to_string() } else { format!("moved {} basis points against its stater where it is a side's key (E5)", kpf_protocol::thin::spread_most(p.x.t.g_bps)) }, fmt_kas(bond as i128));
+    let whose = if own { format!("its side {}", side_word(side)) } else { format!("side {} behind the called reserve {}", side_word(side), &to_hex(&p.sid_of(side))[..16]) };
+    println!("{why}: {} has {whose}: closed {} at its prices of DAA {t0}, {}, its bond {} KAS", en.path, if own { "by that side's own key" } else { "by anyone's close, the funder stating it" }, if at_note == p.x.legs.len() { "the committee's price of its price note (review IR4-2)".to_string() } else { format!("moved {} basis points against its stater where it is a side's key (E5)", kpf_protocol::thin::spread_most(p.x.t.g_bps)) }, fmt_kas(bond as i128));
     let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
     b.command = "position close".into();
     b.set("position", &en.path);
     b.set("side", if side == SIDE_A { "a" } else { "b" });
     b.set("prices", &prices.iter().map(|x| fmt_kas(*x as i128)).collect::<Vec<_>>().join(","));
     b.set("t0", &t0.to_string());
-    if !own {
+    if let Some((ren, _, _)) = called {
         b.set("reserve", &ren.path);
     } else if let Some((sen, _, _)) = shown {
         b.set("reserve", &sen.path);
@@ -1122,7 +1129,7 @@ fn close_called(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now
             b.set("script", &f);
         }
     }
-    crate::either_cmds::route("position close", &b).unwrap_or_else(|| Err("not a position of this form".into()))
+    crate::either_cmds::route("position close", &b).unwrap_or_else(|| Err("not a position of this form".into())).map(|_| true)
 }
 
 /// A market's reading of the grid time `t0` itself, held to the leg's limit (review T42-8: an end states no reading of
@@ -1214,15 +1221,29 @@ fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
 
 // ---------------------------------------------------------------- the exposure rule's taker
 
-/// The most the loop puts into one take where `--take-budget` is not said: 100 KAS of counter margin and the bond of the
-/// close that brings its gain in (docs/RESEARCH-RESERVE-EXPOSURE.md, question 5: on by default, within a budget the
-/// participant sets).
+/// The most the loop puts into its takes at once where `--take-budget` is not said: 100 KAS, counted over every crossing
+/// order of the loop's that stands and every position the loop took and has not closed, each at what it asks (its
+/// counter margin, the bond of the close that brings its gain in, what it brought into the reserve), and never from the
+/// coins the watched positions' disputes may ask (review IR9-6; docs/RESEARCH-RESERVE-EXPOSURE.md, question 5: on by
+/// default, within a budget the participant sets).
 pub(super) const TAKE_BUDGET: i64 = 100 * 100_000_000;
-/// How long the loop waits for its own match of a take to land before it sends it again: 100 DAA.
-const TAKE_WAIT: i64 = 100;
+/// How long the loop waits for its own match of a take to land before it sends it again: the reserve's quiet, 20 DAA
+/// (review IR9-6: where another spend of the reserve landed first, every take may land 20 DAA after it).
+const TAKE_WAIT: i64 = ei::QUIET_DAA;
+/// How long before the rest's end the loop places its crossing order: 100 DAA, ten seconds, so that it stands at the
+/// reserve's limit seconds and not a minute (review IR9-4).
+pub(super) const TAKE_LEAD: i64 = 100;
+/// The oldest reading of its feed the loop takes as the market's present: 150 DAA, a grid interval and a half. A feed
+/// that reads at each time of the grid always has one; an older one is of a feed that stopped (review IR9-5).
+pub(super) const TAKE_STALE_DAA: i64 = 150;
 /// The least gain the loop takes: its costs, about 0.06 KAS a round (docs/RESEARCH-RESERVE-EXPOSURE.md, section 7), with
-/// room.
+/// room, beyond what it brings into the reserve.
 pub(super) const TAKE_LEAST: i64 = 10_000_000;
+/// How long a position the loop took is counted in its budget once its file has left the folder (its close stated and
+/// applied, its bond back): 2,400 DAA.
+const TOOK_KEPT: i64 = 2_400;
+/// How many prices between the reserve's limit and the market the loop weighs a take at.
+const TAKE_STEPS: i64 = 64;
 
 /// The gain a unit of taking `o`, an order behind a reserve, at its own limit, where it is off the market `p` by more
 /// than the tolerance and the loop's margin: a reserve's buy above the market, or its sell below it. None where it is
@@ -1233,14 +1254,38 @@ pub(super) fn off_market(o: &EitherOrder, p: i64, g_bps: i64, margin_bps: i64) -
     (gain > 0 && gain > band).then_some(gain)
 }
 
-/// What the loop puts into a crossing order of `n` units of `o` at `x`: the counter margin `o` asks at `x` (the maintenance
-/// at the least), and, where the order is taken at a gain `gain` a unit, the bond of the close that brings it in (E2:
-/// twice what its note asks of the reserve, at the bond rate).
-fn take_cost(t: &BilateralTerms, o: &EitherOrder, n: i64, x: i64, gain: i64) -> (i64, i64) {
-    let w = kpf_protocol::bilateral::worth(n, x, t.scale);
-    let ca = kpf_protocol::bilateral::rate_up(w, o.counter_margin.max(t.t.mmr_bps));
-    let bond = kpf_protocol::bilateral::rate_up(kpf_protocol::bilateral::worth(n, gain, t.scale), 2 * t.bond_bps);
-    (ca, bond)
+/// A take the loop may make of an order behind a reserve: `n` units at the price `q`; what it puts in (`cost`: the
+/// counter margin the order asks at `q`, the bond of the close that brings its gain in, a day of a fee it pays, and
+/// `added`, what the match brings into the reserve for its take to pass: review IR9-3); and `gain`, what it brings in at
+/// the market, no more than the reserve holds beyond its other legs' floors and what it owes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Plan {
+    pub n: i64,
+    pub q: i64,
+    pub cost: i64,
+    pub added: i64,
+    pub gain: i64,
+}
+
+/// `Plan` of taking `n` units of `o` (of the terms `t`, the fee book `ft` where it is one) at `q`, the market at `p`,
+/// from the reserve `rs` in its row `row`, at `now`. None where the reserve's take refuses it whatever is brought.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan_at(t: &BilateralTerms, ft: Option<&FeeTerms>, o: &EitherOrder, rs: &Reserve, row: usize, p: i64, n: i64, q: i64, now: i64) -> Option<Plan> {
+    let long = o.side_way() == kpf_protocol::state::LONG;
+    let leg = t.leg(n, q);
+    let fee = match ft {
+        Some(ft) => Some(HoldingFee { fee: ft.unit_at(q).ok()?, from: now }),
+        None => None,
+    };
+    let added = ei::take_shortfall(rs, if long { SIDE_A } else { SIDE_B }, &leg, fee.as_ref(), row)?;
+    let won = if long { q - p } else { p - q };
+    let w = kpf_protocol::bilateral::worth(n, won.max(0), t.scale);
+    let gain = w.min((rs.held + added - rs.owed - rs.floors()).max(0));
+    let margin = kpf_protocol::bilateral::rate_up(kpf_protocol::bilateral::worth(n, q, t.scale), o.counter_margin.max(t.t.mmr_bps));
+    let bond = kpf_protocol::bilateral::rate_up(gain, 2 * t.bond_bps);
+    // (A fee the taker pays, a day of it: the loop closes what it took at the next time of the grid.)
+    let day = fee.filter(|f| (f.fee > 0) != long).map(|f| f.day(&leg)).unwrap_or(0);
+    Some(Plan { n, q, cost: margin.checked_add(bond)?.checked_add(added)?.checked_add(day)?, added, gain })
 }
 
 /// The most units of `o` whose cost is within `budget` (`cost` of a number of units), where a match may take that many
@@ -1261,6 +1306,38 @@ fn sized(o: &EitherOrder, budget: i64, cost: &dyn Fn(i64) -> i64, fits: &dyn Fn(
     (lo > 0 && lo >= o.min_fill && fits(lo)).then_some(lo)
 }
 
+/// The take the loop makes of `o` within `left` (review IR9-2): of `TAKE_STEPS` prices from the reserve's limit toward
+/// the market `p`, and at each the most units the order may be taken in within `left` (all of it where it is taken whole
+/// only), the one whose gain beyond what it brings into the reserve is the most and above `TAKE_LEAST`, the cheaper of
+/// two that bring in the same: `true`. Where none is, a trade of the whole order at the market within `left` that brings
+/// nothing into the reserve, which only slows its owner down (a part would only start its rest again): `false`. None
+/// where neither fits.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan(t: &BilateralTerms, ft: Option<&FeeTerms>, o: &EitherOrder, rs: &Reserve, row: usize, p: i64, left: i64, fits: &dyn Fn(i64) -> bool, now: i64) -> Option<(Plan, bool)> {
+    let long = o.side_way() == kpf_protocol::state::LONG;
+    let span = (o.price - p).abs();
+    let mut best: Option<Plan> = None;
+    for k in (1..=TAKE_STEPS).rev() {
+        let g = (span as i128 * k as i128 / TAKE_STEPS as i128) as i64;
+        let q = if long { p + g } else { p - g };
+        if q <= 0 || q > t.price_max {
+            continue;
+        }
+        let cost = |n: i64| plan_at(t, ft, o, rs, row, p, n, q, now).map(|x| x.cost).unwrap_or(i64::MAX);
+        let Some(n) = sized(o, left, &cost, fits) else { continue };
+        let Some(x) = plan_at(t, ft, o, rs, row, p, n, q, now) else { continue };
+        let net = x.gain - x.added;
+        if net > TAKE_LEAST && best.is_none_or(|b| net > b.gain - b.added || (net == b.gain - b.added && x.cost < b.cost)) {
+            best = Some(x);
+        }
+    }
+    if let Some(b) = best {
+        return Some((b, true));
+    }
+    // (The trade at the market is of the whole order: a part of it only starts its rest again.)
+    plan_at(t, ft, o, rs, row, p, o.left, p, now).filter(|x| x.added == 0 && x.cost <= left && fits(o.left)).map(|x| (x, false))
+}
+
 /// The terms of an order of this form's file: its `template`, else those the folder keeps of its hash (`terms/`).
 fn either_terms(l: &Loaded, path: &str, o: &EitherOrder) -> Option<crate::bilateral_cmds::Book> {
     let t = l.v.get("template").and_then(Value::as_str).and_then(|h| kpf_protocol::error::from_hex(h).ok()).and_then(|b| crate::bilateral_cmds::Book::read(&b).ok());
@@ -1273,17 +1350,47 @@ fn crosses(o: &EitherOrder, m: &EitherOrder) -> bool {
     m.side_way() != o.side_way() && if o.side_way() == kpf_protocol::state::LONG { m.price <= o.price } else { m.price >= o.price }
 }
 
-/// Duty 11, the exposure rule's taker (docs/RESEARCH-RESERVE-EXPOSURE.md, section 6, and the founder's word of 7
-/// December 2026: the tool's own loop takes an off-market order of a reserve it faces, so every participant that runs the
-/// tool is such a taker). The participant's own loop (`--keys`, job `take`, on by default) reads every order of tag 32
-/// behind a reserve that backs the other side of a position of its keys, and not its own. Judged against the newest grid
-/// reading of the loop's feed of its market (the committee's price note of that time where the folder holds one), an
-/// order beyond the tolerance and `--margin-bps` whose gain at its own limit is above `TAKE_LEAST` is taken: a crossing
-/// order of the key that faces the reserve, at the reserve's limit, sized to `--take-budget KAS` (its counter margin and
-/// the bond of its close; 100 KAS unless said, 0 for none), is placed within the rest; at the rest's end the match is sent
-/// at that order's limit, and what it took is said. Where the budget covers no take, the loop trades it at the market
-/// instead (its order at the reading's price), which only slows the owner down; where it covers neither, it says so. A
-/// crossing order whose aim is gone is cancelled. A fee book's order is said, not taken.
+/// The market's present for the take job (review IR9-5): the newest reading of the loop's feed of `t`'s market, no older
+/// than `TAKE_STALE_DAA` at `now`, held to the market's limit; the committee's price note of that time where it is one
+/// of the grid and the folder holds its note. Err: why the loop cannot judge an order of that market.
+fn present_price(w: &Watch, t: &BilateralTerms, now: i64) -> Result<(i64, String), String> {
+    let m = to_hex(&t.market);
+    let Some(f) = log_of(w, &t.market) else { return Err(format!("your loop holds no feed of its market {} (--feed-log {m}=FILE): it places nothing at a price it cannot read", &m[..16])) };
+    let text = std::fs::read_to_string(f).map_err(|x| format!("its market's feed log {f}: {x}"))?;
+    let Some(&(tick, _, p)) = crate::reserve_cmds::tick_readings(&text).first() else { return Err(format!("the feed of its market has no reading ({f})")) };
+    if now - tick > TAKE_STALE_DAA {
+        return Err(format!("the newest reading of its market's feed is of DAA {tick}, {} DAA old: the loop takes no reading older than {TAKE_STALE_DAA} DAA as the market's present", now - tick));
+    }
+    if tick.rem_euclid(crate::reserve_cmds::GRID_DAA) == 0 {
+        if let Some(x) = note_of(w, None, &t.market, Some(&t.committee), tick).and_then(|(path, v)| v.get("price").and_then(Value::as_i64).map(|x| (x, format!("the committee's price note {path}")))) {
+            return Ok(x);
+        }
+    }
+    Ok((p.clamp(0, t.price_max), format!("your feed at DAA {tick}")))
+}
+
+/// The loop's crossing order `m` (its file `men`) cancelled: all it holds back to its key. It names no reserve, so it is
+/// firm for no time (review IR9-4): the loop takes it off the round it finds its aim gone or no longer off the market.
+fn cancel_mine(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, men: &Entry, m: &EitherOrder, why: &str) -> R<()> {
+    let c = coin_of(w, pool)?;
+    let s = script(w, &men.l.lib, "KpfOrderCancelBehind", node)?;
+    let b = eb::cancel_behind(&men.l.lib, &live(&men.l, *m), None, &s, payer(w, &c)).map_err(e)?;
+    println!("take: your crossing order {} is cancelled, all it holds back to its key: {why}", men.path);
+    send(w, node, "order cancel (the exposure rule's taker)", b, None, &men.l.lib, &[Made2::Script(1, "KpfOrderCancelBehind")]).map(|_| ())
+}
+
+/// Duty 11, the exposure rule's taker (docs/RESEARCH-RESERVE-EXPOSURE.md, section 6, the founder's word of 7 December
+/// 2026, and the corrections of review IR9). The participant's own loop (`--keys`, job `take`, on by default) reads
+/// every order of tag 32 behind a reserve that backs the other side of a position of its keys, and not its own, of a
+/// fee book or not; it names, every round, each market of such a reserve it holds no feed of. Judged against its feed's
+/// newest reading no older than `TAKE_STALE_DAA` (the committee's price note of that time where the folder holds one),
+/// an order beyond the tolerance and `--margin-bps` is taken by a crossing order of the key that faces the reserve,
+/// placed `TAKE_LEAD` before the rest's end: at the price and the units that bring in the most within what is left of
+/// `--take-budget KAS` (one budget for all its takes; 100 KAS unless said, 0 for none) and beyond the coins the watched
+/// positions' disputes may ask, the reserve's limit where that fits; else a trade at the market. At the rest's end the
+/// match is sent at that order's limit, with what the reserve's take lacks brought in where the gain covers it, and sent
+/// again `TAKE_WAIT` on while it does not land. A crossing order whose aim is gone, or no longer off the market, is
+/// cancelled. A position the loop took is closed at the next time of the grid.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, all: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>) {
     let held: Vec<[u8; 32]> = w.me.iter().copied().filter(|k| w.keys.has(k)).collect();
@@ -1309,27 +1416,41 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
         _ => None,
     }).collect();
     let hex = |o: &EitherOrder| to_hex(&o.hash());
-    // (The loop's own orders a send of this round spends: never spent again in the round.)
+    // ---- The markets of each reserve faced, from its rows and its orders' terms: those the loop holds no feed of are
+    // named (review IR9-2: an order there is judged by no loop of the participant's).
+    let mut sids: Vec<&[u8; 32]> = faced.keys().collect();
+    sids.sort();
+    for sid in sids {
+        let mut markets: Vec<[u8; 32]> = reserve_in(all, sid).map(|(_, r, _)| r.rows.iter().filter(|x| **x != kpf_protocol::reserve::ReserveRow::EMPTY).map(|x| x.key.market).collect()).unwrap_or_default();
+        markets.extend(orders.iter().filter(|(_, o)| o.sid == *sid).filter_map(|(en, o)| either_terms(&en.l, &en.path, o)).map(|b| b.terms.market));
+        markets.sort();
+        markets.dedup();
+        for m in markets.iter().filter(|m| log_of(w, m).is_none()) {
+            alarms.push(format!("you face the reserve {}, which backs legs or rests orders on the market {}, of which your loop holds no feed: an order of it there that is off the market is taken by no loop of yours (give --feed-log {}=FILE); the loops of the participants that hold a feed of that market take it, and your own leg's floor is kept whatever the reserve does", &to_hex(sid)[..16], &to_hex(m)[..16], to_hex(m)));
+        }
+    }
+    // ---- The budget (review IR9-6): what is left of it once the loop's standing crossing orders and the positions it
+    // took and has not closed are counted, and never the coins the watched positions' disputes may ask.
+    let standing = |mine: &str| orders.iter().any(|(_, m)| hex(m) == mine);
+    let committed: i64 = state.taking.iter().filter(|r| standing(&r.1)).map(|r| r.4).chain(state.took.iter().map(|r| r.1)).sum();
+    let holds: i64 = pool.iter().chain(w.rt.change.borrow().iter()).filter(|c| !w.rt.spent.borrow().contains(&c.outpoint)).map(|c| c.amount as i64).sum();
+    let kept: i64 = bonds_of(w, all).iter().map(|(_, b)| b.saturating_add(DISPUTE_FEES)).fold(0i64, |s, b| s.saturating_add(b)).max(w.bond_max.get().saturating_add(DISPUTE_FEES));
+    let mut left = (budget - committed).min(holds - kept).max(0);
+    // ---- A crossing order of the loop's whose aim is gone, spent, cancelled or written again by a part another took, is
+    // cancelled; a record whose order is gone too is let go, and so is one sent long ago that never landed.
     let mut used: HashSet<String> = HashSet::new();
-    // (A crossing order of the loop's whose aim is gone, spent, cancelled or written again by a part another took, is
-    // cancelled; a record whose order is gone too is let go, and so is one sent long ago that never landed.)
     let mut keep = vec![];
-    for (aim, mine, sent, matched) in std::mem::take(&mut state.taking) {
+    for (aim, mine, sent, matched, cost) in std::mem::take(&mut state.taking) {
         let aimed = orders.iter().any(|(_, o)| hex(o) == aim);
         let ours = orders.iter().find(|(_, o)| hex(o) == mine);
         match (aimed, ours) {
-            (true, _) if ours.is_some() || now < sent + 2 * ei::REST_DAA => keep.push((aim, mine, sent, matched)),
+            (true, _) if ours.is_some() || now < sent + 2 * ei::REST_DAA => keep.push((aim, mine, sent, matched, cost)),
             (false, Some((en, m))) => {
-                let r = coin_of(w, pool).and_then(|c| {
-                    let s = script(w, &en.l.lib, "KpfOrderCancelBehind", node)?;
-                    let b = eb::cancel_behind(&en.l.lib, &live(&en.l, *m), &s, payer(w, &c)).map_err(e)?;
-                    println!("take: the reserve's order {}… that {} aimed at is gone: it is cancelled, all it holds back to its key", &aim[..16], en.path);
-                    send(w, node, "order cancel (the exposure rule's taker)", b, None, &en.l.lib, &[Made2::Script(1, "KpfOrderCancelBehind")]).map(|_| ())
-                });
+                let r = cancel_mine(w, node, pool, en, m, &format!("the reserve's order {}… it aimed at is gone", &aim[..16]));
                 used.insert(mine.clone());
                 if let Err(x) = r {
                     alarms.push(format!("the crossing order {} was not cancelled: {x}", en.path));
-                    keep.push((aim, mine, sent, matched));
+                    keep.push((aim, mine, sent, matched, cost));
                 }
             }
             _ => {}
@@ -1347,36 +1468,63 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             continue;
         };
         let t = book.terms;
-        let Some((t0, reading, _)) = newest(w, &t.market) else {
-            alarms.push(format!("the order {} behind the reserve {} that you face is not judged: the feed of its market has no reading (--feed-log MARKET=FILE)", en.path, &to_hex(&o.sid)[..16]));
-            continue;
+        let ft = book.fee();
+        // (The loop's own crossing order for this order, as its record says: never a hand-placed order of the key's.)
+        let recorded: Vec<&String> = state.taking.iter().filter(|r| r.0 == hex(o)).map(|r| &r.1).collect();
+        let ours = orders.iter().find(|(_, m)| recorded.contains(&&hex(m)) && !used.contains(&hex(m)) && m.owner == me && crosses(o, m)).copied();
+        // ---- Judged each round against a present reading (review IR9-5); where it is no longer off the market, the loop's
+        // crossing order is taken off (review IR9-4).
+        let judged = present_price(w, &t, now).map(|(p, from)| (p, from, off_market(o, p, t.t.g_bps, w.margin_bps)));
+        let (p, from, gain) = match judged {
+            Ok((p, from, Some(gain))) => (p, from, gain),
+            Ok((p, from, None)) => {
+                if let Some((men, m)) = ours {
+                    match cancel_mine(w, node, pool, men, &m, &format!("the reserve's order it aimed at is no longer off the market's {} KAS ({from})", fmt_kas(p as i128))) {
+                        Ok(()) => {
+                            used.insert(hex(&m));
+                            // (Its record goes once the cancel lands, so that the order is taken again if it is off again.)
+                            if let Some(r) = state.taking.iter_mut().find(|r| r.1 == hex(&m)) {
+                                r.2 = i64::MIN / 4;
+                            }
+                        }
+                        Err(x) => alarms.push(format!("the crossing order {} was not cancelled: {x}", men.path)),
+                    }
+                }
+                continue;
+            }
+            Err(why) => {
+                alarms.push(format!("the order {} behind the reserve {} that you face is not judged: {why}", en.path, &to_hex(&o.sid)[..16]));
+                if let Some((men, m)) = ours {
+                    match cancel_mine(w, node, pool, men, &m, "the market's present is not read, so the reserve's order is not judged off it") {
+                        Ok(()) => {
+                            used.insert(hex(&m));
+                            // (Its record goes once the cancel lands, so that the order is taken again if it is off again.)
+                            if let Some(r) = state.taking.iter_mut().find(|r| r.1 == hex(&m)) {
+                                r.2 = i64::MIN / 4;
+                            }
+                        }
+                        Err(x) => alarms.push(format!("the crossing order {} was not cancelled: {x}", men.path)),
+                    }
+                }
+                continue;
+            }
         };
-        let (p, from) = match note_of(w, None, &t.market, Some(&t.committee), t0).and_then(|(path, v)| v.get("price").and_then(Value::as_i64).map(|x| (x, format!("the committee's price note {path}")))) {
-            Some(x) => x,
-            None => (reading.clamp(0, t.price_max), format!("your feed at DAA {t0}")),
-        };
-        let Some(gain) = off_market(o, p, t.t.g_bps, w.margin_bps) else { continue };
         if kpf_protocol::bilateral::worth(o.left, gain, t.scale) <= TAKE_LEAST {
             continue;
         }
         let way = |s: i64| if s == kpf_protocol::state::LONG { "long" } else { "short" };
         let pct = (gain as f64) * 100.0 / (p.max(1) as f64);
-        let said = format!("the reserve {}'s order {} {} at {} KAS is {pct:.1} % off the market's {} KAS ({from})", &to_hex(&o.sid)[..16], way(o.side_way()), crate::args::fmt_units(o.left as i128, t.scale as i128), fmt_kas(o.price as i128), fmt_kas(p as i128));
-        if book.k != 0 {
-            alarms.push(format!("{said}: an order of a fee book, which the loop does not take (by hand: `order place --takes-behind --fee-bps`, `order match`)"));
-            continue;
-        }
+        let book_said = if book.k != 0 { format!(" of the fee book of {} bp a day", crate::entrance::bp2(book.k.abs())) } else { String::new() };
+        let said = format!("the reserve {}'s order {} {} at {} KAS{book_said} is {pct:.1} % off the market's {} KAS ({from})", &to_hex(&o.sid)[..16], way(o.side_way()), crate::args::fmt_units(o.left as i128, t.scale as i128), fmt_kas(o.price as i128), fmt_kas(p as i128));
         let Some((ren, rs, seed)) = reserve_in(all, &o.sid) else {
             alarms.push(format!("{said}: the reserve's file is not in the folder (`--sync-dir`): it is not taken"));
             continue;
         };
         let lock = ei::takeable_from(landed as i64, ren.l.f.daa.unwrap_or(0) as i64);
-        // (The loop's own crossing order for this order, as its record says: never a hand-placed order of the key's.)
-        let recorded: Vec<&String> = state.taking.iter().filter(|r| r.0 == hex(o)).map(|r| &r.1).collect();
-        let ours = orders.iter().find(|(_, m)| recorded.contains(&&hex(m)) && !used.contains(&hex(m)) && m.owner == me && crosses(o, m));
+        let (mname, tname) = if ft.is_some() { ("KpfOrderMatchBehindFee", "KpfResTakeLegFee") } else { ("KpfOrderMatchBehind", "KpfResTakeLeg") };
+        let rside = if o.side_way() == kpf_protocol::state::LONG { SIDE_A } else { SIDE_B };
         if let Some((men, m)) = ours {
-            // ---- The match, at the rest's end: at the loop's own order's limit (the reserve's, or the market's where it
-            // only trades it there).
+            // ---- The match, at the rest's end: at the loop's own order's limit.
             if men.l.f.daa.is_none() {
                 continue;
             }
@@ -1385,8 +1533,8 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
                 retry.push((lock + 1) as u64);
                 continue;
             }
-            // (A match the loop sent is not sent again while it may still land: a round soon looks again.)
-            let (aim, ours_h) = (hex(o), hex(m));
+            // (A match the loop sent is not sent again while it may still land: the reserve's quiet. Review IR9-6.)
+            let (aim, ours_h) = (hex(o), hex(&m));
             if let Some(t) = state.taking.iter().find(|r| r.0 == aim && r.1 == ours_h && r.3 > 0 && now < r.3 + TAKE_WAIT).map(|r| r.3) {
                 println!("take: {said}; the match sent at DAA {t} waits to land");
                 retry.push((t + TAKE_WAIT) as u64);
@@ -1404,16 +1552,43 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
                 alarms.push(format!("{said}: the reserve has no row for its market"));
                 continue;
             };
-            let r = coin_of(w, pool).and_then(|c| {
+            // (Review IR9-3: what the reserve's take lacks is brought in where the gain covers it.)
+            let fee = match &ft {
+                Some(ft) => {
+                    let (lo, lv, so, sv) = if rside == SIDE_A { (*o, en.l.f.amount, m, men.l.f.amount) } else { (m, men.l.f.amount, *o, en.l.f.amount) };
+                    ei::either_match_fee(ft, &lo, lv as i64, &so, sv as i64, n, x, landed.max(men.l.f.daa.unwrap_or(0)) as i64).ok().and_then(|mm| mm.position.x.fee_of(0))
+                }
+                None => None,
+            };
+            let Some(added) = ei::take_shortfall(&rs, rside, &leg, fee.as_ref(), row) else {
+                alarms.push(format!("{said}: the reserve's take refuses it whatever the match brings (it is called, or its row is another market's)"));
+                continue;
+            };
+            let won = if rside == SIDE_A { x - p } else { p - x };
+            let gained = kpf_protocol::bilateral::worth(n, won.max(0), t.scale).min((rs.held + added - rs.owed - rs.floors()).max(0));
+            if added > 0 && gained - added <= TAKE_LEAST {
+                alarms.push(format!("{said}: not matched: the reserve's take asks {} KAS brought into it, and the gain at the market, {} KAS, does not cover it", fmt_kas(added as i128), fmt_kas(gained as i128)));
+                continue;
+            }
+            if added > left {
+                alarms.push(format!("{said}: not matched: the reserve's take asks {} KAS brought into it, more than is left of --take-budget ({} KAS)", fmt_kas(added as i128), fmt_kas(left as i128)));
+                continue;
+            }
+            let r = coin_for(w, pool, added + 2 * kpf_protocol::reserve::NOTE_MIN).and_then(|c| {
                 let lib = en.l.lib;
-                let ts = script(w, &lib, "KpfResTakeLeg", node)?;
-                let ms = script(w, &lib, "KpfOrderMatchBehind", node)?;
+                let ts = script(w, &lib, tname, node)?;
+                let ms = script(w, &lib, mname, node)?;
                 let rl = live(&ren.l, rs);
                 let behind = eb::Behind { reserve: &rl, seed, row, take: &ts };
-                let (lo, so, a, b) = if o.side_way() == kpf_protocol::state::LONG { (live(&en.l, *o), live(&men.l, *m), Some(&behind), None) } else { (live(&men.l, *m), live(&en.l, *o), None, Some(&behind)) };
-                let (bt, mb) = eb::match_behind(&lib, &t, &lo, &so, a, b, &ms, n, x, payer(w, &c)).map_err(e)?;
+                let (lo, so, a, b) = if rside == SIDE_A { (live(&en.l, *o), live(&men.l, m), Some(&behind), None) } else { (live(&men.l, m), live(&en.l, *o), None, Some(&behind)) };
+                let (aa, ab) = if rside == SIDE_A { (added, 0) } else { (0, added) };
+                let (bt, mb) = match &ft {
+                    Some(ft) => eb::match_behind_fee_adding(&lib, ft, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
+                    None => eb::match_behind_adding(&lib, &t, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
+                }
+                .map_err(e)?;
                 let at = |h: &[u8; 32]| bt.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&lib, h));
-                let mut made = vec![Made2::Script(2, "KpfOrderMatchBehind"), Made2::Script(4, "KpfResTakeLeg")];
+                let mut made = vec![Made2::Script(2, mname), Made2::Script(4, tname)];
                 for r in [mb.a, mb.b].into_iter().flatten() {
                     made.extend(at(&r.hash()).map(|i| Made2::Obj(i, either(EitherObj::Reserve { r, seed }), None)));
                 }
@@ -1423,17 +1598,22 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
                         made.extend(at(&ro.hash()).map(|i| Made2::Obj(i, either(EitherObj::Order(ro)), Some(book))));
                     }
                 }
-                let won = if o.side_way() == kpf_protocol::state::LONG { x - p } else { p - x };
-                println!("took: {said}: your side {} {} at {} KAS against it, from DAA {lock}; at the market your gain is {} KAS (its floor kept for you in the reserve), brought in by your close", way(m.side_way()), crate::args::fmt_units(n as i128, t.scale as i128), fmt_kas(x as i128), fmt_kas(kpf_protocol::bilateral::worth(n, won.max(0), t.scale) as i128));
-                send(w, node, "order match (the exposure rule's taker)", bt, None, &lib, &made).map(|_| ())
+                let brought = if added > 0 { format!(", bringing {} KAS into the reserve for its take (back with your floor when the leg ends)", fmt_kas(added as i128)) } else { String::new() };
+                println!("took: {said}: your side {} {} at {} KAS against it, from DAA {lock}{brought}; at the market your gain is {} KAS (its floor kept for you in the reserve), brought in by the close your loop states at the next time of the grid", way(m.side_way()), crate::args::fmt_units(n as i128, t.scale as i128), fmt_kas(x as i128), fmt_kas(gained as i128));
+                send(w, node, "order match (the exposure rule's taker)", bt, None, &lib, &made).map(|_| to_hex(&mb.m.position.hash()))
             });
             match r {
-                Ok(()) => {
+                Ok(pos) => {
                     used.insert(ours_h.clone());
+                    let cost = state.taking.iter().find(|r| r.0 == aim && r.1 == ours_h).map(|r| r.4).unwrap_or(0).max(m.margin) + added;
                     match state.taking.iter_mut().find(|r| r.0 == aim && r.1 == ours_h) {
                         Some(r) => r.3 = now,
-                        None => state.taking.push((aim, ours_h, now, now)),
+                        None => state.taking.push((aim, ours_h, now, now, cost)),
                     }
+                    if !state.took.iter().any(|r| r.0 == pos) {
+                        state.took.push((pos, cost, now, 0));
+                    }
+                    left -= added;
                 }
                 Err(x) => {
                     alarms.push(format!("{said}: the match was not sent: {x}"));
@@ -1442,31 +1622,35 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             }
             continue;
         }
-        if state.taking.iter().any(|(aim, _, _, _)| *aim == hex(o)) {
+        if state.taking.iter().any(|r| r.0 == hex(o)) {
             continue;
         }
         if now >= lock + ei::OPEN_DAA && o.expiry > 0 && now >= o.expiry {
             continue;
         }
-        // ---- The crossing order, placed within the rest: at the reserve's limit within the budget; else at the market.
-        let take = |n: i64| {
-            let (ca, bond) = take_cost(&t, o, n, o.price, gain);
-            ca + bond
+        // ---- The crossing order, placed TAKE_LEAD before the rest's end (review IR9-4).
+        if now < lock - TAKE_LEAD {
+            println!("take: {said}: your crossing order is placed from DAA {}, {TAKE_LEAD} DAA before the rest's end at {lock}, if the order is still off the market then", lock - TAKE_LEAD);
+            retry.push((lock - TAKE_LEAD) as u64);
+            continue;
+        }
+        let Some(row) = rs.row_for(&kpf_protocol::reserve::RowHead::of(&t.leg(o.left, o.price))) else {
+            alarms.push(format!("{said}: the reserve has no row for its market: it takes no leg of it"));
+            continue;
         };
-        let spoil = |n: i64| take_cost(&t, o, n, p, 0).0;
         let fits = |n: i64| o.filled(en.l.f.amount as i64, n).is_ok();
-        // (A take whose gain is not above the loop's costs is not one: it is traded at the market where the budget covers it.)
-        let taken = sized(o, budget, &take, &fits).filter(|n| kpf_protocol::bilateral::worth(*n, gain, t.scale) > TAKE_LEAST);
-        let (n, q, how) = match (taken, sized(o, budget, &spoil, &fits)) {
-            (Some(n), _) => (n, o.price, "at its own limit, to take it"),
-            (None, Some(n)) => (n, p, "at the market's price, which only trades it there (the budget covers no take)"),
-            (None, None) => {
-                alarms.push(format!("{said}: not taken: a take, or a trade at the market, asks more than --take-budget {} KAS", fmt_kas(budget as i128)));
-                continue;
-            }
+        let Some((pl, taken)) = plan(&t, ft.as_ref(), o, &rs, row, p, left, &fits, now) else {
+            let whole = plan_at(&t, ft.as_ref(), o, &rs, row, p, o.left, p, now).map(|x| fmt_kas(x.cost as i128)).unwrap_or_else(|| "more".into());
+            alarms.push(format!("{said}: not taken: what is left of --take-budget, {} KAS (of {} KAS, beyond the coins the watched positions' disputes may ask), covers no take of it and no trade of it at the market ({whole} KAS for all of it there; it is taken whole only or in parts that keep a least)", fmt_kas(left as i128), fmt_kas(budget as i128)));
+            continue;
         };
-        let (ca, _) = take_cost(&t, o, n, q, 0);
-        let mine = EitherOrder { tpl: o.tpl, owner: me, sid: ei::NONE, direction: (3 - o.side_way()) + ei::TAKES_BEHIND + ei::ORDER_MARK, left: n, price: q, margin: ca, tip: 0, counter_margin: 0, margin_cap: o.counter_margin.max(t.t.mmr_bps), min_fill: 0, expiry: 0 };
+        let how = match (taken, pl.q == o.price) {
+            (true, true) => "at its own limit, to take it".to_string(),
+            (true, false) => format!("short of its limit, as far as --take-budget covers, to take it there (its limit {} KAS)", fmt_kas(o.price as i128)),
+            (false, _) => "at the market's price, which only trades it there (the budget covers no take)".to_string(),
+        };
+        let ca = kpf_protocol::bilateral::rate_up(kpf_protocol::bilateral::worth(pl.n, pl.q, t.scale), o.counter_margin.max(t.t.mmr_bps));
+        let mine = EitherOrder { tpl: o.tpl, owner: me, sid: ei::NONE, direction: (3 - o.side_way()) + ei::TAKES_BEHIND + ei::ORDER_MARK, left: pl.n, price: pl.q, margin: ca, tip: 0, counter_margin: 0, margin_cap: o.counter_margin.max(t.t.mmr_bps), min_fill: 0, expiry: 0 };
         if let Err(x) = mine.check() {
             alarms.push(format!("{said}: your crossing order is not placed: {x}"));
             continue;
@@ -1476,12 +1660,13 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             let anchor = crate::bilateral_cmds::anchor_bilateral_of(&w.a, &lib, node, w.net)?;
             let s = script(w, &lib, "KpfOrderPlaceBehind", node)?;
             let b = eb::place_behind(&lib, &anchor, &s, &mine, &book.bytes(), payer(w, &c)).map_err(e)?;
-            println!("take: {said}: your crossing order {} {} at {} KAS is placed {how}, with {} KAS of margin; the match follows at the rest's end, DAA {lock}", way(mine.side_way()), crate::args::fmt_units(n as i128, t.scale as i128), fmt_kas(q as i128), fmt_kas(ca as i128));
+            println!("take: {said}: your crossing order {} {} at {} KAS is placed {how}, with {} KAS of margin; the match follows at the rest's end, DAA {lock}; it asks {} KAS of --take-budget in all, {} KAS left of it", way(mine.side_way()), crate::args::fmt_units(pl.n as i128, t.scale as i128), fmt_kas(pl.q as i128), fmt_kas(ca as i128), fmt_kas(pl.cost as i128), fmt_kas((left - pl.cost) as i128));
             send(w, node, "order place (the exposure rule's taker)", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Order(mine)), Some(book)), Made2::Script(1, "KpfOrderPlaceBehind"), Made2::Obj(2, BilateralObj::Anchor, None)]).map(|_| ())
         });
         match r {
             Ok(()) => {
-                state.taking.push((hex(o), hex(&mine), now, 0));
+                state.taking.push((hex(o), hex(&mine), now, 0, pl.cost));
+                left -= pl.cost;
                 retry.push((lock + 1) as u64);
             }
             Err(x) => {
@@ -1490,6 +1675,36 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             }
         }
     }
+    // ---- A position the loop took is closed at the next time of the grid (review IR9-6): its gain is brought in, and a
+    // trade at the market is no position left to the participant that it did not ask for.
+    let mut kept_took = vec![];
+    for (pos, cost, at, closed) in std::mem::take(&mut state.took) {
+        let found = all.iter().find(|en| matches!(&en.l.obj, BilateralObj::Either(EitherObj::Position(p)) if to_hex(&p.hash()) == pos));
+        let Some(en) = found else {
+            if now < at.max(closed) + TOOK_KEPT {
+                kept_took.push((pos, cost, at, closed));
+            }
+            continue;
+        };
+        let BilateralObj::Either(EitherObj::Position(p)) = &en.l.obj else { continue };
+        if closed > 0 && now < closed + p.x.t.late_daa.max(TAKE_WAIT) {
+            kept_took.push((pos, cost, at, closed));
+            continue;
+        }
+        let Some(side) = [SIDE_A, SIDE_B].into_iter().find(|s| !p.behind(*s) && p.x.key_of(*s).is_some_and(|k| held.contains(&k))) else { continue };
+        match close_side(w, en, p, side, all, now, "take: the position your loop took") {
+            Ok(true) => kept_took.push((pos, cost, at, now)),
+            Ok(false) => {
+                retry.push((now + crate::reserve_cmds::GRID_DAA) as u64);
+                kept_took.push((pos, cost, at, closed));
+            }
+            Err(x) => {
+                alarms.push(format!("the position {} your loop took is not closed: {x}; close it by hand (`position close`): its gain is at the market's risk until then", en.path));
+                kept_took.push((pos, cost, at, closed));
+            }
+        }
+    }
+    state.took = kept_took;
 }
 
 #[cfg(test)]

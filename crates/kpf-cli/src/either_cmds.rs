@@ -42,8 +42,9 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    chose; it brings no margin and 1 KAS a position (--positions, 1 by default); --coins-only faces only a
                    side in the position. THE WAIT (the exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md): it shows its
                    terms whole, and a match may take it only 600 DAA (a minute) after it lands, by anyone, at its own
-                   limit; a part filled or a new price waits again; it asks at most twice the floor's rate of counter
-                   margin; its expiry, where it has one, is at least 1,200 DAA after it lands
+                   limit; a part filled or a new price waits again; it is firm: you cancel it (`order cancel --reserve`)
+                   no sooner than 1,200 DAA (two minutes) after it lands; it asks the maintenance of counter margin and
+                   no more; its expiry, where it has one, is at least 1,200 DAA after it lands
   buy|sell --reserve MY-RESERVE.json --dir BOOK --units U --price LIMIT --take T [--scripts DIR] ...   the best
                    resting order of tag 32 in BOOK that crosses LIMIT and takes a side behind is aimed at: your order
                    behind your reserve at THAT order's limit, which rests a minute; with --submit --node the tool waits
@@ -504,7 +505,7 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     } else {
         match crate::ocmds::now(a, &mut node) {
             Ok(now) => {
-                println!("a fee order: it expires a day from now, at DAA {} (--expiry to say otherwise), so that nobody matches it late", now as i64 + 864_000);
+                println!("a fee order: it expires a day from now, at DAA {} (--expiry to say otherwise), so that nobody matches it late{}", now as i64 + 864_000, if a.has("reserve") { "; behind a reserve its expiry ends nothing by itself (the order is firm: you cancel it from two minutes after it lands, and the tool matches no fee order a day after it landed)" } else { "" });
                 now as i64 + 864_000
             }
             Err(_) => {
@@ -521,11 +522,11 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
         println!("in this market alone (--market-only): its position is merged only with positions of this market");
     }
     if behind {
-        // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: a counter margin above twice the floor's rate, or an
-        // expiry inside the rest and the 600 DAA after it, leaves an order no take accepts.)
+        // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: a counter margin above the maintenance, or an expiry
+        // inside the rest and the 600 DAA after it, leaves an order no take accepts.)
         let cap = kpf_protocol::either::counter_margin_cap(&tpl.t);
         if o.counter_margin > cap {
-            return Err(format!("REFUSED: an order behind a reserve asks the other side at most {cap} basis points of counter margin, twice the floor's rate (the exposure rule: a stranger needs little money to take it); --counter-margin-bps {} would be taken by no match", o.counter_margin));
+            return Err(format!("REFUSED: an order behind a reserve asks the other side at most {cap} basis points of counter margin, the maintenance (the exposure rule: every order standing on the book accepts it, so any of them may take yours); --counter-margin-bps {} would be taken by no match", o.counter_margin));
         }
         if o.expiry != 0 {
             let open = REST_DAA + OPEN_DAA;
@@ -561,7 +562,10 @@ const EXPIRY_ROOM: i64 = 100;
 
 /// The exposure rule's line (docs/RESEARCH-RESERVE-EXPOSURE.md, section 10), told before an order behind a reserve is
 /// signed: `order place --reserve`, `buy` and `sell` with a reserve.
-pub(crate) const TOLD_WAIT: &str = "THE WAIT (docs/RESEARCH-RESERVE-EXPOSURE.md): your order can be traded one minute (600 DAA) after it lands, and then by anyone, at its own limit. A price far from the market is a gift to whoever trades first. A part filled, or a new price, waits again. Its terms are shown whole when it is placed; it asks the other side at most twice the floor's rate of counter margin; an expiry is at least 1,200 DAA after it lands";
+pub(crate) const TOLD_WAIT: &str = "THE WAIT (docs/RESEARCH-RESERVE-EXPOSURE.md): your order can be traded one minute (600 DAA) after it lands, and then by anyone, at its own limit. A price far from the market is a gift to whoever trades first. IT IS FIRM: you cannot cancel it, or change its price, until two minutes (1,200 DAA) after it lands. A part filled, or a new price, waits again. Its terms are shown whole when it is placed; it asks the other side the maintenance of counter margin and no more; an expiry is at least 1,200 DAA after it lands";
+
+/// The firm order (review IR9-1), told where an order behind a reserve is cancelled.
+pub(crate) const TOLD_FIRM: &str = "an order behind a reserve is firm: it is cancelled, or refunded at its expiry, no sooner than 1,200 DAA (two minutes) after it landed and 40 DAA after its reserve's output did, its reserve shown beside it and written again as it was";
 
 /// The most a fee order's landing may stand before its match (review T40-3): a day, so that the thirty days of the
 /// fee a reserve that pays holds are twenty-nine at the least from the leg's first block.
@@ -633,23 +637,50 @@ fn deposit_reserve(a: &Args) -> R<()> {
     done(a, "reserve deposit (KpfBackedDeposit)", &sg, net, &mut node, &g.lib, &[Made::Reserve(0, next, seed)], &[Made2::Script(1, "KpfBackedDeposit")]).map(|_| ())
 }
 
+/// `order cancel` of an order of tag 32. One that names a reserve is firm (review IR9-1): it is cancelled no sooner than
+/// 1,200 DAA after it landed and 40 after its reserve's output did (`firm_until`), its reserve shown beside it and
+/// written again as it was (`--reserve FILE`, else the reserve's file beside the order's).
 fn cancel(a: &Args) -> R<()> {
-    let net = net_of(a, &["order", "script"])?;
+    let net = net_of(a, &["order", "reserve", "script", "daa"])?;
     let mut node = connect(a)?;
-    let (g, o, _) = order_at(a.need("order")?, &mut node, net)?;
+    let path = a.need("order")?;
+    let (g, o, _) = order_at(path, &mut node, net)?;
     let s = bc::script_in(a, &g.lib, "KpfOrderCancelBehind", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     if !keys.has(&o.owner) {
         return Err("REFUSED: the order's owner signs its cancel: no such key was given (--key)".into());
     }
-    let b = eb::cancel_behind(&g.lib, &g.live(o), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let shown = if o.behind() {
+        let dir = Path::new(path).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+        let f = match a.get("reserve") {
+            Some(f) => f.to_string(),
+            None => reserve_file(&dir, &o.sid, &mut node, net).ok_or_else(|| format!("REFUSED: an order behind a reserve is cancelled with its reserve shown beside it: give --reserve FILE of the reserve {}", &to_hex(&o.sid)[..16]))?,
+        };
+        let (rg, r, seed) = reserve_at(&f, &mut node, net)?;
+        if r.sid != o.sid {
+            return Err(format!("REFUSED: --reserve is not the reserve {} the order names", &to_hex(&o.sid)[..16]));
+        }
+        let from = kpf_protocol::either::firm_until(g.f.daa.unwrap_or(0) as i64, rg.f.daa.unwrap_or(0) as i64);
+        println!("{TOLD_FIRM}: this one from DAA {from}");
+        if a.has("daa") {
+            let now = int_or(a, "daa", 0)?;
+            if now < from {
+                return Err(format!("REFUSED: the order is firm until DAA {from} ({} DAA after it landed, {} after its reserve's output did): now is {now}. Nothing is sent", REST_DAA + OPEN_DAA, 2 * QUIET_DAA));
+            }
+        }
+        Some((rg.live(r), seed))
+    } else {
+        None
+    };
+    let b = eb::cancel_behind(&g.lib, &g.live(o), shown.as_ref().map(|(r, _)| r), &s, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     println!("the order is cancelled: all it holds, {} KAS, back to its owner", fmt_kas(g.f.amount as i128));
-    done(a, "order cancel (KpfOrderCancelBehind)", &sg, net, &mut node, &g.lib, &[], &[Made2::Script(1, "KpfOrderCancelBehind")]).map(|_| ())
+    let made: Vec<Made> = shown.iter().map(|(r, seed)| Made::Reserve(2, r.s, *seed)).collect();
+    done(a, "order cancel (KpfOrderCancelBehind)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, "KpfOrderCancelBehind")]).map(|_| ())
 }
 
 fn match_cmd(a: &Args) -> R<()> {
-    let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script", "daa"])?;
+    let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script", "daa", "add-max"])?;
     let mut node = connect(a)?;
     let (gl, long, bl) = order_at(a.need("long")?, &mut node, net)?;
     let (gs, short, ts) = order_at(a.need("short")?, &mut node, net)?;
@@ -692,6 +723,25 @@ fn match_cmd(a: &Args) -> R<()> {
     };
     let ba = behind_of(&long, 0)?;
     let bb = behind_of(&short, long.behind() as usize)?;
+    // (Review IR9-3: a take whose reserve holds too little free for the leg's floor, or for its gate, passes where the
+    // match brings the rest into it. The match brings it where --add-max covers it, from the funder: counted in what
+    // the reserve holds, it comes back with the new leg's floor when that leg ends, unless the reserve is called first.)
+    let held_fee = match &fee {
+        Some(ft) => either_match_fee(ft, &long, gl.f.amount as i64, &short, gs.f.amount as i64, n, x, gl.f.daa.unwrap_or(0).max(gs.f.daa.unwrap_or(0)) as i64).ok().and_then(|m| m.position.x.fee_of(0)),
+        None => None,
+    };
+    let short_of = |b: &Option<Behind>, side: i64| b.as_ref().map(|b| take_shortfall(&b.reserve.s, side, &leg, held_fee.as_ref(), b.row)).unwrap_or(Some(0));
+    let (add_a, add_b) = match (short_of(&ba, SIDE_A), short_of(&bb, SIDE_B)) {
+        (Some(x), Some(y)) => (x, y),
+        _ => (0, 0),
+    };
+    if add_a + add_b > 0 {
+        let most = if a.has("add-max") { price(a, "add-max")? } else { 0 };
+        if add_a + add_b > most {
+            return Err(format!("REFUSED: the reserve behind the order holds {} KAS too little free for this take (the new leg's floor, or its gate over every row): the match takes it only where it brings them into the reserve. --add-max {} brings them from the funder; they come back with the new leg's floor when that leg ends, unless the reserve is called first. Nothing is sent", fmt_kas((add_a + add_b) as i128), fmt_kas((add_a + add_b) as i128)));
+        }
+        println!("the match brings {} KAS into the reserve behind the order, from the funder (--add-max): the take asks them beyond what it holds free; they come back with the new leg's floor when that leg ends, unless the reserve is called first", fmt_kas((add_a + add_b) as i128));
+    }
     let ms = bc::script_in(a, &lib, mname, &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
@@ -711,9 +761,9 @@ fn match_cmd(a: &Args) -> R<()> {
             if now - clock > FEE_CLOCK_AGE_MAX {
                 return Err(format!("REFUSED: the later order of this fee book landed at DAA {clock}, more than {FEE_CLOCK_AGE_MAX} DAA (a day) before the present {now}: its leg would start owing the fee from then, beyond the thirty days a reserve that pays holds from its first block (review T40-3). Each side places its order again. Nothing is sent"));
             }
-            eb::match_behind_fee(&lib, ft, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, pay).map_err(e)?
+            eb::match_behind_fee_adding(&lib, ft, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, add_a, add_b, pay).map_err(e)?
         }
-        None => eb::match_behind(&lib, &tl, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, pay).map_err(e)?,
+        None => eb::match_behind_adding(&lib, &tl, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, add_a, add_b, pay).map_err(e)?,
     };
     // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: each take lands no sooner than its order's rest of 600 DAA
     // since it landed and its reserve's 20; the lock time says so.)
@@ -1054,7 +1104,7 @@ fn show(a: &Args) -> R<()> {
             // (The exposure rule: when anyone may take it, and for how long its expiry leaves it takeable.)
             if o.behind() {
                 match g.f.daa {
-                    Some(l) => println!("takeable by anyone from DAA {} (it landed at {l}; its reserve's output must stand {QUIET_DAA} DAA too), at its own limit{}", l as i64 + REST_DAA, if o.expiry > 0 { format!(", until anyone refunds it from its expiry, DAA {}", o.expiry) } else { String::new() }),
+                    Some(l) => println!("takeable by anyone from DAA {} (it landed at {l}; its reserve's output must stand {QUIET_DAA} DAA too), at its own limit; firm until DAA {} (its owner cancels it no sooner, its reserve shown beside it){}", l as i64 + REST_DAA, l as i64 + REST_DAA + OPEN_DAA, if o.expiry > 0 { format!("; its expiry, DAA {}, ends nothing: it stays takeable until its owner cancels it, and anyone refunds it once it stood ninety days", o.expiry) } else { String::new() }),
                     None => println!("takeable by anyone {REST_DAA} DAA after it lands, at its own limit"),
                 }
             }
@@ -1241,13 +1291,13 @@ fn trade(a: &Args, buy: bool) -> R<()> {
         if !(a.has("submit") && node.is_some()) {
             rested += n;
             want -= n;
-            println!("YOUR ORDER RESTS at {} KAS ({mine_order}): from {REST_DAA} DAA after it lands anyone may take it, at its own limit. From then `order match --{} {mine_order} --{} {path} --reserve {}{} --take T` meets the order it aimed at, if that still stands; `order cancel --order {mine_order}` takes yours off", fmt_kas(o.price as i128), if buy { "long" } else { "short" }, if buy { "short" } else { "long" }, a.need("reserve")?, theirs.as_ref().map(|f| format!(" --reserve {f}")).unwrap_or_default());
+            println!("YOUR ORDER RESTS at {} KAS ({mine_order}): from {REST_DAA} DAA after it lands anyone may take it, at its own limit. From then `order match --{} {mine_order} --{} {path} --reserve {}{} --take T` meets the order it aimed at, if that still stands; from 1,200 DAA after it lands (it is firm until then) `order cancel --order {mine_order} --reserve {}` takes yours off", fmt_kas(o.price as i128), if buy { "long" } else { "short" }, if buy { "short" } else { "long" }, a.need("reserve")?, theirs.as_ref().map(|f| format!(" --reserve {f}")).unwrap_or_default(), a.need("reserve")?);
             break;
         }
         let at = kpf_protocol::network::p2sh_address(&ObjFile::load(&mine_order)?.redeem, net);
         let landed = crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |node| Ok(got(&mine_order, node, net).is_ok_and(|(g, _)| g.f.daa.is_some())))?;
         if !landed {
-            println!("your order ({mine_order}) is in no block after thirty seconds: its match is not sent. Match it (`order match`) from {REST_DAA} DAA after it lands, or cancel it (`order cancel --order FILE`)");
+            println!("your order ({mine_order}) is in no block after thirty seconds: its match is not sent. Match it (`order match`) from {REST_DAA} DAA after it lands, or cancel it from 1,200 DAA after it lands (`order cancel --order FILE --reserve R`)");
             break;
         }
         let l = got(&mine_order, &mut node, net).ok().and_then(|(g, _)| g.f.daa).unwrap_or(0) as i64;
@@ -1259,7 +1309,7 @@ fn trade(a: &Args, buy: bool) -> R<()> {
             None => None,
         };
         if waited.is_none() {
-            println!("the node's DAA score did not pass {from} in two minutes: the match is not sent. YOUR ORDER RESTS ({mine_order}): match it (`order match`) or cancel it");
+            println!("the node's DAA score did not pass {from} in two minutes: the match is not sent. YOUR ORDER RESTS ({mine_order}): match it (`order match`), or cancel it once it is firm no more (`order cancel --reserve R`)");
             break;
         }
         let mut m = a.with_only(&["funder", "funding", "key", "node", "network", "fee-rate", "fee-max", "out-dir", "no-save", "submit"]);
@@ -1286,7 +1336,7 @@ fn trade(a: &Args, buy: bool) -> R<()> {
             }
             Err(x) => {
                 println!("the match was not sent: {x}");
-                println!("YOUR ORDER RESTS at {} KAS ({mine_order}): `order cancel --order {mine_order}` takes it off; the next crossing order is met", fmt_kas(o.price as i128));
+                println!("YOUR ORDER RESTS at {} KAS ({mine_order}): from 1,200 DAA after it landed `order cancel --order {mine_order} --reserve {}` takes it off; the next crossing order is met", fmt_kas(o.price as i128), a.need("reserve")?);
                 continue;
             }
         }

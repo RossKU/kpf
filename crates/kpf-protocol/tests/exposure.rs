@@ -2,8 +2,9 @@
 //! dispute): a side behind a reserve enters a position only through its own order of tag 32 that stood unspent 600 DAA
 //! since it landed (`REST_DAA`), in the clear, where anyone could take it first; an order spent and written again (a part
 //! filled, a new price) waits again; its expiry, where it has one, leaves it takeable 600 DAA more (`OPEN_DAA`); it asks
-//! the other side at most twice the floor's rate of counter margin; and the reserve's own output stood unspent 20 DAA
-//! (`QUIET_DAA`, the jam). `KpfResTakeLeg` and `KpfResTakeLegFee` hold it by the lock time; `KpfOrderPlaceBehind` shows
+//! the other side the maintenance of counter margin and no more (review IR9-1); and the reserve's own output stood
+//! unspent 20 DAA (`QUIET_DAA`, the jam). Its owner cancels it no sooner than 1,200 DAA after it landed (the firm
+//! order, `KpfOrderCancelBehind`; review IR9-1). `KpfResTakeLeg` and `KpfResTakeLegFee` hold it by the lock time; `KpfOrderPlaceBehind` shows
 //! a reserve's order's terms whole.
 //!
 //! Each test runs real transactions through the rusty-kaspa engine by the builders of `either_build`, as
@@ -429,22 +430,25 @@ impl<'a> Run<'a> {
 // ---------------------------------------------------------------- the model
 
 /// The model's numbers: the rest, the open time and the quiet are the library's (600, 600 and 20 DAA); a take may land
-/// at the later of its order's landing and 600 and its reserve's and 20; the counter margin cap is twice the floor's
-/// rate (1,000 basis points at the reference terms, the maintenance where higher); the expiry leaves the order takeable
-/// 600 DAA after its rest. An order of a side in the position is held to none of it.
+/// at the later of its order's landing and 600 and its reserve's and 20; the counter margin cap is the maintenance (500
+/// basis points at the reference terms: review IR9-1); the expiry leaves the order takeable 600 DAA after its rest; a
+/// cancel lands at the later of the order's landing and 1,200 and its reserve's and 40. An order of a side in the
+/// position is held to none of it.
 #[test]
 fn x_model_numbers() {
     assert_eq!((REST_DAA, OPEN_DAA, QUIET_DAA), (600, 600, 20));
     assert_eq!(takeable_from(7_000, 6_000), 7_600, "the order's rest");
     assert_eq!(takeable_from(7_000, 7_595), 7_615, "the reserve's quiet");
-    assert_eq!(counter_margin_cap(&terms()), 1_000);
-    assert_eq!(counter_margin_cap(&XTerms { mmr_bps: 800, ..terms() }), 1_600, "twice the maintenance where it is above 5 %");
+    assert_eq!(counter_margin_cap(&terms()), 500);
+    assert_eq!(counter_margin_cap(&XTerms { mmr_bps: 800, ..terms() }), 800, "the maintenance");
+    assert_eq!(firm_until(7_000, 6_000), 8_200, "the order firm 1,200 DAA");
+    assert_eq!(firm_until(7_000, 8_170), 8_210, "the reserve's quiet twice");
     let w = world();
     let r = open(&w, &w.b, 100 * KAS, 1);
     let o = order(&w, &w.b, Some(&r), 1, 10 * SC, P10, 0);
     assert!(o.exposed(&terms(), 7_000).is_ok());
-    assert!(EitherOrder { counter_margin: 1_001, ..o }.exposed(&terms(), 7_000).is_err());
-    assert!(EitherOrder { counter_margin: 1_000, ..o }.exposed(&terms(), 7_000).is_ok());
+    assert!(EitherOrder { counter_margin: 501, ..o }.exposed(&terms(), 7_000).is_err());
+    assert!(EitherOrder { counter_margin: 500, ..o }.exposed(&terms(), 7_000).is_ok());
     assert!(EitherOrder { expiry: 8_199, ..o }.exposed(&terms(), 7_000).is_err());
     assert!(EitherOrder { expiry: 8_200, ..o }.exposed(&terms(), 7_000).is_ok());
     let mine = order(&w, &w.a, None, 2, 10 * SC, P10, 10 * KAS);
@@ -602,8 +606,9 @@ fn x_reverse_hole_refused() {
 // ---------------------------------------------------------------- 4. a new price or a part waits again
 
 /// A re-priced order restarts the rest, and so does what rests of an order after a part: B's order behind R lands at
-/// 7,000; B cancels it and places another at 11 KAS, which lands at 7,400. The new order matched at 7,600 (the old
-/// one's rest) is refused; at 8,000 taken. Then B's order of 10 units, 4 taken at its rest's end by A: what rests of it
+/// 7,000; B cancels it once it is firm no more, at 8,200 (1,199 DAA after its landing the cancel is refused), and places
+/// another at 11 KAS, which lands at 8,400. The new order matched at 8,800 (the old one's rest less the new one's) is
+/// refused; at 9,000 taken. Then B's order of 10 units, 4 taken at its rest's end by A: what rests of it
 /// (6 units) landed with the match, at 8,610; C's match of the 6 at 9,209 is refused, at 9,210 taken.
 #[test]
 fn x_new_price_or_a_part_starts_the_rest_again() {
@@ -612,14 +617,17 @@ fn x_new_price_or_a_part_starts_the_rest_again() {
     let r = open(&w, &w.b, 300 * KAS, 500);
     let old = place_at(&w, &order(&w, &w.b, Some(&r), 2, n, P10, 0), 501, 7_000);
     let fc = coin(&w.b, 502);
-    ok("B cancels its order", &eb::cancel_behind(&w.lib, &old, &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).unwrap(), &w.keys);
-    let new = place_at(&w, &order(&w, &w.b, Some(&r), 2, n, 1_100_000_000, 0), 503, 7_400);
+    let cb = eb::cancel_behind(&w.lib, &old, Some(&r.r), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).unwrap();
+    assert_eq!(cb.tx.lock_time, 8_200, "firm 1,200 DAA");
+    refused("B cancels its order 1,199 DAA after it landed", &at_lock(&cb, 8_199), &w.keys, 1);
+    ok("B cancels its order", &cb, &w.keys);
+    let new = place_at(&w, &order(&w, &w.b, Some(&r), 2, n, 1_100_000_000, 0), 503, 8_400);
     let ao = place_at(&w, &order(&w, &w.a, None, 1, n, 1_100_000_000, 15 * KAS), 504, 6_000);
     let (b, _) = match_of(&w, &ao, &new, None, Some(&r), n, 1_100_000_000, 505).expect("a match");
-    assert_eq!(b.tx.lock_time, 8_000, "the new order's own rest");
+    assert_eq!(b.tx.lock_time, 9_000, "the new order's own rest");
     let take = input_of(&b, "KpfResTakeLeg");
     refused("the new price at the old order's rest", &at_lock(&b, 7_600), &w.keys, take);
-    refused("the new price a DAA early", &at_lock(&b, 7_999), &w.keys, take);
+    refused("the new price a DAA early", &at_lock(&b, 8_999), &w.keys, take);
     ok("the new price at its own rest's end", &b, &w.keys);
     // A part: 4 of 10 taken at the rest's end; the rest written at the match's landing waits again.
     let r2 = open(&w, &w.b, 300 * KAS, 520);
@@ -665,9 +673,9 @@ fn x_jam_refused() {
 
 // ---------------------------------------------------------------- 6. what a reserve's order may ask, and its expiry
 
-/// The counter margin a reserve's order asks is capped at twice the floor's rate, 1,000 basis points here: an order
-/// behind R that asks 1,001 is refused by the builder and, shown to the scripts all the same, at the take; at 1,000 it is
-/// taken. An expiry inside the rest and 600 DAA after is refused (the touch-rule lesson: an order hidden as it becomes
+/// The counter margin a reserve's order asks is capped at the maintenance, 500 basis points here (review IR9-1): an
+/// order behind R that asks 501 is refused by the builder and, shown to the scripts all the same, at the take; at 500 it
+/// is taken. An expiry inside the rest and 600 DAA after is refused (the touch-rule lesson: an order hidden as it becomes
 /// takeable); at the rest's end and 600 taken; no expiry taken.
 #[test]
 fn x_counter_margin_cap_and_expiry() {
@@ -676,7 +684,7 @@ fn x_counter_margin_cap_and_expiry() {
     let r = open(&w, &w.b, 300 * KAS, 700);
     // (A accepts a counter margin up to 1,100 basis points: the match's own cap is not what is tested.)
     let ao = place_at(&w, &EitherOrder { margin_cap: 1_100, ..order(&w, &w.a, None, 1, n, P10, 11 * KAS) }, 701, 6_000);
-    for (k, cm, expiry, good) in [(0u32, 1_001i64, 0i64, false), (1, 1_000, 0, true), (2, 0, 8_199, false), (3, 0, 8_200, true), (4, 0, 0, true)] {
+    for (k, cm, expiry, good) in [(0u32, 501i64, 0i64, false), (1, 500, 0, true), (2, 0, 8_199, false), (3, 0, 8_200, true), (4, 0, 0, true)] {
         let o = EitherOrder { counter_margin: cm, expiry, ..order(&w, &w.b, Some(&r), 2, n, P10, 0) };
         let bo = place_at(&w, &o, 710 + 3 * k, 7_000);
         let built = match_of(&w, &ao, &bo, None, Some(&r), n, P10, 711 + 3 * k);
@@ -845,7 +853,8 @@ fn x_sizes_and_stacks() {
     for name in ["KpfOrderPlaceBehind", "KpfResTakeLeg", "KpfResTakeLegFee", "KpfOrderMatchBehind", "KpfOrderMatchBehindFee"] {
         println!("{name}: {} bytes", eb_len(name));
     }
-    assert_eq!((eb_len("KpfOrderPlaceBehind"), eb_len("KpfResTakeLeg"), eb_len("KpfResTakeLegFee")), (948, 3_603, 3_756), "the pinned sizes");
+    assert_eq!((eb_len("KpfOrderPlaceBehind"), eb_len("KpfResTakeLeg"), eb_len("KpfResTakeLegFee")), (948, 3_612, 3_765), "the pinned sizes");
+    assert_eq!(eb_len("KpfOrderCancelBehind"), 1_772, "the firm cancel's size");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
     for (name, d) in w.most.borrow().iter() {

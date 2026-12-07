@@ -1273,7 +1273,9 @@ measured at `68559d9` and the same after: the 122 names in their order; the 94 s
 their code `f85c4f86…a7ea`; all 122, `d03f12db…17b8`; its genesis of one copy each at 11 KAS for one funder
 `ce1ec76d…7298`, 11,663 bytes, storage mass 476,328; a registry of four anchors of it `15d017f8…08e2`. (The branch of
 the exposure rule's corrections changes the 249 form's scripts: merged, the second and the genesis's lines move with
-them, and the first and the 183 manifest stay.)
+them, and the first and the 183 manifest stay. Merged with the corrections of review IR9: the 249 manifest
+`dbd7d9d7…b574`, its `SHA256SUMS` `09660bd8…896f`; all 122, `c067902c…05ba`; the genesis `71293c39…8e13`, 11,663 bytes,
+storage mass 476,328 as before; the registry `481e2747…d966`.)
 
 ### The tool
 

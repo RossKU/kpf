@@ -91,19 +91,42 @@ pub fn place_behind_shown(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o
     d.finish()
 }
 
-/// `KpfOrderCancelBehind.cancel`: the owner cancels its order; all it holds to the owner at output 0. With `beside`, an
-/// object of the same id spent beside it (named by nobody: the cancel refuses it by its count, a test's forgery).
-pub fn cancel_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+/// `KpfOrderCancelBehind.cancel`: the owner cancels its order; all it holds to the owner at output 0. An order that names
+/// a reserve is firm (review IR9-1): `reserve` is that reserve, shown at input 2 and written again as it was at output
+/// 2, and the lock time is `firm_until` of the order's landing and the reserve's. Another order shows none.
+pub fn cancel_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, reserve: Option<&OLive<Reserve>>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    let o = &order.s;
+    match reserve {
+        Some(r) if o.behind() && r.s.sid != o.sid => return invalid("the reserve shown is not the one the order names"),
+        Some(r) if o.behind() && r.s.owner != o.owner => return invalid("the reserve shown is not of the order's owner"),
+        None if o.behind() => return invalid("an order that names a reserve is cancelled with that reserve shown beside it (its file: --reserve)"),
+        Some(_) if !o.behind() => return invalid("an order of a side in the position is cancelled with no reserve shown"),
+        _ => {}
+    }
+    cancel_behind_as(lib, order, reserve, script, p)
+}
+
+/// The same, nothing checked here (a test's forgeries: a reserve of another order shown, or none).
+pub fn cancel_behind_as(lib: &[u8; 32], order: &OLive<EitherOrder>, reserve: Option<&OLive<Reserve>>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let o = &order.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", 0)?;
     let mut args = head(0);
+    if reserve.is_some() {
+        args[0] = bv([0i64, 0, 2].iter().flat_map(|w| sm8(*w)).collect());
+    }
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
     args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
+    args.push(bv(reserve.map(|r| [r.s.fixed_hash().to_vec(), r.s.moving()].concat()).unwrap_or_default()));
     args.push(Arg::Sig(o.owner));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancelBehind", "cancel", args)?;
     d.payout(order.value as i64, &o.owner, "the order, back to its owner");
     keep_out(&mut d, script, 1, lid)?;
+    if let Some(r) = reserve {
+        let id = slot_in(&mut d, lib, r, &r.s.hash(), 1, 2, "reserve", 0)?;
+        d.out(r.value, hash_spk(lib, &r.s.hash()), Some((2, id)), "reserve", None);
+        d.lock(firm_until(order.daa as i64, r.daa as i64).max(0) as u64);
+    }
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
@@ -177,6 +200,25 @@ pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<Ei
     let ra = a.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_A, &leg, None, r.row, add_a)).transpose()?;
     let rb = b.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_B, &leg, None, r.row, add_b)).transpose()?;
     let built = match_behind_as(lib, &tpl.bytes(), long, short, a, b, script, n, x, &m, ra.as_ref(), rb.as_ref(), p)?;
+    Ok((built, MatchedBehind { m, a: ra, b: rb }))
+}
+
+/// `match_behind_fee` where the transaction brings `add_a` and `add_b` coins into the reserves behind A and B
+/// (`either::take_adding` with the fee): a taker that brings what a take of a fee book's order lacks (review IR9-3).
+#[allow(clippy::too_many_arguments)]
+pub fn match_behind_fee_adding(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
+    let from = long.daa.max(short.daa) as i64;
+    let m = either_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
+    if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
+        return invalid("a reserve is shown for each side behind, and for no other");
+    }
+    exposed_both(&ft.terms.t, long, short)?;
+    let leg = ft.terms.leg(n, x);
+    let f = m.position.x.fee_of(0);
+    let ra = a.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_A, &leg, f.as_ref(), r.row, add_a)).transpose()?;
+    let rb = b.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_B, &leg, f.as_ref(), r.row, add_b)).transpose()?;
+    let fee = f.map(|f| (f.fee, f.from));
+    let built = match_built(lib, &ft.bytes(), long, short, a, b, script, n, x, &m, ra.as_ref(), rb.as_ref(), fee, p)?;
     Ok((built, MatchedBehind { m, a: ra, b: rb }))
 }
 
