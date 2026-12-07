@@ -39,18 +39,26 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
   order place --reserve MY-RESERVE.json --direction long|short --market M --units U --price P [--positions N]
                    [--coins-only] ...   my side behind that reserve of mine (its owner signs), whatever the other side
                    chose; it brings no margin and 1 KAS a position (--positions, 1 by default); --coins-only faces only a
-                   side in the position
+                   side in the position. THE WAIT (the exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md): it shows its
+                   terms whole, and a match may take it only 600 DAA (a minute) after it lands, by anyone, at its own
+                   limit; a part filled or a new price waits again; it asks at most twice the floor's rate of counter
+                   margin; its expiry, where it has one, is at least 1,200 DAA after it lands
   buy|sell --reserve MY-RESERVE.json --dir BOOK --units U --price LIMIT --take T [--scripts DIR] ...   the best
-                   resting order of tag 32 in BOOK that crosses LIMIT and takes a side behind is met at once: your order
-                   behind your reserve at THAT order's limit, then the match (with no --dir: your order at your limit)
+                   resting order of tag 32 in BOOK that crosses LIMIT and takes a side behind is aimed at: your order
+                   behind your reserve at THAT order's limit, which rests a minute; with --submit --node the tool waits
+                   and then matches it, if that order still stands; without, it says how (with no --dir: your order at
+                   your limit). A reserve's order never crosses at once: to trade at once, keep your margin in the
+                   position
   order place --takes-behind --margin KAS ...   my side in the position, taking a side behind (an order of tag 32);
                    without --takes-behind an order is of tag 26: coins only, never facing a side behind
   order place ... --fee-bps N   either side, in a fee book: N basis points of the entry's notional a day is what this
                    side pays (below zero, what it is paid); a side behind that pays keeps in its reserve, while the leg
                    is open, thirty days of the fee from the leg's clock; `buy`/`sell --fee-bps N`
                    meet that book alone; `order match` of a fee book takes copies of KpfResTakeLegFee (--take)
-  order match --long F --short G [--reserve R]... [--take T]... [--units U] [--price P]   two orders of tag 32, a
-                   copy of KpfResTakeLeg (--take) and the reserve's file (--reserve) for each side behind
+  order match --long F --short G [--reserve R]... [--take T]... [--units U] [--price P] [--daa N]   two orders of
+                   tag 32, a copy of KpfResTakeLeg (--take) and the reserve's file (--reserve) for each side behind;
+                   takeable from 600 DAA after each order behind a reserve landed and 20 after its reserve did (its
+                   lock time): --daa N before that is refused. Anyone sends it, at any price within both limits
   order place ... [--market-only]   an order of tag 32 carries the mark (its direction 10 more) unless --market-only:
                    its position is merged across markets with positions of the same two keys and reserves whose orders
                    all carried it; a position of several markets is stated at a price a leg (--prices)
@@ -370,7 +378,7 @@ pub(crate) fn told(behind: bool, faces_behind: bool) -> Vec<String> {
 /// The line told before signing, of rebuild D (docs/DESIGN-RESERVE-SOUND.md, section 10): what a reserve keeps for the
 /// side facing it whatever its owner does, and what it does not. Printed by `order place` of tag 32, `buy` and `sell`
 /// that face a reserve (in `limits_told`), and `show` of a reserve.
-pub(crate) const TOLD_FLOOR: &str = "  KEPT FOR YOU WHATEVER THE RESERVE'S OWNER DOES: when your trade ends, the reserve pays your gain up to your floor, once your close is applied: 5 % of your trade's value at entry (5 KAS on a 100 KAS trade; the market's maintenance where higher), whatever counter margin your order asks, plus thirty days of any holding fee it owes you. Your own margin is yours. BEYOND YOUR FLOOR NOTHING IS SURE. You are paid from what the reserve holds free when your close is applied, and its owner can give that away at any time: nothing checks the price of a trade the reserve takes. If the reserve cannot pay every gain, each is paid its floor and then the same multiple of its floor as the others, never more than it asks. A holding fee owed past thirty days is a gain beyond your floor. A close you and the owner both sign pays nothing out of the reserve: a gain it owes you closes by a statement (about 75 seconds and a bond). A false price on your own position is yours to dispute, as on any position";
+pub(crate) const TOLD_FLOOR: &str = "  KEPT FOR YOU WHATEVER THE RESERVE'S OWNER DOES: when your trade ends, the reserve pays your gain up to your floor, once your close is applied: 5 % of your trade's value at entry (5 KAS on a 100 KAS trade; the market's maintenance where higher), whatever counter margin your order asks, plus thirty days of any holding fee it owes you. Your own margin is yours. BEYOND YOUR FLOOR NOTHING IS SURE. You are paid from what the reserve holds free when your close is applied, and its owner can give that away. Every price the reserve trades at was open to anyone for a minute before it counted: that sends a bad price to whoever trades first, not to the owner's friend; but the coins still leave the reserve, and its owner can still give them away out of spite (your loop takes such a price where it can: `executor run --keys`). If the reserve cannot pay every gain, each is paid its floor and then the same multiple of its floor as the others, never more than it asks. A holding fee owed past thirty days is a gain beyond your floor. A close you and the owner both sign pays nothing out of the reserve: a gain it owes you closes by a statement (about 75 seconds and a bond). A false price on your own position is yours to dispute, as on any position";
 
 /// `TOLD_FLOOR`, as `show` of a reserve prints it.
 pub(crate) fn told_floor() -> Vec<String> {
@@ -494,7 +502,22 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
         println!("in this market alone (--market-only): its position is merged only with positions of this market");
     }
     if behind {
+        // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: a counter margin above twice the floor's rate, or an
+        // expiry inside the rest and the 600 DAA after it, leaves an order no take accepts.)
+        let cap = kpf_protocol::either::counter_margin_cap(&tpl.t);
+        if o.counter_margin > cap {
+            return Err(format!("REFUSED: an order behind a reserve asks the other side at most {cap} basis points of counter margin, twice the floor's rate (the exposure rule: a stranger needs little money to take it); --counter-margin-bps {} would be taken by no match", o.counter_margin));
+        }
+        if o.expiry != 0 {
+            let open = REST_DAA + OPEN_DAA;
+            match crate::ocmds::now(a, &mut node) {
+                Ok(now) if o.expiry < now as i64 + open + EXPIRY_ROOM => return Err(format!("REFUSED: an order behind a reserve stays takeable {OPEN_DAA} DAA after its rest of {REST_DAA}: its expiry is at least {open} DAA after it lands, and it lands after now ({now}): --expiry {} is before {} (the room of {EXPIRY_ROOM} DAA for its landing). No match would take it", o.expiry, now as i64 + open + EXPIRY_ROOM)),
+                Ok(_) => {}
+                Err(_) => println!("its expiry, DAA {}, is at least {open} DAA after the order lands, or no match takes it (the present is not known here: --daa or --node)", o.expiry),
+            }
+        }
         println!("your side behind reserve {}: it brings {} KAS, one least of 1 KAS for each position it enters, and no margin", &to_hex(&o.sid)[..16], fmt_kas(margin as i128));
+        println!("{TOLD_WAIT}");
     }
     for line in fee_told(&book, way == LONG, behind, left, o.price) {
         println!("{line}");
@@ -505,14 +528,21 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
     };
     let anchor = bc::anchor_bilateral_of(a, &lib, &mut node, net)?;
     let s = bc::script_in(a, &lib, "KpfOrderPlaceBehind", &mut node, net)?;
-    let b = eb::place_behind(&lib, &anchor, &s, &o, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let b = eb::place_behind(&lib, &anchor, &s, &o, &book.bytes(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     let paths = done(a, "order place (KpfOrderPlaceBehind)", &sg, net, &mut node, &lib, &[Made::Order(0, o, book)], &[Made2::Script(1, "KpfOrderPlaceBehind"), Made2::Obj(2, BilateralObj::Anchor, None)])?;
     if buy.is_some() {
-        println!("NOTE: with no --dir (the book) `{}` with your reserve places this order at your limit and matches nothing: `order match` matches it with an order of tag 32", if buy == Some(true) { "buy" } else { "sell" });
+        println!("NOTE: with no --dir (the book) `{}` with your reserve places this order at your limit and matches nothing at once: from a minute after it lands anyone may match it (`order match`)", if buy == Some(true) { "buy" } else { "sell" });
     }
     Ok(paths)
 }
+
+/// The room left for an order's landing where its expiry is checked against the present at its placement: 100 DAA.
+const EXPIRY_ROOM: i64 = 100;
+
+/// The exposure rule's line (docs/RESEARCH-RESERVE-EXPOSURE.md, section 10), told before an order behind a reserve is
+/// signed: `order place --reserve`, `buy` and `sell` with a reserve.
+pub(crate) const TOLD_WAIT: &str = "THE WAIT (docs/RESEARCH-RESERVE-EXPOSURE.md): your order can be traded one minute (600 DAA) after it lands, and then by anyone, at its own limit. A price far from the market is a gift to whoever trades first. A part filled, or a new price, waits again. Its terms are shown whole when it is placed; it asks the other side at most twice the floor's rate of counter margin; an expiry is at least 1,200 DAA after it lands";
 
 /// The most a fee order's landing may stand before its match (review T40-3): a day, so that the thirty days of the
 /// fee a reserve that pays holds are twenty-nine at the least from the leg's first block.
@@ -666,6 +696,18 @@ fn match_cmd(a: &Args) -> R<()> {
         }
         None => eb::match_behind(&lib, &tl, &gl.live(long), &gs.live(short), ba.as_ref(), bb.as_ref(), &ms, n, x, pay).map_err(e)?,
     };
+    // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: each take lands no sooner than its order's rest of 600 DAA
+    // since it landed and its reserve's 20; the lock time says so.)
+    let lock = b.tx.lock_time as i64;
+    if lock > 0 {
+        if a.has("daa") {
+            let now = int_or(a, "daa", 0)?;
+            if now < lock {
+                return Err(format!("REFUSED: an order behind a reserve is takeable from DAA {lock}, {REST_DAA} DAA after it landed (and its reserve {QUIET_DAA} DAA after its own landing): now is {now}. Nothing is sent"));
+            }
+        }
+        println!("takeable from DAA {lock}: each order behind a reserve stood {REST_DAA} DAA since it landed, and each reserve {QUIET_DAA} (the exposure rule); anyone may send this match from then, at any price within both limits");
+    }
     let sg = b.sign(&keys).map_err(e)?;
     let p = &mb.m.position;
     println!("a position of 249 bytes: A {} , B {}; {} units at {} KAS; it holds {} KAS", if p.behind(SIDE_A) { format!("behind reserve {}", &to_hex(&p.sid_a)[..16]) } else { format!("in the position with {} KAS", fmt_kas(p.x.a_margin as i128)) }, if p.behind(SIDE_B) { format!("behind reserve {}", &to_hex(&p.sid_b)[..16]) } else { format!("in the position with {} KAS", fmt_kas(p.x.b_margin as i128)) }, fmt_units(n as i128, tl.scale as i128), fmt_kas(x as i128), fmt_kas(mb.m.value as i128));
@@ -988,8 +1030,15 @@ fn show(a: &Args) -> R<()> {
             }
         }
         "order" => {
-            let (_, o, t) = order_at(path, &mut node, net)?;
+            let (g, o, t) = order_at(path, &mut node, net)?;
             println!("an order of tag 32: {} {} units at {} KAS; its side {}; {}", if o.side_way() == LONG { "long" } else { "short" }, fmt_units(o.left as i128, t.terms.scale as i128), fmt_kas(o.price as i128), if o.behind() { format!("behind reserve {}", &to_hex(&o.sid)[..16]) } else { format!("in the position with {} KAS", fmt_kas(o.margin as i128)) }, if o.takes_behind() { "it takes a side behind" } else { "it faces a side in the position only" });
+            // (The exposure rule: when anyone may take it, and for how long its expiry leaves it takeable.)
+            if o.behind() {
+                match g.f.daa {
+                    Some(l) => println!("takeable by anyone from DAA {} (it landed at {l}; its reserve's output must stand {QUIET_DAA} DAA too), at its own limit{}", l as i64 + REST_DAA, if o.expiry > 0 { format!(", until anyone refunds it from its expiry, DAA {}", o.expiry) } else { String::new() }),
+                    None => println!("takeable by anyone {REST_DAA} DAA after it lands, at its own limit"),
+                }
+            }
         }
         "position" => {
             let (_, p) = position_at(path, &mut node, net)?;
@@ -1092,11 +1141,12 @@ fn close_both(a: &Args) -> R<()> {
 }
 
 /// `buy`/`sell --reserve MINE --dir DIR`: the best resting order of tag 32 in DIR that crosses the limit and takes a
-/// side behind is met by an order of mine behind my reserve at THAT order's limit (its least fill its whole size), and
-/// at once a match of the two, as a bilateral `buy` meets a resting order (`order place`, `order match`): never one
-/// order at my limit, which anyone could match anywhere up to it. With a node my order is waited for in a block, and
-/// the next crossing order is met after; without one, the first alone (its copies' files are those given). What is
-/// left is said; with `--rest` it is placed at the limit, and matches nothing.
+/// side behind is aimed at by an order of mine behind my reserve at THAT order's limit (its least fill its whole size):
+/// never one order at my limit. Under the exposure rule (docs/RESEARCH-RESERVE-EXPOSURE.md) a reserve's order never
+/// crosses at once: it rests 600 DAA after it lands, open to anyone at its own limit. With a node (`--submit`) my order
+/// is waited for in a block and through its rest, and then matched with the order it aimed at, if that still stands;
+/// the next crossing order is met after. Without one, my order is placed and rests, and the command says when and how
+/// it is matched. What is left is said; with `--rest` it is placed at the limit.
 fn trade(a: &Args, buy: bool) -> R<()> {
     let Some(dir) = a.get("dir") else { return place(a, Some(buy)).map(|_| ()) };
     let net = net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"])?;
@@ -1143,12 +1193,13 @@ fn trade(a: &Args, buy: bool) -> R<()> {
         println!("passed over: {p}");
     }
     let mut met = 0;
+    let mut rested = 0;
     for (path, o, theirs) in found {
         if want <= 0 {
             break;
         }
         let n = want.min(o.left);
-        println!("at {} KAS: your order behind reserve {} of {} unit(s), its least fill all of it; then the match", fmt_kas(o.price as i128), &to_hex(&mine.sid)[..16], fmt_units(n as i128, scale as i128));
+        println!("at {} KAS: your order behind reserve {} of {} unit(s), its least fill all of it; it rests {REST_DAA} DAA (a minute) after it lands, open to anyone at its own limit, before any match may take it (the exposure rule); then the match, if that order still stands", fmt_kas(o.price as i128), &to_hex(&mine.sid)[..16], fmt_units(n as i128, scale as i128));
         let mut b = a.clone();
         b.command = "order place".into();
         for k in ["dir", "rest", "take", "scripts"] {
@@ -1166,13 +1217,31 @@ fn trade(a: &Args, buy: bool) -> R<()> {
             println!("the order's file was not written (--no-save): its match is not sent");
             break;
         };
-        if a.has("submit") && node.is_some() {
-            let at = kpf_protocol::network::p2sh_address(&ObjFile::load(&mine_order)?.redeem, net);
-            let landed = crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |node| Ok(got(&mine_order, node, net).is_ok_and(|(g, _)| g.f.daa.is_some())))?;
-            if !landed {
-                println!("your order ({mine_order}) is in no block after thirty seconds: its match is not sent. Match it (`order match`) or cancel it (`order cancel --order FILE`)");
-                break;
-            }
+        // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: a reserve's order never crosses at once. Without a node
+        // the order rests and the command ends; with one it waits for the order's landing and its rest, then matches.)
+        if !(a.has("submit") && node.is_some()) {
+            rested += n;
+            want -= n;
+            println!("YOUR ORDER RESTS at {} KAS ({mine_order}): from {REST_DAA} DAA after it lands anyone may take it, at its own limit. From then `order match --{} {mine_order} --{} {path} --reserve {}{} --take T` meets the order it aimed at, if that still stands; `order cancel --order {mine_order}` takes yours off", fmt_kas(o.price as i128), if buy { "long" } else { "short" }, if buy { "short" } else { "long" }, a.need("reserve")?, theirs.as_ref().map(|f| format!(" --reserve {f}")).unwrap_or_default());
+            break;
+        }
+        let at = kpf_protocol::network::p2sh_address(&ObjFile::load(&mine_order)?.redeem, net);
+        let landed = crate::node::wait_outputs(&mut node, &at, std::time::Duration::from_secs(30), &mut |node| Ok(got(&mine_order, node, net).is_ok_and(|(g, _)| g.f.daa.is_some())))?;
+        if !landed {
+            println!("your order ({mine_order}) is in no block after thirty seconds: its match is not sent. Match it (`order match`) from {REST_DAA} DAA after it lands, or cancel it (`order cancel --order FILE`)");
+            break;
+        }
+        let l = got(&mine_order, &mut node, net).ok().and_then(|(g, _)| g.f.daa).unwrap_or(0) as i64;
+        let rl = reserve_at(a.need("reserve")?, &mut node, net).ok().and_then(|(g, _, _)| g.f.daa).unwrap_or(0) as i64;
+        let from = kpf_protocol::either::takeable_from(l, rl);
+        println!("your order landed at DAA {l}: it is takeable from DAA {from}, by anyone at its own limit; the match is sent then (a minute)");
+        let waited = match node.as_mut() {
+            Some(nd) => nd.wait_daa(std::time::Duration::from_secs(120), &mut |d| d as i64 > from)?,
+            None => None,
+        };
+        if waited.is_none() {
+            println!("the node's DAA score did not pass {from} in two minutes: the match is not sent. YOUR ORDER RESTS ({mine_order}): match it (`order match`) or cancel it");
+            break;
         }
         let mut m = a.with_only(&["funder", "funding", "key", "node", "network", "fee-rate", "fee-max", "out-dir", "no-save", "submit"]);
         m.command = "order match".into();
@@ -1206,11 +1275,11 @@ fn trade(a: &Args, buy: bool) -> R<()> {
             break;
         }
     }
-    if met == 0 {
+    if met == 0 && rested == 0 {
         println!("no resting order of tag 32 that takes a side behind crosses {} KAS", fmt_kas(limit as i128));
     }
     if want > 0 {
-        if a.has("rest") && met == 0 {
+        if a.has("rest") && met == 0 && rested == 0 {
             let mut b = a.clone();
             b.command = "order place".into();
             for k in ["dir", "rest", "take", "scripts"] {

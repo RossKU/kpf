@@ -161,8 +161,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    over the funder's positions in DIR: two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
-  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers]
-                   --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer]
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take]
+                   --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
                    [--signed-prices DIR --epoch-table FILE [...]]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
@@ -172,11 +172,16 @@ of both forms read the form from the file; these are the bilateral form's flags
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
-                   liquidate, one merge or net, and its own notes cancelled at expiry or placed again (--reoffer); and
-                   the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
+                   liquidate, one merge or net, and its own notes cancelled at expiry or placed again (--reoffer); the
+                   exposure rule's taker (job take, on by default where the loop holds the keys: an order behind a reserve
+                   a key faces, off its feed's newest reading or the committee's note of that time by more than the
+                   tolerance and --margin-bps, is taken: a crossing order of that key at the reserve's limit placed in its
+                   rest, sized to --take-budget KAS of counter margin and bond (100 unless said, 0 none), else at the
+                   market's price; the match sent at the rest's end, and what it took said; docs/RESEARCH-RESERVE-EXPOSURE.md);
+                   and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
-                   liquidates, offers or sets off. With --node it reads the chain each round, from
+                   liquidates, offers, sets off or takes. With --node it reads the chain each round, from
                    DIR/watch-cursor.json as `registry sync` follows it (what a reorganization takes out undone to
                    DIR/undone and read again from the new chain; a lie is disputed as soon as it is read, settled or
                    not; --from-now begins its reading at the present); without, the folder alone, one round unless
@@ -2076,7 +2081,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {

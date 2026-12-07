@@ -207,3 +207,7 @@ path = "tests/auditIR5_tool_cli.rs"
 [[test]]
 name = "par_tool_cli"
 path = "tests/par_tool_cli.rs"
+
+[[test]]
+name = "exposure_cli"
+path = "tests/exposure_cli.rs"

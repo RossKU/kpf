@@ -61,9 +61,11 @@ kept is a party whose role is to clear for others.
   or behind its own reserve (249 bytes; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9). The 171 family stays until the
   249 form has what it has (options, token legs, bids, offers, marks, parts, the holding fee, calls): it retires when
   each is rebuilt on 249, and no new 171-byte position is made where 249 serves the cell.
-- The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (or a
-  `buy` with a reserve that meets a resting order at once), added to by a side in the position, and ended by a close,
-  a liquidation or a close by both (which asks a reserve nothing: a gain a reserve owes closes by a statement), in all
+- The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
+  behind a reserve only through its own order that stood a minute in the clear, which anyone may take first, the
+  reserve's output 2 s untouched: the exposure rule; a `buy` with a reserve rests its order and says so; the loop of a
+  side facing a reserve takes that reserve's order off the market), added to by a side in the position, and ended by a
+  close, a liquidation or a close by both (which asks a reserve nothing: a gain a reserve owes closes by a statement), in all
   three cells (A behind, B behind, both). Each leg keeps a floor in the reserve behind it (5 % of what it was entered at,
   or the maintenance where higher, and thirty days of a fee the reserve pays), which the reserve holds beyond what it
   owes at every take, a hedge too, keeps at a withdrawal, and pays at once at the leg's end, called or not. A reserve of this form takes no

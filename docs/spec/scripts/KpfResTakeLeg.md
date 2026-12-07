@@ -1,7 +1,8 @@
 # KpfResTakeLeg, KpfResTakeLegFee
 
 Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.4, 9.4 item 5, "The holding fee", "A hand-over and an offered side" and
-its corrections (T40-1); `docs/DESIGN-RESERVE-SOUND.md`, 4.1 (rebuild D). Layouts: `docs/spec/forms.md` ("A reserve of a bilateral registry").
+its corrections (T40-1); `docs/DESIGN-RESERVE-SOUND.md`, 4.1 (rebuild D); `docs/RESEARCH-RESERVE-EXPOSURE.md` and its
+"As built, the exposure rule" (the exposure rule). Layouts: `docs/spec/forms.md` ("A reserve of a bilateral registry").
 
 The one script that writes a leg into a reserve of this form: the reserve behind a side of a new position takes the
 leg in the same transaction that writes the position. **A reserve is spent only with its owner's leave** (RE-1): by its
@@ -27,6 +28,16 @@ covers its floors with this one (`F`, the ledger's 19..27), whatever the rows' g
 reserve's output holds beyond its input is counted in what it holds: coins its owner brings for a hedge's floor. Nobody
 signs.
 
+**The exposure rule** (built after rebuild D, in place of the entry dispute). The side's order stood `REST` (600 DAA)
+unspent since it landed: the transaction's lock time is at least `OpTxInputDaaScore(jo) + 600` (`tx.daa`, a check of
+the lock time; an order spent and written again, a part filled or a new price, is a new output and waits again). Its
+expiry, where it has one, is at least its landing and `REST + OPEN` (1,200 DAA): it stays takeable 600 DAA after its
+rest. The counter margin it asks of the other side is at most twice the floor's rate (`2 x max(maintenance, 500)`
+basis points, 1,000 at the reference terms). The reserve's own output stood `QUIET` (20 DAA) unspent: the lock time is
+at least `OpTxInputDaaScore(k) + 20` (the jam). The three numbers are the library's, the same for every market. The
+order's terms are shown whole at its placement (`KpfOrderPlaceBehind`). So a reserve pays only at its own limit, after
+that limit stood a minute where anyone could take it first (the reverse hole closes with the same check).
+
 **What is written.** The reserve again at the id's output 0 (or 1 where it backs B and A is behind too): the row with
 the reserve's units `+n` behind A and `-n` behind B, the gross sum, and the basis (what its legs were entered at, a long
 leg above nothing and a short below), and the row's last number, what its legs were entered at, the leg's `floor(n x /
@@ -36,10 +47,13 @@ requirement.
 
 **Unsafe, said.** The gate reads the other rows at what their legs were entered at, not at the market: a row whose
 market has moved is answered by the call of a note's own move (`KpfResApplyLeftBilateral.md`), not by the gate. The
-floor is sized at the leg's own entry: nothing judges that price (rebuild D has no price), so an owner can give its free
-coins through the floor of a leg far from the market (`docs/DESIGN-RESERVE-SOUND.md`, 7.1, P4).
+floor is sized at the leg's own entry: nothing judges that price. Under the exposure rule a price far from the market
+goes to whoever takes it first, not to the owner's friend; but the coins still leave the reserve, and an owner moved by
+spite, or with no other taker watching, still gives its free coins away through such a leg
+(`docs/DESIGN-RESERVE-SOUND.md`, 7.1, P4; `docs/RESEARCH-RESERVE-EXPOSURE.md`, 11).
 
-**Sizes and stack.** `KpfResTakeLeg` 3,499 bytes (3,365 before rebuild D, 2,425 before the gate over every row), 163
-of 244 at its deepest in `auditIR7_rebuildD.rs` (157 before); `KpfResTakeLegFee` 3,656 (3,517, 2,573), 170 (164). The
+**Sizes and stack.** `KpfResTakeLeg` 3,603 bytes (3,499 before the exposure rule, 3,365 before rebuild D, 2,425 before
+the gate over every row), 167 of 244 at its deepest in `exposure.rs` (166 before); `KpfResTakeLegFee` 3,756 (3,656,
+3,517, 2,573), 174 (170). The
 loop over the four rows, unrolled, is about 940 bytes of each. A library holds two copies of each take of a match (a
 match of two sides behind runs both).

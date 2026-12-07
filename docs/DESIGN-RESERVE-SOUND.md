@@ -1068,3 +1068,8 @@ Capital (7.3) reproduces in the model to the tenth: one-sided 97.3, 103, 110.2; 
   `par_script` 7, `auditIR1_call` 6, `auditIR4_rebuildB` 10, `auditIR5_rebuildC` 7, `auditT39_either` 7,
   `auditT41_either` 9, `auditT42_either` 6, `either_cli` 11, `either_watch_cli` 9. `cargo run -p kpf-artifacts -- check`:
   the pinned artifacts match a fresh compile.
+
+After rebuild D: **the exposure rule**, built in place of step 4's entry dispute (`docs/RESEARCH-RESERVE-EXPOSURE.md`,
+"As built, the exposure rule"). A side behind a reserve enters only through its own order that stood 600 DAA in the
+clear; the reserve's output stands 20 DAA before a take; the told floor line (`TOLD_FLOOR`) no longer says that nothing
+checks the price of a trade the reserve takes: every such price was open to anyone for a minute.

@@ -104,7 +104,7 @@ const WALKED_FIRST: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 6] = ["keep", "watch", "liquidate", "merge", "net", "offers"];
+const JOBS: [&str; 7] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -145,6 +145,10 @@ struct State {
     /// A number of the loop's own, drawn once and kept, from which the delay of each apply of another's statement is
     /// drawn (review IR3-7): nobody else knows when the loop applies.
     salt: String,
+    /// The exposure rule's takes the loop placed a crossing order for (docs/RESEARCH-RESERVE-EXPOSURE.md): the hash of
+    /// the reserve's order aimed at, the hash of the loop's own order, the DAA it was sent, the DAA the match was sent
+    /// (0: not yet).
+    taking: Vec<(String, String, i64, i64)>,
 }
 
 impl State {
@@ -166,6 +170,7 @@ impl State {
             voided: strs("voided").iter().filter_map(|x| Some((x.get("statement")?.as_str()?.to_string(), x.get("first")?.as_i64()?, x.get("rounds")?.as_u64()? as u32))).collect(),
             landings: strs("landings").iter().filter_map(|x| Some((x.get("again")?.as_str()?.to_string(), x.get("landed")?.as_i64()?))).collect(),
             salt: v.get("salt").and_then(Value::as_str).map(String::from).unwrap_or_default(),
+            taking: strs("taking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0)))).collect(),
         }
     }
 
@@ -198,6 +203,7 @@ impl State {
                 "voided": self.voided.iter().map(|(s, f, r)| json!({"statement": s, "first": f, "rounds": r})).collect::<Vec<_>>(),
                 "landings": self.landings.iter().map(|(s, d)| json!({"again": s, "landed": d})).collect::<Vec<_>>(),
                 "salt": self.salt,
+                "taking": self.taking.iter().map(|(a, m, s, t)| json!({"aim": a, "mine": m, "sent": s, "matched": t})).collect::<Vec<_>>(),
             }),
         )
     }
@@ -346,12 +352,15 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     }
     let delegate = a.has("watch-for");
     let jobs: Vec<&'static str> = match a.get("jobs") {
-        None => vec!["keep", "watch"],
+        // (The exposure rule's taker, on by default where the loop holds the participant's keys: the founder's word of 7
+        // December 2026, docs/RESEARCH-RESERVE-EXPOSURE.md.)
+        None if delegate => vec!["keep", "watch"],
+        None => vec!["keep", "watch", "take"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
-        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers"].contains(j)) {
-            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers or sets off (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16), so --jobs {j} is not its"));
+        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take"].contains(j)) {
+            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off or takes a reserve's order (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16), so --jobs {j} is not its"));
         }
         if a.has("reoffer") || a.has("withdraw-surplus") {
             return Err("REFUSED: a delegate (--watch-for) holds no key of the participant's: --reoffer and a withdrawal of the surplus are the participant's own loop's (--keys)".into());
@@ -1879,6 +1888,10 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // ---- 1 to 5 on positions with a side behind a reserve, and their notes (`bwatch_either.rs`).
     either::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
+    // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
+    if w.jobs.contains(&"take") {
+        either::takes(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry);
+    }
     // ---- 6: liquidations (the participant's own loop).
     if w.jobs.contains(&"liquidate") {
         for en in &watched {

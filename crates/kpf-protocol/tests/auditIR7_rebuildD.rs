@@ -221,7 +221,7 @@ fn open(w: &W, owner: &Keypair, held: i64, n: u32) -> Opened {
 /// the position with `margin`.
 fn order_of(tpl: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
     EitherOrder {
-        tpl: tpl.hash(),
+        tpl: known(tpl.bytes()),
         owner: xk(owner),
         sid: r.map(|o| o.r.s.sid).unwrap_or(NONE),
         direction: way + TAKES_BEHIND,
@@ -238,11 +238,28 @@ fn order_of(tpl: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64,
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
     order_of(&w.tpl(), owner, r, way, units, limit, margin)
 }
+
+// (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: an order behind a reserve shows its terms whole at its
+// placement. The terms of each order this file makes, kept by their hash.)
+thread_local! {
+    static TERMS: std::cell::RefCell<std::collections::HashMap<[u8; 32], Vec<u8>>> = std::cell::RefCell::new(Default::default());
+}
+/// The hash of the terms `b`, kept so that a placement shows them.
+fn known(b: Vec<u8>) -> [u8; 32] {
+    let h = kpf_protocol::committee::blake2b(&b);
+    TERMS.with(|m| m.borrow_mut().insert(h, b));
+    h
+}
+/// The terms of the hash `h`, whole where this file made them.
+fn shown(h: &[u8; 32]) -> Vec<u8> {
+    TERMS.with(|m| m.borrow().get(h).cloned()).unwrap_or_else(|| h.to_vec())
+}
+
 fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -556,8 +573,8 @@ fn d_fee_leg_floor_holds_thirty_days() {
     for (rway, want, k) in [(1i64, 20 * KAS, 600u32), (2, 5 * KAS, 620)] {
         let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
         let r = open(&w, &w.b, 100 * KAS, k);
-        let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: ft.hash(), ..order(&w, &w.b, Some(&r), rway, 10 * SC, P10, 0) }, k + 1) };
-        let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: ft.hash(), ..order(&w, &w.a, None, 3 - rway, 10 * SC, P10, 30 * KAS) }, k + 2) };
+        let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.b, Some(&r), rway, 10 * SC, P10, 0) }, k + 1) };
+        let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.a, None, 3 - rway, 10 * SC, P10, 30 * KAS) }, k + 2) };
         let (long, short) = if rway == 1 { (&ro, &fo) } else { (&fo, &ro) };
         let (t1, _) = w.takes("KpfResTakeLegFee");
         let bh = Behind { reserve: &r.r, seed: r.seed, row: 0, take: &t1 };
@@ -579,8 +596,8 @@ fn d_fee_leg_received_has_the_plain_floor() {
     let w = world();
     let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
     let r = open(&w, &w.b, 100 * KAS, 640);
-    let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: ft.hash(), ..order(&w, &w.b, Some(&r), 2, 10 * SC, P10, 0) }, 641) };
-    let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: ft.hash(), ..order(&w, &w.a, None, 1, 10 * SC, P10, 30 * KAS) }, 642) };
+    let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.b, Some(&r), 2, 10 * SC, P10, 0) }, 641) };
+    let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.a, None, 1, 10 * SC, P10, 30 * KAS) }, 642) };
     let (t1, _) = w.takes("KpfResTakeLegFee");
     let bb = Behind { reserve: &r.r, seed: r.seed, row: 0, take: &t1 };
     let f = coin(&w.f, 643);
@@ -800,8 +817,8 @@ fn d_fee_note_pays_its_floor_with_the_fee() {
     let w = world();
     let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
     let r0 = open(&w, &w.b, 35 * KAS, 1_300);
-    let ro = place(&w, &EitherOrder { tpl: ft.hash(), ..order(&w, &w.b, Some(&r0), 1, 10 * SC, P10, 0) }, 1_301);
-    let fo = place(&w, &EitherOrder { tpl: ft.hash(), ..order(&w, &w.a, None, 2, 10 * SC, P10, 30 * KAS) }, 1_302);
+    let ro = place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.b, Some(&r0), 1, 10 * SC, P10, 0) }, 1_301);
+    let fo = place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.a, None, 2, 10 * SC, P10, 30 * KAS) }, 1_302);
     let (t1, _) = w.takes("KpfResTakeLegFee");
     let ba = Behind { reserve: &r0.r, seed: r0.seed, row: 0, take: &t1 };
     let f = coin(&w.f, 1_303);

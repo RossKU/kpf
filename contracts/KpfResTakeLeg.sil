@@ -13,7 +13,11 @@ pragma silverscript ^0.1.0;
 // or the leg asks no more of its row. Beside it, whatever the rows say, the
 // reserve holds the floors of its legs with this one's: what each was entered
 // at, at the terms' maintenance and 5 % at the least. Coins its owner adds in
-// the same transaction are counted (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+// the same transaction are counted (docs/DESIGN-RESERVE-SOUND.md, 4.1). The
+// side enters only through its own order that stood 600 DAA unspent since it
+// landed, open to anyone to take first; the order asks the other side at most
+// twice the floor's rate; and the reserve's output stood 20 DAA unspent
+// (docs/RESEARCH-RESERVE-EXPOSURE.md, the exposure rule).
 //
 // Entries:
 //   take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo,
@@ -21,7 +25,8 @@ pragma silverscript ^0.1.0;
 //       Anyone, and nobody signs. `who` names the reserve. `s` is the side it
 //       backs and `r` its row. `moving` is the position written. `jo` is the
 //       input of the side's order and `of` its nine numbers after its
-//       reserve. Units n are taken at the price x.
+//       reserve. Units n are taken at the price x. The lock time is at least
+//       the order's landing and 600, and the reserve's landing and 20.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -39,6 +44,13 @@ contract KpfResTakeLeg(int init_version) {
     int constant ORDER_TAG = 32;
     int constant BPS = 10000;
     int constant MARGIN_MAX = 1152921504606846975;
+    // The exposure rule (docs/RESEARCH-RESERVE-EXPOSURE.md): the side's order
+    // stood REST unspent since it landed before it is taken, stays takeable
+    // OPEN after that where it has an expiry, and the reserve's own output
+    // stood QUIET unspent. Numbers of the library, the same for every market.
+    int constant REST = 600;
+    int constant OPEN = 600;
+    int constant QUIET = 20;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -133,6 +145,10 @@ contract KpfResTakeLeg(int init_version) {
         // terms. The order of its owner chose the position's dispute period.
         require(sm.slice(139, 171) == byte[](blake2b(byte[](seed) + t.slice(124, 156) + t.slice(0, 90) + mv.slice(93, 102) + byte[](0x08) + z8 + mv.slice(111, 120))));
 
+        // The floor's rate: the terms' maintenance, 5 % at the least.
+        int fb = iAt(t, 10);
+        if (fb < 500) { fb = 500; }
+
         // The owner's leave. Input jo is an object of the reserve's id, and it
         // holds the side's order of these terms, placed by the reserve's
         // owner and naming this reserve. Its direction is the side's, with the
@@ -160,7 +176,25 @@ contract KpfResTakeLeg(int init_version) {
                 require(x >= iAt(f, 19));
             }
             require(x <= iAt(t, 166));
+
+            // The exposure. The order stood REST unspent since it landed, in
+            // the clear (KpfOrderPlaceBehind shows its terms), where anyone
+            // could take it first: an order spent and written again, a part
+            // filled or a new price, is a new output and waits again. Its
+            // expiry, where it has one, leaves it takeable OPEN after that. It
+            // asks the other side at most twice the floor's rate, so that a
+            // stranger needs little money to take it.
+            int landed = OpTxInputDaaScore(jo);
+            require(tx.daa >= landed + REST);
+            int e = iAt(f, 73);
+            require(e == 0 || e >= landed + REST + OPEN);
+            require(iAt(f, 46) <= fb + fb);
         }
+
+        // The jam. The reserve's own output stood QUIET unspent: its owner
+        // cannot spend it just before the rest ends so that only a take built
+        // on the new output lands.
+        require(tx.daa >= OpTxInputDaaScore(k) + QUIET);
 
         // Stray guard. The objects of the id spent are the two orders and a
         // reserve a side behind.
@@ -258,8 +292,6 @@ contract KpfResTakeLeg(int init_version) {
         // floors of all its legs with this one, whatever the rows' gate says:
         // a hedge too brings coins for its own floor. The floors are at the
         // ledger's 19 (docs/DESIGN-RESERVE-SOUND.md, 4.1).
-        int fb = iAt(t, 10);
-        if (fb < 500) { fb = 500; }
         int fl = iAt(gb, 19) + up(wl, fb);
         require(held - iAt(sm, 76) >= fl);
 

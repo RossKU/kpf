@@ -574,3 +574,126 @@ there. The thin-market case is therefore not a reason to hold the rule back. The
 protection of its surplus, the floor its backstop; it is built after rebuild D, in place of the entry dispute. The
 tool's own loop takes an off-market order of a reserve it faces, so every participant that runs the tool is such a
 taker from the first day.
+
+---
+
+## As built, the exposure rule (7 December 2026)
+
+Built at branch `review/2026-12-07` from `362f527` (rebuild D), in the working tree; not committed, not sent to a node.
+The founder's defaults of section 12 are taken: a rest of one minute for every market, a close by both that pays
+nothing out of a reserve (built in rebuild D), the rule in place of step 4's entry dispute (step 4 is not built), a
+counter margin of at most twice the floor's rate, the loop of a facing side on by default within a budget, and a part
+that waits again. Marks as above; **(m)** measured by the tests named.
+
+### What was built, script by script
+
+Bytes are `contracts/artifacts/either/manifest.json`'s before (`362f527`) and after; stacks the deepest the tests
+measured (`exposure.rs` prints them), of 244.
+
+| Script | Rule | Bytes | Stack | 9.1's four-times column |
+|---|---|---|---|---|
+| `KpfResTakeLeg` | the lock time at least the side's order's landing and 600 DAA (`tx.daa >= OpTxInputDaaScore(jo) + REST`) and the reserve's landing and 20 (`QUIET`); the order's expiry nothing or at least its landing and 1,200 (`REST + OPEN`); its counter margin at most twice the floor's rate (`2 x max(maintenance, 500)`). `REST`, `OPEN` and `QUIET` are constants of the library | 3,499 to 3,603 | 166 to 167 | +104 of +480 |
+| `KpfResTakeLegFee` | the same | 3,656 to 3,756 | 170 to 174 | +100 of +480 |
+| `KpfOrderPlaceBehind` | `tpl` of any length: anything but 32 bytes is hashed into the state; an order that names a reserve shows its terms whole (201 bytes, 210 of a fee book), or it is refused | 916 to 948 | 70 to 71 | +32 of +160 |
+| `KpfOrderMatchBehind`, `KpfOrderMatchBehindFee` | source unchanged; their artifacts change with the take's address they hold | 3,178, 3,317 | 128, 139 | |
+
+The family is 28 scripts, 78,736 to 78,972 bytes; the library of a bilateral registry is unchanged in names (122) and
+outputs (125), and its genesis's storage mass too (436,627 at 12 KAS a copy: the outputs' values set it, not the
+scripts' sizes). A match of two sides behind, both orders resting: 15,722 bytes, transient mass 62,888 of 100,000
+(15,514 and 62,056 before). A reserve's placement with its terms whole: 2,198 bytes, against 2,028 with the hash alone
+(m, `x_terms_in_the_clear`): the paper's +170.
+
+The model (`either.rs`): `REST_DAA`, `OPEN_DAA`, `QUIET_DAA`, `counter_margin_cap`, `takeable_from` and
+`EitherOrder::exposed`. The builders: `place_behind` takes the terms and shows them whole where the order names a
+reserve (`place_behind_shown` shows what it is given: a test's forgery); `match_built` sets the lock time to each side
+behind's `takeable_from`; `match_behind`, `match_behind_fee` and `match_behind_adding` refuse an order the rule refuses.
+
+The tool: `order place --reserve` tells the wait before it signs (`TOLD_WAIT`: "your order can be traded one minute
+(600 DAA) after it lands, and then by anyone, at its own limit. A price far from the market is a gift to whoever trades
+first"), and refuses a counter margin above the cap and, where the present is known (`--daa`, `--node`), an expiry
+before it and 1,300 DAA; `show` of an order behind a reserve says from when anyone may take it; `order match` says its
+lock time, and with `--daa` before it refuses; `buy`/`sell --reserve MINE --dir BOOK` place their order at the aimed
+order's limit and say it rests: without a node they say how and when to match it; with `--submit --node` they wait for
+its landing and its rest (two minutes at the most) and then match it with the aimed order, if that still stands. The
+told floor line (`TOLD_FLOOR`) now says that every price the reserve trades at was open to anyone for a minute, which
+sends a bad price to whoever trades first, not to the owner's friend, and that the coins still leave the reserve. The
+Indexer learns the terms a reserve's placement shows. The loop of the participant's own keys (`executor run --keys`)
+has the job `take`, on by default, refused to a delegate (it holds no key): see choice 5.
+
+### Choices where the paper did not fit
+
+1. **The rest is proven by the lock time**, not by a coin's landing: no input more, and every taker's match becomes
+   valid at the same DAA score, as section 5.2 assumes. A take whose order landed in the block that accepts it cannot
+   pass: its lock time would stand 600 above that block's score.
+2. **One entry for the terms in the clear.** `tpl` is of any length, and anything but 32 bytes is hashed: 32 bytes of
+   script, not a second entry. An order of a side in the position may show the hash or the terms.
+3. **The counter margin's cap is held at the take**, where section 2 puts it, not at the placement: an order above the
+   cap lands and no take accepts it. The tool refuses it before it is signed.
+4. **The expiry is held at the take against the order's landing.** The tool does not know the landing at the placement:
+   it refuses an expiry before the present and 1,300 DAA (100 of room for the landing) where it knows the present, and
+   says the rule where it does not.
+5. **The loop's take** (section 6; question 5). An order behind a reserve that a key of the loop faces (the reserve
+   backs the other side of a position of that key, and is not the participant's own), judged against the newest grid
+   reading of the loop's feed of its market (the committee's price note of that time where the folder holds one), is
+   taken where it is off by more than the tolerance and `--margin-bps`, and its gain at its own limit is above 0.1 KAS
+   (the takers' costs, section 7, with room). The loop places a crossing order of that key, a side in the position, at
+   the reserve's limit, with the counter margin the order asks and a margin cap that accepts it, within the rest; at the
+   rest's end it sends the match at its own order's limit and says what it took. **The budget** (`--take-budget KAS`,
+   100 unless said, 0 for none) counts the counter margin at the order's limit and the bond of the close that brings
+   the gain in (twice the gain at the bond rate, E2). Where it covers no take of the whole order, and the order may be
+   taken in part (no min fill above it, and a least left for its rest), the largest part within it is taken (m: 1.67 of
+   10 units at a budget of 5 KAS), where its gain is still above 0.1 KAS; else the loop trades the order at the market's
+   price (the paper's spoiling) within the same budget. The loop matches only the crossing order it placed for that
+   order, whole, and never one order twice in a round; one whose aim is gone (spent, cancelled, or written again by a
+   part another took) is cancelled. A fee book's order is said, not taken by the loop (by hand it is).
+6. **`buy` and `sell` with a reserve keep their price at the aimed order's limit**, now resting there: the paper's "rest
+   at my limit" would give away up to the limit to the first taker; the aimed order's limit is never worse for the
+   participant. To trade at once a participant keeps its margin in the position (principle 8).
+7. **The 171 family is not changed** (9.1): its side behind enters by `KpfBackedOpenLeg`, a statement both sides sign
+   and anyone may dispute at the committee's price; it retires, and no new 171-byte position is made where the 249 form
+   serves (`PRINCIPLES.md`, gaps).
+8. **A market others can price is not checked** (section 2's gap, kept): a reserve's legs only on the committee's
+   markets is still the fix.
+
+### `ir2_3` at the engine
+
+| Book | Rebuild D (m) | The exposure rule (m) |
+|---|---|---|
+| P1: the owner's order long 10 at 20 behind R, the market 10 | A 30, C (the owner's friend) 71.6 | taken only from 600 DAA after it landed; a stranger D's crossing order, placed in the rest, lands first and C's match is a double spend: **D 71.6, C nothing, A 30** (`x_ir2_3_drain_goes_to_the_first_taker`) |
+| P4: one unit at 1,900 (floor 95) | A 5.08, C 96.52 | **D 96.52, C nothing, A 5.08**: the coins still leave R (the same test) |
+| the facing side's own loop takes it | | A 30 and 71.6, 101.6 in all (`x_ir2_3_taken_by_the_facing_side_or_traded_at_the_market`) |
+| the facing side trades it at the market | | R keeps its free coins but the new leg's floor; A is paid its 30 at once (the same test) |
+| the share of the races C must win for the drain to pay the owner, `s* = W0 / G` | | P1 0.989, P4 0.734 (the paper's 0.99 and 0.73) |
+
+`auditIR2_econ::ir2_3` runs as before: it is the history where C's match lands first, a minute after the owner's order
+landed (the builder's lock time).
+
+### Tests
+
+- New: `crates/kpf-protocol/tests/exposure.rs`, 13 tests at the engine: the model's numbers; a take before the rest
+  refused (7,599 refused, 7,600 taken); `ir2_3`'s drain to the first taker (P1 and P4, the race on a ledger of the
+  registry's outputs); the facing side taking it or trading it at the market; the reverse hole refused (the owner's
+  fresh buy at 1,000 matched at once with a sell resting since long before: refused; after the rest a stranger's
+  fresh sell takes it first, at the owner's own limit); a new price and what rests of a part waiting again; the jam
+  refused (an addition to R 5 DAA before the rest's end: 7,600 and 7,614 refused, 7,615 taken); the counter margin's
+  cap (1,001 refused, 1,000 taken) and the expiry (1,199 after the landing refused, 1,200 and none taken); the terms in
+  the clear (the hash alone refused for a reserve's order, the 201 and 210 bytes taken, a side in the position's hash
+  taken); a fee order resting (`KpfResTakeLegFee`); a named taker refused for a side behind (an offer to a key, a
+  hand-over); the honest paths (a stranger's fresh order waits for nothing; two sides behind land at the later rest's
+  end, the younger take refusing the earlier); the sizes and stacks (each below 230).
+- New: `crates/kpf-cli/tests/exposure_cli.rs`, 2 tests: the wait told and held at the command line (`order place`,
+  `show`, `order match --daa`, a `buy` that rests and its match a minute on); the loop taking an off-market order of a
+  reserve it faces (placed within the rest, waiting, the match at the rest's end and what it took said; a part within
+  a budget of 5 KAS; a whole-only order traded at the market; a budget of 0; a delegate refused).
+- Turned: `either_engine::sizes_and_masses` (the three sizes), `either_cli::an_addition_a_close_by_both_and_a_buy_that_matches`
+  (the buy rests; its match a minute on), `either_cli::the_tools_corrections_at_the_command_line` (the told line); the
+  test files that place a reserve's order show its terms whole (`known`, `shown`).
+- Counts: the whole default workspace suite, 1,509 tests in 151 binaries, all pass (1,494 in 149 before: 13 in
+  `exposure`, 2 in `exposure_cli`). `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh compile.
+
+### What is left, said plainly
+
+Section 11 stands. The floor is still the one promise: an owner moved by spite, or with nobody else watching, still
+gives its free coins to whoever is first (5.08 of 30 in `ir2_3`'s book). No race was measured: the testnet-10 work of
+9.2 (two loops racing, the jam's edge without `QUIET`, how often whole-only orders appear) waits for a node. Under
+silence, exits still rest on disputes.

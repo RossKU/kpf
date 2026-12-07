@@ -386,6 +386,15 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
         }
         match name {
             "KpfOrderPlace" => cands.extend(order_placed(&p).map(BilateralObj::Order)),
+            // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: an order behind a reserve shows its terms whole at
+            // its placement; they are learnt and kept, so that its file carries them.)
+            "KpfOrderPlaceBehind" => {
+                if let Some(t) = p.get(3).filter(|b| b.len() != 32).and_then(|b| Book::read(b).ok()) {
+                    let _ = f.keep_terms(t);
+                }
+                let items: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
+                cands.extend(crate::bwatch::either_from_args(name, &p, &i.previous_outpoint, &items));
+            }
             "KpfOfferPlaceBilateral" => cands.extend(note_placed(&p).map(BilateralObj::Offer)),
             "KpfOrderMatch" => {
                 // (Both orders' inputs are named by the one copy: read once.)

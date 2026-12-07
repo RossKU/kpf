@@ -633,6 +633,48 @@ pub fn floors_out(t: &crate::cross::XTerms, side: i64, legs: &[XLeg], fees: &[Op
     legs.iter().enumerate().try_fold(0i64, |a, (i, l)| a.checked_add(floor_out(t, side, l, fees.get(i).copied().flatten().as_ref())?))
 }
 
+// ---------------------------------------------------------------- the exposure rule
+
+/// How long a reserve's order stands unspent since it landed before a match may take it: 600 DAA, a minute
+/// (docs/RESEARCH-RESERVE-EXPOSURE.md, `REST`; `KpfResTakeLeg`, `KpfResTakeLegFee`). An order spent and written
+/// again (a part filled, a new price) is a new output: its rest starts again.
+pub const REST_DAA: i64 = 600;
+/// How long such an order stays takeable after its rest, where it has an expiry (`OPEN`).
+pub const OPEN_DAA: i64 = 600;
+/// How long the reserve's own output stands unspent before a take may spend it (`QUIET`): the jam.
+pub const QUIET_DAA: i64 = 20;
+
+/// The most counter margin a reserve's order may ask of the other side: twice the floor's rate (10 % at the
+/// reference terms), so that a stranger needs little money to take it.
+pub fn counter_margin_cap(t: &crate::cross::XTerms) -> i64 {
+    2 * floor_bps(t)
+}
+
+/// The first DAA a take of a reserve's order that landed at `order_landed`, from a reserve whose output landed at
+/// `reserve_landed`, may land at: its lock time, as `KpfResTakeLeg` reads it.
+pub fn takeable_from(order_landed: i64, reserve_landed: i64) -> i64 {
+    (order_landed + REST_DAA).max(reserve_landed + QUIET_DAA)
+}
+
+impl EitherOrder {
+    /// The exposure rule's checks of a reserve's order (`KpfResTakeLeg`): its counter margin at most
+    /// `counter_margin_cap`, and its expiry, where it has one, at least `REST_DAA + OPEN_DAA` after `landed`. An order of
+    /// a side in the position is not held to them.
+    pub fn exposed(&self, t: &crate::cross::XTerms, landed: i64) -> Result<()> {
+        if !self.behind() {
+            return Ok(());
+        }
+        let cap = counter_margin_cap(t);
+        if self.counter_margin > cap {
+            return no(format!("an order behind a reserve asks the other side at most {cap} basis points of counter margin, twice the floor's rate (docs/RESEARCH-RESERVE-EXPOSURE.md): this one asks {}", self.counter_margin));
+        }
+        if self.expiry != 0 && self.expiry < landed + REST_DAA + OPEN_DAA {
+            return no(format!("an order behind a reserve stays takeable {OPEN_DAA} DAA after its rest of {REST_DAA}: its expiry is DAA {} at the least where it landed at {landed}, not {}", landed + REST_DAA + OPEN_DAA, self.expiry));
+        }
+        Ok(())
+    }
+}
+
 /// The root of a level kept in a reserve's ledger at 36..69: `Eu`, `Cr`, eight bytes of nothing and `N`.
 pub fn level_root(eu: i64, cr: i64, calls: i64) -> [u8; 32] {
     let mut r = [0u8; 32];

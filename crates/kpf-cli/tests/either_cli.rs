@@ -357,8 +357,9 @@ const FEED: &str = "kpf feed definition v1\nquantity: example underlying\nunit: 
 /// "As built, the next steps"). B, in the position, adds 5 KAS (an addition to A's side, behind, refused); a close by
 /// both at 9 KAS, where A's reserve would owe B, is refused (rebuild D: a close by both asks a reserve nothing); A and B
 /// close by both at 11 KAS: the note of A's reserve, B's due to its key; the note applied, A's rows empty. Then B's resting
-/// order of tag 32 at 12 KAS is met by A's `buy --reserve` at once: A's order at that limit, its least fill all of it,
-/// and the match with A's take; with no crossing order the same buy matches nothing and says so.
+/// order of tag 32 at 12 KAS is aimed at by A's `buy --reserve`: A's order at that limit, its least fill all of it, which
+/// rests a minute (the exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md) and matches nothing at once; a minute after it
+/// landed the match with A's take; with no crossing order the same buy matches nothing and says so.
 #[test]
 fn an_addition_a_close_by_both_and_a_buy_that_matches() {
     let mut h = H::new("both");
@@ -401,8 +402,11 @@ fn an_addition_a_close_by_both_and_a_buy_that_matches() {
     let resting = h.obj(&d, "either-order", 30_700);
     std::fs::copy(&resting, format!("{book}/{}", PathBuf::from(&resting).file_name().unwrap().to_string_lossy())).unwrap();
     let (d, out) = h.build(&a, &["buy", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "13", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0]]);
-    assert!(out.contains("at 12 KAS: your order behind reserve") && out.contains("bought 10 unit(s) at 12 KAS, behind your reserve"), "{out}");
-    assert_eq!(h.objs(&d, "either-position", 30_800).len(), 1, "the position of the match: {out}");
+    assert!(out.contains("at 12 KAS: your order behind reserve") && out.contains("YOUR ORDER RESTS at 12 KAS") && !out.contains("bought 10 unit(s)"), "{out}");
+    let mine = h.obj(&d, "either-order", 30_800);
+    let (d, out) = h.build(&funder, &["order", "match", "--long", &mine, "--short", &resting, "--reserve", &ra3, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind"), "--daa", "31400"]);
+    assert!(out.contains("takeable from DAA 31400"), "{out}");
+    assert_eq!(h.objs(&d, "either-position", 31_500).len(), 1, "the position of the match: {out}");
     let fund = h.funding_at(100_000, 0);
     let out = h.ok(&["buy", "--reserve", &ra3, "--dir", &book, "--market", &market, "--units", "10", "--price", "11", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--scripts", &lib.dir, "--take", &takes[0], "--funder", &a, "--funding", &fund]);
     assert!(out.contains("no resting order of tag 32 that takes a side behind crosses 11 KAS") && out.contains("10 unit(s) are left"), "{out}");
@@ -659,7 +663,7 @@ fn the_tools_corrections_at_the_command_line() {
     let (d, out) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
     let told = out.find("LIMITS, before you sign").expect("the limits told");
     assert!(told < out.find("== order place").expect("the signed transaction"), "told before it is signed: {out}");
-    for line in ["KEPT FOR YOU WHATEVER THE RESERVE'S OWNER DOES", "BEYOND YOUR FLOOR NOTHING IS SURE", "nothing checks the price of a trade the reserve takes", "prices are checked only where the committee signs", "guarded only by loops that run with the registry's folder", "chooses when its claim is fixed", "lands beyond its max delay loses 0.1 KAS and a quarter of the rest of its side's bond", "two called reserves that owe each other end only thirty days after", "is handed over, or its offer taken, only where its reserve holds what its owner's withdrawal keeps"] {
+    for line in ["KEPT FOR YOU WHATEVER THE RESERVE'S OWNER DOES", "BEYOND YOUR FLOOR NOTHING IS SURE", "open to anyone for a minute before it counted", "prices are checked only where the committee signs", "guarded only by loops that run with the registry's folder", "chooses when its claim is fixed", "lands beyond its max delay loses 0.1 KAS and a quarter of the rest of its side's bond", "two called reserves that owe each other end only thirty days after", "is handed over, or its offer taken, only where its reserve holds what its owner's withdrawal keeps"] {
         assert!(out.contains(line), "{line}: {out}");
     }
     assert!(out.contains("WARNING: the market file says no index"), "decision 8: {out}");

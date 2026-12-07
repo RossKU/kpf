@@ -82,6 +82,7 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **price grid**, **grid time** | 価格グリッド | The times members sign at (multiples of 100 DAA) |
 | **position cooldown**, **side cooldown** | ポジションの待機時刻、サイドの待機時刻 | Before it, nothing at will happens to the position / the side states nothing and is not handed over |
 | **expiry** | 期限／満期 | When an order may be refunded / an option's last day |
+| **rest**, **open time**, **quiet** (the exposure rule) | | Of the 249 form (`RESEARCH-RESERVE-EXPOSURE.md`): an order behind a reserve shows its terms whole when placed and may be taken only 600 DAA (a minute) after it landed, by anyone, at its own limit (its **rest**; an order written again, a part filled or a new price, rests again); where it has an expiry it stays takeable 600 DAA more (its **open time**); a take spends the reserve only where the reserve's output stood 20 DAA (its **quiet**: no owner steers the race by spending it just before). A side in the position waits for nothing. A price far from the market goes to whoever takes it first; the loop of a side facing the reserve takes it (job `take`, within `--take-budget`) |
 | **epoch** | エポック | The committee's period |
 | **margin**, **maintenance margin** | 証拠金、維持証拠金 | Coins that back a side; below the maintenance margin a side may be liquidated |
 | **counter margin**, **margin cap** | 相手に求める証拠金、拘束上限 | What a side must keep at the other side's request (basis points of notional; 0 means maintenance); the most a side accepts |
@@ -119,13 +120,13 @@ position, as `KpfOfferPlaceBilateral`), `HoldingFee` and `Fee` (a holding fee), 
 28 of the 249 form, by what they do:
 
 - **A reserve:** `KpfResOpenBilateral` (opens it through an anchor); `KpfResTakeLeg` and `KpfResTakeLegFee` (put a leg
-  and its floor into its ledger: an entry, an entry with a holding fee; `KpfResTakeHandOver`, a hand-over into a
-  newcomer's reserve, is retired by rebuild D);
+  and its floor into its ledger after its owner's order's rest and the reserve's quiet: an entry, an entry with a
+  holding fee; `KpfResTakeHandOver`, a hand-over into a newcomer's reserve, is retired by rebuild D);
   `KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral` and `KpfResApplyLeftFeeBilateral` (apply the ledger note of
   one leg, of several legs, of a leg with a holding fee; a note the reserve cannot pay calls it); `KpfResWithdrawBilateral`
   (its owner withdraws; `back`); `KpfResCallPayBilateral` (a claim of a called reserve is paid as due: its ask, or the level times its floor).
-- **Orders:** `KpfOrderPlaceBehind`, `KpfOrderCancelBehind`, `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee` (the match
-  of a fee book).
+- **Orders:** `KpfOrderPlaceBehind` (an order behind a reserve shows its terms whole), `KpfOrderCancelBehind`,
+  `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee` (the match of a fee book).
 - **Ends:** `KpfBiStateBehind` and `KpfBiStateLegsBehind` (state a liquidation or a close); `KpfBiAnswerCloseBehind` and
   `KpfBiAnswerCloseLegsBehind` (answer its end); `KpfBiAnswerPriceBehind`, `KpfBiAnswerPriceLegsBehind` and
   `KpfBiAnswerPriceHoldingFeeBehind` (answer a price); `KpfBiCloseBothBehind` and `KpfBiCloseBothLegsBehind` (close by

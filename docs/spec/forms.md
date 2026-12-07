@@ -322,6 +322,11 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
 i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry))`. `sid` the reserve behind its side
 or 32 zero bytes; the direction 1 or 2 (the other side in the position), 21 or 22 (the other side may be behind), 10
 more with the mark; a side behind's margin holds a least for each position it may enter. Through a bilateral anchor.
+`tpl` is the hash of the terms (201 bytes, 210 of a fee book); an order whose `sid` names a reserve shows the terms
+whole at its placement, which the place hashes (the exposure rule, `docs/RESEARCH-RESERVE-EXPOSURE.md`). A take of such
+an order lands no sooner than its landing and 600 DAA (its rest; an output written again rests again) and its reserve's
+landing and 20 (the quiet); its expiry is nothing or at least its landing and 1,200; its counter margin at most twice
+the floor's rate (`KpfResTakeLeg`).
 
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for

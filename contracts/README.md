@@ -21,10 +21,12 @@ The scripts stand in three families today, each script once in its family under 
   (A behind, B behind, both): `Kpf*Behind`, `Kpf*BehindFee`, `KpfRes*Bilateral`, `KpfResTakeLeg`,
   and `KpfResTakeLegFee`. It holds the shape's entry and end, an addition, a close by both (which asks a
   reserve nothing), several legs merged and netted, the holding fee, a side handed over or offered and taken by a
-  newcomer in the position, each leg's floor kept in its reserve, and a reserve that cannot pay in full: called, each
-  note paid its floor, its positions closed by anyone, its claims paid the same multiple of their floors
-  (`docs/DESIGN-RESERVE-EITHER-SIDE.md`, section 9 and its "As built" sections; `docs/DESIGN-RESERVE-SOUND.md`,
-  "As built, rebuild D"; `KpfResTakeHandOver` is in `legacy/`).
+  newcomer in the position, each leg's floor kept in its reserve, a side behind entering only through its own order
+  that stood a minute in the clear (the exposure rule: its terms whole at its placement, its take 600 DAA after it
+  landed and 20 after its reserve did), and a reserve that cannot pay in full: called, each note paid its floor, its
+  positions closed by anyone, its claims paid the same multiple of their floors (`docs/DESIGN-RESERVE-EITHER-SIDE.md`,
+  section 9 and its "As built" sections; `docs/DESIGN-RESERVE-SOUND.md`, "As built, rebuild D";
+  `docs/RESEARCH-RESERVE-EXPOSURE.md`, "As built, the exposure rule"; `KpfResTakeHandOver` is in `legacy/`).
 - **The earlier family** (171 bytes), in which side A is always the side in the position and side B always the
   side behind a reserve: its positions (`KpfBacked*`), its reserves (`KpfRes*` but those of a switch a side),
   its bids (`KpfBid*`) and its offers (`KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
@@ -147,9 +149,9 @@ each row is the first sentence of the script's own header; the bytes are the man
 | Script | Bytes | What it is |
 |---|---|---|
 | `KpfResOpenBilateral.sil` | 771 | KpfResOpenBilateral opens a reserve through an anchor of a bilateral registry. |
-| `KpfOrderPlaceBehind.sil` | 916 | KpfOrderPlaceBehind places an order of a side that may be behind a reserve. |
+| `KpfOrderPlaceBehind.sil` | 948 | KpfOrderPlaceBehind places an order of a side that may be behind a reserve. |
 | `KpfOrderCancelBehind.sil` | 1,418 | KpfOrderCancelBehind cancels an order of a side that may be behind a reserve. |
-| `KpfResTakeLeg.sil` | 3,499 | KpfResTakeLeg puts the leg of a new position into the ledger of the reserve behind one of its sides. |
+| `KpfResTakeLeg.sil` | 3,603 | KpfResTakeLeg puts the leg of a new position into the ledger of the reserve behind one of its sides. |
 | `KpfOrderMatchBehind.sil` | 3,178 | KpfOrderMatchBehind matches two crossing orders of tag 32 into a position of one futures leg in which a side, or both, is behind a reserve. |
 | `KpfBiStateBehind.sil` | 2,157 | KpfBiStateBehind states the end of a position of 249 bytes, a side or both behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4), anyone's where the side said is behind a called reserve, shown and written again. |
 | `KpfBiAnswerCloseBehind.sil` | 2,871 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve; a close of a side behind whoever states it. |
@@ -165,7 +167,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfResApplyLeftManyBilateral.sil` | 7,136 | KpfResApplyLeftManyBilateral applies a note of several legs of a position of 249 bytes to the reserve behind one of its sides. |
 | `KpfBiMergeBehind.sil` | 2,970 | KpfBiMergeBehind makes one position of two positions of 249 bytes of the same two keys, the same two reserves and the same terms. |
 | `KpfBiNetBehind.sil` | 2,869 | KpfBiNetBehind sets off two legs of opposite directions of one market in a position of 249 bytes of several legs, a side or both behind a reserve. |
-| `KpfResTakeLegFee.sil` | 3,656 | KpfResTakeLegFee is KpfResTakeLeg of a fee book. |
+| `KpfResTakeLegFee.sil` | 3,756 | KpfResTakeLegFee is KpfResTakeLeg of a fee book. |
 | `KpfOrderMatchBehindFee.sil` | 3,317 | KpfOrderMatchBehindFee is KpfOrderMatchBehind of a fee book: two crossing orders of tag 32 whose terms are 210 bytes, the 201 and a signed fee k, make a position of one futures leg with a holding fee, a side or both behind a reserve. |
 | `KpfBiAnswerPriceHoldingFeeBehind.sil` | 1,740 | KpfBiAnswerPriceHoldingFeeBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve, whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfResApplyLeftFeeBilateral.sil` | 8,227 | KpfResApplyLeftFeeBilateral applies a note of a position of 249 bytes with a holding fee to the reserve behind one of its sides. |

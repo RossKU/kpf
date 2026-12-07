@@ -60,12 +60,27 @@ pub fn reserve_open_bilateral(lib: &[u8; 32], anchor: &Anchor, script: &LibScrip
 }
 
 /// `KpfOrderPlaceBehind.place`: the owner places `o` through a bilateral anchor. Output 0 the order, 1 the copy, 2 the
-/// anchor again. The model's checks are not asked here: what the script refuses is refused when it is run.
-pub fn place_behind(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &EitherOrder, p: Payer) -> Result<OBuilt> {
+/// anchor again. `terms` are the order's terms whole (201 bytes, 210 of a fee book): an order that names a reserve shows
+/// them, so that anyone reads at once what it may be matched at (docs/RESEARCH-RESERVE-EXPOSURE.md); another shows
+/// their hash, and `terms` are not read. The model's other checks are not asked here: what the script refuses is
+/// refused when it is run.
+pub fn place_behind(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &EitherOrder, terms: &[u8], p: Payer) -> Result<OBuilt> {
+    if !o.behind() {
+        return place_behind_shown(lib, anchor, script, o, &o.tpl, p);
+    }
+    if crate::committee::blake2b(terms) != o.tpl {
+        return invalid("an order behind a reserve shows its terms whole at its placement: the terms given are not the order's (its hash is of other terms)");
+    }
+    place_behind_shown(lib, anchor, script, o, terms, p)
+}
+
+/// `place_behind` showing `shown` as the terms (whole, or their hash) whatever the order is: nothing is checked here (a
+/// test's forgery: an order behind a reserve placed with its terms' hash alone).
+pub fn place_behind_shown(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &EitherOrder, shown: &[u8], p: Payer) -> Result<OBuilt> {
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, anchor, &crate::bilateral::anchor_bilateral_hash(), 1, 0, "bilateral anchor", 0)?;
     let mut args = head(0);
-    args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
+    args.extend([bv(shown.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
     args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
     args.push(Arg::Sig(o.owner));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderPlaceBehind", "place", args)?;
@@ -121,6 +136,7 @@ pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrd
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
+    exposed_both(&tpl.t, long, short)?;
     let leg = tpl.leg(n, x);
     let ra = a.map(|r| take(&r.reserve.s, crate::cross::SIDE_A, &leg, r.row)).transpose()?;
     let rb = b.map(|r| take(&r.reserve.s, crate::cross::SIDE_B, &leg, r.row)).transpose()?;
@@ -138,6 +154,7 @@ pub fn match_behind_fee(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<EitherOrder>
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
+    exposed_both(&ft.terms.t, long, short)?;
     let leg = ft.terms.leg(n, x);
     let f = m.position.x.fee_of(0);
     let ra = a.map(|r| take_fee(&r.reserve.s, crate::cross::SIDE_A, &leg, f.as_ref(), r.row)).transpose()?;
@@ -155,6 +172,7 @@ pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<Ei
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
+    exposed_both(&tpl.t, long, short)?;
     let leg = tpl.leg(n, x);
     let ra = a.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_A, &leg, None, r.row, add_a)).transpose()?;
     let rb = b.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_B, &leg, None, r.row, add_b)).transpose()?;
@@ -162,7 +180,14 @@ pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<Ei
     Ok((built, MatchedBehind { m, a: ra, b: rb }))
 }
 
-/// The same with the terms' bytes and what is written as given (a test's forgeries): nothing is checked here.
+/// The exposure rule's checks of each order behind a reserve (`EitherOrder::exposed`), at its landing.
+fn exposed_both(t: &crate::cross::XTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>) -> Result<()> {
+    long.s.exposed(t, long.daa as i64)?;
+    short.s.exposed(t, short.daa as i64)
+}
+
+/// The same with the terms' bytes and what is written as given (a test's forgeries): nothing is checked here. The lock
+/// time is the first DAA each take may land at (`takeable_from`: its order rested, its reserve quiet).
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, m: &EitherMatched, ra: Option<&Reserve>, rb: Option<&Reserve>, p: Payer) -> Result<OBuilt> {
     match_built(lib, tpl, long, short, a, b, script, n, x, m, ra, rb, None, p)
@@ -188,6 +213,9 @@ pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short:
     let mut copies = vec![(2usize, script.clone(), lid)];
     for (side, r, jo, order) in [(1i64, a, 0i64, &long.s), (2, b, 1, &short.s)] {
         let Some(r) = r else { continue };
+        // (The exposure rule: the take lands no sooner than its order's rest and its reserve's quiet.)
+        let landed = if side == 1 { long.daa } else { short.daa };
+        d.lock(takeable_from(landed as i64, r.reserve.daa as i64).max(0) as u64);
         let k = 1 + 2 * copies.len();
         slot_in(&mut d, lib, r.reserve, &r.reserve.s.hash(), k as i64 + 1, 0, "reserve", 0)?;
         let who: Vec<u8> = [k as i64; 3].iter().flat_map(|w| sm8(*w)).collect();

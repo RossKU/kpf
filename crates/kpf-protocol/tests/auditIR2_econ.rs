@@ -260,7 +260,7 @@ fn open(w: &W, owner: &Keypair, held: i64, n: u32) -> Opened {
 /// `margin`. Min fill nothing (the tool's default), no counter margin asked beyond the maintenance.
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
     EitherOrder {
-        tpl: w.tpl().hash(),
+        tpl: known(w.tpl().bytes()),
         owner: xk(owner),
         sid: r.map(|o| o.r.s.sid).unwrap_or(NONE),
         direction: way + TAKES_BEHIND,
@@ -275,11 +275,28 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
     }
 }
 
+
+// (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: an order behind a reserve shows its terms whole at its
+// placement. The terms of each order this file makes, kept by their hash.)
+thread_local! {
+    static TERMS: std::cell::RefCell<std::collections::HashMap<[u8; 32], Vec<u8>>> = std::cell::RefCell::new(Default::default());
+}
+/// The hash of the terms `b`, kept so that a placement shows them.
+fn known(b: Vec<u8>) -> [u8; 32] {
+    let h = kpf_protocol::committee::blake2b(&b);
+    TERMS.with(|m| m.borrow_mut().insert(h, b));
+    h
+}
+/// The terms of the hash `h`, whole where this file made them.
+fn shown(h: &[u8; 32]) -> Vec<u8> {
+    TERMS.with(|m| m.borrow().get(h).cloned()).unwrap_or_else(|| h.to_vec())
+}
+
 fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -593,7 +610,10 @@ fn e2_an_honest_winner_posts_the_larger_bond_and_has_it_back() {
 /// whole by the level. As built A was paid 1.6 KAS of its 30 (C 100); now A 30, C 71.6. The owner's worst (P4 of
 /// the design page: B's order long 1 unit at 1,900, C short with 95 KAS, the floor 95 taking all R holds free) leaves
 /// A 5.08: its floor and its share by floor (0.08, a part below a note's least that A's key takes), C 96.52. Without
-/// the colluder A is paid 30 KAS.
+/// the colluder A is paid 30 KAS. Under the exposure rule (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the exposure
+/// rule") C's match is taken only 600 DAA after B's order landed, in the clear (its lock time), and only where no other
+/// taker's match lands first: this test runs the history where C is first. `exposure.rs` runs the one where a rival is
+/// (`x_ir2_3_drain_goes_to_the_first_taker`: the rival 71.6, C nothing, A 30) and where A's own loop takes it.
 #[test]
 fn ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie() {
     let w = world();

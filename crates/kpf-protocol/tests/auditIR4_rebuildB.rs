@@ -263,7 +263,7 @@ fn open(w: &W, owner: &Keypair, held: i64, n: u32) -> Opened {
 /// `margin`. Min fill nothing (the tool's default), no counter margin asked beyond the maintenance.
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
     EitherOrder {
-        tpl: w.tpl().hash(),
+        tpl: known(w.tpl().bytes()),
         owner: xk(owner),
         sid: r.map(|o| o.r.s.sid).unwrap_or(NONE),
         direction: way + TAKES_BEHIND,
@@ -278,11 +278,28 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
     }
 }
 
+
+// (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: an order behind a reserve shows its terms whole at its
+// placement. The terms of each order this file makes, kept by their hash.)
+thread_local! {
+    static TERMS: std::cell::RefCell<std::collections::HashMap<[u8; 32], Vec<u8>>> = std::cell::RefCell::new(Default::default());
+}
+/// The hash of the terms `b`, kept so that a placement shows them.
+fn known(b: Vec<u8>) -> [u8; 32] {
+    let h = kpf_protocol::committee::blake2b(&b);
+    TERMS.with(|m| m.borrow_mut().insert(h, b));
+    h
+}
+/// The terms of the hash `h`, whole where this file made them.
+fn shown(h: &[u8; 32]) -> Vec<u8> {
+    TERMS.with(|m| m.borrow().get(h).cloned()).unwrap_or_else(|| h.to_vec())
+}
+
 fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -399,7 +416,7 @@ fn tpl2(w: &W) -> BilateralTerms {
 
 /// `order` of the book `tpl`.
 fn order_in(tpl: &BilateralTerms, o: EitherOrder) -> EitherOrder {
-    EitherOrder { tpl: tpl.hash(), ..o }
+    EitherOrder { tpl: known(tpl.bytes()), ..o }
 }
 
 /// A match of the book `tpl`, each side behind taken into the row given of its reserve (`enter` takes row 0).

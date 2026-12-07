@@ -335,7 +335,7 @@ fn open(w: &W, owner: &Keypair, held: i64, n: u32) -> Opened {
 #[allow(clippy::too_many_arguments)]
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64, takes: bool) -> EitherOrder {
     EitherOrder {
-        tpl: w.tpl().hash(),
+        tpl: known(w.tpl().bytes()),
         owner: xk(owner),
         sid: r.map(|o| o.r.s.sid).unwrap_or(NONE),
         direction: way + if takes { TAKES_BEHIND } else { 0 },
@@ -350,11 +350,28 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
     }
 }
 
+
+// (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: an order behind a reserve shows its terms whole at its
+// placement. The terms of each order this file makes, kept by their hash.)
+thread_local! {
+    static TERMS: std::cell::RefCell<std::collections::HashMap<[u8; 32], Vec<u8>>> = std::cell::RefCell::new(Default::default());
+}
+/// The hash of the terms `b`, kept so that a placement shows them.
+fn known(b: Vec<u8>) -> [u8; 32] {
+    let h = kpf_protocol::committee::blake2b(&b);
+    TERMS.with(|m| m.borrow_mut().insert(h, b));
+    h
+}
+/// The terms of the hash `h`, whole where this file made them.
+fn shown(h: &[u8; 32]) -> Vec<u8> {
+    TERMS.with(|m| m.borrow().get(h).cloned()).unwrap_or_else(|| h.to_vec())
+}
+
 fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok(&format!("an order placed ({} {} {} {})", n, o.direction, o.left, o.margin), &b, &w.keys);
     w.note_stack("KpfOrderPlaceBehind", &sg, 1);
     find(w, &sg, &o.hash(), *o, 6_000)
@@ -668,7 +685,7 @@ fn forms_apart() {
     let o = EitherOrder { direction: 1, ..long.s };
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(410), daa: 6_000 };
     let f = coin(&w.a, 410);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), &o, w.payer(&w.a, &f)).unwrap();
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), &o, &shown(&o.tpl), w.payer(&w.a, &f)).unwrap();
     refused_at("a side in the position of direction 1 at its placement", &b, &w.keys, 1);
 }
 
@@ -897,7 +914,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_499), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_656), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_095)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_603), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_756), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_095)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1192,7 +1209,7 @@ fn fee_takes(w: &W) -> (LibScript, LibScript) {
 /// An order of the fee book `k`, landed at `daa` (its clock's part).
 #[allow(clippy::too_many_arguments)]
 fn place_fee(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64, k: i64, n: u32, daa: u64) -> OLive<EitherOrder> {
-    let o = EitherOrder { tpl: ft(w, k).hash(), ..order(w, owner, r, way, units, limit, margin, true) };
+    let o = EitherOrder { tpl: known(ft(w, k).bytes()), ..order(w, owner, r, way, units, limit, margin, true) };
     OLive { daa, ..place(w, &o, n) }
 }
 
@@ -2168,7 +2185,7 @@ fn legs_of_several_markets() {
     let m2 = CMarket::testnet(w.cid.as_bytes(), [0xc1; 32]);
     let t2 = BilateralTerms { market: m2.id(), price_max: m2.p.price_max, ..w.tpl() };
     let marked = |o: EitherOrder| EitherOrder { direction: o.direction + 10, ..o };
-    let in2 = |o: EitherOrder| EitherOrder { tpl: t2.hash(), ..o };
+    let in2 = |o: EitherOrder| EitherOrder { tpl: known(t2.bytes()), ..o };
     let mut r = open(&w, &w.a, 300 * KAS, 9_400);
     // The first market: A long 10 at 10 behind its reserve, B short in the position with 60 KAS.
     let long = place(&w, &marked(order(&w, &w.a, Some(&r), 1, n, P10, 0, false)), 9_401);
