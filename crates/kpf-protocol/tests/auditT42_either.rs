@@ -359,6 +359,8 @@ fn t42_1_a_first_entry_of_a_market_no_row_has_hides_a_false_price() {
 /// KAS) is short 10 at 10 in X against B in the position, and long one sub-unit in Y against C (a resting order of A's of
 /// min fill nothing). At 13 KAS in X B closes; its note asks 30 KAS of R's 12.8 and calls it. A stranger closes C's dust
 /// position at its own price in Y; its note leaves R's row of Y; R's rows are empty and B's claim is paid its share.
+/// Rebuild D: B's note pays the leg's floor (5 KAS) at once and the rest, 25 KAS, is B's claim (was nothing paid and
+/// 30 KAS); the dust leg's floor is nothing.
 #[test]
 fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
     let w = world();
@@ -380,7 +382,7 @@ fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
     let (live, _, en) = stated(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], 4_707);
     let note = applied(&w, &live, &en, 4_708);
     let (s1, a1, rl) = apply_e(&w, &rs, &note, &e1.pos.s.x.legs, 4_709);
-    assert_eq!((a1.paid, rl.s.called), (0, CALLED), "B's note calls R, its dust row read by nobody");
+    assert_eq!((a1.paid, rl.s.called, rl.s.owed), (5 * KAS, CALLED, 25 * KAS), "B's note calls R, its dust row read by nobody: the leg's floor paid at once, the rest a claim");
     let (claim, _) = a1.claim.unwrap();
     let claim = find(&w, &s1, &claim.hash(), claim, 6_900);
     let fs = coin(&w.f, 4_710);
@@ -402,7 +404,8 @@ fn t42_2_a_dust_leg_in_a_later_market_keeps_a_reserve_from_any_call() {
 /// against B in the position; at 13 B closes. R's owner disputes the close's price: B, the stater, answers it with the
 /// committee's price of 13, RIGHT; the close stands, is applied, and its note calls R. What stays (the paper's "Unsafe
 /// as built"): a price unanswered within the dispute period lapses, as for every end, and the loop answers rows, not
-/// prices.
+/// prices. Rebuild D: the note pays the leg's floor (5 KAS) at once and R owes the rest, 25 KAS (was nothing paid and
+/// 30 KAS owed).
 #[test]
 fn t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner() {
     let w = world();
@@ -419,7 +422,7 @@ fn t42_3_a_right_call_disputed_at_its_price_lapses_for_the_owner() {
     let again = find(&w, &sa, &live.s.again().hash(), live.s.again(), LANDED);
     let note = applied(&w, &again, &en, 4_804);
     let (_, a, rl) = apply_e(&w, &rb, &note, &e.pos.s.x.legs, 4_805);
-    assert_eq!((a.paid, rl.s.called, rl.s.owed), (0, CALLED, 30 * KAS), "R called by the note, nothing paid first");
+    assert_eq!((a.paid, rl.s.called, rl.s.owed), (5 * KAS, CALLED, 25 * KAS), "R called by the note, the leg's floor paid first");
 }
 
 // ---------------------------------------------------------------- B: the payers' row map

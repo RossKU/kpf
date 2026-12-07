@@ -14,8 +14,8 @@ Part A), but the forms are still three families of scripts: both margins in the 
 183 bytes), a side always behind a reserve (a reserve-backed position of 171), and a switch a side (a position of
 249 bytes, each side in the position or behind a reserve of its own, in three cells: A behind, B behind, both). They
 stand in two libraries, each with its own registry: `library create` writes the reserve-backed form's 75 scripts,
-`library create --form bilateral` the 123 (the 75 of the default library, the 19 of both margins in the position
-and the 29 of a switch a side) and a bilateral registry, which has no fee pool. `--reserve FILE` of `buy` and `sell`
+`library create --form bilateral` the 122 (the 75 of the default library, the 19 of both margins in the position
+and the 28 of a switch a side) and a bilateral registry, which has no fee pool. `--reserve FILE` of `buy` and `sell`
 means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral registry, and the other side's
 reserve where it is of the reserve-backed form's registry. A holding fee is built in all three forms, paid by either
 side (`--fee-bps N`: what this side pays a day, below zero what it is paid): on a bilateral position as
@@ -116,13 +116,14 @@ qualifiers: `Behind` (a side of a position of 249 bytes is behind a reserve), `L
 `Bilateral` (of a bilateral registry: a reserve of the 249 form, as `KpfResOpenBilateral`; or the offer of a bilateral
 position, as `KpfOfferPlaceBilateral`), `HoldingFee` and `Fee` (a holding fee), `Called` (of a called reserve), `Many`
 (two to six legs), `OneLeg` and `Option`. The Map of `contracts/README.md` names every script once, with its size. The
-29 of the 249 form, by what they do:
+28 of the 249 form, by what they do:
 
-- **A reserve:** `KpfResOpenBilateral` (opens it through an anchor); `KpfResTakeLeg`, `KpfResTakeLegFee` and
-  `KpfResTakeHandOver` (put a leg into its ledger: an entry, an entry with a holding fee, a hand-over);
+- **A reserve:** `KpfResOpenBilateral` (opens it through an anchor); `KpfResTakeLeg` and `KpfResTakeLegFee` (put a leg
+  and its floor into its ledger: an entry, an entry with a holding fee; `KpfResTakeHandOver`, a hand-over into a
+  newcomer's reserve, is retired by rebuild D);
   `KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral` and `KpfResApplyLeftFeeBilateral` (apply the ledger note of
   one leg, of several legs, of a leg with a holding fee; a note the reserve cannot pay calls it); `KpfResWithdrawBilateral`
-  (its owner withdraws; `back`); `KpfResCallPayBilateral` (a claim of a called reserve is paid its share).
+  (its owner withdraws; `back`); `KpfResCallPayBilateral` (a claim of a called reserve is paid as due: its ask, or the level times its floor).
 - **Orders:** `KpfOrderPlaceBehind`, `KpfOrderCancelBehind`, `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee` (the match
   of a fee book).
 - **Ends:** `KpfBiStateBehind` and `KpfBiStateLegsBehind` (state a liquidation or a close); `KpfBiAnswerCloseBehind` and
@@ -198,7 +199,7 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   many positions an order of a side behind may make, 1 KAS each; 1 by default), `--market-only` (an order of tag 32
   carries the mark unless this is given, so that its position may merge across markets), `--prices X,Y,...` (one price a
   leg, each its market's at the statement's time, in place of `--price`), `--take` (a copy of the script that takes a
-  leg into the reserve's ledger: `KpfResTakeLeg`, `KpfResTakeLegFee` or `KpfResTakeHandOver`), `--bond-bps` (of
+  leg into the reserve's ledger: `KpfResTakeLeg` or `KpfResTakeLegFee`), `--bond-bps` (of
   `reserve open`: the bond rate of its positions, 1,000 by default) and `--paid` (see above). `--forgo` of `reserve
   withdraw` (its owner writes off what claims owe its reserve) is removed by the founder's decision of 7 December 2026
   (`DESIGN-IR-CORRECTIONS.md`, section 7, "Decided"): a reserve's owner may withdraw while claims owe its reserve, and

@@ -4,11 +4,17 @@ pragma silverscript ^0.1.0;
 // is KpfBiCloseBoth of that form. The two signatures cover every output, so the
 // position is paid out as the two agreed. What is written under its id is the
 // one note an end writes, so that the leg leaves each reserve behind a side.
+// The note asks the reserve behind its side nothing: a close by both moves
+// only what the position itself holds, and a gain a reserve owes goes by a
+// statement, whose price anyone may dispute. Otherwise two signers, entered
+// at the market, could take a reserve's free coins in rounds with no price
+// (docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/RESEARCH-RESERVE-EXPOSURE.md,
+// section 4, F1).
 //
 // Entries:
 //   close(who, ageb, slotLen, fixed, moving, form, ns, asked, sa, sb)
 //       A signs (sa) and B signs (sb), each the whole transaction. The note is
-//       of the side `ns`, which is behind, asking `asked`, nothing or more. Its
+//       of the side `ns`, which is behind, asking `asked`, which is nothing. Its
 //       reserve, root, payee and key are the position's, as an end's are.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
@@ -101,12 +107,12 @@ contract KpfBiCloseBothBehind(int init_version) {
         // The note. It is of the side `ns`, which is behind. Its reserve, its
         // root, its side, its payee and its key are the position's: the other
         // side's reserve, nothing where it is in the position, and the other
-        // side's key. What it asks is the two sides', nothing or more.
+        // side's key. It asks the reserve nothing.
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         require(ns == 1 || ns == 2);
         require(mv.slice(151 + 33 * ns, 183 + 33 * ns) != z32);
-        require(asked >= 0);
+        require(asked == 0);
         int o = 3 - ns;
         byte[32] note = blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * ns, 183 + 33 * ns) + i9(NOTE_BEHIND) + p33(byte[32](form.slice(90, 122))) + i9(ns) + mv.slice(150 + 33 * o, 183 + 33 * o) + mv.slice(33 * o - 33, 33 * o) + i9(asked));
 

@@ -306,9 +306,10 @@ fn apply(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, leg: Option<&kpf_p
 /// and `KpfResWithdrawBilateral` refuses one while the reserve owes.
 ///
 /// A's reserve (12 KAS) backs A short 10 at 10 against B long in the position, and A long 10 at 10 against C short in
-/// the position (20 KAS). At 13 KAS B closes: its note asks 30 KAS; applied, A's reserve pays what it holds and owes B
-/// a claim of the rest. C closes: its note brings C's 20 KAS into A's reserve. A's withdrawal is refused while it owes,
-/// the statement's twin is out of the library, and B's claim is paid from C's coins.
+/// the position (20 KAS). At 13 KAS B closes: its note asks 30 KAS; applied, A's reserve pays the leg's floor (5 KAS) at
+/// once and owes B a claim of the rest, 25 KAS (rebuild D; was nothing paid and a claim of 30 KAS). C closes: its note
+/// brings C's 20 KAS into A's reserve. A's withdrawal is refused while it owes, the statement's twin is out of the
+/// library, and B's claim is paid from C's coins.
 #[test]
 fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
     let w = world();
@@ -334,9 +335,9 @@ fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
     let (claim, _) = a1.claim.expect("a claim of the rest");
     assert_eq!(claim.key, xk(&w.b));
     let owed = claim.asked;
-    // (Since "The call, written again": the note it cannot pay calls A's reserve, nothing paid first, all 30 KAS a
-    // claim.)
-    assert!(owed == 30 * KAS && r1.s.owed == owed && a1.paid == 0 && r1.s.called != 0);
+    // (Since "The call, written again": the note it cannot pay calls A's reserve. Since rebuild D it pays the leg's
+    // floor, 5 KAS, at once, and the rest, 25 KAS, is a claim.)
+    assert_eq!((owed, r1.s.owed, a1.paid, r1.s.called), (25 * KAS, 25 * KAS, 5 * KAS, CALLED));
     // C closes at 13 (side B of P2, in the position): C's margin comes into A's reserve.
     let (note2, _, _) = end(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_B, p13, 3_914);
     let (_, _, r2) = apply(&w, &r1, &note2, Some(&leg), 3_916);
@@ -367,15 +368,27 @@ fn t39_1_a_withdrawal_stated_while_claims_are_owed() {
 /// `KpfStmtState` refuses a withdrawal stated on it (its dispute period is nothing: the same statement on the same
 /// reserve with a period of 600 is taken), and its twin is out of the library. (The second half, false sums, goes with
 /// it: `t39_2b` is gone.)
+///
+/// Rebuild D: a reserve of this form keeps its level at 36..69 (32 bytes of nothing as opened), where the 171 family
+/// keeps the root of its option rows, and that family's builder of a withdrawal (`thin_build::reserve_withdraw`) asks
+/// that root of an empty tree. So the control is the reserve with that family's empty tree and a period of 600; the
+/// same statement is then built by `thin_build::state_raw` on the reserve of this form, its own state shown (refused),
+/// and on the control with a period of nothing, its one difference (refused).
 #[test]
 fn t39_2_no_withdrawal_is_stated_on_this_form() {
     let w = world();
     let oa = open(&w, &w.a, 30 * KAS, 3_930);
     let f = coin(&w.a, 3_931);
-    let shown = OLive { s: Reserve { dispute_period: 600, ..oa.r.s }, ..oa.r.clone() };
-    let (b, _, _) = thb::reserve_withdraw(&w.lib, &shown, &w.script("KpfStmtState"), 10 * KAS, [P10, 0, 0, 0], T0, w.payer(&w.a, &f)).expect("a withdrawal stated of a reserve of 600 DAA");
+    let shown = OLive { s: Reserve { dispute_period: 600, root: Reserve::root_opened(), ..oa.r.s }, ..oa.r.clone() };
+    let (b, st, d) = thb::reserve_withdraw(&w.lib, &shown, &w.script("KpfStmtState"), 10 * KAS, [P10, 0, 0, 0], T0, w.payer(&w.a, &f)).expect("a withdrawal stated of a reserve of 600 DAA");
     ok("the same statement on a reserve with a dispute period of 600", &b, &w.keys);
-    refused_at("a withdrawal stated on a reserve of this form", &set_object(&w, &b, 0, &oa.r.s.hash()), &w.keys, 1);
+    let said = shown.s.traced(&d, false).expect("a trace").said();
+    for (what, r) in [("a withdrawal stated on a reserve of this form", oa.r.s), ("the same, of a period of nothing alone", Reserve { dispute_period: 0, ..shown.s })] {
+        let on = OLive { s: r, ..oa.r.clone() };
+        let st_r = Statement { position: r.hash(), dispute_period: r.dispute_period, ..st };
+        let b = thb::state_raw(&w.lib, &on, &r.fixed_hash(), &r.moving(), &st_r, &said, r.form(), &w.script("KpfStmtState"), w.payer(&w.a, &f)).expect("built");
+        refused_at(what, &b, &w.keys, 1);
+    }
     for n in ["KpfResStateBilateral", "KpfResVoidWithdrawBilateral"] {
         assert!(!tb::bilateral_lib_names().contains(&n) && w.scripts.iter().all(|s| s.s != n), "{n} is out of the library");
     }
@@ -546,22 +559,22 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (123 names with those of several legs, of the holding fee, of a hand-over and the
-/// pay of a called reserve; 132 copies at one copy each, four of the dispute and of KpfBiState since rebuild C) at 11 and
-/// 12 KAS a copy, with and without the fee pool of a committee,
-/// and with one script more (a third copy of `KpfResTakeLeg` standing for a 124th): its bytes and storage mass, against a
+/// Item 6: the genesis of the library (122 names with those of several legs, of the holding fee, of a hand-over and the
+/// pay of a called reserve, since rebuild D retired `KpfResTakeHandOver`; 131 copies at one copy each, four of the dispute
+/// and of KpfBiState since rebuild C) at 11 and 12 KAS a copy, with and without the fee pool of a committee,
+/// and with one script more (a third copy of `KpfResTakeLeg` standing for a 123rd): its bytes and storage mass, against a
 /// block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 123);
+    assert_eq!(names.len(), 122);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("123", &names, None), ("123 and a fee pool", &names, cmt), ("124 and a fee pool", &more, cmt), ("124", &more, None)] {
+    for (what, list, committee) in [("122", &names, None), ("122 and a fee pool", &names, cmt), ("123 and a fee pool", &more, cmt), ("123", &more, None)] {
         for value in [11i64, 12] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));

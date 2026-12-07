@@ -358,45 +358,57 @@ fn merged_book(w: &W, more: i64, k: u32) -> (OLive<Reserve>, Vec<(OLive<EitherNo
 
 /// IR5-2 (medium), the first door, refused. In the review's book (`merged_book`) cp0's note of two legs asks 30 KAS and
 /// is applied first. `KpfResApplyLeftManyBilateral` now reads the note's own move as the payer of one leg does: the rows
-/// R keeps on the legs' side, 20 units entered at 200 KAS, would ask 30 KAS at the note's move of 15 %, and R holds 5.32
-/// KAS free after the note. It pays nothing and calls R; cp1's and cp2's notes are claims too, and every claim is paid
-/// one share of what R holds, cp0's (two legs) twice cp1's. As built cp0 was paid 30 KAS whole, cp1 and cp2 3.46 each.
+/// R keeps on the legs' side, 20 units entered at 200 KAS, would ask 30 KAS at the note's move of 15 %, 20 beyond their
+/// floors, and R holds 0.32 KAS free after the note beyond its floors (10 KAS). It pays its legs' floors and calls R;
+/// cp1's and cp2's notes pay theirs and are claims too, and every claim is paid one share of what R holds by its floor,
+/// cp0's (two legs) twice cp1's. As built cp0 was paid 30 KAS whole, cp1 and cp2 3.46 each. Rebuild D: R holds 5 KAS
+/// beyond its gate (39.52 KAS), so that the note asks no more than R holds free beyond its floors and its own move
+/// alone calls R; each note pays its floors at once (10, 5, 5 KAS; nothing before) and the claims (20, 10, 10) are paid
+/// 10.96, 5.48 and 5.48 KAS: cp0 20.96 in all, cp1 and cp2 10.48 each.
 #[test]
 fn ir5_2_a_merged_note_of_two_legs_takes_one_share_refused() {
     let w = world();
-    let (rl, notes) = merged_book(&w, 0, 12_000);
+    let (rl, notes) = merged_book(&w, 5 * KAS, 12_000);
     let (note, legs) = &notes[0];
-    // The model: after both legs leave and the note's coins come in, its own move calls R.
+    // The model: after both legs leave, their floors with them, and the note's coins come in, its own move calls R,
+    // though it asks no more than R holds free beyond its floors.
     let mut left = rl.s;
     for l in legs {
         left = leave(&left, SIDE_B, l).unwrap().0;
     }
     let came = note.value as i64 - NOTE_LEAST;
-    assert!(own_move_calls_legs(&Reserve { held: left.held + came, ..left }, SIDE_B, legs, note.s.asked), "the note of two legs is called by its own move");
+    let left = Reserve { held: left.held + came, ..left }.with_floors(rl.s.floors() - floors_out(&rl.s.t, SIDE_B, legs, &[]).unwrap());
+    assert_eq!((left.held, left.floors()), (4_032_000_000, 10 * KAS), "R holds 40.32 KAS after the note's coins, 10 of floors");
+    assert!(note.s.asked <= left.held - left.owed - left.floors(), "the note asks no more than R holds free beyond its floors");
+    assert!(own_move_calls_legs(&left, SIDE_B, legs, note.s.asked), "the note of two legs is called by its own move");
     let (sg, a, rc) = apply_e(&w, &rl, note, legs, 12_050);
     let most = stack::deepest("KpfResApplyLeftManyBilateral (a note of two legs whose own move calls its reserve)", &sg);
-    assert_eq!((a.paid, rc.s.called), (0, CALLED), "the note of two legs pays nothing and calls R");
+    assert_eq!((a.paid, rc.s.called), (10 * KAS, CALLED), "the note of two legs pays its legs' floors at once and calls R");
     let (c0, _) = a.claim.expect("its claim");
+    assert_eq!(c0.asked, 20 * KAS, "the rest a claim");
     let mut claims = vec![find(&w, &sg, &c0.hash(), c0, 7_300)];
     let (paid, more, rc) = apply_all(&w, rc, &notes[1..], 12_051);
-    assert_eq!(paid, vec![0, 0], "cp1's and cp2's notes are claims of the called reserve");
+    assert_eq!(paid, vec![5 * KAS, 5 * KAS], "cp1's and cp2's notes pay their floors and are claims of the called reserve");
     claims.extend(more);
-    assert_eq!((rc.s.owed, rc.s.called), (60 * KAS, CALLED));
+    assert_eq!((rc.s.owed, rc.s.called, rc.s.floors()), (40 * KAS, CALLED, 0));
     let pool = rc.s.held;
+    assert_eq!(pool, 2_192_000_000, "R holds 21.92 KAS for 40 of claims");
     let (shares, _) = share_all(&w, rc, &claims, 12_060);
     assert_eq!(shares[1], shares[2], "cp1 and cp2 alike");
     assert!((shares[0] - 2 * shares[1]).abs() <= 2, "cp0's two legs twice one leg's share: {shares:?}");
     assert!(shares.iter().sum::<i64>() <= pool && pool - shares.iter().sum::<i64>() <= 3, "every claim one share of all R holds");
-    assert_eq!(shares[1], (15 * KAS as i128 * pool as i128 / (60 * KAS) as i128) as i64, "one share of {} KAS over 60", kas(pool));
-    println!("IR5-2 (merge) refused: cp0's note of two legs calls R (stack {most}); shares {} KAS for cp0, {} for cp1 and for cp2 (as built 30 whole, 3.46, 3.46)", kas(shares[0]), kas(shares[1]));
+    assert_eq!(shares, vec![1_096_000_000, 548_000_000, 548_000_000], "one share of {} KAS by floor, 10 of 20 and 5 each", kas(pool));
+    println!("IR5-2 (merge) refused: cp0's note of two legs calls R (stack {most}); cp0 paid 10 + {} KAS, cp1 and cp2 5 + {} each (as built 30 whole, 3.46, 3.46)", kas(shares[0]), kas(shares[1]));
 }
 
 /// IR5-2 (medium), the second door, refused. R (B's) at its gate for four legs of 100 KAS (34.52 KAS), short against cp0
 /// and cp1 in a first market and cp2 and cp3 in a second, each long 10 at 10. Both markets move 15 % the wrong way for
 /// R. cp0's note is applied first: the rows R keeps on its side, 10 units of the first market and 20 of the second,
-/// entered at 300 KAS, would ask 45 KAS at its move; R holds 20.32 free after it. It pays nothing and calls R: every
-/// note is a claim, and each of the four is paid one share, 9.43 KAS (62.87 %). As built the first market's two notes
-/// were paid 15 KAS whole and the second's 3.86 each.
+/// entered at 300 KAS, would ask 45 KAS at its move, 30 beyond their floors; R holds 5.32 free after it beyond its
+/// floors (15 KAS). It pays its floor and calls R: every note is a claim, and each of the four is paid 9.43 KAS (62.87 %)
+/// in all. As built the first market's two notes were paid 15 KAS whole and the second's 3.86 each. Rebuild D: each
+/// note pays its leg's floor (5 KAS) at once and its claim (10 KAS) is paid one share by floor, 4.43 KAS (before: nothing
+/// at once and a share of 9.43); R holds 17.72 KAS for the claims (37.72 before).
 #[test]
 fn ir5_2_notes_of_another_markets_row_take_one_share_refused() {
     let w = world();
@@ -427,21 +439,22 @@ fn ir5_2_notes_of_another_markets_row_take_one_share_refused() {
     }
     let (sg, a, rc) = apply_e(&w, &rl, &notes[0].0, &notes[0].1, 12_150);
     let most = stack::deepest("KpfResApplyLeftBilateral (a note whose move, taken by its reserve's other market, calls it)", &sg);
-    assert_eq!((a.paid, rc.s.called), (0, CALLED), "the first market's first note calls R");
+    assert_eq!((a.paid, rc.s.called), (5 * KAS, CALLED), "the first market's first note pays its floor and calls R");
     let (c0, _) = a.claim.expect("its claim");
     let mut claims = vec![find(&w, &sg, &c0.hash(), c0, 7_300)];
     let (paid, more, rc) = apply_all(&w, rc, &notes[1..], 12_151);
-    assert_eq!(paid, vec![0, 0, 0], "every note a claim");
+    assert_eq!(paid, vec![5 * KAS; 3], "every note pays its floor and is a claim");
     claims.extend(more);
-    assert_eq!(rc.s.held, gate + 4 * 80_000_000, "R holds 37.72 KAS");
+    assert_eq!((rc.s.held, rc.s.owed), (gate + 4 * 80_000_000 - 20 * KAS, 40 * KAS), "R holds 17.72 KAS for 40 of claims");
     let (shares, _) = share_all(&w, rc, &claims, 12_160);
-    assert_eq!(shares, vec![943_000_000; 4], "one share each: 9.43 KAS, whatever the market");
-    println!("IR5-2 (rows) refused: the first note calls R (stack {most}); each of the four claims, of two markets, paid {} KAS (as built 15, 15, 3.86, 3.86)", kas(shares[0]));
+    assert_eq!(shares, vec![443_000_000; 4], "one share each: 4.43 KAS, whatever the market");
+    println!("IR5-2 (rows) refused: the first note calls R (stack {most}); each of the four sides, of two markets, paid 5 + {} KAS (as built 15, 15, 3.86, 3.86)", kas(shares[0]));
 }
 
 /// IR5-2, the honest path: a reserve that can pay. The review's merged book with R holding 60 KAS more than its gate
-/// (94.52 KAS): cp0's note of two legs asks 30 KAS, and R would still hold 65.32 KAS free, more than the 30 its other
-/// legs would ask at that move: paid whole, then cp1's and cp2's, and R is never called.
+/// (94.52 KAS): cp0's note of two legs asks 30 KAS, and R would still hold 55.32 KAS free beyond its floors (rebuild D:
+/// 10 KAS), more than the 20 its other legs would ask at that move beyond theirs: paid whole, then cp1's and cp2's, and
+/// R is never called.
 #[test]
 fn checked_a_note_of_two_legs_of_a_reserve_that_can_pay_is_paid_whole() {
     let w = world();
@@ -455,13 +468,15 @@ fn checked_a_note_of_two_legs_of_a_reserve_that_can_pay_is_paid_whole() {
     println!("checked: a reserve that can pay pays a note of two legs whole (stack {most}), then the rest; R holds {} KAS after", kas(rc.s.held));
 }
 
-/// IR5-2, a reserve hedged across markets, and what the rule costs one that is not. R (B's) at its gate for two legs of
-/// 100 KAS (17.26 KAS): short 10 at 10 against cp0 in a first market, and in a second market long 10 at 10 against cp1
-/// (hedged) or short 10 at 10 against cp1 (not). The first market moves 15 % the wrong way for R: cp0's note asks 15 KAS
-/// and R would hold 3.06 KAS free after it. Hedged, the second market's row is on the other side and is not counted:
-/// paid whole. Not hedged, the second market's row would ask 15 KAS more at that move: the note calls R, which could
-/// pay it (the second market has not moved). Anyone then brings R back before any share, and the claim is paid whole:
-/// the limit told before signing.
+/// IR5-2, a reserve hedged across markets, and what the rule costs one that is not. R (B's) holds 20 KAS, beyond its
+/// gate for two legs of 100 KAS (17.26 KAS): short 10 at 10 against cp0 in a first market, and in a second market long 10
+/// at 10 against cp1 (hedged) or short 10 at 10 against cp1 (not). The first market moves 15 % the wrong way for R: cp0's
+/// note asks 15 KAS and R would hold 0.8 KAS free after it beyond the floor of its other leg (5 KAS). Hedged, the second
+/// market's row is on the other side and is not counted: paid whole. Not hedged, the second market's row would ask 15
+/// KAS more at that move, 10 beyond its floor: the note calls R, which could pay it (the second market has not moved).
+/// Anyone then brings R back before any share, and the claim is paid whole: the limit told before signing. Rebuild D: R
+/// holds 20 KAS (its gate, 17.26, before), so that hedged it pays the note beyond its other leg's floor; not hedged, the
+/// note pays its floor (5 KAS) at once and the claim, 10 KAS (15 before), is paid whole once R is back.
 #[test]
 fn checked_a_reserve_hedged_across_markets_pays_whole() {
     let w = world();
@@ -469,7 +484,7 @@ fn checked_a_reserve_hedged_across_markets_pays_whole() {
     let gate = 2 * 863_000_000;
     let (t1, t2) = (w.tpl(), tpl2(&w));
     for (k, hedged) in [(12_600u32, true), (12_700u32, false)] {
-        let r0 = open(&w, &w.b, gate, k);
+        let r0 = open(&w, &w.b, 20 * KAS, k);
         let long = place(&w, &order(&t1, &w.cp[0], None, 1, n, P10, 10 * KAS), k + 1);
         let short = place(&w, &order(&t1, &w.b, Some(&r0), 2, n, P10, 0), k + 2);
         let e1 = enter_at(&w, &t1, &long, &short, None, Some((&r0, 0)), n, P10, k + 3);
@@ -483,7 +498,8 @@ fn checked_a_reserve_hedged_across_markets_pays_whole() {
             let short = place(&w, &order(&t2, &w.b, Some(&r1), 2, n, P10, 0), k + 5);
             enter_at(&w, &t2, &long, &short, None, Some((&r1, 1)), n, P10, k + 6).rb.unwrap()
         };
-        assert_eq!((r2.s.rows[1].net, r2.s.held), (if hedged { n } else { -n }, gate));
+        assert!(rows_need(&r2.s).is_some_and(|g| g <= 20 * KAS) && gate <= 20 * KAS, "R holds its gate for two legs");
+        assert_eq!((r2.s.rows[1].net, r2.s.held, r2.s.floors()), (if hedged { n } else { -n }, 20 * KAS, 10 * KAS));
         let (_, live, en, r3) = stated_shown(&w, &e1.pos, &r2, KIND_POSITION_CLOSE, SIDE_A, &[P11_5], T0, k + 7);
         let (_, note) = applied(&w, &live, &en, k + 8);
         assert_eq!(note.s.asked, 15 * KAS);
@@ -492,7 +508,7 @@ fn checked_a_reserve_hedged_across_markets_pays_whole() {
             assert_eq!((a.paid, r4.s.called), (15 * KAS, 0), "hedged: paid whole");
             assert_eq!(paid_to(&sg, &xk(&w.cp[0])), 15 * KAS);
         } else {
-            assert_eq!((a.paid, r4.s.called), (0, CALLED), "not hedged: the second market's row counted at the first's move");
+            assert_eq!((a.paid, r4.s.called), (5 * KAS, CALLED), "not hedged: the second market's row counted at the first's move; the note pays its floor");
             assert!(brought_back(&r4.s).is_ok(), "R holds what its claim asks and no share was paid");
             let fb = coin(&w.f, k + 10);
             let (bb, back) = eb::back_behind(&w.lib, &r4, &w.script("KpfResWithdrawBilateral"), w.payer(&w.f, &fb)).expect("brought back");
@@ -502,7 +518,7 @@ fn checked_a_reserve_hedged_across_markets_pays_whole() {
             let (c, _) = a.claim.expect("the claim");
             let cl = find(&w, &sg, &c.hash(), c, 7_300);
             let (csg, ca, _) = apply_e(&w, &r5, &cl, &[], k + 11);
-            assert_eq!((ca.paid, paid_to(&csg, &xk(&w.cp[0]))), (15 * KAS, 15 * KAS), "the claim paid whole once R is back");
+            assert_eq!((ca.paid, paid_to(&csg, &xk(&w.cp[0]))), (10 * KAS, 10 * KAS), "the claim paid whole once R is back: cp0 has its 15 KAS");
         }
     }
     println!("checked: a reserve hedged across markets pays the note whole; one short in both is called by one market's move, brought back by anyone, and the claim paid whole");

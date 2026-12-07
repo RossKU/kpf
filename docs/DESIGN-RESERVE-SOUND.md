@@ -945,3 +945,126 @@ Each says, in everyday words, what changes and what it costs. The recommendation
    about 60,000 of 100,000 transient (e).
 5. The share of honest takes judged off in practice, which decides question 9.
 6. Whether R''s free coins are there to pay a stake when the facing side is behind R' (5.4): nothing makes them be.
+
+---
+
+## As built, rebuild D (7 December 2026)
+
+Built at branch `review/2026-12-07` from `b991d98`, in the working tree; not committed, not sent to a node. Rebuild D
+only: no window, no entry time, no mark, no price read at entry (step 4 is not built). The founder's defaults of
+section 13 are taken. Marks as above: **(m)** measured by the tests named.
+
+### What was built, script by script
+
+Bytes are `contracts/artifacts/either/manifest.json`'s before (`b991d98`) and after; stacks are the deepest the tests
+measured (`auditIR7_rebuildD.rs` prints them), of 244.
+
+| Script | Rule | Bytes | Stack | 6.1's four-times column |
+|---|---|---|---|---|
+| `KpfResOpenBilateral` | the ledger's 36..69 written `0x20` and 32 zero bytes, not the option rows' root | 802 to 771 | 45 | within |
+| `KpfResTakeLeg` | the leg's floor `up(w, max(mmr, 500))` into `F` (ledger 19..27); coins the output holds beyond the input counted in what R holds; `held - owed >= F` beside the rows' gate, a hedge too | 3,365 to 3,499 | 163 to 166 | +134 of +600 |
+| `KpfResTakeLegFee` | the same, the floor with thirty days of a fee R pays | 3,517 to 3,656 | 170 | +139 of +640 |
+| `KpfResApplyLeftBilateral` | each leg's floor (rounded down) off `F`, `F` nothing where the rows empty; the floor paid at once, called or not; the whole ask only where R, not called, holds it beyond its floors and claims and the move rule passes with each row counted beyond its floors (`x` at the floor's rate taken off); the rest a claim whose root holds its floor, its mark and the call count, counted whole at its writing where the level covers it (`Cr`) or its floor into `Eu`; a claim outside a call paid at most `held - F`, leaving `Cr` | 3,867 to 4,760 | 138 | +893 of +2,200 |
+| `KpfResApplyLeftManyBilateral` | the same over two to six legs | 6,229 to 7,136 | 151 | +907 of +2,600 |
+| `KpfResApplyLeftFeeBilateral` | the same, a fee leg's floor with its thirty days | 7,739 to 8,227 | 137 | +488 of +2,800 |
+| `KpfResCallPayBilateral` | as due while rows are open: a claim counted whole (marked, or of a call count below R's) its ask, another `min(ask, (W' - Cr) e / (Eu + F))`, the product split (4.4); newly counted whole its floor leaves `Eu`, its ask joins `Cr`; never below `F`; an end by key: its floor leaves `Eu`, what it was paid joins `Cr`; the unsigned sweep only with the rows empty and at a final level (below); the call ends with its last claim, rows open or not; the counter claim's root shown | 2,181 to 3,095 | 159 | +914 of +1,800 |
+| `KpfResWithdrawBilateral` | the withdrawal keeps `max(keep, F)`; `back` asks `held >= owed + F`, writes `Cr = owed`, `Eu` nothing, `N` one more | 1,926 to 2,020 | 50 | +94 of +280 |
+| `KpfBiCloseBothBehind`, `KpfBiCloseBothLegsBehind` | the note asks the reserve nothing (`asked == 0`): the choice below | 776 and 790, unchanged | 49, 51 | |
+| `KpfBiHandOverBehind`, `KpfOfferTakeBehind` | the newcomer-behind branch, its take's address and the arguments `toSid` (`nSid`) and `ta` gone; the side's reserve is written nothing | 3,003 to 2,705, 3,334 to 3,069 | as before or less | about -60 (more went: the constructor's address) |
+| `KpfResTakeHandOver` | retired to `contracts/legacy/` | 3,368 to none | | |
+| `KpfOrderMatchBehind`, `KpfOrderMatchBehindFee` | source unchanged; their artifacts change, for they hold the take's address (6.1 said they would not) | 3,178, 3,317 | 128 | |
+
+The family is 28 scripts (79,129 to 78,736 bytes); the library of a bilateral registry 122 names (was 123), 125 outputs
+with the second copies (126). Its genesis's storage mass (m, `auditT39_either::library_genesis_masses`): 436,627 at 12 KAS a
+copy (439,960 before), 439,960 with a fee pool (443,293), 476,319 at 11 KAS (479,955). Every stack is below 185 of 244;
+none reaches 230 (`d_sizes_and_stacks`). A match of two sides behind, both orders resting: 15,514 bytes, transient mass
+62,056 of 100,000 (15,246 and 60,984 before); a hedge bringing its floor 10,106 bytes.
+
+The model (`either.rs`): `floor_bps`, `floor_in`, `floor_out`, `floors_out`, `level_share`, `claim_root`,
+`claim_parts`, `claim_with`, `take_adding`, `Reserve::{floors, eu, cr, calls, with_floors, with_level, free,
+level_of}`; `apply_fees`, `own_move_calls_legs`, `share_of_claim`, `brought_back`, `withdrawn`, `closed_both`,
+`newcomer_ok`, `reserve_opened`, `reserve_opened_of` changed. `F` is kept where the 171 family keeps `Claims::owed2`;
+`Eu`, `Cr` and `N` in the 32 bytes where it keeps its option rows' root. `EitherNote::is_claim` reads a claim's last
+eight bytes of nothing (a chain of legs ends so only by chance). The builders: `match_behind_adding`,
+`close_both_behind_as`; the hand-over's and the offer's builders lost the newcomer's reserve; the payer shows a note
+with no leg its root in the place of its leg (32 bytes); the call's pay shows the claim's root and the counter's. The
+tool: the hand-over and the offer refuse `--reserve`/`--take`; `position close --both` refuses where its note would
+ask a reserve anything; `show` of a reserve prints its floors, its free coins, its call count and, called, its level;
+the watch reads the new arguments; `--end` is a switch.
+
+### Choices where the paper did not fit
+
+1. **A close by both pays nothing out of a reserve** (in place of 4.3's "at most the floors"; the coordinator's change
+   from `docs/RESEARCH-RESERVE-EXPOSURE.md`, section 4, F1). The floor's bound let two colluders enter at the market
+   and close by both in rounds, at no price and no wait: in `ir2_3`'s book 59.31, 25.41 and 11.15 KAS of R's free
+   coins in three rounds (the research's table), A then about 6 of 30. Built first as the paper says (the two scripts
+   1,119 and 3,256 bytes, their legs shown), then replaced: `asked == 0` where the note asks a reserve, and the two
+   scripts are their size before rebuild D. A gain a reserve owes closes by a statement (about 75 s and a bond of a
+   fifth of what it asks, back when applied). `d_close_by_both_asks_no_reserve` shows 10,000 KAS, the floor (10 KAS)
+   and one sompi refused, at no move nothing asked taken, and A then paid 30.
+2. **The sweep only at a final level** (a finding of this build). With parts paid by the level, an unsigned sweep of a
+   claim whose part is below a note's least, made before another claim is counted whole, ends it at a level that
+   counting the other would raise, and the rise falls to the reserve's owner when the call ends. In
+   `an_early_sweep_refused`: X asks 1 KAS on a floor of 90, Y 25 on a floor of 5, 3 KAS held: Y's part 0.158 at the
+   level 3/95 would be swept; once X is counted whole Y is due 2 KAS. So the unsigned sweep is allowed only where no
+   row has a unit and the claim is counted whole or the last not counted whole (`Eu` its floor alone), or the reserve
+   and the claim are thirty days old (anyone could have tested every claim meanwhile; without this two claims to
+   reserves, which no key ends, would wait for each other for good: the limit the engine's `call_book` found); before
+   that the claim waits, its key ends it (`--end`), or coins added raise the level. Cost: `KpfResCallPayBilateral` +24 bytes (with the thirty days below);
+   a dust claim of a call with several claims is ended by its key, not by a stranger.
+3. **The call ends with its last claim paid or ended, rows open or not.** 4.4 says "and no row has a unit (as built)";
+   with parts paid as due, a call whose claims are all paid before its last row closes would then never end, and
+   `back` cannot uncall it (a share was paid). So the as-built end (what was paid and written off equals what is owed)
+   stands, wherever the rows are.
+4. **A part below a note's least waits while a row has a unit.** The paper's "A is paid 0.08 as due while the pair is
+   open" (4.4, 7.1) is due, not paid: 0.08 KAS is below a note's least. A is paid it at the end, by its key or by the
+   sweep. The tests assert the due (8,000,000 sompi) and the end (30 KAS).
+5. **P6 of 7.1 is refused by the rows' gate.** 19 units at 100 ask 140 KAS of R's 100 (the gate since rebuild C); the
+   most one round passes is 14 units at 100 (floor 70): A 6.77, C 94.83 (`floors_tables`). A second round finds R
+   called. P4 stays the worst (5.08).
+6. **The thin pair beside ten sides** needs 31.33 KAS added (the gate asks 31.3269 of the pair's first leg; the paper's
+   31.3), and its legs closed at no move before the ten sides are paid 10 each.
+7. **Rounding.** The paper's 5.51 is 5.50984936 (a sompi more for some, by the order of the parts); its 14.28 is
+   14.27619048 and C1's 135.6 is 135.62380952. The move rule's first part is rounded down as built (the paper: up), a
+   sompi at the most.
+8. **"A write-off raises the level"** (11.2, 7) holds against the claim standing, not absolutely: a key's end takes its
+   part at the level of that moment, so the others' level is unchanged then and higher once floors held open are
+   released (`d_write_off_raises_the_level`: A2 is paid 88.16 more where it would have had 46.2 with A1's claim
+   standing).
+9. **The told line** (section 10) is `TOLD_FLOOR` in `either_cmds.rs`, printed by `order place` and `buy`/`sell` that
+   face a reserve (in the limits) and by `show` of a reserve; its close-by-both sentence reads "pays nothing out of the
+   reserve: a gain it owes you closes by a statement". The loop's sentence (`--credit`) is step 3's and not printed.
+10. **Not built in the tool:** the watch rebuilds a take whose output holds coins added only where nothing was added
+    (a hedge with coins is then read from the folder, not rebuilt); `--credit` and the floor's close (4.8).
+
+### The honest side's worst case, measured at the engine
+
+| Book | As built | Rebuild D (m) |
+|---|---|---|
+| `ir2_3`'s (A owed 30 at 13; R 100): the colluder's 10 at 20 | A 1.6, C 100 | **A 30**, C 71.6 (`ir2_3_...`, `d_ir2_3_p1`) |
+| the same, sized to fit (10 at 19) | | A 11.6, C 90 (`d_ir2_3_p1_at_19`) |
+| the owner's worst (1 unit at 1,900, floor 95) | | **A 5.08** (its floor and 0.08 its key takes), C 96.52 (`ir2_3_...`, `d_ir2_3_p4`) |
+| ten sides of 100 KAS, R at its gate, a 10 % move, no attack | 9.43 | 9.43 each (`d_move_rule_beyond_floors_calls_r`) |
+| the same after the owner's gift through a floor (1 unit at 726) | | **5.50984936 each**, the gift 40.0015 (`d_ten_sides_worst_case`) |
+| `ir2_4` (15 %) | 9.43 | 9.43 each: 5 at once and 4.43 by the level (`ir2_4_...`, `d_ir2_4_unchanged`) |
+| a liar asking 900 beside 1, 5, 9 honest claims | | liar 84.3, 44.3, 9.43; honest 10, 10, 9.43 (`d_call_shares_by_floor`) |
+| IR7-6's idle pair | A 11.83 (the paper's first rule) | A 30, L 73.2 once the pair closes (`d_idle_floors_do_not_pin_the_share`) |
+
+Capital (7.3) reproduces in the model to the tenth: one-sided 97.3, 103, 110.2; set off 61, 61, 82 (`floors_tables`).
+
+### Tests
+
+- New: `crates/kpf-protocol/tests/auditIR7_rebuildD.rs`, 30 tests at the engine (11.2's names; the close-by-both
+  pair renamed `d_close_by_both_asks_no_reserve` and `d_close_by_both_of_six_legs_asks_no_reserve`; plus
+  `d_ten_sides_worst_case`); `either_model.rs` five more (`floors_tables`, `level_arithmetic_in_64_bits`,
+  `floors_random_books`: 4,000 books, `an_early_sweep_refused` and `claims_to_reserves_swept_at_thirty_days`).
+- Turned: `auditIR2_econ::ir2_3` (1.6 to at least 5.08: 30 on P1, 5.08 at the owner's worst) and `ir2_4` (9.43 kept, its
+  floor at once). Every older test that showed "nothing paid, the whole ask a claim" now shows the floor paid at once
+  and the rest a claim; shares by ask became shares by floor; each says so in its doc comment with its numbers. The
+  hand-over and offer tests of a newcomer behind show it refused (model and script) and the plain form taken; the doors
+  they showed closed stay closed.
+- Counts: the whole default workspace suite, 1,494 tests in 149 binaries, all pass (1,459 before: 30 new in
+  `auditIR7_rebuildD`, 5 more in `either_model`, now 19). Among the turned: `auditIR2_econ` 6, `either_engine` 27,
+  `par_script` 7, `auditIR1_call` 6, `auditIR4_rebuildB` 10, `auditIR5_rebuildC` 7, `auditT39_either` 7,
+  `auditT41_either` 9, `auditT42_either` 6, `either_cli` 11, `either_watch_cli` 9. `cargo run -p kpf-artifacts -- check`:
+  the pinned artifacts match a fresh compile.

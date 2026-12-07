@@ -318,16 +318,16 @@ fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i6
 #[test]
 fn fee_library_of_94() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 123, "the 94 and the twenty-nine of a reserve on either side");
+    assert_eq!(bilateral_lib_names().len(), 122, "the 94 and the twenty-eight of a reserve on either side");
     assert_eq!(&BILATERAL[14..19], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 123"), w.lib);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 122"), w.lib);
     assert_eq!(bilateral_lib_copy_least(1), 12 * KAS as u64);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
     for (kas, fits) in [(12u64, true), (11, true), (10, false), (9, false)] {
         // (At 7 KAS the builder itself refuses it: its storage mass is above a block's.)
         let r = bilateral_lib_genesis(1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());
-        println!("a library of 123 at {kas} KAS a copy: {shown:?}");
+        println!("a library of 122 at {kas} KAS a copy: {shown:?}");
         assert_eq!(matches!(r, Ok(Ok((_, m))) if m <= 500_000), fits, "{kas} KAS a copy");
     }
     // A library of 89, written before the twins, is still a library of the family (its objects stay under it).
@@ -338,12 +338,14 @@ fn fee_library_of_94() {
     assert_eq!(bilateral_lib_check(&s89.tx).expect("a library of 89 is read"), lib89);
     // A library of 94, written before the nineteen of a reserve on either side, is still read.
     let either = |n: &&str| kpf_protocol::either_artifacts::EITHER.contains(n);
-    // (A library of 119, written before the three of a hand-over and an offered side on either side, is read.)
-    // (A library of 122, written before the pay of a called reserve on either side, is read.)
+    // (A library of 119, written before the three of a hand-over and an offered side on either side, is read; two of
+    // the three are still here.)
+    // (A library written before the pay of a called reserve on either side is read: the 121 of it still named here; the
+    // take's hand-over it also held is retired.)
     let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n)).collect();
-    assert_eq!(names.len(), 122);
-    let (g122, lib122) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 122");
-    assert_eq!(bilateral_lib_check(&ok("a library of 122", &g122, &w.keys).tx).expect("a library of 122 is read"), lib122);
+    assert_eq!(names.len(), 121);
+    let (g121, lib121) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 121");
+    assert_eq!(bilateral_lib_check(&ok("a library of 121", &g121, &w.keys).tx).expect("a library of 121 is read"), lib121);
     let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !kpf_protocol::either_artifacts::HAND_OVER_BEHIND.contains(n) && !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n)).collect();
     assert_eq!(names.len(), 119);
     let (g119, lib119) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 119");

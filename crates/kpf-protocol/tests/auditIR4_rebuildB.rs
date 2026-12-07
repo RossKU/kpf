@@ -433,17 +433,18 @@ fn by_hand<T>(s: T, value: i64, like: &OLive<Reserve>, n: u32) -> OLive<T> {
 
 // ---------------------------------------------------------------- E4 (4a): the gate over every row
 
-/// E4 (4a), T42-4's door at the engine. R (B's) holds 9.5 KAS and takes a short leg of 10 units at 10 in the first
+/// E4 (4a), T42-4's door at the engine. R (B's) holds 10 KAS and takes a short leg of 10 units at 10 in the first
 /// market (its row's upper requirement 8.63 KAS). A leg of 10 units in a second market passes its own row's gate (8.63
-/// of 9.5) but not the gate over every row (17.26): refused by the model and at the engine (`KpfResTakeLeg`, the take
+/// of 10) but not the gate over every row (17.26): refused by the model and at the engine (`KpfResTakeLeg`, the take
 /// built by hand with the reserve the old gate wrote). A leg of one unit there (0.863) fits beside the first row (9.493):
-/// taken, and its row's last number holds what it was entered at.
+/// taken, and its row's last number holds what it was entered at. Rebuild D: R holds 10 KAS (9.5 before), so that the
+/// floors of both legs (5 KAS each) fit and the take is refused by the gate alone.
 #[test]
 fn e4_the_gate_reads_every_row() {
     let w = world();
     let n = 10 * SC;
     let t2 = tpl2(&w);
-    let r0 = open(&w, &w.b, 950_000_000, 9_000);
+    let r0 = open(&w, &w.b, 10 * KAS, 9_000);
     let long = place(&w, &order(&w, &w.a, None, 1, n, P10, 10 * KAS), 9_001);
     let short = place(&w, &order(&w, &w.b, Some(&r0), 2, n, P10, 0), 9_002);
     let e1 = enter(&w, &long, &short, None, Some(&r0), n, P10, 9_003);
@@ -459,6 +460,7 @@ fn e4_the_gate_reads_every_row() {
     let short2 = place(&w, &order_in(&t2, order(&w, &w.b, Some(&r1), 2, n, P10, 0)), 9_005);
     let fake = take(&Reserve { held: 1_000 * KAS, ..r1.r.s }, SIDE_B, &leg2, 1).unwrap();
     let fake = Reserve { held: r1.r.s.held, ..fake };
+    assert_eq!((fake.floors(), fake.held), (10 * KAS, 10 * KAS), "the floors of both legs fit what R holds: the gate alone refuses the take");
     let m = either_match(&t2, &long2.s, long2.value as i64, &short2.s, short2.value as i64, n, P10).unwrap();
     let (t1, _) = w.takes();
     let bb = Behind { reserve: &r1.r, seed: r1.seed, row: 1, take: &t1 };
@@ -467,7 +469,7 @@ fn e4_the_gate_reads_every_row() {
     let take_at = b.tx.inputs.iter().position(|i| i.previous_outpoint == t1.op).expect("the take's copy");
     let bad = refused_inputs("T42-4: a second market's leg beyond the gate over every row", &b, &w.keys);
     assert!(bad.contains(&take_at), "refused at the take: {bad:?}");
-    // One unit there fits: 8.63 + 0.863 of 9.5.
+    // One unit there fits: 8.63 + 0.863 of 10.
     let u = SC;
     let long3 = place(&w, &order_in(&t2, order(&w, &w.c, None, 1, u, P10, 10 * KAS)), 9_007);
     let short3 = place(&w, &order_in(&t2, order(&w, &w.b, Some(&r1), 2, u, P10, 0)), 9_008);
@@ -475,8 +477,9 @@ fn e4_the_gate_reads_every_row() {
     let d = stack::deepest("KpfResTakeLeg (the gate over two rows)", &sg);
     let r3 = e3.rb.unwrap();
     assert_eq!((r3.s.rows[1].net, r3.s.rows[1].entered), (-u, 10 * KAS));
-    assert_eq!(rows_need(&r3.s), Some(863_000_000 + 86_300_000), "both rows at their entries: 9.493 KAS of 9.5");
-    println!("E4 (4a): R holds 9.5 KAS; the first market's row needs 8.63; ten units of a second market refused (17.26), one unit taken (9.493); KpfResTakeLeg's stack {d} of 244");
+    assert_eq!(rows_need(&r3.s), Some(863_000_000 + 86_300_000), "both rows at their entries: 9.493 KAS of 10");
+    assert_eq!(r3.s.floors(), 550_000_000, "the floors of both legs: 5.5 KAS");
+    println!("E4 (4a): R holds 10 KAS; the first market's row needs 8.63; ten units of a second market refused (17.26), one unit taken (9.493); KpfResTakeLeg's stack {d} of 244");
 }
 
 /// E4 (4a), the honest path: a reserve set off within one market still takes legs. R (B's) holds 15 KAS, short 10 at 10
@@ -516,10 +519,12 @@ fn e4_a_reserve_set_off_within_one_market_still_takes_legs() {
 
 /// E4 (4b), decision 5 (iii), the honest path where a share is whole. R (B's) at its gate for four legs of 100 KAS
 /// (34.52 KAS), short against four participants long in the position. At 10.9 (9 % the wrong way for R) the first note
-/// asks 9 KAS; R holds 35.32 with its 0.8 KAS, 26.32 free after it, and the 30 units its row keeps on the short side
-/// would ask 27 KAS at the note's own move: R is called at the first note, and every note a claim. R holds 37.72 KAS for
-/// 36 KAS of claims: every claim is paid whole, one share alike (as built, all four were paid whole too, first come).
-/// R could be brought back (no share paid, it holds what its claims ask).
+/// asks 9 KAS; R holds 35.32 with its 0.8 KAS, 11.32 free after it beyond its floors (15 KAS), and the 30 units its row
+/// keeps on the short side would ask 27 KAS at the note's own move, 12 beyond their floors: R is called at the first
+/// note. Rebuild D: each note pays its leg's floor (5 KAS) at once and its rest (4 KAS) is a claim, so R holds 17.72 KAS
+/// for 16 KAS of claims (as before rebuild D: nothing paid at once, 37.72 for 36): every claim is paid whole, one share
+/// alike (as built, all four were paid whole too, first come). R could be brought back (no share paid, it holds what its
+/// claims ask and its floors).
 #[test]
 fn e4_one_share_from_the_first_short_note() {
     let w = world();
@@ -547,12 +552,13 @@ fn e4_one_share_from_the_first_short_note() {
         if i == 0 {
             stack::deepest("KpfResApplyLeftBilateral (the note's own move calls its reserve)", &sg);
         }
-        assert_eq!((a.paid, after.s.called), (0, CALLED), "note {}: nothing paid at once, R called", i + 1);
+        assert_eq!((a.paid, after.s.called), (5 * KAS, CALLED), "note {}: its floor paid at once, R called", i + 1);
         let (c, _) = a.claim.expect("the claim");
+        assert_eq!(c.asked, 4 * KAS, "note {}: the rest a claim", i + 1);
         claims.push(find(&w, &sg, &c.hash(), c, 7_300));
         rl = after;
     }
-    assert_eq!((rl.s.owed, rl.s.held), (36 * KAS, gate + 4 * 80_000_000), "R owes 36 KAS and holds 37.72");
+    assert_eq!((rl.s.owed, rl.s.held, rl.s.floors()), (16 * KAS, gate + 4 * 80_000_000 - 20 * KAS, 0), "R owes 16 KAS and holds 17.72; its rows empty, no floor");
     assert!(brought_back(&rl.s).is_ok(), "R holds what its claims ask and no share was paid: anyone may bring it back");
     let mut shares = vec![];
     for (i, c) in claims.iter().enumerate() {
@@ -560,21 +566,22 @@ fn e4_one_share_from_the_first_short_note() {
         shares.push(sp.paid);
         rl = after;
     }
-    assert_eq!(shares, vec![9 * KAS; 4], "every claim paid whole, one share alike");
+    assert_eq!(shares, vec![4 * KAS; 4], "every claim paid whole, one share alike");
     assert_eq!(rl.s.called, 0, "the last claim ends the call");
-    println!("E4 (4b): at 9 % R is called by the first note (its own move asks 27 KAS of the row, 26.32 free); its four claims of 9 KAS are paid whole by share");
+    println!("E4 (4b): at 9 % R is called by the first note (its own move asks 27 KAS of the row, 12 beyond its floors, 11.32 free); each note pays 5 KAS at once and its claim of 4 KAS is paid whole by share");
 }
 
 /// E4 (4b), the honest path of a set-off book: the row a winner's leg leaves keeps no unit on its side, so its note is
 /// paid as built. R (B's) long 10 and short 10 at 10 against C (short, in the position) and A (long, in the position),
-/// holding its first leg's gate (8.63 KAS). At 10.9 A's note asks 9 KAS first: R holds 9.43 with its 0.8 KAS, and the
-/// row it leaves keeps 10 units long, none short: paid whole, not called (as built, below 9.43 %). C's note then brings
-/// its loss in; the row empties.
+/// holding 13.2 KAS. At 10.9 A's note asks 9 KAS first: R holds 14 with its 0.8 KAS, the 9 and the floor of the leg
+/// that stays (5 KAS), and the row it leaves keeps 10 units long, none short: paid whole, not called. C's note then
+/// brings its loss in; the row empties. Rebuild D: R opens with 13.2 KAS (its first leg's gate, 8.63, before): its take
+/// of the hedge holds the floors of both legs (10 KAS), and a note is paid whole only beyond the floors that stay.
 #[test]
 fn e4_a_set_off_reserve_pays_the_winner_first_below_its_move() {
     let w = world();
     let n = 10 * SC;
-    let r0 = open(&w, &w.b, 863_000_000, 9_200);
+    let r0 = open(&w, &w.b, 1_320_000_000, 9_200);
     let long = place(&w, &order(&w, &w.a, None, 1, n, P10, 10 * KAS), 9_201);
     let short = place(&w, &order(&w, &w.b, Some(&r0), 2, n, P10, 0), 9_202);
     let e1 = enter(&w, &long, &short, None, Some(&r0), n, P10, 9_203);
@@ -583,18 +590,18 @@ fn e4_a_set_off_reserve_pays_the_winner_first_below_its_move() {
     let short2 = place(&w, &order(&w, &w.c, None, 2, n, P10, 10 * KAS), 9_205);
     let e2 = enter(&w, &long2, &short2, Some(&r1), None, n, P10, 9_206);
     let r2 = e2.ra.clone().unwrap();
-    assert_eq!((r2.s.rows[0].net, r2.s.rows[0].gross), (0, 2 * n));
+    assert_eq!((r2.s.rows[0].net, r2.s.rows[0].gross, r2.s.floors()), (0, 2 * n, 10 * KAS));
     let (_, live, _, en) = stated_at(&w, &e1.pos, KIND_POSITION_CLOSE, SIDE_A, &[P10_9], T0, 9_210);
     assert_eq!(en.note.asked, 9 * KAS);
     let (_, note) = applied(&w, &live, &en, 9_211);
     let (sg, a, r3) = apply_e(&w, &r2, &note, &e1.pos.s.x.legs, 9_212);
-    assert_eq!((a.paid, r3.s.called), (9 * KAS, 0), "the winner's note first is paid whole: R is not called");
+    assert_eq!((a.paid, r3.s.called, r3.s.held, r3.s.floors()), (9 * KAS, 0, 5 * KAS, 5 * KAS), "the winner's note first is paid whole: R is not called, and keeps the floor of the leg that stays");
     assert_eq!(paid_to(&sg, &xk(&w.a)), 9 * KAS);
-    assert!(!own_move_calls(&Reserve { held: r2.s.held + 80_000_000, ..leave(&r2.s, SIDE_B, &e1.pos.s.x.legs[0]).unwrap().0 }, SIDE_B, &e1.pos.s.x.legs[0], 9 * KAS), "the row keeps no unit on the leg's side");
+    assert!(!own_move_calls(&Reserve { held: r2.s.held + 80_000_000, ..leave(&r2.s, SIDE_B, &e1.pos.s.x.legs[0]).unwrap().0.with_floors(5 * KAS) }, SIDE_B, &e1.pos.s.x.legs[0], 9 * KAS), "the row keeps no unit on the leg's side");
     let (_, live2, _, en2) = stated_at(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_B, &[P10_9], T0, 9_213);
     let (_, note2) = applied(&w, &live2, &en2, 9_214);
     let (_, a2, r4) = apply_e(&w, &r3, &note2, &e2.pos.s.x.legs, 9_215);
-    assert_eq!((a2.paid, r4.s.called, r4.s.rows[0]), (0, 0, kpf_protocol::reserve::ReserveRow::EMPTY), "C's loss comes in; the row empties, entries and all");
+    assert_eq!((a2.paid, r4.s.called, r4.s.rows[0], r4.s.floors()), (0, 0, kpf_protocol::reserve::ReserveRow::EMPTY, 0), "C's loss comes in; the row empties, entries, floors and all");
     println!("E4 (4b): a set-off book pays the winner's note first at 9 % (R holds {} after it; {} after C's loss came in)", kas(r3.s.held), kas(r4.s.held));
 }
 
@@ -602,14 +609,16 @@ fn e4_a_set_off_reserve_pays_the_winner_first_below_its_move() {
 
 /// The review's book: R1 (A's) is called with one claim, R2's (to R2's reserve, W's key), of 50 KAS, paid its share of
 /// 10 KAS; R1 holds nothing more and is owed 40 KAS by a third reserve R3 (C's). Returns R1, the claim, and the three
-/// reserves as opened.
+/// reserves as opened. Rebuild D: the claim's root holds its floor (5 KAS, not counted whole, the first call) and R1's
+/// level that floor (`Eu`), so that its part is the level's share of it, all R1 holds and has paid (with the root
+/// nothing, as before, its floor is nothing and so is its part).
 fn ir4_1_book(w: &W, k: u32) -> (OLive<Reserve>, OLive<EitherNote>, Opened, Opened, Opened) {
     let o1 = open(w, &w.a, 10 * KAS, k);
     let o2 = open(w, &w.w, 10 * KAS, k + 1);
     let o3 = open(w, &w.c, 10 * KAS, k + 2);
-    let r1 = Reserve { called: CALLED, owed: 50 * KAS, basis: 40 * KAS, held: 0, cooldown: 40 * KAS, claims: kpf_protocol::reserve::Claims { paid1: 10 * KAS, ..o1.r.s.claims }, ..o1.r.s };
+    let r1 = Reserve { called: CALLED, owed: 50 * KAS, basis: 40 * KAS, held: 0, cooldown: 40 * KAS, claims: kpf_protocol::reserve::Claims { paid1: 10 * KAS, ..o1.r.s.claims }, ..o1.r.s }.with_level(5 * KAS, 0, 0);
     let rl = OLive { s: r1, value: KAS as u64, op: op(k + 3), ..o1.r.clone() };
-    let c1 = claim_of(r1.sid, 10 * KAS, o2.r.s.sid, xk(&w.w), 50 * KAS);
+    let c1 = claim_with(r1.sid, 10 * KAS, o2.r.s.sid, xk(&w.w), 50 * KAS, claim_root(5 * KAS, false, 0));
     let cl = by_hand(c1, NOTE_MIN, &o1.r, k + 4);
     (rl, cl, o1, o2, o3)
 }
@@ -649,7 +658,7 @@ fn ir4_1_a_third_reserves_debt_keeps_the_claim_refused() {
     let n3 = EitherNote { sid: r1.sid, root: NONE, side: 0, payee: NONE, key: NONE, asked: 20 * KAS };
     let (_, _, r1b) = apply_e(&w, &rl, &by_hand(n3, 20 * KAS + NOTE_MIN, &o1.r, 9_320), &[], 9_321);
     assert_eq!((r1b.s.held, owed_to(&r1b.s), r1b.s.called), (20 * KAS, 20 * KAS, CALLED));
-    // R2's claim is paid its share of it: 50 x 30 / 50 less the 10 KAS paid, 20 KAS, into R2.
+    // R2's claim is paid its share of it: what R1 holds and has paid, 30 x 5 / 5, less the 10 KAS paid, 20 KAS, into R2.
     let (sg, sp, r1c) = share(&w, &r1b, &cl, 9_322);
     assert_eq!((sp.paid, sp.again.map(|a| a.side)), (20 * KAS, Some(30 * KAS)), "20 KAS more of R3's share reaches R2");
     let again = find(&w, &sg, &sp.again.unwrap().hash(), sp.again.unwrap(), 7_000);
@@ -826,7 +835,9 @@ fn ir4_4_a_sompi_beyond_the_spread_is_wrong() {
 /// in the position with 10 KAS. At 20 A's true close asks R 100 KAS: its bond is 20 KAS at 1,000 bp (200 at 10,000) for a
 /// claim whose share is at most what R holds. A's close showing R (`ends_by_shown`) counts the ask no further than R
 /// holds: 2 KAS (20 at 10,000 bp). The same bond with no reserve shown, or with a reserve that is not the note's, is
-/// refused. The close stands and its note calls R; the claim's one share is all R holds.
+/// refused. The close stands and its note calls R; the claim's one share is all R holds. Rebuild D: the note pays its
+/// leg's floor (5 KAS) at once and its rest (95 KAS) is the claim (as before, nothing at once and a claim of 100); the
+/// share is then all R holds, 5.8 KAS (10.8 before).
 #[test]
 fn ir4_5_the_bond_follows_what_the_reserve_holds_refused() {
     let w = world();
@@ -868,8 +879,9 @@ fn ir4_5_the_bond_follows_what_the_reserve_holds_refused() {
     let (_, note) = applied(&w, &live, &en, 9_808);
     let r_now = find(&w, &sg, &r.s.hash(), r.s, r.daa);
     let (sa, a, rc) = apply_e(&w, &r_now, &note, &pos.s.x.legs, 9_809);
-    assert_eq!((a.paid, rc.s.called), (0, CALLED), "the note calls R");
+    assert_eq!((a.paid, rc.s.called), (5 * KAS, CALLED), "the note pays its floor at once and calls R");
     let (c, _) = a.claim.unwrap();
+    assert_eq!((c.asked, rc.s.held), (95 * KAS, 580_000_000), "the rest a claim; R holds 5.8 KAS");
     let cl = find(&w, &sa, &c.hash(), c, 7_300);
     let (_, sp, _) = share(&w, &rc, &cl, 9_810);
     assert_eq!(sp.paid, rc.s.held, "the claim's one share: all R holds, {} KAS", kas(rc.s.held));

@@ -63,7 +63,10 @@ kept is a party whose role is to clear for others.
   each is rebuilt on 249, and no new 171-byte position is made where 249 serves the cell.
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (or a
   `buy` with a reserve that meets a resting order at once), added to by a side in the position, and ended by a close,
-  a liquidation or a close by both, in all three cells (A behind, B behind, both). A reserve of this form takes no
+  a liquidation or a close by both (which asks a reserve nothing: a gain a reserve owes closes by a statement), in all
+  three cells (A behind, B behind, both). Each leg keeps a floor in the reserve behind it (5 % of what it was entered at,
+  or the maintenance where higher, and thirty days of a fee the reserve pays), which the reserve holds beyond what it
+  owes at every take, a hedge too, keeps at a withdrawal, and pays at once at the leg's end, called or not. A reserve of this form takes no
   statement: no statement calls it (a note it cannot pay does); its owner adds to it, and withdraws at once while it owes nothing, keeping what every
   unit it backs is worth at its market's limit, no gain of its own counted (review T39: a withdrawal stated at prices
   counted gains a side in the position could not pay; on a market whose limit is the price cap, the owner closes its
@@ -72,17 +75,17 @@ kept is a party whose role is to clear for others.
   marked positions) and netted within a market (two opposite legs set off, the pieces leaving each reserve by a note),
   stated at a price a leg, each its market's at one grid time, with a holding fee or without (thirty days of a fee a reserve pays held in
   it; beyond them a note that asks more than that reserve holds free pays nothing and calls it). A side is handed over or offered and taken (the side that stays signing
-  wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) in the four
-  cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
-  position of one leg; a leaver behind paid into its reserve, which is shown and holds what its owner's withdrawal
-  keeps, else the plain form). A reserve that cannot pay in full is called by the
+  wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) by a newcomer in the
+  position, from a leaver in the position or behind (a leaver behind paid into its reserve, which is shown and holds
+  what its owner's withdrawal keeps, else the plain form); a newcomer behind a reserve enters by a match. A reserve that cannot pay in full is called by the
   note it cannot pay, or by the note, of one leg or several, whose own move asks more of the rows the reserve keeps on
   the note's side, of every market, each as a part of what its legs were entered at, than the reserve then holds free
   (no price is said for a whole reserve: one market's move is taken for the others, so a reserve with legs in several
   markets can be called while it could pay, and is then brought back by anyone before any share), its positions ended
   one by one at their own prices (by either side, or once it is called by anyone, the reserve shown; anyone's close
-  judged for whoever states it), and every claim paid one share of all it held, never first come, a part below a
-  note's least swept and the last claim ending the call; a reserve made whole before any share is uncalled by anyone;
+  judged for whoever states it), and every claim paid as due, rows open or not, what it asks where it is counted whole, else the same multiple of its
+  floor as every other claim not counted whole, never more than it asks, never first come, a part below a note's least
+  swept only once its level is final (or the claim thirty days old) and the last claim ending the call; a reserve made whole before any share is uncalled by anyone;
   a claim owed to a reserve is paid into it and counted there, holds back no withdrawal of its owner, and is written
   off by no signature (a claim to a reserve whose part is below a note's least is swept thirty days after nothing
   moves, where its payee alone owes the paying reserve). Its take's gate reads every row, each other row at what its

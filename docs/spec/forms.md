@@ -324,8 +324,9 @@ or 32 zero bytes; the direction 1 or 2 (the other side in the position), 21 or 2
 more with the mark; a side behind's margin holds a least for each position it may enter. Through a bilateral anchor.
 
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
-i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee), 32 zero bytes with
-no leg (a claim, or coins brought to a reserve); `side` 1 or 2, the side the reserve backs (0 with no leg); `payee` 32
+i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
+coins brought to a reserve, and for a claim (rebuild D) its floor (the floors of the legs whose note wrote it), 1 where
+it is counted whole, the reserve's call count at its writing, each 8 bytes, and 8 zero bytes; `side` 1 or 2, the side the reserve backs (0 with no leg); `payee` 32
 zero bytes (`asked` is paid to `key`) or the reserve `asked` is paid into; `key` the key paid, or the key a claim is to,
 or 32 zero bytes where what it asks is owed to this reserve by another reserve's payer. A claim's `side` holds what a
 call has paid of it. What the note's output holds beyond the applier's 0.2 KAS (and beyond a side's least where a
@@ -341,7 +342,9 @@ pay). Where this form reads it otherwise than the 171 family:
 | 121..129 | 121 | the basis, of three uses: what its legs were entered at (a long leg above nothing, a short below; a short leg leaves rounded up), thirty days of every holding fee it pays, and what it still owes on claims (what they ask less what was paid them and what they wrote off) |
 | 130..138 | 130 | the call's mark: 1 while called, nothing otherwise, never a time. Written by the payer whose note asks more than the reserve holds free of its claims, or, of one leg, whose own move asks more of the rest of its row on that side than the reserve then holds free (rebuild C, E4 (4b)); nothing again by the last claim paid or ended, or by `back`. A take, the take of a hand-over, the withdrawal and the hand-over or taking of a side behind it (its reserve shown) refuse a called reserve |
 | a row's 96..105 | 97 | what the row's legs were entered at, gross (rebuild C, E4 (4a)): a take adds `floor(n x / scale)` of the leg; a payer takes each leaving leg's off, rounded down, not below nothing, and nothing where the row's gross is nothing. The takes' gate reads it for every row but the leg's |
-| the ledger's 9..18, 27..36 | 10, 28 | of its 69 bytes: what the call has paid its claims, and what its claims wrote off (the 171 family's second class, nothing there in this form); both nothing outside a call |
+| the ledger's 9..18, 27..36 | 10, 28 | of its 69 bytes: what the call has paid its claims, and what its claims wrote off; both nothing outside a call |
+| the ledger's 18..27 | 19 | `F`, the floors of its open legs (rebuild D, `docs/DESIGN-RESERVE-SOUND.md` 4.1): a take adds the leg's (what it was entered at, at the terms' maintenance and 5 % at the least, rounded up, and thirty days of a fee the reserve pays on it); a payer takes each leaving leg's off, rounded down, and writes nothing where no row keeps a unit. What it holds less what it owes covers it at every take; the withdrawal keeps it; `back` asks it beside what is owed |
+| the ledger's 36..69 | 37, 45, 61 | `0x20` and four numbers of 8 bytes (rebuild D, 4.4 and 4.5): `Eu`, the floors of the claims of its call not counted whole; `Cr`, the asks of the claims counted whole; nothing; `N`, the count of its calls brought back. The opening writes 32 zero bytes (the root of option rows the 171 family keeps there; this form has none) |
 
 Its rows are four, one market each (market, scale, limit; their net and gross units, what their legs were entered at).
 The owner's withdrawal keeps the basis and each row's short units worth at its market's limit. **The takes' gate reads
@@ -355,9 +358,11 @@ own coins in), or a note of one leg whose own move asks more of the rest of its 
 (the units the row keeps on the leg's side times what the note asks a unit, rounded down: rebuild C, E4 (4b)), pays
 nothing, writes the whole ask a claim and the reserve called. While called, every note that asks it is a claim; anyone
 closes a position a side of which is behind it (a close of kind 4 of that side, by any key, the reserve shown and
-written again, its price judged for whoever states it: review IR4-2); once no row has a unit every claim is paid
-`asked x W / owed` (`W` what it holds and has paid them), a part below a note's least ending its claim where nothing
-is owed to the reserve (a claim to a reserve also at thirty days, where its payee alone owes the reserve: review
+written again, its price judged for whoever states it: review IR4-2); every claim is paid as due, rows open or not (rebuild D), what it asks where it is counted whole, else the same multiple
+of its floor as every claim not counted whole (`(W' - Cr) / (Eu + F)`, `W'` what it holds beyond its floors and has paid
+them), never more than it asks; a note that calls it, and every note under the call, is paid its legs' floors at once,
+the rest a claim; once no row has a unit a part below a note's least ends its claim where nothing is owed to the reserve
+and the claim is counted whole, the last not counted whole, or thirty days old with the reserve (a claim to a reserve also at thirty days, where its payee alone owes the reserve: review
 IR4-1), and the last claim ends the call. Three or more called reserves that owe each other in a ring stay called while
 no claim's part reaches a note's least: what they keep is under a note's least a claim and each claim's own least
 (bounded, branch par/script). `KpfResWithdrawBilateral.back` uncalls a called reserve that holds what its claims ask, no share paid.

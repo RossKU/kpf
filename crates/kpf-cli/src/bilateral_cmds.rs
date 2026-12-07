@@ -377,7 +377,7 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 123 scripts (or the 89, 92, 93, 94, 113, 119 or 122 of a library written before the twins of a holding fee or the scripts of a
+/// 122 scripts (or the 89, 92, 93, 94, 113, 119 or 121 of a library written before the twins of a holding fee or the scripts of a
 /// reserve on either side) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
 pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
@@ -672,7 +672,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts and a second copy of KpfResTakeLeg and of KpfResTakeLegFee: the twenty-nine of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts and a second copy of KpfResTakeLeg and of KpfResTakeLegFee: the twenty-eight of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)

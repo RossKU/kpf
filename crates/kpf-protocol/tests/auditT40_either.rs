@@ -325,8 +325,8 @@ fn t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position() {
     assert_eq!(ask, 5 * KAS);
     assert!(e.pos.s.backing_changes(SIDE_A, false));
     let f = late_coin(&w.c, 4_006);
-    let (b, _, _) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), None, Some(&ra), ask, 0, 0, w.payer(&w.c, &f)).expect("a hand-over");
-    refused("A's side handed to C, B not signing", &unsigned(&b, 1, 15), &w.keys, 1);
+    let (b, _) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), Some(&ra), ask, 0, 0, w.payer(&w.c, &f)).expect("a hand-over");
+    refused("A's side handed to C, B not signing", &unsigned(&b, 1, 13), &w.keys, 1);
     ok("A's side handed to C, B signing", &b, &w.keys);
     // The plain form, which B need not sign: A closes its leg at 5 by its own key, and C enters at the market as anyone
     // does. A's reserve pays B's the 50 KAS in full: B is paid everything it was owed.
@@ -342,7 +342,9 @@ fn t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position() {
 }
 
 /// T40-1 (high), the cell "in the position to behind", by an offered side the newcomer takes alone. Turned
-/// (corrected): refused without the side that stays; the plain form pays it in full.
+/// (corrected): refused without the side that stays; the plain form pays it in full. Closed further by rebuild D
+/// (docs/DESIGN-RESERVE-SOUND.md, 4.6): a newcomer behind a reserve takes no offered side at all, whoever signs; the
+/// model and the builder refuse it, and the script, shown a taking that writes C's reserve at the side, refuses it.
 ///
 /// A is long 10 at 10 in the position with 60 KAS against B behind its reserve (B's order took a side behind, so a
 /// newcomer behind may come in on A's side). The price falls to 5: B's reserve is owed 50 KAS of A's 60. A offers its
@@ -367,15 +369,20 @@ fn t40_1b_a_losing_side_in_the_position_offered_to_a_reserve_gated_at_entry() {
     let (_, _, before) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, SIDE_B, &[P5], T0, e.pos.value as i64).expect("B's close at 5");
     assert_eq!((before.note_value, before.due.map(|d| d.1)), (BEHIND_LEAST + 50 * KAS, Some(10 * KAS)));
 
-    // A offers its side at its base; C takes it behind its reserve of 9 KAS: the taking changes what backs A's side,
-    // so B signs too (corrected, T40-1). Without B's signature it is refused at the script.
+    // A offers its side at its base; C would take it behind its reserve of 9 KAS: refused whoever signs (rebuild D).
     let note = offer(&w, &e.pos.s.offered(SIDE_A, 60 * KAS, 0, NONE, 0).expect("an offer"), 4_105);
-    let tk = w.script("KpfResTakeHandOver");
-    let nc = eb::Newcomer { reserve: &oc.r, seed: oc.seed, row: 0, take: &tk };
+    let o = note.s;
+    assert!(e.pos.s.offer_taken(&o, xk(&w.c), oc.r.s.sid, 0, 6_000, 6_000, e.pos.value as i64, note.value as i64).is_err(), "the model refuses a newcomer behind a reserve");
+    // The script: a taking by C in the position, its position output written with C's reserve at the side, is refused.
     let f = late_coin(&w.c, 4_106);
-    let (b, _, _) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&nc), None, 0, w.payer(&w.c, &f)).expect("a taking");
-    refused("A's side taken by C behind a reserve of 9 KAS, B not signing", &unsigned(&b, 1, 18), &w.keys, 1);
-    ok("the same, B signing", &b, &w.keys);
+    let (b, h) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), None, 60 * KAS, w.payer(&w.c, &f)).expect("a taking in the position");
+    let mut forged = b.clone();
+    let behind = Either { sid_a: oc.r.s.sid, ..h.position.clone() };
+    let k = forged.tx.outputs.iter().position(|x| x.script_public_key == hash_spk(&w.lib, &h.position.hash())).expect("the position's output");
+    forged.tx.outputs[k].script_public_key = hash_spk(&w.lib, &behind.hash());
+    refused("A's side taken by C, the position written with C's reserve at the side", &forged, &w.keys, 1);
+    // (A newcomer in the position after a side in the position changes no backing: the taking itself is taken.)
+    ok("A's side taken by C in the position", &b, &w.keys);
     // The plain form, which B need not sign: A closes at 5 by its own key; B's reserve is paid 50 KAS of A's margin and A
     // 10 KAS; C enters at the market as anyone does.
     let (cn, ce) = end(&w, &e.pos, KIND_POSITION_CLOSE, SIDE_A, P5, 4_108);

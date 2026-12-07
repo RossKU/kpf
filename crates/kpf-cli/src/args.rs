@@ -32,7 +32,7 @@ pub fn is_switch(name: &str) -> bool {
 }
 
 /// The switches of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9).
-const EITHER_SWITCHES: &[&str] = &["takes-behind", "coins-only", "shade", "replace"];
+const EITHER_SWITCHES: &[&str] = &["takes-behind", "coins-only", "shade", "replace", "end"];
 
 /// The switches of the bilateral form's commands.
 const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest"];

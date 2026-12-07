@@ -10,7 +10,10 @@ is long, its entry; a leg it is short, its worth at the limit less its entry) an
 gain of the reserve is counted and no leg's loss is set against another's gain (review T39: what a counterparty can
 truly pay is each leg's other side's margin, which no row holds). The sum, not the greatest, is right: each leg's worst
 can be paid in turn. Each market's row is counted at its own limit. On a market whose limit is the price cap, a reserve
-with a short leg open withdraws nothing in practice: its owner closes its legs first.
+with a short leg open withdraws nothing in practice: its owner closes its legs first. **It keeps its floors too**
+(rebuild D, `docs/DESIGN-RESERVE-SOUND.md` 4.1): what it holds after the amount is at least `F` (the ledger's 19..27),
+whatever it keeps by its rows; in every reserve the model reaches the keep is the larger, so this binds only a state
+written by hand (`auditIR7_rebuildD::d_withdrawal_keeps_f`).
 
 **What claims owe it is not read** (bytes 84..93; rebuild B, review IR1-1, `docs/DESIGN-IR-CORRECTIONS.md`). The owner
 withdraws while its reserve is owed: what is owed to it is never counted as held (no gain is counted, review T39), so
@@ -21,10 +24,13 @@ and gave the owner what came in later (review IR1-1: 10.8 KAS of a claimant's 27
 refused (the script has no such entry: `auditIR1_call::ir1_1_no_signature_opens_the_sweep_refused`).
 
 **Brought back.** `back`: anyone, signing nothing, writes a called reserve not called where no share of its call was
-paid and nothing written off (10..18 and 28..36 of its ledger nothing) and it holds at least what its claims ask. Its
-claims stay, each paid whole by the payer: a reserve not called holds what it owes. It is a way to uncall a reserve
+paid and nothing written off (10..18 and 28..36 of its ledger nothing) and it holds at least what its claims ask and
+its floors (rebuild D). It writes the ledger's 36..69 again: the asks counted whole (45..53) what it owes, the floors of
+claims not counted whole (37..45) nothing, and the call count (61..69) one more, so that a claim of this call counts
+whole under any later call. Its claims stay, each paid whole by the payer: a reserve not called holds what it owes and
+its floors. It is a way to uncall a reserve
 made whole before any share, not the owner's way to keep its positions: anyone's close stated while it was called
 stands after it.
 
-**Sizes and stack.** 1,926 bytes (2,326 with `forgo` and the read of what claims owe it; 1,854 before `back`); 50 of
-244 (as before).
+**Sizes and stack.** 2,020 bytes (1,926 before rebuild D; 2,326 with `forgo` and the read of what claims owe it; 1,854
+before `back`); 50 of 244 (as before).

@@ -1,12 +1,13 @@
-# KpfResTakeLeg, KpfResTakeLegFee, KpfResTakeHandOver
+# KpfResTakeLeg, KpfResTakeLegFee
 
 Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.4, 9.4 item 5, "The holding fee", "A hand-over and an offered side" and
-its corrections (T40-1). Layouts: `docs/spec/forms.md` ("A reserve of a bilateral registry").
+its corrections (T40-1); `docs/DESIGN-RESERVE-SOUND.md`, 4.1 (rebuild D). Layouts: `docs/spec/forms.md` ("A reserve of a bilateral registry").
 
 The one script that writes a leg into a reserve of this form: the reserve behind a side of a new position takes the
 leg in the same transaction that writes the position. **A reserve is spent only with its owner's leave** (RE-1): by its
-owner's order spent beside it (`KpfResTakeLeg`, `KpfResTakeLegFee`, at a match), or by its owner's signature of the
-whole transaction (`KpfResTakeHandOver`, at a hand-over or a taking).
+owner's order spent beside it (`KpfResTakeLeg`, `KpfResTakeLegFee`, at a match). (`KpfResTakeHandOver`, which took a
+side into a newcomer's reserve at a hand-over or a taking, is retired by rebuild D: a newcomer behind a reserve enters by
+a match.)
 
 **What is held (the take of a match).** The reserve's state, no second key, a dispute period of nothing, **not
 called**; the position's side `s` names this reserve and its key is the reserve's owner, its margin nothing; the
@@ -19,20 +20,26 @@ row** (rebuild C, E4 (4a) of `docs/DESIGN-IR-CORRECTIONS.md`): what the reserve 
 row's upper requirement at the leg's entry (5.5 % of its net and 3.13 % of its gross, `KpfBackedOpenLeg`'s) and every
 other row's at what its legs were entered at (its last number `E`: the net's part `|net| x E / gross`, rounded up, at
 5.5 %, and `E` at 3.13 %, each sum over the rows rounded up once; above 3,000,000,000 units a row's net and gross are
-counted in a larger unit, the gross rounded down and the net up), or the leg asks its row no more. Nobody signs.
+counted in a larger unit, the gross rounded down and the net up), or the leg asks its row no more. **The floors**
+(rebuild D): the leg's floor is what it was entered at at the terms' maintenance, 5 % at the least, rounded up (and,
+in the fee twin, thirty days of the fee where the side it backs pays it); what the reserve holds less what it owes
+covers its floors with this one (`F`, the ledger's 19..27), whatever the rows' gate says: a hedge too. What the
+reserve's output holds beyond its input is counted in what it holds: coins its owner brings for a hedge's floor. Nobody
+signs.
 
 **What is written.** The reserve again at the id's output 0 (or 1 where it backs B and A is behind too): the row with
 the reserve's units `+n` behind A and `-n` behind B, the gross sum, and the basis (what its legs were entered at, a long
 leg above nothing and a short below), and the row's last number, what its legs were entered at, the leg's `floor(n x /
-scale)` more; its time as it was. The fee twin adds to the basis thirty days of the fee where
-the side it backs pays it, and the gate asks it beside the requirement. The take of a hand-over is shown the position
-before (one leg, its side not this reserve) and after (its side this reserve, the owner's key, no margin), gates at the
-leg's entry, and writes the reserve as the id's last output; it counts no inputs exactly (the spender does).
+scale)` more; `F` the leg's floor more; what it holds, its input's and the coins added; its time as it was. The fee
+twin adds to the basis thirty days of the fee where the side it backs pays it, and the gate asks it beside the
+requirement.
 
 **Unsafe, said.** The gate reads the other rows at what their legs were entered at, not at the market: a row whose
-market has moved is answered by the call of a note's own move (`KpfResApplyLeftBilateral.md`), not by the gate. A newcomer behind at a hand-over is gated at the leg's entry, not at the market (the side that stays signs since T40-1).
+market has moved is answered by the call of a note's own move (`KpfResApplyLeftBilateral.md`), not by the gate. The
+floor is sized at the leg's own entry: nothing judges that price (rebuild D has no price), so an owner can give its free
+coins through the floor of a leg far from the market (`docs/DESIGN-RESERVE-SOUND.md`, 7.1, P4).
 
-**Sizes and stack.** `KpfResTakeLeg` 3,365 bytes (2,425 before the gate over every row), 157 of 244 with two rows
-(147; the gate it copies held `KpfBackedOpenLeg` at 239); `KpfResTakeLegFee` 3,517 (2,573), 164 (154);
-`KpfResTakeHandOver` 3,368 (2,465), 175 (165). The loop over the four rows, unrolled, is about 940 bytes of each. A library holds two copies of each take of a match (a
-match of two sides behind runs both); one of the take of a hand-over.
+**Sizes and stack.** `KpfResTakeLeg` 3,499 bytes (3,365 before rebuild D, 2,425 before the gate over every row), 163
+of 244 at its deepest in `auditIR7_rebuildD.rs` (157 before); `KpfResTakeLegFee` 3,656 (3,517, 2,573), 170 (164). The
+loop over the four rows, unrolled, is about 940 bytes of each. A library holds two copies of each take of a match (a
+match of two sides behind runs both).

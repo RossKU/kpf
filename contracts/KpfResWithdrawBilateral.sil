@@ -9,8 +9,10 @@ pragma silverscript ^0.1.0;
 // worth at its market's limit less its entry. No price is entered or stated
 // above that limit. Its basis holds the entries and the bound of each fee it
 // pays, so it keeps both. No gain of the reserve is counted, so nothing it
-// would collect from a side that cannot pay lets a coin out. What claims owe
-// it is not read and not written here: no signature moves that count.
+// would collect from a side that cannot pay lets a coin out. It keeps the
+// floors of its legs too (the ledger's 19), whatever they are against what it
+// keeps (docs/DESIGN-RESERVE-SOUND.md, 4.1). What claims owe it is not read
+// and not written here: no signature moves that count.
 //
 // Entries:
 //   withdraw(who, ageb, slotLen, terms, rows, gbook, moving, amount, s)
@@ -19,7 +21,10 @@ pragma silverscript ^0.1.0;
 //       holding the rest.
 //   back(who, ageb, slotLen, terms, rh, gbook, moving)
 //       Anyone, signing nothing: a called reserve of which no share was paid,
-//       holding at least what its claims ask, is not called again.
+//       holding at least what its claims ask and its floors, is not called
+//       again. Its claims then count whole: the asks counted whole are what
+//       it owes, the floors of claims not counted whole nothing, and its
+//       count of calls brought back one more (4.4).
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -122,10 +127,11 @@ contract KpfResWithdrawBilateral(int init_version) {
         if (keep < 0) { keep = 0; }
 
         // The amount. It is above nothing, and the reserve holds what it keeps
-        // after it.
+        // and its floors after it.
         int held = int(byte[8](mv.slice(67, 75)));
         require(amount > 0);
         require(held - amount >= keep);
+        require(held - amount >= int(byte[8](gb.slice(19, 27))));
 
         // The reserve goes on. It is the one output of its id, holding the
         // rest, and its output holds the amount less.
@@ -160,20 +166,25 @@ contract KpfResWithdrawBilateral(int init_version) {
         byte[] rs = slotOf(j, slotLen);
         byte[] mv = byte[](moving);
         byte[] gb = byte[](gbook);
-        byte[32] fx = blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))));
-        require(blake2b(p33(fx) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        require(blake2b(p33(blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z8 = byte[](0 as byte[8]);
         require(mv.slice(34, 66) == z8 + z8 + z8 + z8);
         require(mv.slice(103, 111) == z8);
 
         // Brought back. It is called, no share of this call was paid and no
         // claim written off (both counts nothing), and it holds at least what
-        // its claims ask. Anyone writes it not called, signing nothing. Its
-        // claims stay, each paid whole by the payer.
+        // its claims ask and its floors. Anyone writes it not called, signing
+        // nothing. Its claims stay, each counted whole and paid whole by the
+        // payer: the asks counted whole (45) are what it owes, the floors of
+        // claims not counted whole (37) nothing, and the count of its calls
+        // brought back (61) one more, so that a claim of this call counts
+        // whole under any later call.
         require(mv.slice(130, 138) != z8);
         require(gb.slice(10, 18) == z8);
         require(gb.slice(28, 36) == z8);
-        require(int(byte[8](mv.slice(67, 75))) >= int(byte[8](mv.slice(76, 84))));
+        int owed = int(byte[8](mv.slice(76, 84)));
+        require(int(byte[8](mv.slice(67, 75))) >= owed + int(byte[8](gb.slice(19, 27))));
+        byte[32] fx = blake2b(byte[](terms) + p33(blake2b(gb.slice(0, 9) + p33(rh) + byte[](0x20) + z8 + byte[](owed as byte[8]) + z8 + byte[]((int(byte[8](gb.slice(61, 69))) + 1) as byte[8]) + p33(blake2b(gb.slice(9, 36))))));
 
         // The reserve goes on, the one output of its id, holding what it held.
         byte[32] id = OpInputCovenantId(j);

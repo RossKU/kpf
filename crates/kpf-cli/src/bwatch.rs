@@ -87,12 +87,12 @@ const CURSOR: &str = "watch-cursor.json";
 /// nineteen of a position of 183 bytes, and (review IR3-1) every script of the 249 form that spends an object the loop
 /// watches: its statements, answers, additions, merges, nets, hand-overs, takings and closes by both, the takes, matches
 /// and cancels of its orders, the payers and the pay of its reserves, a reserve's withdrawal and its owner's addition
-/// (`KpfBackedDeposit`). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Forty-seven, one
+/// (`KpfBackedDeposit`). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Forty-six, one
 /// `getUtxosByAddresses` of fifty at the most.
-const WALKED: [&str; 47] = [
+const WALKED: [&str; 46] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
-    "KpfResTakeLeg", "KpfResTakeLegFee", "KpfResTakeHandOver", "KpfOrderMatchBehind", "KpfOrderMatchBehindFee", "KpfOrderCancelBehind", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
+    "KpfResTakeLeg", "KpfResTakeLegFee", "KpfOrderMatchBehind", "KpfOrderMatchBehindFee", "KpfOrderCancelBehind", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
 ];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before

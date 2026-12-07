@@ -7,7 +7,8 @@ pragma silverscript ^0.1.0;
 // the fee, thirty days of it from the leg's clock are held in the reserve's
 // basis with what the leg was entered at, and the gate, over every row as
 // KpfResTakeLeg's, asks them beside the rows' requirement. A fee the reserve
-// is paid is not counted.
+// is paid is not counted. The leg's floor, as KpfResTakeLeg's, holds those
+// thirty days too.
 //
 // Entries:
 //   take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo,
@@ -192,11 +193,12 @@ contract KpfResTakeLegFee(int init_version) {
         // long, and below zero behind B. What the legs were entered at takes
         // the leg's notional at its entry, signed the same way.
         int sc = iAt(lg, 67);
+        int wl = wof(n, x, sc);
         int un = n;
         if (s == 2) { un = 0 - n; }
         int rn = iAt(row, 79) + un;
         int rg = iAt(row, 88) + n;
-        int basis = iAt(sm, 121) + wof(n, x, sc) * (3 - 2 * s);
+        int basis = iAt(sm, 121) + wl * (3 - 2 * s);
 
         // The fee's bound. A, long, pays where the fee is above nothing, and
         // B where it is below. Where the side this reserve backs pays, the
@@ -211,6 +213,16 @@ contract KpfResTakeLegFee(int init_version) {
         require(rg <= MARGIN_MAX);
         require(rn <= MARGIN_MAX);
         require(rn >= 0 - MARGIN_MAX);
+
+        // The reserve's output. It is the first output of the id, or the
+        // second where it backs B and A is behind too. What it holds beyond
+        // the reserve's input is counted in what the reserve holds: coins its
+        // owner brings for a hedge's floor (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+        int c = 0;
+        if (s == 2 && nb == 2) { c = 1; }
+        c = OpCovOutputIdx(id, c);
+        int held = iAt(sm, 67) + tx.outputs[c].value - tx.inputs[k].value;
+        require(held >= iAt(sm, 67));
 
         // The gate, over every row. What the reserve holds, less what it
         // owes, is at least the upper requirement of all its rows and the
@@ -247,25 +259,31 @@ contract KpfResTakeLegFee(int init_version) {
                     esum = esum + e2;
                 }
             }
-            require(iAt(sm, 67) - iAt(sm, 76) >= gneed + bound + up(wsum, gn) + up(esum, gg) || gneed + bound <= gneed0);
+            require(held - iAt(sm, 76) >= gneed + bound + up(wsum, gn) + up(esum, gg) || gneed + bound <= gneed0);
         }
+
+        // The floor. Until it leaves, the leg keeps for its other side what it
+        // was entered at, at the terms' maintenance and 5 % at the least,
+        // rounded up, and the fee's bound where this reserve pays it. What the
+        // reserve holds, less what it owes, covers the floors of all its legs
+        // with this one, whatever the rows' gate says: a hedge too brings
+        // coins for its own floor. The floors are at the ledger's 19
+        // (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+        int fb = iAt(t, 10);
+        if (fb < 500) { fb = 500; }
+        int fl = iAt(gb, 19) + up(wl, fb) + bound;
+        require(held - iAt(sm, 76) >= fl);
 
         // The ledger. The row is written with the leg, and what its legs were
         // entered at, its last number, takes the leg's notional at its entry.
         // The sum of the rows' gross units grows by n. See
         // docs/ARCHITECTURE.md, 17.8a.
-        rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + i9(iAt(row, 97) + wof(n, x, sc)) + rw.slice(105 * r + 105, 420);
-        gb = i9(iAt(gb, 1) + n) + gb.slice(9, 69);
+        rw = rw.slice(0, 105 * r) + head + i9(rn) + i9(rg) + i9(iAt(row, 97) + wl) + rw.slice(105 * r + 105, 420);
+        gb = i9(iAt(gb, 1) + n) + gb.slice(9, 18) + i9(fl) + gb.slice(27, 69);
 
-        // The reserve goes on. It is the first output of the id, or the second
-        // where it backs B and A is behind too. Its rows, its ledger and its
-        // basis are written, its time is as it was, and it holds at least what
-        // it held.
-        int c = 0;
-        if (s == 2 && nb == 2) { c = 1; }
-        c = OpCovOutputIdx(id, c);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(t.slice(0, 90) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm.slice(0, 121) + byte[](basis as byte[8]) + sm.slice(129, 171))) + ss.slice(STATE_AT + 32, slotLen))));
-        require(tx.outputs[c].value >= tx.inputs[k].value);
+        // The reserve goes on, at its output. Its rows, its ledger, what it
+        // holds and its basis are written, and its time is as it was.
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(t.slice(0, 90) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + sm.slice(0, 67) + byte[](held as byte[8]) + sm.slice(75, 121) + byte[](basis as byte[8]) + sm.slice(129, 171))) + ss.slice(STATE_AT + 32, slotLen))));
 
         // The copy. It goes on and gains the fee.
         goesOn();

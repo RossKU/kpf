@@ -200,8 +200,9 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     let either_fee = |n: &&str| crate::either_artifacts::FEE_TWINS_BEHIND.contains(n);
     let none_of_either = !seen.iter().any(either);
     let none_of_either_fee = !seen.iter().any(either_fee);
-    // (A library of 119 written before the three of a hand-over and an offered side on that form has none of them; of
-    // the three, all or none: docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an offered side".)
+    // (A library of 119 written before the two of a hand-over and an offered side on that form has none of them; of
+    // the two, both or none: docs/DESIGN-RESERVE-EITHER-SIDE.md, "A hand-over and an offered side". The third,
+    // `KpfResTakeHandOver`, is retired by rebuild D: docs/DESIGN-RESERVE-SOUND.md, 4.6.)
     let either_hand = |n: &&str| crate::either_artifacts::HAND_OVER_BEHIND.contains(n);
     let none_of_either_hand = !seen.iter().any(either_hand);
     // (A library written before a reserve of this form could be called has not its pay:

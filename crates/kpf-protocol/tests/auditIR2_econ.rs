@@ -11,7 +11,10 @@
 //! bond takes what the note asks of a reserve not the stater's, at twice the bond rate) and `ir2_5_..._refused` (E5: a
 //! one-sided price check); `e2_an_honest_winner_posts_the_larger_bond_and_has_it_back` is E2's honest path. Rebuild C
 //! ("As built, rebuild C") turned claim 4: `ir2_4_first_come_refused_one_share_from_the_first_note` (E4 (4b): a reserve is
-//! called by a note's own move on its row). Claims 1 and 3 still hold, with E2's bonds.
+//! called by a note's own move on its row). Rebuild D (docs/DESIGN-RESERVE-SOUND.md, "As built, rebuild D") turned
+//! claim 3: `ir2_3_...` shows the honest side paid at least its floor whatever the owner does (A 30 where the owner's
+//! colluder took 10 at 20, 5.08 at the owner's worst, against 1.6 as built), and kept claim 4 at 9.43 KAS a side, its floor
+//! paid at once and the rest by floor weight. Claim 1 still holds, with E2's bonds.
 //!
 //! The positions are the page's references: P249-1 (side A in the position with 10 KAS, long 10 at 10; side B behind its
 //! reserve R of 100 KAS; counter margins 5 KAS; either side's base bond 1 KAS) and P183 (both in the position, 10 KAS a side;
@@ -578,18 +581,25 @@ fn e2_an_honest_winner_posts_the_larger_bond_and_has_it_back() {
 
 // ---------------------------------------------------------------- claim 3: the owner moves the free coins out
 
-/// Claim 3 (page, 0.3, N9 and Part 3.3), CONFIRMED. P249-1: A (honest) long 10 at 10 in the position, B short behind its
-/// reserve R (100 KAS). B may withdraw nothing (the keep counts R's short units at the market's limit). B places an order
-/// behind R, long 10 at 20 where the market is 10; C (a colluder) takes it, short in the position with 10 KAS. The take's
-/// gate counts R's row at the leg's price, 20, and the leg sets R's row off, so it passes whatever R holds free
-/// (`KpfResTakeLeg`; `either::take`). C closes at once at the committee's price, 10: a true close (a dispute of its price
-/// is answered RIGHT). Its note asks R 100 KAS and R pays it whole: R is left 0.8 KAS. The market then goes to 13: A's
-/// note asks 30 KAS, finds R short and calls it; A's claim is paid 1.6 KAS. Without the colluder A is paid 30 KAS.
+/// Claim 3 (page, 0.3, N9 and Part 3.3), confirmed as built and TURNED by rebuild D (docs/DESIGN-RESERVE-SOUND.md):
+/// the honest side gets at least its floor whatever the owner does. P249-1: A (honest) long 10 at 10 in the position, B
+/// short behind its reserve R (100 KAS); A's floor in R is 5 KAS. B may withdraw nothing (the keep counts R's short
+/// units at the market's limit). B places an order behind R, long 10 at 20 where the market is 10; C (a colluder) takes
+/// it, short in the position with 10 KAS. The take's gate counts R's row at the leg's price and the leg sets R's row
+/// off, but the take now also asks R to hold the floors with C's (10 KAS): 15 of its 100. C closes at once at the
+/// committee's price, 10: a true close (a dispute of its price is answered RIGHT). Its note asks R 100 KAS: C's floor
+/// (10) is paid at once, and the rest (90) is more than R holds free (85.8), so R is called and the rest is a claim.
+/// The market then goes to 13: A's note asks 30, its floor (5) is paid at once and the rest (25) is a claim counted
+/// whole by the level. As built A was paid 1.6 KAS of its 30 (C 100); now A 30, C 71.6. The owner's worst (P4 of
+/// the design page: B's order long 1 unit at 1,900, C short with 95 KAS, the floor 95 taking all R holds free) leaves
+/// A 5.08: its floor and its share by floor (0.08, a part below a note's least that A's key takes), C 96.52. Without
+/// the colluder A is paid 30 KAS.
 #[test]
 fn ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie() {
     let w = world();
     let n = 10 * SC;
     let (pos, r) = p249_1(&w, 8_300);
+    assert_eq!(r.r.s.floors(), 5 * KAS, "A's floor in R");
     // The keep: B withdraws not 1 KAS of R while it is short (each short unit at the market's limit).
     assert!(withdrawn(&r.r.s, KAS).is_err(), "the model refuses the owner's withdrawal");
     let next = Reserve { held: r.r.s.held - KAS, ..r.r.s };
@@ -603,11 +613,11 @@ fn ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie() {
     let long = place(&w, &order(&w, &w.b, Some(&r), 1, n, P20, 0), 8_305);
     let short = place(&w, &order(&w, &w.c, None, 2, n, P20, 10 * KAS), 8_306);
     let leg20 = XLeg { entry: P20, ..pos.s.x.legs[0] };
-    let row = r.r.s.rows[0];
-    assert!(take(&Reserve { held: 0, ..r.r.s }, SIDE_A, &leg20, 0).is_ok(), "the model: the take passes with nothing free, as it lowers the row's requirement at 20 (net {} -> 0, gross {} -> {})", row.net, row.gross, row.gross + n);
+    assert!(take(&Reserve { held: 15 * KAS, ..r.r.s }, SIDE_A, &leg20, 0).is_ok(), "the model: the take passes where R holds the floors, A's 5 and C's 10");
+    assert!(take(&Reserve { held: 15 * KAS - 1, ..r.r.s }, SIDE_A, &leg20, 0).is_err(), "and not a sompi below them, whatever its rows' gate says");
     let e2 = enter(&w, &long, &short, Some(&r), None, n, P20, 8_307);
     let r2 = e2.ra.clone().unwrap();
-    assert_eq!((r2.s.rows[0].net, r2.s.rows[0].gross), (0, 2 * n), "R's row set off: 10 short at 10, 10 long at 20");
+    assert_eq!((r2.s.rows[0].net, r2.s.rows[0].gross, r2.s.floors()), (0, 2 * n, 15 * KAS), "R's row set off: 10 short at 10, 10 long at 20; its floors 15");
     // C closes at once at 10, the committee's price: true.
     let (_, live, tk, en) = stated_at(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, 8_308);
     assert_eq!(en.note.asked, 100 * KAS, "C's note asks R 100 KAS");
@@ -617,25 +627,61 @@ fn ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie() {
     let (sa, right) = price_answered(&w, &q, &e2.pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0), &tk, P10, 8_310);
     assert!(right, "the close's price is the committee's");
     assert_eq!(paid_to(&sa, &xk(&w.a)), 0, "A's dispute bond lost");
-    // Undisputed (the history where nobody wastes a bond): applied, R pays C 100 KAS.
+    // Undisputed (the history where nobody wastes a bond): applied; R pays C its floor, 10 KAS, and is called.
     let (_, note) = applied(&w, &live, &en, 8_311);
     let (sp, ap, r3) = apply_e(&w, &r2, &note, &e2.pos.s.x.legs, 8_312);
-    assert_eq!((ap.paid, paid_to(&sp, &xk(&w.c))), (100 * KAS, 100 * KAS), "R pays C 100 KAS whole");
-    assert_eq!((r3.s.held, r3.s.called), (80_000_000, 0), "R is left the 0.8 KAS C's position brought");
-    // The market at 13 (grid time 7,000): A closes; its note asks 30 KAS; R is called; A's claim is its share.
+    let (cc, _) = ap.claim.expect("C's rest, a claim");
+    assert_eq!((ap.paid, paid_to(&sp, &xk(&w.c)), r3.s.called, cc.asked), (10 * KAS, 10 * KAS, CALLED, 90 * KAS), "C's floor at once; its rest (90) beyond R's free coins (85.8): R called");
+    let c_claim = find(&w, &sp, &cc.hash(), cc, 7_700);
+    // The market at 13 (grid time 7,000): A closes; its note asks 30 KAS; its floor at once, the rest a claim.
     let (_, live_a, _, en_a) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], T1, 8_313);
     let (_, note_a) = applied(&w, &live_a, &en_a, 8_314);
     let (s4, a4, r4) = apply_e(&w, &r3, &note_a, &pos.s.x.legs, 8_315);
-    assert_eq!((a4.paid, r4.s.called, r4.s.owed), (0, CALLED, 30 * KAS), "A's note finds R short: nothing paid, R called");
+    assert_eq!((a4.paid, r4.s.called, r4.s.owed), (5 * KAS, CALLED, 115 * KAS), "A's floor paid at once; R owes 90 + 25");
     assert!(r4.s.rows.iter().all(|x| x.gross == 0), "R's rows empty");
     let (claim, _) = a4.claim.unwrap();
+    assert!(claim_parts(&claim.root).1, "A's claim counted whole by the level at its writing");
     let claim = find(&w, &s4, &claim.hash(), claim, 7_700);
-    let (ssh, sp5, _) = share(&w, &r4, &claim, 8_316);
-    assert_eq!((sp5.paid, paid_to(&ssh, &xk(&w.a))), (160_000_000, 160_000_000), "A is paid 1.6 KAS of its 30");
+    let (ssh, sp5, r5) = share(&w, &r4, &claim, 8_316);
+    assert_eq!((sp5.paid, paid_to(&ssh, &xk(&w.a))), (25 * KAS, 25 * KAS + NOTE_LEAST), "A is paid the rest of its 30 (and its claim's own least)");
+    let (s6, sp6, r6) = share(&w, &r5, &c_claim, 8_317);
+    assert_eq!((sp6.paid, r6.s.held), (6_160_000_000, 0), "C's claim takes what is left by the level, 61.6");
+    // (C's claim, the last not counted whole, is swept with nothing more: the call ends.)
+    let again = sp6.again.expect("C's claim stands");
+    let again = find(&w, &s6, &again.hash(), again, 7_700);
+    let (_, sp7, r7) = share(&w, &r6, &again, 8_319);
+    assert_eq!((sp7.paid, r7.s.called, r7.s.owed), (0, 0, 0), "swept, the call ended");
+    let (a_total, c_total) = (a4.paid + sp5.paid, ap.paid + sp6.paid);
+    assert_eq!((a_total, c_total), (30 * KAS, 7_160_000_000), "A 30, C 71.6 (as built A 1.6, C 100)");
     // Control: the same note on R with no colluder: paid whole.
-    let (_, a0, _) = apply_e(&w, &r.r, &note_a, &pos.s.x.legs, 8_317);
+    let (_, a0, _) = apply_e(&w, &r.r, &note_a, &pos.s.x.legs, 8_318);
     assert_eq!(a0.paid, 30 * KAS, "without the colluder, A is paid 30 KAS");
-    println!("IR2-3: R held {} free; C's true close took {} (C's bond {}, back at its application); R left {}; A at 13 paid {} of {} (without the colluder {}); B withdraws nothing by the keep", kas(r.r.s.held), kas(ap.paid), kas(c_bond), kas(r3.s.held), kas(sp5.paid), kas(30 * KAS), kas(a0.paid));
+
+    // The owner's worst: one unit at 1,900 behind R (floor 95, R's whole free coins), C short with 95 KAS, closed at 10.
+    let (pos, r) = p249_1(&w, 8_330);
+    let long = place(&w, &order(&w, &w.b, Some(&r), 1, SC, 1_900 * KAS, 0), 8_335);
+    let short = place(&w, &order(&w, &w.c, None, 2, SC, 1_900 * KAS, 100 * KAS), 8_336);
+    let e2 = enter(&w, &long, &short, Some(&r), None, SC, 1_900 * KAS, 8_337);
+    let r2 = e2.ra.clone().unwrap();
+    assert_eq!((r2.s.floors(), r2.s.held), (100 * KAS, 100 * KAS), "the gift's floor takes every free coin");
+    let (_, live, _, en) = stated_at(&w, &e2.pos, KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, 8_338);
+    let (_, note) = applied(&w, &live, &en, 8_339);
+    let (sp, ap, r3) = apply_e(&w, &r2, &note, &e2.pos.s.x.legs, 8_340);
+    let (cc, _) = ap.claim.expect("C's rest");
+    let c_claim = find(&w, &sp, &cc.hash(), cc, 7_700);
+    let (_, live_a, _, en_a) = stated_at(&w, &pos, KIND_POSITION_CLOSE, SIDE_A, &[P13], T1, 8_341);
+    let (_, note_a) = applied(&w, &live_a, &en_a, 8_342);
+    let (s4, a4, r4) = apply_e(&w, &r3, &note_a, &pos.s.x.legs, 8_343);
+    let (ca, _) = a4.claim.expect("A's rest");
+    let a_claim = find(&w, &s4, &ca.hash(), ca, 7_700);
+    let (_, spc, r5) = share(&w, &r4, &c_claim, 8_344);
+    // (A's part, 0.08, is below a note's least: it waits while C's claim is not counted whole, and A's key takes it.)
+    let fa = coin(&w.a, 8_345);
+    let (b, spa) = eb::call_end_claim_behind(&w.lib, &r5, &a_claim, &w.script("KpfResCallPayBilateral"), w.payer(&w.a, &fa)).expect("A ends its claim");
+    ok("A's claim ended by its key, its part taken", &b, &w.keys);
+    let (a_worst, c_worst) = (a4.paid + spa.paid, ap.paid + spc.paid);
+    assert_eq!((ap.paid, a4.paid, a_worst, c_worst), (95 * KAS, 5 * KAS, 508_000_000, 9_652_000_000), "the worst: A 5.08 (its floor and 0.08), C 96.52");
+    println!("IR2-3 turned (rebuild D): R held {} free; C's true close of 10 at 20 took its floor {} and a claim; A at 13 paid {} of {} (as built 1.6), C {}; the owner's worst (1 unit at 1,900): A {}, C {}; without the colluder A {}; C's bond {}", kas(r.r.s.held - 5 * KAS), kas(10 * KAS), kas(a_total), kas(30 * KAS), kas(c_total), kas(a_worst), kas(c_worst), kas(a0.paid), kas(c_bond));
 }
 
 // ---------------------------------------------------------------- claim 4: first come until a note finds it short
@@ -646,9 +692,12 @@ fn ir2_3_an_owner_and_a_colluder_move_a_reserves_free_coins_out_with_no_lie() {
 /// with 10 KAS, B short behind R in each. The market goes to 11.5 (15 % the wrong way for R); all ten close, and their
 /// notes are applied in the order they land. Each note brings 0.8 KAS into R and asks 15 KAS. As built the first six
 /// were paid 15 KAS whole; the seventh found 1.9 KAS free and called R; the last four were claims, each paid 1.075 KAS
-/// (7.17 %). Now R is called by the first note's own move on its row: the 90 units the row keeps short would ask 135 KAS
-/// at it, where R holds 72.1 KAS free after it. Nothing is paid first come: every note is a claim, and every claim is
-/// paid one share of all R held for them (86.3 + 8 = 94.3 KAS over 150 KAS), 9.43 KAS (62.87 %), alike.
+/// (7.17 %). Rebuild C: R is called by the first note's own move on its row, and every claim was paid one share of all R
+/// held (86.3 + 8 = 94.3 KAS over 150 KAS), 9.43 KAS (62.87 %), alike. Rebuild D (docs/DESIGN-RESERVE-SOUND.md, 4.2 and
+/// 4.4): the first note's own move still calls R (the 90 units its row keeps short ask 135 KAS at it, 90 beyond their
+/// floors of 45, where R holds 27.1 KAS free of its floors after it); each note is paid its leg's floor, 5 KAS, at once,
+/// and its rest, 10 KAS, is a claim; every claim is paid the same multiple of its floor, 44.3 KAS over 50 of floors:
+/// 4.43 KAS each. Each side has 9.43 KAS, as before.
 #[test]
 fn ir2_4_first_come_refused_one_share_from_the_first_note() {
     let w = world();
@@ -678,7 +727,7 @@ fn ir2_4_first_come_refused_one_share_from_the_first_note() {
         let (sg, a, after) = apply_e(&w, &rl, &note, &p.s.x.legs, 8_442 + 4 * i);
         assert_eq!(paid_to(&sg, &p.s.x.a_key), a.paid);
         if i == 0 {
-            assert!(own_move_calls(&Reserve { held: rl.s.held + 80_000_000, ..leave(&rl.s, SIDE_B, &p.s.x.legs[0]).unwrap().0 }, SIDE_B, &p.s.x.legs[0], 15 * KAS), "the first note's own move calls R");
+            assert!(own_move_calls(&Reserve { held: rl.s.held + 80_000_000, ..leave(&rl.s, SIDE_B, &p.s.x.legs[0]).unwrap().0 }.with_floors(45 * KAS), SIDE_B, &p.s.x.legs[0], 15 * KAS), "the first note's own move calls R");
             stack::deepest("KpfResApplyLeftBilateral (the first note's own move calls R)", &sg);
         }
         paid.push(a.paid);
@@ -687,8 +736,8 @@ fn ir2_4_first_come_refused_one_share_from_the_first_note() {
         }
         rl = after;
     }
-    assert_eq!(paid, vec![0; 10], "nothing paid first come: R called by the first note, every note a claim");
-    assert_eq!((rl.s.called, rl.s.owed, rl.s.held), (CALLED, 150 * KAS, gate + 10 * 80_000_000), "R called, owing 150 KAS, holding 94.3 KAS");
+    assert_eq!(paid, vec![5 * KAS; 10], "each note its floor at once (rebuild D): R called by the first note, every rest a claim");
+    assert_eq!((rl.s.called, rl.s.owed, rl.s.held, rl.s.eu()), (CALLED, 100 * KAS, gate + 10 * 80_000_000 - 50 * KAS, 50 * KAS), "R called, owing 100 KAS, holding 44.3 KAS, the claims' floors 50");
     let mut shares = vec![];
     for (i, c) in claims.iter().enumerate() {
         let (sg, sp, after) = share(&w, &rl, c, 8_490 + i as u32);
@@ -696,15 +745,16 @@ fn ir2_4_first_come_refused_one_share_from_the_first_note() {
         shares.push(sp.paid);
         rl = after;
     }
-    assert_eq!(shares, vec![943_000_000; 10], "each of the ten: one share, 9.43 KAS of 15");
-    // One share from the start: KpfResCallPayBilateral's rule over all R held for these claims (86.3 KAS and ten times
-    // the 0.8 KAS each position brings) and all they ask (150 KAS). The model's arithmetic, not a path that is built.
-    let whole = Reserve { called: CALLED, owed: 150 * KAS, held: gate + 10 * 80_000_000, claims: kpf_protocol::reserve::Claims { paid1: 0, paid2: 0, ..rl.s.claims }, cooldown: 0, ..rl.s };
-    let one = share_paid(&whole, &claim_of(whole.sid, 0, NONE, ps[0].s.x.a_key, 15 * KAS), NOTE_LEAST).unwrap().paid;
-    assert_eq!(one, 943_000_000, "one share: 9.43 KAS each");
-    assert_eq!(shares[0], one, "the share paid is the one share from the start");
-    let all: i64 = shares.iter().sum();
-    println!("IR2-4 turned: ten counterparties, 15 KAS asked each: R called by the first note; each claim paid {} ({:.2} %), {} in all (as built: six whole and four at 7.17 %)", kas(shares[0]), 100.0 * shares[0] as f64 / (15 * KAS) as f64, kas(all));
+    assert_eq!(shares, vec![443_000_000; 10], "each claim: 4.43 KAS, the level (44.3 over 50) times its floor");
+    // The level from the start: KpfResCallPayBilateral's rule over all R held for these claims beyond the floors paid
+    // (86.3 KAS, ten times the 0.8 KAS each position brings, less ten floors of 5) and their floors (50 KAS). The model's
+    // arithmetic, not a path that is built.
+    let whole = Reserve { called: CALLED, owed: 100 * KAS, held: gate + 10 * 80_000_000 - 50 * KAS, claims: kpf_protocol::reserve::Claims { paid1: 0, paid2: 0, ..rl.s.claims }, cooldown: 0, ..rl.s }.with_level(50 * KAS, 0, 0);
+    let one = share_paid(&whole, &claim_with(whole.sid, 0, NONE, ps[0].s.x.a_key, 10 * KAS, claim_root(5 * KAS, false, 0)), NOTE_LEAST).unwrap().paid;
+    assert_eq!(one, 443_000_000, "the level's part: 4.43 KAS each");
+    assert_eq!(shares[0], one, "the part paid is the level's from the start");
+    let all: i64 = shares.iter().sum::<i64>() + paid.iter().sum::<i64>();
+    println!("IR2-4 turned: ten counterparties, 15 KAS asked each: R called by the first note; each paid its floor {} at once and {} by the level, {} each ({:.2} %), {} in all (as built: six whole and four at 7.17 %)", kas(paid[0]), kas(shares[0]), kas(paid[0] + shares[0]), 100.0 * (paid[0] + shares[0]) as f64 / (15 * KAS) as f64, kas(all));
 }
 
 // ---------------------------------------------------------------- claim 5: the closer's edge, one-sided

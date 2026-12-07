@@ -451,11 +451,15 @@ impl Rounds {
 /// makes is put in the chain before the next round. A's reserve of 25 KAS backs A short 10 at 10 against B, and short 10
 /// at 10 against C, both long in the position with 20 KAS; the feed reads 13.
 /// (1) B closes at 13 by its own key; B's delegate applies the close once it stood, then its note: 30 KAS asked of what
-///     A's reserve holds free, so nothing is paid, the whole ask a claim, and the reserve CALLED.
+///     A's reserve holds free, so its leg's floor, 5 KAS, is paid at once, the rest, 25 KAS, a claim, and the reserve
+///     CALLED.
 /// (2) C's delegate closes C's position by anyone's close of A's side (the funder stating it, A's reserve shown), at the
 ///     newest grid reading; once it stood, applies it and its note: a claim too, A's rows empty.
-/// (3) Each delegate pays its claim its share (about 13.3 KAS each, never first come), then sweeps what is below a note's least;
-///     the last claim ends the call.
+/// (3) Each delegate pays its claim its share (8.3 KAS each, never first come). B's part left is below a note's least,
+///     and C's claim may still raise its level: B's waits, and B's key ends it; C's delegate sweeps the last claim not
+///     counted whole, which ends the call.
+/// Rebuild D: claims are shared by floor and each note paid its floor at once (before: nothing paid at once, 13.3 KAS a
+/// claim; now: 5 KAS at once and 8.3 KAS a claim, 13.3 KAS to each side in all).
 #[test]
 fn the_loop_on_a_call_from_the_chain() {
     let mut h = H::new("call");
@@ -508,7 +512,7 @@ fn the_loop_on_a_call_from_the_chain() {
     assert!(out.contains("apply: "), "B's close stood: applied: {out}");
     ch.block(31_810, txs);
     let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_820);
-    assert!(out.contains("apply-note: ") && out.contains("it pays 0 KAS; the rest, 30 KAS, a claim to the key"), "{out}");
+    assert!(out.contains("apply-note: ") && out.contains("it pays 5 KAS; the rest, 25 KAS, a claim to the key"), "{out}");
     ch.block(31_830, txs);
     assert!(h.ok(&["show", "--object", &ch.one("either-reserve")]).contains("CALLED"), "A's reserve called by the note");
     // (2) C's delegate closes C's position by anyone's close of A's side; applies it once it stood, and its note.
@@ -527,15 +531,22 @@ fn the_loop_on_a_call_from_the_chain() {
     let (out, txs) = rounds.run(&h, &ch.dir, &b, 32_540);
     // (C's position was closed by anyone's close, the funder stating it: neither side's key, so held to the committee's
     // spread on both sides and stated at the reading, 13, unmoved (rebuild C, review IR4-2; E5 and IR4-3 moved it 12 basis
-    // points before): C's claim is 30 KAS, B's 30; the 26.6 KAS R holds are shared by them.)
-    assert!(out.contains("call-pay: the claim") && out.contains("is paid 13.3 KAS, its share"), "{out}");
+    // points before): each note asked 30 KAS and was paid its floor, 5 KAS; the claims are 25 KAS each, and the 16.6 KAS R
+    // holds are shared by their floors, 5 KAS each.)
+    assert!(out.contains("call-pay: the claim") && out.contains("is paid 8.3 KAS, its share"), "{out}");
     ch.block(32_550, txs);
     let (out, txs) = rounds.run(&h, &ch.dir, &c, 32_560);
-    assert!(out.contains("is paid 13.3 KAS"), "{out}");
+    assert!(out.contains("is paid 8.3 KAS"), "{out}");
     ch.block(32_570, txs);
+    // (B's part is now nothing, and C's claim, not counted whole either, may still raise its level: B's waits, unswept.)
     let (out, txs) = rounds.run(&h, &ch.dir, &b, 32_580);
-    assert!(out.contains("swept"), "{out}");
-    ch.block(32_590, txs);
+    assert!(!out.contains("call-pay") && txs.is_empty(), "B's claim waits: {out}");
+    // B's key ends its claim, the rest written off; C's, then the last not counted whole, is swept.
+    let kb = kpf_protocol::error::to_hex(&kpf_cli::keys::party(&b, Network::Testnet10).unwrap());
+    let claim_b = files(&ch.dir, "either-note").into_iter().find(|f| read(f)["key"] == json!(kb)).expect("B's claim");
+    let (d, out) = h.build(&b, &["reserve", "apply-note", "--note", &claim_b, "--reserve", &ch.one("either-reserve"), "--script", &s(&h, "KpfResCallPayBilateral"), "--end"]);
+    assert!(out.contains("the claim is ended by its key: paid 0 KAS now") && out.contains("16.7 KAS of it written off"), "{out}");
+    ch.block(32_590, vec![tx_in(&d)]);
     let (out, txs) = rounds.run(&h, &ch.dir, &c, 32_600);
     assert!(out.contains("swept") && out.contains("the last claim: the call ended"), "{out}");
     ch.block(32_610, txs);
@@ -702,7 +713,9 @@ fn the_loop_liquidates_a_side_in_the_position() {
 
 /// The call's book of `the_loop_on_a_call_from_the_chain`, as far as the call: A's reserve R of 25 KAS backs A short 10
 /// at 10 against B and against C, both long in the position with 20 KAS; the feed reads 13; B closes at 13 by its own
-/// key, B's delegate applies the close and its note: R is called, B holds a claim of 30 KAS.
+/// key, B's delegate applies the close and its note: R is called, pays the leg's floor (5 KAS) at once, and B holds a claim
+/// of 25 KAS, which B's delegate pays its share at once, 7.9 KAS, while R's rows are open: R holds 12.9 KAS (rebuild D;
+/// before, a claim of 30 KAS, paid nothing while a row was open, R holding 25.8 KAS).
 struct Called {
     h: H,
     ch: Chain,
@@ -763,8 +776,16 @@ fn called(tag: &str) -> Called {
     let (_, txs) = rounds.run(&h, &ch.dir, &b, 31_800);
     ch.block(31_810, txs);
     let (out, txs) = rounds.run(&h, &ch.dir, &b, 31_820);
-    assert!(out.contains("it pays 0 KAS; the rest, 30 KAS, a claim to the key"), "{out}");
+    assert!(out.contains("it pays 5 KAS; the rest, 25 KAS, a claim to the key"), "{out}");
     ch.block(31_830, txs);
+    // (Rebuild D: B's delegate pays B's claim its share at once, while R's rows are open: the level on its floor of 5 KAS,
+    // (20.8 - 5) x 5 / (5 + 5) = 7.9 KAS. The same round closes C's position by anyone's close; only the share is put in
+    // the chain, so that the tests below find C's position as entered.)
+    let (out, _) = rounds.run(&h, &ch.dir, &b, 31_832);
+    assert!(out.contains("call-pay: the claim") && out.contains("is paid 7.9 KAS, its share"), "{out}");
+    let paid: Vec<Transaction> = files(&format!("{}/dry-run", h.p(&format!("loop{}", rounds.n))), "tx").iter().map(|f| read(f)).filter(|v| v["title"] == "reserve call-pay").map(|v| kpf_protocol::tx::tx_from_rpc_json(&v["transaction"]).unwrap()).collect();
+    assert_eq!(paid.len(), 1, "the share: {out}");
+    ch.block(31_834, paid);
     let c_pos = files(&ch.dir, "either-position").into_iter().find(|p| read(p)["redeem"] == read(&c_pos)["redeem"]).expect("C's position in the Indexer's folder");
     Called { h, ch, lib, market, funder, b, c, c_pos, feed, coins }
 }
@@ -806,16 +827,17 @@ fn b_folder(k: &Called) -> String {
 /// 13 (its note asks R 900 KAS, which would take nearly all R holds from B). B's delegate runs from its own folder (its
 /// claim and R alone) with the registry's folder as `--sync-dir`: its first round learns C's statement (a position
 /// naming a called reserve B is owed by); its second disputes its price, with no `--bond-max` (the statement's bond of
-/// 5.16 KAS: a fifth of its ask, E2, counted no further than R holds, as C's close shows R, review IR5-3). Before,
-/// nothing of C's was ever learnt, and the lie stood.
+/// 2.58 KAS: a fifth of its ask, E2, counted no further than R holds, as C's close shows R, review IR5-3). Before,
+/// nothing of C's was ever learnt, and the lie stood. Rebuild D: R paid B's leg's floor, 5 KAS, at once and B's claim
+/// its share, 7.9 KAS, so it holds 12.9 KAS, not 25.8, and the bond is 2.58 KAS, not 5.16.
 #[test]
 fn a_claimants_loop_from_its_own_folder_disputes_a_close() {
     let mut k = called("own-lie");
     let s = |k: &Called, name: &str| k.h.obj(&k.lib.dir, &format!("script-{name}"), 30_050);
     let (d, out) = k.h.build(&k.c, &["position", "close", "--position", &k.c_pos, "--side", "a", "--price", "100", "--t0", "31800", "--script", &s(&k, "KpfBiStateBehind")]);
     // (Review IR5-3: the close asks R more than the position holds, so it shows R, found beside the position's file: its
-    // bond counts no more than R's 25.8 KAS, 5.16 KAS, where it staked 180 unshown.)
-    assert!(out.contains("asks 900 KAS") && out.contains("its bond 5.16 KAS"), "the bond said before signing: {out}");
+    // bond counts no more than R's 12.9 KAS, 2.58 KAS, where it staked 180 unshown.)
+    assert!(out.contains("asks 900 KAS") && out.contains("its bond 2.58 KAS"), "the bond said before signing: {out}");
     k.ch.block(31_810, vec![tx_in(&d)]);
     let w = b_folder(&k);
     let out1 = k.h.p("b-out1");
@@ -834,7 +856,9 @@ fn a_claimants_loop_from_its_own_folder_disputes_a_close() {
 /// claim. R is called; C is idle. Round 1 learns C's position; round 2 states anyone's close of R's side at the reading
 /// moved against it (the funder stating it); C disputes its end; B's loop answers it RIGHT (its funder's statement is its
 /// own), applies it once it stood (at once: its own), applies the note of legs into R (a note into a called reserve B
-/// is owed by, IR1-6), and once R's rows are empty pays B's claim its share.
+/// is owed by, IR1-6), and pays B's claim the rest of its share. Rebuild D: B's claim was paid 7.9 KAS while R's rows were
+/// open (the book of `called`); the note of C's leg pays its floor at once and the level rises to 8.3 KAS, so the rest is
+/// 0.4 KAS (before: the whole share paid only once the rows were empty).
 #[test]
 fn a_claimants_loop_closes_answers_and_applies() {
     let mut k = called("own-close");
@@ -844,7 +868,8 @@ fn a_claimants_loop_closes_answers_and_applies() {
         own_round(k, w, &out, &k.b, daa)
     };
     let titles = |v: &[(String, Transaction)]| v.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>();
-    assert!(step(&k, &w, 1, 31_840).is_empty(), "round 1 learns C's position");
+    let sent = step(&k, &w, 1, 31_840);
+    assert!(sent.is_empty(), "round 1 learns C's position: {:?}", titles(&sent));
     assert_eq!(files(&w, "either-position").len(), 1, "C's position learnt");
     let sent = step(&k, &w, 2, 31_850);
     assert_eq!(titles(&sent), vec!["statement (anyone's close)".to_string()], "R's side closed by anyone's close");
