@@ -64,7 +64,7 @@ fn c2_fixed_the_tools_builders_refuse_a_claim_and_a_renewal_when_the_spread_exce
     for (i, w) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: w * KAS1 };
     }
-    let epoch_table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(2), daa: 6_000 };
+    let epoch_table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(2), daa: 6_000 };
     let signed_prices: Vec<(usize, SignedPrice)> = members.iter().enumerate().map(|(i, k)| (i, sign_price(k, &rid.as_bytes(), &m.id(), 6_500, FEED))).collect();
     let (long, short, keeper) = (kp(41), kp(42), kp(77));
     let mut keys = KeySet::new();

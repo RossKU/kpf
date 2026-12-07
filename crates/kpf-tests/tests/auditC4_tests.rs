@@ -26,7 +26,7 @@ fn burn_spk() -> ScriptPublicKey {
 }
 
 fn full() -> LCommittee {
-    committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS })
+    committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] })
 }
 
 /// A member key's signature over a signed price whose price is the given eight bytes (what `sign_price` signs for a number).
@@ -204,7 +204,7 @@ fn c4_bounded_a_slashed_member_stays_in_its_epochs_epoch_tables() {
     // The committee rolled at 6,000; its epoch tables hold the table of that moment. Member 1 (22 KAS of 100) is slashed at
     // 6,100: the committee's table loses it, the epoch's epoch tables do not. Until 7,000 its signature still counts for 22
     // KAS with no stake behind it, and a quorum still needs it (members 0 and 2 alone hold 45 of the 67).
-    let l = committee(&Committee { p: rparams(), from: 6_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+    let l = committee(&Committee { p: rparams(), from: 6_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let k1 = member_kp(1);
     let t = member_forfeit_tx(&l, 1, proof(&k1), |_| {});
     must("the slash at 6,100", &t);

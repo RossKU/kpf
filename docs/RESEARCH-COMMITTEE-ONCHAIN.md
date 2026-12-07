@@ -4,7 +4,9 @@ Status: research on paper by one protocol researcher, at branch `push/clean`. No
 no script or source changed. Arithmetic by `node -e`. `docs/PRINCIPLES.md` holds over this page. Nothing here adds a
 party: members post their own prices, and anyone writes the note, as anyone does today.
 
-Since built on the tool's side, with no script change: section 9, "As built".
+Since built on the tool's side, with no script change: section 9, "As built"; the script changes P_PRICE and the roll one
+epoch back: section 10; the corrections of review IR13 (the reader of the chain, the committee followed, the legs in
+the statement, the roll's table and the retire): section 11.
 
 Marks: **(c)** computed here from constants in code; **(m)** measured in a run or test named; **(e)** estimated;
 **(a)** assumed. Script sizes are given twice, my reading and four times its growth, because past estimates came in
@@ -188,8 +190,8 @@ epoch can roll into the next one at its first block (rolls need no rest, `REST_D
 and its lie is never answered. This holds today as well; posts make it the next thing that sets q. Two closings:
 
 - members' loops roll every epoch at its start: 288 rolls a day, 0.023 to 0.055 KAS each, and the retires of four
-  tables an epoch: about 11 to 20 KAS a day a committee (c, e); the tables' 4 KAS go to whoever retires them, so the
-  roller's loop retires its own;
+  tables an epoch: about 11 to 20 KAS a day a committee (c, e); the tables' 4 KAS went to whoever retired them (since
+  review IR13 to the key the roll named, whoever sends the retire: section 11.7);
 - or a roll writes tables whose window begins one epoch earlier (`nf - E` to `nf + E`). A roll to a start `nf` needs
   `tx.daa >= nf`, so before a dispute's last answer (`t0` + 700 + the answer period: 2,500 DAA with `P_PRICE` of 1,800)
   no roll reaches past the epoch after `t0`'s, as long as those 2,500 DAA stay below one epoch (3,000). Then a roll at
@@ -440,9 +442,10 @@ for a role, and no message passes off chain.
    counted from its journal of posts (`KEY.posted.jsonl`, beside the key, written before the post leaves the tool, a
    refused one marked). Before it posts it reads its own posts, waiting and in the chain, and its journal: a time it
    posted is not posted again, and a second price is never posted (nor signed: a past time is never signed anew). Where no
-   epoch table of the committee covers the present it rolls the committee (`--committee FILE`, paid by its own key: the
-   least steps to the present), and it retires the tables its rolls wrote once they may be retired (its journal
-   `KEY.rolled.jsonl`), their carriers back to its key. Recommendation 4 so: members' loops roll each epoch.
+   epoch table of the committee covers the present it rolls the committee (the committee followed on chain, else
+   `--committee FILE`; paid by its own key, the tables naming it: the least steps to the present), and it retires the
+   tables its rolls wrote once they may be retired (its journal `KEY.rolled.jsonl`), what they hold back to its key
+   whoever sends the retire (since review IR13: section 11.7). Recommendation 4 so: members' loops roll each epoch.
 2. **The post** (`crates/kpf-protocol/src/post.rs`): a version-1 transaction, one input from the member key's P2PK coin,
    one change output back to it, payload `kpf-post-1` ‖ committee id ‖ r ‖ r records of market, t0, price, x-only key,
    signature (`Post::payload`, `Post::read`, `post_tx`). `price post --signed-price FILE... --key MEMBER` posts by hand
@@ -462,8 +465,7 @@ for a role, and no message passes off chain.
    a shield; `statement dispute` of either form) writes `kpf-ask-1` ‖ committee ‖ market ‖ t0 in its payload, and the
    position's legs after it (`kpf-legs-1`, `post::dispute_payload`; `thin_build::point_dispute_with`,
    `bilateral_build::bilateral_point_asking`). No script reads it and no member trusts it: the market is read from the
-   legs, held to the statement's own transaction (9.2, c); a loop that holds the position writes the legs at a side's
-   address where a dispute carries none.
+   legs, held to the statement's own transaction (9.2, c), whose payload carries them too (section 11.4).
 6. **A right price disputed by its own stater's key** is answered RIGHT from posts by any loop that holds the position:
    the path of item 9 of review IR1 (`bwatch_either.rs`, the `Pointed` branch) now holds the committee's price from posts,
    so the other side's loop writes the note and answers.
@@ -477,56 +479,51 @@ for a role, and no message passes off chain.
   form's loop); the page's "writes none" (`bwatch.rs` 1371-1376) was of an older tree. One change to `attested` and
   `committee_price` serves both.
 - b. **No call of the node gives a transaction by its id.** A reader keeps a log of the chain's accepted ids
-  (`posts-chain.json` in its folder, `KEEP_DAA` = 3,000 DAA, read on from its tip each time it reads; begun 30 selected
-  parents behind the sink) and reads a transaction from the block that accepted it, found from an output the node lists
-  at the addresses read (the table's members', at most fifteen; or the two dispute scripts') and walked back along that
-  coin's spends (48 transactions a coin at the most). So a reader begun after a post landed reads it only where its coin
-  still stands at its address, or while it waits; a member's earlier post spent by its next one is reached by the walk.
-  A loop reads posts only while a price is disputed in its folder.
+  (`posts-chain.json` in its folder, `KEEP_DAA` = 3,000 DAA, read on from its tip each time it reads; begun `KEEP_DAA`
+  behind the present, found by the selected parents' DAA scores, since review IR13: section 11) and reads a transaction
+  from the block that accepted it, found from an output the node lists at the addresses read (the table's members', at
+  most fifteen; or the two dispute scripts') and walked back along that coin's spends (48 transactions a coin at the
+  most); a transaction older than the log is read from the chain block of the DAA score its output is listed with. So a
+  reader begun at any time reads a post whose coin still stands at its address, or that waits, or that the member's next
+  post spent within the log; and a dispute still answerable, its statement and its posts all landed within `KEEP_DAA`. A
+  loop reads posts only while a price is disputed in its folder, and its log begins as far back however late that is.
 - c. **The market of a disputed leg is read from the position's legs, held to the statement's own transaction; the hint
   is a shortcut.** The statement's `state` transaction (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`) does not
   show the legs in plain: it shows the fixed part as its hash (`fixed`), the moving part (`moving`, the sides' keys among
   it) and `form`, the terms and the root of the legs, a chain of hashes of each leg's bytes (`legs_root`). No transaction
   near a dispute shows a market in plain (a match does, long before). So the legs travel as `kpf-legs-1` ‖ fixed ‖ each
-  leg's bytes: after the hint in every dispute the tool writes, and, for a dispute whose payload does not carry this
-  position's legs (no hint, a griefer's, or another tool's), written once by a loop that wants it answered, at a side's
-  address (`post::legs_tx`: from its funder's coin to itself where the funder is a side's key, else 0.2 KAS to the side
-  it watches; `bwatch.rs`, `legs_pass`). A member holds them to the statement before it believes them (`posts::market_read`):
-  from the output the dispute spends it walks back (eight steps at the most: a statement that stands again was written
-  by an answer or a dismissal, which spent a disputed point, which a dispute wrote from the statement) to the statement's
-  own `state` transaction in its log; blake2b(push(fixed) ‖ moving) must be the position that transaction spent; the
-  legs must fold to the root `form` shows, and terms and root must give `fixed` (`post::Shown::holds`); the market of the
-  disputed leg is then read from its bytes. Where a hint names another market or time, the statement's legs are taken,
-  and it is said. The hint alone is taken only where the statement's legs cannot be read: where the statement's
-  transaction is not in the member's log (a member whose log began after the statement landed: its log begins about 30
-  selected parents behind the node's sink when it first runs; a statement lands within 100 DAA of its t0 and is disputed
-  by t0 + 700, so a member that runs from before the statement lands reads it, and one started between the statement and
-  its dispute does not), or where no legs are published yet. A dispute with no hint and no legs published asks no post
-  until a loop that holds the position writes them: a hold of a right price by a hint-less dispute is so answered, at the
-  cost of that loop's one small transaction.
+  leg's bytes: in the payload of the statement's own transaction, which every statement the tool writes carries (since
+  review IR13, section 11.4; before, a loop that wanted a dispute answered wrote them at a side's address, which the
+  side could bury), and after the hint in every dispute the tool writes. A member holds them to the statement before it
+  believes them (`posts::market_read`): from the output the dispute spends it walks back (a statement that stands again
+  was written by an answer or a dismissal, which spent a disputed point, which a dispute wrote from the statement; every
+  step landed at the statement's `t0` or later, 128 steps at the most) to the statement's own `state` transaction in
+  its log; blake2b(push(fixed) ‖ moving) must be the position that transaction spent; the legs must fold to the root
+  `form` shows, and terms and root must give `fixed` (`post::Shown::holds`); the market of the disputed leg is then read
+  from its bytes. Where a hint names another market or time, the statement's legs are taken, and it is said. Where
+  neither the dispute nor the statement's own transaction carries them (another tool's), nothing is posted: a hint alone
+  is never believed (section 11.5).
 - d. **`KpfStmtDispute`** disputes only a withdrawal of the 171-byte family, whole: its disputes are read and passed over
   (no point, no post).
 - e. **The hint is 81 bytes**, not 82: the tag `kpf-ask-1` is nine.
-- f. **The epoch table of t0's epoch**: an `--epoch-table FILE` covering t0, else the table of t0's epoch by the same
-  members, looked for at the node (a roll copies the committee's member table into its tables, so the table of another
-  epoch of an unchanged committee is the given table from another `from`; it is held to the node by its address and the
-  committee's id). Since the roll reaches one epoch back (section 10), a roll to `nf` writes tables of `[nf - E, nf + E)`:
-  the rolls whose windows hold t0 are those to its epoch and to the next, and both are looked for. After members change,
-  the newer table's file is given.
-- g. **A member's roll** needs the committee's file (`--committee`). Where another member's loop rolled first, the file's
-  committee rolled by some epochs is found at the node and taken; after a join, a leave or a forfeit, the newest file is
-  needed. One market a `member run` process, as before: several records of one round are of several times.
+- f. **The epoch table of t0's epoch**: an `--epoch-table FILE` covering t0, or a table of the committee followed on
+  chain (section 11.3: every reader follows the committee's id from the files it has, or from its log, through top-ups,
+  joins, leaves, forfeits and rolls by anyone); held to the node by its address and the committee's id. A roll to `nf`
+  writes tables of `[nf - E, nf + E)`, or of `[nf, nf + E)` where the member table changed since the last roll (section
+  11.6): the rolls whose windows hold t0 are those to its epoch and to the next.
+- g. **A member's roll** rolls the committee followed on chain (section 11.3), else its `--committee` file; no newer file
+  is needed after anyone's change. One market a `member run` process, as before: several records of one round are of
+  several times.
 
 ### 9.3 Node load, stated
 
 A member's loop: one subscription of two addresses; each round, the chain's ids from its log's tip, the two lists of the
 dispute scripts' addresses, and for each new dispute its accepting block and that block's merge set's bodies; for each
-dispute of a price in its period, the statement's own transaction (one to three blocks back along its spends, from its
-log) and, where the dispute carries no legs, the two lists of the sides' two addresses; where it posts, the two lists of
-its own address. A loop that writes a note, only while a price is disputed in its folder: the
-chain's ids from its log's tip, the two lists of the table's members' addresses, the blocks of the posts read; and once a
-dispute, its own transaction, to see whether it carries the position's legs (one small transaction where it does not). No
-subscription per position; no stream of the node's transactions.
+dispute of a price in its period, the statement's own transaction (back along its spends, from its log); where it posts,
+the two lists of its own address; the committee's address (section 11.3). A loop that writes a note, only while a price
+is disputed in its folder: the chain's ids from its log's tip, the two lists of the table's members' addresses, the
+blocks of the posts read, the committee's address. No address a side writes to is read. No subscription per position;
+no stream of the node's transactions. Bounds a round and a wake, since review IR13: section 11.8.
 
 ### 9.4 Tests
 
@@ -546,10 +543,10 @@ subscription per position; no stream of the node's transactions.
   below a post's fee posts nothing, a round after nothing again; a member outside the table does not post, a post of a key
   outside the table (a payment to a member's address carrying it) and a post whose price was changed are passed over by
   `price posts` and by `price write --from-chain`, which writes the note from the three members' posts; a dispute of an
-  end or a row asks no post; a right close disputed by a griefer with no hint: no post until B's loop writes the legs at
-  B's address, then the members read them there, hold them to the statement's own transaction and post, and B's loop
-  answers RIGHT; a hint naming another market than its leg's: the members take the statement's legs and post for its
-  market; an epoch nobody rolled: the member's loop rolls it before it
+  end or a row asks no post; a right close disputed by a griefer with no hint: the members read the legs from the
+  statement's own transaction (since review IR13, section 11.4; before, from B's address once B's loop wrote them there),
+  hold them to it and post, and B's loop answers RIGHT; a hint naming another market than its leg's: the members take the
+  statement's legs and post for its market; an epoch nobody rolled: the member's loop rolls it before it
   posts, and not again once its table covers the present.
 - The citation in those answers reads the test node's sequencing commitment: each chain block's header carries the
   commitment of its native lane, folded as `kpf_protocol::cite` folds it, with a lane proof of no step (one lane in the
@@ -570,14 +567,13 @@ subscription per position; no stream of the node's transactions.
 
 ### 9.6 For the founder to decide
 
-1. **A dispute of a price with no hint** (a griefer's hold of a right price, or another tool's dispute) is answered only
-   once a loop that holds the position writes the position's legs at a side's address: one small transaction of that
-   loop (a delegate also pays 0.2 KAS to the side it watches, which stays that side's). Recommended: accept; the members
-   never trust a hint, and the party that wants the answer pays for the one transaction that makes it possible.
+1. **A dispute of a price with no hint** is answered from the statement's own transaction, which carries the position's
+   legs since review IR13 (section 11.4); no loop writes legs at a side's address. A statement whose own transaction
+   carries none (another tool's) is priced by no member: its stater's loss.
 2. **A member's budget of posts**, 1 KAS a day unless `--post-max` says otherwise. Recommended: keep it until run W3
    measures what members pay.
-3. **A member's roll needs the committee's newest file** after a join, a leave or a forfeit (rolls by other members are
-   followed). Recommended: accept on testnet-10; before mainnet, a reader that follows the committee's output itself.
+3. **A member's roll needs the committee's newest file** after a join, a leave or a forfeit: no longer; every reader
+   follows the committee on chain (review IR13, section 11.3).
 
 ### 9.7 The tool after the merge of `par/lib` (section 10)
 
@@ -690,24 +686,32 @@ maxDelay + P + max(P, P_PRICE)`, 2,500 DAA after it at the tool's terms (100, 60
 the tables of either serve `t0` (`[e - E, e + E)`, `[e, e + 2E)`) and retire at `e + 3E` or later, after the last answer.
 So a roll at the first dispute is enough, whoever sends it, and a jump never leaves a time unanswerable (`pp7`, and
 `pp11` over every grid time of three epochs, every staleness of the committee from one to three epochs, every roll
-before the last answer). The scripts do not hold the bound: the committee knows no pair's terms. It fails for a pair of
-a period above 1,100 at a max delay of 100 (`100 + P + 1,800 > 3,000`), or for a committee of an epoch below 2,500.
+before the last answer), where the member table did not change since the last roll; where it did, the roll serves its
+new epoch alone (section 11.6), and a time of an epoch nobody rolled is left unanswerable by a roll past it. The scripts
+do not hold the bound: the committee knows no pair's terms. It fails for a pair of a period above 1,100 at a max delay of
+100 (`100 + P + 1,800 > 3,000`), or for a committee of an epoch below 2,500. What breaks past it, exactly (review IR13,
+IR13-10): a time t0 of the epoch `[e, e + E)` is served by the roll to `e` (its tables retire at `e + 3E`, or `e + 2E`
+where the table had changed before it) and, where the table did not change during t0's epoch, by the roll to `e + E`
+(retiring at `e + 4E`). So a committee rolled every epoch serves a pair whose last answer comes within `4E` of t0's
+epoch's start where no stake came or went (a period up to 4,450 at a max delay of 100 on the testnet's committee), within
+`3E` where it changed during t0's epoch (2,950), and within `2E` at the least (1,450). The bound binds where nobody rolled
+t0's epoch and someone rolls two epochs past it before the last answer; the tool's warning says both.
 
-**A member that joined between the two epochs** (after the roll to `nf - E`, before the roll to `nf`) is in the roll to
-`nf`'s tables, which serve `[nf - E, nf)` too. So it signs the times of an epoch whose tables it is not in, even times
-before it joined; its stake is under the committee all the while, and answers: two prices of one such time forfeit it
-(`KpfCommittee.forfeit`, which reads the committee's table, not a table's), one price of it is charged
-(`KpfCommittee.charge`) (`pp9`). A member that left or was outbid can sign as before: the window reaches back, not
-forward, so its last time is the end of the epoch it left in, and its exit's release (`from + E + U`) still comes `U`
-after it.
+**A member that joined between the two epochs** (after the roll to `nf - E`, before the roll to `nf`) was in the roll to
+`nf`'s tables, which served `[nf - E, nf)` too, so it signed times before it joined: a quorum bought after a dispute
+priced the epoch before (review IR13, IR13-5). Corrected (section 11.6): a roll reaches back only where the table is the
+last roll's, so a joiner (or a top-up) prices no time before the roll after it. Its stake answers for whatever it signs:
+two prices of one time forfeit it, one price is charged (`pp9`). A member that left or was outbid can sign as before:
+the window reaches back, not forward, so its last time is the end of the epoch it left in, and its exit's release (`from
++ E + U`) still comes `U` after it.
 
 **Two prices of one time across two tables.** A time of `[nf - E, nf)` is served by the roll to `nf - E`'s tables and the
 roll to `nf`'s. A member in both that signs it twice, at two prices, is forfeited by the two signatures, which name the
 committee and the time, not a table (`pp10`: two notes of one time at 10 and 11 KAS taken, the member emptied). New, and
-not a forfeit: where the two tables' members differ, a quorum of the later table may sign a time of the earlier epoch at
-a price that no member of the earlier table signed, with no member signing twice. That is a false price by a quorum,
-which is chargeable (`charge`, the judge), as a false price within one epoch is today; before, one time had one table's
-members.
+not a forfeit: where the two tables' members differ, a quorum of the later table could sign a time of the earlier epoch at
+a price that no member of the earlier table signed, with no member signing twice. No longer: two tables of one time
+have one member table (the later roll reaches back only where the table did not change, section 11.6), and a price two
+of them attest is signed by the same members.
 
 ### 10.6 Pins moved
 
@@ -748,8 +752,8 @@ or a committee made before does not pass `bilateral_lib_check` or `committee che
 | `pp6` | The same on 249 bytes (`KpfBiStateBehind`): price at `P_PRICE`, row at the period, the stater again at its time |
 | `pp7` | A roll of one epoch serves `[nf - E, nf + E)`; one that jumps an epoch nobody rolled serves it; two epochs back and after the window refused, by the model and by the epoch table's script; a roll writing the new epoch's window alone refused by the committee |
 | `pp8` | The tables retire at `nf + 3E`, not a DAA sooner |
-| `pp9` | A member that joined between the epochs signs a time of the earlier one beside the new table, not beside the old; forfeited by two prices of it, charged for one |
-| `pp10` | Two prices of one time across the two tables: two notes taken, the member forfeited; one price twice no proof |
+| `pp9` | A member that joined between the epochs (the table changed since the last roll) is in no table of the earlier epoch: the new roll's tables serve its own epoch alone (since review IR13, section 11.6; it signed a time of the earlier one before); its stake still forfeited by two prices, charged for one |
+| `pp10` | Two prices of one time across the two tables (the table unchanged between the rolls): two notes taken, the member forfeited; one price twice no proof |
 | `pp11` | The bound over three epochs of grid times, committees one to three epochs stale, every roll before the last answer |
 
 Tests changed for the new numbers, not their meaning: `either_engine.rs` (the pins above), `auditC5_builders.rs` and
@@ -773,3 +777,246 @@ Default run (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`): 1,014 passed
 - **The bound in the tool** (done on `par/post`, section 9.7, as the founder decided). Recommended: `committee create`
   refuses an epoch below `maxDelay + P + max(P, P_PRICE)` of the tool's terms (2,500), and a pair's terms above it are
   told.
+
+## 11. As built, the corrections of review IR13
+
+Status: built on branch `par/ir13` from `ca4695a` (8 December 2026), the corrections of
+`docs/audit/REVIEW-IR13-posts-and-price-lapse.md`. Two script changes (`KpfCommittee`, `KpfEpochTable`, and the
+length of the table's state in the eight scripts that read a table), their Rust model and builders, a reader of the
+committee's lineage, and the tool. Nothing was sent to a node. `docs/PRINCIPLES.md` holds: a roller is anyone who rolls,
+and what its tables hold comes back to it; no party is added. Marks as above.
+
+### 11.1 Each finding, and how it is closed
+
+| | Severity | Closed by |
+|---|---|---|
+| IR13-1 | high | A reader's log begins `KEEP_DAA` (3,000) behind the present, found by the selected parents' DAA scores, however late it starts; a transaction older than the log is read from the chain block of the DAA score its output is listed with. A loop begun after the posts, `price posts`, `price write --from-chain` and a member begun after the dispute all read them (11.3) |
+| IR13-2 | high | Every reader follows the committee on chain by its id (`cfollow`, `committee_read::step`): from its own record, the files it has, or its log; a top-up by anyone, a join, a leave, a forfeit, a charge or a roll by another is read from the transaction that took it. No loop needs a newer file (11.3) |
+| IR13-3 | high | Every statement the tool writes carries the position's legs in its own transaction's payload; the members read them there (and in the dispute's), found from the dispute by the object's own lineage, never at an address a side writes to. No loop writes legs at a side's address (11.4) |
+| IR13-4 | medium | A hint alone is never believed and no post is paid on it; `--post-max` is a budget a market (11.5) |
+| IR13-5 | medium | `KpfCommittee` keeps the hash of the table its last roll wrote (`last`); a roll reaches one epoch back only where the table is still that one, else its tables serve the new epoch alone (11.6) |
+| IR13-6 | medium | A roll names a key in its tables (`payKey`, the roller's), and `KpfEpochTable.retire` pays it what the table holds, whoever sends it (11.7) |
+| IR13-7 | low | The walk to the statement's own transaction is bounded by the statement's time (every step landed at its `t0` or later), with a guard of 128 steps (11.8) |
+| IR13-8 | low | A transaction read is kept for the process; no side's address is walked; the bound is stated a round and a wake (11.8) |
+| IR13-9 | low | `member run` signs a grid time only within 30 DAA of its lag; the kept file names the market, `price-T0-KEY8-MARKET8.json` (11.8) |
+| IR13-10 | low | 10.5 and the terms' warning say both cases, with the times a committee rolled every epoch serves (11.8) |
+| IR13-11 | low | Not changed: a script change, for the founder (11.11) |
+
+### 11.2 Scripts and sizes (m, `kpf-artifacts write`)
+
+| Script | Change | Bytes before | After |
+|---|---|---|---|
+| `KpfCommittee` | state `last` (a 32-byte push, the hash of the table the last roll wrote, zero before the first); `roll(m, tPre, tSuf, payKey)` writes `last`, reaches back only where the table is `last` (or `last` is zero), and writes `payKey` into its tables; `roll` builds its continuation itself instead of calling `cont`, so the sum of the fifteen weights is no longer run twice | 17,421 | **16,796** (-625; state 1,274 to 1,307) |
+| `KpfEpochTable` | state `pay` (a key, after `until`, so that the spread stays the last value its readers read); `retire` pays it what the table holds at its own index | 3,143 | **3,249** (+106; state 648 to 681) |
+| `KpfPriceWrite`, `KpfPriceWriteExpiry`, `KpfFeePay`; legacy `KpfPairC`, `KpfCrossC`, `KpfTProve`, `KpfTLiqProve`, `KpfTExitRefute` | the length of a table's state, 648 to 681 (one constant each; the spread read at its end, `until` and the members at their places, unchanged) | 726, 761, 2,075; legacy as before | the same lengths |
+| `KpfExit`, `KpfCharge`, `KpfOpenC`, `KpfPendingC`, `KpfPendingX` | recompiled by the generator (they pin the changed templates or lengths) | | the same lengths |
+
+The roll's `cont` was inlined: a flag written by every entry that changes the table (the first form tried) cost +580 bytes
+at the ten call sites. The hash kept by the roll alone costs the other entries nothing.
+
+### 11.3 The reader's log and the committee followed (IR13-1, IR13-2)
+
+**The log.** `posts::ChainLog` begins at the chain block `KEEP_DAA` behind the present, walking back the selected parents'
+headers (at most 20,000), where there is no log in the folder or it is older than `KEEP_DAA`; it is read on from its tip
+each time (one `getVirtualChainFromBlock`). A dispute is answerable until `landed + max(P, P_PRICE)`; its statement landed
+at most `maxDelay + P` before it; its posts after it: all within 2,500 DAA at the tool's terms, inside the log. A
+transaction older than the log is read where its output is listed with a DAA score: the chain block of that score, found
+by the same walk (`posts::body_at`). So 9.2 b holds: a reader begun at any time reads a post whose coin stands, waits,
+or was spent by the member's next post within the log.
+
+**The committee followed.** `kpf_protocol::committee_read::step` reads a transaction that spends the committee: the
+committee it spent (its redeem script ends the input's signature script), the entry and its arguments (by the entry's
+dispatch tag), and the committee it writes, replayed with the model and held to the script of the output that continues
+it under the committee's id; for a roll, the epoch table it wrote, with the key it names. Nothing is trusted: an output of
+the id was written by the committee's lineage, and the replay must reach that output's script. `crates/kpf-cli/src/
+cfollow.rs` keeps, in the reader's folder (`committee-ID16.json`), the newest output known and the tables of the rolls
+read. Each round: that output listed at its address; standing, nothing more. Spent: its rolls looked for at their
+addresses (one listing of at most 64 addresses), and the roll found read from its own transaction for its tables; none
+standing, the log's blocks not read before are read for the committee's transactions, the newest taken. Anchors: the
+member's `--committee` file, the loops' `--committee` files, and every `--epoch-table` file (its outpoint names the roll
+that wrote it, whose input shows the committee it spent). With none, the log alone: the market file's genesis facts give
+the committee's id, which is all the log needs (they name the input that authorized the genesis, not its transaction, so
+the genesis itself is no anchor; and a lineage read from its genesis would read every block since). The member's roll, a forfeit and the
+tables a post or a note is held to are the followed committee's.
+
+**Node load.** A round where nothing changed: one listing of the committee's address. After a change: one listing of at
+most 64 addresses and the blocks of the transactions read (one roll an epoch: about three `getBlock`); where those find
+nothing (a top-up, a join, a leave), the bodies of the log's blocks not read before, once (at most `KEEP_DAA` of the
+chain). A reader that knows nothing of the committee (no file, no record, no transaction of it in its log yet) reads the
+bodies of its log's new blocks each round until one shows the committee: once an epoch at the latest, where members
+roll each epoch. A new log: at most 20,000 headers, once a folder.
+
+### 11.4 The legs (IR13-3)
+
+The three options of the brief, with what each leaves to a hostile disputer:
+
+| | What a side controls | What the members read | Cost |
+|---|---|---|---|
+| Legs at an address only the honest side's loop pays to | anyone pays to any address: the disputer fills it as A filled its own (96 coins, 0.16 KAS at its own address, more at another's since it gives each coin away) | a walk bounded by a count, or by what a griefer pays | the loop's transaction and an output a dispute |
+| **Legs in the statement's own transaction** (built) | nothing: the stater signed it, and the members find it from the dispute along the object's own lineage (the dispute spends the statement, which a state transaction wrote) | one transaction a dispute, already read to hold the legs (`statement_of`) | 155 bytes of payload for one leg (`kpf-legs-1` 10, the fixed part's hash 32, the count 1, a leg's length 1 and its 111 bytes), 715 for six (c): 0.00031 KAS more a statement of one leg at the floor (m: the rounds `bilateral_step2` pins, 31,000 sompi each), about 0.0014 for six (c) |
+| The dispute required to carry the legs | nothing, once `KpfStmtDisputePoint` refuses a dispute without them: but no script here reads a payload, and it would have to hold the legs to the fixed part of the statement it spends | the dispute | a change of a shared script (a new library) and a payload reader in it; another tool's honest dispute refused too |
+
+So the stater carries its own legs: a right statement disputed by a griefer with no hint is priced from the statement
+itself, and a lie's statement that omits them is priced from the honest disputer's dispute, whose tool writes them. A
+statement of another tool, disputed by another tool's dispute, with neither carrying legs, is priced by no member (11.11).
+`bilateral_build::bilateral_state` (183 bytes) and `either_build::state_behind_shown` (249 bytes, one leg or several)
+write `post::legs_bilateral` or `post::legs_either` into the payload. `posts::market_read` reads the dispute's payload and
+then the statement's own transaction; it walks no address. `bwatch.rs`'s `legs_pass` is gone.
+
+### 11.5 The budget (IR13-4)
+
+A hint alone is never believed: where neither the dispute nor the statement's own transaction carries the legs, the
+member says so and posts nothing (the review's IR13-4 hint of market Y for a statement of X: Y's member posts nothing,
+X's posts for X). `--post-max` counts the posts of one market (`posts::spent_since` by the journal's market), so the
+disputes of one market spend nothing of another's.
+
+What a griefer's own-position disputes can make a member spend, against what the griefer pays (c, the review's numbers):
+a dispute that lapses costs its griefer a statement, a dispute and a lapse, about 0.029 KAS; it makes each member of the
+statement's market post one record, 0.0018 KAS (181,300 sompi measured), or less where several disputes of one round go
+in one post (six records about 0.0025 KAS). So each member spends at most a sixteenth of what the griefer pays (at most
+a seventieth in a burst), the k members of the market together `k / 16` of it; and a member's day of one market costs
+the griefer 16 KAS at the default budget of 1 KAS, about 1.7 self-positions of that market (one statement a position
+each 2,601 DAA), every other market untouched. What silence costs (section 5): a member out of budget is silent at every
+price of that market for the rest of the day.
+
+### 11.6 The roll's table (IR13-5)
+
+`KpfCommittee.roll` keeps `last = blake2b(the table it writes)`; the tables it writes serve `[nf - E, nf + E)` where the
+table is `last` (or `last` is zero: no roll before), `[nf, nf + E)` where it is not. The table of the last roll is, by the
+committee's rule (a change takes effect with the next roll), the table of the epoch before; a joiner, a top-up, a leave, a
+forfeit or a slash after it changes the table, and the next roll then serves its own epoch alone, the epoch before served
+by the last roll's tables. So stake that came after a time was stated prices that time only where nobody rolled the
+time's epoch before it came (below). Measured: the review's D joins after the lie of 11,800 with 140 KAS; the roll to
+12,000 serves `[12,000, 15,000)`; D's note of 11,800 is refused; the members' note of 11,800 beside the roll to 9,000's
+table is taken (`auditIR13_roll_back`, `ir13_5`). Size (m): `KpfCommittee` 17,421 bytes before, 16,796 after, its state
+1,274 and 1,307 (11.2); the brief's other form, the earlier member set carried whole (600 bytes an argument and a second
+kind of table), was not needed.
+
+What it costs: a roll that jumps past an epoch nobody rolled serves it only where the table did not change since the
+last roll, and anyone's 1 KAS top-up is a change (measured: from the roll to 9,000 straight to 15,000 serves
+`[12,000, 18,000)` unchanged, `[15,000, 18,000)` after a top-up). Members' loops roll every epoch at its start (9.1, item
+1), and with IR13-6 a roll costs only its fees, so no epoch is left unrolled where a member is up.
+
+What it does not close: a script reads no clock, so a roll proves it came after its epoch began, not how soon. Where
+nobody rolled a time's epoch before the stake came (the liar lies at t0 of an epoch nobody rolled, joins, and rolls to
+that epoch itself), its tables carry that stake for the times of their own epoch, t0 among them; the joiner's price is
+chargeable (`KpfCommittee.charge`) as any member's. Rolling at the start of each epoch is what closes it; the window back
+is a convenience for an epoch nobody rolled.
+
+### 11.7 The retire (IR13-6)
+
+Chosen: the retire pays the roller, recorded in the table. The other option, the members' loops no longer counting on the
+4 KAS, leaves a roll each epoch at 4 KAS to whoever retires the tables first, 1,152 KAS a day a committee at the testnet's
+parameters (c: 288 rolls, four tables of 1 KAS), or no roll each epoch, which IR13-5 rests on. With the payee: a roll costs
+its fee (0.023 to 0.055 KAS, 4.1) and four retires' fees, about 11 to 20 KAS a day a committee (c, 4.4), and 12 KAS
+stand at a time (three rolls' tables), each back to its roller at `nf + 3E`. Script cost: `KpfEpochTable` +106 bytes
+(the key in its state, 33, and the payout's check), the roll's key in its spk (inside the committee's -625).
+`committee_build::roll` names its `change_to` (the roller's key); `committee_build::retire` pays the table's value to its
+`pay` at output 0, the sender's coins paying the fee. A member's loop retires the tables its rolls wrote, as before; the
+KAS now come back to it whoever sends the retire (`ir13_6`: S's retire pays F; a retire that pays S is refused).
+
+A reader needs the key to find a table (it is in the table's script): the follower reads it from the roll's own
+transaction (11.3).
+
+### 11.8 The lows
+
+- **IR13-7.** `posts::statement_of` walks back while each step landed at the statement's `t0` or later (the statement's
+  own transaction has `t0` as its lock time, and every dispute and answer of it came after), with a guard of 128 steps:
+  sixty-four cycles of dispute and answer, each losing the griefer three quarters of a bond (9.6 KAS at the least bond).
+- **IR13-8.** A transaction read is kept for the process (`posts::READ`, 8,192 at the most); `market_read` reads no
+  side's address (it read 104 transactions a price dispute: now the statement's own transaction, kept). A round of a
+  member, a wake: the chain's ids from the log's tip; the two dispute lists; for each new dispute its block; for each
+  price dispute in its window the walk to its statement (read once); its own posts and the table's members' posts (each
+  transaction read once); the committee's address. The node notifies a change at the dispute scripts' addresses, which
+  every library shares: the wake on any library's dispute stays (a notification names an address, not a covenant id).
+- **IR13-9.** `member run` signs a grid time only while the present is within its lag and 30 DAA more (live; a trial with
+  `--daa` and no node signs as asked); begun later, it says so and signs the next grid time. The kept file is
+  `price-T0-KEY8-MARKET8.json` (`posts::kept_name`); `kept` reads it, or the name of before where its market is the one.
+- **IR13-10.** 10.5 says what breaks past the bound, exactly, and the warning of the terms says it too: a committee
+  rolled every epoch keeps a table of a time `4E` after its epoch begins where no stake came or went, `2E` at the least,
+  and a time of an epoch nobody rolled is lost to a roll two epochs past it.
+- **IR13-11.** Not changed (11.11).
+
+### 11.9 Pins moved
+
+| Pinned | Before | After |
+|---|---|---|
+| `KpfCommittee`'s template (its `template_hash`) | `bdc57bb6…ab46` | `9a655547…82c2` |
+| `KpfEpochTable`'s template | `a9f78799…db4c` | `1f2b52d5…a9ba` |
+| `KpfExit`'s template | `f839d3ca…4fae` | `658f9c72…58f4` |
+| `KpfCharge`'s template | `fac3e326…a648` | `4c9285a5…92ca` |
+| `contracts/artifacts/committee/manifest.json` | `f7a67f79…5746` | `e0da600c…f019` |
+| `contracts/artifacts/committee/SHA256SUMS` | `e9eecd12…a588` | `e4943dd3…bba1` |
+| `contracts/legacy/artifacts/committee/manifest.json` (`KpfPairC` `754cf2ad` to `c74f8bba`, `KpfOpenC` `4c8da090` to `e0cea124`, `KpfCrossC` `241da7f8` to `a2423b84`; `KpfPendingC`, `KpfPendingX` the same) | `68d64e18…` | `73ff70c3…` |
+| `contracts/legacy/artifacts/committee/SHA256SUMS` | `6da4255a…` | `02387ee0…` |
+| `contracts/artifacts/manifest.json` (`DEFAULT_MANIFEST` of `either_engine.rs`; `KpfPriceWrite`, `KpfPriceWriteExpiry`, `KpfFeePay` and the legacy `KpfTProve`, `KpfTLiqProve`, `KpfTExitRefute`, each its length as before) | `11a84c86…bf50` | `378fff29…5be4` |
+| `contracts/artifacts/SHA256SUMS` | `d875fdfd…d462` | `1243c8d4…85a2` |
+| The library of the live forms: its first 94 scripts' code (`LIB_94`) | `91f939ef…1aa5` | `9f94af40…3f1b` |
+| all 122 (`LIB_122`) | `f50d5215…580c` | `78a7f204…4525` |
+| its genesis of one copy each at 11 KAS (`LIB_GENESIS`) | `b9b2c3f7…41c0` | `9923d51a…4b6d` |
+| its genesis's mass | 11,663 bytes, storage 476,328 | the same |
+| a registry of four anchors of it (`REGISTRY_GENESIS`) | `26e367d2…ddf2` | `92575279…66a6` |
+| the 183, 249 and 171 manifests, `KpfStmtDisputePoint` | `261e59ce…`, `dbd7d9d7…`, `c13cce4d…`, `1e0c9ff0…` | the same |
+| the committee's length in `auditC5_builders.rs` and `kpf-tests`' `auditC5_tests.rs` | 17,421 | 16,796 |
+| a statement's rounds in `bilateral_step2.rs` (the legs in its payload: 31,000 sompi a statement) | 2.016882, 0.991880, 0.041878 KAS | 2.017192, 0.992190, 0.042188 |
+
+So this is a new committee (its script) and a new library (its genesis id): a committee or a library made before does
+not pass `committee check` or `bilateral_lib_check` with this build.
+
+Merged with the live t0 fix, marks step 1 and the corrections of review IR10 (the library of 124, a second copy of each
+script a match of a side behind runs): the default manifest `c0a8f498…4330` (the t0 fix's, `KpfStmtState`) to
+`26004ef0…0da0`; the first 94 `b034e972…54be` to `2f8a2210…a137`; all 124 `c36641d4…a760` to `774e884f…c282`; the
+genesis of one copy each at 11 KAS `4f125ac3…f9ad` to `b0477730…baaa`, its mass the same (12,011 bytes, storage
+490,874 of 500,000; the tool's least copy still 13 KAS, by its rule for 136 outputs); the registry `b18c73d8…516d` to
+`03a760c7…2a63`; the 183 manifest (`ab923f5b…`) and the 249 manifest (`aa9adc72…`) the same. A statement's rounds in
+`bilateral_step2.rs` take both the t0 fix's 2,600 sompi and the legs' 31,000: 2.017218, 0.992216 and 0.042214 KAS. Every
+statement builder, the mark's (kind 2 on `KpfBiStateBehind`) and a stranger's close among them, writes the position's
+legs in its payload and locks to t0 (`auditIR12_t0_future.rs`, `every_builder_locks_a_statement_to_t0` and the legs
+form's test).
+
+### 11.10 Tests
+
+The review's seven tests, turned to hold the corrected behaviour (their assertions marked "THE CORRECTION"):
+
+| Test | What it holds |
+|---|---|
+| `auditIR13_posts_cli` `ir13_1_a_reader_begun_after_the_posts_landed_reads_them` | B's loop begun 31 blocks after the posts, with a fresh folder, reads the three and writes the note, writing no legs; `price posts` and `price write --from-chain` with fresh folders read the three and attest 10 KAS |
+| `ir13_1_a_member_started_after_the_dispute_landed_answers_it` | member 0 begun 31 blocks after the dispute says it signs no past time and posts its kept signature; A's loop reads three posts and writes the note |
+| `ir13_2_a_top_up_by_anyone_is_followed_and_the_posts_go_on` | after a stranger's top-up and the roll to 36,000 (its tables serving `[36,000, 39,000)`), each member's loop with the files of before follows the committee on chain (it says the step `roll` it read) and posts; B's loop, given the old table alone, reads the three posts against the new table and writes the note; its record holds the roll's table |
+| `ir13_3_a_side_filling_its_own_address_hides_nothing` | A disputes with an empty payload; members 0 and 2 read the legs from the statement's own transaction and post at once; after A's 96 self-transfers, member 1 begun then reads them all the same; B's loop writes the note and answers RIGHT |
+| `ir13_4_a_hint_alone_makes_no_member_post` | Y's member posts nothing for a dispute of X hinting Y; X's member posts for X; a statement whose own transaction carries no legs, disputed with a hint of its own market and time: nobody posts, on a hint alone |
+| `auditIR13_roll_back` `ir13_5_a_quorum_bought_after_a_dispute_prices_no_time_of_the_epoch_before` | the review's D: the roll to 12,000 after its join serves `[12,000, 15,000)`; D's note of 11,800 refused; the members' note beside the last roll's table taken; the next roll reaches back again; a jump serves an epoch nobody rolled where the table did not change, not after anyone's top-up |
+| `ir13_6_a_retire_pays_the_roller_whoever_sends_it` | the roll's tables name F; S's retire pays F the table's 1 KAS and S only its fee; a retire that pays S, or one a DAA early, refused |
+
+New: `committee_read::tests::a_top_up_and_a_roll_are_read_back_from_their_transactions` (the lineage reader on a roll
+and a top-up by anyone). Changed for the new behaviour, not their meaning: `posts_cli` (the griefed close is answered from
+the statement's legs at once; the disputes at three times are of statements of those times, as a dispute's time is its
+statement's; the budget's words say the market), `auditPP_price_lapse` (`pp9`: the joiner between the epochs prices no
+time of the earlier one; `pp10`: two tables of one time where the table did not change), `bilateral_step2` (a
+statement's rounds, the legs' 31,000 sompi), `either_engine` (the pins above), `auditC5_builders` and `kpf-tests`'
+`auditC5_tests` (the committee's length; a retire's payout), `kpf-tests`' kit (`committeekit`: its roll names a key and
+writes the window as the script does; `pay_out`), `auditC1_tests`, `auditC2_tests` (`c2_bounded_...`: the retire pays the
+roller, review C1's N2 reversed), `committee_members_tests` and `committee_paths_tests` (a retire's payout).
+
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR13_posts_cli`: 5 passed;
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR13_roll_back`: 2 passed.
+Default run (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`): 1,040 passed, 0 failed, in 131 binaries (1,039 in 131 at `ca4695a`: the review's seven now hold the corrections, and the unit test of `committee_read`). `kpf-artifacts check`: the pinned
+artifacts match a fresh compile.
+
+### 11.11 For the founder to decide
+
+1. **IR13-11, the note's writer shades the price within the spread.** Every member's signature of a disputed time is
+   public with posts; a writer picks `p` within the spread of the posts it includes, and two notes of one time race to the
+   answer, so a stater's price may pass up to about twice the spread in its favour. The correction is a script change
+   (the answer reads the median of the note's prices, or the citation carries the posts' least and most); not done here.
+   Recommended: decide with the next library change; the spread is 0.1 % on the testnet, a twentieth of the least
+   tolerance.
+2. **A statement whose own transaction carries no legs** (another tool's), disputed by a dispute that carries none:
+   no member posts, and the point lapses. Recommended: accept; the tool always writes them, and a tool that does not has
+   made its own price unanswerable.
+3. **Late rolls** (11.6): the window back no longer admits later stake, but a roll proves no "before". Recommended:
+   members' loops roll at the start of each epoch, as built; run W3 measures how late the rolls come.
+4. **The cost of IR13-5:** a top-up by anyone (1 KAS, into a member's stake) stops the next roll reaching back. Recommended:
+   accept; with every epoch rolled no time needs the window back.
+5. **A new committee and a new library** on testnet-10 (the committee's and the table's scripts, and the library's
+   scripts that pin the table, changed). Recommended: make them with W3.

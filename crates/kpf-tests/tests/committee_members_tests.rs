@@ -13,7 +13,7 @@ use common::*;
 use kpf_protocol::committee::*;
 
 fn full() -> Committee {
-    Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS }
+    Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] }
 }
 
 /// Members 0 to 2 only (30, 22 and 15 KAS).
@@ -22,7 +22,7 @@ fn three() -> Committee {
     w[0] = 30;
     w[1] = 22;
     w[2] = 15;
-    Committee { p: rparams(), from: 5_000, members: table(w), holds: kpf_protocol::committee::NO_HOLDS }
+    Committee { p: rparams(), from: 5_000, members: table(w), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] }
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn the_states_are_the_models_bytes() {
     assert_eq!(Committee::decode_state(&r.state_bytes()).unwrap(), r);
     let f = full();
     assert_eq!(Committee::decode_state(&f.state_bytes()).unwrap(), f);
-    let t = EpochTable { members: f.members, total: f.total(), from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50 };
+    let t = EpochTable { members: f.members, total: f.total(), from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] };
     assert_eq!(EpochTable::decode_state(&t.state_bytes()).unwrap(), t);
     assert_eq!(t.state_bytes().len(), EPOCH_TABLE_STATE_LEN);
     let e = Exit { key: [9; 32], amount: 5, release: 77, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge };
@@ -125,7 +125,7 @@ fn join_outbids_only_the_least_member_of_a_full_table() {
 #[test]
 fn a_bid_must_exceed_the_holder_by_a_twentieth() {
     // Every member 100 KAS: any member is a least member, and the least bid is 105 KAS.
-    let l = committee(&Committee { p: rparams(), from: 0, members: table([100; MEMBERS]), holds: kpf_protocol::committee::NO_HOLDS });
+    let l = committee(&Committee { p: rparams(), from: 0, members: table([100; MEMBERS]), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let key = x(&keypair(77));
     assert_eq!(l.s.least_bid(3), Some(105 * KAS));
     must("105 KAS", &join_tx(&l, 3, key, 105 * KAS, |_| {}));
@@ -173,7 +173,9 @@ fn roll_writes_the_epoch_tables_of_the_next_epoch() {
     refused("m = 0", &roll_tx(&l, 0, 9_000, |_| {}), 0);
     refused("m = -1", &roll_tx(&l, -1, 9_000, |_| {}), 0);
     let (r, t, _) = roll_outs(&l, 1);
-    assert_eq!(l.s.roll(1, 6_000, l.value as i64).unwrap(), (r, t));
+    // (The model's table names no payee; the roll's names its roller's key: the kit's.)
+    let (mr, mt) = l.s.roll(1, 6_000, l.value as i64).unwrap();
+    assert_eq!((mr, EpochTable { pay: KIT_PAY, ..mt }), (r, t));
     // (The window is the new epoch and the one before it, [nf - E, nf + E): docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built,
     // P_PRICE and the roll one epoch back".)
     assert_eq!((t.total, t.from, t.until, t.quorum()), (100 * KAS, 5_000, 7_000, 67 * KAS));
@@ -206,7 +208,7 @@ fn roll_needs_the_minimum_stake_and_its_backing() {
     let mut w = [0i64; MEMBERS];
     w[0] = 10;
     w[1] = 10;
-    let low = committee(&Committee { p: rparams(), from: 0, members: table(w), holds: kpf_protocol::committee::NO_HOLDS });
+    let low = committee(&Committee { p: rparams(), from: 0, members: table(w), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     refused("20 KAS of 30", &roll_tx(&low, 1, 1_000, |_| {}), 0);
     assert!(low.s.roll(1, 1_000, low.value as i64).is_err());
     // A committee whose value does not back its table writes no epoch table (a state only a genesis could make).
@@ -226,7 +228,7 @@ fn roll_needs_the_minimum_stake_and_its_backing() {
         ("a spread above 10 %", CommitteeParams { spread_bps: 1_001, ..rparams() }),
     ] {
         assert!(p.check().is_err(), "{what}");
-        let l = committee(&Committee { p, from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+        let l = committee(&Committee { p, from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
         assert!(!accepted(&roll_tx(&l, 1, 9_000_000, |_| {})), "{what}");
     }
 }
@@ -440,7 +442,7 @@ fn a_committee_whose_value_does_not_cover_its_table_accepts_nothing() {
     refused("a leave", &leave_tx(&short, 1, &member_kp(1), |_| {}), 0);
     refused("a roll", &roll_tx(&short, 1, 6_000, |_| {}), 0);
     // A forged member of 100 KAS over 1 KAS: the newcomer's stake cannot enter, so it cannot pay the forged member's exit.
-    let mut forged = committee(&Committee { p: rparams(), from: 5_000, members: { let mut t = EMPTY_TABLE; t[0] = Member { key: x(&member_kp(0)), weight: 100 * KAS }; t }, holds: kpf_protocol::committee::NO_HOLDS });
+    let mut forged = committee(&Committee { p: rparams(), from: 5_000, members: { let mut t = EMPTY_TABLE; t[0] = Member { key: x(&member_kp(0)), weight: 100 * KAS }; t }, holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     forged.value = KAS as u64;
     refused("a join beside a forged member", &join_tx(&forged, 1, key, 100 * KAS, |_| {}), 0);
     refused("the forged member's leave", &leave_tx(&forged, 0, &member_kp(0), |_| {}), 0);

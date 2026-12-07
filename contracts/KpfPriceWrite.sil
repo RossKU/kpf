@@ -34,7 +34,7 @@ contract KpfPriceWrite(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_
 
     // The epoch table (KpfEpochTable) and the signature script of its attest,
     // as KpfCrossC reads them.
-    int constant EPOCH_TABLE_STATE_LEN = 648;
+    int constant EPOCH_TABLE_STATE_LEN = 681;
     int constant ATTEST_T0_AT = 33;
     int constant ATTEST_P_AT = 42;
     int constant ATTEST_BITS_AT = 51;

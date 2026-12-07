@@ -562,3 +562,7 @@ path = "tests/auditIR12_t0_future.rs"
 [[test]]
 name = "auditIR10_ir9"
 path = "tests/auditIR10_ir9.rs"
+
+[[test]]
+name = "auditIR13_roll_back"
+path = "tests/auditIR13_roll_back.rs"

@@ -241,16 +241,18 @@ pub fn leave(committee: &OLive<Committee>, i: usize, funder: &[KeyUtxo], change_
     Ok((d.finish()?, r, e))
 }
 
-/// `KpfCommittee.roll` by `m` epochs: out 0 the committee, then its epoch tables.
+/// `KpfCommittee.roll` by `m` epochs: out 0 the committee, then its epoch tables, each naming `change_to` (the roller) as
+/// whom its retire pays (review IR13, IR13-6).
 pub fn roll(committee: &OLive<Committee>, m: i64, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<(OBuilt, Committee, EpochTable)> {
     let k = pinned::kit();
     let id = id_of(committee, "committee")?;
     let nf = committee.s.from + m * committee.s.p.epoch;
     let (r, t) = committee.s.roll(m, nf, committee.value as i64).map_err(refuse)?;
+    let t = EpochTable { pay: *change_to, ..t };
     let [pre, suf] = tmpl(&k.epoch_table);
     let mut d = start(rate);
     d.lock(nf as u64);
-    d.contract(committee, OWhich::C(CWhich::Committee), CObj::Committee(committee.s).redeem(), "roll", vec![iv(m), pre, suf], "committee", 0);
+    d.contract(committee, OWhich::C(CWhich::Committee), CObj::Committee(committee.s).redeem(), "roll", vec![iv(m), pre, suf, bv(change_to)], "committee", 0);
     d.obj(OObj::C(CObj::Committee(r)), committee.value, Some((0, id)), "committee");
     for _ in 0..committee.s.p.epoch_tables {
         d.obj(OObj::C(CObj::EpochTable(t)), committee.s.p.epoch_table_value as u64, Some((0, id)), "epoch table");
@@ -571,11 +573,13 @@ pub fn charge_settle(stake: &Staked, ch: &OLive<Charge>, a: &[u8; 32], later: &L
     Ok((d.finish()?, out))
 }
 
-/// `KpfEpochTable.retire`: the epoch table's value joins the funder's change.
+/// `KpfEpochTable.retire`: out 0 the epoch table's value to the key its roll named (review IR13, IR13-6), the funder's
+/// coins paying the fee.
 pub fn retire(epoch_table: &OLive<EpochTable>, funder: &[KeyUtxo], change_to: &[u8; 32], rate: u64) -> Result<OBuilt> {
     let mut d = start(rate);
     d.lock(epoch_table.s.retire_from().max(0) as u64);
     d.contract(epoch_table, OWhich::C(CWhich::EpochTable), CObj::EpochTable(epoch_table.s).redeem(), "retire", vec![], "epoch table", 0);
+    d.payout(epoch_table.value as i64, &epoch_table.s.pay, "the epoch table's value, to the key its roll named");
     d.fund(funder, change_to);
     d.finish()
 }

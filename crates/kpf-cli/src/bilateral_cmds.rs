@@ -229,11 +229,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    carry, counted each round.
                    Form P (docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9): where no --signed-prices DIR is given, the
                    members' posts of each price disputed in the folder are read at the node (waiting, and in the chain
-                   of DIR/posts-chain.json), held to the epoch table of their time (an --epoch-table FILE, or the same
-                   members' table of that epoch at the node), and the note is written from them; a dispute of a price
-                   writes the hint kpf-ask-1 and the position's legs in its payload, and a dispute whose payload lacks
-                   them has the legs written once at a side's address (the members hold them to the statement's own
-                   transaction, never trusting a hint); two prices of one key read are proof (DIR/proof-*.json),
+                   of DIR/posts-chain.json, begun KEEP_DAA back), held to the epoch table of their time (an
+                   --epoch-table FILE, or a table of the committee followed on chain from the files given or the log,
+                   DIR/committee-ID16.json), and the note is written from them; a statement carries the position's legs
+                   in its own payload and a dispute of a price writes the hint kpf-ask-1 and the legs in its own (the
+                   members hold them to the statement's own transaction, never trusting a hint); two prices of one key
+                   read are proof (DIR/proof-*.json),
                    and with --committee R.json (or --exit E.json of that key) the loop sends `member forfeit`, once.
                    The tool's open items (docs/DESIGN-IR-CORRECTIONS.md): a price is judged at the committee's price
                    of its time where the loop holds it (a price note in DIR, or the members' signed prices of

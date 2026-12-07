@@ -107,7 +107,7 @@ fn world_of(weights: &[i64]) -> World {
     for (i, w) in weights.iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: w * KAS1 };
     }
-    let r = Committee { p: rp, from: 6_000, members: table, holds: NO_HOLDS };
+    let r = Committee { p: rp, from: 6_000, members: table, holds: NO_HOLDS, last: [0; 32] };
     let total: i64 = weights.iter().sum();
     let committee = OLive { s: r, value: (total * KAS1) as u64 + COMMITTEE_CARRIER, id: Some(rid), op: TransactionOutpoint { transaction_id: TransactionId::from_bytes([1; 32]), index: 0 }, daa: 6_000 };
     World { rid, members, me, judge1, judge2, thief, keys, jm, committee, n: Cell::new(2) }

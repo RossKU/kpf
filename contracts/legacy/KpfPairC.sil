@@ -150,7 +150,7 @@ contract KpfPairC(
     // KpfEpochTable's state length, and KpfEpochTable.attest's signature script: market (33 bytes with its push), t0, p and
     // bits (9 each), the prices (0x4c 0x78 + 120), the signatures (0x4d 0xc0 0x03 + 960), the 4-byte dispatch tag
     // (5), then the redeem script (OP_PUSHDATA2, 3 bytes of header).
-    int constant EPOCH_TABLE_STATE_LEN = 648;
+    int constant EPOCH_TABLE_STATE_LEN = 681;
     int constant ATTEST_T0_AT = 33;
     int constant ATTEST_P_AT = 42;
     int constant ATTEST_BITS_AT = 51;

@@ -133,7 +133,7 @@ contract KpfCrossC(
     int constant MAX_OUTPUTS = 8;
     int constant SPREAD_MARGIN = 4;
     // KpfEpochTable's state length and the offsets of attest's arguments in its signature script (as KpfPairC).
-    int constant EPOCH_TABLE_STATE_LEN = 648;
+    int constant EPOCH_TABLE_STATE_LEN = 681;
     int constant ATTEST_T0_AT = 33;
     int constant ATTEST_P_AT = 42;
     int constant ATTEST_BITS_AT = 51;

@@ -60,6 +60,7 @@ pub mod cmarket;
 pub mod committee;
 pub mod committee_artifacts;
 pub mod committee_build;
+pub mod committee_read;
 pub mod backed;
 pub mod backed_artifacts;
 pub mod cross;

@@ -7,7 +7,9 @@ pragma silverscript ^0.1.0;
 // as many claims can use the epoch at once as it has epoch tables.
 //
 // State (redeem bytes from 1): members, 15 x (x-only key 32, weight 8) in one 600-byte push; total, the sum of the
-// weights; the window [from, until) of the signed prices it serves; quorumBps; spreadBps.
+// weights; the window [from, until) of the signed prices it serves; pay, the key the roll that wrote it named (its
+// roller), to whom its retire pays what it holds; quorumBps; spreadBps (the last: the scripts that read a table read its
+// spread from the end of its state).
 //
 // A signed price is (committee id, market id, t0, price). Member i signs
 //   blake2b("kpf-tick-1" || committee id || market id || t0 || price_i)
@@ -20,7 +22,8 @@ pragma silverscript ^0.1.0;
 //                     spreadBps of p; the weight of those members is at least ceil(total x quorumBps / 10^4); the epoch table
 //                     continues at its own output index with the same script, covenant id and at least its value;
 //                     other epoch tables of the committee may attest beside it, each for its own market
-//   retire()          anyone, a whole window after `until` (tx.daa >= until + (until - from)): no output of the id
+//   retire()          anyone, a whole window after `until` (tx.daa >= until + (until - from)): no output of the id; what
+//                     the table holds is paid to `pay` at this input's own index (the sender pays the fee)
 // Every argument of attest is a fixed-width push, so a claimant reads them at fixed offsets of this input's signature
 // script (market [0..33), t0 [33..42), p [42..51)) and the dispatch tag before the redeem script, as the oracle family
 // read KpfBond.bind.
@@ -37,11 +40,15 @@ pragma silverscript ^0.1.0;
 // DESIGN: the epoch table trusts its own state. Every UTXO of a committee's id is written by the committee or by an epoch table
 // continuing itself, provided the lineage began as one empty committee, which a wallet checks offline by recomputing the
 // committee id from its genesis (a covenant id is a hash of the genesis outputs).
+// DESIGN: review IR13 (IR13-6): retire paid whoever sent it, so a watcher could take every roller's tables at their first
+// DAA (four of 1 KAS an epoch at the testnet's parameters), and a member's loop that rolled each epoch paid them to it.
+// The roll names a key and the retire pays that key what the table holds.
 contract KpfEpochTable(
     byte[600] init_members,
     int init_total,
     int init_from,
     int init_until,
+    pubkey init_pay,
     int init_quorumBps,
     int init_spreadBps
 ) {
@@ -49,6 +56,7 @@ contract KpfEpochTable(
     int total = init_total;
     int from = init_from;
     int until = init_until;
+    pubkey pay = init_pay;
     int quorumBps = init_quorumBps;
     int spreadBps = init_spreadBps;
 
@@ -110,12 +118,15 @@ contract KpfEpochTable(
     }
 
     entry retire() {
-        byte[32] rid = OpInputCovenantId(this.activeInputIndex);
+        int self = this.activeInputIndex;
+        byte[32] rid = OpInputCovenantId(self);
         require(OpCovInputCount(rid) == 1);
         require(OpCovOutputCount(rid) == 0);
         int end = until + (until - from);
         require(end >= 0);
         require(end < LOCK_TIME_THRESHOLD);
         require(tx.daa >= end);
+        require(tx.outputs[self].scriptPubKey == byte[](new ScriptPubKeyP2PK(pay)));
+        require(tx.outputs[self].value >= tx.inputs[self].value);
     }
 }

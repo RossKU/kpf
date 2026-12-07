@@ -569,7 +569,7 @@ fn pworld() -> PWorld {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS1 };
     }
-    let epoch_table = |n: u8| OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(n), daa: 6_000 };
+    let epoch_table = |n: u8| OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(n), daa: 6_000 };
     let funds = vec![fund(xk(&f), 200, if cfg!(feature = "legacy") { 1_125 } else { 1_000 })];
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = signed("library genesis", &g, &keys);
@@ -4962,7 +4962,7 @@ impl DW {
     }
     fn epoch_table_of(&self, table: Table, total: i64, from: i64, until: i64) -> OLive<EpochTable> {
         let rp = CommitteeParams::testnet();
-        OLive { s: EpochTable { members: table, total, from, until, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(self.rid), op: op(20), daa: from as u64 }
+        OLive { s: EpochTable { members: table, total, from, until, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(self.rid), op: op(20), daa: from as u64 }
     }
     fn epoch_table(&self) -> OLive<EpochTable> {
         self.epoch_table_of(self.table, self.total, 6_000, 9_000)
@@ -5846,7 +5846,7 @@ fn nw_of(copies: usize) -> NW {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS1 };
     }
-    let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
     let funds = vec![fund(xk(&f), 200, LIB_COIN)];
     // (Round 51: 11 KAS a copy; at 10 the genesis of a library of 63 scripts in two copies is above the storage mass of a block.)
     // (17.8j, B3: 15 KAS a copy, as the library above.)
@@ -6432,7 +6432,7 @@ fn ow() -> OW {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS1 };
     }
-    let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(20), daa: 6_000 };
     let funds = vec![fund(xk(&f), 200, 3_000)];
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");

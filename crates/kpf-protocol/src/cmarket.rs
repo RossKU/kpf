@@ -959,7 +959,7 @@ pub mod samples {
     }
     pub fn epoch_table() -> EpochTable {
         let p = committee_params();
-        EpochTable { members: EMPTY_TABLE, total: 0, from: 0, until: p.epoch, quorum_bps: p.quorum_bps, spread_bps: p.spread_bps }
+        EpochTable { members: EMPTY_TABLE, total: 0, from: 0, until: p.epoch, quorum_bps: p.quorum_bps, spread_bps: p.spread_bps, pay: [0; 32] }
     }
     pub fn exit() -> Exit {
         Exit::of([7; 32], 1, 0, &committee_params())

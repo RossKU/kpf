@@ -169,7 +169,7 @@ fn world() -> W {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
     }
-    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
     let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
@@ -548,7 +548,7 @@ fn committee(w: &W) -> OLive<Committee> {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&w.members[i]), weight: wt * KAS };
     }
-    OLive { s: Committee { p, from: 6_000, members: table, holds: NO_HOLDS }, value: (67 * KAS) as u64 + COMMITTEE_CARRIER, id: Some(Hash::from_bytes([0x54; 32])), op: op(400), daa: 6_000 }
+    OLive { s: Committee { p, from: 6_000, members: table, holds: NO_HOLDS, last: [0; 32] }, value: (67 * KAS) as u64 + COMMITTEE_CARRIER, id: Some(Hash::from_bytes([0x54; 32])), op: op(400), daa: 6_000 }
 }
 
 /// A roll of `m` epochs: the committee after it and its first epoch table, live at the new epoch's start.
@@ -643,12 +643,13 @@ fn pp8_the_tables_retire_at_nf_plus_three_epochs() {
 }
 
 /// A member that joined between the two epochs: D joins (100 KAS, at 10,000) after the roll to 9,000 and is in the
-/// roll to 12,000's tables, which serve [9,000, 15,000). So it signs 9,500, a time before it joined and of an epoch
-/// whose tables it is not in: a note of 9,500 from D and one other member is taken beside the new table, and refused
-/// beside the old (D is none of its members). Its stake answers for it: D's two prices of 9,500 empty it
-/// (`KpfCommittee.forfeit`), and a charge of its one price of 9,500 is written (`KpfCommittee.charge`).
+/// roll to 12,000's tables. The table changed since the last roll, so those tables serve [12,000, 15,000) alone (review
+/// IR13, IR13-5; they served [9,000, 15,000) before, and D signed 9,500, a time before it joined): a note of 9,500 from D
+/// and one other member is refused beside the new table and beside the old (D is none of its members). Its stake still
+/// answers for whatever it signs: D's two prices of 9,500 empty it (`KpfCommittee.forfeit`), and a charge of its one
+/// price of 9,500 is written (`KpfCommittee.charge`).
 #[test]
-fn pp9_a_member_that_joined_between_the_epochs_signs_the_earlier_and_its_stake_answers() {
+fn pp9_a_member_that_joined_between_the_epochs_signs_no_time_of_the_earlier_and_its_stake_answers() {
     let w = world();
     let c = committee(&w);
     let (c1, t1, _) = rolled(&w, &c, 1, 420);
@@ -658,11 +659,11 @@ fn pp9_a_member_that_joined_between_the_epochs_signs_the_earlier_and_its_stake_a
     let (c3, t2, _) = rolled(&w, &c2, 1, 422);
     assert!(!t1.s.members.iter().any(|m| m.key == xk(&w.d)) && t2.s.members[3].key == xk(&w.d));
     let t0 = 9_500;
-    assert!(t1.s.covers(t0) && t2.s.covers(t0));
+    assert!(t1.s.covers(t0) && !t2.s.covers(t0), "the new tables serve the new epoch alone: {:?}", (t2.s.from, t2.s.until));
     let dm = [&w.d, &w.members[0]];
     let sg = signed_by(&dm, &c, &w, t0, P10);
-    assert!(note(&w, &t2, t0, &sg, 423).is_ok(), "D and one member sign 9,500 beside the new table");
-    assert!(note(&w, &t1, t0, &sg, 424).is_err(), "and not beside the old");
+    assert!(note(&w, &t2, t0, &sg, 423).is_err(), "D and one member do not price 9,500 beside the new table");
+    assert!(note(&w, &t1, t0, &sg, 424).is_err(), "nor beside the old");
     // Its stake answers: two prices of 9,500 forfeit it.
     let p1 = sign_price(&w.d, &c.id.unwrap().as_bytes(), &w.market.id(), t0, P10);
     let p2 = sign_price(&w.d, &c.id.unwrap().as_bytes(), &w.market.id(), t0, P10 + P10 / 10);
@@ -675,23 +676,22 @@ fn pp9_a_member_that_joined_between_the_epochs_signs_the_earlier_and_its_stake_a
 }
 
 /// Two prices of one time across the two tables: the time 9,500 is served by the roll to 9,000's tables and by the
-/// roll to 12,000's. A member in both that signs it at 10 KAS (the three members' note, beside the old table) and at
-/// 11 KAS (with D, beside the new) has two notes of one time taken, and is forfeited by the two signatures, which name
-/// the committee and not a table. A price signed once is no proof.
+/// roll to 12,000's (the table did not change between them). A member in both that signs it at 10 KAS (the three
+/// members' note, beside the old table) and at 11 KAS (the three again, beside the new) has two notes of one time taken,
+/// and is forfeited by the two signatures, which name the committee and not a table. A price signed once is no proof.
 #[test]
 fn pp10_two_prices_of_one_time_across_two_tables_are_a_forfeit() {
     let w = world();
     let c = committee(&w);
     let (c1, t1, _) = rolled(&w, &c, 1, 430);
     let c1 = OLive { daa: 9_000, ..c1 };
-    let (bj, c2, _) = cb::join(&c1, 3, xk(&w.d), 100 * KAS, &[fund_at(xk(&w.f), 431, 6_000)], &xk(&w.f), MIN_FEE_RATE).expect("D joins");
-    let c2 = nth(&ok("D joins", &bj, &w.keys), 0, c2, 10_000);
-    let (c3, t2, _) = rolled(&w, &c2, 1, 432);
+    let (c3, t2, _) = rolled(&w, &c1, 1, 432);
     let t0 = 9_500;
+    assert!(t1.s.covers(t0) && t2.s.covers(t0));
     let (p1, p2) = (P10, P10 + P10 / 10);
     let all: Vec<&Keypair> = w.members.iter().collect();
     assert!(note(&w, &t1, t0, &signed_by(&all, &c, &w, t0, p1), 433).is_ok(), "the three members' note at 10 KAS, beside the old table");
-    assert!(note(&w, &t2, t0, &signed_by(&[&w.d, &w.members[0]], &c, &w, t0, p2), 434).is_ok(), "D's and member 0's at 11 KAS, beside the new");
+    assert!(note(&w, &t2, t0, &signed_by(&all, &c, &w, t0, p2), 434).is_ok(), "their note at 11 KAS, beside the new");
     let s1 = sign_price(&w.members[0], &c.id.unwrap().as_bytes(), &w.market.id(), t0, p1);
     let s2 = sign_price(&w.members[0], &c.id.unwrap().as_bytes(), &w.market.id(), t0, p2);
     assert!(kpf_protocol::committee::price_verifies(&s1, &c3.id.unwrap().as_bytes(), &w.market.id()), "a signature names the committee, not a table");
@@ -718,7 +718,7 @@ fn pp11_the_bound_of_an_epoch() {
         for t0 in (e..e + E).step_by(100) {
             for stale in 1..=3 {
                 // The committee's current epoch began `stale` epochs before t0's.
-                let c = Committee { p, from: e - stale * E, members: [Member { key: [7; 32], weight: 100 * KAS }; 15], holds: NO_HOLDS };
+                let c = Committee { p, from: e - stale * E, members: [Member { key: [7; 32], weight: 100 * KAS }; 15], holds: NO_HOLDS, last: [0; 32] };
                 for daa in [t0, t0 + 1, t0 + last / 2, t0 + last] {
                     let most = (daa - c.from) / E;
                     for m in 1..=most {

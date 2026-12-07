@@ -80,7 +80,7 @@ fn kas(v: i64) -> String {
 
 fn epoch_table_for(t0: i64) -> LEpochTable {
     let from = t0 / 1_000 * 1_000;
-    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS1, from, until: from + 1_000, quorum_bps: 6_700, spread_bps: 50 })
+    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS1, from, until: from + 1_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] })
 }
 
 const HONEST3: [(usize, i64); 3] = [(0, FEED), (1, FEED), (2, FEED)];
@@ -96,7 +96,7 @@ fn c2_fixed_a_committee_whose_spread_exceeds_a_quarter_of_a_markets_tolerance_pr
     // reads the epoch table's spread and requires 4 x spread <= g.
     let wide = CommitteeParams { spread_bps: 1_000, ..rparams() };
     assert!(wide.check().is_ok() && cmarket().check().is_ok() && !cmarket().spread_ok(1_000));
-    let r = committee(&Committee { p: wide, from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+    let r = committee(&Committee { p: wide, from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let roll = roll_tx(&r, 1, 6_000, |_| {});
     must("the committee writes epoch tables with its spread", &roll);
     let (_, tk) = r.s.roll(1, 6_000, r.value as i64).unwrap();
@@ -384,21 +384,22 @@ fn c2_bounded_a_quiet_time_of_a_quarter_term_or_more_lets_anyone_hold_a_pair_by_
 }
 
 #[test]
-fn c2_bounded_a_roll_costs_its_roller_the_epoch_tables_and_whoever_retires_them_keeps_them() {
-    // Unchanged by decision (review C1, C1-N2), with the epoch tables five times dearer: the roller funds `epoch tables` x
-    // epochTableValue (3 KAS on the fixture, 4 KAS an epoch on the testnet defaults: 1,152 KAS a day), and three epochs after
-    // the roll (its window, the new epoch and the one before it, retires a window after its end) anyone spends each epoch
-    // table to outputs of its own.
-    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+fn c2_bounded_a_roll_costs_its_roller_the_epoch_tables_until_they_retire_back_to_it() {
+    // Review C1 (C1-N2) left it so: the roller funds `epoch tables` x epochTableValue (3 KAS on the fixture, 4 KAS an epoch
+    // on the testnet defaults), and three epochs after the roll (its window, the new epoch and the one before it, retires a
+    // window after its end) anyone spent each epoch table to outputs of its own: 1,152 KAS a day taken from the rollers.
+    // Changed by review IR13 (IR13-6): the roll names a key (the kit's) and the retire pays it what the table holds,
+    // whoever sends it; a retire that pays another is refused.
+    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let roll = roll_tx(&r, 1, 6_000, |_| {});
     must("the roll", &roll);
     let roller_pays: u64 = roll.0.outputs[1..4].iter().map(|o| o.value).sum();
     assert_eq!((roller_pays as i64, roll.0.outputs[0].value), (3 * KAS1, r.value));
     let (_, tk) = r.s.roll(1, 6_000, r.value as i64).unwrap();
-    let lt = live(&roll, 1, 6_000, &tk);
+    let lt = live(&roll, 1, 6_000, &EpochTable { pay: KIT_PAY, ..tk });
     let stranger = keypair(77);
-    let retire = retire_tx(&lt, 9_000, |o| *o = vec![out(KAS1 as u64 - 1_000_000, p2pk_spk(&stranger), None)]);
-    must("a stranger retires an epoch table to its own key", &retire);
+    refused("a stranger retires an epoch table to its own key", &retire_tx(&lt, 9_000, |o| *o = vec![out(KAS1 as u64 - 1_000_000, p2pk_spk(&stranger), None)]), 0);
+    must("a stranger retires an epoch table, its value to the key the roll named", &retire_tx(&lt, 9_000, |_| {}));
     refused("not before three epochs after the roll", &retire_tx(&lt, 8_999, |_| {}), 0);
     let p = CommitteeParams::testnet();
     assert_eq!(p.epoch_tables * p.epoch_table_value * (864_000 / p.epoch), 1_152 * KAS1);
@@ -476,7 +477,7 @@ fn c2_fixed_a_committee_that_did_not_begin_empty_accepts_no_stake_and_pays_none_
     // Review C2 (c2_bounded_who_joins_a_committee_that_did_not_begin_empty_funds_a_forged_members_exit): a genesis wrote a
     // committee whose member 0 claimed 100 KAS over a UTXO of 1 KAS; a newcomer joined member 1 with 100 KAS and the forged
     // member left with an exit of 100 KAS, the newcomer's. Every entry now writes a table its value covers.
-    let forged = Committee { p: rparams(), from: 5_000, members: table([100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), holds: kpf_protocol::committee::NO_HOLDS };
+    let forged = Committee { p: rparams(), from: 5_000, members: table([100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] };
     let l = Live { value: KAS1 as u64, ..committee(&forged) };
     assert!(!forged.backed(l.value as i64));
     let victim = x(&keypair(77));
@@ -488,12 +489,12 @@ fn c2_fixed_a_committee_that_did_not_begin_empty_accepts_no_stake_and_pays_none_
     // Forged weights no sum would catch: a negative one beside a matching positive one, one above the member limit.
     let mut neg = table([100, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     neg[1].weight = -100 * KAS1;
-    let ln = Live { value: KAS1 as u64, ..committee(&Committee { p: rparams(), from: 5_000, members: neg, holds: kpf_protocol::committee::NO_HOLDS }) };
+    let ln = Live { value: KAS1 as u64, ..committee(&Committee { p: rparams(), from: 5_000, members: neg, holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] }) };
     refused("a join beside a negative weight", &join_tx(&ln, 2, victim, 100 * KAS1, |_| {}), 0);
     refused("the leave of the member it would pay", &leave_tx(&ln, 0, &member_kp(0), |_| {}), 0);
     let mut big = table([1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     big[0].weight = MEMBER_MAX + 1;
-    let lb = Live { value: (MEMBER_MAX + 1 + KAS1) as u64, ..committee(&Committee { p: rparams(), from: 5_000, members: big, holds: kpf_protocol::committee::NO_HOLDS }) };
+    let lb = Live { value: (MEMBER_MAX + 1 + KAS1) as u64, ..committee(&Committee { p: rparams(), from: 5_000, members: big, holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] }) };
     refused("a join beside a weight above the member limit", &join_tx(&lb, 2, victim, 100 * KAS1, |_| {}), 0);
     // A committee that holds more than its table (a donation) is not held up, and the surplus stays in it.
     let rich = Live { value: (150 * KAS1) as u64, ..committee(&forged) };

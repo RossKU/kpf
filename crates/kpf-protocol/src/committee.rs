@@ -4,8 +4,8 @@
 //!
 //! | object | state | bytes |
 //! |---|---|---|
-//! | committee | `epochDaa, exitDaa, minMemberStake, quorumBps, spreadBps, minTotal, epoch tables, epochTableValue, from` (ints), the table, the holds, the judge block, `chargeBond, chargeDaa` | 1274 |
-//! | epoch table | the table, `total, from, until, quorumBps, spreadBps` | 648 |
+//! | committee | `epochDaa, exitDaa, minMemberStake, quorumBps, spreadBps, minTotal, epoch tables, epochTableValue, from` (ints), the table, the holds, the judge block, `chargeBond, chargeDaa`, `last` (the hash of the last roll's table) | 1307 |
+//! | epoch table | the table, `total, from, until`, `pay` (the key its retire pays), `quorumBps, spreadBps` | 681 |
 //! | unbonding stake | `ownerKey, amount, release`, the hold, the judge block, `chargeBond, chargeDaa` | 191 |
 //! | charge | `status, clock, committeeId, stakeKey, payKey, market, t0, price, atStake`, the judge block, `chargeBond, chargeDaa` | 284 |
 //!
@@ -22,8 +22,8 @@ use crate::state::{encode, sm8, to_args, Cursor, F, BPS, CSV_LIMIT, LOCK_TIME_TH
 
 pub const MEMBERS: usize = 15;
 pub const TABLE_LEN: usize = 600;
-pub const COMMITTEE_STATE_LEN: usize = 1274;
-pub const EPOCH_TABLE_STATE_LEN: usize = 648;
+pub const COMMITTEE_STATE_LEN: usize = 1307;
+pub const EPOCH_TABLE_STATE_LEN: usize = 681;
 pub const EXIT_STATE_LEN: usize = 191;
 pub const CHARGE_STATE_LEN: usize = 284;
 /// How many charges made after a charge its witness can name (`DEPTH`).
@@ -131,6 +131,11 @@ fn read_table(c: &mut Cursor) -> Result<Table> {
     }
     c.at += 3 + TABLE_LEN;
     Ok(t)
+}
+
+/// What `KpfCommittee.roll` keeps of the table it writes (`last`): the blake2b of its 600 bytes.
+pub fn table_hash(t: &Table) -> [u8; 32] {
+    blake2b(&table_bytes(t))
 }
 
 pub fn total_of(t: &Table) -> i64 {
@@ -450,6 +455,10 @@ pub struct Committee {
     pub members: Table,
     /// The charges each member's stake is held for.
     pub holds: Holds,
+    /// The blake2b of the table the last roll wrote, zero before the first roll (review IR13, IR13-5): where the table is
+    /// no longer it, a roll writes tables of its new epoch alone, so no stake that came after the last roll prices the
+    /// epoch before.
+    pub last: [u8; 32],
 }
 
 /// The stake of a member on its way out (`KpfExit`).
@@ -537,7 +546,7 @@ impl Exit {
 impl Committee {
     /// The committee a lineage must begin as: every member empty.
     pub fn empty(p: CommitteeParams, from: i64) -> Committee {
-        Committee { p, from, members: EMPTY_TABLE, holds: NO_HOLDS }
+        Committee { p, from, members: EMPTY_TABLE, holds: NO_HOLDS, last: [0; 32] }
     }
 
     pub fn state_bytes(&self) -> Vec<u8> {
@@ -548,6 +557,7 @@ impl Committee {
         b.extend_from_slice(&[0x4d, 0xe0, 0x01]);
         b.extend_from_slice(&self.holds.concat());
         b.extend_from_slice(&self.p.charge.state_bytes());
+        b.extend_from_slice(&encode(&[F::B(self.last)]));
         b
     }
 
@@ -562,6 +572,7 @@ impl Committee {
         a.push(ArtifactValue::Bytes(table_bytes(&self.members)));
         a.push(ArtifactValue::Bytes(self.holds.concat()));
         a.extend(self.p.charge.args());
+        a.push(ArtifactValue::Bytes(self.last.to_vec()));
         a
     }
 
@@ -580,8 +591,9 @@ impl Committee {
         }
         c.at += 483;
         let charge = ChargeParams::read(&mut c)?;
+        let last = c.b32()?;
         c.done()?;
-        Ok(Committee { p: CommitteeParams { epoch, exit, min_member_stake, quorum_bps, spread_bps, min_total, epoch_tables, epoch_table_value, charge }, from, members, holds })
+        Ok(Committee { p: CommitteeParams { epoch, exit, min_member_stake, quorum_bps, spread_bps, min_total, epoch_tables, epoch_table_value, charge }, from, members, holds, last })
     }
 
     pub fn total(&self) -> i64 {
@@ -717,6 +729,12 @@ impl Committee {
         Ok(r)
     }
 
+    /// Whether the table changed since the last roll: it is not the one the last roll wrote (`last`), and a roll was made
+    /// (review IR13, IR13-5).
+    pub fn changed(&self) -> bool {
+        self.last != [0; 32] && self.last != table_hash(&self.members)
+    }
+
     /// The least `m` a roll at a present of `now` can take the epoch to, so that the new epoch holds `now`; `None`
     /// while the current epoch has not ended.
     pub fn roll_steps(&self, now: i64) -> Option<i64> {
@@ -725,7 +743,9 @@ impl Committee {
     }
 
     /// `KpfCommittee.roll` at a lock time of `lock`, from a committee UTXO of `value`: the committee and the epoch table it writes
-    /// `epoch tables` copies of, whose window is the new epoch and the one before it.
+    /// `epoch tables` copies of, whose window is the new epoch and the one before it, or the new epoch alone where the table
+    /// changed since the last roll (review IR13, IR13-5). The table names no payee here (`pay` zero): the roll's builder
+    /// writes the key its roller names (IR13-6).
     pub fn roll(&self, m: i64, lock: i64, value: i64) -> std::result::Result<(Committee, EpochTable), Refusal> {
         self.p.check()?;
         chk(m >= 1 && m <= ROLL_MAX, "m out of range")?;
@@ -738,9 +758,12 @@ impl Committee {
         chk(total <= value, "the committee's value does not back its members")?;
         let mut r = *self;
         r.from = nf;
+        r.last = table_hash(&self.members);
         // (The window reaches one epoch back, [nf - E, nf + E): a roll that jumps past a time's epoch still serves it.
-        // docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back".)
-        Ok((r, EpochTable { members: self.members, total, from: nf - self.p.epoch, until: nf + self.p.epoch, quorum_bps: self.p.quorum_bps, spread_bps: self.p.spread_bps }))
+        // docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back". Not where the table
+        // changed since the last roll: then [nf, nf + E), "As built, the corrections of review IR13".)
+        let back = if self.changed() { 0 } else { self.p.epoch };
+        Ok((r, EpochTable { members: self.members, total, from: nf - back, until: nf + self.p.epoch, quorum_bps: self.p.quorum_bps, spread_bps: self.p.spread_bps, pay: NO_PAY }))
     }
 }
 
@@ -755,23 +778,33 @@ pub struct EpochTable {
     pub until: i64,
     pub quorum_bps: i64,
     pub spread_bps: i64,
+    /// The key the roll that wrote it named, whom its retire pays (review IR13, IR13-6). In the state after `until`, so that
+    /// the spread stays its last value (the scripts that read a table read it from the end).
+    pub pay: [u8; 32],
 }
 
+/// The payee of an epoch table built by hand (a test's, a sample's): a table a roll writes names its roller.
+pub const NO_PAY: [u8; 32] = [0; 32];
+
 impl EpochTable {
+    fn fields(&self) -> [F; 6] {
+        [F::I(self.total), F::I(self.from), F::I(self.until), F::B(self.pay), F::I(self.quorum_bps), F::I(self.spread_bps)]
+    }
     pub fn state_bytes(&self) -> Vec<u8> {
         let mut b = table_push(&self.members);
-        b.extend_from_slice(&encode(&[F::I(self.total), F::I(self.from), F::I(self.until), F::I(self.quorum_bps), F::I(self.spread_bps)]));
+        b.extend_from_slice(&encode(&self.fields()));
         b
     }
     pub fn ctor(&self) -> Vec<ArtifactValue> {
         let mut a = vec![ArtifactValue::Bytes(table_bytes(&self.members))];
-        a.extend(to_args(&[F::I(self.total), F::I(self.from), F::I(self.until), F::I(self.quorum_bps), F::I(self.spread_bps)]));
+        a.extend(to_args(&self.fields()));
         a
     }
     pub fn decode_state(b: &[u8]) -> Result<EpochTable> {
         let mut c = Cursor { b, at: 0 };
         let members = read_table(&mut c)?;
-        let t = EpochTable { members, total: c.int()?, from: c.int()?, until: c.int()?, quorum_bps: c.int()?, spread_bps: c.int()? };
+        let (total, from, until, pay) = (c.int()?, c.int()?, c.int()?, c.b32()?);
+        let t = EpochTable { members, total, from, until, pay, quorum_bps: c.int()?, spread_bps: c.int()? };
         c.done()?;
         Ok(t)
     }

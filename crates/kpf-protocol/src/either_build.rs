@@ -412,8 +412,9 @@ pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short:
 }
 
 /// `KpfBiStateBehind.state` (one leg) or `KpfBiStateLegsBehind.state` (several): the statement `st` on the position
-/// (input 0), its note's side `ns` and what it asks; its stater signs. Output 0 the statement, 1 the copy. Nothing is
-/// checked here.
+/// (input 0), its note's side `ns` and what it asks; its stater signs. Output 0 the statement, 1 the copy. Its payload
+/// carries the position's legs (`post::Legs`), where the members read the market of a disputed price (review IR13,
+/// IR13-3). Nothing is checked here.
 #[allow(clippy::too_many_arguments)]
 pub fn state_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, p: Payer) -> Result<OBuilt> {
     state_behind_shown(lib, position, script, st, said, ns, asked, None, p)
@@ -438,6 +439,7 @@ pub fn state_behind_shown(lib: &[u8; 32], position: &OLive<Either>, script: &Lib
     };
     args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), bv(rf), bv(rm), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, a.named("KpfBiStateBehind"), "state", args)?;
+    d.payload = crate::post::legs_either(a).payload();
     if let Some(r) = shown {
         slot_in(&mut d, lib, r, &r.s.hash(), 1, 1, "the called reserve", 0)?;
     }

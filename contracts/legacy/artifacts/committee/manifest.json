@@ -3,33 +3,33 @@
   "contracts": {
     "KpfCrossC": {
       "artifact": "KpfCrossC.json",
-      "artifact_sha256": "e07c4db9153e29bab3adf54c0c785f1c33c921096ed222e8b3e4903f4ab6028b",
+      "artifact_sha256": "538d88119813013c916c2af74b2aa20bc5ff6c5582ce559c011a3f318e7531d4",
       "prefix_len": 1,
       "source": "contracts/legacy/KpfCrossC.sil",
-      "source_sha256": "fd4a3d223c8aca2bb3c50cd153360a471fafa4c0e3708241b7d0857865008d3c",
+      "source_sha256": "5fa844844719ff53b5cee20d931f20a60f69761229a56adafcb6054051229dad",
       "state_len": 405,
       "suffix_len": 6639,
-      "template_hash": "241da7f876605164030f86c62286e2da494ebc6fd399ef068244ad9a03e4ca88"
+      "template_hash": "a2423b8401842184b29f94c27c31ce7e7c35a18b6dbed9ae5e3893a4ebba5615"
     },
     "KpfOpenC": {
       "artifact": "KpfOpenC.json",
-      "artifact_sha256": "1e69c0e0b19f4070a7d014048b3f2659ce989ead7f29f9a113adf0e4b6b1f8dd",
+      "artifact_sha256": "c0be0da51fa41823f17502e71ae3860e7a00aed773a4b4e243516fb6d2277902",
       "prefix_len": 1,
       "source": "contracts/legacy/KpfOpenC.sil",
       "source_sha256": "de9db4fab336d3dfa055a0717a688ef7bc73bf2f88785ded31c8e5ad19d5dc2a",
       "state_len": 330,
       "suffix_len": 3899,
-      "template_hash": "4c8da09087672b20b02ac965c01ef1e6f57346bc0650fd99bf77ed67a7d38c61"
+      "template_hash": "e0cea124bce5c83dd1812dcd67b25bc83bb2c9bb309ab5d3fc5963be1ee1298b"
     },
     "KpfPairC": {
       "artifact": "KpfPairC.json",
-      "artifact_sha256": "d1ad90471e194e8d7b0310301c6dd8873c550f05fe9f8ef7a66b3c11d30327fa",
+      "artifact_sha256": "8b6914b90843a5d59fa276d25304c874bbcfb2f2a46a0581f4280a9847caea33",
       "prefix_len": 1,
       "source": "contracts/legacy/KpfPairC.sil",
-      "source_sha256": "5c663da35d3fbb6734aafbfa7ba0240bd5fa79103320b1e597da8255a2746268",
+      "source_sha256": "7b956c7dacbd43d49506e986b84210e0dfe0f0d7d3ac4e8346fb8702fd867958",
       "state_len": 546,
       "suffix_len": 12790,
-      "template_hash": "754cf2ad2b61784b67e59d7bae5e62a98aa4342636e04a89a63a2e13194c0c2c"
+      "template_hash": "c74f8bbacf25af9e868b2abb48ca9855393b083861cec97cf1538eac61dd81ea"
     },
     "KpfPendingC": {
       "artifact": "KpfPendingC.json",

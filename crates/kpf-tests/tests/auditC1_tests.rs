@@ -96,13 +96,13 @@ fn epoch_table_after(t: &T, j: usize, lt: &LEpochTable, daa: u64) -> LEpochTable
 }
 
 fn equal_epoch_table() -> LEpochTable {
-    epoch_table(&EpochTable { members: table([10; MEMBERS]), total: 150 * KAS1, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50 })
+    epoch_table(&EpochTable { members: table([10; MEMBERS]), total: 150 * KAS1, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] })
 }
 
 /// The epoch table of the epoch of 1,000 DAA that holds `t0`, as a roll would have written it.
 fn epoch_table_for(t0: i64) -> LEpochTable {
     let from = t0 / 1_000 * 1_000;
-    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS1, from, until: from + 1_000, quorum_bps: 6_700, spread_bps: 50 })
+    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS1, from, until: from + 1_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] })
 }
 
 /// `KpfEpochTable.attest`'s rule on plain numbers: every signed (price, weight) lies within `spread` of `p` and the weight
@@ -503,7 +503,7 @@ fn c1_fixed_a_feed_above_priceMax_is_claimed_at_priceMax() {
 fn c1_fixed_the_committee_rests_after_every_change_and_a_roll_does_not() {
     // Review C1 (c1_bounded_anyone_respends_the_committee_and_every_epoch_table_for_a_fee, the committee's half): twelve top-ups
     // of one sompi in a row, 0.0085 KAS of fee each, kept a roll from landing: 7,323 KAS a day in every block.
-    let first = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+    let first = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     // The steps that used to succeed.
     refused("a top-up of one sompi", &top_up_tx(&first, 7, 1, |_| {}), 0);
     refused("a top-up one sompi below 1 KAS", &top_up_tx(&first, 7, KAS1 - 1, |_| {}), 0);
@@ -547,7 +547,7 @@ fn c1_bounded_anyone_respends_a_epoch_table_for_a_fee() {
     let eq = equal_epoch_table();
     let votes: Vec<(usize, i64)> = (0..11).map(|i| (i, FEED)).collect();
     let (units11, fee11) = cost_of(&attest_tx(&eq, &fx(6_001, &votes, FEED), 6_001, |_| {}));
-    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let (roll_units, fee_roll) = cost_of(&roll_tx(&r, 1, 6_000, |_| {}));
     println!(
         "C1-F5 (epoch tables): relay floor at {} sompi a gram: attest with 3 signatures ({} units) {} KAS, with 11 ({} units) {} KAS; roll ({} units) {} KAS; four epoch tables respent in each of the 3,000 blocks of a testnet epoch: {} KAS",
@@ -660,7 +660,7 @@ fn c1_bounded_the_bounds_still_admit_markets_and_committees_a_wallet_must_refuse
 
 #[test]
 fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_authors_another() {
-    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let lt = epoch_epoch_table();
     let a = att(&lt.s, 6_500, FEED);
     let ex = Live { op: outpoint(3), value: 12 * KAS1 as u64, daa: 0, id: Some(RID), s: Exit { key: x(&member_kp(3)), amount: 12 * KAS1, release: 6_500, hold: kpf_protocol::committee::NO_HOLD, charge: rparams().charge } };
@@ -675,7 +675,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
     let (_, _, mut outs) = roll_outs(&r, 1);
     outs.insert(1, out(lt.value, epoch_table_spk(&lt.s), bind(1, RID)));
     let k = ck();
-    let roll_in = committee_in(&r, "roll", vec![iv(1), bv(&k.epoch_table_t.prefix), bv(&k.epoch_table_t.suffix)]);
+    let roll_in = committee_in(&r, "roll", vec![iv(1), bv(&k.epoch_table_t.prefix), bv(&k.epoch_table_t.suffix), bv(&KIT_PAY)]);
     both_fail("a roll with an attest", &build_ext(&[roll_in.clone(), epoch_table_in(&lt, "attest", attest_args()), exec_in(60)], outs, 6_500, &[]), 0, 1);
 
     // An attest and a withdraw: the epoch table at 0, the exit's payout at 1.
@@ -684,7 +684,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
 
     // A retire and a withdrawal (neither leaves an output of the id).
     let old = epoch_table(&EpochTable { from: 4_000, until: 5_000, ..lt.s });
-    let outs = vec![change(1), out(ex.value, owner.clone(), None), change(1)];
+    let outs = vec![pay_out(&old), out(ex.value, owner.clone(), None), change(1)];
     both_fail("a retire with a withdraw", &build_ext(&[epoch_table_in(&old, "retire", vec![]), exit_in(&ex, "withdraw", vec![]), exec_in(60)], outs, 6_500, &[]), 0, 1);
 
     // Two epoch tables attesting in one transaction.
@@ -707,7 +707,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
     // A forged epoch table (one member of the attacker's key holding all the weight) written beside a legitimate spend.
     let mut forged_table = EMPTY_TABLE;
     forged_table[0] = Member { key: x(&keypair(77)), weight: 100 * KAS1 };
-    let forged = EpochTable { members: forged_table, total: 100 * KAS1, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50 };
+    let forged = EpochTable { members: forged_table, total: 100 * KAS1, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] };
     let forged_out = |auth: u16| out(KAS1 as u64, epoch_table_spk(&forged), bind(auth, RID));
     must("the attest alone", &attest_tx(&lt, &a, 6_500, |_| {}));
     must("the retire alone", &retire_tx(&old, 6_500, |_| {}));
@@ -718,7 +718,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
     refused("a retire that writes a forged epoch table", &retire_tx(&old, 6_500, |o| o.push(forged_out(0))), 0);
     refused("a withdrawal that writes a forged epoch table", &withdraw_tx(&ex, 6_500, |o| o.push(forged_out(0))), 0);
     refused("a top-up that writes a forged epoch table", &top_up_tx(&r, 1, KAS1, |o| o.push(forged_out(0))), 0);
-    let three = committee(&Committee { p: rparams(), from: 5_000, members: table([30, 22, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), holds: kpf_protocol::committee::NO_HOLDS });
+    let three = committee(&Committee { p: rparams(), from: 5_000, members: table([30, 22, 15, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     refused("a join of an empty member that writes one", &join_tx(&three, 5, x(&keypair(77)), 10 * KAS1, |o| o.push(forged_out(0))), 0);
     refused("an outbidding join that writes one more", &join_tx(&r, 7, x(&keypair(77)), 10 * KAS1, |o| o.push(forged_out(0))), 0);
     refused("a leave that writes one more", &leave_tx(&r, 1, &member_kp(1), |o| o.push(forged_out(0))), 0);
@@ -738,7 +738,7 @@ fn c1_holds_no_two_objects_of_the_committee_id_are_spent_together_and_none_autho
 #[test]
 fn c1_holds_stake_leaves_the_committee_only_as_the_exit_of_its_own_member() {
     // Value conservation on every entry, one sompi at a time, and the release of a late committee.
-    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+    let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let key = x(&keypair(77));
     // An outbidding join: member 7 (1 KAS) for 10 KAS.
     must("the join", &join_tx(&r, 7, key, 10 * KAS1, |_| {}));
@@ -861,7 +861,7 @@ fn c1_holds_two_inputs_never_share_a_payout_output() {
 fn c1_holds_a_epoch_table_counts_signed_members_of_positive_weight_once_within_its_total() {
     let t0 = 6_500;
     let m = cmarket().id();
-    let custom = |members: Table, total: i64| epoch_table(&EpochTable { members, total, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50 });
+    let custom = |members: Table, total: i64| epoch_table(&EpochTable { members, total, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] });
     let votes3 = [(0usize, FEED), (1, FEED), (2, FEED)];
     // A member that signed two prices for one time: either is usable, one per attestation (the claimant picks).
     let lt = epoch_epoch_table();
@@ -934,7 +934,7 @@ fn c1_fixed_five_minimum_stakes_bought_into_the_fixture_committee_dictate_nothin
     // Review C1 (c1_bounded_five_minimum_stakes_bought_into_the_fixture_committee_dictate_the_next_epoch): five 1-KAS members
     // outbid with 10 KAS each (50 KAS of 145, 34.5 %) and 48 KAS of honest signatures attested a price of one sompi in
     // the next epoch; the newcomer left with its whole stake.
-    let mut l = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
+    let mut l = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS, last: [0; 32] });
     let me = keypair(77);
     let mut evicted = 0;
     for i in 7..12 {

@@ -139,7 +139,7 @@ fn world() -> W {
     for (i, wt) in [30i64, 22, 15].iter().enumerate() {
         table[i] = Member { key: xk(&members[i]), weight: wt * KAS };
     }
-    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
+    let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
     let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
@@ -952,7 +952,9 @@ fn built_scripts_unchanged() {
 /// docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back". Marks, step 1, change
 /// `KpfBiStateBehind` and add `KpfBiAnswerWithdrawBehind` and `KpfBiApplyWithdrawBehind`: the library is of 124. Those of review IR10 change
 /// `KpfOrderCancelBehind`, `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee`, and the genesis writes a second copy of
-/// each match, `RACE_COPIES`.)
+/// each match, `RACE_COPIES`. Those of review IR13 change three shared scripts that read an epoch table, `KpfPriceWrite`,
+/// `KpfPriceWriteExpiry` and `KpfFeePay`, and so the first 94, the 124 and the two ids, not the two manifests nor the
+/// genesis's mass.)
 #[test]
 fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     use sha2::{Digest, Sha256};
@@ -996,19 +998,26 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
 // KpfOrderMatchBehindFee, and the genesis writes a second copy of each match, RACE_COPIES): the 249 manifest (it was
 // 1a22aab8), all 124 (6258dd5b), the genesis (bea8e588 at 11,837 bytes and 483,601; two outputs more) and the registry
 // (bc5eac33) move; the first 94 do not (IR10 alone, of 122: 7693b2fd, d6e478a6, 8d427664 at 11,837 bytes and 483,601,
-// and b34af074).)
+// and b34af074).
+// Merged with the corrections of review IR13 (an epoch table's state 33 bytes longer, so `KpfPriceWrite`,
+// `KpfPriceWriteExpiry` and `KpfFeePay` read 681 bytes of it and pin its new template): the default manifest (it was
+// c0a8f498), the first 94 (b034e972), all 124 (c36641d4), the genesis's id (4f125ac3) and the registry's (b18c73d8)
+// move; the two manifests of the live forms and the genesis's size and storage mass do not (IR13 alone, of 122:
+// 9f94af40, 78a7f204, 9923d51a at 11,663 bytes and 476,328, and 92575279).)
 const EITHER_MANIFEST: &str = "aa9adc72ab272a6905490757f6324198aaa4595d8d80cbdaf1341ebe2977bf3e";
-const LIB_94: &str = "b034e97248130a637510e32540ee2a07220c3f6edf36d075cb72da1230af54be";
-const LIB_124: &str = "c36641d4e3c446fb40523242843cdf120a6153ea751dc1cfee1dd916ca96a760";
-const LIB_GENESIS: &str = "4f125ac38b3ed33066f6b24e6e7cef8f9d91dbfe3f81ac2dff4fbfb74d92f9ad";
+const LIB_94: &str = "2f8a2210ce85b1dbdd6807a914df0665f17468b937e9fddd6b553a15c8a2a137";
+const LIB_124: &str = "774e884fcce9222f5bede80512ed6c47919f66eaf8a020b407ce7aa08fcec282";
+const LIB_GENESIS: &str = "b047773037c2fa7bdc129babd32110948996e24c92d9d04895b628acf1febaaa";
 const LIB_GENESIS_SIZE: u64 = 12_011;
 const LIB_GENESIS_STORAGE: u64 = 490_874;
-const REGISTRY_GENESIS: &str = "b18c73d876d2668220ad76766da4964f354c6491567ac05b8c634c30435e516d";
+const REGISTRY_GENESIS: &str = "03a760c7cc92141f75d2ea42174aee89d8272fad5961ea0a39886f60ac972a63";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
-// manifest is the second line here. With P_PRICE, KpfStmtDisputePoint moves the default manifest: it was 40f188d6.)
-const DEFAULT_MANIFEST: &str = "c0a8f4986fc3653433c19b729e53c89560fa16e65d3b2dd6beb65d07e7d04330";
+// manifest is the second line here. With P_PRICE, KpfStmtDisputePoint moves the default manifest: it was 40f188d6. With
+// the live t0 fix, KpfStmtState: it was 11a84c86. With the corrections of review IR13, the three library scripts that read
+// an epoch table: it was c0a8f498 (IR13 alone: 378fff29).)
+const DEFAULT_MANIFEST: &str = "26004ef0f7ea2e9a451c02b4a243c3e6b756fe96c02b2ee5c60b940ae49e0da0";
 const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e8d16fc3f5e95488";
 const BILATERAL_MANIFEST: &str = "ab923f5b35be4f08f061cf73a0ba8a95af859a8a199cb2e2612716f902d52c25";
 

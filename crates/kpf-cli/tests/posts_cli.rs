@@ -365,6 +365,8 @@ struct W {
     market: String,
     lib: Lib,
     stmt: String,
+    /// The statement's own transaction (it carries the position's legs in its payload).
+    stmt_tx: Transaction,
     t0: u64,
     coins: String,
 }
@@ -411,7 +413,8 @@ fn world(tag: &str, price: &str, t0: u64) -> W {
     let pos = h.obj(&d, "either-position", 33_300);
     let t = t0.to_string();
     let (d, _) = h.build(&b, &["position", "close", "--position", &pos, "--side", "b", "--price", price, "--t0", &t, "--script", &s(&h, "KpfBiStateBehind")]);
-    fake.block(t0 + 10, vec![tx_in(&d)]);
+    let stmt_tx = tx_in(&d);
+    fake.block(t0 + 10, vec![stmt_tx.clone()]);
     let stmt = h.obj(&d, "either-statement", t0 + 10);
     for (i, m) in members.iter().chain(std::iter::once(&outsider)).enumerate() {
         let key = kpf_cli::keys::party(m, Network::Testnet10).unwrap();
@@ -425,7 +428,7 @@ fn world(tag: &str, price: &str, t0: u64) -> W {
     let node = Arc::new(Mutex::new(fake));
     let url = serve(node.clone());
     let coins = h.funding_at(1_000, 30_000);
-    W { h, node, url, funder, a, b, stranger, members, outsider, committee, table, market, lib, stmt, t0, coins }
+    W { h, node, url, funder, a, b, stranger, members, outsider, committee, table, market, lib, stmt, stmt_tx, t0, coins }
 }
 
 impl W {
@@ -553,7 +556,7 @@ fn a_lie_on_a_249_position_is_priced_from_posts_alone() {
     for (i, m) in w.members.iter().enumerate() {
         let out = w.answer(m, 33_540 + i as u64, &[]);
         assert!(out.contains("price post: 1 record(s), DAA 33500") && out.contains("SUBMITTED"), "member {i}: {out}");
-        assert!(out.contains("read from the statement's legs (its own payload), held to its own transaction"), "the hint's legs held to the statement: {out}");
+        assert!(out.contains("read from the statement's legs (the dispute's own payload), held to its own transaction"), "the dispute's legs held to the statement: {out}");
         if i == 1 {
             w.mine(33_545);
         }
@@ -687,35 +690,28 @@ fn members_below_the_quorum_make_no_note_and_the_point_lapses() {
     assert!(files(&wa, "-note.json").is_empty(), "{out}");
 }
 
-/// A griefer disputes a right close (B's at 10 KAS) with no hint: the members find no market in the dispute and post
-/// nothing; B's loop, which holds the position, writes its legs at B's address; the members read them there, hold them
-/// to the statement's own transaction, and post; B's loop writes the note from the posts and answers RIGHT. Nobody's
-/// hint is trusted.
+/// A griefer disputes a right close (B's at 10 KAS) with no hint and no legs: the members read the market from the
+/// statement's own transaction, which carries the position's legs (review IR13, IR13-3), hold them to it, and post at
+/// once; B's loop writes nothing for them, writes the note from the posts and answers RIGHT. Nobody's hint is trusted.
 #[test]
 fn a_right_close_griefed_with_no_hint_is_answered_right_from_posts() {
     let mut w = world("nohint", "10", 33_500);
+    assert!(kpf_protocol::post::legs_in(&w.stmt_tx.payload).is_some(), "the statement's own transaction carries the legs");
     let stranger = w.stranger.clone();
     let (dtx, pointed) = w.disputed_with(&stranger, vec![]);
     assert!(dtx.payload.is_empty());
     for m in &w.members {
         w.sign(m, 33_520);
         let out = w.answer(m, 33_540, &[]);
-        assert!(out.contains("disputes a price, carries no hint, and its market is not read yet: no legs of the position are published yet") && !out.contains("== price post"), "{out}");
+        assert!(out.contains("read from the statement's legs (the statement's own transaction), held to its own transaction") && out.contains("price post: 1 record(s), DAA 33500"), "{out}");
     }
+    w.mine(33_545);
     let wb = w.folder("b-loop", &pointed, 33_530);
     let out = w.round(&w.b, &wb, 33_550, &["--submit"]);
-    assert!(out.contains("carries no legs of its position: they are written at the address of side B") && out.contains("== price legs: a position's legs for the members"), "{out}");
-    w.mine(33_552);
-    for m in &w.members {
-        let out = w.answer(m, 33_560, &[]);
-        assert!(out.contains("read from the statement's legs (a side's address), held to its own transaction") && out.contains("price post: 1 record(s), DAA 33500"), "{out}");
-    }
-    w.mine(33_565);
-    let out = w.round(&w.b, &wb, 33_570, &["--submit"]);
     assert!(out.contains("price write: the committee's price of the market") && out.contains("is 10 KAS") && out.contains("from 3 member(s)' posts"), "{out}");
-    assert!(!out.contains("== price legs"), "the legs written once: {out}");
-    w.mine(33_572);
-    let out = w.round(&w.b, &wb, 33_580, &["--submit"]);
+    assert!(!out.contains("== price legs"), "the loop writes no legs: {out}");
+    w.mine(33_552);
+    let out = w.round(&w.b, &wb, 33_560, &["--submit"]);
     assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "{out}");
 }
 
@@ -738,7 +734,7 @@ fn a_hint_naming_the_wrong_market_is_overridden_by_the_statements_legs() {
     for m in &w.members {
         w.sign(m, 33_520);
         let out = w.answer(m, 33_540, &[]);
-        assert!(out.contains("its hint names the market 7777777777777777 of DAA 33500; the statement's legs (read from its own payload, held to its own transaction) say the market") && out.contains("the statement's is taken"), "{out}");
+        assert!(out.contains("its hint names the market 7777777777777777 of DAA 33500; the statement's legs (read from the dispute's own payload, held to its own transaction) say the market") && out.contains("the statement's is taken"), "{out}");
         assert!(out.contains("price post: 1 record(s), DAA 33500"), "{out}");
     }
     w.mine(33_545);
@@ -747,10 +743,24 @@ fn a_hint_naming_the_wrong_market_is_overridden_by_the_statements_legs() {
     assert!(out.contains("price write: the committee's price of the market") && out.contains("is 10 KAS"), "{out}");
 }
 
-/// A dispute's transaction made again by the test with another time (its copy's argument and its hint, the legs left
-/// out: the member takes that hint's market, the statement's legs being published nowhere), another point or another
-/// disputer: what a member's loop reads of a dispute is its own transaction (no script runs it here).
+/// The world's statement made again as of the time `t0` (its lock time, so another transaction; its legs as they
+/// were), landed at `t0 + 10`: what `dispute_like` disputes at another time (no script runs it here).
+fn restated(w: &W, t0: u64) -> Transaction {
+    let mut t = w.stmt_tx.clone();
+    t.lock_time = t0;
+    t.finalize();
+    w.block(t0 + 10, vec![t.clone()]);
+    t
+}
+
+/// A dispute's transaction made again by the test with another time (its copy's argument and its hint; with `stmt`, of
+/// that statement's own transaction, as a dispute of another time is), another point or another disputer: what a
+/// member's loop reads of a dispute is its own transaction (no script runs it here).
 fn dispute_like(base: &Transaction, prev: &Transaction, t0: Option<u64>, point: Option<i64>, dkey: Option<[u8; 32]>) -> Transaction {
+    dispute_of_stmt(base, prev, t0, point, dkey, None)
+}
+
+fn dispute_of_stmt(base: &Transaction, prev: &Transaction, t0: Option<u64>, point: Option<i64>, dkey: Option<[u8; 32]>, stmt: Option<&Transaction>) -> Transaction {
     let code = kpf_protocol::bilateral_build::code_of("KpfStmtDisputePoint").unwrap();
     let mut t = base.clone();
     let k = t.inputs.iter().position(|i| kpf_protocol::thin_read::pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|l| l == code)).expect("the copy's input");
@@ -789,6 +799,10 @@ fn dispute_like(base: &Transaction, prev: &Transaction, t0: Option<u64>, point: 
     }
     t.inputs[k].signature_script = s;
     t.inputs[k].previous_outpoint = kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: prev.id(), index: 1 };
+    if let Some(st) = stmt {
+        let o = t.inputs.iter().position(|i| kpf_protocol::thin_read::slot_of(&i.signature_script).is_some()).expect("the statement's input");
+        t.inputs[o].previous_outpoint = kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: st.id(), index: 0 };
+    }
     if let (Some(t0), Some(a)) = (t0, Ask::read(&base.payload)) {
         t.payload = Ask { t0: t0 as i64, ..a }.payload();
     }
@@ -804,11 +818,13 @@ fn many_disputes_make_one_post_a_round_within_the_budget() {
     let a = w.a.clone();
     let (d1, _) = w.disputed(&a);
     let d2 = dispute_like(&d1, &d1, None, None, Some([0x5a; 32]));
-    let d3 = dispute_like(&d1, &d2, Some(33_600), None, None);
-    let d4 = dispute_like(&d1, &d3, Some(33_700), None, None);
-    w.block(33_540, vec![d2]);
-    w.block(33_550, vec![d3]);
-    w.block(33_560, vec![d4]);
+    w.block(33_540, vec![d2.clone()]);
+    let s3 = restated(&w, 33_600);
+    let d3 = dispute_of_stmt(&d1, &d2, Some(33_600), None, None, Some(&s3));
+    w.block(33_620, vec![d3.clone()]);
+    let s4 = restated(&w, 33_700);
+    let d4 = dispute_of_stmt(&d1, &d3, Some(33_700), None, None, Some(&s4));
+    w.block(33_720, vec![d4]);
     for m in &w.members[..2] {
         for at in [33_520, 33_620, 33_720] {
             w.sign(m, at);
@@ -820,7 +836,7 @@ fn many_disputes_make_one_post_a_round_within_the_budget() {
     let p = posts(&w.submitted());
     assert_eq!((p.len(), p[0].records.len()), (1, 3), "one post of three records");
     let out = w.answer(&w.members[1], 33_731, &["--post-max", "0.0001"]);
-    assert!(out.contains("NOT POSTED: the posts of the last day paid 0 KAS") && out.contains("beyond --post-max 0.0001 KAS a day"), "{out}");
+    assert!(out.contains("NOT POSTED: the posts of the last day of the market") && out.contains("paid 0 KAS") && out.contains("beyond --post-max 0.0001 KAS a day a market"), "{out}");
     assert_eq!(posts(&w.submitted()).len(), 1, "the budget held");
     w.mine(33_735);
     let out = w.answer(&w.members[0], 33_740, &[]);

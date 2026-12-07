@@ -111,7 +111,7 @@ fn c3_bounded_the_smallest_pair_order_part_and_exit_are_mined_and_two_bare_refun
         table[i] = Member { key: xk(&members[i]), weight: w * KAS1 };
     }
     let rp = CommitteeParams::testnet();
-    let epoch_table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps }, value: KAS1 as u64, id: Some(rid), op: op(2), daa: 6_000 };
+    let epoch_table = OLive { s: EpochTable { members: table, total: 67 * KAS1, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS1 as u64, id: Some(rid), op: op(2), daa: 6_000 };
     let signed_prices: Vec<SignedPrice> = members.iter().map(|k| sign_price(k, &rid.as_bytes(), &m.id(), 6_500, FEED)).collect();
     let a = Attestation::collect(&epoch_table.s, &rid.as_bytes(), &m.id(), 6_500, &signed_prices).expect("a quorum");
     let (b, w) = propose(&lp, &epoch_table, &a, KIND_CLOSE, LONG, size, xk(&long), &[fund(xk(&long), 64)], &xk(&long), MIN_FEE_RATE).expect("the smallest close");

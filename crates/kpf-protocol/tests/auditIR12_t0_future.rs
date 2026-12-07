@@ -19,7 +19,9 @@
 //! - `t0_equal_to_the_lock_time_*`: every one of them taken at a lock time of t0 and later, refused at t0 less one DAA and
 //!   at the copy's maximum sequence.
 //! - `every_builder_locks_a_statement_to_t0`: the lock time of each builder's statement is its t0 and every input has
-//!   sequence 0.
+//!   sequence 0; merged with the corrections of review IR13, each statement's own transaction carries the legs of the
+//!   position it states on in its payload (a mark, kind 2, and a stranger's close among them; the legs form's in
+//!   `the_legs_form_*`).
 //!
 //! "Dated ahead" is a statement of a time t0 above the DAA at which it is sent. The engine here has no finality rule: the
 //! present is the lock time the sender gives (a node takes no lock time above the present), so the attack is a statement
@@ -173,6 +175,16 @@ fn copy_of(b: &OBuilt, name: &str) -> usize {
 fn locked_to_t0(what: &str, b: &OBuilt, t0: i64) {
     assert_eq!(b.tx.lock_time, t0 as u64, "{what}: the lock time is t0");
     assert!(b.tx.inputs.iter().all(|i| i.sequence == 0), "{what}: every input of sequence 0");
+}
+
+/// One statement's own transaction, as the tool builds it, carries the legs of the position it states on in its
+/// payload (review IR13, IR13-3: the members read the market of a disputed price there), and those are the legs of the
+/// position its `state` entry shows (`post::Shown::holds`).
+fn carries_its_legs(what: &str, b: &OBuilt, keys: &KeySet) {
+    let sg = b.sign(keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
+    let shown = kpf_protocol::post::state_shown(&sg.tx).unwrap_or_else(|| panic!("{what}: a statement's own transaction shows its position"));
+    let legs = kpf_protocol::post::legs_in(&sg.tx.payload).unwrap_or_else(|| panic!("{what}: its payload carries the position's legs"));
+    assert!(shown.holds(&legs), "{what}: the legs its payload carries are the position's it states on");
 }
 
 /// `now` is a statement of the present grid time `t0` (lock time t0). `ahead` are the same statement of times ahead of
@@ -504,10 +516,12 @@ fn the_legs_form_refuses_a_close_and_a_liquidation_dated_ahead() {
     for (what, side) in [("B's own close", SIDE_B), ("A's own close", SIDE_A)] {
         let now = ends(KIND_POSITION_CLOSE, side, p10, T0);
         let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, ends(KIND_POSITION_CLOSE, side, p10, *t))).collect();
+        carries_its_legs(what, &now, &w.keys);
         holds(what, name, T0, &now, &ahead, &w.keys);
     }
     let now = ends(KIND_POSITION_LIQUIDATE, SIDE_B, P10 * 135 / 100, T0);
     let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, ends(KIND_POSITION_LIQUIDATE, SIDE_B, P10 * 135 / 100, *t))).collect();
+    carries_its_legs("A's liquidation of B", &now, &w.keys);
     holds("A's liquidation of B", name, T0, &now, &ahead, &w.keys);
 }
 
@@ -565,20 +579,27 @@ fn every_builder_locks_a_statement_to_t0() {
         let k = k as u32;
         let (b, ..) = tb::bilateral_close(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, &[P10], t0, w.payer(&w.a, &coin(&w.a, 8_800 + k))).expect("the 183 form's close");
         locked_to_t0("bilateral_state, a close", &b, t0);
+        carries_its_legs("bilateral_state, a close", &b, &w.keys);
         let (b, ..) = tb::bilateral_liquidate(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, &[P8_3], t0, w.payer(&w.b, &coin(&w.b, 8_810 + k))).expect("the 183 form's liquidation");
         locked_to_t0("bilateral_state, a liquidation", &b, t0);
+        carries_its_legs("bilateral_state, a liquidation", &b, &w.keys);
         let (b, ..) = tb::bilateral_withdraw(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, KAS, &[P10], t0, w.payer(&w.a, &coin(&w.a, 8_820 + k))).expect("the 183 form's withdrawal");
         locked_to_t0("bilateral_state, a withdrawal", &b, t0);
+        carries_its_legs("bilateral_state, a withdrawal", &b, &w.keys);
         let (b, ..) = eb::end_behind(&w.lib, &e.pos, &script_b, KIND_POSITION_CLOSE, SIDE_A, P10, t0, w.payer(&w.b, &coin(&w.b, 8_830 + k))).expect("the 249 form's close");
         locked_to_t0("state_behind, a close", &b, t0);
+        carries_its_legs("state_behind, a close", &b, &w.keys);
         let (b, ..) = eb::end_behind(&w.lib, &e.pos, &script_b, KIND_POSITION_LIQUIDATE, SIDE_A, P8_3, t0, w.payer(&w.a, &coin(&w.a, 8_840 + k))).expect("the 249 form's liquidation");
         locked_to_t0("state_behind, a liquidation", &b, t0);
+        carries_its_legs("state_behind, a liquidation", &b, &w.keys);
         let (b, ..) = eb::close_by_anyone(&w.lib, &ps[1], &rl, &script_b, SIDE_B, &[P13], t0, xk(&w.f), w.payer(&w.f, &coin(&w.f, 8_850 + k))).expect("a stranger's close");
         locked_to_t0("state_behind_shown, a stranger's close", &b, t0);
+        carries_its_legs("state_behind_shown, a stranger's close", &b, &w.keys);
         let r = e.rb.as_ref().expect("B's reserve");
         let x = 12 * P10 / 10;
         let show = e.pos.s.mark_shows(SIDE_A, x, t0, e.pos.value as i64).is_some();
         let (b, ..) = eb::mark_behind(&w.lib, &e.pos, &script_b, SIDE_A, 0, x, t0, show.then_some(r), w.payer(&w.b, &coin(&w.b, 8_860 + k))).expect("a mark");
         locked_to_t0("state_behind_shown, a mark", &b, t0);
+        carries_its_legs("state_behind_shown, a mark (kind 2)", &b, &w.keys);
     }
 }

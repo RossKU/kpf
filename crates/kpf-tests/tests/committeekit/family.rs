@@ -218,7 +218,7 @@ pub fn pair(p: &CPair, daa: u64) -> LPair {
 
 /// The epoch table of the epoch [6,000, 7,000) of the fixture table (100 KAS of weight, the three largest members 67).
 pub fn epoch_epoch_table() -> LEpochTable {
-    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50 })
+    epoch_table(&EpochTable { members: table(TOP3), total: 100 * KAS, from: 6_000, until: 7_000, quorum_bps: 6_700, spread_bps: 50, pay: [0; 32] })
 }
 
 /// The three largest members sign `p` for the time `t0` of the fixture market.
