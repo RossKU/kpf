@@ -944,7 +944,9 @@ fn built_scripts_unchanged() {
 /// (the 75 written before the bilateral family's, the 171 family's among them, and the nineteen), the genesis of one
 /// copy each at 11 KAS (its id and its mass) and a registry of four anchors of it. (The corrections of review IR9 change
 /// three scripts of the 249 form, `KpfOrderCancelBehind`, `KpfResTakeLeg` and `KpfResTakeLegFee`, and so the 249
-/// manifest, the 122 and the two ids; the move changes none of them.)
+/// manifest, the 122 and the two ids; the move changes none of them. `P_PRICE` changes one shared script,
+/// `KpfStmtDisputePoint`, and so the first 94, the 122 and the two ids, not the two manifests nor the genesis's mass:
+/// docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back".)
 #[test]
 fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     use sha2::{Digest, Sha256};
@@ -972,19 +974,20 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
 }
 
 // (Taken at 68559d9, before the 171 family moved, and the 249 manifest, the 122 and the two ids again with the
-// corrections of review IR9 (they were 80ded36f, d03f12db, ce1ec76d and 15d017f8); the move changes none of them.)
+// corrections of review IR9 (they were 80ded36f, d03f12db, ce1ec76d and 15d017f8); the move changes none of them.
+// With P_PRICE the first 94, the 122 and the two ids again (they were f85c4f86, c067902c, 71293c39 and 481e2747).)
 const EITHER_MANIFEST: &str = "dbd7d9d7183d7ccba34485c505cd74a3bd60b3c37c98e7858c6a563408adb574";
-const LIB_94: &str = "f85c4f86f9ebb9e05a8689eee7c7b0268be66108aee958edaa3a06c336f4a7ea";
-const LIB_122: &str = "c067902cf227e69d7578d19e0335fee67f598427b0a5929261dfab2c052105ba";
-const LIB_GENESIS: &str = "71293c396d2dd56f029269224bc1ea7f2aa07924a29ab29da161c02783188e13";
+const LIB_94: &str = "91f939efe17a70fb19af3e8d62fe4d97beb6ced1cde8912a2efb416999171aa5";
+const LIB_122: &str = "f50d52159b5531317a4a40dd14fca4f705721bda12692af77036efd77f41580c";
+const LIB_GENESIS: &str = "b9b2c3f7ed535fef6c6a2d814ed898f4180788dcedc1faa3551d5c44fef641c0";
 const LIB_GENESIS_SIZE: u64 = 11_663;
 const LIB_GENESIS_STORAGE: u64 = 476_328;
-const REGISTRY_GENESIS: &str = "481e27472997f1f4b058cfe61638469f543fd9e8f5df475b387afa3a0c66d966";
+const REGISTRY_GENESIS: &str = "26e367d2f8119a80d1a06b93d007e9b76aa802fa53eb21aad944509251f8ddf2";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
-// manifest is the second line here.)
-const DEFAULT_MANIFEST: &str = "40f188d601ac7a689c838248bff8f264a8400844b1e0ef83ca5b92fce25755eb";
+// manifest is the second line here. With P_PRICE, KpfStmtDisputePoint moves the default manifest: it was 40f188d6.)
+const DEFAULT_MANIFEST: &str = "11a84c86622099d5c68f9a467d02c048997ec99c28ee7a8878568ee9b10ebf50";
 const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e8d16fc3f5e95488";
 const BILATERAL_MANIFEST: &str = "261e59ce8cd3e2cedbc925a999c121303bd1995c51e05d5a3e678f4637bc3857";
 

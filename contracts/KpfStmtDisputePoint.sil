@@ -13,10 +13,11 @@ pragma silverscript ^0.1.0;
 //       time to dispute. The object keeps dkey and the point beside the hash of
 //       the change.
 //   lapse(the same)
-//       Anyone, after the dispute period. The position is again, and both bonds
-//       go back. Of a kind 5 and up other than 10, the disputer has its bond
-//       and half of the stater's, as the prices are the stater's to show, and
-//       the other half is burned.
+//       Anyone, after the dispute period, and a price point no sooner than
+//       P_PRICE. The position is again, and both bonds go back. Of a kind 5
+//       and up other than 10, the disputer has its bond and half of the
+//       stater's, as the prices are the stater's to show, and the other half
+//       is burned.
 //   dismiss(the same, rkey)
 //       Anyone, for a dispute that landed after the last time to dispute. The
 //       statement stands again, and the disputer's bond is lost, half of it
@@ -50,6 +51,11 @@ contract KpfStmtDisputePoint(int init_version) {
     int constant LATE_AGAIN = 499999999999;
     // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
     byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
+    // The least age at which a disputed price point lapses. A price is
+    // answered by the committee's price note, and its members post their
+    // signed prices once they see the dispute. That takes longer than a row
+    // or an end, which anyone answers from the statement alone.
+    int constant P_PRICE = 1800;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -163,8 +169,14 @@ contract KpfStmtDisputePoint(int init_version) {
         byte[] rs = slotOf(j, slotLen);
         require(blake2b(i9(POINT_TAG) + p33(changeHash(position, kind, t0, arg, outs, bond, stater, disputePeriod, maxDelay, held)) + p33(dkey) + i9(point)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
 
-        // A dispute period. Nobody answered within it.
-        require(int(ageb) >= disputePeriod);
+        // A dispute period. Nobody answered within it. A price point is an
+        // even point above 0 of kinds 2 to 4, and it waits P_PRICE where that
+        // is longer. The reason is in docs/spec/scripts/KpfStmtDisputePoint.md.
+        int wait = disputePeriod;
+        if (kind >= 2 && kind <= 4 && point > 0 && point % 2 == 0) {
+            if (wait < P_PRICE) { wait = P_PRICE; }
+        }
+        require(int(ageb) >= wait);
 
         // In time. A dispute that landed after the last time to dispute is no
         // dispute. It is dismissed, and it lapses nothing.

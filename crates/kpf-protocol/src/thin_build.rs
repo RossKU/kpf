@@ -2306,18 +2306,20 @@ pub fn point_dismiss(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, r
     d.finish()
 }
 
-/// `KpfStmtDisputePoint.lapse`: a disputed point nobody answered within the dispute period: the position again, both bonds
-/// back (kinds 5 and up: at the stater's cost). Only of a dispute that landed by the last time to dispute.
+/// `KpfStmtDisputePoint.lapse`: a disputed point nobody answered within the dispute period (a price point within
+/// [`crate::thin::P_PRICE`] where that is longer: `Pointed::lapse_age`): the position again, both bonds back (kinds 5 and
+/// up: at the stater's cost). Only of a dispute that landed by the last time to dispute.
 pub fn point_lapse(lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let q = &obj.s;
     let c = &q.st;
     if (obj.daa as i64) > c.last_dispute() {
         return invalid("the dispute landed after the last time to dispute: it is dismissed, and lapses nothing");
     }
+    let age = q.lapse_age() as u64;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let mut args = stated_head(c.dispute_period as u64, c, false);
+    let mut args = stated_head(age, c, false);
     args.extend([bv(q.disputer.to_vec()), iv(q.point)]);
-    let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfStmtDisputePoint", "lapse", args, c.dispute_period as u64)?;
+    let (id, lid) = enter_hash(&mut d, lib, obj, &q.hash(), "disputed point", script, "KpfStmtDisputePoint", "lapse", args, age)?;
     d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "position", None);
     if c.kind >= crate::thin::KIND_RESERVE_WITHDRAW && c.kind != crate::backed::KIND_C_ENTER {
         // (A point of a withdrawal, of an old leg opening or of a statement on a reserve-backed position that nobody answered: the
