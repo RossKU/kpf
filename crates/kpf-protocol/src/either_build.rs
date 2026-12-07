@@ -432,12 +432,14 @@ pub fn state_behind_shown(lib: &[u8; 32], position: &OLive<Either>, script: &Lib
     state_behind_note(lib, position, script, st, said, ns, asked, shown, None, p)
 }
 
-/// `state_behind_shown` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3): the side's exit note `note` spent at the third place of
-/// `who` (the input after the reserve shown, or after the copy), its `xn` shown; the statement holds the note's coins.
+/// `state_behind_shown` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3, with the corrections of review IR14): the side's exit
+/// note `note` spent at the third place of `who` (the input after the reserve shown, or after the copy), its `xn`
+/// shown, and written again as it was, the id's last output; the statement holds the position's coins alone. An exit's
+/// fee pays every mass the mempool ranks it by (`FeeMode::Priority`: review IR14-5).
 #[allow(clippy::too_many_arguments)]
 pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, shown: Option<&OLive<Reserve>>, note: Option<&OLive<crate::exit::ExitNote>>, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut d = ODraft::new(p.rate, if note.is_some() { FeeMode::Priority } else { FeeMode::Relay });
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
     let mut args = head(0);
     let jr = if shown.is_some() { 2i64 } else { 0 };
@@ -450,7 +452,7 @@ pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
         Some(r) => (r.s.fixed_hash().to_vec(), r.s.moving()),
         None => (vec![0; 32], vec![0; 171]),
     };
-    let xn = note.map(|n| n.s.xn().to_vec()).unwrap_or_else(|| vec![0; 32]);
+    let xn = note.map(|n| n.s.xn().to_vec()).unwrap_or_else(|| vec![0; 40]);
     args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), bv(rf), bv(rm), bv(xn), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, a.named("KpfBiStateBehind"), "state", args)?;
     d.payload = crate::post::legs_either(a).payload();
@@ -461,10 +463,13 @@ pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
         slot_in(&mut d, lib, n, &n.s.hash(), 1, 2, "the side's exit note", 0)?;
     }
     d.lock(st.t0 as u64);
-    d.out(position.value + note.map(|n| n.value).unwrap_or(0) + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
     keep_out(&mut d, script, 1, lid)?;
     if let Some(r) = shown {
         d.out(r.value, hash_spk(lib, &r.s.hash()), Some((0, id)), "the called reserve, as it is", None);
+    }
+    if let Some(n) = note {
+        d.out(n.value, hash_spk(lib, &n.s.hash()), Some((0, id)), "the side's exit note, again", None);
     }
     d.fund(p.funds, &p.change_to);
     d.finish()
@@ -474,7 +479,7 @@ pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
 /// side's exit note `note`, showing `shown` (the reserve its note asks) where given (the model's `Either::exit_by`).
 #[allow(clippy::too_many_arguments)]
 pub fn exit_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
-    let (st, tk, e) = position.s.exit_by(side, a, t0, position.value as i64, stater, &note.s, note.value as i64, shown.map(|r| &r.s))?;
+    let (st, tk, e) = position.s.exit_by(side, a, t0, position.value as i64, stater, &note.s, shown.map(|r| &r.s))?;
     Ok((state_behind_note(lib, position, script, &st, &tk.said(), e.note.side, e.note.asked, shown, Some(note), p)?, st, tk, e))
 }
 

@@ -6,7 +6,8 @@ pragma silverscript ^0.1.0;
 // by the side's own key or, through the side's exit note, by any key
 // (docs/DESIGN-EXIT-ONE.md, 2.3). Every leg leaves at the price stated, and
 // the position ends: each side is paid its due and the liquidator its fee; a
-// close through an exit note pays the note's coins to its stater.
+// close through an exit note pays the note's fee to its stater, out of the
+// side's own due.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
@@ -361,6 +362,29 @@ contract KpfBiAnswerClose(int init_version) {
         // PAY_MIN or more. The position ends. What it holds beyond them is
         // whoever applies the statement's.
         if (ok == 1) {
+            // An exit's fee (docs/DESIGN-EXIT-ONE.md, "As built, the
+            // corrections of review IR14"). A close stated through the side's
+            // exit note has one entry more than its end, the last: the note's
+            // fee to the stater, out of the side's own due, which stays a
+            // payment. `ob` is `outs` shown, and its hash the statement's;
+            // of one entry more than the end's, it is read so. Nothing else
+            // pays the fee: a close that does not stand pays it to nobody.
+            int x = 0;
+            int ne = 0;
+            if (am >= PAY_MIN) { ne = ne + 41; }
+            if (bm >= PAY_MIN) { ne = ne + 41; }
+            if (fee >= PAY_MIN) { ne = ne + 41; }
+            if (kind == 4 && ob.length == ne + 41) {
+                x = int(byte[8](ob.slice(ne + 33, ne + 41)));
+                int ds = am;
+                if (side == SIDE_A) {
+                    am = am - x;
+                } else {
+                    ds = bm;
+                    bm = bm - x;
+                }
+                if (x < PAY_MIN || ds - x < PAY_MIN) { ok = 0; }
+            }
             byte[] due2 = mv.slice(0, 0);
             if (am >= PAY_MIN) {
                 due2 = due2 + byte[](0x01) + mv.slice(1, 33) + byte[](am as byte[8]);
@@ -371,16 +395,10 @@ contract KpfBiAnswerClose(int init_version) {
             if (fee >= PAY_MIN) {
                 due2 = due2 + byte[](0x01) + byte[](stater) + byte[](fee as byte[8]);
             }
-            // A close stated through an exit note (docs/DESIGN-EXIT-ONE.md, 2.3)
-            // pays the note's coins to the stater in one more entry, the last,
-            // whoever states it. `ob` is `outs` shown, and its hash the
-            // statement's.
-            int okOuts = 0;
-            if (ob == due2) { okOuts = 1; }
-            if (kind == 4 && ob.length == due2.length + 41) {
-                if (ob.slice(0, due2.length + 33) == due2 + byte[](0x01) + byte[](stater)) { okOuts = 1; }
+            if (x > 0) {
+                due2 = due2 + byte[](0x01) + byte[](stater) + byte[](x as byte[8]);
             }
-            if (okOuts == 0) { ok = 0; }
+            if (ob != due2) { ok = 0; }
         }
 
         // The answer. The verdict stated is the one found above, and the
