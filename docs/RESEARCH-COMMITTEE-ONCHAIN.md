@@ -576,6 +576,9 @@ feature `legacy`); in `kpf-tests`, the kit's roll (`committeekit/mod.rs`) writes
 reads it (the times served, from the epoch before; the retire at `nf + 3E`; a table of the new epoch alone refused) and
 `auditC2_tests.rs` retires at the new time.
 
+Default run (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`): 1,014 passed, 0 failed, in 127 binaries (1,003 at
+`944c2ef`); `kpf-artifacts check`: the pinned artifacts match a fresh compile.
+
 ### 9.8 Not done, and for the tool's branch
 
 - **The loops' lapse time.** The tool's loops lapse a disputed point a dispute period after its dispute (`bwatch.rs`
