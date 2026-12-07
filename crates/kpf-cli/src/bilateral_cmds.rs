@@ -206,7 +206,18 @@ of both forms read the form from the file; these are the bilateral form's flags
                    beyond the citation's most spread and --margin-bps), its own ends stated at the reading moved 16
                    basis points against their stater. --bond-max bounds a price point's dispute alone (an end or a row
                    is disputed whatever its bond); without it, the largest bond a statement on what it watches can
-                   carry, counted each round
+                   carry, counted each round.
+                   The tool's open items (docs/DESIGN-IR-CORRECTIONS.md): a price is judged at the committee's price
+                   of its time where the loop holds it (a price note in DIR, or the members' signed prices of
+                   --signed-prices on --epoch-table), exactly as its citation answers; where it holds none, at the
+                   feed, and a wrong price inside the loop's band (beyond the committee's spread, within the most
+                   spread a citation carries and --margin-bps, in the stater's favour) is said, not disputed. A
+                   disputed price is answered on both forms with the committee's price note it cites or writes: WRONG
+                   where the statement is another's, RIGHT where the dispute is none of the loop's own and the
+                   statement is its own or right whole (the other side's own key holding the position off; an end or
+                   a row likewise). A point nobody answered is lapsed at a time of the loop's own drawing within one
+                   dispute period after its period, at once where the watched side needs the position (its
+                   liquidation due, the funder short of the bonds, a called reserve's position)
   position merge   --position FILE --with FILE [--alone | --both [--partial FILE]]   anyone: two positions of the
                    same two keys (one market, or both marked) made one at the first's place, legs side by side,
                    margins and counter margins summed, no price; nobody signs where neither side ever stated on them;
@@ -247,6 +258,17 @@ of both forms read the form from the file; these are the bilateral form's flags
                    and the orders of a folder alone (the one book, narrowed), best first, each expiry marked soft; an
                    offered side of one leg at its effective entry (the entry and what is paid beyond the margin, a
                    unit); not ranked: one whose committee is below the line or not given, or of a max delay below 50 DAA
+  LIMITS, told before every entry of this form is signed (order place, buy, sell, offer take, position hand-over;
+                   docs/DESIGN-IR-CORRECTIONS.md, \"As built, the tool's open items\"): prices are checked only where
+                   the committee signs (a price disputed and not answered lapses, both bonds back). The bond rate r
+                   (--bond-bps) sets where a lie breaks even: it loses on average only where it is caught and answered
+                   more than 1/(1 + 2r) of the time (0.833 at 1,000 basis points, 0.980 at 100, 0.9998 at 1). A loop
+                   that holds no committee's price of a time disputes a price in the stater's favour only beyond the
+                   most spread a citation carries and its margin (28 basis points at a tolerance of 50), against it
+                   beyond the tolerance and its margin (66): a wrong price inside stands unless disputed by hand. A
+                   loop lapses an unanswered point at a time of its own drawing within a dispute period after its
+                   period, at once where the watched side needs the position. A watch's funder holds the bonds of a
+                   lie on every position it watches at once
 ";
 
 /// The commands here that send one transaction: sent again where the node refused it for an output another
@@ -685,6 +707,9 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? };
     tpl.tool_check().map_err(e)?;
+    if told {
+        crate::entrance::watch_told(tpl.bond_bps, tpl.t.g_bps, tpl.t.late_daa, tpl.dispute_period, true).iter().for_each(|s| println!("{s}"));
+    }
     // (What the tool shows before a signature: docs/DESIGN-STEP3-OFFERED.md 4.1 to 4.3.)
     period_held(a, tpl.t.late_daa, tpl.dispute_period, "the terms")?;
     if a.has("committee") {
@@ -1106,6 +1131,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
         None => Cell::Bilateral,
     };
     told(cell).iter().for_each(|s| println!("{s}"));
+    crate::entrance::watch_told(tpl.bond_bps, tpl.t.g_bps, tpl.t.late_daa, tpl.dispute_period, true).iter().for_each(|s| println!("{s}"));
     for p in &passed {
         println!("passed over: {p}");
     }
@@ -1864,6 +1890,8 @@ pub fn hand_over_cmd(a: &Args) -> R<()> {
             println!("{line}");
         }
     }
+    // (What the newcomer is told before it signs: docs/DESIGN-IR-CORRECTIONS.md, "As built, the tool's open items".)
+    crate::entrance::watch_told(x.bond_bps, x.t.g_bps, x.t.late_daa, x.dispute_period, true).iter().for_each(|s| println!("{s}"));
     let made = [Made2::Obj(0, BilateralObj::Position(next.clone()), None), Made2::Script(1, "KpfBiHandOver")];
     let Some(path) = a.get("partial") else {
         let sg = mk(&|k| k)?.sign(&keys).map_err(e)?;
@@ -3170,6 +3198,7 @@ pub fn offer_take_cmd(a: &Args) -> R<()> {
     for w in warnings_43(x.t.late_daa, x.dispute_period, &[1, 2, 3, 4, 5, 6, 7, 9], None) {
         println!("{w}");
     }
+    crate::entrance::watch_told(x.bond_bps, x.t.g_bps, x.t.late_daa, x.dispute_period, true).iter().for_each(|s| println!("{s}"));
     let pos = OLive { daa: landed, ..live(&l, x.clone()) };
     let (b, next) = tb::bilateral_offer_take(&l.lib, &pos, &live(&ol, o), &script, fk, delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let paid = kpf_protocol::bilateral::offer_paid_least(&x, &o, ol.f.amount as i64).unwrap_or(0);

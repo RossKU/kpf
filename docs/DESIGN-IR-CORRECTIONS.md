@@ -1311,3 +1311,125 @@ passed, 0 failed: rebuild C's 1,434, the seven tests of review IR5 (turned or to
 (`kpf-protocol` 1,078, `kpf-cli` 205, `kpf-tests` 159, `kpf-artifacts` 2). `kpf-artifacts check`: the pinned artifacts
 match a fresh compile. `--features legacy` was not run. No node was used.
 
+---
+
+## As built, the tool's open items (7 December 2026, branch par/tool)
+
+**The answer in one line.** The items of docs/ECONOMICS-AS-BUILT.md, "After the corrections", D, that the tool alone
+closes are built, with no script, artifact or pin changed: the loop of the form of both margins (183 bytes) answers a
+disputed price with the committee's price note, as the 249 form's does (item 4); a loop judges a price at the
+committee's price where it holds it, exactly as the citation answers, and says each wrong price of its band where it
+holds none (item 5); a point nobody answered is lapsed at a time of the loop's own drawing within one dispute period
+after its period, at once where the watched side needs the position (items 6 and 14); a right point of the other
+side's that a key not the loop's disputes, its own key holding the position off among them, is answered RIGHT (item
+9); the bond rate's break-even, the band, the lapse, the funder a watch needs and the price line are told before an
+entry of either form is signed, and stand in the help (item 17 and the "Not told" list). At q = 0 (no member has
+signed on a network) the price items change nothing on testnet-10; they take effect as members sign (decision 2).
+
+**Each item, and where.**
+
+1. **Item 4, a price answered on the 183 form** (`bwatch.rs`: `cited_for`, `price_answer_183`, the round's duties 2 to
+   4). The 249 form's price writer is now `cited_for`, shared by both forms: a price note of the folder of the leg's
+   market at the statement's time, under the statement's library, is cited (its transaction in a block, read at the
+   node); where none is, the note is written from the members' signed prices of `--signed-prices DIR` attested on
+   `--epoch-table FILE` (`attested`), into the loop's folder, to be cited in a round once it is in a block.
+   `price_answer_183` answers by `KpfBiAnswerPrice` or `KpfBiAnswerPriceHoldingFee` with that citation. A disputed price
+   is answered by the citation's own verdict: WRONG where the statement is another's (the loop's own dispute of a lie
+   among them); RIGHT where the dispute is none of the loop's own keys' or funder's and the statement is the loop's own
+   (row 5) or another's that the loop judges right whole (item 9). Where the loop holds no committee's price, the price
+   it would answer is said every round until its period ends, as on the 249 form.
+2. **Item 5, a price judged at the committee's price** (`bwatch.rs`: `committee_price`, `note_of`, `held_said`,
+   `in_band`, `band_kept`, `band_said`, `spread_known`; `judged` of both forms). For each leg, where the loop holds the
+   committee's price of the statement's time (a price note of its folder of that market and time, of any library; else
+   the members' signed prices it is given, attested on the committee's epoch table, the price and spread the note
+   written from them carries), the price is judged exactly as the citation answers it (`thin::price_right_sided` of the
+   183 form, `price_right_stated` of the 249 form, by who states it): no feed, no margin. Where it holds none, it is
+   judged at its feed as before (in the stater's favour beyond the most spread a citation carries and `--margin-bps`, 28
+   basis points at a tolerance of 50; against it beyond the tolerance and the margin, 66), and a price that every
+   reading of its time puts beyond what a citation takes (the committee's spread of `--epoch-table` where given, else
+   the most a citation carries; the tolerance against the stater) and inside that band is said, once a round, with
+   the band, the price's distance in basis points and the last time to dispute it by hand, unless the statement is
+   disputed already. The loop says at its start how it judges and where its band is (`watch_said`).
+3. **Items 6 and 14, the lapse** (`bwatch.rs`: `lapse_at`, `lapse_now`, `funder_short`, `liquidation_due`;
+   `bwatch_either.rs`: `liquidation_due`; the lapse of both forms' duties). A point nobody answered within its period is
+   lapsed at a time drawn from the loop's own number (`State::salt`, as review IR3-7's apply) and the dispute, below one
+   dispute period after the period's end: never at the end itself, on an event the other side chose, and a liar that
+   wants its bond back lapses its own point first, for its own fee. At once where the watched side needs the position:
+   the participant's own loop's liquidation of the other side is due at the newest reading (the test of duty 6, now one
+   function of each form that `liquidate` calls too); the funder holds less than a lie on every watched position would
+   ask and the dispute is the loop's own (its bond is wanted back); on the 249 form, a position of a called reserve the
+   watched keys face. Each lapse at once says why. A late dispute is dismissed at once, as before.
+4. **Item 9, a side's hold of its own liquidation** (the duties 2 to 4 of both forms). A right point of the other side's
+   statement that a key not the loop's disputes is answered RIGHT, where the loop judges the statement right whole: an
+   end or a row at once (the script judges them exactly), a price with the committee's price note (item 4). The stater
+   that disputes its own right statement loses three quarters of its dispute bond (a quarter back as the stater, a
+   quarter to the funder that answered, half kept in the copy), where it lost about 0.02 KAS of fees: 6 KAS a hold at
+   the reference bond of 8 KAS. Said in the round ("holds the position off").
+5. **Item 17 and the "Not told" list** (`entrance.rs`: `watch_told`, `break_even`; `bilateral_cmds.rs`: `order place`,
+   `buy`, `sell`, `offer take`, `position hand-over`, and the help; `either_cmds.rs`: `order place` of tag 32,
+   `buy`/`sell --reserve`, `position hand-over`, `offer take`, and the help). Before an entry of either form is signed:
+   the bond rate and its break-even 1/(1 + 2r) at the order's or position's rate (0.833 at 1,000 basis points, 0.980 at
+   100, 0.9998 at 1), and that at q = 0 a price lie costs fees alone at any rate; the loop's band where it holds no
+   committee's price (28 and 66 basis points at a tolerance of 50); the lapse at a drawn time and when at once; the
+   funder a watch needs (every bond of a lie on every watched position at once, 200 KAS for a reserve of 100 KAS facing
+   ten positions); and on the 183 form the price line the 249 form's limits already said, with the time the other side
+   may state again (2,601 DAA after its time at the default periods). The help of both forms holds them (a `LIMITS`
+   paragraph of the bilateral form, a `WATCH` paragraph of the 249 form, and the loop's paragraph).
+
+**What the paper left open, and what was chosen.**
+
+1. **The window.** "Lapse at a drawn time" is held inside one dispute period after the period's end, as the apply's
+   delay is: the loop keeps a position frozen no longer than that by its own choice, and anyone may lapse sooner.
+   Lapsing only when needed, with no bound, was not chosen: the loop's own bonds would stay locked in unanswered points,
+   and a burst (C1) asks the funder for every bond at once.
+2. **A shield is not answered right.** A right point of another's statement that is wrong elsewhere is not answered
+   RIGHT by the loop (on the 183 form's ends and rows the shield answer and its chained dispute stay as built): answered
+   right after the last time to dispute, the lie would stand undisputable; unanswered, the point lapses and the
+   position comes back. Likewise a statement the loop cannot judge whole (a leg with no reading and no committee's
+   price) is answered right by nobody.
+3. **What the loop holds of the committee's price.** For judging, a note of any library, or the members' signed prices
+   with no note written (no transaction); for citing, a note of the statement's library alone (the citation is of its
+   transaction). A note's file of the folder is trusted as the loop's own: the loop writes it, or its user puts it
+   there.
+4. **The band's lower end** is the committee's spread where the loop is given its epoch table, else the most spread a
+   citation may carry (a quarter of the tolerance): without the table a price 10 to 12 basis points in the stater's
+   favour is not said.
+5. **Answers stay at once.** An answer has a deadline (its period), so it is not drawn: a self-dispute answered within a
+   round still shows the loop is up, but it now costs the prober three quarters of its bond, where a lapse cost it
+   nothing.
+
+**Left, and why.**
+
+- q = 0: no member has signed on a network, so on testnet-10 a disputed price is still answered by nobody and lapses;
+  items 4, 5 and 9 (of a price) take effect as members sign every grid time (decision 2), and are measured by run W3.
+- The lapse at a drawn time still tells a prober, after the window, whether the loop was up at some time inside it (a
+  lapse that never came); the window is one period.
+- The dispute's own words of the 183 form (`dispute_and_answer`) and the chaining of a round's disputes are not touched
+  here (review IR5-1's correction is built apart).
+
+**Tests.**
+
+- New file `crates/kpf-cli/tests/par_tool_cli.rs` (`[[test]] par_tool_cli`, six tests):
+  `item4_the_183_loop_writes_and_cites_the_committees_price_note` (B's right close disputed by A: no signature said;
+  the members sign, the note written from 3 signed prices; with the note and no node, the citation said),
+  `item5_a_price_is_judged_at_the_committees_price_and_the_band_is_said` (B's closes 20 and 11 basis points in its
+  favour: at the feed neither disputed, the first said in the band beyond 12; with the epoch table both said beyond 10;
+  with the signed prices both judged at the committee's 10 KAS and disputed; the loop's own dispute then answered WRONG
+  by the note it writes), `items6_14_the_lapse_is_at_a_drawn_time_or_at_once_where_needed` (nothing at the period's
+  end nor before the drawn time, the lapse at it; a funder of 5 KAS against a bond of 8: at once),
+  `item9_the_other_sides_own_dispute_of_its_right_close_is_answered_right` (183: B's own dispute of its end answered
+  RIGHT, of its price the note written; B's own loop answers neither), `item9_on_the_249_form` (the same end on a
+  position of 249 bytes, and the lines told before its entry),
+  `item17_the_limits_are_told_before_signing_and_in_the_help`.
+- New in `bwatch::tests`: `items_6_14_a_lapse_is_at_a_drawn_time_inside_the_window`,
+  `item_5_the_loops_band_is_wrong_at_the_script_and_not_disputed`.
+- Moved with what changed:
+  `either_watch_cli::a_lie_on_a_position_with_a_side_behind_is_read_from_the_chain_and_disputed` (the unanswered
+  point lapsed by 32,230, the end of the window, where it was 31,700).
+
+**Suites** (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --no-fail-fast` and the same of `kpf-protocol`, default
+features, in the shared target directory with `__CARGO_DEFAULT_LIB_METADATA` set to the branch's name: a worktree of
+the same layout otherwise takes another worktree's build of `kpf-protocol` as fresh). `kpf-cli`: 212 passed, 0 failed
+(204 at `7f2fcd8`, the six of `par_tool_cli` and the two of `bwatch::tests` new). `kpf-protocol`: 1,076 passed, 0
+failed (unchanged). `cargo clippy -p kpf-cli --tests`: no warning of `kpf-cli`. No script, artifact, manifest or pin
+changed; no node was used.
