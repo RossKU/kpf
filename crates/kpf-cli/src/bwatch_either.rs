@@ -289,6 +289,8 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
     if ["KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResTakeHandOver"].contains(&name) {
         let mut items = vec![l];
         items.extend(others.iter().copied());
+        // (A leaver's reserve the hand-over or the taking shows is written again as it was: a reserve of the folder.)
+        v.extend(items.iter().filter(|it| matches!(&it.obj, BilateralObj::Either(EitherObj::Reserve { .. }))).map(|it| it.obj.clone()));
         for i in &tx.inputs {
             let Some((n, p)) = spender_of(tx, &i.previous_outpoint) else { continue };
             if n == "KpfResTakeHandOver" {
@@ -342,10 +344,10 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             // (Applied: its note, with the leg; a late void writes the position again as `Bilateral::voided` does.)
             v.push(either(EitherObj::Note { n: *note, legs: on.x.legs.clone(), fees: on.x.fees.clone() }));
             if let Some(d) = l.f.daa {
-                v.push(either(EitherObj::Position(Either { x: on.x.voided(st, d), ..on.clone() })));
+                v.push(either(EitherObj::Position(on.voided(st, d))));
             }
-            // (A void of a statement of this form writes the position as the statement bound it: its 282 bytes shown are
-            // not a bilateral position's, so nothing is credited to a side. Review IR1-3.)
+            // (A void of a time ahead, of one later than its stater may state again, or whose cut is burned, writes the
+            // position as the statement bound it. Review IR1-3.)
             v.push(either(EitherObj::Position(on.clone())));
             if let Some(p) = args_of("KpfStmtDisputePoint").filter(|p| p.len() >= 2) {
                 if let (Some(disputer), Some(point)) = (b32(&p[p.len() - 2]), num(&p[p.len() - 1])) {
@@ -900,8 +902,10 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
 
 /// Review IR1-3: a statement of this form on a position the loop holds that landed beyond its max delay, voided
 /// (`KpfStmtVoid`, the position's 282 bytes shown): nobody disputes or applies it, and while it stands the position is
-/// frozen (a called reserve's row keeps its leg, and no claim of it is paid). Its stake is lost, half to the funder and
-/// half burned; the position again. Sent again each round; said after `VOID_ROUNDS` rounds.
+/// frozen (a called reserve's row keeps its leg, and no claim of it is paid). Late before its stater may state again, the
+/// funder has 0.1 KAS, a quarter of the rest of the position's bond goes to the other side's margin where it is in the
+/// position (burned otherwise) and the stater has the rest; later, the stake is lost, half to the funder and half
+/// burned; the position again. Sent again each round; said after `VOID_ROUNDS` rounds.
 #[allow(clippy::too_many_arguments)]
 fn void_late(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &Entry, on: &Either, st: &Statement, landed: u64, now: i64, alarms: &mut Vec<String>) -> R<()> {
     let h = to_hex(&st.hash());
@@ -917,17 +921,17 @@ fn void_late(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>
     let coin = coin_of(w, pool)?;
     let s = script(w, &en.l.lib, "KpfStmtVoid", node)?;
     let b = kpf_protocol::thin_build::stated_void_shown(&en.l.lib, &OLive { daa: landed, ..live(&en.l, *st) }, &shown_of(on), &s, w.funder, payer(w, &coin)).map_err(e)?;
-    println!("void: {} landed at DAA {landed}, beyond its max delay (its time {} and {} DAA): nobody disputes or applies it; its stake of {} KAS is lost, half to the funder and half burned; the position again", en.path, st.t0, st.max_delay, fmt_kas(st.bond as i128));
+    println!("void: {} landed at DAA {landed}, beyond its max delay (its time {} and {} DAA): nobody disputes or applies it; {}; the position again", en.path, st.t0, st.max_delay, crate::reserve_cmds::void_told(st, landed, &shown_of(on)));
     // (Where the loop's own key stated it a void races nothing a late landing loses: at the relay floor (T35-1). Another's
     // holds the position: its void pays the node's estimate, to land soon (review T36-2).)
     let bound = (!w.me.contains(&st.stater_key) && st.stater_key != w.funder).then_some(Bound::Before(now + VOID_SOON));
-    send(w, node, "statement void", b, bound, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Position(on.clone())), None), Made2::Script(1, "KpfStmtVoid")]).map(|_| ())
+    send(w, node, "statement void", b, bound, &en.l.lib, &[Made2::Obj(0, either(EitherObj::Position(on.voided(st, landed))), None), Made2::Script(1, "KpfStmtVoid")]).map(|_| ())
 }
 
 /// What `KpfStmtVoid` is shown of a position of this form: the push of its fixed part's hash and its 249 bytes, 282 in
 /// all, whose hash is its state.
 pub(crate) fn shown_of(on: &Either) -> Vec<u8> {
-    [&[0x20u8][..], &on.fixed()[..], &on.moving()[..]].concat()
+    on.shown()
 }
 
 /// E1, the loop's price writer: a disputed price (the point 2i) of a statement of this form answered with the
@@ -1413,7 +1417,7 @@ mod tests {
         let rc_on = OLive { value: (rc.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: rc, id: Some(id), op: op(601), daa: 6_000 };
         let take = script("KpfResTakeHandOver");
         let nc = eb::Newcomer { reserve: &rc_on, seed: [0x32; 32], row: 0, take: &take };
-        let (bh, h, after) = eb::hand_over_behind(&lib, &p1, &script("KpfBiHandOverBehind"), SIDE_B, xk(&c), Some(&nc), 0, 0, 0, payer(xk(&c), &[coin(xk(&c), 2)])).expect("a hand-over");
+        let (bh, h, after) = eb::hand_over_behind(&lib, &p1, &script("KpfBiHandOverBehind"), SIDE_B, xk(&c), Some(&nc), None, 0, 0, 0, payer(xk(&c), &[coin(xk(&c), 2)])).expect("a hand-over");
         let sg = bh.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
         let made = made_of(&sg.tx, &loaded(&p1), &[], &[]).expect("its spender is read");
@@ -1424,10 +1428,13 @@ mod tests {
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Reserve { r, .. }) if *r == after)), "C's reserve with the leg: {made:?}");
         // A's side, behind, to B in the position, who brings 30 KAS; A paid 2 KAS into its reserve.
         let p2 = on(&h.position, 602, h.value as u64);
-        let (bh, h2, _) = eb::hand_over_behind(&lib, &p2, &script("KpfBiHandOverBehind"), SIDE_A, xk(&b), None, 30 * KAS, 2 * KAS, 0, payer(xk(&b), &[coin(xk(&b), 3)])).expect("a hand-over");
+        // (A's reserve is shown, and holds what its owner's withdrawal keeps.)
+        let r_on = OLive { value: (r.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: r, id: Some(id), op: op(605), daa: 6_000 };
+        let (bh, h2, _) = eb::hand_over_behind(&lib, &p2, &script("KpfBiHandOverBehind"), SIDE_A, xk(&b), None, Some(&r_on), 30 * KAS, 2 * KAS, 0, payer(xk(&b), &[coin(xk(&b), 3)])).expect("a hand-over");
         let sg = bh.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the hand-over is taken");
-        let made = made_of(&sg.tx, &loaded(&p2), &[], &[]).expect("its spender is read");
+        let lra = Loaded { f: crate::files::ObjFile { op: r_on.op, amount: r_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &r.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [0x31; 32] }), v: serde_json::json!({}) };
+        let made = made_of(&sg.tx, &loaded(&p2), &[&lra], &[]).expect("its spender is read, A's reserve of the folder written again");
         let (n, _) = h2.note.expect("A's note");
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Position(p)) if *p == h2.position)), "the position after: {made:?}");
         assert!(made.iter().any(|(_, o)| matches!(o, BilateralObj::Either(EitherObj::Note { n: m, legs, .. }) if *m == n && *legs == x.x.legs)), "A's note with the leg: {made:?}");
@@ -1435,7 +1442,7 @@ mod tests {
         let p3 = on(&h2.position, 603, h2.value as u64);
         let o = p3.s.offered(SIDE_A, KAS, 0, ei::NONE, 0).expect("an offer");
         let note = OLive { value: o.least() as u64, s: o, id: Some(id), op: op(604), daa: 6_000 };
-        let (bt, t, _) = eb::offer_take_behind(&lib, &p3, &note, &script("KpfOfferTakeBehind"), xk(&a), None, KAS, payer(xk(&a), &[KeyUtxo { daa: 6_200, ..coin(xk(&a), 4) }])).expect("a taking");
+        let (bt, t, _) = eb::offer_take_behind(&lib, &p3, &note, &script("KpfOfferTakeBehind"), xk(&a), None, None, KAS, payer(xk(&a), &[KeyUtxo { daa: 6_200, ..coin(xk(&a), 4) }])).expect("a taking");
         let st = bt.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&st.tx, &st.entries).is_ok(), "the taking is taken");
         let made = made_of(&st.tx, &loaded(&p3), &[], &[]).expect("its spender is read");

@@ -325,8 +325,8 @@ fn t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position() {
     assert_eq!(ask, 5 * KAS);
     assert!(e.pos.s.backing_changes(SIDE_A, false));
     let f = late_coin(&w.c, 4_006);
-    let (b, _, _) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), None, ask, 0, 0, w.payer(&w.c, &f)).expect("a hand-over");
-    refused("A's side handed to C, B not signing", &unsigned(&b, 1, 14), &w.keys, 1);
+    let (b, _, _) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_A, xk(&w.c), None, Some(&ra), ask, 0, 0, w.payer(&w.c, &f)).expect("a hand-over");
+    refused("A's side handed to C, B not signing", &unsigned(&b, 1, 15), &w.keys, 1);
     ok("A's side handed to C, B signing", &b, &w.keys);
     // The plain form, which B need not sign: A closes its leg at 5 by its own key, and C enters at the market as anyone
     // does. A's reserve pays B's the 50 KAS in full: B is paid everything it was owed.
@@ -373,8 +373,8 @@ fn t40_1b_a_losing_side_in_the_position_offered_to_a_reserve_gated_at_entry() {
     let tk = w.script("KpfResTakeHandOver");
     let nc = eb::Newcomer { reserve: &oc.r, seed: oc.seed, row: 0, take: &tk };
     let f = late_coin(&w.c, 4_106);
-    let (b, _, _) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&nc), 0, w.payer(&w.c, &f)).expect("a taking");
-    refused("A's side taken by C behind a reserve of 9 KAS, B not signing", &unsigned(&b, 1, 17), &w.keys, 1);
+    let (b, _, _) = eb::offer_take_behind(&w.lib, &e.pos, &note, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&nc), None, 0, w.payer(&w.c, &f)).expect("a taking");
+    refused("A's side taken by C behind a reserve of 9 KAS, B not signing", &unsigned(&b, 1, 18), &w.keys, 1);
     ok("the same, B signing", &b, &w.keys);
     // The plain form, which B need not sign: A closes at 5 by its own key; B's reserve is paid 50 KAS of A's margin and A
     // 10 KAS; C enters at the market as anyone does.

@@ -230,6 +230,31 @@ impl Either {
         blake2b(&[p33(&self.fixed()), self.moving()].concat())
     }
 
+    /// What `KpfStmtVoid` is shown of it: the push of its fixed part's hash and its 249 bytes, 282 in all
+    /// (`thin::EITHER_SHOWN`), whose hash is its state.
+    pub fn shown(&self) -> Vec<u8> {
+        [p33(&self.fixed()), self.moving()].concat()
+    }
+
+    /// The position `KpfStmtVoid` writes again of `st`, a statement that binds this position (its stater's time written),
+    /// landed at `landed`: late, before its stater may state again, with the margin of the side that did not state raised
+    /// by its quarter where that side is in the position (`Statement::void_split_shown`, held to `MARGIN_MAX`); of a time
+    /// ahead or later than that, or where the cut is burned, this one. Everything else of it as it is.
+    pub fn voided(&self, st: &Statement, landed: u64) -> Either {
+        let shown = self.shown();
+        let mut e = self.clone();
+        if st.void_rule(landed, true) == crate::thin::VoidRule::LateBilateral && !st.void_burns(landed, &shown) {
+            if let (Some((_, _, credit)), Some(at)) = (st.void_split_shown(landed, &shown), crate::thin::void_credit_at(&shown, &st.stater_key)) {
+                if at == crate::thin::SHOWN_A_MARGIN_AT {
+                    e.x.a_margin += credit;
+                } else {
+                    e.x.b_margin += credit;
+                }
+            }
+        }
+        e
+    }
+
     /// What its output holds: the margins and a least for each side behind.
     pub fn pot(&self) -> i64 {
         self.x.a_margin + self.x.b_margin + BEHIND_LEAST * self.nb()
@@ -698,6 +723,29 @@ pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
         return no(format!("the amount is above nothing, and the reserve keeps after it the most each leg's other side can gain (a leg it is short at its market's limit) and thirty days of every fee it pays ({keep} sompi): no gain of its own is counted (review T39)"));
     }
     Ok(Reserve { held: rs.held - amount, ..*rs })
+}
+
+/// A leaver behind its reserve `rs` (the side's, `sid`) hands its side over, or has it taken (`KpfBiHandOverBehind`,
+/// `KpfOfferTakeBehind`), only where that reserve could let the side's worth go as its owner's withdrawal would: it is
+/// the side's own reserve, it owes nothing and is not called, and it holds what [`kept`] says, the side's legs still in
+/// its rows. What the newcomer pays the leaver beside the transaction no script sees: so it is then the reserve's free
+/// coins, and no other side the reserve backs is short for it (ECONOMICS-AS-BUILT, N8 (b); branch par/script).
+/// Otherwise the plain form serves: the leaver closes, its note paid into its reserve, and the newcomer enters.
+pub fn leaver_lets_go(rs: &Reserve, sid: [u8; 32]) -> Result<()> {
+    if rs.sid != sid {
+        return no("the reserve shown is not the leaver's: a leaver behind shows the side's own reserve");
+    }
+    if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
+        return no("a leaver behind hands its side over while its reserve owes nothing and is not called");
+    }
+    let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
+    if rs.held < keep {
+        return no(format!(
+            "a leaver behind hands its side over only where its reserve holds what its owner's withdrawal keeps ({keep} sompi, every leg it backs at the most its other side can gain, the side's own among them; it holds {}): what the newcomer pays beside the transaction would else be taken from the reserve's other sides. Close the side and let the newcomer enter (the plain form), or add to the reserve",
+            rs.held
+        ));
+    }
+    Ok(())
 }
 
 /// A reserve of this form as `KpfResOpenBilateral` writes it: a dispute period of nothing, so that no statement is

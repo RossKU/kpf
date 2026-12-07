@@ -11,13 +11,15 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   take(who, ageb, slotLen, form, moving, side, base, price, gift, to,
-//        expiry, delta, n, nSid, ta, f, t, u)
+//        expiry, delta, n, nSid, ta, f, res, t, u)
 //       The newcomer n signs (t). Where the side's backing changes, the side
 //       that stays signs too (u). The position is at who[0] and the note at
 //       who[1], as KpfOfferPlaceBilateral writes it. `form` is the terms and
 //       the root of the legs. A newcomer behind its reserve has it spent by
 //       KpfResTakeHandOver at input ta. A newcomer in the position adds
-//       delta. Input f landed at or after the side's time.
+//       delta. Input f landed at or after the side's time. A leaver behind
+//       has its reserve shown at who[2], `res` its terms, rows, ledger and
+//       moving part (750 bytes); who[2] repeats who[1] otherwise.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -25,7 +27,12 @@ pragma silverscript ^0.1.0;
 // side's time. A newcomer behind takes the side only where the side that
 // stays took a side behind, adds nothing, and the leaver's margin leaves the
 // position to the leaver. A leaver behind is paid into its reserve by its
-// note, which takes the legs out at their entries, asking nothing.
+// note, which takes the legs out at their entries, asking nothing. What the
+// two agree beside the transaction no script sees, so a side behind is taken
+// only where its reserve holds what its owner's withdrawal keeps (every leg
+// it backs at the most its other side can gain, this side's legs among
+// them): the side's worth is then the reserve's free coins, and no other side
+// it backs is short for it.
 // Reads: a position of 249 bytes, and its note. Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.8 and "A hand-over".
 contract KpfOfferTakeBehind(byte[37] TAKE_SPK, int init_version) {
@@ -116,15 +123,56 @@ contract KpfOfferTakeBehind(byte[37] TAKE_SPK, int init_version) {
         require(OpInputCovenantId(r) == id);
     }
 
-    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, int side, int base, int price, int gift, byte[32] to, int expiry, int delta, byte[32] n, byte[32] nSid, int ta, int f, sig t, sig u) {
+    // The reserve at input r, shown in `res` (its terms, rows, ledger and
+    // moving part): its state is the one the object carries, under `id`,
+    // and its own id is `sid` (pushed). It is not called and owes nothing,
+    // and it holds what its owner's withdrawal keeps. It is written again as
+    // it was, the id's third output.
+    function keeps(int r, int slotLen, byte[32] id, byte[] res, byte[] sid) {
+        byte[] rr = slotOf(r, slotLen);
+        require(OpInputCovenantId(r) == id);
+        require(res.length == 750);
+        byte[] gb = res.slice(510, 579);
+        byte[] rm = res.slice(579, 750);
+        byte[] rw = res.slice(90, 510);
+        require(blake2b(p33(blake2b(res.slice(0, 90) + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm) == byte[32](rr.slice(STATE_AT, STATE_AT + 32)));
+        require(rm.slice(138, 171) == sid);
+        byte[] z8 = byte[](0 as byte[8]);
+        require(rm.slice(76, 84) == z8);
+        require(rm.slice(130, 138) == z8);
+        int keep = iAt(rm, 121);
+        int gs = 0;
+        for (i, 0, 4, 4) {
+            int sc = iAt(rw, 105 * i + 61);
+            int pm = iAt(rw, 105 * i + 70);
+            int nt = iAt(rw, 105 * i + 79);
+            int g = iAt(rw, 105 * i + 88);
+            require(g >= 0);
+            require(g - nt >= 0);
+            gs = gs + g;
+            int sh = (g - nt) / 2;
+            if (sh > 0) {
+                require(sc > 0);
+                keep = keep + (sh / sc) * pm + (sh % sc) * (pm / sc) + ((sh % sc) * (pm % sc)) / sc;
+            }
+        }
+        require(iAt(gb, 1) == gs);
+        require(iAt(rm, 67) >= keep);
+        int c2 = OpCovOutputIdx(id, 2);
+        require(tx.outputs[c2].scriptPubKey == tx.inputs[r].scriptPubKey);
+        require(tx.outputs[c2].value >= tx.inputs[r].value);
+    }
+
+    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[122] form, byte[249] moving, int side, int base, int price, int gift, byte[32] to, int expiry, int delta, byte[32] n, byte[32] nSid, int ta, int f, byte[] res, sig t, sig u) {
         require(version == 1);
         require(int(ageb) >= 0);
 
-        // Two objects. The first place names the position and the second the
-        // note. The third repeats the second.
+        // Two objects, or three. The first place names the position and the
+        // second the note. The third repeats the second, or names the
+        // leaver's reserve where the leaver is behind.
         int j = int(byte[8](who.slice(0, 8)));
         int k = int(byte[8](who.slice(8, 16)));
-        require(who.slice(16, 24) == who.slice(8, 16));
+        int jr = int(byte[8](who.slice(16, 24)));
         require(k != j);
         byte[] rs = slotOf(j, slotLen);
         byte[] ns = slotOf(k, slotLen);
@@ -231,13 +279,28 @@ contract KpfOfferTakeBehind(byte[37] TAKE_SPK, int init_version) {
         signedBy(t, byte[](n));
         if (lb + nb > 0) { signedBy(u, mv.slice(35 - at, 67 - at)); }
 
-        // The objects of the id. In: the position, the note, and the
-        // newcomer's reserve where it is behind, which its take spends. Out:
-        // the position, the leaver's note where the leaver is behind, then
-        // the newcomer's reserve, which its take writes.
-        require(OpCovInputCount(id) == 2 + nb);
-        require(OpCovOutputCount(id) == 1 + lb + nb);
+        // The objects of the id. In: the position, the note, the leaver's
+        // reserve where the leaver is behind, and the newcomer's reserve where
+        // it is behind, which its take spends. Out: the position, the leaver's
+        // note and its reserve again where the leaver is behind, then the
+        // newcomer's reserve, which its take writes.
+        require(OpCovInputCount(id) == 2 + nb + lb);
+        require(OpCovOutputCount(id) == 1 + lb + lb + nb);
         if (nb == 1) { takeAt(ta, id, j, k); }
+
+        // The leaver's reserve, where the leaver is behind: of the side's id,
+        // under the position's id, written again as it was, the id's third
+        // output. It is not called, it owes nothing, and it holds what its
+        // owner's withdrawal keeps: its basis (what its legs were entered at
+        // and the bounds of the fees it pays) and each row's short units worth
+        // at the market's limit. The side's legs are still in its rows.
+        if (lb == 1) {
+            require(jr != j);
+            require(jr != k);
+            keeps(jr, slotLen, id, res, mv.slice(sAt - 1, sAt + 32));
+        } else {
+            require(jr == k);
+        }
 
         // The position goes on, with n at the side's place, its margin, its
         // time and its reserve written. It holds what it held, less the

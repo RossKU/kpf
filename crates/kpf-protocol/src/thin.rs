@@ -1070,6 +1070,76 @@ pub const SHOWN_B_KEY_AT: usize = 67;
 /// 76, after the 33 bytes of the fixed part's push), 8 bytes each as a script reads a number.
 pub const SHOWN_A_MARGIN_AT: usize = 100;
 pub const SHOWN_B_MARGIN_AT: usize = 109;
+/// `KpfStmtVoid.EI_SHOWN`: the length of what a statement of a position of 249 bytes (a side or both behind a reserve,
+/// `KpfBiStateBehind`) is ended with, the push of its fixed part's hash and its moving part.
+pub const EITHER_SHOWN: usize = 282;
+/// `KpfStmtVoid.RATE_AT`, `A_ASK_AT`, `B_ASK_AT`, `A_SID_AT`, `B_SID_AT`: where those 282 bytes have the bond rate, the
+/// counter margin A asked of B and the one B asked of A, and each side's reserve (32 zero bytes for a side in the
+/// position), after the fixed part's push.
+pub const SHOWN_RATE_AT: usize = 145;
+pub const SHOWN_A_ASK_AT: usize = 154;
+pub const SHOWN_B_ASK_AT: usize = 163;
+pub const SHOWN_A_SID_AT: usize = 217;
+pub const SHOWN_B_SID_AT: usize = 250;
+
+/// The stater's side of a late void as `KpfStmtVoid` reads it from the bytes shown: 1 where it is side A's key, 2 where B's,
+/// 0 where it is neither on a position of 249 bytes (anyone's close of a side behind a called reserve); none where it is
+/// neither on 183 bytes (the script refuses that void) or the bytes are no bilateral position's length.
+pub fn void_stater_side(shown: &[u8], stater: &[u8; 32]) -> Option<i64> {
+    if shown.len() != BILATERAL_SHOWN && shown.len() != EITHER_SHOWN {
+        return None;
+    }
+    if shown[SHOWN_A_KEY_AT..SHOWN_A_KEY_AT + 32] == stater[..] {
+        Some(1)
+    } else if shown[SHOWN_B_KEY_AT..SHOWN_B_KEY_AT + 32] == stater[..] {
+        Some(2)
+    } else if shown.len() == EITHER_SHOWN {
+        Some(0)
+    } else {
+        None
+    }
+}
+
+/// What `KpfStmtVoid` counts as the stake that prices lateness of a side's own statement on a position of 249 bytes
+/// shown: the bond the position asks of the stating side (`KpfBiStateBehind`'s rule without what its note asks of
+/// another's reserve): twice the greater of the lesser margin and the counter margin asked of the stater's side, at the
+/// bond rate, rounded down, `NOTE_MIN` at the least. None of other bytes, and of a stater of neither side (anyone's
+/// close counts its whole stake).
+pub fn void_base(shown: &[u8], stater: &[u8; 32]) -> Option<i64> {
+    if shown.len() != EITHER_SHOWN {
+        return None;
+    }
+    let side = void_stater_side(shown, stater)?;
+    let (ka, kb) = (num8(&shown[SHOWN_A_ASK_AT..SHOWN_A_ASK_AT + 8]), num8(&shown[SHOWN_B_ASK_AT..SHOWN_B_ASK_AT + 8]));
+    let keep = match side {
+        1 => kb,
+        2 => ka,
+        _ => return None,
+    };
+    let lesser = num8(&shown[SHOWN_A_MARGIN_AT..SHOWN_A_MARGIN_AT + 8]).min(num8(&shown[SHOWN_B_MARGIN_AT..SHOWN_B_MARGIN_AT + 8])).max(keep);
+    let l2 = lesser.checked_add(lesser)?;
+    let r = num8(&shown[SHOWN_RATE_AT..SHOWN_RATE_AT + 8]);
+    let base = (l2 / crate::state::BPS).checked_mul(r)?.checked_add(((l2 % crate::state::BPS).checked_mul(r)?) / crate::state::BPS)?;
+    Some(base.max(crate::reserve::NOTE_MIN))
+}
+
+/// Where `KpfStmtVoid` credits the cut of a late statement on a bilateral position shown: the margin of the side that did
+/// not state, where that side is in the position (on 183 bytes always); none where it is burned (of 249 bytes, the
+/// other side behind a reserve, or a stater of neither side).
+pub fn void_credit_at(shown: &[u8], stater: &[u8; 32]) -> Option<usize> {
+    let at = match void_stater_side(shown, stater)? {
+        1 => SHOWN_B_MARGIN_AT,
+        2 => SHOWN_A_MARGIN_AT,
+        _ => return None,
+    };
+    if shown.len() == EITHER_SHOWN {
+        let sid = if at == SHOWN_A_MARGIN_AT { SHOWN_A_SID_AT } else { SHOWN_B_SID_AT };
+        if shown[sid..sid + 32] != [0u8; 32] {
+            return None;
+        }
+    }
+    Some(at)
+}
 
 /// The key of the side that did not state, of a bilateral position shown as `KpfStmtVoid` is shown it: B's where the
 /// stater is A's key, else A's where it is B's; none where it is neither (the script refuses that void) or the bytes are
@@ -1148,7 +1218,7 @@ impl VoidRule {
     pub fn said(&self) -> &'static str {
         match self {
             VoidRule::Ahead => "of a time ahead: half of the stake to whoever ended it, half burned",
-            VoidRule::LateBilateral => "landed late on a bilateral position: 0.1 KAS to whoever ended it, a quarter of the rest to the other side's margin in the position, the rest of the bond back to the stater",
+            VoidRule::LateBilateral => "landed late on a bilateral position: 0.1 KAS to whoever ended it, a quarter of the rest of the stake to the other side's margin in the position (burned, 0.1 KAS at the least, where no side in the position takes it), the rest of the bond back to the stater; of a side's own statement on 249 bytes the stake is the bond the position asks of the side, not what the statement staked on what its note asks",
             VoidRule::LateBeyond => "landed on a bilateral position after its stater could state again: half of the stake to whoever ended it, half burned",
             VoidRule::Late => "landed late, not on a bilateral position (a reserve-backed position, a reserve, an entry): half of the stake to whoever ended it, half burned",
         }
@@ -1238,23 +1308,52 @@ impl Statement {
     }
 
     /// Whether `shown` counts as a bilateral position for this statement's void (kinds 2 to 4 shown in
-    /// `BILATERAL_SHOWN` bytes; the script reads no shown position of another kind).
+    /// `BILATERAL_SHOWN` bytes, a position of 183 bytes, or in `EITHER_SHOWN`, one of 249; the script reads no shown
+    /// position of another kind).
     pub fn shown_bilateral(&self, shown: &[u8]) -> bool {
-        (2..=4).contains(&self.kind) && shown.len() == BILATERAL_SHOWN
+        (2..=4).contains(&self.kind) && (shown.len() == BILATERAL_SHOWN || shown.len() == EITHER_SHOWN)
     }
 
-    /// [`Statement::void_split`] as the script pays it, the position the statement binds shown (`shown`): late on a
-    /// bilateral position, the other side's credit is held to `MARGIN_MAX` less its margin there ([`void_credit`]) and
-    /// what it cannot take is the stater's; none where the stater is neither side (the script refuses that void).
+    /// Whether `KpfStmtVoid` burns the cut of this statement, late on a bilateral position shown before its stater may
+    /// state again, where no side in the position takes it in its margin (of 249 bytes: the other side behind a
+    /// reserve, or a stater of neither side).
+    pub fn void_burns(&self, landed: u64, shown: &[u8]) -> bool {
+        self.void_rule(landed, self.shown_bilateral(shown)) == VoidRule::LateBilateral
+            && void_stater_side(shown, &self.stater_key).is_some()
+            && void_credit_at(shown, &self.stater_key).is_none()
+    }
+
+    /// [`Statement::void_split`] as the script pays it, the position the statement binds shown (`shown`): (to the stater,
+    /// to whoever ends it, the rest). Late on a bilateral position before its stater may state again: the stake is the
+    /// bond less what its note would have held, and of a side's own statement on 249 bytes no more than [`void_base`]
+    /// (what the bond holds above it comes back); whoever ends it has `VOID_ENDER_PAY` or the stake where less; the rest
+    /// is a quarter of what is left of the stake, rounded down, credited to the other side's margin, held to
+    /// `MARGIN_MAX` less its margin there
+    /// ([`void_credit`]; what it cannot take is the stater's), where that side is in the position ([`void_credit_at`]);
+    /// else burned ([`Statement::void_burns`]), `VOID_ENDER_PAY` at the least and no more than what is left of the stake.
+    /// None where the script refuses the void: a stater of neither side of 183 bytes, or numbers of 249 bytes the
+    /// script's arithmetic cannot hold.
     pub fn void_split_shown(&self, landed: u64, shown: &[u8]) -> Option<(i64, i64, i64)> {
         let bilateral = self.shown_bilateral(shown);
         let (back, to_ender, rest) = self.void_split(landed, bilateral);
         if self.void_rule(landed, bilateral) != VoidRule::LateBilateral {
             return Some((back, to_ender, rest));
         }
-        let at = other_margin_at(shown, &self.stater_key)?;
-        let credit = void_credit(rest, num8(&shown[at..at + 8]));
-        Some((self.bond - to_ender - credit, to_ender, credit))
+        let lost = self.bond - crate::reserve::note_back(self.kind, self.bond);
+        let side = void_stater_side(shown, &self.stater_key)?;
+        let stake = if shown.len() == EITHER_SHOWN && side != 0 { lost.min(void_base(shown, &self.stater_key)?) } else { lost };
+        let to_ender = stake.min(VOID_ENDER_PAY);
+        let cut = (stake - to_ender) / VOID_SIDE_CUT;
+        match void_credit_at(shown, &self.stater_key) {
+            Some(at) => {
+                let credit = void_credit(cut, num8(&shown[at..at + 8]));
+                Some((self.bond - to_ender - credit, to_ender, credit))
+            }
+            None => {
+                let burn = cut.max(VOID_ENDER_PAY).min(stake - to_ender);
+                Some((self.bond - to_ender - burn, to_ender, burn))
+            }
+        }
     }
 
     /// The bytes of the position `KpfStmtVoid` writes again, the position the statement binds shown (`shown`): late on a
@@ -1265,8 +1364,9 @@ impl Statement {
         if self.void_rule(landed, bilateral) != VoidRule::LateBilateral {
             return Some(shown.to_vec());
         }
-        let at = other_margin_at(shown, &self.stater_key)?;
+        void_stater_side(shown, &self.stater_key)?;
         let credit = self.void_split_shown(landed, shown)?.2;
+        let Some(at) = void_credit_at(shown, &self.stater_key) else { return Some(shown.to_vec()) };
         let mut v = shown.to_vec();
         v[at..at + 8].copy_from_slice(&sm8(num8(&shown[at..at + 8]) + credit));
         Some(v)
@@ -1276,7 +1376,8 @@ impl Statement {
     /// the hash of [`Statement::void_shown_after`].
     pub fn void_position(&self, landed: u64, shown: &[u8]) -> Option<[u8; 32]> {
         let bilateral = self.shown_bilateral(shown);
-        if self.void_rule(landed, bilateral) != VoidRule::LateBilateral {
+        if self.void_rule(landed, bilateral) != VoidRule::LateBilateral || self.void_burns(landed, shown) {
+            self.void_split_shown(landed, shown)?;
             return Some(self.position);
         }
         Some(blake2b(&self.void_shown_after(landed, shown)?))

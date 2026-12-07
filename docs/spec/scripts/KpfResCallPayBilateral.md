@@ -44,9 +44,17 @@ the payer.
 
 **Unsafe, said.** A note of several legs is paid first come until one finds the reserve short. A disputed price of an end lapses unless its stater answers it with the committee's note (the loop answers
 rows, not prices), so a side that disputes every close of a called reserve's position by its price keeps its rows from
-emptying while nobody answers by hand. One default calls the next (T41-3). A close by both and a hand-over are not
-refused under a call. The sweep writes off for good: an owner's later addition reaches no swept claim. Three or more
-called reserves that owe each other in a ring stay called until each is paid (the sweep by age takes pairs).
+emptying while nobody answers by hand. One default calls the next (T41-3). A close by both is not refused under a
+call (a hand-over or a taking of a side behind is, since branch par/script: its reserve is shown and must owe nothing
+and hold what its owner's withdrawal keeps). The sweep writes off for good: an owner's later addition reaches no swept
+claim. **Rings, bounded** (branch par/script, 7 December 2026): three or more called reserves that owe each other in a
+ring stay called (the sweep by age takes pairs alone: a third reserve's claim at place 2 is not the payee's). Such a
+ring stands only while no claim's part reaches a note's least: a part of 0.2 KAS or more is paid by anyone, and what a
+reserve holds is the sum of its open claims' parts (the shares of what it held, less what they were paid) and the
+later shares of claims already ended. So what a stuck ring keeps is under 0.2 KAS a claim of the ring and each claim's
+own 0.2 KAS, beside those later shares, which are its owner's at a call's end as built; a claim to a key is ended by
+its key with its part. To close a ring by the script asks every reserve of it and every claim of it shown (six objects
+for three), two copies at once, and its owners' counts each held to its claim: not built.
 
 **Sizes and stack.** `KpfResCallPayBilateral` 2,181 bytes (1,863 before the payee's claim shown; 1,843 before the sweep
 by age; 1,710 before the sweep and the end), 134 of 244 (128; the sweep by age with the payee's claim shown 134).

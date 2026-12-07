@@ -891,7 +891,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_365), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 3_867), ("KpfResWithdrawBilateral", 1_926), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 6_229), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_517), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 7_739), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 3_368), ("KpfBiHandOverBehind", 1_710), ("KpfOfferTakeBehind", 2_033), ("KpfResCallPayBilateral", 2_181)];
+    let sizes = [("KpfResOpenBilateral", 802), ("KpfOrderPlaceBehind", 916), ("KpfOrderCancelBehind", 1_418), ("KpfResTakeLeg", 3_365), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_157), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 3_867), ("KpfResWithdrawBilateral", 1_926), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 6_229), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_517), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 7_739), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfResTakeHandOver", 3_368), ("KpfBiHandOverBehind", 3_003), ("KpfOfferTakeBehind", 3_334), ("KpfResCallPayBilateral", 2_181)];
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
     }
@@ -910,7 +910,7 @@ fn built_scripts_unchanged() {
     }
 }
 
-const DEFAULT_MANIFEST: &str = "31565097064f283d863c178fcc774734231f78c497f4b4f2645ed361b8eeceeb";
+const DEFAULT_MANIFEST: &str = "707bed688cde1bb2ab43bd31751957f5987fb9c888a9d23cb15a7c6ef3472beb";
 const BILATERAL_MANIFEST: &str = "261e59ce8cd3e2cedbc925a999c121303bd1995c51e05d5a3e678f4637bc3857";
 
 // ---------------------------------------------------------------- an addition, and a close by both
@@ -1440,11 +1440,11 @@ fn late_coin(who: &Keypair, n: u32) -> Vec<KeyUtxo> {
 /// A hand-over of `side` of `pos` to `to`, behind `nc` (a reserve and its seed) or in the position with `margin`; `paid`
 /// into a leaver behind's reserve. Run, its stacks noted; the newcomer's reserve after its take.
 #[allow(clippy::too_many_arguments)]
-fn hand(w: &W, pos: &OLive<Either>, side: i64, to: &Keypair, nc: Option<(&OLive<Reserve>, [u8; 32])>, margin: i64, paid: i64, n: u32) -> (OSigned, Handed, Option<OLive<Reserve>>) {
+fn hand(w: &W, pos: &OLive<Either>, side: i64, to: &Keypair, nc: Option<(&OLive<Reserve>, [u8; 32])>, leaver: Option<&OLive<Reserve>>, margin: i64, paid: i64, n: u32) -> (OSigned, Handed, Option<OLive<Reserve>>) {
     let take = w.script("KpfResTakeHandOver");
     let newcomer = nc.map(|(r, seed)| eb::Newcomer { reserve: r, seed, row: 0, take: &take });
     let f = late_coin(to, n);
-    let (b, h, after) = eb::hand_over_behind(&w.lib, pos, &w.script("KpfBiHandOverBehind"), side, xk(to), newcomer.as_ref(), margin, paid, 0, w.payer(to, &f)).expect("a hand-over");
+    let (b, h, after) = eb::hand_over_behind(&w.lib, pos, &w.script("KpfBiHandOverBehind"), side, xk(to), newcomer.as_ref(), leaver, margin, paid, 0, w.payer(to, &f)).expect("a hand-over");
     let sg = ok("a hand-over", &b, &w.keys);
     w.note_stack("KpfBiHandOverBehind", &sg, 1);
     if nc.is_some() {
@@ -1465,11 +1465,11 @@ fn offer(w: &W, o: &BilateralOffer, n: u32) -> OLive<BilateralOffer> {
 }
 
 /// The side `note` offers taken by `to`, behind `nc` or in the position adding `delta`. Run, its stacks noted.
-fn taken(w: &W, pos: &OLive<Either>, note: &OLive<BilateralOffer>, to: &Keypair, nc: Option<(&OLive<Reserve>, [u8; 32])>, delta: i64, n: u32) -> (OSigned, Handed, Option<OLive<Reserve>>) {
+fn taken(w: &W, pos: &OLive<Either>, note: &OLive<BilateralOffer>, to: &Keypair, nc: Option<(&OLive<Reserve>, [u8; 32])>, leaver: Option<&OLive<Reserve>>, delta: i64, n: u32) -> (OSigned, Handed, Option<OLive<Reserve>>) {
     let take = w.script("KpfResTakeHandOver");
     let newcomer = nc.map(|(r, seed)| eb::Newcomer { reserve: r, seed, row: 0, take: &take });
     let f = late_coin(to, n);
-    let (b, h, after) = eb::offer_take_behind(&w.lib, pos, note, &w.script("KpfOfferTakeBehind"), xk(to), newcomer.as_ref(), delta, w.payer(to, &f)).expect("a taking");
+    let (b, h, after) = eb::offer_take_behind(&w.lib, pos, note, &w.script("KpfOfferTakeBehind"), xk(to), newcomer.as_ref(), leaver, delta, w.payer(to, &f)).expect("a taking");
     let sg = ok("an offered side taken", &b, &w.keys);
     w.note_stack("KpfOfferTakeBehind", &sg, 1);
     if nc.is_some() {
@@ -1487,10 +1487,12 @@ fn last_paid(sg: &OSigned) -> (u64, kaspa_consensus_core::tx::ScriptPublicKey) {
 
 /// A hand-over in each of the four cells of leaver and newcomer, one after another on one position: a side in the
 /// position to a newcomer behind (its margin back to its key; the newcomer's reserve takes the leg at its entry), a side
-/// behind to a newcomer in the position (who brings the counter margin asked or more; the leaver is paid into its
-/// reserve by its note, RE-5), behind to behind, in the position to in the position; then the end, every reserve empty.
-/// Refused: a newcomer behind where the side that stays took coins only (RE-3), at the script; a newcomer behind a
-/// reserve that is not its own, at the take.
+/// behind to a newcomer behind (A's long side to W's reserve; A's reserve shown, holding what its owner's withdrawal
+/// keeps), behind to in the position (who brings the counter margin asked or more; the leaver is paid into its reserve
+/// by its note, RE-5), in the position to in the position; then the end, every reserve empty. Refused: a newcomer
+/// behind where the side that stays took coins only (RE-3), at the script; a newcomer behind a reserve that is not its
+/// own, at the take; a leaver behind whose reserve does not hold what its owner's withdrawal keeps (C's short side, at
+/// the market's limit), by the model (branch par/script; at the script in `par_script.rs`).
 #[test]
 fn hand_overs_in_four_cells() {
     let w = world();
@@ -1507,11 +1509,11 @@ fn hand_overs_in_four_cells() {
     let tk = w.script("KpfResTakeHandOver");
     let stranger = eb::Newcomer { reserve: &ow.r, seed: ow.seed, row: 0, take: &tk };
     let f = late_coin(&w.c, 4_421);
-    let (b, ..) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&stranger), 0, 0, 0, w.payer(&w.c, &f)).expect("built");
+    let (b, ..) = eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&stranger), None, 0, 0, 0, w.payer(&w.c, &f)).expect("built");
     refused_at("a newcomer behind a reserve of another key", &b, &w.keys, 3);
 
     // In the position to behind.
-    let (sg, h, rc) = hand(&w, &e.pos, SIDE_B, &w.c, Some((&oc.r, oc.seed)), 0, 0, 4_404);
+    let (sg, h, rc) = hand(&w, &e.pos, SIDE_B, &w.c, Some((&oc.r, oc.seed)), None, 0, 0, 4_404);
     println!("a hand-over to a newcomer behind: {} bytes, compute mass {}, storage mass {}", sg.mass.size, sg.mass.compute, sg.mass.storage);
     let rc = rc.expect("C's reserve took the leg");
     assert_eq!((h.position.sid_b, h.position.x.b_margin, h.position.x.b_key), (oc.r.s.sid, 0, xk(&w.c)));
@@ -1519,39 +1521,49 @@ fn hand_overs_in_four_cells() {
     assert_eq!((rc.s.rows[0].net, rc.s.rows[0].gross, rc.s.basis), (-n, n, oc.r.s.basis - worth(n, P10, SC)), "C's reserve is short the leg at its entry, behind side B");
     let p1 = find(&w, &sg, &h.position.hash(), h.position.clone(), 6_000);
 
-    // Behind to in the position: A's side to B, who brings 50 KAS; A paid 3 KAS into its reserve.
-    let (sg, h2, none) = hand(&w, &p1, SIDE_A, &w.b, None, 50 * KAS, 3 * KAS, 4_406);
-    assert!(none.is_none());
-    assert_eq!((h2.position.sid_a, h2.position.x.a_margin), (NONE, 50 * KAS));
+    // A leaver behind whose reserve does not hold what its owner's withdrawal keeps: C's short side, worth at the
+    // market's limit, is not handed over (the plain form serves: C closes, the newcomer enters).
+    let f = late_coin(&w.b, 4_405);
+    let err = eb::hand_over_behind(&w.lib, &p1, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.b), None, Some(&rc), 50 * KAS, 0, 0, w.payer(&w.b, &f)).expect_err("refused by the model");
+    assert!(err.to_string().contains("what its owner's withdrawal keeps"), "{err}");
+
+    // Behind to behind: A's long side to W behind its reserve; A's reserve shown (it keeps 100 KAS of its 300), paid
+    // 2 KAS into it by its note.
+    let ow_live = ow.r.clone();
+    let (sg, h2, rw) = hand(&w, &p1, SIDE_A, &w.w, Some((&ow_live, ow.seed)), Some(&ra), 0, 2 * KAS, 4_406);
+    println!("a hand-over from a side behind, its reserve shown, to a newcomer behind: {} bytes, compute mass {}, storage mass {}", sg.mass.size, sg.mass.compute, sg.mass.storage);
+    let rw = rw.expect("W's reserve took the leg");
+    assert_eq!((rw.s.rows[0].net, h2.position.sid_a), (n, ow.r.s.sid));
     let (an, av) = h2.note.expect("the leaver behind's note");
-    assert_eq!((an.sid, an.payee, an.asked, an.side, av), (ra.s.sid, NONE, 0, SIDE_A, BEHIND_LEAST + 3 * KAS));
+    assert_eq!((an.sid, an.payee, an.asked, an.side, av), (ra.s.sid, NONE, 0, SIDE_A, BEHIND_LEAST + 2 * KAS));
+    let ra_again = find(&w, &sg, &ra.s.hash(), ra.s, 6_000);
     let an = find(&w, &sg, &an.hash(), an, 6_000);
-    let (sga, ap) = apply(&w, &ra, &an, Some(&leg), 4_408);
+    let (_, ap) = apply(&w, &ra_again, &an, Some(&leg), 4_408);
     empty(&ap.reserve);
-    assert_eq!(ap.reserve.held, ra.s.held + BEHIND_LEAST + 3 * KAS - kpf_protocol::reserve::NOTE_MIN, "the leaver's reserve takes in what it is paid (RE-5)");
-    let ra2 = find(&w, &sga, &ap.reserve.hash(), ap.reserve, 6_000);
+    assert_eq!(ap.reserve.held, ra.s.held + BEHIND_LEAST + 2 * KAS - kpf_protocol::reserve::NOTE_MIN, "the leaver's reserve takes in what it is paid (RE-5)");
     let p2 = find(&w, &sg, &h2.position.hash(), h2.position.clone(), 6_000);
 
-    // Behind to behind: C's side B to A behind its reserve; C paid 2 KAS into C's reserve.
-    let (sg, h3, ra3) = hand(&w, &p2, SIDE_B, &w.a, Some((&ra2, oa.seed)), 0, 2 * KAS, 4_410);
-    let ra3 = ra3.expect("A's reserve took the leg");
-    assert_eq!((ra3.s.rows[0].net, h3.position.sid_b), (-n, ra.s.sid));
-    let (cn, cv) = h3.note.expect("C's note");
-    assert_eq!(cv, BEHIND_LEAST + 2 * KAS);
-    let cn = find(&w, &sg, &cn.hash(), cn, 6_000);
-    let (_, apc) = apply(&w, &rc, &cn, Some(&leg), 4_412);
-    empty(&apc.reserve);
+    // Behind to in the position: W's side A to B, who brings 50 KAS; W paid 3 KAS into its reserve, which is shown.
+    let (sg, h3, none) = hand(&w, &p2, SIDE_A, &w.b, None, Some(&rw), 50 * KAS, 3 * KAS, 4_410);
+    assert!(none.is_none());
+    assert_eq!((h3.position.sid_a, h3.position.x.a_margin), (NONE, 50 * KAS));
+    let (wn, wv) = h3.note.expect("W's note");
+    assert_eq!(wv, BEHIND_LEAST + 3 * KAS);
+    let rw_again = find(&w, &sg, &rw.s.hash(), rw.s, 6_000);
+    let wn = find(&w, &sg, &wn.hash(), wn, 6_000);
+    let (_, apw) = apply(&w, &rw_again, &wn, Some(&leg), 4_412);
+    empty(&apw.reserve);
     let p3 = find(&w, &sg, &h3.position.hash(), h3.position.clone(), 6_000);
 
-    // In the position to in the position: B's side A to C; the margin stays.
-    let (sg, h4, _) = hand(&w, &p3, SIDE_A, &w.c, None, 0, 0, 4_414);
-    assert_eq!((h4.position.x.a_key, h4.position.x.a_margin, h4.value), (xk(&w.c), 50 * KAS, p3.value as i64));
+    // In the position to in the position: B's side A to A; the margin stays.
+    let (sg, h4, _) = hand(&w, &p3, SIDE_A, &w.a, None, None, 0, 0, 4_414);
+    assert_eq!((h4.position.x.a_key, h4.position.x.a_margin, h4.value), (xk(&w.a), 50 * KAS, p3.value as i64));
     let p4 = find(&w, &sg, &h4.position.hash(), h4.position.clone(), 6_000);
 
-    // The end: C closes at 10; A's reserve lets the leg go.
+    // The end: A closes at 10; C's reserve lets the leg go.
     let (note, _, _) = end(&w, &p4, KIND_POSITION_CLOSE, SIDE_A, P10, 4_416);
-    let (_, a5) = apply(&w, &ra3, &note, Some(&leg), 4_418);
-    empty(&a5.reserve);
+    let (_, c5) = apply(&w, &rc, &note, Some(&leg), 4_418);
+    empty(&c5.reserve);
 
     // RE-3: A behind facing coins only (its order of direction 1); B's side is not handed to a newcomer behind.
     let ob2 = open(&w, &w.a, 300 * KAS, 4_430);
@@ -1560,28 +1572,31 @@ fn hand_overs_in_four_cells() {
     let e = enter(&w, &long, &short, Some(&ob2), None, n, P10);
     let nc = eb::Newcomer { reserve: &oc.r, seed: oc.seed, row: 0, take: &tk };
     let f = late_coin(&w.c, 4_433);
-    assert!(eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&nc), 0, 0, 0, w.payer(&w.c, &f)).is_err(), "the model refuses it");
+    assert!(eb::hand_over_behind(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&nc), None, 0, 0, 0, w.payer(&w.c, &f)).is_err(), "the model refuses it");
     let mut x = e.pos.s.x.passed(SIDE_B, xk(&w.c), 6_000, 6_200, e.pos.value as i64).expect("passed");
     x.b_margin = 0;
     let forged = Handed { position: Either { x, sid_b: oc.r.s.sid, ..e.pos.s.clone() }, value: e.pos.value as i64 - 60 * KAS + BEHIND_LEAST, note: None, to_leaver: 60 * KAS };
     let after = take(&oc.r.s, SIDE_B, &leg, 0).expect("the take's ledger");
-    let b = eb::hand_over_behind_as(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&nc), 0, 0, 0, &forged, Some(&after), 4, w.payer(&w.c, &f)).expect("built");
+    let b = eb::hand_over_behind_as(&w.lib, &e.pos, &w.script("KpfBiHandOverBehind"), SIDE_B, xk(&w.c), Some(&nc), None, 0, 0, 0, &forged, Some(&after), 4, w.payer(&w.c, &f)).expect("built");
     refused_at("a newcomer behind where the side that stays took coins only", &b, &w.keys, 1);
     // A newcomer in the position is let in.
-    let (_, h6, _) = hand(&w, &e.pos, SIDE_B, &w.c, None, 0, 0, 4_434);
+    let (_, h6, _) = hand(&w, &e.pos, SIDE_B, &w.c, None, None, 0, 0, 4_434);
     assert_eq!(h6.position.x.b_key, xk(&w.c));
 }
 
 /// An offered side taken in each of the four cells, one after another on one position: a side in the position by a
 /// newcomer behind (the leaver paid the price, its margin and the note's coins less the gift at its key), a side behind
-/// by a newcomer in the position (the leaver paid into its reserve by its note), behind by behind, in the position by
-/// in the position; then the end, every reserve empty. A newcomer behind below the base is refused.
+/// by a newcomer behind (A's long side by W; A's reserve shown, holding what its owner's withdrawal keeps), behind by a
+/// newcomer in the position (the leaver paid into its reserve by its note), in the position by in the position; then the
+/// end, every reserve empty. A newcomer behind below the base is refused, and so is a side behind whose reserve does
+/// not hold what its owner's withdrawal keeps (C's short side).
 #[test]
 fn offered_sides_in_four_cells() {
     let w = world();
     let n = 10 * SC;
     let oa = open(&w, &w.a, 300 * KAS, 4_500);
     let oc = open(&w, &w.c, 300 * KAS, 4_501);
+    let ow = open(&w, &w.w, 300 * KAS, 4_519);
     let long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0, true), 4_502);
     let short = place(&w, &order(&w, &w.b, None, 2, n, P10, 60 * KAS, true), 4_503);
     let e = enter(&w, &long, &short, Some(&oa), None, n, P10);
@@ -1593,9 +1608,9 @@ fn offered_sides_in_four_cells() {
     let f = late_coin(&w.c, 4_505);
     let tk = w.script("KpfResTakeHandOver");
     let nc = eb::Newcomer { reserve: &oc.r, seed: oc.seed, row: 0, take: &tk };
-    assert!(eb::offer_take_behind(&w.lib, &e.pos, &low, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&nc), 0, w.payer(&w.c, &f)).is_err(), "a newcomer behind below the base is refused");
+    assert!(eb::offer_take_behind(&w.lib, &e.pos, &low, &w.script("KpfOfferTakeBehind"), xk(&w.c), Some(&nc), None, 0, w.payer(&w.c, &f)).is_err(), "a newcomer behind below the base is refused");
     let note = offer(&w, &e.pos.s.offered(SIDE_B, 62 * KAS, KAS / 10, NONE, 0).expect("an offer"), 4_506);
-    let (sg, h, rc) = taken(&w, &e.pos, &note, &w.c, Some((&oc.r, oc.seed)), 0, 4_507);
+    let (sg, h, rc) = taken(&w, &e.pos, &note, &w.c, Some((&oc.r, oc.seed)), None, 0, 4_507);
     let rc = rc.expect("C's reserve took the leg");
     let pay = 62 * KAS + note.value as i64 - KAS / 10;
     assert_eq!(h.to_leaver, pay);
@@ -1603,36 +1618,42 @@ fn offered_sides_in_four_cells() {
     assert_eq!(h.value, e.pos.value as i64 - 60 * KAS + BEHIND_LEAST, "B's margin leaves the position");
     let p1 = find(&w, &sg, &h.position.hash(), h.position.clone(), 6_000);
 
-    // Behind, taken by a newcomer in the position: A paid into its reserve.
+    // C's short side, behind a reserve that does not hold what its owner's withdrawal keeps, is not taken.
+    let cnote = offer(&w, &p1.s.offered(SIDE_B, KAS, 0, NONE, 0).expect("an offer"), 4_520);
+    let f = late_coin(&w.b, 4_521);
+    assert!(eb::offer_take_behind(&w.lib, &p1, &cnote, &w.script("KpfOfferTakeBehind"), xk(&w.b), None, Some(&rc), 50 * KAS, w.payer(&w.b, &f)).is_err(), "C's side is not taken");
+
+    // Behind, taken by a newcomer behind: A's side to W behind its reserve, A's reserve shown.
     let note = offer(&w, &p1.s.offered(SIDE_A, 4 * KAS, 0, NONE, 0).expect("an offer"), 4_508);
-    let (sg, h2, _) = taken(&w, &p1, &note, &w.b, None, 50 * KAS, 4_509);
+    let (sg, h2, rw) = taken(&w, &p1, &note, &w.w, Some((&ow.r, ow.seed)), Some(&ra), 0, 4_509);
+    println!("a taking behind a reserve from a side behind, its reserve shown: {} bytes, compute mass {}, storage mass {}", sg.mass.size, sg.mass.compute, sg.mass.storage);
+    let rw = rw.expect("W's reserve took the leg");
     let (an, av) = h2.note.expect("A's note");
     assert_eq!(av, BEHIND_LEAST + 4 * KAS + note.value as i64);
+    let ra_again = find(&w, &sg, &ra.s.hash(), ra.s, 6_000);
     let an = find(&w, &sg, &an.hash(), an, 6_000);
-    let (sga, ap) = apply(&w, &ra, &an, Some(&leg), 4_510);
+    let (_, ap) = apply(&w, &ra_again, &an, Some(&leg), 4_510);
     empty(&ap.reserve);
-    let ra2 = find(&w, &sga, &ap.reserve.hash(), ap.reserve, 6_000);
     let p2 = find(&w, &sg, &h2.position.hash(), h2.position.clone(), 6_000);
 
-    // Behind, taken by a newcomer behind: C's side to A behind its reserve.
-    let note = offer(&w, &p2.s.offered(SIDE_B, KAS, 0, NONE, 0).expect("an offer"), 4_511);
-    let (sg, h3, ra3) = taken(&w, &p2, &note, &w.a, Some((&ra2, oa.seed)), 0, 4_512);
-    println!("a taking behind a reserve from a side behind: {} bytes, compute mass {}, storage mass {}", sg.mass.size, sg.mass.compute, sg.mass.storage);
-    let ra3 = ra3.expect("A's reserve took the leg");
-    let (cn, _) = h3.note.expect("C's note");
-    let cn = find(&w, &sg, &cn.hash(), cn, 6_000);
-    let (_, apc) = apply(&w, &rc, &cn, Some(&leg), 4_513);
-    empty(&apc.reserve);
+    // Behind, taken by a newcomer in the position: W's side A to B, who adds 50 KAS; W paid into its reserve.
+    let note = offer(&w, &p2.s.offered(SIDE_A, KAS, 0, NONE, 0).expect("an offer"), 4_511);
+    let (sg, h3, _) = taken(&w, &p2, &note, &w.b, None, Some(&rw), 50 * KAS, 4_512);
+    let (wn, _) = h3.note.expect("W's note");
+    let rw_again = find(&w, &sg, &rw.s.hash(), rw.s, 6_000);
+    let wn = find(&w, &sg, &wn.hash(), wn, 6_000);
+    let (_, apw) = apply(&w, &rw_again, &wn, Some(&leg), 4_513);
+    empty(&apw.reserve);
     let p3 = find(&w, &sg, &h3.position.hash(), h3.position.clone(), 6_000);
 
-    // In the position, taken in the position: B's side A to C, adding 1 KAS.
+    // In the position, taken in the position: B's side A to A, adding 1 KAS.
     let note = offer(&w, &p3.s.offered(SIDE_A, 2 * KAS, 0, NONE, 0).expect("an offer"), 4_514);
-    let (sg, h4, _) = taken(&w, &p3, &note, &w.c, None, KAS, 4_515);
+    let (sg, h4, _) = taken(&w, &p3, &note, &w.a, None, None, KAS, 4_515);
     assert_eq!(h4.position.x.a_margin, 51 * KAS);
     let p4 = find(&w, &sg, &h4.position.hash(), h4.position.clone(), 6_000);
     let (note, _, _) = end(&w, &p4, KIND_POSITION_CLOSE, SIDE_A, P10, 4_516);
-    let (_, a5) = apply(&w, &ra3, &note, Some(&leg), 4_518);
-    empty(&a5.reserve);
+    let (_, c5) = apply(&w, &rc, &note, Some(&leg), 4_518);
+    empty(&c5.reserve);
 }
 
 // ---------------------------------------------------------------- the call, written again

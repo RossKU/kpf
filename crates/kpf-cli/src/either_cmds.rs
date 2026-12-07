@@ -85,14 +85,17 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
                    (KpfBiNetBehind; with a holding fee KpfBiNetHoldingFeeBehind, the fees of the units that cancel paid
                    at the net); the note of the two pieces is applied with `reserve apply-note`
   position hand-over --position P --side a|b --to KEY [--reserve MINE --take T | --margin KAS] [--paid KAS]
-                   the side to a newcomer, behind its reserve (KpfResTakeHandOver takes the leg at its entry, a
-                   position of one leg) or in the position; both keys sign (--key); a leaver behind is paid into
-                   its reserve by its note (--paid), a leaver in the position its margin back; a newcomer behind
-                   only where the side that stays took a side behind
+                   [--leaver-reserve R]   the side to a newcomer, behind its reserve (KpfResTakeHandOver takes the
+                   leg at its entry, a position of one leg) or in the position; both keys sign (--key); a leaver
+                   behind is paid into its reserve by its note (--paid), a leaver in the position its margin back; a
+                   newcomer behind only where the side that stays took a side behind. A leaver behind shows its
+                   reserve (--leaver-reserve, written again as it was) and hands over only where it holds what its
+                   owner's withdrawal keeps; otherwise it closes and the newcomer enters
   offer place --position P --side a|b --price KAS [--gift KAS] [--to KEY]   a side offered (KpfOfferPlaceBilateral)
-  offer take --offer O --position P [--reserve MINE --take T | --delta KAS]   the side taken (KpfOfferTakeBehind):
-                   the leaver paid the price, the margin added since and the note's coins less the gift, into its
-                   reserve where it is behind; a fee owed so far is shown, and taken over
+  offer take --offer O --position P [--reserve MINE --take T | --delta KAS] [--leaver-reserve R]   the side taken
+                   (KpfOfferTakeBehind): the leaver paid the price, the margin added since and the note's coins less
+                   the gift, into its reserve where it is behind, which is shown (--leaver-reserve) and holds what its
+                   owner's withdrawal keeps; a fee owed so far is shown, and taken over
   A reserve of this form is called by the note it cannot pay: a note that asks more than it holds free of its
                    claims pays nothing, its whole ask a claim, and the reserve is called (no price is said for a whole
                    reserve: `reserve call`, `call-close` and `call-end` are not of this form)
@@ -119,8 +122,11 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
                    committee signs: a price disputed and not answered lapses, both bonds back. A claim on a called
                    reserve is guarded only by loops that run with the registry's folder (`executor run --sync-dir`).
                    Where the committee does not sign, the other side of a called reserve's position chooses when its
-                   claim is fixed. A statement that lands beyond its max delay loses its whole bond, an honest one too.
-                   Two called reserves that owe each other end only thirty days after nothing moves.
+                   claim is fixed. A statement that lands beyond its max delay loses 0.1 KAS and a quarter of the rest of
+                   its side's bond, an honest one too (the whole bond once its stater could state again). Two called
+                   reserves that owe each other end only thirty days after nothing moves; a ring of three or more stays
+                   called with its dust. A side behind is handed over only where its reserve holds what its owner's
+                   withdrawal keeps.
   WATCH (docs/DESIGN-IR-CORRECTIONS.md, \"As built, the tool's open items\"), told again before every entry of this form:
                    the bond rate r (--bond-bps) sets where a lie breaks even: it loses on average only where it is
                    caught and answered more than 1/(1 + 2r) of the time (0.833 at 1,000 basis points, 0.980 at 100,
@@ -368,8 +374,9 @@ pub(crate) fn limits_told() -> Vec<String> {
         "  prices are checked only where the committee signs: a price the other side states loses its bond only where it is disputed and answered with the committee's price note; disputed and not answered it lapses, both bonds back, and the other side may state again 2,601 DAA later".into(),
         "  a claim on a called reserve is guarded only by loops that run with the registry's folder (`executor run --sync-dir DIR`): run one, or a delegate".into(),
         "  where the committee does not sign, the other side of a called reserve's position chooses when its claim is fixed: a share can fall (in review IR1's book from 13.3 KAS to 6.14)".into(),
-        "  a statement on a position of 249 bytes that lands beyond its max delay loses its whole bond, an honest one too: with --node the tool states at the node's fee estimate".into(),
-        "  two called reserves that owe each other end only thirty days after nothing moves between them; three or more that owe each other in a ring stay called until each is paid (review IR4-1)".into(),
+        "  a statement on a position of 249 bytes that lands beyond its max delay loses 0.1 KAS and a quarter of the rest of its side's bond (to the other side's margin where it is in the position, burned otherwise; anyone's close, of its whole bond), an honest one too; what it staked beyond that on what its note asks comes back; once its stater could state again, the whole bond: with --node the tool states at the node's fee estimate".into(),
+        "  two called reserves that owe each other end only thirty days after nothing moves between them; three or more that owe each other in a ring stay called while no claim's part reaches a note's least, under 0.2 KAS a claim (review IR4-1)".into(),
+        "  a side behind a reserve is handed over, or its offer taken, only where its reserve holds what its owner's withdrawal keeps (every leg it backs at the most its other side can gain): otherwise the side closes and the newcomer enters".into(),
         "  anyone's close of a side behind a called reserve is answered WRONG beyond the committee's spread on either side where its stater is neither side's key (review IR4-2): it is stated at the committee's own price of that time".into(),
         "  a statement's bond counts what its note asks of another's reserve no further than that reserve holds when the statement lands: a side's own close that asks it more than the position holds shows that reserve, spending its output and writing it again as it was (review IR5-3, IR5-4). Coins that come into the reserve before the note is applied may pay the note more than its bond counted; anyone's close of a called reserve's side whose note asks the other side's reserve stakes the whole ask".into(),
     ]
@@ -768,7 +775,7 @@ fn state(a: &Args, kind: i64) -> R<()> {
         let (b, st, tk, en) = eb::close_by_anyone(&g.lib, &pos, &gr.live(r), &s, side, &xs, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
         println!("anyone's close of side {} behind the called reserve {}: the side's own close at {} KAS; the note asks {} KAS; the funder states it, its bond {} KAS, disputable by the position's two sides", if side == SIDE_A { "A" } else { "B" }, &to_hex(&r.sid)[..16], fmt_kas(x as i128), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128));
         // (Review IR1-3: at the node's estimate for landing by its max delay, where a node is given: one that lands late
-        // is voided and loses its whole bond.)
+        // is voided and loses 0.1 KAS and a quarter of the rest of its bond, burned.)
         let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
         let on = p.bound(kind, side, t0);
         let at = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())).ok_or("the reserve again")?;
@@ -886,8 +893,10 @@ fn answer(a: &Args) -> R<()> {
 
 /// `statement void` of this form (review IR1-3): anyone ends a statement on a position of 249 bytes that landed beyond
 /// its max delay (`KpfStmtVoid`, the position's 282 bytes shown): nobody disputes or applies such a statement, and while
-/// it stands the position is frozen (a called reserve's row keeps the leg, and no claim of it is paid). Its stake is
-/// lost, half to the funder (the ender) and half burned; the position again, as the statement bound it.
+/// it stands the position is frozen (a called reserve's row keeps the leg, and no claim of it is paid). Late before its
+/// stater may state again, the funder (the ender) has 0.1 KAS, a quarter of the rest of the position's bond goes to the
+/// other side's margin where it is in the position (burned otherwise), and the stater has the rest; later, the stake is
+/// lost, half to the funder and half burned. The position again.
 fn void(a: &Args) -> R<()> {
     let net = net_of(a, &["statement", "script"])?;
     let mut node = connect(a)?;
@@ -903,9 +912,9 @@ fn void(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let shown = crate::bwatch::either_shown(&on);
     let b = kpf_protocol::thin_build::stated_void_shown(&g.lib, &g.live(st), &shown, &s, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-    println!("void: the statement landed at DAA {landed}, beyond its max delay (its time {} and {} DAA): its stake of {} KAS is lost, half to the funder and half burned; the position again, as the statement bound it", st.t0, st.max_delay, fmt_kas(st.bond as i128));
+    println!("void: the statement landed at DAA {landed}, beyond its max delay (its time {} and {} DAA): {}; the position again", st.t0, st.max_delay, crate::reserve_cmds::void_told(&st, landed, &shown));
     let sg = b.sign(&keys).map_err(e)?;
-    done(a, "statement void (KpfStmtVoid)", &sg, net, &mut node, &g.lib, &[Made::Position(0, on)], &[Made2::Script(1, "KpfStmtVoid")]).map(|_| ())
+    done(a, "statement void (KpfStmtVoid)", &sg, net, &mut node, &g.lib, &[Made::Position(0, on.voided(&st, landed))], &[Made2::Script(1, "KpfStmtVoid")]).map(|_| ())
 }
 
 fn note_apply(a: &Args) -> R<()> {
@@ -1315,6 +1324,21 @@ fn newcomer_of(a: &Args, lib: &[u8; 32], p: &Either, to: [u8; 32], node: &mut N,
     Ok(Some((g, r, seed, row, take)))
 }
 
+/// The leaver's reserve where `side` is behind (`--leaver-reserve R`): shown in a hand-over or a taking and written
+/// again as it was; the side is handed over only where it holds what its owner's withdrawal keeps. None where the side
+/// is in the position.
+fn leaver_reserve_of(a: &Args, p: &Either, side: i64, node: &mut N, net: Network) -> R<Option<(Got, Reserve, [u8; 32])>> {
+    if !p.behind(side) {
+        return Ok(None);
+    }
+    let path = a.get("leaver-reserve").ok_or("REFUSED: the leaving side is behind a reserve: give --leaver-reserve R, its file (it is shown and written again as it was; the side is handed over only where the reserve holds what its owner's withdrawal keeps), or use the plain form: close the side, and let the newcomer enter")?;
+    let (g, r, seed) = reserve_at(path, node, net)?;
+    if r.sid != p.sid_of(side) {
+        return Err("REFUSED: --leaver-reserve is not the reserve behind the leaving side".into());
+    }
+    Ok(Some((g, r, seed)))
+}
+
 /// What the newcomer of `side` takes over of each leg's holding fee to `now` (a fee owed is counted in what a taker is
 /// shown: the clock does not start again at a hand-over).
 fn fees_told(p: &Either, side: i64, now: i64) {
@@ -1335,7 +1359,7 @@ fn stayer_told(p: &Either, side: i64) {
 /// `position hand-over --position P --side a|b --to KEY [--reserve MINE --take T | --margin KAS] [--paid KAS] [--price
 /// KAS]` of a position of this form (`KpfBiHandOverBehind`): both keys sign (`--funder`, `--key`); the newcomer funds.
 fn hand_over(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script", "mark", "close-at", "t0"])?;
+    let net = net_of(a, &["position", "side", "to", "reserve", "take", "margin", "paid", "price", "daa", "script", "mark", "close-at", "t0", "leaver-reserve"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
@@ -1375,7 +1399,9 @@ fn hand_over(a: &Args) -> R<()> {
     }
     let lives = nc.as_ref().map(|(gr, r, seed, row, take)| (gr.live(*r), *seed, *row, take.clone()));
     let newcomer = lives.as_ref().map(|(rl, seed, row, take)| eb::Newcomer { reserve: rl, seed: *seed, row: *row, take });
-    let (b, h, after) = eb::hand_over_behind(&g.lib, &g.live(p.clone()), &s, side, to, newcomer.as_ref(), margin, paid, price_beside, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let lr = leaver_reserve_of(a, &p, side, &mut node, net)?;
+    let lr_live = lr.as_ref().map(|(gl, r, _)| gl.live(*r));
+    let (b, h, after) = eb::hand_over_behind(&g.lib, &g.live(p.clone()), &s, side, to, newcomer.as_ref(), lr_live.as_ref(), margin, paid, price_beside, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     println!("side {} handed to {}: {}; the position holds {} KAS", if side == SIDE_A { "A" } else { "B" }, &to_hex(&to)[..16], if newcomer.is_some() { format!("behind its reserve {}, which takes the leg at its entry", &to_hex(&h.position.sid_of(side))[..16]) } else { format!("in the position with {} KAS", fmt_kas(h.position.margin_of(side) as i128)) }, fmt_kas(h.value as i128));
     if let Some((n, v)) = h.note {
         println!("the leaver was behind its reserve: it is paid into it (RE-5), by its note that takes the legs out at their entries and holds {} KAS (the side's least and {} KAS paid); apply it with `reserve apply-note`", fmt_kas(v as i128), fmt_kas(paid as i128));
@@ -1390,6 +1416,9 @@ fn hand_over(a: &Args) -> R<()> {
         made.push(Made::Note(at(&n.hash()).ok_or("the leaver's note")?, n, p.x.legs.clone(), p.x.fees.clone()));
     }
     let mut scripts = vec![Made2::Script(1, "KpfBiHandOverBehind")];
+    if let Some((_, r, seed)) = lr.as_ref() {
+        made.push(Made::Reserve(at(&r.hash()).ok_or("the leaver's reserve")?, *r, *seed));
+    }
     if let (Some(r), Some((_, _, seed, _, _))) = (after, nc.as_ref()) {
         made.push(Made::Reserve(at(&r.hash()).ok_or("the newcomer's reserve")?, r, *seed));
         scripts.push(Made2::Script(3, "KpfResTakeHandOver"));
@@ -1429,7 +1458,7 @@ fn stayer_signs(a: &Args, p: &Either, side: i64, newcomer: Option<&Reserve>, mar
 /// the leaver's close of its legs at `--close-at X` of `--t0 T` (`position close`).
 fn plain_close(a: &Args, side: i64) -> R<()> {
     let mut c = a.clone();
-    for k in ["to", "reserve", "take", "margin", "paid", "price", "daa", "mark", "close-at", "script", "side"] {
+    for k in ["to", "reserve", "take", "margin", "paid", "price", "daa", "mark", "close-at", "script", "side", "leaver-reserve"] {
         c.unset(k);
     }
     c.add("side", if side == SIDE_A { "a" } else { "b" });
@@ -1474,7 +1503,7 @@ fn offer_place(a: &Args) -> R<()> {
 /// `offer take --offer O --position P [--reserve MINE --take T | --delta KAS]` of a position of this form
 /// (`KpfOfferTakeBehind`): the funder, the newcomer, signs alone.
 fn offer_take(a: &Args) -> R<()> {
-    let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script", "mark"])?;
+    let net = net_of(a, &["offer", "position", "reserve", "take", "delta", "daa", "script", "mark", "leaver-reserve"])?;
     let mut node = connect(a)?;
     let l = bc::load(a.need("offer")?, &mut node, net)?;
     let BilateralObj::Offer(o) = l.obj else { return Err("--offer is not the file of the note of an offered side".into()) };
@@ -1510,7 +1539,9 @@ fn offer_take(a: &Args) -> R<()> {
     let lives = nc.as_ref().map(|(gr, r, seed, row, take)| (gr.live(*r), *seed, *row, take.clone()));
     let newcomer = lives.as_ref().map(|(rl, seed, row, take)| eb::Newcomer { reserve: rl, seed: *seed, row: *row, take });
     let note = OLive { s: o, value: l.f.amount, id: Some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) };
-    let (b, h, after) = eb::offer_take_behind(&g.lib, &g.live(p.clone()), &note, &s, fk, newcomer.as_ref(), delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let lr = leaver_reserve_of(a, &p, o.side, &mut node, net)?;
+    let lr_live = lr.as_ref().map(|(gl, r, _)| gl.live(*r));
+    let (b, h, after) = eb::offer_take_behind(&g.lib, &g.live(p.clone()), &note, &s, fk, newcomer.as_ref(), lr_live.as_ref(), delta, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     let pay = p.offer_pay(&o, l.f.amount as i64).unwrap_or(0);
     println!("taken: side {} is yours, {}; the leaver is paid {} KAS {}", if o.side == SIDE_A { "A" } else { "B" }, if newcomer.is_some() { "behind your reserve, which takes the leg at its entry".to_string() } else { format!("in the position with {} KAS", fmt_kas(h.position.margin_of(o.side) as i128)) }, fmt_kas(pay as i128), if h.note.is_some() { "into its reserve, by its note (apply it with `reserve apply-note`)" } else { "at its key" });
     let sg = b.sign(&keys).map_err(e)?;
@@ -1520,6 +1551,9 @@ fn offer_take(a: &Args) -> R<()> {
         made.push(Made::Note(at(&n.hash()).ok_or("the leaver's note")?, n, p.x.legs.clone(), p.x.fees.clone()));
     }
     let mut scripts = vec![Made2::Script(1, "KpfOfferTakeBehind")];
+    if let Some((_, r, seed)) = lr.as_ref() {
+        made.push(Made::Reserve(at(&r.hash()).ok_or("the leaver's reserve")?, *r, *seed));
+    }
     if let (Some(r), Some((_, _, seed, _, _))) = (after, nc.as_ref()) {
         made.push(Made::Reserve(at(&r.hash()).ok_or("the newcomer's reserve")?, r, *seed));
         scripts.push(Made2::Script(4, "KpfResTakeHandOver"));

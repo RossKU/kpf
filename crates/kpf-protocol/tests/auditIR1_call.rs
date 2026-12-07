@@ -528,8 +528,10 @@ fn ir1_2_a_close_of_a_called_reserves_position_held_off_for_free_refused() {
 /// can dispute or apply it (each refused by its script for the landing alone): the attack froze R's rows. Now the
 /// command line (`statement void` of this form) and the loop (`bwatch_either::void_late`) send `KpfStmtVoid` with the
 /// position's 282 bytes shown, as built here by `either_build`'s caller (`thin_build::stated_void_shown`): it is taken,
-/// G's bond of 5.16 KAS is lost (half to the ender, half burned), and the position stands again; a close in time is then
-/// stated, applied, and its note empties R's rows: B's claim is paid its share.
+/// and the position stands again; a close in time is then stated, applied, and its note empties R's rows: B's claim is
+/// paid its share. Since branch par/script (item 13) the void of a position of 249 bytes refunds as that of 183 bytes:
+/// G, a stater of neither side, has 0.1 KAS of its bond of 5.16 KAS to the ender and a quarter of the rest burned (it
+/// held the side for everybody until its time), 3.795 KAS back, where it lost all of it.
 #[test]
 fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position_refused() {
     let w = world();
@@ -562,9 +564,10 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position_refused() {
     let fv = coin(&w.f, 7_323);
     let sv = ok("the void the tool sends", &thb::stated_void_shown(&w.lib, &late, &shown, &w.script("KpfStmtVoid"), xk(&w.f), w.payer(&w.f, &fv)).unwrap(), &w.keys);
     assert!(writes(&w, &sv, &on.hash()), "the position again, as the close bound it");
-    assert_eq!(paid_to(&sv, &xk(&w.w)), 0, "G's bond of 6 KAS lost");
+    let cut = (st.bond - kpf_protocol::thin::VOID_ENDER_PAY) / 4;
+    assert_eq!(paid_to(&sv, &xk(&w.w)) as i64, st.bond - kpf_protocol::thin::VOID_ENDER_PAY - cut, "G has 3.795 KAS of its 5.16 back");
     let to_f = paid_to(&sv, &xk(&w.f)) as i64 - (fv[0].amount as i64 - sv.fee as i64 - kpf_protocol::thin::ORACLE_FEE as i64);
-    assert_eq!(to_f, st.bond / 2, "half of it to the ender");
+    assert_eq!(to_f, kpf_protocol::thin::VOID_ENDER_PAY, "0.1 KAS to the ender");
     // The position again; a close in time (anyone's, at the next grid time after the side's time the late close wrote),
     // applied: R's rows empty and B's claim is paid its share.
     let back = find(&w, &sv, &on.hash(), on.clone(), (T0 + 400) as u64);
