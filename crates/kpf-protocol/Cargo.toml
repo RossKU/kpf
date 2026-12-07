@@ -542,3 +542,7 @@ path = "tests/exposure.rs"
 [[test]]
 name = "auditIR9_exposure"
 path = "tests/auditIR9_exposure.rs"
+
+[[test]]
+name = "auditIR10_ir9"
+path = "tests/auditIR10_ir9.rs"
