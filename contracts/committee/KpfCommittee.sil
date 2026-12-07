@@ -21,8 +21,9 @@ pragma silverscript ^0.1.0;
 //   leave(i, s, ePre, eSuf)   the member's key (SIGHASH_ALL): the member is empty, its stake a KpfExit as above
 //   roll(m, tPre, tSuf)   anyone, m >= 1, tx.daa >= from + mE: from becomes from + mE; `epoch tables` KpfEpochTables of the new
 //                     epoch are written (the outputs of the id after the first), each with the table as it stands, its
-//                     sum, the window [from', from' + E) and the quorum, each holding at least epochTableValue; the sum is
-//                     at least minTotal and at most this UTXO's value
+//                     sum, the window [from' - E, from' + E) and the quorum, each holding at least epochTableValue; the
+//                     sum is at least minTotal and at most this UTXO's value. The window reaches one epoch back: a roll
+//                     that jumps past a time's epoch still serves that time, and a time two epochs back is served by none
 // join, topUp and leave need this UTXO to be REST_DAA old (CSV); roll does not. So after every change of the table
 // there are REST_DAA blocks in which only a roll can spend the committee: nobody keeps an epoch from starting by
 // respending the committee on every block (review C1, C1-F5).
@@ -521,6 +522,13 @@ contract KpfCommittee(
         cont(from, byte[](members), withHold(i, rest), tx.inputs[self].value);
     }
 
+    // DESIGN: a time is answerable only while an epoch table that serves it stands, and nobody rolls on a schedule. A
+    // roll whose window began at the new epoch left every earlier time without a table for good, so a lie at the end of
+    // an epoch nobody rolled was never answered once anyone rolled past it. The window reaches one epoch back. A roll to
+    // nf needs tx.daa >= nf, so while the last answer of a time t0 (t0 + maxDelay + a dispute period + P_PRICE, 2,500
+    // DAA at the tool's terms) is less than an epoch after t0, every roll before it goes to t0's epoch or the next and
+    // serves t0 (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back"). The tables still
+    // retire a whole window after until (KpfEpochTable.retire), at nf + 3E.
     entry roll(int m, byte[] tPre, byte[] tSuf) {
         int self = this.activeInputIndex;
         byte[32] rid = OpInputCovenantId(self);
@@ -538,7 +546,7 @@ contract KpfCommittee(
         cont(nf, byte[](members), byte[](holds), tx.inputs[self].value);
         require(blake3(byte[](tPre.length as byte[8]) + tPre + byte[](tSuf.length as byte[8]) + tSuf) == EPOCH_TABLE_TPL);
         byte[] rs = ownRs();
-        byte[] spk = byte[](new ScriptPubKeyP2SHFromRedeemScript(tPre + rs.slice(TABLE_AT, TABLE_END) + i9(total) + i9(nf) + i9(nf + epochDaa)
+        byte[] spk = byte[](new ScriptPubKeyP2SHFromRedeemScript(tPre + rs.slice(TABLE_AT, TABLE_END) + i9(total) + i9(nf - epochDaa) + i9(nf + epochDaa)
             + i9(quorumBps) + i9(spreadBps) + tSuf));
         for (k, 1, epochTables + 1, MAX_EPOCH_TABLES) {
             int o = OpCovOutputIdx(rid, k);

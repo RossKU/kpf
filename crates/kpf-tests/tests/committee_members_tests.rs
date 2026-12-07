@@ -174,7 +174,9 @@ fn roll_writes_the_epoch_tables_of_the_next_epoch() {
     refused("m = -1", &roll_tx(&l, -1, 9_000, |_| {}), 0);
     let (r, t, _) = roll_outs(&l, 1);
     assert_eq!(l.s.roll(1, 6_000, l.value as i64).unwrap(), (r, t));
-    assert_eq!((t.total, t.from, t.until, t.quorum()), (100 * KAS, 6_000, 7_000, 67 * KAS));
+    // (The window is the new epoch and the one before it, [nf - E, nf + E): docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built,
+    // P_PRICE and the roll one epoch back".)
+    assert_eq!((t.total, t.from, t.until, t.quorum()), (100 * KAS, 5_000, 7_000, 67 * KAS));
     // Exactly `epoch tables` epoch tables, each the table as it stands with its true sum, dispute period and quorum, each funded.
     refused("two epoch tables", &roll_tx(&l, 1, 6_000, |o| { o.remove(3); }), 0);
     refused("four epoch tables", &roll_tx(&l, 1, 6_000, |o| { let x = o[3].clone(); o.insert(3, x); }), 0);
@@ -184,6 +186,7 @@ fn roll_writes_the_epoch_tables_of_the_next_epoch() {
         ("an epoch table with a lower quorum", EpochTable { quorum_bps: 5_001, ..t }),
         ("an epoch table with a wider spread", EpochTable { spread_bps: 51, ..t }),
         ("an epoch table of the old epoch", EpochTable { from: 5_000, until: 6_000, ..t }),
+        ("an epoch table of the new epoch alone", EpochTable { from: 6_000, ..t }),
         ("an epoch table with a longer dispute period", EpochTable { until: t.until + 1, ..t }),
         ("an epoch table with another table", EpochTable { members: table([100; MEMBERS]), ..t }),
     ] {
@@ -320,7 +323,9 @@ fn attest_refuses_below_the_quorum_and_what_no_member_signed() {
 #[test]
 fn attest_serves_its_window_and_no_price_of_the_future() {
     let l = the_epoch_table();
-    for (t0, ok) in [(5_999, false), (6_000, true), (6_999, true), (7_000, false)] {
+    // (The roll to 6,000 writes the window [5,000, 7,000): the new epoch and the one before it, docs/
+    // RESEARCH-COMMITTEE-ONCHAIN.md, section 10.)
+    for (t0, ok) in [(4_999, false), (5_000, true), (5_999, true), (6_000, true), (6_999, true), (7_000, false)] {
         let s = signed_prices(t0, &[(0, 80_000), (1, 80_000), (2, 80_000)]);
         let a = Attestation::of(&l.s, &MARKET, t0, 80_000, &[(0, s[0]), (1, s[1]), (2, s[2])]);
         assert_eq!(accepted(&attest_tx(&l, &a, t0 as u64, |_| {})), ok, "t0 {t0}");
@@ -341,10 +346,11 @@ fn attest_serves_its_window_and_no_price_of_the_future() {
 #[test]
 fn a_epoch_table_retires_a_window_after_its_end() {
     let l = the_epoch_table();
-    assert_eq!(l.s.retire_from(), 8_000);
-    must("at 8,000", &retire_tx(&l, 8_000, |_| {}));
-    refused("at 7,999", &retire_tx(&l, 7_999, |_| {}), 0);
-    refused("an output of the id", &retire_tx(&l, 8_000, |o| o.insert(0, out(1, epoch_table_spk(&l.s), bind(0, RID)))), 0);
+    // (A window of two epochs, [5,000, 7,000): it retires two epochs after its end, at nf + 3E.)
+    assert_eq!(l.s.retire_from(), 9_000);
+    must("at 9,000", &retire_tx(&l, 9_000, |_| {}));
+    refused("at 8,999", &retire_tx(&l, 8_999, |_| {}), 0);
+    refused("an output of the id", &retire_tx(&l, 9_000, |o| o.insert(0, out(1, epoch_table_spk(&l.s), bind(0, RID)))), 0);
 }
 
 #[test]

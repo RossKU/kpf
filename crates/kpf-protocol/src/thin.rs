@@ -1002,6 +1002,17 @@ pub const KIND_RESERVE_WITHDRAW: i64 = 5;
 /// the rule's.
 pub const DISPUTE_MIN: i64 = 600;
 
+/// `KpfStmtDisputePoint.P_PRICE`: the least age at which a disputed price point (an even point above 0 of kinds 2 to 4,
+/// the price of a row) lapses. A price is answered by the committee's price note, which its members write once they see
+/// the dispute; a row point, an end and the kinds 5 and up lapse at the dispute period. A number of the library, not of
+/// a pair (docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back").
+pub const P_PRICE: i64 = 1_800;
+
+/// Whether a disputed `point` of a statement of `kind` is a price point, which lapses at [`P_PRICE`] at the soonest.
+pub fn is_price_point(kind: i64, point: i64) -> bool {
+    (KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&kind) && point > 0 && point % 2 == 0
+}
+
 /// The members' grid (`KpfStmtState`, `KpfBiState`; review T31, the stop of step 1 settled): a statement's time is a
 /// multiple of it. Members sign the price of every such time (`member run --grid`, a divisor of it), so a disputed
 /// price is answered by a citation of the statement's own time, and a silence cannot be aimed at a time chosen off it.
@@ -1395,6 +1406,16 @@ pub struct Pointed {
 impl Pointed {
     pub fn hash(&self) -> [u8; 32] {
         blake2b(&[i9(11), p33(&self.st.hash()), p33(&self.disputer), i9(self.point)].concat())
+    }
+
+    /// How old the dispute is before anyone lapses it (`KpfStmtDisputePoint.lapse`): the dispute period, or
+    /// [`P_PRICE`] where that is longer and the point is a price point ([`is_price_point`]).
+    pub fn lapse_age(&self) -> i64 {
+        if is_price_point(self.st.kind, self.point) {
+            self.st.dispute_period.max(P_PRICE)
+        } else {
+            self.st.dispute_period
+        }
     }
 }
 

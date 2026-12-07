@@ -23,8 +23,10 @@ default library's `KpfPriceCite` (as `KpfStmtAnswerPrice`).
 **The argument `seed`** of `KpfStmtAnswerPrice` is dropped with the branch that read it (2.2: "drops the branches of
 kinds it does not take ... its reserve's seed"): 22 arguments where the paper's table said 23.
 
-**Ends** as `KpfStmtAnswerPrice`. A point nobody answers lapses (`KpfStmtDisputePoint.lapse`): both bonds back and the position as
-bound, its stater's side cooldown written (the committee's limit, section 8 and review U2).
+**Ends** as `KpfStmtAnswerPrice`. A point nobody answers lapses (`KpfStmtDisputePoint.lapse`), a price point no sooner than
+`P_PRICE` (1,800 DAA) after its dispute where that is longer than the period (`KpfStmtDisputePoint.md`, "The lapse of a
+price point"): both bonds back and the position as bound, its stater's side cooldown written (the committee's limit,
+section 8 and review U2).
 
 **Sizes.** 1,686 bytes compiled (1,599 before E5; estimate 1,600; the same after IR4-4, its bytes new); its fee twin
 `KpfBiAnswerPriceHoldingFee` 1,687 (1,600; the same after IR4-4). An answer with its citation is 8,076 bytes (`bilateral_step2`; 7,989 when the form was built, the script 87

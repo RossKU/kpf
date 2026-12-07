@@ -87,12 +87,13 @@ signers need a member to be a pool (stage 2) or one aggregated proof in place of
 | `topUp(i, amount)` | anyone | a taken member's weight grows by `amount` (at least 1 KAS), as the value |
 | `leave(i, s)` | the member's key | the member is empty; its stake leaves as a `KpfExit` released at `from + E + U` |
 | `forfeit(i, market, t0, p1, s1, p2, s2)` | anyone | member i's key signed two different prices for one time of one market: the member is empty, a tenth of its stake is the sender's, the rest is burned. No rest is needed |
-| `roll(m)` | anyone | `m >= 1`, `tx.daa >= from + mE`: the epoch moves to `from + mE`; `tickets` epoch tables of that epoch are written with the member table as it stands, each holding `ticketValue`; the sum of the weights is at least `minTotal` and at most the committee's value |
+| `roll(m)` | anyone | `m >= 1`, `tx.daa >= from + mE`: the epoch moves to `nf = from + mE`; `tickets` epoch tables are written with the member table as it stands, each holding `ticketValue`, their window `[nf - E, nf + E)`, the new epoch and the one before it (so a roll that jumps past a time's epoch still serves that time; `docs/RESEARCH-COMMITTEE-ONCHAIN.md`, "As built, P_PRICE and the roll one epoch back"); the sum of the weights is at least `minTotal` and at most the committee's value |
 
 `join`, `topUp` and `leave` need the committee UTXO to be 20 DAA old; `roll` does not, so after every change there are
 20 blocks in which only a roll can spend the committee and nobody keeps an epoch from starting by respending it on every
 block (C1-F5). A change of the member table takes effect with the next `roll`: the epoch tables of an epoch are copies of the table at its
-start. A member that left or was outbid during an epoch can sign until that epoch ends, which is why its release is
+start, and serve the epoch before it too: a member that joined during an epoch signs that epoch's times by the next roll's
+tables, its stake under the committee all the while. A member that left or was outbid during an epoch can sign until that epoch ends, which is why its release is
 `from + E + U`: its stake stays under the committee's id for U after its last valid signed price (U must exceed the time a verdict takes,
 stage 2). **KpfExit** is that stake on its way out, a UTXO of its own under the committee's id: `withdraw()`, anyone, once
 `tx.daa >= release`, pays the amount to its key; `forfeit(...)`, anyone, before that, slashes it by the same proof as
@@ -123,8 +124,8 @@ the committee's genesis outpoint and value, and the wallet recomputes the id fro
 
 **If nobody rolls**, no epoch table covers the present and no price can be attested: every market of the committee is closed
 until someone rolls. That is the fail-closed rule. A roll is one transaction an epoch, and its author funds the
-epoch tables (`tickets x ticketValue`, 4 KAS on the defaults), which whoever retires them an epoch after their window
-takes back. An epoch table holds at least 1 KAS: an output under a covenant id costs about 4 x 10^12 / value grams of
+epoch tables (`tickets x ticketValue`, 4 KAS on the defaults), which whoever retires them a window after it (`until +
+(until - from)`: two epochs, at `nf + 3E`, since the window is two epochs long) takes back. An epoch table holds at least 1 KAS: an output under a covenant id costs about 4 x 10^12 / value grams of
 storage mass, and four epoch tables of 0.2 KAS were a roll no block could hold (live run 3).
 
 ## 3. Markets, orders and pairs

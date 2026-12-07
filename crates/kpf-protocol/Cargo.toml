@@ -546,3 +546,7 @@ path = "tests/auditIR9_exposure.rs"
 [[test]]
 name = "post_engine"
 path = "tests/post_engine.rs"
+
+[[test]]
+name = "auditPP_price_lapse"
+path = "tests/auditPP_price_lapse.rs"

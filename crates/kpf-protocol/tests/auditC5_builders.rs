@@ -447,7 +447,7 @@ fn c5_holds_a_charge_leaves_only_with_its_own_stake() {
     let has = |n: &[u8]| cr.windows(n.len()).any(|x| x == n);
     let le2 = |v: usize| vec![0x02, v as u8, (v >> 8) as u8];
     let (rl, el) = (CObj::Committee(held.s).redeem().len(), CObj::Exit(exit.s).redeem().len());
-    assert_eq!((rl, el), (17_417, 4_639));
+    assert_eq!((rl, el), (17_421, 4_639));
     assert!(has(&le2(rl)) || has(&le2(318 + rl)), "the committee's length is in the charge's script");
     assert!(has(&le2(el)) || has(&le2(318 + el)), "the exit's length is in the charge's script");
     for (what, sg) in [("committee slash", &slash_sg), ("committee clear", &clear_sg), ("exit clear", &xclear_sg)] {

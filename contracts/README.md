@@ -68,7 +68,7 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   the library: the library's scripts take a price from the committee (`KpfPriceWrite`, `KpfPriceWriteExpiry` and the
   scripts that pay the fees are held to the epoch table's template, its compiled script).
   - `committee/KpfCommittee.sil` holds the stake of the members who sign prices, and writes the epoch
-    tables.
+    tables. A roll writes tables that serve the new epoch and the one before it (`[nf - E, nf + E)`).
   - `committee/KpfEpochTable.sil` is one epoch's copy of the member table, which verifies a signed
     price.
   - `committee/KpfExit.sil` is the stake of a member that left or was outbid, on its way out.
@@ -271,7 +271,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfStmtAnswerWithdrawTwoLegs.sil` | 3,933 | KpfStmtAnswerWithdrawTwoLegs answers a withdrawal (kind 1 of KpfStmtState) by the committee's prices. |
 | `KpfStmtApply.sil` | 1,579 | KpfStmtApply applies a statement that nobody disputed within the position's dispute period (see KpfStmtState). |
 | `KpfStmtDispute.sil` | 1,339 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
-| `KpfStmtDisputePoint.sil` | 2,763 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
+| `KpfStmtDisputePoint.sil` | 2,803 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
 | `KpfStmtState.sil` | 2,023 | KpfStmtState states a change of an object, with a bond. |
 | `KpfStmtVoid.sil` | 1,643 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
 | `KpfStmtVoidWrongKind.sil` | 844 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |

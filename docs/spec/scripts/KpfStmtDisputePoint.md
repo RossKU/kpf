@@ -126,6 +126,38 @@ stater's part at the last output (`m`), the burn script (`BURN`) at the one befo
 rest of the bond, and whoever dismissed it at `m - 2` where a quarter is 0.1 KAS or more. The copy
 gains its fee alone (2,716 to 2,763 bytes, with `KpfStmtVoid`'s change below).
 
+### The lapse of a price point: `P_PRICE`
+
+`lapse` asks the dispute to be a dispute period old, and a price point (an even point above 0 of kinds 2 to 4, the
+price of row i: answered by `KpfStmtAnswerPrice` or a `KpfBiAnswerPrice*` twin, from the committee's price note) to be
+`max(disputePeriod, P_PRICE)` old. `P_PRICE` is a number of the library, 1,800 DAA, not a pair's: the founder decided that
+windows are the library's (`docs/DESIGN-RESERVE-SOUND.md`, 5.1). Why: a row and an end are answered by anyone from the
+statement alone, at once; a price is answered only once members holding the quorum have posted their signed prices on
+chain and someone has written the note from them (`docs/RESEARCH-COMMITTEE-ONCHAIN.md`, section 3: about 38 s where the
+members listen, about 69 s where one polls, against 60 s of a period of 600). A row point, an end and the kinds 5 and up
+lapse at the period, as before; the time to dispute is the period, so an undisputed statement applies as fast as before.
+
+What counts a statement's life from the period still holds. A dispute that lapses landed no later than `t0 + maxDelay +
+disputePeriod` (`lapse` reads it), so the latest lapse is `t0 + maxDelay + P + max(P, P_PRICE)`. The stater's next
+statement is no earlier than the time its statement wrote, `t0 + 2 (maxDelay + 2P) + 1` (`KpfBiState`,
+`KpfBiStateBehind`, `KpfBiStateLegsBehind`). Where `P >= P_PRICE` the latest lapse is `maxDelay + 2P` after `t0`, as
+before. Where `P < P_PRICE` it is `maxDelay + P + P_PRICE <= maxDelay + 4P`, since every period a match writes is 600 or
+more (`DISPUTE_MIN` of `KpfOrderMatch*`) and `3 x 600 = P_PRICE`; and that is below `2 maxDelay + 4P + 1`. So the position
+comes back before its stater may state again, and the stater's next statement is when it was (`t0 + 2,601` at the tool's
+terms; the latest lapse `t0 + 2,500`; tight at a period of 600 and a max delay of 0, `t0 + 2,400` against `t0 + 2,401`).
+The late void's window (`KpfStmtVoid`, `2 (maxDelay + 2P)`) counts the statement's landing, not a lapse. A statement
+that stands again after a right answer is applied a period after the answer, or at once where the answer landed after the
+last time to dispute (`KpfStmtApply`, as before).
+
+What the longer lapse costs. A price nobody answers holds its position up to `t0 + maxDelay + P + P_PRICE` (`t0 + 2,500`)
+in place of `t0 + maxDelay + 2P` (`t0 + 1,300`): the other side cannot state on it meanwhile. It holds no right statement
+longer where members answer: the answer lands when the note does, and the statement standing again is applied a period
+after it; before, an answer later than the period could be raced by the disputer's own lapse, after which the stater
+stated again no sooner than its time. The 171-byte family's kinds 2 to 4 (`KpfStmtState` on 138 bytes) wait the same; no
+command makes or works an object of it.
+
+Tests: `crates/kpf-protocol/tests/auditPP_price_lapse.rs`. History: 2,763 to 2,803 bytes (7 December 2026).
+
 ## KpfStmtVoid
 
 A statement that landed before its time or more than its max delay after it is ended by anyone: the

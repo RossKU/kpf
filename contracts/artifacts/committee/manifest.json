@@ -3,23 +3,23 @@
   "contracts": {
     "KpfCharge": {
       "artifact": "KpfCharge.json",
-      "artifact_sha256": "e32b2875bd061feb5c35de84b5793c3432bdf22b3c1c21e73a105faba2849b5a",
+      "artifact_sha256": "65ebc006e7759aca72ec4fe65bc4301cd5f59ee0347905006d4dc448ad32b6bb",
       "prefix_len": 1,
       "source": "contracts/committee/KpfCharge.sil",
       "source_sha256": "c9363598a8feaeded72dd83d3b068ec85bb1ebdb823698391ada6edaedf37bec",
       "state_len": 284,
       "suffix_len": 1534,
-      "template_hash": "1a74c3050d171a2fe074e0ac6de87fa3f20be56fd3b5d751e4d60cda6f18747c"
+      "template_hash": "fac3e326e95610d9480b3ab497f05ef02f34caf1cb3f43365f5dac99ba92a648"
     },
     "KpfCommittee": {
       "artifact": "KpfCommittee.json",
-      "artifact_sha256": "9815bcca50b566e1641a561d2ecc1481e2fe0ed98ed7e32715a5016d18a3a9f8",
+      "artifact_sha256": "997455cad12cff4c940db254d63d8024a0f056ecf4830363ee7126bfaedfc994",
       "prefix_len": 1,
       "source": "contracts/committee/KpfCommittee.sil",
-      "source_sha256": "c1807d9838592e91532c62f7cc8da59b8e2bb3d744c99350cb1aaf06cb93b4fc",
+      "source_sha256": "f0e8747927024cf801960602e503a1942266ec5ea60c68aaa4e3e0d658732297",
       "state_len": 1274,
-      "suffix_len": 16142,
-      "template_hash": "4be7e7988db50e3b6182a276cab223df1bb444da1d734ed8733565c22bf78d98"
+      "suffix_len": 16146,
+      "template_hash": "bdc57bb66edb78848bc1053537b192ef0dc298813dd38f5b697d2f2d2b87ab46"
     },
     "KpfEpochTable": {
       "artifact": "KpfEpochTable.json",
@@ -33,18 +33,18 @@
     },
     "KpfExit": {
       "artifact": "KpfExit.json",
-      "artifact_sha256": "72435401dbf0ae105ac6e7b63862deb3f4bfd331e3ba85e4f423247de8876c58",
+      "artifact_sha256": "4635dd8e95880b46dd6820b25d5fab9961b8a3540e78e19b6f4aaf481442bd0c",
       "prefix_len": 1,
       "source": "contracts/committee/KpfExit.sil",
       "source_sha256": "19089c46aac681f659b542f3da37134f5c72a756433526186dd59ab7e6e9f174",
       "state_len": 191,
       "suffix_len": 4447,
-      "template_hash": "7bb285e578c1dadd7323fa9f52219ef7073d79450c417aca553d84be62412fe1"
+      "template_hash": "f839d3ca56577c61c72643a26d93bd2d27111f54bebc69b93335d73cbd1d4fae"
     }
   },
   "format": "kpf-artifacts/committee-1",
   "lengths": {
-    "committee": 17417,
+    "committee": 17421,
     "exit": 4639
   },
   "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",

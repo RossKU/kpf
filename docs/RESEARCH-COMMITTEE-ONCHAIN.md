@@ -332,6 +332,8 @@ q need not be 1: half of it already brings the break-even from 0.9999 to 0.91.
 
 ### 7.1 Scripts
 
+Built, both recommended changes, and measured: section 9 (2,803 and 17,421 bytes).
+
 | Script | Change | Bytes, my reading | Four times | Needed for form P? |
 |---|---|---|---|---|
 | none | form P needs no script | 0 | 0 | |
@@ -508,7 +510,9 @@ for a role, and no message passes off chain.
 - f. **The epoch table of t0's epoch**: an `--epoch-table FILE` covering t0, else the table of t0's epoch by the same
   members, looked for at the node (a roll copies the committee's member table into its tables, so the table of another
   epoch of an unchanged committee is the given table from another `from`; it is held to the node by its address and the
-  committee's id). After members change, the newer table's file is given.
+  committee's id). Since the roll reaches one epoch back (section 10), a roll to `nf` writes tables of `[nf - E, nf + E)`:
+  the rolls whose windows hold t0 are those to its epoch and to the next, and both are looked for. After members change,
+  the newer table's file is given.
 - g. **A member's roll** needs the committee's file (`--committee`). Where another member's loop rolled first, the file's
   committee rolled by some epochs is found at the node and taken; after a join, a leave or a forfeit, the newest file is
   needed. One market a `member run` process, as before: several records of one round are of several times.
@@ -557,11 +561,9 @@ subscription per position; no stream of the node's transactions.
 
 - **Run W3 on testnet-10** with posts: seconds from the dispute to the last post of the quorum, to the note, to the
   answer; prices answered in time out of those disputed; members' post fees a day. Nothing here was run on a node.
-- **The script changes** (another engineer, in parallel): `P_PRICE` (a disputed price point lapses at `max(period,
-  P_PRICE)`) and the roll whose tables reach one epoch back. Until they land, the answer must land within the pair's
-  dispute period after the dispute (60 s at 600 DAA), and a roll that jumps past an epoch leaves its times unanswerable
-  for good (members' loops rolling each epoch close it while they run). `KEEP_DAA` (3,000) stays above a dispute's last
-  answer with `P_PRICE` of 1,800 (2,500 DAA).
+- **The script changes**, `P_PRICE` (a disputed price point lapses at `max(period, P_PRICE)`) and the roll whose tables
+  reach one epoch back, are merged from branch `par/lib` (section 10); the tool follows them (9.7). `KEEP_DAA` (3,000)
+  stays above a dispute's last answer with `P_PRICE` of 1,800 (2,500 DAA).
 
 ### 9.6 For the founder to decide
 
@@ -573,3 +575,198 @@ subscription per position; no stream of the node's transactions.
    measures what members pay.
 3. **A member's roll needs the committee's newest file** after a join, a leave or a forfeit (rolls by other members are
    followed). Recommended: accept on testnet-10; before mainnet, a reader that follows the committee's output itself.
+
+### 9.7 The tool after the merge of `par/lib` (section 10)
+
+1. **The loops lapse a disputed point at `Pointed::lapse_age()`**, the period or `P_PRICE` where a price point waits
+   longer, everywhere they lapse it or bound an answer: `bwatch.rs` `lapse_at` (the drawn time within a period after that
+   age) and the 183 form's round, `bwatch_either.rs` (the lapse, the alarms' "unanswered by", the retry), the listening
+   loop's deadlines (`plan_of`), every answer's send bound (`Bound::Before(landing + lapse_age)`: the loops' and
+   `statement answer` of both forms), the posts pass and a member's answer window (a price is posted for until it may
+   lapse). `statement lapse` refuses a point younger than its age where the present is known (`--daa` or the node),
+   and says from when it may lapse; the builder sends that age (section 10.1).
+2. **The epoch bound**, the founder's decision: `committee create` refuses an epoch below 2,500 DAA (`entrance::EPOCH_LEAST`:
+   a max delay of 100, a period of 600 and `P_PRICE` of 1,800). Every command that makes or takes a pair's terms (`order
+   place` and `buy`/`sell` of both forms, the hand-over and the taking of an offered side of both forms) warns where
+   `maxDelay + P + max(P, P_PRICE)` passes the committee's epoch: the market file's committee where it says one, else
+   against the least epoch a committee is made with.
+3. **Tests**: `par_tool_cli` (`p_price_the_lapse_of_a_price_point_waits_and_a_row_does_not`: refused at the period and a
+   DAA before `P_PRICE`, built at it, a row at the period; `the_epoch_bound_refused_at_creation_and_warned_at_the_terms`:
+   2,400 refused, 2,500 taken, an order of a period of 1,200 on a committee of 3,000 warned, one of 600 not); the lapse
+   of a price point by the loops waits `P_PRICE` in `par_tool_cli` (items 6 and 14), `either_watch_cli` (not at 32,829,
+   by 33,430) and `posts_cli` (not at 35,329, by 35,931); the member's roll writes the two-epoch window
+   (`posts_cli`).
+
+## 10. As built, P_PRICE and the roll one epoch back
+
+Status: built on branch `par/lib` from `944c2ef` (7 December 2026), the two script changes of section 7.1, which the
+founder accepted (section 8, questions 3 and 4). Scripts, their Rust model and builders, the pinned artifacts and engine
+tests only. The tool side (members posting their kept signed prices on a dispute, section 7.2) is another branch's.
+Nothing was sent to a node. Marks as above; sizes measured (m) by `kpf-artifacts write`.
+
+### 10.1 What changed
+
+| Script | Change | Bytes before | After | My reading (section 7.1) | Four times |
+|---|---|---|---|---|---|
+| `KpfStmtDisputePoint` | `P_PRICE = 1800`, a constant of the script; `lapse` asks `int(ageb) >= max(disputePeriod, P_PRICE)` of a point of kind 2, 3 or 4 that is even and above 0, and `>= disputePeriod` of every other | 2,763 | **2,803** (+40) | +25 | +100 |
+| `KpfCommittee` | `roll` writes each epoch table with `from = nf - E` (was `nf`), `until = nf + E` as before | 17,417 | **17,421** (+4) | +15 | +60 |
+| `KpfExit`, `KpfCharge` | sources unchanged; recompiled by the generator, because `KpfCharge` holds the committee's length and `KpfExit` pins the charge's template | 4,639 (the exit) | the same lengths, new templates | | |
+| `KpfEpochTable` | unchanged: `retire` at `until + (until - from)`, so at `nf + 3E` with the wider window | | | | |
+
+Both came in below the four-times plan: the first 1.6 times my reading, the second a quarter of it (m). No op limit or
+stack depth was near a bound in the engine runs.
+
+The Rust side follows the scripts: `thin::P_PRICE` (1,800), `thin::is_price_point(kind, point)`, `Pointed::lapse_age()`
+(the period, or `P_PRICE` where a price point waits longer); `thin_build::point_lapse` sends that age (its `ageb` and
+the object's sequence); `Committee::roll` returns the table of the window `[nf - E, nf + E)`.
+One line of the tool follows: `committee roll` prints the epoch it rolls to and, beside it, the window its tables serve
+(`ccmds.rs`; it printed the table's window as the epoch, which `auditC3_cli` reads).
+
+### 10.2 Choices, where the page or the brief left one open (the code is the fact)
+
+1. **Which scripts lapse a disputed point.** `KpfStmtDisputePoint.lapse` alone for kinds 2 to 4: it serves the 183 form
+   (`KpfBiState`, kinds 2 to 4) and the 249 form (`KpfBiStateBehind`, `KpfBiStateLegsBehind`, kinds 3 and 4); no
+   `KpfBi*` answer, behind or legs script lapses anything, and each takes any age (`require(int(ageb) >= 0)`).
+   `KpfStmtDispute.lapse` (a withdrawal of kind 1 disputed whole) is left as it is: only `KpfStmtState`'s kind 1 on the
+   171 family's objects reaches it, it is not a point, and no live form states kind 1. `KpfObject` is unchanged: it holds
+   its input to the age the operation says (`this.ageDaa >= age`), whatever the operation asks.
+2. **An even point beyond the trace** waits `P_PRICE` too: `lapse` reads no trace. Anyone answers it RIGHT at once
+   (`KpfStmtAnswerRow`), so no member is asked and nobody holds a position by it.
+3. **The 171 family's kinds 2 to 4** (`KpfStmtState` on 138 bytes) wait `P_PRICE` too: one shared script. No command makes
+   or works an object of that family, so its own timings (a reserve's `called + maxDelay + 3P`, `KpfRes*`) were not
+   proved again.
+4. **A pair whose period is above `P_PRICE`** keeps its period for every point (the `max`).
+5. **The retire time** stays `KpfEpochTable`'s rule, `nf + 3E`, as the page said. Bringing it to `nf + 2E` would change
+   the epoch table's template, which `KpfPriceWrite`, `KpfPriceWriteExpiry` and `KpfFeePay` pin: every library script that
+   pins it. Not done; the cost is one more roll's four tables standing (4 KAS) until anyone retires them.
+6. **No new check in `roll`** that `nf - E >= 0`: `attest` asks `t0 >= 0` anyway.
+
+### 10.3 Why what counts a statement's life from the period still holds
+
+- **The stater's next statement** (`KpfBiState.sil` 233, `KpfBiStateBehind.sil` 278, `KpfBiStateLegsBehind.sil` 283:
+  the position the statement binds carries the stater's time `t0 + 2 (maxDelay + 2P) + 1`). A dispute that lapses landed
+  no later than `t0 + maxDelay + P` (`lapse` reads it; a later one is dismissed), so a lapse can be sent at the latest from
+  `t0 + maxDelay + P + max(P, P_PRICE)`. With `P >= P_PRICE` that is `maxDelay + 2P` after `t0`, as before. With `P <
+  P_PRICE` it is `maxDelay + P + P_PRICE <= maxDelay + 4P`, because every period a match writes is 600 or more
+  (`DISPUTE_MIN` of `KpfOrderMatch*`) and `3 x 600 = P_PRICE`; and `maxDelay + 4P < 2 maxDelay + 4P + 1`. So the position
+  is back before its stater may state again, and the stater states again when it did: `t0 + 2,601` at the tool's terms
+  (the first grid time `t0 + 2,700`), against a latest lapse of `t0 + 2,500`. Tight at a period of 600 and a max delay of
+  0: `t0 + 2,400` against `t0 + 2,401` (c, and `pp4`). A position of a period below 600, which only a hand writes, would
+  come back after its stater's time.
+- **The late void's refund window** (`KpfStmtVoid`, `2 (maxDelay + 2P)` after `t0`) counts the statement's landing, not a
+  lapse: unchanged.
+- **An undisputed statement** applies at an age of the period (`KpfStmtApply`, unchanged): as fast as before (`pp3`).
+- **A statement that stands again** after a right answer applies a period after the answer, or at once where the answer
+  landed after the last time to dispute (`KpfStmtApply`): unchanged.
+- **The other side** cannot state on a position a dispute holds: a price nobody answers holds it up to `t0 + 2,500` in
+  place of `t0 + 1,300` at the tool's terms. That is the cost the page named (section 3), no more.
+
+### 10.4 The griefer, and the answer on arrival
+
+Where members answer, a griefer holds a right statement no longer than before: the answer lands when the note does,
+and the statement, standing again, applies a period after it. Before, where the answer came later than the period (a
+polling member: about 69 s against 60 s), the disputer could lapse its own dispute first, both bonds back, and the stater
+stated again no sooner than its time (`t0 + 2,601`). Now that lapse is refused until `P_PRICE`, the late answer lands,
+and the griefer loses half its bond. Measured in `pp5`: B's right liquidation of A, its price disputed by another key,
+the lapse at the period refused; answered RIGHT 80 DAA after the dispute, applied at `t0 + 700`; a second dispute, of an
+even point beyond the trace, answered RIGHT by anyone at once.
+
+Where members do not answer, the cost is the one section 3 names, and no new kind of it. A price nobody answers holds
+the position until `t0 + 2,500` in place of `t0 + 1,300` (c, at the tool's terms), so a side that disputes the price of
+its own statement by another key holds the other side's statement (a liquidation of it) up to 2,500 DAA of each 2,601
+(its next statement waits for its time) in place of 1,300; the other side's loop lapses it as soon as it may and states
+in the gap. A right liquidation that a silent committee leaves unanswered was never applied before either: disputed
+again at every statement, it lapses every time (`bilateral_step2.rs`, `two2_silence`; section 8 of
+`docs/DESIGN-BILATERAL-STEP2.md`).
+
+### 10.5 The roll one epoch back: the bound, the joiner, two prices across two tables
+
+**The bound.** A roll to `nf` needs `tx.daa >= nf`. A time `t0` of the epoch `[e, e + E)` has its last answer at `t0 +
+maxDelay + P + max(P, P_PRICE)`, 2,500 DAA after it at the tool's terms (100, 600). While that is at most an epoch (E is
+3,000 on testnet-10: 500 DAA to spare), every roll before the last answer goes to `e` or `e + E`, never past them, and
+the tables of either serve `t0` (`[e - E, e + E)`, `[e, e + 2E)`) and retire at `e + 3E` or later, after the last answer.
+So a roll at the first dispute is enough, whoever sends it, and a jump never leaves a time unanswerable (`pp7`, and
+`pp11` over every grid time of three epochs, every staleness of the committee from one to three epochs, every roll
+before the last answer). The scripts do not hold the bound: the committee knows no pair's terms. It fails for a pair of
+a period above 1,100 at a max delay of 100 (`100 + P + 1,800 > 3,000`), or for a committee of an epoch below 2,500.
+
+**A member that joined between the two epochs** (after the roll to `nf - E`, before the roll to `nf`) is in the roll to
+`nf`'s tables, which serve `[nf - E, nf)` too. So it signs the times of an epoch whose tables it is not in, even times
+before it joined; its stake is under the committee all the while, and answers: two prices of one such time forfeit it
+(`KpfCommittee.forfeit`, which reads the committee's table, not a table's), one price of it is charged
+(`KpfCommittee.charge`) (`pp9`). A member that left or was outbid can sign as before: the window reaches back, not
+forward, so its last time is the end of the epoch it left in, and its exit's release (`from + E + U`) still comes `U`
+after it.
+
+**Two prices of one time across two tables.** A time of `[nf - E, nf)` is served by the roll to `nf - E`'s tables and the
+roll to `nf`'s. A member in both that signs it twice, at two prices, is forfeited by the two signatures, which name the
+committee and the time, not a table (`pp10`: two notes of one time at 10 and 11 KAS taken, the member emptied). New, and
+not a forfeit: where the two tables' members differ, a quorum of the later table may sign a time of the earlier epoch at
+a price that no member of the earlier table signed, with no member signing twice. That is a false price by a quorum,
+which is chargeable (`charge`, the judge), as a false price within one epoch is today; before, one time had one table's
+members.
+
+### 10.6 Pins moved
+
+| Pinned | Before | After |
+|---|---|---|
+| `contracts/artifacts/manifest.json` (the 18 shared scripts', `DEFAULT_MANIFEST` of `either_engine.rs`) | `40f188d6…55eb` | `11a84c86…bf50` |
+| `contracts/artifacts/SHA256SUMS` | `797124f9…4376` | `d875fdfd…d462` |
+| `contracts/artifacts/KpfStmtDisputePoint.json` | `82e73c41…b05e` | `1e0c9ff0…ec53` |
+| `contracts/artifacts/committee/manifest.json` | `ecf155f3…f6a4` | `f7a67f79…5746` |
+| `contracts/artifacts/committee/SHA256SUMS` | `1a6b4099…b57f` | `e9eecd12…a588` |
+| `KpfCommittee`'s template (its `template_hash`) | `4be7e798…8d98` | `bdc57bb6…ab46` |
+| `KpfExit`'s template | `7bb285e5…2fe1` | `f839d3ca…4fae` |
+| `KpfCharge`'s template | `1a74c305…747c` | `fac3e326…a648` |
+| The library of the live forms: its first 94 scripts' code (`LIB_94`) | `f85c4f86…a7ea` | `91f939ef…1aa5` |
+| all 122 (`LIB_122`) | `c067902c…05ba` | `f50d5215…580c` |
+| its genesis of one copy each at 11 KAS (`LIB_GENESIS`) | `71293c39…8e13` | `b9b2c3f7…41c0` |
+| its genesis's mass | 11,663 bytes, storage 476,328 | the same |
+| a registry of four anchors of it (`REGISTRY_GENESIS`) | `481e2747…d966` | `26e367d2…ddf2` |
+| the 183 manifest, the 249 manifest, the 171 family's manifest, `KpfEpochTable`'s template | `261e59ce…`, `dbd7d9d7…`, `c13cce4d…`, `a9f78799…` | the same |
+| the committee's length in `auditC5_builders.rs` and `kpf-tests`' `auditC5_tests.rs` | 17,417 | 17,421 |
+| `KpfStmtDisputePoint`'s size in `auditT1_builders.rs` (five tests of the feature `legacy`) | 2,763 | 2,803 |
+
+So this is a new library (its genesis id) and a new committee (its script, and so its id from any genesis): a library
+or a committee made before does not pass `bilateral_lib_check` or `committee check` with this build.
+
+### 10.7 Tests
+
+`crates/kpf-protocol/tests/auditPP_price_lapse.rs`, eleven tests in the engine (`CARGO_BUILD_JOBS=2 cargo test --jobs 2
+-p kpf-protocol --test auditPP_price_lapse`):
+
+| Test | What it holds |
+|---|---|
+| `pp1` | A price point of a withdrawal, a liquidation and a close (183 bytes) lapses at `P_PRICE`; told the period or `P_PRICE - 1`, the script refuses it; told `P_PRICE` and spent younger, `KpfObject` refuses it |
+| `pp2` | Their row point and end lapse at the period; every kind 2 to 15 but 6 at points 0 to 5, at periods 600 and 2,000: the wait is `max(P, P_PRICE)` for even points above 0 of kinds 2 to 4 and the period for every other |
+| `pp3` | An undisputed statement applies at the period, not a DAA sooner |
+| `pp4` | The stater's next statement: lapsed from the last time to dispute, the position back by `t0 + 2,500` with the time `t0 + 2,601`; a statement of `t0 + 2,600` refused, of `t0 + 2,700` taken; the inequality over the periods a match writes and the max delays, tight at 600 and 0 |
+| `pp5` | The griefer of a right liquidation: the lapse at the period refused, answered RIGHT on arrival, applied a period after; an even point beyond the trace answered RIGHT by anyone |
+| `pp6` | The same on 249 bytes (`KpfBiStateBehind`): price at `P_PRICE`, row at the period, the stater again at its time |
+| `pp7` | A roll of one epoch serves `[nf - E, nf + E)`; one that jumps an epoch nobody rolled serves it; two epochs back and after the window refused, by the model and by the epoch table's script; a roll writing the new epoch's window alone refused by the committee |
+| `pp8` | The tables retire at `nf + 3E`, not a DAA sooner |
+| `pp9` | A member that joined between the epochs signs a time of the earlier one beside the new table, not beside the old; forfeited by two prices of it, charged for one |
+| `pp10` | Two prices of one time across the two tables: two notes taken, the member forfeited; one price twice no proof |
+| `pp11` | The bound over three epochs of grid times, committees one to three epochs stale, every roll before the last answer |
+
+Tests changed for the new numbers, not their meaning: `either_engine.rs` (the pins above), `auditC5_builders.rs` and
+`kpf-tests`' `auditC5_tests.rs` (the committee's length, and a retire at the new time), `auditT1_builders.rs` (the size,
+feature `legacy`); in `kpf-tests`, the kit's roll (`committeekit/mod.rs`) writes the window, `committee_members_tests.rs`
+reads it (the times served, from the epoch before; the retire at `nf + 3E`; a table of the new epoch alone refused) and
+`auditC2_tests.rs` retires at the new time.
+
+Default run (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`): 1,014 passed, 0 failed, in 127 binaries (1,003 at
+`944c2ef`); `kpf-artifacts check`: the pinned artifacts match a fresh compile.
+
+### 10.8 Not done, and for the tool's branch
+
+- **The loops' lapse time** (done on `par/post`, section 9.7). The tool's loops lapsed a disputed point a dispute
+  period after its dispute (`bwatch.rs` `lapse_at` and the round's check; `bwatch_either.rs`; `statement lapse`; and an
+  answer was signed to land before `obj.daa + dispute_period`, in `statement answer` and the loops). For a price point
+  they must wait `Pointed::lapse_age()`: until they did, a loop sent a price point's lapse from the period on, the node
+  refused it until `P_PRICE`, and the round alarmed. The builder already sends the right age. Not changed on this branch:
+  the tool was the other branch's.
+- **A new committee and library on testnet-10.** Neither is made here (no node).
+- **The bound in the tool** (done on `par/post`, section 9.7, as the founder decided). Recommended: `committee create`
+  refuses an epoch below `maxDelay + P + max(P, P_PRICE)` of the tool's terms (2,500), and a pair's terms above it are
+  told.
