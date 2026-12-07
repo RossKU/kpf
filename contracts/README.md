@@ -26,11 +26,13 @@ two forms, and a third family is legacy, each script once under "Map":
   newcomer in the position, each leg's floor kept in its reserve, a side behind entering only through its own order
   that stood a minute in the clear (the exposure rule: its terms whole at its placement, its take 600 DAA after it
   landed and 20 after its reserve did, asking the maintenance of counter margin and no more, and firm: cancelled no
-  sooner than 1,200 DAA after it landed, its reserve shown), and a reserve that cannot pay in full: called, each note
+  sooner than 1,200 DAA after it landed, its reserve shown, in a copy of its book's match beside a copy of the take,
+  and refunded by anyone at its expiry on the same terms; the match spends a copy of each script it runs only where
+  that copy stood 20 DAA unspent, as the reserve), and a reserve that cannot pay in full: called, each note
   paid its floor, its positions closed by anyone, its claims paid the same multiple of their floors
   (`docs/DESIGN-RESERVE-EITHER-SIDE.md`, section 9 and its "As built" sections; `docs/DESIGN-RESERVE-SOUND.md`, "As
   built, rebuild D"; `docs/RESEARCH-RESERVE-EXPOSURE.md`, "As built, the exposure rule" and "As built, the corrections
-  of review IR9"; `KpfResTakeHandOver` is in `legacy/`).
+  of review IR9" and "... of review IR10"; `KpfResTakeHandOver` is in `legacy/`).
 - **The 171-byte family, in `legacy/backed/`** (moved there on 7 December 2026 by the founder's decision, ahead of
   porting its features to the form of 249 bytes), in which side A is always the side in the position and side B
   always the side behind a reserve: its positions (`KpfBacked*` but `KpfBackedDeposit`), its reserves (`KpfRes*`
@@ -53,9 +55,10 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   operation's script under one covenant id.
   - The library of a bilateral registry (`library create --form bilateral`) is the 75 operations every library
     wrote first (the 18 of no one family and the 171-byte family's 57), the 19 of both margins in the position and
-    the 28 of a switch a side: 122, with a second copy each of `KpfPriceCite`, `KpfResTakeLeg` and
-    `KpfResTakeLegFee` (125 outputs, 12 KAS a copy). It is byte for byte the library it was before the 171-byte
-    family moved: a library is its genesis, and one without the 57 would be another library. No command spends them.
+    the 28 of a switch a side: 122, with a second copy each of `KpfPriceCite` and of the four scripts a match of a
+    side behind runs, `KpfOrderMatchBehind`, `KpfResTakeLeg`, `KpfOrderMatchBehindFee` and `KpfResTakeLegFee`, and
+    three more of each of `KpfStmtDisputePoint` and `KpfBiState` (133 outputs, 12 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
+    a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
     was the 171-byte family's: `library create` with no form is refused.
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,

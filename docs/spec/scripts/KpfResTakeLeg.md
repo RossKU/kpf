@@ -40,8 +40,9 @@ which every order accepts unless it says otherwise, so that the orders standing 
 twice the floor's rate, as first built, let an owner shut every standing order out by one basis point). The reserve's
 own output stood `QUIET` (20 DAA) unspent: the lock time is at least `OpTxInputDaaScore(k) + 20` (the jam). The three
 numbers are the library's, the same for every market. The order's terms are shown whole at its placement
-(`KpfOrderPlaceBehind`), and its owner cancels it no sooner than 1,200 DAA after it landed (`KpfOrderCancelBehind`: the
-firm order). So a reserve pays only at its own limit, after that limit stood a minute where anyone could take it first
+(`KpfOrderPlaceBehind`), and its owner cancels it no sooner than 1,200 DAA after it landed (the firm order:
+`KpfOrderMatchBehind.end`, beside a copy of this script, each copy 40 DAA unspent; review IR10-1). The match holds
+this script's copy, as its own, to the reserve's quiet (review IR10-1). So a reserve pays only at its own limit, after that limit stood a minute where anyone could take it first
 and could not be taken off for a minute more (the reverse hole closes with the same check).
 
 **What is written.** The reserve again at the id's output 0 (or 1 where it backs B and A is behind too): the row with
