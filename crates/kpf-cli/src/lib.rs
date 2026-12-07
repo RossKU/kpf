@@ -21,6 +21,7 @@ pub mod report;
 pub mod tcmds;
 pub mod bilateral_cmds;
 mod either_cmds;
+mod exit_cmds;
 pub mod bwatch;
 mod bsync;
 // (The commands of the 171-byte family, moved to contracts/legacy/ on 7 December 2026: none of them is reached, each
@@ -84,8 +85,9 @@ The book
                    alone: it is held to the market's terms, in each book the market names (no fee, and its fee
                    books), at the dispute periods and bond rates the folder knows (600 and 1,000 too), and one of
                    terms not known here is said beside the book
-  show             --object FILE [--prices FILE]   what a position, a reserve, an order, an offered side, a note or a
-                   statement says, of every kind (read from the file)
+  show             --object FILE [--prices FILE] [--position FILE]   what a position, a reserve, an order, an offered
+                   side, a note, a ticket of the exit or a statement says, of every kind (read from the file); of a
+                   ticket with --position, whether it is live on that position
   statement kill   --statement FILE [--tx FILE] [--daa DAA] [--force]   a statement sent that has not landed by its
                    time and max delay: a coin of its funding spent back to the funder, so that nobody lands it late
                    (void against its stater); refused before that time unless --force
@@ -226,6 +228,7 @@ pub const LEGACY_HELP: &str = include_str!("legacy_help.txt");
 pub const COMMANDS: &[&str] = &[
     "buy", "sell", "book", "show", "help",
     "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge",
+    "position exit",
     "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",
     "statement kill",
@@ -460,7 +463,7 @@ fn run_one(a: &Args) -> Result<(), String> {
         "show" => bilateral_cmds::show_cmd(a),
 
         // Positions: the kind is read from the file.
-        "position deposit" | "position withdraw" | "position close" | "position liquidate" | "position hand-over" | "position merge" | "leg net" if of_171("position")? => Err(entrance::legacy_171(&format!("`{cmd}` of this position"))),
+        "position deposit" | "position withdraw" | "position close" | "position liquidate" | "position hand-over" | "position merge" | "position exit" | "leg net" if of_171("position")? => Err(entrance::legacy_171(&format!("`{cmd}` of this position"))),
         "position deposit" => bilateral_cmds::deposit_cmd(a),
         "position withdraw" => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_WITHDRAW),
         // (`--both`: both sides sign an end with no price.)
@@ -468,6 +471,9 @@ fn run_one(a: &Args) -> Result<(), String> {
         "position close" => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_CLOSE),
         "position liquidate" => bilateral_cmds::state_cmd(a, kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE),
         "position hand-over" => bilateral_cmds::hand_over_cmd(a),
+        // (One exit, docs/DESIGN-EXIT-ONE.md: every way out of a position of any of the three kinds; the form is read
+        // from the file.)
+        "position exit" => exit_cmds::exit_cmd(a),
         "position merge" => bilateral_cmds::merge_cmd(a),
         "leg net" => bilateral_cmds::net_cmd(a),
 

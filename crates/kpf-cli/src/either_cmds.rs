@@ -1808,6 +1808,19 @@ fn plain_close(a: &Args, side: i64) -> R<()> {
 /// `offer place --position P --side a|b --price KAS [--gift KAS] [--to KEY] [--expiry DAA]` of a position of this form:
 /// the note of `KpfOfferPlaceBilateral` (which never reads the position), its hash of the 249 bytes; the side's key
 /// signs and funds.
+/// `offer place --to` of a key that begins with the exit's mark: a ticket is placed by `position exit` alone.
+pub(crate) const EXIT_TO_REFUSED: &str = "REFUSED: --to begins with the exit's mark (EXIT_MARK, docs/DESIGN-EXIT-ONE.md 2.1): that note is a ticket, which nobody takes; a ticket is placed by `position exit --stop X --take Y` alone";
+
+/// `position exit` of a position of this form: the side's own close (`position close`, the default way out).
+pub(crate) fn own_close(a: &Args) -> R<()> {
+    state(a, KIND_POSITION_CLOSE)
+}
+
+/// `position exit --at PRICE` of a side in the position of this form: the side offered (`offer place`).
+pub(crate) fn offer_side(a: &Args) -> R<()> {
+    offer_place(a)
+}
+
 fn offer_place(a: &Args) -> R<()> {
     let net = net_of(a, &["position", "side", "price", "gift", "to", "expiry", "offer-coins", "anchor", "registry", "registry-unchecked", "script", "daa"])?;
     let mut node = connect(a)?;
@@ -1821,6 +1834,9 @@ fn offer_place(a: &Args) -> R<()> {
     let now = if a.has("daa") || node.is_some() { crate::ocmds::now(a, &mut node)? as i64 } else { 0 };
     let expiry = if a.has("expiry") { int_or(a, "expiry", 0)? } else { now + kpf_protocol::bilateral::OFFER_EXPIRY_DEFAULT };
     let to = if a.has("to") { crate::keys::party(a.need("to")?, net)? } else { NONE };
+    if kpf_protocol::exit::is_exit_to(&to) {
+        return Err(EXIT_TO_REFUSED.into());
+    }
     let gift = if a.has("gift") { price(a, "gift")? } else { 0 };
     let o = p.offered(side, price(a, "price")?, gift, to, expiry).map_err(e)?;
     let value = if a.has("offer-coins") { price(a, "offer-coins")? } else { o.least() };

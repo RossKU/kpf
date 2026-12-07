@@ -105,7 +105,7 @@ const WALKED_FIRST: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 7] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take"];
+const JOBS: [&str; 8] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -368,7 +368,8 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // (The exposure rule's taker, on by default where the loop holds the participant's keys: the founder's word of 7
         // December 2026, docs/RESEARCH-RESERVE-EXPOSURE.md.)
         None if delegate => vec!["keep", "watch"],
-        None => vec!["keep", "watch", "take"],
+        // (The exit's tickets, on by default where the loop holds the participant's keys: docs/DESIGN-EXIT-ONE.md 2.9.)
+        None => vec!["keep", "watch", "take", "exits"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
@@ -2182,6 +2183,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             alarms.push(format!("the offers were not kept: {x}"));
         }
     }
+    // ---- 8b: the exit's tickets (the participant's own; another key's said, executed from step 2 of the exit).
+    if w.jobs.contains(&"exits") {
+        if let Err(x) = exits(w, node, &all, now) {
+            alarms.push(format!("the exit's tickets were not kept: {x}"));
+        }
+    }
     // (The coins as listed, for a round that does not list them again, where this one sent nothing: a coin taken for a
     // send that failed is unspent; none where it sent something.)
     *w.pool.borrow_mut() = (submitted() == sent_before).then_some(listed);
@@ -2741,6 +2748,10 @@ fn offers(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     let positions: Vec<&Entry> = all.iter().filter(|en| matches!(en.l.obj, BilateralObj::Position(_))).collect();
     for en in all {
         let BilateralObj::Offer(o) = &en.l.obj else { continue };
+        // (A ticket of the exit is the job exits', not this one's.)
+        if kpf_protocol::exit::ExitNote::of_offer(o).is_some() {
+            continue;
+        }
         if !w.me.contains(&o.key) || !w.keys.has(&o.key) {
             continue;
         }
@@ -2786,6 +2797,169 @@ fn offers(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
         }
     }
     Ok(())
+}
+
+/// Duty 9: the exit's tickets (docs/DESIGN-EXIT-ONE.md 2.9; step 1 of its build, no script changed). Of the
+/// participant's own keys: a live ticket whose level the market's newest reading crosses (or whose time has come) is
+/// executed at once by the side's own close at that grid time, and then cancelled; every dead ticket (of no live
+/// position side of the folder: its position ended or changed) is cancelled at once (review IR12-9: a dead note is only
+/// dormant); a position side with no live ticket gets one at the levels kept for its market and direction
+/// (`DIR/exits.json`, written by `position exit --dir`), the dead one cancelled first (two transactions in this step); a
+/// ticket a week from ninety idle days is placed again. Another key's ticket past its level is said, and executed by
+/// `exit_cmds::execute_other` once the scripts of the exit take a ticket (step 2).
+fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
+    use crate::exit_cmds::{self as xc, Pos};
+    use kpf_protocol::exit::ExitNote;
+    let positions: Vec<(&Entry, Pos)> = all.iter().filter_map(|en| xc::pos_of(&en.l.obj).map(|p| (en, p))).collect();
+    let tickets: Vec<(&Entry, ExitNote)> = all.iter().filter_map(|en| if let BilateralObj::Offer(o) = &en.l.obj { ExitNote::of_offer(o).map(|n| (en, n)) } else { None }).collect();
+    let levels = xc::levels_read(&w.dir);
+    let base = ["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"];
+    let mine = |k: &[u8; 32]| w.me.contains(k) && w.keys.has(k);
+    let side_flag = |s: i64| if s == SIDE_A { "a" } else { "b" };
+    let mut failed: Vec<String> = vec![];
+    let mut closing: Vec<String> = vec![];
+    let mut cancelled: Vec<String> = vec![];
+    let cancel = |path: &str, why: &str, failed: &mut Vec<String>| -> bool {
+        println!("exits: the ticket {path} {why}: cancelled, its coins back");
+        let mut b = w.a.with_only(&base);
+        b.command = "offer cancel".into();
+        b.set("offer", path);
+        set_script(w, &mut b, "KpfOfferPlaceBilateral");
+        crate::reserve_cmds::picks_anew();
+        match crate::bilateral_cmds::offer_end_cmd(&b, true) {
+            Ok(()) => true,
+            Err(x) => {
+                failed.push(format!("the ticket {path} was not cancelled: {x}"));
+                false
+            }
+        }
+    };
+    let place = |en: &Entry, side: i64, stop: i64, take: i64, after: i64, fee: i64, why: &str, failed: &mut Vec<String>| {
+        println!("exits: side {} of {} {why}: a ticket placed", side_word(side), en.path);
+        let mut b = w.a.with_only(&[&base[..], &["anchor", "registry", "registry-unchecked"]].concat());
+        b.command = "position exit".into();
+        b.set("position", &en.path);
+        b.set("side", side_flag(side));
+        if stop > 0 {
+            b.set("stop", &format!("{stop}s"));
+        }
+        if take > 0 {
+            b.set("take", &format!("{take}s"));
+        }
+        if after > 0 {
+            b.set("after", &after.to_string());
+        }
+        b.set("fee", &format!("{fee}s"));
+        b.set("daa", &now.to_string());
+        set_script(w, &mut b, "KpfOfferPlaceBilateral");
+        crate::reserve_cmds::picks_anew();
+        if let Err(x) = xc::exit_cmd(&b) {
+            failed.push(format!("the ticket of side {} of {} was not placed: {x}", side_word(side), en.path));
+        }
+    };
+    // (a) A ticket whose level is crossed: the user's own close, at once; another key's, said (step 2 executes it).
+    for (ten, n) in &tickets {
+        let Some((pen, pos)) = positions.iter().find(|(_, p)| p.holds(n)) else { continue };
+        let x = pos.x();
+        let Some(first) = x.legs.first() else { continue };
+        if x.legs.iter().any(|l| l.market != first.market) {
+            continue;
+        }
+        let Some((t0, p, log)) = newest(w, &first.market) else { continue };
+        // (A reading older than the max delay states nothing.)
+        if now - t0 > x.t.late_daa {
+            continue;
+        }
+        if !mine(&n.key) {
+            if kpf_protocol::exit::trigger_met(n.lo, n.hi, n.after, p, t0, x.t.g_bps) {
+                if let Err(why) = xc::execute_other(&ten.path, &pen.path, n, t0, p) {
+                    println!("exits: another key's ticket {} is past its level at {} KAS (grid time {t0}): {why}", ten.path, fmt_kas(p as i128));
+                }
+            }
+            continue;
+        }
+        if closing.contains(&pen.path) || !xc::own_crossed(n, p, t0) || t0 < x.time_of(n.side).unwrap_or(0) {
+            continue;
+        }
+        println!("exits: the ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): your own close, at once", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128));
+        let mut b = w.a.with_only(&base);
+        b.command = "position close".into();
+        b.set("position", &pen.path);
+        b.set("side", side_flag(n.side));
+        b.set("t0", &t0.to_string());
+        crate::reserve_cmds::picks_anew();
+        let r = match pos {
+            Pos::Two(x) => {
+                // (E5: stated at the reading moved against the stater, as the loop states its own ends.)
+                b.set("feed-log", &log);
+                b.set("price", &format!("{}s", shade(p, kpf_protocol::bilateral::KIND_POSITION_CLOSE, n.side, &x.legs[0], x.t.g_bps)));
+                b.set("no-wait", "");
+                set_script(w, &mut b, "KpfBiState");
+                crate::bilateral_cmds::state_cmd(&b, kpf_protocol::bilateral::KIND_POSITION_CLOSE)
+            }
+            Pos::Either(e) => {
+                b.set("price", &format!("{p}s"));
+                b.set("shade", "");
+                set_script(w, &mut b, e.named("KpfBiStateBehind"));
+                crate::either_cmds::own_close(&b)
+            }
+        };
+        match r {
+            Ok(()) => {
+                closing.push(pen.path.clone());
+                if cancel(&ten.path, "was executed by your own close (the close spends the position: the ticket is dead)", &mut failed) {
+                    cancelled.push(ten.path.clone());
+                }
+            }
+            Err(x) => failed.push(format!("the close of {} at its ticket {} was not sent: {x}", pen.path, ten.path)),
+        }
+    }
+    // (b) Every dead ticket of the participant's keys, cancelled at once (review IR12-9).
+    for (ten, n) in &tickets {
+        if !mine(&n.key) || cancelled.contains(&ten.path) || positions.iter().any(|(_, p)| p.holds(n)) {
+            continue;
+        }
+        if cancel(&ten.path, "is dead (of no live position side of the folder: its position ended, or its side changed)", &mut failed) {
+            cancelled.push(ten.path.clone());
+        }
+    }
+    // (c) Renewal a week before ninety idle days; (d) a ticket at the market's levels on every side of the participant's
+    // with none.
+    for (pen, pos) in &positions {
+        if closing.contains(&pen.path) {
+            continue;
+        }
+        let x = pos.x();
+        for side in [SIDE_A, SIDE_B] {
+            let Some(key) = x.key_of(side) else { continue };
+            if !mine(&key) {
+                continue;
+            }
+            let live: Vec<&(&Entry, ExitNote)> = tickets.iter().filter(|(t, n)| n.key == key && n.side == side && pos.holds(n) && !cancelled.contains(&t.path)).collect();
+            if let Some((ten, n)) = live.first() {
+                let landed = ten.l.f.daa.unwrap_or(now as u64) as i64;
+                if now - landed >= kpf_protocol::bilateral::IDLE_DAA - xc::RENEW_BEFORE {
+                    if cancel(&ten.path, "is a week from ninety idle days (anyone would refund it)", &mut failed) {
+                        cancelled.push(ten.path.clone());
+                        let (stop, take) = match xc::side_long(x, side) {
+                            Some(false) => (n.hi, n.lo),
+                            _ => (n.lo, n.hi),
+                        };
+                        place(pen, side, stop, take, n.after, ten.l.f.amount as i64, "is renewed at the same levels", &mut failed);
+                    }
+                }
+                continue;
+            }
+            let Some(long) = xc::side_long(x, side) else { continue };
+            let Some(lv) = levels.iter().find(|l| l.market == x.legs[0].market && l.long == long) else { continue };
+            place(pen, side, lv.stop, lv.take, 0, lv.fee, &format!("has no live ticket: the market's {} levels kept in {}", if long { "long" } else { "short" }, crate::exit_cmds::LEVELS_FILE), &mut failed);
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("; "))
+    }
 }
 
 fn set_script(w: &Watch, b: &mut Args, name: &str) {
