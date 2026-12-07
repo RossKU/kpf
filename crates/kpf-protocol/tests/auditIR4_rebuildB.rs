@@ -739,7 +739,9 @@ fn anyones_close_at(w: &W, pos: &OLive<Either>, ra: &OLive<Reserve>, stater: &Ke
     let live = nth(&ok("anyone's close", &b, &w.keys), 0, st, (T0 + 10) as u64);
     let disputer = if xk(stater) == xk(&w.b) { &w.w } else { &w.b };
     let (_, q) = disputed(w, &live, disputer, 2, n + 1);
-    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    // (A close of a side behind a called reserve by a key that is not that side's writes no time: the position as it was,
+    // docs/DESIGN-EXIT-ONE.md 2.3.)
+    let on = pos.s.clone();
     let (_, right) = price_answered(w, &q, &on, &tk, P10, n + 2);
     if on.wrong_point(KIND_POSITION_CLOSE, &tk, &live.s.stater_key, &live.s.outs, live.s.held, &[P10]).is_some() {
         assert!(!right, "the model's WRONG is the script's");

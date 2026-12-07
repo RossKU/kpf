@@ -509,7 +509,8 @@ fn ir1_2_a_close_of_a_called_reserves_position_held_off_for_free_refused() {
     let sg = ok("anyone's close of C's position at the market", &b, &w.keys);
     let rl = find(&w, &sg, &rl.s.hash(), rl.s, rl.daa);
     let live = nth(&sg, 0, st, LANDED);
-    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
+    // (A key that is neither side's writes no time: the close binds the position as it was, docs/DESIGN-EXIT-ONE.md 2.3.)
+    let on = pos.s.clone();
     assert!(on.end_right(KIND_POSITION_CLOSE, &tk, &st.stater_key, &st.outs, st.held), "the close is the rule's at its price");
     // The attack: C disputes its end.
     let fc = coin(&w.c, 7_221);
@@ -589,7 +590,8 @@ fn ir1_3_a_late_close_by_anyone_freezes_a_called_reserves_position_refused() {
     assert!(rl.s.rows.iter().any(|r| r.gross != 0), "while it stands, R's rows keep C's leg");
     assert_eq!(share_paid(&rl.s, &cb.s, cb.value as i64).map(|s| s.paid).ok(), Some(790_000_000), "and B's share is paid even so, C's floor counted");
     // The tool's void, as `statement void` and the loop send it: the position's 282 bytes shown, the funder the ender.
-    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
+    // (A key that is neither side's writes no time: the close binds the position as it was, docs/DESIGN-EXIT-ONE.md 2.3.)
+    let on = pos.s.clone();
     let shown = [&[0x20u8][..], &on.fixed()[..], &on.moving()[..]].concat();
     assert_eq!(shown.len(), 282);
     let fv = coin(&w.f, 7_323);

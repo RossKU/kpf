@@ -389,7 +389,8 @@ fn n10_anyones_late_close_burns_its_cut() {
     let sg = ok("W's close of A's side", &bs, &w.keys);
     assert_eq!(st.bond, 6 * KAS, "E2: twice the 30 KAS asked of RA, at 10 %");
     let live = nth(&sg, 0, st, (T0 + 10) as u64);
-    let on = e.pos.s.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    // (A key that is neither side's writes no time: the close binds the position as it was, docs/DESIGN-EXIT-ONE.md 2.3.)
+    let on = e.pos.s.clone();
     let (b, shown, late) = void_late(&w, &live, &on, 305);
     assert_eq!(kpf_protocol::thin::void_stater_side(&shown, &xk(&w.w)), Some(0), "a stater of neither side");
     assert!(late.s.void_burns(LATE, &shown));

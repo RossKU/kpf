@@ -307,6 +307,20 @@ impl Either {
         Either { x: self.x.bound_by(kind, side, t0, stater_key), ..self.clone() }
     }
 
+    /// The position a statement of `kind` on `side` at `t0` by `stater_key` binds, as `KpfBiStateBehind` writes it:
+    /// through an exit note (`noted`) `bound_by` (a side's key its own time, any other none); without one, the stater's
+    /// time where it is the stating side's key (`bound`), and none where it is any other key, the other side's among
+    /// them (anyone's close of a side behind a called reserve).
+    pub fn bound_stated(&self, kind: i64, side: i64, t0: i64, stater_key: &[u8; 32], noted: bool) -> Either {
+        if noted {
+            self.bound_by(kind, side, t0, stater_key)
+        } else if self.x.key_of(stater_of(kind, side)) == Some(*stater_key) {
+            self.bound(kind, side, t0)
+        } else {
+            self.clone()
+        }
+    }
+
     /// What a file keeps of it: the terms (90 bytes), its legs (111 each, 129 with a holding fee) and the moving part
     /// (249).
     pub fn file_bytes(&self) -> Vec<u8> {
@@ -1781,7 +1795,9 @@ impl Either {
         }
         let named = (self.x.legs.len() == 1) as i64;
         let rows = self.x.trace_without_at(a, named, t0);
-        let b = self.bound_by(kind, side, t0, &stater_key);
+        // (The stater's time written where it states for its own side or liquidates; any other key, the other side's
+        // among them, closing a side behind a called reserve writes none, as KpfBiStateBehind writes it: docs/DESIGN-EXIT-ONE.md, 2.3.)
+        let b = self.bound_stated(kind, side, t0, &stater_key, false);
         let e = b.ended(kind, side, named, &rows, &stater_key, held).ok_or_else(|| {
             Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "a side behind is never liquidated, and a side in the position only below its maintenance less the tolerance, its whole gain counted".into() } else { "no close: the stater is not the side's key".into() })
         })?;

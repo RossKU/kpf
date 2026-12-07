@@ -688,8 +688,10 @@ fn offer_survives_additions() {
 }
 
 /// The stayer's statement that ends wrong, lapses or is voided leaves the note (its cooldown is out of `h`); its
-/// withdrawal applied at prices equal to every entry leaves the root and the note, its margin lower (review T33's Q7);
-/// row 3 of the attacks. While a statement stands the position is its object and nothing takes it (row 2).
+/// withdrawal applied at prices equal to every entry leaves the root, its margin lower (review T33's Q7), but raises the
+/// leaver's time, which `h` binds, so the note ends (docs/DESIGN-EXIT-ONE.md, 2.2 (D): no withdrawal back at an old
+/// entry brings a note back); row 3 of the attacks. While a statement stands the position is its object and nothing
+/// takes it (row 2).
 #[test]
 fn offer_survives_stayer_statement() {
     let w = world();
@@ -713,10 +715,10 @@ fn offer_survives_stayer_statement() {
     let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 805))).expect("applied"), &w.keys);
     let applied = bound.took(SIDE_B, KAS, &tk.rows).expect("the withdrawal applied");
     assert_eq!((applied.legs_root(), applied.b_margin), (x.legs_root(), x.b_margin - KAS));
-    assert!(o.of_position(&applied), "a withdrawal at every entry's price keeps the root: the note stands");
+    assert_eq!(applied.a_cooldown, raised_time(x.a_cooldown, T0), "the leaver's time raised (D)");
+    assert!(!o.of_position(&applied), "a withdrawal at every entry's price keeps the root, but the leaver's time rose: the note ends");
     let lp = nth(&sg, 0, applied.clone(), 7_000);
-    let (ba, _) = w.take(&lp, &note, &w.n, 0, 806, 7_000).expect("taken");
-    ok("taken after the stayer's withdrawal at the entry, its margin lower", &ba, &w.keys);
+    assert!(w.take(&lp, &note, &w.n, 0, 806, 7_000).is_err(), "no take of the note after the stayer's applied withdrawal");
 }
 
 /// What ends a note (2.5): the leaver's own statement; a withdrawal applied at a price off the entry; the stayer's
@@ -1072,14 +1074,14 @@ fn offer_library() {
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }
     let sizes: Vec<usize> = BILATERAL[12..14].iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(sizes, [1_789, 1_196], "the compiled sizes (the paper's estimates: 1,700 to 1,900 and 1,300)");
-    let args = [("KpfOfferPlaceBilateral", "place", 12), ("KpfOfferPlaceBilateral", "cancel", 12), ("KpfOfferPlaceBilateral", "refund", 12), ("KpfOfferPlaceBilateral", "release", 2), ("KpfOfferTakeBilateral", "take", 15), ("KpfOfferTakeBilateral", "release", 2)];
+    assert_eq!(sizes, [8_241, 1_196], "the compiled sizes (the paper's estimates: 1,700 to 1,900 and 1,300; the offer's script 1,789 to 8,241 by the exit's replace and placeMany, docs/DESIGN-EXIT-ONE.md 2.9)");
+    let args = [("KpfOfferPlaceBilateral", "place", 12), ("KpfOfferPlaceBilateral", "cancel", 12), ("KpfOfferPlaceBilateral", "refund", 12), ("KpfOfferPlaceBilateral", "release", 2), ("KpfOfferPlaceBilateral", "replace", 7), ("KpfOfferPlaceBilateral", "placeMany", 6), ("KpfOfferTakeBilateral", "take", 15), ("KpfOfferTakeBilateral", "release", 2)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         assert_eq!(c.entries[entry].params.len(), count, "{n}.{entry}");
     }
-    for (n, entries) in [("KpfOfferPlaceBilateral", 4), ("KpfOfferTakeBilateral", 2)] {
+    for (n, entries) in [("KpfOfferPlaceBilateral", 6), ("KpfOfferTakeBilateral", 2)] {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         assert_eq!(c.contracts.values().next().expect("one contract").entries.len(), entries, "{n}");
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());

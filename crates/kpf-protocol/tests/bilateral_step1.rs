@@ -277,8 +277,16 @@ fn pair(w: &W) -> (BilateralTerms, OLive<BilateralOrder>, OLive<BilateralOrder>)
 fn matched(w: &W, t: &BilateralTerms, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: i64) -> (OBuilt, BilateralMatched) {
     tb::bilateral_match(&w.lib, t, l, s, &w.script("KpfOrderMatch"), n, x, w.payer(&w.f, &coin(w, &w.f, 7))).unwrap_or_else(|e| panic!("the match: {e}"))
 }
+/// The match of `m` written as given, its position with both side times the later landing of the two orders, made
+/// even, as the script writes them (docs/DESIGN-EXIT-ONE.md, 2.2 (E)), so that what a test forges is refused for what it
+/// forges and not for the times.
 fn forced(w: &W, tb: &[u8], l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: i64, m: &BilateralMatched) -> OBuilt {
-    bilateral_match_as(&w.lib, tb, l, s, &w.script("KpfOrderMatch"), n, x, m, w.payer(&w.f, &coin(w, &w.f, 7))).unwrap_or_else(|e| panic!("the forced match: {e}"))
+    let m = stamped(m, l, s);
+    bilateral_match_as(&w.lib, tb, l, s, &w.script("KpfOrderMatch"), n, x, &m, w.payer(&w.f, &coin(w, &w.f, 7))).unwrap_or_else(|e| panic!("the forced match: {e}"))
+}
+/// `m` with both side times as a match of `l` and `s` writes them (`match_stamp`).
+fn stamped(m: &BilateralMatched, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>) -> BilateralMatched {
+    BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m.clone() }
 }
 
 /// A bilateral position as a match of the base case writes it, live under the registry's id.
@@ -815,7 +823,8 @@ fn bilateral_match_whole() {
     assert_eq!((a.a_key, a.b_key, a.a_margin, a.b_margin), (xk(&w.a), xk(&w.b), 20 * KAS, 20 * KAS));
     assert_eq!((a.a_counter_margin, a.b_counter_margin), (5 * KAS, 5 * KAS), "an ask of 0 is the maintenance, 5 %");
     assert_eq!((a.a_price, a.b_price), (P10 + P10 / 20, P10 - P10 / 20));
-    assert_eq!((a.count, a.cooldown, a.a_cooldown, a.b_cooldown), (1, 0, 0, 0));
+    // (Each side's time the later landing of the two orders, made even: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
+    assert_eq!((a.count, a.cooldown, a.a_cooldown, a.b_cooldown), (1, 0, 6_000, 6_000));
     assert_eq!(a.legs, vec![t.leg(10 * SC, P10)]);
     assert_eq!((m.long, m.short), (BilateralRest::Back(5 * KAS), BilateralRest::Back(5 * KAS)));
     assert_eq!(m.tips, 2 * KAS / 10);
@@ -1222,7 +1231,7 @@ fn bilateral_match_random() {
             assert!(model.is_err());
             continue;
         }
-        let b = match bilateral_match_as(&w.lib, &t.bytes(), &l, &s, &w.script("KpfOrderMatch"), n, x, &r, w.payer(&w.f, &coin(&w, &w.f, 7))) {
+        let b = match bilateral_match_as(&w.lib, &t.bytes(), &l, &s, &w.script("KpfOrderMatch"), n, x, &stamped(&r, &l, &s), w.payer(&w.f, &coin(&w, &w.f, 7))) {
             Ok(b) => b,
             Err(_) => {
                 unbuilt += 1;
@@ -1233,7 +1242,7 @@ fn bilateral_match_random() {
             (Ok(m), Ok(_)) => {
                 assert_eq!(m, &r, "case {i}: the model's match is what the script computes");
                 taken += 1;
-                let ao = (0..b.tx.outputs.len()).find(|k| b.tx.outputs[*k].script_public_key == hash_spk(&w.lib, &m.position.hash())).expect("the position");
+                let ao = (0..b.tx.outputs.len()).find(|k| b.tx.outputs[*k].script_public_key == hash_spk(&w.lib, &stamped(m, &l, &s).position.hash())).expect("the position");
                 refused_at(&format!("case {i}: the position a sompi short"), &set_value(&b, ao, b.tx.outputs[ao].value - 1), &w.keys, 2);
                 let a = &m.position;
                 for (c, p, long_side) in [(a.a_counter_margin, a.a_price, true), (a.b_counter_margin, a.b_price, false)] {
@@ -1486,7 +1495,8 @@ fn bilateral_library() {
     // (`KpfOrderPlace` is 842 bytes since step 2: its anchor's tag, 28, is a push where 7 was an opcode; 854 since several
     // legs, its ways 11 and 12. `KpfOrderMatch` is 3,061 since several legs: the orders' marks and the least dispute
     // period: docs/DESIGN-STEP2-LEGS.md 3.1.)
-    assert_eq!(sizes, [854, 3_061, 1_370, 549, 420], "the compiled sizes");
+    // (`KpfOrderMatch` 3,089 since the exit's rebuild: each side's time stamped, docs/DESIGN-EXIT-ONE.md 2.2 (E).)
+    assert_eq!(sizes, [854, 3_089, 1_370, 549, 420], "the compiled sizes");
     for &n in &BILATERAL[..5] {
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
@@ -1575,7 +1585,8 @@ fn bilateral_sizes() {
     println!("sizes (bytes): placement {}, match {}, addition {}, close {}; storage masses {storage:?}", sizes[0], sizes[1], sizes[2], sizes[3]);
     // (A placement is a byte more since step 2: `KpfOrderPlace` pushes the anchor's tag, 28, where 7 was an opcode. Since
     // several legs, a placement is 1,904 and a match 4,549: the ways 11 and 12, the marks and the least period.)
-    assert_eq!(sizes, [1_904, 4_549, 1_580, 1_593]);
+    // (A match 4,577 since the exit's rebuild: KpfOrderMatch stamps each side's time, 28 bytes more.)
+    assert_eq!(sizes, [1_904, 4_577, 1_580, 1_593]);
     // At the scripts' least: a position and two rests of a note's least each.
     let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
     let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);
