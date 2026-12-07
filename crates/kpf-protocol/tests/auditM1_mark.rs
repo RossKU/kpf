@@ -20,6 +20,10 @@
 //!   lapses at P_PRICE, its stater states again no sooner than its time, and the next mark is given back by anyone
 //!   after its grid step; a price answered after the period, which P_PRICE lets come, leaves a mark that stands again
 //!   late, applied or given back from its landing and given back by anyone a grid step after it.
+//! - `ir10_*`: merged with the corrections of review IR10 (the copies' quiet, the firm end in a copy of the match):
+//!   an order behind R matched while a mark on a position behind R waits, and the apply after it on R as the take wrote
+//!   it; a take while a mark stands, racing its apply for R either way; the firm cancel and the refund at the expiry
+//!   while the mark's price waits `P_PRICE`, after its late apply (R's quiet twice) and after a stranger's give-back.
 
 #![allow(dead_code)]
 
@@ -330,6 +334,11 @@ struct Stated {
 
 /// `side` marks `pos` at `x` taking out `amount`, at `t0`, showing R where the model says it must (review IR5-3).
 fn mark(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, side: i64, amount: i64, x: i64, t0: i64) -> Stated {
+    mark_tx(w, pos, r, side, amount, x, t0).1
+}
+
+/// `mark`, and the statement's transaction (to land it in a ledger).
+fn mark_tx(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, side: i64, amount: i64, x: i64, t0: i64) -> (OBuilt, Stated) {
     let who = w.who_of(&pos.s.x.key_of(side).unwrap());
     let k = w.k();
     let f = coin(who, k);
@@ -339,7 +348,7 @@ fn mark(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, side: i64, amount: i64, 
     w.stack_of("KpfBiStateBehind", &sg);
     let on = pos.s.bound(KIND_POSITION_WITHDRAW, side, t0);
     let r = show.then(|| find(w, &sg, &r.s.hash(), r.s, 6_000));
-    Stated { st: nth(&sg, 0, st, t0 as u64 + 10), tk, m, on, r }
+    (b, Stated { st: nth(&sg, 0, st, t0 as u64 + 10), tk, m, on, r })
 }
 
 /// The mark applied with R (or given back): what it wrote, the position and R after.
@@ -982,5 +991,284 @@ fn p_price_a_mark_answered_after_the_period_applies_or_is_given_back() {
         assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&s.on, SIDE_A, T0).hash()), "the position given back, A's time t0 + 701");
         assert!(paid_to(&sg, &xk(&w.d)) >= MARK_ENDER_PAY, "the stranger is paid 0.1 KAS of the bond");
         assert!(paid_to(&sg, &xk(&w.a)) >= st.bond - MARK_ENDER_PAY, "A has the rest of its bond");
+    }
+}
+
+// ---------------------------------------------------------------- merged with the corrections of review IR10
+
+// (Review IR10, docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR10": a match of a side behind
+// spends its own copy and each take's only where that copy stood `QUIET_DAA` unspent, and the firm end of an order behind
+// a reserve, its owner's cancel or anyone's refund at its expiry, runs in a copy of its book's match (`end`) beside a copy
+// of its take and its reserve, each `2 x QUIET_DAA` unspent. A mark spends the reserve it shows and the reserve its
+// apply moves, so these tests hold the two together.)
+
+/// `o` placed, landed at `daa`.
+fn place_at(w: &W, o: &EitherOrder, daa: u64) -> OLive<EitherOrder> {
+    OLive { daa, ..place(w, o) }
+}
+
+/// `o` as an object that landed at `daa`.
+fn landed<T: Clone>(o: &OLive<T>, daa: u64) -> OLive<T> {
+    OLive { daa, ..o.clone() }
+}
+
+/// The match of `long` and `short` of the market's book, R (B's, at `r`) behind the short side: the build and what it
+/// writes. Its lock time is the first DAA the take may land at.
+fn take_of(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, r: &OLive<Reserve>, seed: [u8; 32], n: i64, x: i64) -> (OBuilt, eb::MatchedBehind) {
+    let (t1, _) = w.takes();
+    let behind = Behind { reserve: r, seed, row: 0, take: &t1 };
+    let f = coin(&w.f, w.k());
+    eb::match_behind(&w.lib, &w.tpl(), long, short, None, Some(&behind), &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f)).expect("a match")
+}
+
+/// The firm end of `o`, behind R at `r`, in a copy of its book's match beside a copy of its take: its owner's cancel, or
+/// with `refund` anyone's refund at its expiry (sent by D). Its lock time is the first DAA it may land at.
+fn firm_end_of(w: &W, o: &OLive<EitherOrder>, r: &OLive<Reserve>, refund: bool) -> OBuilt {
+    let terms = shown(&o.s.tpl);
+    let (m, t) = eb::book_scripts(&terms);
+    let take = w.script(t);
+    let firm = eb::Firm { reserve: r, take: &take, terms: &terms };
+    if refund {
+        let f = coin(&w.d, w.k());
+        eb::refund_behind(&w.lib, o, Some(&firm), &w.script(m), w.payer(&w.d, &f)).expect("a refund at the expiry").0
+    } else {
+        let who = w.who_of(&o.s.owner);
+        let f = coin(who, w.k());
+        eb::cancel_behind(&w.lib, o, Some(&firm), &w.script(m), w.payer(who, &f)).expect("a firm cancel")
+    }
+}
+
+/// The registry's objects that landed (as `auditIR10_ir9`'s): a transaction lands where the engine takes it and none of
+/// the objects it spends (orders, reserves, positions, statements) was spent by one that landed before it.
+struct Ledger {
+    oid: Hash,
+    spent: std::collections::HashSet<TransactionOutpoint>,
+}
+
+impl Ledger {
+    fn new(w: &W) -> Ledger {
+        Ledger { oid: w.oid, spent: Default::default() }
+    }
+    fn land(&mut self, what: &str, b: &OBuilt, keys: &KeySet) -> Result<OSigned, String> {
+        let sg = run(b, keys).map_err(|e| format!("{what}: {e}"))?;
+        let objects: Vec<TransactionOutpoint> = sg.tx.inputs.iter().zip(&sg.entries).filter(|(_, e)| e.covenant_id == Some(self.oid)).map(|(i, _)| i.previous_outpoint).collect();
+        if let Some(o) = objects.iter().find(|o| self.spent.contains(o)) {
+            return Err(format!("{what}: it spends {}:{}, which a transaction that landed before it spent", o.transaction_id, o.index));
+        }
+        self.spent.extend(objects);
+        Ok(sg)
+    }
+}
+
+/// Merged with IR10: a match of an order behind R while a mark on a position behind R waits its dispute period, and the
+/// apply after it. A long 10 at 10 in the position, B short behind R (100 KAS); A marks at 12 to settle (R pays 20), the
+/// statement showing R (so it writes R again, landed at 6,510). B's second order behind R, short 5 at 12, landed at
+/// 6,000, is matched with C's at 6,600, its rest's end, on copies quiet since the genesis and on R as the statement
+/// wrote it; built on R as it was before the statement it is a double spend. The apply at the mark's first time reads R
+/// as the take wrote it: applied whole (R's held by -20, its row holding the new leg beside the marked one, its floors
+/// kept), what the model says. The apply spends R: B's third order behind R (landed at 5,900, firm from 7,100) is taken
+/// no sooner than 20 DAA after the apply landed and cancelled by B no sooner than 40 (a DAA sooner refused each).
+#[test]
+fn ir10_a_match_of_the_reserve_while_a_mark_waits_and_the_apply_after_it() {
+    let w = world();
+    let n = 10 * SC;
+    let x = 12 * P10 / 10;
+    let r0 = open(&w, &w.b, 100 * KAS);
+    let (pos, r) = facing(&w, &w.tpl(), &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    let seed = r.seed;
+    let r = landed(&r.r, 6_000);
+    let bo = place_at(&w, &order(&w.tpl(), &w.b, Some(&Opened { r: r.clone(), seed }), 2, 5 * SC, x, 0), 6_000);
+    let bo3 = place_at(&w, &order(&w.tpl(), &w.b, Some(&Opened { r: r.clone(), seed }), 2, SC, x, 0), 5_900);
+    let co = place_at(&w, &order(&w.tpl(), &w.c, None, 1, 5 * SC, x, 10 * KAS), 6_000);
+    let co3 = place_at(&w, &order(&w.tpl(), &w.c, None, 1, SC, x, 10 * KAS), 6_000);
+    let (mb_, s) = mark_tx(&w, &pos, &r, SIDE_A, 0, x, T0);
+    let rs = landed(&s.r.clone().expect("the mark shows R: A's gain is above what the position holds"), LANDED);
+    let mut ledger = Ledger::new(&w);
+    ledger.land("the mark", &mb_, &w.keys).expect("the mark lands");
+    // Built on R before the statement: a double spend once the mark landed.
+    let (stale, _) = take_of(&w, &co, &bo, &r, seed, 5 * SC, x);
+    let lost = ledger.land("a match on R before the statement", &stale, &w.keys).expect_err("R was written again by the statement");
+    assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+    // On R as the statement wrote it: at the rest's end.
+    let (bt, mb) = take_of(&w, &co, &bo, &rs, seed, 5 * SC, x);
+    assert_eq!(bt.tx.lock_time, 6_600, "the rest's end (R's quiet from 6,530, the copies' from 6,020)");
+    let sg = ledger.land("the match while the mark waits", &bt, &w.keys).expect("the match lands");
+    let pos2 = find(&w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_600);
+    let rt = find(&w, &sg, &mb.b.expect("R took the leg").hash(), mb.b.unwrap(), 6_600);
+    assert_eq!(rt.s.rows[0].gross, rs.s.rows[0].gross + 5 * SC, "R's row holds the new leg beside the marked one");
+    // The apply at the mark's first time, on R as the take wrote it.
+    let model = mark_applied(&s.on, &s.tk, &s.st.s, &rt.s).expect("the model");
+    assert!(model.whole, "R of 100 pays the mark beside the new leg: {:?}", model.why);
+    let k = w.k();
+    let f = coin(&w.f, k);
+    let (ab, ma) = eb::apply_mark_behind(&w.lib, &s.st, &s.on, &s.tk, &rt, &w.script("KpfBiApplyWithdrawBehind"), w.payer(&w.f, &f)).expect("an apply");
+    assert_eq!(ab.tx.lock_time, FIRST as u64);
+    let sa = ledger.land("the apply after the match", &ab, &w.keys).expect("the apply lands");
+    assert_eq!(sa.tx.outputs[2].script_public_key, hash_spk(&w.lib, &ma.reserve.hash()), "R as the model writes it");
+    assert_eq!((ma.reserve.held, ma.reserve.rows[0].gross), (rt.s.held - 20 * KAS, rt.s.rows[0].gross), "R pays 20; its row's units as the take left them");
+    floors_kept(&ma.reserve);
+    let ra = nth(&sa, 2, ma.reserve, FIRST as u64);
+    // The match's position is not the mark's: untouched.
+    assert_eq!(pos2.s.x.legs[0].entry, x);
+    // The apply spent R: a take of B's third order 20 DAA after it, B's firm cancel 40.
+    let (t3, _) = take_of(&w, &co3, &bo3, &ra, seed, SC, x);
+    assert_eq!(t3.tx.lock_time, FIRST as u64 + 20, "R's quiet after the apply");
+    refused("a take a DAA before R's quiet after the apply", &locked_at(&t3, FIRST as u64 + 19), &w.keys);
+    ok("a take at R's quiet after the apply", &t3, &w.keys);
+    let c3 = firm_end_of(&w, &bo3, &ra, false);
+    assert_eq!(c3.tx.lock_time, FIRST as u64 + 40, "R's quiet twice after the apply (the order firm from 7,100)");
+    refused("B's cancel a DAA before R's quiet twice", &locked_at(&c3, FIRST as u64 + 39), &w.keys);
+    ok("B's cancel at R's quiet twice after the apply", &c3, &w.keys);
+    // Built on R before the apply: a double spend once it landed.
+    let lost = ledger.land("B's cancel on R as the take wrote it", &firm_end_of(&w, &bo3, &rt, false), &w.keys).expect_err("the apply spent R");
+    assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+}
+
+/// Merged with IR10: a take while a mark stands. A long 10 at 10 in the position, B short behind R (39 KAS); A marks at
+/// 12 (R pays 20), which R alone pays (the model applies it whole on R as the statement wrote it). It stood at its first
+/// time, 7,110; before anyone applies it, B's order behind R (short 5 at 12, landed at 6,000) is taken at 7,130 (R's
+/// gate passes: a mark binds no coins of R until applied). The apply and the take race for R: the apply built on R before
+/// the take is a double spend after it. Built again on R as the take wrote it, the apply reads the new leg: its 60 KAS of
+/// entries at the mark's move are more than R's free coins after the mark (the same move for every other row, IR11-2),
+/// so it gives the position back, A's time `t0 + 701`, R written again as the take left it, A's bond back: the race of
+/// the test that DESIGN-MARK-LIVE.md 4.5 says (IR11-3). And the other way: where the apply lands first, the take built
+/// on R before it is a double spend, and built again on R as the apply wrote it waits 20 DAA.
+#[test]
+fn ir10_a_take_while_a_mark_stands() {
+    let w = world();
+    let n = 10 * SC;
+    let x = 12 * P10 / 10;
+    let script = w.script("KpfBiApplyWithdrawBehind");
+    for take_first in [true, false] {
+        let r0 = open(&w, &w.b, 39 * KAS);
+        let (pos, r) = facing(&w, &w.tpl(), &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+        let seed = r.seed;
+        let r = landed(&r.r, 6_000);
+        let bo = place_at(&w, &order(&w.tpl(), &w.b, Some(&Opened { r: r.clone(), seed }), 2, 5 * SC, x, 0), 6_000);
+        let co = place_at(&w, &order(&w.tpl(), &w.c, None, 1, 5 * SC, x, 10 * KAS), 6_000);
+        let s = mark(&w, &pos, &r, SIDE_A, 0, x, T0);
+        let rs = landed(&s.r.clone().unwrap_or(r), LANDED);
+        assert!(mark_applied(&s.on, &s.tk, &s.st.s, &rs.s).expect("the model").whole, "R of 39 pays the mark alone");
+        let mut ledger = Ledger::new(&w);
+        // The mark stood at 7,110; the take is built for then and sent at 7,130.
+        let (bt, mb) = take_of(&w, &co, &bo, &rs, seed, 5 * SC, x);
+        let bt = locked_at(&bt, FIRST as u64 + 20);
+        let f = coin(&w.f, w.k());
+        let (ab, ma) = eb::apply_mark_behind(&w.lib, &s.st, &s.on, &s.tk, &rs, &script, w.payer(&w.f, &f)).expect("an apply");
+        assert!(ma.whole);
+        if take_first {
+            let sg = ledger.land("the take while the mark stands", &bt, &w.keys).expect("the take lands");
+            let rt = find(&w, &sg, &mb.b.expect("R took the leg").hash(), mb.b.unwrap(), FIRST as u64 + 20);
+            let lost = ledger.land("the apply on R before the take", &locked_at(&ab, FIRST as u64 + 25), &w.keys).expect_err("the take spent R");
+            assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+            let model = mark_applied(&s.on, &s.tk, &s.st.s, &rt.s).expect("the model");
+            assert!(!model.whole, "the new leg's same move is more than R's free coins after the mark");
+            let f = coin(&w.f, w.k());
+            let (ab2, ma2) = eb::apply_mark_behind(&w.lib, &s.st, &s.on, &s.tk, &rt, &script, w.payer(&w.f, &f)).expect("an apply on R as the take wrote it");
+            let sa = ledger.land("the apply on R as the take wrote it", &locked_at(&ab2, FIRST as u64 + 25), &w.keys).expect("the apply lands: a give-back");
+            assert!(!ma2.whole);
+            assert_eq!(sa.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&s.on, SIDE_A, T0).hash()), "the position given back");
+            assert_eq!(ma2.position.x.a_cooldown, T0 + 701, "A's time t0 + 701 (IR11-3)");
+            assert_eq!((ma2.reserve, sa.tx.outputs[2].script_public_key.clone()), (rt.s, hash_spk(&w.lib, &rt.s.hash())), "R written again as the take left it");
+            assert!(paid_to(&sa, &xk(&w.a)) >= s.st.s.bond, "A's bond back");
+            floors_kept(&rt.s);
+        } else {
+            let sa = ledger.land("the apply at the mark's first time", &ab, &w.keys).expect("the apply lands");
+            let ra = nth(&sa, 2, ma.reserve, FIRST as u64);
+            let lost = ledger.land("the take on R before the apply", &bt, &w.keys).expect_err("the apply spent R");
+            assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+            let (bt2, mb2) = take_of(&w, &co, &bo, &ra, seed, 5 * SC, x);
+            assert_eq!(bt2.tx.lock_time, FIRST as u64 + 20, "R's quiet after the apply");
+            refused("the take a DAA before R's quiet after the apply", &locked_at(&bt2, FIRST as u64 + 19), &w.keys);
+            match take(&ra.s, SIDE_B, &w.tpl().leg(5 * SC, x), 0) {
+                Ok(_) => {
+                    let sg = ledger.land("the take on R as the apply wrote it", &bt2, &w.keys).expect("the take lands");
+                    floors_kept(&find(&w, &sg, &mb2.b.unwrap().hash(), mb2.b.unwrap(), FIRST as u64 + 20).s);
+                }
+                Err(e) => panic!("R after the mark takes the leg: {e}"),
+            }
+        }
+    }
+}
+
+/// Merged with IR10 and P_PRICE: the firm end while a mark's price waits `P_PRICE`. A long 10 at 10 in the position, B
+/// short behind R (100 KAS); A marks at 12, the statement showing R (R landed again at 6,510). B's order behind R (short
+/// 5 at 12, landed at 6,000, no expiry) is firm from 7,200; a second (short 1 at 12) expires at 8,230. A's price is
+/// disputed at 6,520 and waits: B cancels at 7,200 on R as the statement wrote it (the dispute and the price's wait touch
+/// no reserve). The committee's note answers it RIGHT 1,700 DAA after the dispute, past the period (8,220), and:
+/// - applied at 8,220 (R pays 20): the apply spends R; B's cancel built on R before it is a double spend, built again on R
+///   as the apply wrote it is taken from 8,260 (8,259 refused), the second order's refund from 8,260, though it expired
+///   at 8,230 (8,259 refused), and a take of B's order from 8,240 (8,239 refused): in a ledger the take lands and the
+///   cancel after it is a double spend, as IR10 means: every take lands 20 DAA before the end may;
+/// - not applied, given back by a stranger at 8,320, one grid step after it stood again: the give-back spends no
+///   reserve, so B's cancel on R as the statement wrote it lands after it, and the refund is taken at its expiry.
+#[test]
+fn ir10_the_firm_end_while_a_marks_price_waits_p_price() {
+    let w = world();
+    let n = 10 * SC;
+    let x = 12 * P10 / 10;
+    let script = w.script("KpfBiApplyWithdrawBehind");
+    for apply in [true, false] {
+        let r0 = open(&w, &w.b, 100 * KAS);
+        let (pos, r) = facing(&w, &w.tpl(), &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+        let seed = r.seed;
+        let r = landed(&r.r, 6_000);
+        let bo = place_at(&w, &order(&w.tpl(), &w.b, Some(&Opened { r: r.clone(), seed }), 2, 5 * SC, x, 0), 6_000);
+        let late = LANDED as i64 + 10 + 1_700;
+        let bx = place_at(&w, &EitherOrder { expiry: late + 10, ..order(&w.tpl(), &w.b, Some(&Opened { r: r.clone(), seed }), 2, SC, x, 0) }, 6_000);
+        let co = place_at(&w, &order(&w.tpl(), &w.c, None, 1, 5 * SC, x, 10 * KAS), 6_000);
+        let s = mark(&w, &pos, &r, SIDE_A, 0, x, T0);
+        let rs = landed(&s.r.clone().expect("the mark shows R"), LANDED);
+        let q = disputed(&w, &s, &w.b, 2);
+        assert_eq!(q.s.lapse_age(), P_PRICE, "the mark's price waits P_PRICE");
+        // While it waits: B's cancel at its firm time, on R as the statement wrote it.
+        let c = firm_end_of(&w, &bo, &rs, false);
+        assert_eq!(c.tx.lock_time, 7_200, "the firm time (R's quiet twice from 6,550)");
+        refused("B's cancel a DAA before its firm time", &locked_at(&c, 7_199), &w.keys);
+        ok("B's cancel while the mark's price waits", &c, &w.keys);
+        // Answered RIGHT past the period: the mark stands again at 8,220.
+        let cited = w.cited(x);
+        let f = coin(&w.c, w.k());
+        let (b, right) = eb::answer_price_behind(&w.lib, &q, &s.on, &s.tk, &w.script(eb::price_twin_of(&s.on, 0)), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &f), None).expect("an answer");
+        assert!(right);
+        let sa = ok("the mark's price answered RIGHT after the period", &b, &w.keys);
+        let st = s.st.s.again();
+        let again = nth(&sa, 0, st, late as u64);
+        let mut ledger = Ledger::new(&w);
+        if apply {
+            let f = coin(&w.f, w.k());
+            let (ab, ma) = eb::apply_mark_behind(&w.lib, &again, &s.on, &s.tk, &rs, &script, w.payer(&w.f, &f)).expect("an apply");
+            assert!(ma.whole, "{:?}", ma.why);
+            assert_eq!(ab.tx.lock_time, late as u64);
+            let sg = ledger.land("the apply at the mark's landing again", &ab, &w.keys).expect("the apply lands");
+            let ra = nth(&sg, 2, ma.reserve, late as u64);
+            let lost = ledger.land("B's cancel on R before the apply", &locked_at(&c, late as u64 + 40), &w.keys).expect_err("the apply spent R");
+            assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+            let c2 = firm_end_of(&w, &bo, &ra, false);
+            assert_eq!(c2.tx.lock_time, late as u64 + 40, "R's quiet twice after the apply");
+            refused("B's cancel a DAA before R's quiet twice after the apply", &locked_at(&c2, late as u64 + 39), &w.keys);
+            let rf = firm_end_of(&w, &bx, &ra, true);
+            assert_eq!(rf.tx.lock_time, late as u64 + 40, "expired at 8,230, refunded no sooner than R's quiet twice");
+            refused("the refund a DAA before R's quiet twice after the apply", &locked_at(&rf, late as u64 + 39), &w.keys);
+            let (t, _) = take_of(&w, &co, &bo, &ra, seed, 5 * SC, x);
+            assert_eq!(t.tx.lock_time, late as u64 + 20, "a take 20 DAA before the end may");
+            refused("a take a DAA before R's quiet after the apply", &locked_at(&t, late as u64 + 19), &w.keys);
+            ok("B's cancel at R's quiet twice after the apply", &c2, &w.keys);
+            ok("the refund at R's quiet twice after the apply", &rf, &w.keys);
+            ledger.land("a take at R's quiet after the apply", &t, &w.keys).expect("the take lands");
+            let lost = ledger.land("B's cancel at R's quiet twice after the apply", &c2, &w.keys).expect_err("the take landed first");
+            assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+        } else {
+            let f = coin(&w.d, w.k());
+            let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
+            assert_eq!(gb.tx.lock_time, (late + MARK_STANDS_DAA) as u64);
+            let sg = ledger.land("the mark given back by a stranger", &gb, &w.keys).expect("the give-back lands");
+            assert!(!sg.tx.inputs.iter().any(|i| i.previous_outpoint == rs.op), "the give-back shows no reserve");
+            ledger.land("B's cancel on R as the statement wrote it, after the give-back", &locked_at(&c, (late + MARK_STANDS_DAA) as u64), &w.keys).expect("the cancel lands");
+            let rf = firm_end_of(&w, &bx, &rs, true);
+            assert_eq!(rf.tx.lock_time, late as u64 + 10, "refunded at its expiry");
+            refused("the refund a DAA before its expiry", &locked_at(&rf, late as u64 + 9), &w.keys);
+            ok("the refund at its expiry", &rf, &w.keys);
+        }
     }
 }

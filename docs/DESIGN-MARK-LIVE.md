@@ -723,3 +723,51 @@ Not changed: what 4.9 said of a friend's dispute of one's own right mark (it hol
 or `P_PRICE` passes), and IR11-1's window, which counts from the answer's landing. The default run with these
 changes: 1,051 passed, 0 failed (131 binaries; 1,032 at `cf29c71`, 1,019 at `d360ebb`); the pinned artifacts match a
 fresh compile.
+
+## As built, merged with the corrections of review IR10
+
+Branch `par/ir10` (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR10": a match and each take
+spend only a copy that stood 20 DAA unspent; the firm cancel and the refund at the expiry of an order behind a reserve
+run in a copy of its book's match, entry `end`, beside a copy of its take and the reserve, each 40 DAA unspent; the
+genesis writes two copies of each match and each take) merged on top of marks, `P_PRICE` and the live t0 fix
+(docs/DESIGN-RESERVE-SOUND.md, "As built, the live t0 fix"). No script of one side is the other's: the generator
+writes both sides' artifacts byte for byte, and the pinned artifacts match a fresh compile. **Pins** (`either_engine.rs`):
+the 249 manifest `aa9adc72…bf3e` (`1a22aab8…01b3` before), all 124 `c36641d4…a760` (`6258dd5b…eeec`), the genesis of one
+copy each at 11 KAS `4f125ac3…f9ad` (`bea8e588…d32b`), the registry `b18c73d8…516d` (`bc5eac33…7475`); the first 94, the
+default manifest and the 183 manifest do not move.
+
+**The genesis** (m, `either_engine.rs`, `bilateral_fee.rs`, `auditT39_either.rs`). Both sides added two outputs, so
+merged it has 136 with its change: 12,011 bytes, storage mass 490,874 of a block's 500,000 at the fixtures' 11 KAS a
+copy (9,126 to spare), 449,959 at 12 KAS, 415,265 at 13 KAS; with a committee's fee pool, which no command writes for
+this library, 494,499 at 11 KAS. One transaction still serves, and nothing was changed for it. The tool's least
+(`bilateral_lib_copy_least`, 4 x 10^12 / 450,000 an output, 136 outputs) is 12.09 KAS, so 13 KAS a copy where it was 12
+(3.9 foresaw it): the library's copies hold 136 KAS more. Should the least stay at 12 KAS, the rule's margin under
+450,000 is what would move, not the genesis.
+
+**Marks and the copies** (m, `auditM1_mark.rs`, `ir10_*`, three tests). A mark binds no coin of its reserve until its
+apply; its statement spends the reserve only where it shows it (written again as it was), and its apply spends it
+always. So:
+
+1. **A match while a mark waits.** B's order behind R is matched at its rest's end on R as the mark's statement wrote
+   it (built on R before the statement, a double spend). The apply at the mark's first time reads R as the take wrote
+   it: with R of 100 KAS whole, R paying 20 from free coins with the new leg in its row beside the marked one, its
+   floors kept. R's output is then young: a take of B's next order lands 20 DAA after the apply, B's firm cancel 40
+   (a DAA sooner refused each).
+2. **A take while a mark stands.** With R of 39 KAS the mark alone is paid; a take of B's order behind R after the mark
+   stood and before its apply is taken (the mark asks nothing of R's gate), and the apply then reads the new leg: its
+   same move from free coins is more than R holds, so the position is given back, the stater's time `t0 + 701`, R as
+   the take left it, the bond back. That is 4.5's race of the test (IR11-3), now with a take for the race. Whichever of
+   the two lands first, the other built on R before it is a double spend; a take built again after the apply waits 20
+   DAA.
+3. **The firm end while the price waits `P_PRICE`.** The dispute and the price's wait touch no reserve: B's firm cancel
+   lands at its firm time on R as the statement wrote it. Answered RIGHT 1,700 DAA after the dispute and applied at
+   that landing, the apply spends R: the cancel, and the refund of an order that expired 10 DAA after the apply, wait
+   40 DAA from it (a DAA sooner refused), and a take 20, so in a ledger the take lands and the cancel is a double
+   spend. Given back by a stranger a grid step later instead, the give-back spends no reserve and the cancel on R as
+   the statement wrote it lands after it.
+
+No script, builder or loop changed for these. The library's counts in the tool's tests move to 124 scripts and 135
+copies (`either_cli`, `indexer_cli`), and the least copy to 13 KAS (`bilateral_fee`, `bilateral_offer`,
+`bilateral4_cli`, `auditIR10_cli`). The default run at the merge: 1,067 tests in 134 binaries, 1,066 passed and one
+failed, `auditIR10_cli`'s copy value of 12 KAS; moved to 13 KAS, that binary run again passes. The pinned artifacts
+match a fresh compile.
