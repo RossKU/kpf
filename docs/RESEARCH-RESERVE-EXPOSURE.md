@@ -565,3 +565,12 @@ Each says what changes and what it costs. The recommendation is what is built if
 4. Every size of section 9: nothing compiled.
 5. Whether any script or tool reads an order's terms in a way the change of the place breaks, beyond those named.
 6. Whether a list of markets a reserve may take legs in can be checked at a take at a cost worth paying.
+
+## The founder's word (7 December 2026)
+
+"板をみる人がいないなら、そもそも箱になるだろうし、流動性がないなら取引しないし、アービトラージボットが黙っちゃいないでしょう。"
+A market nobody watches has no trades to protect; where there is trading, takers that live on off-market prices are
+there. The thin-market case is therefore not a reason to hold the rule back. The exposure rule is the reserve's main
+protection of its surplus, the floor its backstop; it is built after rebuild D, in place of the entry dispute. The
+tool's own loop takes an off-market order of a reserve it faces, so every participant that runs the tool is such a
+taker from the first day.
