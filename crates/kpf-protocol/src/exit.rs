@@ -9,16 +9,22 @@
 //! | `h` | `hu`, the user's side: `blake2b(push(fixed) + i9(T))`, and on the 249 form `+ push(sid)` (2.2) |
 //! | `key`, `side` | the user's key and side |
 //! | `base`, `price` | `lo` and `hi`: anyone may close the side at a stated price at or below `lo (1 - g/2)`, or at or above `hi (1 + g/2)`; 0 for none |
-//! | `gift` | 0 |
+//! | `gift` | the fee F, paid to whoever executes it, out of the side's own share, when the close is applied |
 //! | `to` | `EXIT_MARK` (24 bytes) and `after` (8 bytes): from grid time `after` anyone may close at the market; 0 for never |
 //! | `expiry` | 0: refunded by anyone only after ninety idle days, and the tool renews it before |
-//! | its coins | the fee F, paid to whoever executes it when the close is applied, and on no other end (2.7) |
+//! | its coins | the user's own: written again by an execution, back to the user at a cancel or a `replace` (1 KAS by default, so that its storage mass is 40,000 grams) |
 //!
 //! `T` is the user's own side time (166 of A, 175 of B), `fixed` the position's fixed part and `sid` the reserve behind
 //! the user's side or 32 zero bytes. Nothing of the counterparty is bound: its key, time, margin and reserve, the position
 //! cooldown and both margins move freely under a live ticket.
+//!
+//! As corrected after review IR14 (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review IR14"): an execution
+//! spends the note and writes it again as it was, and the fee is the note's `gift`, paid out of the side's own share
+//! when the close is applied. A failed execution (voided, answered wrong, lapsed) so moves nothing of the user's: the
+//! position comes back as it was and the ticket stands.
 
 use crate::bilateral::{Bilateral, BilateralOffer, NOTE_MIN, PAY_MIN};
+use crate::either::BEHIND_LEAST;
 use crate::committee::blake2b;
 use crate::cross::{SIDE_A, SIDE_B};
 use crate::either::Either;
@@ -28,8 +34,17 @@ use crate::state::{sm8, BPS, LONG};
 /// What the mark is the hash of: `EXIT_MARK` is its first 24 bytes (2.1).
 pub const EXIT_MARK_PREIMAGE: &[u8] = b"kpf exit note 1";
 
-/// The fee the tool writes where none is said: 0.2 KAS (2.7), a note's least.
+/// The fee the tool writes where none is said: 0.2 KAS (2.7), within `fee_cap` of the side's bond.
 pub const EXIT_FEE_DEFAULT: i64 = NOTE_MIN;
+
+/// What a ticket holds where the tool is not told: 1 KAS, the user's own coins (review IR14-5). A note under a covenant
+/// is two storage units, so it weighs 4 x 10^12 / v grams: 40,000 at 1 KAS against 200,000 at 0.2, and a block's storage
+/// mass takes nine tickets of 1 KAS in one `placeMany` where it took two of 0.2.
+pub const TICKET_VALUE_DEFAULT: i64 = 100_000_000;
+
+/// The most fee a side behind a reserve pays out of what its end's note brings its reserve: the least a side behind
+/// holds in the position, less what the reserve's apply keeps (`KpfBiAnswerCloseBehind`).
+pub const BEHIND_FEE_MAX: i64 = BEHIND_LEAST - NOTE_MIN;
 
 /// The first 24 bytes of `blake2b("kpf exit note 1")`: with any 8 bytes after it, `to` is no key anyone holds, so no take
 /// of an exit note passes (`KpfOfferTakeBilateral`, `KpfOfferTakeBehind`: the newcomer signs as `to` where it is not
@@ -93,35 +108,51 @@ pub struct ExitNote {
     pub after: i64,
     /// From this DAA anyone refunds the note; 0 for none (the tool's: it renews before ninety idle days).
     pub expiry: i64,
+    /// The fee, the note's `gift`: paid to whoever executes it, out of the side's own share, when the close is
+    /// applied; never on another end. A payment: `PAY_MIN` or more.
+    pub fee: i64,
 }
 
 impl ExitNote {
-    /// The offer note it is (`KpfOfferPlaceBilateral`'s fields): `base` the low level, `price` the high, no gift.
+    /// The offer note it is (`KpfOfferPlaceBilateral`'s fields): `base` the low level, `price` the high, the fee its
+    /// gift.
     pub fn offer(&self) -> BilateralOffer {
-        BilateralOffer { h: self.hu, key: self.key, side: self.side, base: self.lo, price: self.hi, gift: 0, to: exit_to(self.after), expiry: self.expiry }
+        BilateralOffer { h: self.hu, key: self.key, side: self.side, base: self.lo, price: self.hi, gift: self.fee, to: exit_to(self.after), expiry: self.expiry }
     }
 
-    /// The exit note an offer note is, where its `to` begins with `EXIT_MARK` and it has no gift.
+    /// The exit note an offer note is, where its `to` begins with `EXIT_MARK`.
     pub fn of_offer(o: &BilateralOffer) -> Option<ExitNote> {
-        if !is_exit_to(&o.to) || o.gift != 0 {
+        if !is_exit_to(&o.to) {
             return None;
         }
         let after = i64::from_le_bytes(o.to[24..].try_into().ok()?);
-        Some(ExitNote { hu: o.h, key: o.key, side: o.side, lo: o.base, hi: o.price, after, expiry: o.expiry })
+        Some(ExitNote { hu: o.h, key: o.key, side: o.side, lo: o.base, hi: o.price, after, expiry: o.expiry, fee: o.gift })
     }
 
     pub fn hash(&self) -> [u8; 32] {
         self.offer().hash()
     }
 
-    /// The 32 bytes the state scripts are shown beside the note (`xn`): `lo`, `hi`, `after` and `expiry`, 8 each.
-    pub fn xn(&self) -> [u8; 32] {
-        let mut b = [0u8; 32];
+    /// The 40 bytes the state scripts are shown beside the note (`xn`): `lo`, `hi`, `after`, `expiry` and the fee,
+    /// 8 each.
+    pub fn xn(&self) -> [u8; 40] {
+        let mut b = [0u8; 40];
         b[..8].copy_from_slice(&sm8(self.lo));
         b[8..16].copy_from_slice(&sm8(self.hi));
         b[16..24].copy_from_slice(&sm8(self.after));
-        b[24..].copy_from_slice(&sm8(self.expiry));
+        b[24..32].copy_from_slice(&sm8(self.expiry));
+        b[32..].copy_from_slice(&sm8(self.fee));
         b
+    }
+
+    /// The note an exit's statement showed (`xn`, 40 bytes) of the side `side` of a position whose side bytes are `hu`
+    /// and key `key`: the note the execution wrote again (review IR14-1), as a reader rebuilds it.
+    pub fn from_xn(hu: [u8; 32], key: [u8; 32], side: i64, xn: &[u8]) -> Option<ExitNote> {
+        if xn.len() != 40 {
+            return None;
+        }
+        let at = |k: usize| i64::from_le_bytes(xn[8 * k..8 * k + 8].try_into().expect("8 bytes"));
+        Some(ExitNote { hu, key, side, lo: at(0), hi: at(1), after: at(2), expiry: at(3), fee: at(4) })
     }
 
     /// Whether the note is of the position `x` (183): its key is the side's and `hu` the side's now.
@@ -141,9 +172,12 @@ impl ExitNote {
         trigger_met(self.lo, self.hi, self.after, a, t0, g_bps)
     }
 
-    /// The ranges `place` asks of the note holding `value`, and those of an exit note: no gift, the levels and the time
-    /// not below nothing, a level or a time.
+    /// The ranges `place` asks of the note holding `value` (its fee and a note's least at the least), and those of an
+    /// exit note: a fee that is a payment, the levels and the time not below nothing, a level or a time.
     pub fn check(&self, value: i64) -> Result<()> {
+        if self.fee < PAY_MIN {
+            return no("an exit note's fee is a payment: 0.1 KAS or more");
+        }
         if self.lo < 0 || self.hi < 0 || self.after < 0 {
             return no("a level and the time are nothing or more");
         }
@@ -215,10 +249,24 @@ pub fn side_long(leg_dir: i64, side: i64) -> bool {
     (leg_dir == LONG) == (side == SIDE_A)
 }
 
-/// The most F the tool writes (2.7): the late void's cut `(R - 0.1 KAS) / 4` of the bond `R` of the side's close, the
-/// note's least at the least.
+/// The most fee the tool writes (review IR14-1): what a late execution costs a stranger who states it on a position
+/// whose side's close has the bond `R`, `KpfStmtVoid`'s cut of a stater of neither key: a quarter of `R` less the
+/// ender's pay, the ender's pay (0.1 KAS) at the least and `R` less it at the most. 0.1 KAS at `R` of 0.2 to 0.5,
+/// 0.475 at 2. The script holds no bound: an execution that does not stand pays its fee to nobody, so the bound only
+/// keeps the fee within what the position's own bond counts.
 pub fn fee_cap(bond: i64) -> i64 {
-    ((bond - PAY_MIN) / 4).max(NOTE_MIN)
+    ((bond - PAY_MIN) / 4).max(PAY_MIN).min(bond - PAY_MIN).max(PAY_MIN)
+}
+
+/// What a late execution costs its stater on a position whose side's close has the bond `R` (`KpfStmtVoid`, voided by
+/// its own stater, the ender's pay back to it): a key of neither side `fee_cap(R)`, burned; the other side's key a
+/// quarter of `R` less the ender's pay, to the user's margin (where the user is in the position; else burned).
+pub fn late_cost(bond: i64, counterparty: bool) -> i64 {
+    if counterparty {
+        (bond - PAY_MIN) / 4
+    } else {
+        fee_cap(bond)
+    }
 }
 
 #[cfg(test)]
@@ -232,9 +280,15 @@ mod tests {
         let to = exit_to(123_400);
         assert!(is_exit_to(&to));
         assert!(!is_exit_to(&[0; 32]));
-        let n = ExitNote { hu: [7; 32], key: [9; 32], side: 2, lo: 900, hi: 1_100, after: 123_400, expiry: 0 };
+        let n = ExitNote { hu: [7; 32], key: [9; 32], side: 2, lo: 900, hi: 1_100, after: 123_400, expiry: 0, fee: 20_000_000 };
         assert_eq!(ExitNote::of_offer(&n.offer()), Some(n));
         assert_eq!(n.xn()[16..24], to[24..]);
+        assert_eq!(n.xn()[32..], 20_000_000i64.to_le_bytes());
+        // (The fee bound: 0.1 KAS from the least bond to 0.5 KAS of bond, then a quarter of the bond less 0.1.)
+        assert_eq!(fee_cap(20_000_000), 10_000_000);
+        assert_eq!(fee_cap(40_000_000), 10_000_000);
+        assert_eq!(fee_cap(60_000_000), 12_500_000);
+        assert_eq!(fee_cap(200_000_000), 47_500_000);
     }
 
     #[test]

@@ -1853,7 +1853,7 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
     let (b, st, tk, en) = eb::exit_behind(&g.lib, &pos, note, &s, side, &xs, t0, fk, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     let who = if p.x.key_of(side) == Some(fk) { "your own key: it writes your side's time" } else if p.x.key_of(3 - side) == Some(fk) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
-    println!("an exit of side {} at {} KAS through its ticket, stated by {} ({who}); the note asks {} KAS; its bond {} KAS, back at the apply; the ticket's {} KAS paid to you when the close is applied, and on no other end", if side == SIDE_A { "A" } else { "B" }, fmt_kas(xs[0] as i128), kpf_protocol::network::p2pk_address(&fk, net), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128), fmt_kas(note.value as i128));
+    println!("an exit of side {} at {} KAS through its ticket, stated by {} ({who}); the note asks {} KAS; its bond {} KAS, back at the apply; the ticket's fee {} KAS, out of the side's own share, paid to you when the close is applied, and on no other end; the ticket is written again as it was", if side == SIDE_A { "A" } else { "B" }, fmt_kas(xs[0] as i128), kpf_protocol::network::p2pk_address(&fk, net), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128), fmt_kas(note.s.fee as i128));
     let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
     let on = p.bound_by(KIND_POSITION_CLOSE, side, t0, &fk);
     let mut made = vec![Made::Statement(0, st, tk.said(), on, en.note)];
@@ -1861,7 +1861,9 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
         let at = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())).ok_or("the reserve again")?;
         made.push(Made::Reserve(at, r, seed));
     }
-    done(a, "position exit --execute (a ticket executed)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ())
+    // (The ticket again, the id's last output: review IR14-1.)
+    let nat = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &note.s.hash())).ok_or("the ticket again")?;
+    done(a, "position exit --execute (a ticket executed)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, p.named("KpfBiStateBehind")), Made2::Obj(nat, BilateralObj::Offer(note.s.offer()), None)]).map(|_| ())
 }
 
 /// `position exit --at PRICE` of a side in the position of this form: the side offered (`offer place`).

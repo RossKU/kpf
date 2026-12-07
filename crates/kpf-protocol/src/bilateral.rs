@@ -1044,16 +1044,6 @@ pub fn raised_time(t: i64, t0: i64) -> i64 {
     m.saturating_add(2)
 }
 
-/// Whether the entries `outs` stated are the end's `end`: the same, or, of a close (kind 4), the same and one more,
-/// the last, a payment to the stater (the coins of an exit note: docs/DESIGN-EXIT-ONE.md, 2.3), as the close answers
-/// read them.
-pub fn exit_outs_right(kind: i64, end: &crate::thin::Outs, outs: &crate::thin::Outs, stater_key: &[u8; 32]) -> bool {
-    if end == outs {
-        return true;
-    }
-    let (e, o) = (end.list(), outs.list());
-    kind == KIND_POSITION_CLOSE && o.len() == e.len() + 1 && o[..e.len()] == e[..] && o[e.len()].key && o[e.len()].to == *stater_key
-}
 
 /// The side that states a statement of `kind` on `side`: the side itself for a withdrawal (2) and a close (4), the
 /// other side for a liquidation (3: review U2, iii).
@@ -1087,7 +1077,7 @@ pub fn change_refusal(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8
 /// time, the side's time come and, where the stater is the other side's key, its own; the last entry the fee to the
 /// stater; `held` the position's coins (the note's are counted beside them).
 #[allow(clippy::too_many_arguments)]
-pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8], stater_key: &[u8; 32], held: i64, exit: Option<(&crate::exit::ExitNote, i64)>) -> Option<&'static str> {
+pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8], stater_key: &[u8; 32], held: i64, exit: Option<&crate::exit::ExitNote>) -> Option<&'static str> {
     if !(KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&kind) {
         return Some("a statement on a bilateral position is of kind 2, 3 or 4");
     }
@@ -1111,14 +1101,13 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
     if t0 < a.time_of(st).unwrap_or(i64::MAX) {
         return Some("the stater's time has not come");
     }
-    let mut held = held;
     match exit {
         None => {
             if a.key_of(st) != Some(*stater_key) {
                 return Some("the stater is not the stater's key (the side's own for a withdrawal or a close, the other side's for a liquidation)");
             }
         }
-        Some((n, fee)) => {
+        Some(n) => {
             if kind != KIND_POSITION_CLOSE {
                 return Some("an exit note is spent by a close of its side alone");
             }
@@ -1132,10 +1121,9 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
             if a.key_of(other) == Some(*stater_key) && t0 < a.time_of(other).unwrap_or(i64::MAX) {
                 return Some("the other side's key states an exit before its own time");
             }
-            if outs.len() < 41 || outs[outs.len() - 41..] != [&[1u8][..], &stater_key[..], &sm8(fee)[..]].concat()[..] {
-                return Some("the last entry of an exit is not the note's coins to the stater");
+            if outs.len() < 41 || outs[outs.len() - 41..] != [&[1u8][..], &stater_key[..], &sm8(n.fee)[..]].concat()[..] {
+                return Some("the last entry of an exit is not the note's fee to the stater");
             }
-            held = held.saturating_add(fee);
         }
     }
     if kind == KIND_POSITION_WITHDRAW && int8(&said[8..16]) < PAY_MIN {
@@ -1535,7 +1523,30 @@ impl Bilateral {
             return false;
         }
         let Some(e) = self.ended(kind, tk.side, tk.skip, &tk.rows, stater_key) else { return false };
-        tk.amount == e.fee && self.end_outs(&e, stater_key).is_some_and(|o| exit_outs_right(kind, &o, outs, stater_key))
+        if tk.amount != e.fee {
+            return false;
+        }
+        let Some(plain) = self.end_outs(&e, stater_key) else { return false };
+        // (A close through an exit note: one entry more, the last, the note's fee to the stater out of the side's own
+        // due, as `KpfBiAnswerClose` reads `ob` of one entry more than the end's.)
+        let o = outs.list();
+        if kind == KIND_POSITION_CLOSE && o.len() == plain.list().len() + 1 {
+            let fee = o[o.len() - 1].value;
+            let stated = self.exit_end(&e, tk.side, stater_key, fee).and_then(|x| self.end_outs(&x, stater_key)).and_then(|w| Outs::of(&[w.list(), &[Out { key: true, to: *stater_key, value: fee }][..]].concat()));
+            return stated.is_some_and(|w| w == *outs);
+        }
+        plain == *outs
+    }
+
+    /// The end `e` of a close of `side` through its exit note whose fee is `fee` (review IR14-1, as
+    /// `KpfBiAnswerClose` computes it): the side's due less the fee, which stays a payment; the fee itself a payment.
+    /// `None` where the side's due cannot pay it so (an exit there is answered wrong).
+    pub fn exit_end(&self, e: &BilateralEnd, side: i64, _stater_key: &[u8; 32], fee: i64) -> Option<BilateralEnd> {
+        let due = if side == SIDE_A { e.pay_a } else { e.pay_b };
+        if fee < PAY_MIN || due.checked_sub(fee)? < PAY_MIN {
+            return None;
+        }
+        Some(if side == SIDE_A { BilateralEnd { pay_a: due - fee, ..*e } } else { BilateralEnd { pay_b: due - fee, ..*e } })
     }
 
     /// The end twin's verdict of a statement of `kind` on this position as it binds it.
@@ -1670,13 +1681,15 @@ impl Bilateral {
         Ok((self.statement(kind, &tk, &outs, t0, held)?, tk, e))
     }
 
-    /// An exit (docs/DESIGN-EXIT-ONE.md, 2.3): the close of `side` at the prices `a` of `t0`, stated by `stater_key`
-    /// (any key) through the side's exit note `n` holding `fee`, of this position holding `held`. Its entries are the
-    /// close's and the fee to the stater, the last; its bond the side's rule's; the statement holds the position's coins
-    /// and the fee; the position it binds has the stater's time written where it is a side's key, else none. Refused
-    /// where `KpfBiState` refuses it or where its end would be answered wrong at the prices it states.
+    /// An exit (docs/DESIGN-EXIT-ONE.md, 2.3, with the corrections of review IR14): the close of `side` at the prices
+    /// `a` of `t0`, stated by `stater_key` (any key) through the side's exit note `n`, of this position holding
+    /// `held`. Its entries are the close's with the side's due less the note's fee, and the fee to the stater, the last;
+    /// its bond the side's rule's; the statement holds the position's coins alone (the note is written again); the
+    /// position it binds has the stater's time written where it is a side's key, else none. The end returned is the
+    /// one stated (the side's due less the fee). Refused where `KpfBiState` refuses it or where its end would be
+    /// answered wrong at the prices it states.
     #[allow(clippy::too_many_arguments)]
-    pub fn exit_by(&self, side: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], n: &crate::exit::ExitNote, fee: i64) -> Result<(Statement, PosWithdraw, BilateralEnd)> {
+    pub fn exit_by(&self, side: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], n: &crate::exit::ExitNote) -> Result<(Statement, PosWithdraw, BilateralEnd)> {
         self.check()?;
         if a.len() != self.legs.len() || self.legs.is_empty() {
             return no("an end states one price a leg");
@@ -1685,21 +1698,21 @@ impl Bilateral {
         let rows = self.trace_without_at(a, named, t0);
         let b = self.bound_by(KIND_POSITION_CLOSE, side, t0, &stater_key);
         let e = b.ended(KIND_POSITION_CLOSE, side, named, &rows, &stater_key).ok_or_else(|| Error::Invalid("the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close".into()))?;
+        let e = b.exit_end(&e, side, &stater_key, n.fee).ok_or_else(|| Error::Invalid("the side's due at this price cannot pay the note's fee and stay a payment (0.1 KAS): no exit".into()))?;
         let o = b.end_outs(&e, &stater_key).ok_or_else(|| Error::Invalid("no entry of the end would pay 0.1 KAS or more".into()))?;
         let mut list = o.list().to_vec();
-        list.push(Out { key: true, to: stater_key, value: fee });
+        list.push(Out { key: true, to: stater_key, value: n.fee });
         let outs = Outs::of(&list).ok_or_else(|| Error::Invalid("an exit's entries are no more than four".into()))?;
         let l = &self.legs[0];
         let leave = (named == 1).then(|| (crate::reserve::Head::of(l), crate::reserve::units_of(l)));
         let tk = PosWithdraw { side, amount: e.fee, rows, skip: named, leave };
-        if let Some(why) = change_refusal_with(self, KIND_POSITION_CLOSE, t0, &tk.said(), &outs.bytes(), &stater_key, held, Some((n, fee))) {
+        if let Some(why) = change_refusal_with(self, KIND_POSITION_CLOSE, t0, &tk.said(), &outs.bytes(), &stater_key, held, Some(n)) {
             return no(format!("KpfBiState refuses it: {why}"));
         }
-        let all = held.checked_add(fee).ok_or_else(|| Error::Invalid("the coins".into()))?;
-        if !b.end_right(KIND_POSITION_CLOSE, &tk, &stater_key, &outs, all) {
+        if !b.end_right(KIND_POSITION_CLOSE, &tk, &stater_key, &outs, held) {
             return no("its end would be answered wrong at the prices it states");
         }
-        Ok((Statement { position: b.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_POSITION_CLOSE, t0, arg: tk.arg(), outs, bond: self.bond_of(side), stater_key, held: all }, tk, e))
+        Ok((Statement { position: b.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_POSITION_CLOSE, t0, arg: tk.arg(), outs, bond: self.bond_of(side), stater_key, held }, tk, e))
     }
 
     /// A close (kind 4) by `side`.

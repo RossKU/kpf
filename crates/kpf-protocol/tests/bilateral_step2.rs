@@ -1175,9 +1175,10 @@ fn two2_void_deliberate_rounds() {
     // more: 2.016882 and 0.991880. The live t0 fix: the statement's script 13 bytes longer, 0.000026 KAS more: 2.016908 and 0.991906.
     // Review IR13: the statement carries the position's legs in its payload, 0.00031 KAS more: 2.017218 and 0.992216.
     // The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 0.00183 KAS more: 2.019048 and
-    // 0.994046.)
-    const AHEAD_ROUND: i64 = 201_904_800;
-    const LATE_ROUND: i64 = 99_404_600;
+    // 0.994046. The corrections of review IR14: the statement's script 18 bytes shorter, 0.00002 KAS less: 2.019028 and
+    // 0.994026.)
+    const AHEAD_ROUND: i64 = 201_902_800;
+    const LATE_ROUND: i64 = 99_402_600;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1202,8 +1203,9 @@ fn two2_void_the_other_side() {
     // bond. The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, B's net 1,600 sompi more; it
     // was 9,208,800.)
     const B_ENDS: i64 = 9_210_400;
-    // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_404_400;
+    // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
+    // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less.)
+    const SMALL_LATE_ROUND: i64 = 4_402_400;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1346,8 +1348,9 @@ fn two2_void_the_quarter_in_the_margin() {
     }
     assert_eq!(rows.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), vec![(NOTE_MIN, 2_500_000), (217_000_000, 51_750_000), (4 * KAS, 97_500_000)]);
     // (The live t0 fix: 2,600 sompi more each; review IR13: the statement's legs in its payload, 31,000 sompi more each; the
-    // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each.)
-    const OWN_ROUNDS: [i64; 3] = [4_404_400, 53_654_600, 99_404_600];
+    // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each; the
+    // corrections of review IR14: 18 bytes shorter, 2,000 sompi less each.)
+    const OWN_ROUNDS: [i64; 3] = [4_402_400, 53_652_600, 99_402_600];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -2002,8 +2005,9 @@ fn two2_library() {
     // (Several legs: KpfBiState 1,919, KpfBiAnswerWithdraw 2,189, KpfBiAnswerClose 3,298, KpfBiHandOver 701: docs/DESIGN-STEP2-LEGS.md.)
     // (The exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfBiState 1,932 to 2,822 and one argument more, `xn`; KpfBiAnswerWithdraw
     // 2,189 to 2,273, the other side's time raised; KpfBiAnswerClose 3,298 to 3,307 and one argument more, `ob`;
-    // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key.)
-    assert_eq!(sizes, [2_822, 2_273, 3_307, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
+    // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key. The corrections of review IR14: KpfBiState 2,822 to
+    // 2,804, the exit note written again and its fee its gift; KpfBiAnswerClose 3,307 to 3,505, the fee out of the side's due.)
+    assert_eq!(sizes, [2_804, 2_273, 3_505, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
     let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");

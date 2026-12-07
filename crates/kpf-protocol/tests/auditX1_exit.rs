@@ -4,16 +4,18 @@
 //!
 //! The ticket is the user's exit note (`exit::ExitNote`, an offer note of tag 31 to `EXIT_MARK` and a time), placed by
 //! `KpfOfferPlaceBilateral.place`. Anyone executes it by stating the side's close through it (`KpfBiState`,
-//! `KpfBiStateBehind`): at a price past a level by half the tolerance, or at or after its time. Its coins are the last
-//! entry of the close, paid to the stater when the close is applied, and on no other end.
+//! `KpfBiStateBehind`): at a price past a level by half the tolerance, or at or after its time. Its fee (the note's
+//! gift) is the last entry of the close, paid to the stater out of the side's own share when the close is applied, and
+//! on no other end; the execution writes the note again, its coins the user's (the corrections of review IR14).
 //!
 //! - `stops_executed_by_a_stranger_the_counterparty_and_the_users_own_key`: each executes a stop on 183 bytes; the time
 //!   each writes (the user's own, the counterparty's own, none); applied, the fee paid to the stater with its bond.
 //! - `a_trigger_not_met_is_answered_wrong`: a stranger's stop stated past the line where the committee's price is at the
 //!   level is answered WRONG at its price; at the line it is RIGHT. The counterparty's shade beyond the spread in its own
 //!   favour is WRONG on the 183 form (it was RIGHT, judged by the side said: IR12-4).
-//! - `the_fee_is_paid_only_when_the_close_is_applied`: a late exit voided and a lie answered WRONG leave the note's coins
-//!   in the position; every bond is the rule's (IR12-2).
+//! - `the_fee_is_paid_only_when_the_close_is_applied`: a late exit voided and a lie answered WRONG give back the
+//!   position exactly as it was, nothing of the note in it, and the ticket stands and executes again; every bond is the
+//!   rule's (IR12-2, IR14-1).
 //! - `the_counterpartys_hand_over_leaves_the_ticket_alive` (IR12-6) and `each_operation_on_the_users_side_kills_it`: the
 //!   user's hand-over, its statement that comes back, a merge, a withdrawal of either side.
 //! - `a_dead_ticket_never_fires_again_even_when_bytes_recur` (IR12-9): the counterparty's withdrawals back at the old
@@ -24,8 +26,9 @@
 //! - `on_the_249_form`: a stranger's stop of the side in the position applied with its fee; another key's exit below the
 //!   side's maintenance and the tolerance more answered WRONG, the side's own there RIGHT with the fee (IR12-5); the
 //!   counterparty's mark raises the user's time (D).
-//! - `replace_and_place_many`: three tickets replaced in one transaction, nine placed through one anchor within a block's
-//!   storage mass; a note of another key refused.
+//! - `replace_and_place_many`: three tickets replaced in one transaction, nine of 1 KAS placed through one anchor within
+//!   a block's storage mass, each ticket transaction paying the masses the mempool ranks it by; a note of another key
+//!   refused.
 //! - `four_copies_by_library_copy`: the three scripts of `EXIT_COPIES` copied three more times each after the genesis.
 //! - `point_zero_of_an_exit`, `the_raise_answered`: the close answers read the fee's entry; the 249 band; (D) at the two
 //!   withdrawal answers.
@@ -71,6 +74,8 @@ const DISPUTED: u64 = 6_520;
 const CID: [u8; 32] = [0x53; 32];
 /// The fee of every note here: 0.2 KAS.
 const FEE: i64 = 20_000_000;
+/// What every note here holds: 1 KAS (`exit::TICKET_VALUE_DEFAULT`), the user's own coins.
+const TICKET: i64 = exit::TICKET_VALUE_DEFAULT;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -220,37 +225,39 @@ fn pos183(w: &W, units: i64, daa: u64, n: u32) -> OLive<Bilateral> {
     OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(n), daa }
 }
 
-/// The side's exit note of `x`, placed by its key through an anchor and holding `fee`.
+/// The side's exit note of `x` of the fee `fee`, placed by its key through an anchor and holding `TICKET`.
 fn ticket(w: &W, x: &Bilateral, side: i64, lo: i64, hi: i64, after: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi, after, expiry: 0 };
-    placed(w, note, fee, n)
+    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi, after, expiry: 0, fee };
+    placed(w, note, TICKET, n)
 }
 
-fn placed(w: &W, note: ExitNote, fee: i64, n: u32) -> OLive<ExitNote> {
-    note.check(fee).expect("an exit note place takes");
+fn placed(w: &W, note: ExitNote, value: i64, n: u32) -> OLive<ExitNote> {
+    note.check(value).expect("an exit note place takes");
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&note.key);
     let f = coin(who, n);
-    let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &note.offer(), fee as u64, w.payer(who, &f)).expect("a placement");
+    let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &note.offer(), value as u64, w.payer(who, &f)).expect("a placement");
     let sg = ok(w, "a ticket placed", &b);
     find(w, &sg, &note.hash(), note, 6_000)
 }
 
 /// An exit's statement as the model's arithmetic writes it, with no refusal checked (a test's forgery): the close of
-/// `side` at `a` of `t0` by `stater` through `note` holding `fee`, the dues of the close, or of nothing where no end is.
+/// `side` at `a` of `t0` by `stater` through a note of the fee `fee`, the dues of the close (the side's less the fee),
+/// or of nothing where no end is, and `entry_fee` the last entry.
 #[allow(clippy::too_many_arguments)]
 fn forged(x: &Bilateral, side: i64, a: i64, t0: i64, held: i64, stater: [u8; 32], fee: i64, entry_fee: i64) -> (Statement, PosWithdraw) {
     let named = x.end_named();
     let rows = x.trace_without_at(&[a], named, t0);
     let b = x.bound_by(KIND_POSITION_CLOSE, side, t0, &stater);
     let e = b.ended(KIND_POSITION_CLOSE, side, named, &rows, &stater).unwrap_or(BilateralEnd { pay_a: x.a_margin, pay_b: x.b_margin, fee: 0, to_applier: 0 });
+    let e = b.exit_end(&e, side, &stater, fee).unwrap_or(e);
     let mut list = b.end_outs(&e, &stater).expect("an end's entries").list().to_vec();
     list.push(Out { key: true, to: stater, value: entry_fee });
     let outs = Outs::of(&list).expect("entries");
     let l = &x.legs[0];
     let leave = (named == 1).then(|| (kpf_protocol::reserve::Head::of(l), kpf_protocol::reserve::units_of(l)));
     let tk = PosWithdraw { side, amount: e.fee, rows, skip: named, leave };
-    let st = Statement { position: b.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_CLOSE, t0, arg: tk.arg(), outs, bond: x.bond_of(side), stater_key: stater, held: held + fee };
+    let st = Statement { position: b.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_CLOSE, t0, arg: tk.arg(), outs, bond: x.bond_of(side), stater_key: stater, held };
     (st, tk)
 }
 
@@ -263,7 +270,7 @@ fn exit183(w: &W, pos: &OLive<Bilateral>, note: &OLive<ExitNote>, side: i64, a: 
 /// A forged exit run at the engine: the inputs that refuse it.
 #[allow(clippy::too_many_arguments)]
 fn forged_refused(w: &W, pos: &OLive<Bilateral>, note: &OLive<ExitNote>, side: i64, a: i64, t0: i64, by: &Keypair, entry_fee: i64, n: u32) -> Vec<usize> {
-    let (st, tk) = forged(&pos.s, side, a, t0, pos.value as i64, xk(by), note.value as i64, entry_fee);
+    let (st, tk) = forged(&pos.s, side, a, t0, pos.value as i64, xk(by), note.s.fee, entry_fee);
     let f = coin(by, n);
     let mut b = tb::bilateral_state_exit(&w.lib, pos, note, &w.script("KpfBiState"), &st, &tk.said(), w.payer(by, &f)).expect("built");
     b.tx.lock_time = t0 as u64;
@@ -283,7 +290,8 @@ fn stops_executed_by_a_stranger_the_counterparty_and_the_users_own_key_in(w: &W)
         let note = ticket(&w, x, SIDE_A, STOP, TAKE, 0, FEE, n + 1);
         let (b, st, tk, e) = exit183(&w, &pos, &note, SIDE_A, STOP_LINE, T0, who, n + 2).unwrap_or_else(|e| panic!("{what}'s stop: {e}"));
         let sg = ok(&w, &format!("{what} executes A's stop at 9.576"), &b);
-        assert_eq!(sg.tx.outputs[0].value, pos.value + FEE as u64 + st.bond as u64, "{what}: the statement holds the position, the fee and the bond");
+        assert_eq!(sg.tx.outputs[0].value, pos.value + st.bond as u64, "{what}: the statement holds the position and the bond, nothing of the note");
+        assert_eq!(find(&w, &sg, &note.s.hash(), note.s, 6_510).value, note.value, "{what}: the note written again as it was");
         assert_eq!(st.bond, x.bond_of(SIDE_A), "{what}: the bond is the side's rule's, nothing of the fee");
         assert_eq!(st.outs.list().last().copied(), Some(Out { key: true, to: xk(who), value: FEE }), "{what}: the fee is the last entry, to the stater");
         // The time written: the user's own key writes A's; the counterparty's its own; a stranger none.
@@ -305,6 +313,7 @@ fn stops_executed_by_a_stranger_the_counterparty_and_the_users_own_key_in(w: &W)
         let to_stater = paid_to(&sa, &xk(who));
         let due_stater = if k == 1 { e.pay_b } else if k == 2 { e.pay_a } else { 0 };
         assert!(to_stater >= live_old.s.bond + FEE + due_stater, "{what}: paid its bond and the fee at the apply ({to_stater})");
+        assert_eq!(paid_to(&sa, &xk(&w.a)) - if k == 2 { live_old.s.bond + FEE } else { 0 }, e.pay_a, "{what}: A is paid its due less the fee");
         let _ = tk;
     }
 }
@@ -363,27 +372,35 @@ fn the_fee_is_paid_only_when_the_close_is_applied() {
 }
 
 fn the_fee_is_paid_only_when_the_close_is_applied_in(w: &W) {
-    // A late exit (landed beyond the max delay): voided, the position again holding the note's coins; the stater's
-    // stake is the rule's bond alone, the cut burned (a stranger), 0.1 KAS to the ender.
+    // A late exit (landed beyond the max delay): voided, the position again exactly as it was, nothing of the note in it
+    // (the execution wrote the note again); the stater's stake is the rule's bond alone, the cut burned (a stranger),
+    // 0.1 KAS to the ender; the ticket stands and executes again (review IR14-1).
     let pos = pos183(&w, 10, 6_000, 500);
     let note = ticket(&w, &pos.s, SIDE_A, STOP, 0, 0, FEE, 501);
     let (b, st, _, _) = exit183(&w, &pos, &note, SIDE_A, STOP_LINE, T0, &w.f, 502).unwrap();
-    let live = nth(&ok(&w, "a stranger's stop", &b), 0, st, (T0 + 300) as u64);
+    let sg = ok(&w, "a stranger's stop", &b);
+    let note = find(&w, &sg, &note.s.hash(), note.s, 6_800);
+    let live = nth(&sg, 0, st, (T0 + 300) as u64);
     let on = pos.s.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &xk(&w.f));
     assert_eq!(on.hash(), pos.s.hash(), "a stranger binds the position as it was");
     let fv = coin(&w.a, 503);
     let bv = tb::bilateral_void(&w.lib, &live, &on, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.a, &fv)).expect("a void");
     let sv = ok(&w, "the late stop voided", &bv);
     let again = find(&w, &sv, &pos.s.hash(), pos.s.clone(), 7_000);
-    assert_eq!(again.value, pos.value + FEE as u64, "the position again holds the note's coins");
+    assert_eq!(again.value, pos.value, "the position again exactly as it was: nothing of the note in it");
     assert_eq!(paid_to(&sv, &xk(&w.c)), 10_000_000, "the ender has 0.1 KAS");
     let cut = (st.bond - 10_000_000) / 4;
     assert_eq!(paid_to(&sv, &xk(&w.f)), st.bond - 10_000_000 - cut, "the stater has its bond less the ender's pay and the cut: nothing of the fee");
+    assert!(note.s.of_183(&again.s), "the ticket stands on the position again");
+    let (b, ..) = exit183(&w, &again, &note, SIDE_A, STOP_LINE, T0 + 600, &w.f, 504).expect("the ticket executes again");
+    ok(&w, "the ticket executed again after a late execution voided", &b);
     // A lie answered WRONG: the position again, holding the note's coins.
     let pos = pos183(&w, 10, 6_000, 520);
     let note = ticket(&w, &pos.s, SIDE_A, STOP, 0, 0, FEE, 521);
     let (b, st, tk, _) = exit183(&w, &pos, &note, SIDE_A, STOP_LINE, T0, &w.f, 522).unwrap();
-    let live = nth(&ok(&w, "a stranger's stop", &b), 0, st, LANDED);
+    let sg = ok(&w, "a stranger's stop", &b);
+    let note = find(&w, &sg, &note.s.hash(), note.s, LANDED);
+    let live = nth(&sg, 0, st, LANDED);
     let fd = coin(&w.a, 523);
     let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 2, w.payer(&w.a, &fd)).unwrap();
     let q = nth(&ok(&w, "A disputes", &bp), 0, q, DISPUTED);
@@ -395,8 +412,11 @@ fn the_fee_is_paid_only_when_the_close_is_applied_in(w: &W) {
     assert!(!right);
     let sa = ok(&w, "the lie answered WRONG", &ba);
     let again = find(&w, &sa, &pos.s.hash(), pos.s.clone(), 7_000);
-    assert!(again.value >= pos.value + FEE as u64, "the position again holds the note's coins");
+    assert_eq!(again.value, pos.value, "the position again exactly as it was: nothing of the note in it");
     assert_eq!(paid_to(&sa, &xk(&w.f)), 0, "the liar is paid nothing, of the fee or its bond");
+    assert!(note.s.of_183(&again.s), "the ticket stands on the position again");
+    let (b, ..) = exit183(&w, &again, &note, SIDE_A, STOP_LINE, T0 + 600, &w.f, 525).expect("the ticket executes again");
+    ok(&w, "the ticket executed again after a lie answered WRONG", &b);
 }
 
 #[test]
@@ -531,7 +551,7 @@ fn every_line_a_sompi_off_is_refused_in(w: &W) {
     assert!(!forged_refused(&w, &pos, &both, SIDE_B, 1_030_000_000, T0, by, FEE, 920).is_empty(), "A's note on B's close");
     // A note one DAA off A's time (another hu): refused.
     let off = OLive { s: ExitNote { hu: blake2b(&[&[0x20u8][..], &x.fixed_hash()[..], &[0x08], &kpf_protocol::state::sm8(x.a_cooldown + 1)].concat()), ..both.s }, ..both.clone() };
-    let off = placed(&w, off.s, FEE, 921);
+    let off = placed(&w, off.s, TICKET, 921);
     assert!(!forged_refused(&w, &pos, &off, SIDE_A, STOP_LINE, T0, by, FEE, 922).is_empty(), "a note of A's time a DAA off");
     // The exit's own fields are those a placement takes: no take of a note to the mark passes (its `to` signs).
     assert!(exit::is_exit_to(&both.s.offer().to));
@@ -620,8 +640,8 @@ fn p249(w: &W, n: u32) -> (OLive<Either>, OLive<Reserve>) {
 }
 
 fn ticket249(w: &W, e: &Either, side: i64, lo: i64, hi: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0 };
-    placed(w, note, fee, n)
+    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee };
+    placed(w, note, TICKET, n)
 }
 
 #[test]
@@ -683,22 +703,21 @@ fn replace_and_place_many() {
 fn replace_and_place_many_in(w: &W) {
     let script = w.script("KpfOfferPlaceBilateral");
     // Tickets placed through one anchor, one signature. A note is an output under a covenant: two storage units, so a
-    // note of 0.2 KAS weighs 200,000 grams (KIP-9: C p^2 / value), not the 50,000 the design counted. Two of 0.2 KAS fit a
-    // block's 500,000 grams and three do not; nine fit at 0.85 KAS each.
+    // note of v sompi weighs 4 x 10^12 / v grams (KIP-9): 40,000 at 1 KAS, the tickets' default since review IR14-5, so
+    // nine fit a block's 500,000 grams in one placeMany. Each ticket transaction pays every mass the mempool ranks it by
+    // (`FeeMode::Priority`): its storage mass at the relay floor's rate.
     let xs: Vec<OLive<Bilateral>> = (0..9).map(|i| pos183(&w, 10 + i, 6_000, 1_400 + i as u32)).collect();
-    let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0 }.offer(), v)).collect() };
+    let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE }.offer(), v)).collect() };
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(1_420), daa: 6_000 };
     let f = coin(&w.a, 1_421);
-    let small = tickets(FEE as u64);
-    let b2 = tb::bilateral_offer_place_many(&w.lib, &anchor, &script, &small[..2], w.payer(&w.a, &f)).expect("placeMany of two at 0.2 KAS");
-    let s2 = ok(&w, "two tickets of 0.2 KAS placed", &b2);
-    println!("placeMany of two tickets at 0.2 KAS: {} bytes, storage mass {} (a block: 500,000)", s2.mass.size, s2.mass.storage);
-    assert!(tb::bilateral_offer_place_many(&w.lib, &anchor, &script, &small[..3], w.payer(&w.a, &f)).is_err(), "three of 0.2 KAS are above a block's storage mass");
-    let news = tickets(85_000_000);
-    let b = tb::bilateral_offer_place_many(&w.lib, &anchor, &script, &news, w.payer(&w.a, &f)).expect("placeMany of nine at 0.85 KAS");
+    let small = tickets(40_000_000);
+    assert!(tb::bilateral_offer_place_many(&w.lib, &anchor, &script, &small[..5], w.payer(&w.a, &f)).is_err(), "five of 0.4 KAS are above a block's storage mass");
+    let news = tickets(TICKET as u64);
+    let b = tb::bilateral_offer_place_many(&w.lib, &anchor, &script, &news, w.payer(&w.a, &f)).expect("placeMany of nine at 1 KAS");
     let sg = ok(&w, "nine tickets placed", &b);
-    println!("placeMany of nine tickets at 0.85 KAS: {} bytes, storage mass {} (a block: 500,000)", sg.mass.size, sg.mass.storage);
+    println!("placeMany of nine tickets at 1 KAS: {} bytes, storage mass {} (a block: 500,000), fee {} sompi", sg.mass.size, sg.mass.storage, sg.fee);
     assert!(sg.mass.storage < 500_000);
+    assert!(sg.fee >= sg.mass.storage * MIN_FEE_RATE, "it pays its storage mass at the relay floor's rate");
     let notes: Vec<OLive<BilateralOffer>> = news.iter().map(|(o, _)| find(&w, &sg, &o.hash(), *o, 6_000)).collect();
     // Ten refused by the builder.
     let mut ten = news.clone();
@@ -717,7 +736,7 @@ fn replace_and_place_many_in(w: &W) {
     let f = coin(&w.a, 1_423);
     let bc = tb::bilateral_offer_replace(&w.lib, &notes[3..5], &[], &script, w.payer(&w.a, &f)).expect("two cancelled");
     let sc = ok(&w, "two tickets spent, none written", &bc);
-    assert!(paid_to(&sc, &xk(&w.a)) >= 2 * 85_000_000);
+    assert!(paid_to(&sc, &xk(&w.a)) >= 2 * TICKET);
     // A note of another key is refused by the builder (the script holds each note it spends to the hash of its fields
     // with the one key that signs, `noteOf(olds, i, key)`).
     let bnote = ticket(&w, &pos183(&w, 10, 6_000, 1_430).s, SIDE_B, 0, STOP, 0, FEE, 1_431);
@@ -803,12 +822,13 @@ fn point_zero_of_an_exit_in(w: &W) {
     let held = pos2.value as i64;
     let (own, tk2, en) = e.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[low], T0, held).expect("A's own close below its line");
     assert!(en.fee > 0, "A's own close there pays the fee");
-    let mut list = own.outs.list().to_vec();
+    let en = e.exit_end(&en, SIDE_A, FEE).expect("A's due pays the note's fee");
+    let mut list = e.end_outs(&en).list().to_vec();
     list.push(Out { key: true, to: xk(&w.b), value: FEE });
     let outs = Outs::of(&list).unwrap();
     let bb = e.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &xk(&w.b));
     let bond = e.bond_of_end_shown(KIND_POSITION_CLOSE, SIDE_A, en.note.side, en.note.asked, &xk(&w.b), None);
-    let st2 = Statement { position: bb.hash(), stater_key: xk(&w.b), outs, held: held + FEE, bond, ..own };
+    let st2 = Statement { position: bb.hash(), stater_key: xk(&w.b), outs, held, bond, ..own };
     let fb = coin(&w.b, 1_721);
     let b2 = eb::state_behind_note(&w.lib, &pos2, &w.script("KpfBiStateBehind"), &st2, &tk2.said(), en.note.side, en.note.asked, None, Some(&note2), w.payer(&w.b, &fb)).unwrap();
     let live2 = nth(&ok(&w, "B's forged execution below A's line: the state script takes it", &b2), 0, st2, LANDED);

@@ -2,7 +2,7 @@
 
 Status: a design on paper by one protocol designer, at branch `par/exit` (first writing `d634321`; this second writing
 after review IR12, `docs/audit/REVIEW-IR12-exit-design.md`, at `4bd7b00`). Nothing compiled, run or sent to a node; no
-script or source changed (built since: "As built", at the end). `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of 7 December
+script or source changed (built since: "As built", and "As built, the corrections of review IR14", at the end). `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of 7 December
 2026 ("closing and selling must be one thing; put it in"), its refinement the same day ("without TP and SL that an
 Executor or the counterparty processes automatically, it isn't smooth"), and the direction given during the review
 ("the cleanest form: merges and other operations take priority and simply invalidate the TP/SL ticket").
@@ -718,3 +718,208 @@ the note's coins.
   position of a library written before the live fix keeps the hole).
 - The Indexer telling a ticket from an offer in its listing, and the web page's panel (4.5, step 4).
 - `library create` writing the three `library copy` transactions itself: the library's creator runs them.
+
+## As built, the corrections of review IR14 (8 December 2026)
+
+Built on branch `par/ir14` over `b34ddc2` and the review (`fac0efd`, `docs/audit/REVIEW-IR14-exit-build.md`). No node
+was used. `docs/PRINCIPLES.md` holds over this section; where it differs from the sections above, the code holds and
+the choice is said. Six scripts change (the three state scripts and the three close answers); the offer script does
+not.
+
+### IR14-1 (high): a failed execution moves nothing of the user's
+
+**The root, at the script.** The review's correction 3 asked that the note's coins, left in the position by a void, a
+wrong answer or a lapse, be credited back to the user. Built instead: they never leave the note.
+
+- **An execution writes the ticket again.** `KpfBiState`, `KpfBiStateBehind` and `KpfBiStateLegsBehind` spend the
+  note, as before, and require the id's next output (after a reserve shown) to be that note again: its own script, no
+  less value. The statement holds the position's coins alone; `held` no longer counts the note.
+- **The fee is the note's `gift`**, a number the user signs, not its coins. `xn` grows to 40 bytes (`lo`, `hi`,
+  `after`, `expiry`, the fee), and the note's state is rebuilt with it; the last entry of `outs` is exactly (the
+  stater, the fee), a payment (0.1 KAS or more).
+- **The fee comes out of the side's own share**, read by the three close answers: where `ob` has one entry more than
+  the end's, its last is the fee to the stater, taken from the side said. On 183 bytes, and for a side in the position
+  on 249, from its due, which stays a payment. For a side behind, from what the end's note brings its reserve: the
+  note holds the fee less, and keeps what the reserve's apply keeps (a note's least, and the payee's least where both
+  are behind: the fee is 0.8 KAS at the most there). Where both are behind and the side won, the loser's note also asks
+  the fee less, so the loser pays nothing of it. Anything else is answered WRONG.
+- **What follows.** A void, a wrong answer or a lapse gives back the position as it was (as the void's credit writes
+  it), and the note stands where it stood. Nothing of the user's is ever in the position, so neither the counterparty's
+  own close nor whoever applies an end can take it. A side's own close may still end with one more entry to itself, but
+  that entry is now paid out of its own due: it takes nothing (the third question of "What the founder decides", above,
+  falls away). A stranger's or the counterparty's failure ends no ticket, so nothing is renewed. The side's own key's
+  failure writes its own time, which ends the ticket, as before.
+
+**The bound on the fee, by the tool.** `exit::fee_cap(R)` is what a late execution costs a stranger on the bond `R` of
+the side's close: `KpfStmtVoid`'s cut of a stater of neither key, `max((R - 0.1)/4, 0.1)` and at most `R - 0.1`. That is
+0.1 KAS for R from 0.2 to 0.5 KAS (it was `max(.., 0.2)`, which the cut did not cover). `position exit` writes 0.2 KAS
+or the bound where that is less, refuses more, and on a side behind refuses more than 0.8 KAS. The script holds no such
+bound, for two reasons:
+
+1. An execution that does not stand pays its fee to nobody, so no bound is needed for safety.
+2. A bound at the script would harm. One that refused would let the counterparty disarm a stop by withdrawing its
+   margin to lower R. One that clipped the fee would add bytes to three state scripts for nothing.
+
+**The loop.** A side's ticket is renewed three times in a row at the most (`exits-renewals.json` in the loop's folder,
+by the position's fixed part, the side and its key). The fourth time the loop places none and alarms every round until
+a ticket of that side stands again. Nothing is renewed while a statement or a disputed point stands on the position
+(IR14-3).
+
+**Numbers** (`node -e`, from the void's rule and the fees measured in `auditIR14_exit`). A round is one failed
+execution. Its exit transaction pays 0.0523 KAS, and the void 0.0063.
+
+| R (KAS) | Fee bound | A stranger, late: loses / gains | The counterparty, late: loses / gains (the user's margin gets) | Stranger and counterparty together | A wrong one: its stater loses | The user, a round |
+|---|---|---|---|---|---|---|
+| 0.2 | 0.100 | 0.159 / 0 | 0.077 / 0 (+0.025) | -0.159 | 0.2 | 0 |
+| 0.4 | 0.100 | 0.159 / 0 | 0.127 / 0 (+0.075) | -0.159 | 0.4 | 0 |
+| 0.6 | 0.125 | 0.184 / 0 | 0.177 / 0 (+0.125) | -0.184 | 0.6 | 0 |
+| 0.9 | 0.200 | 0.259 / 0 | 0.252 / 0 (+0.200) | -0.259 | 0.9 | 0 |
+| 2 | 0.475 | 0.534 / 0 | 0.527 / 0 (+0.475) | -0.534 | 2 | 0 |
+| 10 | 2.475 | 2.534 / 0 | 2.527 / 0 (+2.475) | -2.534 | 10 | 0 |
+
+No row gains, because no failed execution pays anybody anything: the fee is paid only by a close that stands. On 249
+bytes, where the user is behind its reserve, the counterparty's late cut is burned instead of credited, 0.1 KAS at the
+least, and it gains nothing either. The user loses nothing when another key's execution fails, and gains the cut when
+the counterparty's was late and the user is in the position. When its own
+key's fails (its loop's own execution, landed late), it loses its own cut to the counterparty and one renewal (a
+`replace` of one into one, 0.0434 KAS). The loop bounds that to three in a row: at most 0.355 KAS at R = 0.4, 1.555 at
+R = 2.
+
+### IR14-5 (medium): a ticket's storage mass, and how the mempool ranks it
+
+- **A ticket holds 1 KAS of the user's own coins** by default (`exit::TICKET_VALUE_DEFAULT`; `--ticket-coins KAS`;
+  `place` asks the fee and a note's least at the least). It weighs 40,000 grams, against 200,000 at 0.2 KAS. The coins
+  come back at a cancel or a `replace`, and an execution writes them again (IR14-1).
+- **Ticket transactions pay every mass the mempool ranks them by** (`FeeMode::Priority`), storage among them. This
+  covers a placement, a `placeMany`, a `replace`, a cancel and a refund of tickets (`bilateral_build::notes_fee_mode`:
+  any note to the exit's mark), and an exit. An offered side's note pays as before.
+
+Measured (m, `auditIR14_exit`, `ir14_5_ticket_transactions_rank_with_the_floor`; 100 sompi a gram is the floor):
+
+| Transaction | Bytes | Storage (grams) | Fee (KAS) | Rank (sompi a gram) |
+|---|---|---|---|---|
+| `placeMany` of nine at 1 KAS | 10,868 | 403,400 | 0.4034 | 100 |
+| place one at 1 KAS | 9,312 | 83,400 | 0.0834 | 100 |
+| `replace` of one into one | 9,358 | 43,400 | 0.0434 | 100 |
+| cancel of one | 9,190 | 13,400 | 0.0184 | 100 |
+| an exit (183), the ticket written again | 4,960 | 44,994 | 0.0450 | 100 |
+
+As built they ranked at 4 to 9 sompi a gram. The price is the storage. A placement costs 0.083 KAS where it cost 0.019
+unranked, and an Executor's exit about 0.045 to 0.052 KAS where it cost 0.010: the ticket written again is 40,000 grams.
+That is still well within the fee of 0.2 KAS. "3 to 5 s" (2.9) holds on an idle chain. Under load each ticket
+transaction now waits its turn at the floor, as any other does, and the tool says so.
+
+### `placeMany` and `replace`: nine and three, as built
+
+The limit of two each (5,152 bytes), decided on the reviewer's recommendation, was premised on tickets of 0.2 KAS, of
+which a block's storage takes two. At 1 KAS nine fit one `placeMany`: 403,400 of 500,000 grams, with room for the funder's change and a ticket
+somewhat smaller. So the limits stay, and `KpfOfferPlaceBilateral` stays 8,241 bytes, unchanged. A ticket transaction's
+fee is set by its storage mass, not its bytes (above), so the 3,089 bytes of the smaller script would save nothing on a
+placement or a renewal. They would save 0.0062 KAS only where compute sets the fee: a cancel, and an offered side's
+operations. Placing ten tickets takes two transactions, 0.49 KAS, against five, 0.62 KAS, at two a transaction.
+
+### The lows
+
+- **IR14-2 (one stamp, two positions): guarded by the tool; the script cannot tell the two apart.**
+  - Why not at the script. A stamp that rounds to an even time within one grid time of the landing cannot be one to
+    one. Nothing in a position that the counterparty's acts leave alone is unique to its birth: binding its key would
+    let its hand-over end the ticket (IR12-6). A mark of the birth in the position's bytes would change all 33 scripts
+    that read the two layouts (2.2's last row: about +2,500 bytes, +10,000 at four times, estimated, not built).
+  - The guard. `position exit --dir` refuses a ticket on a position whose side bytes another position of the folder
+    shares, where levels other than the market's are kept for that market and direction. The market's levels, a
+    `--replace` (which moves the market's levels) or `--force` pass it, and the tool says so. At the market's levels the
+    twins' tickets are alike, so the harm is gone.
+- **IR14-3: kept.** The loop's job exits holds a ticket alive where it fits the position a standing statement or a
+  disputed point binds, and places none beside it.
+- **IR14-4: read back.** A rebuild of the close by both finds the previous partial in `--previous FILE`, in `--dir`, or
+  in its own out folder, where it wrote it. It spends its coin first, with no flag needed.
+- **IR14-6: told.**
+  - `library create` prints the three `library copy --copy NAME --count 3` commands.
+  - `library status` reports a script of `EXIT_COPIES` with fewer than four copies.
+  - The loop's job exits alarms once while the library holds fewer than four of any. It counts them from the node, or
+    from `--scripts DIR` without one.
+- **IR14-7: the defaults.**
+  - The band. Without `--epoch-table`, the loop judges another key's exit at the committee's spread from a
+    `--committee FILE` of it, else at the testnet's terms (10 basis points): 26 with the margin, not 28.
+  - The delegate. A delegate's loop runs `exits` by default; it executes, never renews.
+  - The budget. `--exit-bonds` (20 KAS) counts the funder's exits of other keys' tickets not yet applied, not a round's
+    alone.
+
+### The scripts
+
+| Script | Before (the exit's build) | After | Deepest stack seen (of 244) | What changed |
+|---|---|---|---|---|
+| `KpfBiState` | 2,822 | 2,804 | 116 | the note written again; `xn` of 40 bytes, the fee its gift; `held` without the note |
+| `KpfBiStateBehind` | 3,491 | 3,531 | 116 | the same, the note after a reserve shown |
+| `KpfBiStateLegsBehind` | 3,108 | 3,148 | 133 | the same |
+| `KpfBiAnswerClose` | 3,307 | 3,505 | 121 | the fee out of the side's due |
+| `KpfBiAnswerCloseBehind` | 2,958 | 3,438 | 121 | the fee out of the side's share: its due, or what its note brings its reserve (and asks, both behind, the side winning) |
+| `KpfBiAnswerCloseLegsBehind` | 3,047 | 3,539 | 124 | the same |
+
+(m: the artifacts; the stacks from `auditIR14_exit.rs` `sizes_and_stacks_ir14`, every path of that file on one world,
+each answer at point 0 of an exit on its form.) All are within the project's budget of 230. In all, +1,232 bytes; the
+two 249 answers' +480 and +492 are the fee's three cases built into the note.
+
+### The pins (`either_engine.rs`, from the fresh compile)
+
+The 183 manifest 8d182135 to 19ca2d98 (`KpfBiState`, `KpfBiAnswerClose`), the 249 manifest 1d925fb9 to 910d967a, the first 94
+00d03db6 to 08bb50a4, all 124 3c44ff19 to bf492e5c, the genesis 4219ca3c to 7d801bcf, the registry 15ef5c08 to 1b613621.
+The default manifest (a240b3ef) does not move: no shared script changed. `kpf-artifacts check`: the pinned artifacts match
+a fresh compile.
+
+The genesis is 12,011 bytes and its storage mass 490,874 grams of 500,000 at 11 KAS a copy, as before: the outputs
+hold a script's hash, not its bytes. The size pins of the six move as in the table above (`bilateral_fee`,
+`bilateral_legs`, `bilateral_step2`, `either_engine`, `auditM1_mark`).
+
+### Tests
+
+- **At the engine,** `crates/kpf-protocol/tests/auditIR14_exit.rs` (10 tests), each test that showed a defect as built
+  turned to the corrected behaviour:
+  - Three late executions by a stranger on a bond of 0.4 KAS. Each gives back the position exactly as it was and
+    leaves the ticket standing, and the stranger loses 0.1 KAS a round. The counterparty's own close taking 0.6 KAS
+    more is refused, and an execution in time pays the fee out of A's due.
+  - The counterparty's late execution costs it 0.075, to A's margin. The position then holds nothing beyond its
+    margins, and the ticket executes again.
+  - The fee out of the share on 249: a side behind, both behind won and lost, and the legs form. Each is answered RIGHT
+    at point 0, with WRONG refused, and the side behind's stop is applied.
+  - Tickets of 1 KAS: nine in one `placeMany`, and every ticket transaction at 100 sompi a gram by the mempool's
+    measure.
+  - The sizes and stacks of the six scripts.
+  - IR14-2 stays at the engine as built, and IR12-3, IR12-6 and IR12-9 hold.
+  - `auditX1_exit.rs` (15) moved: the statement holds the position and the bond, the note is written again, A is paid
+    its due less the fee, and a late exit voided or a lie answered WRONG gives back the position exactly as it was, with
+    the ticket executing again.
+- **At the command line,** `crates/kpf-cli/tests/auditIR14_cli.rs` (6):
+  - the fee's bound said, and 0.2 refused on a bond of 0.4;
+  - three renewals, then the alarm, and the count starting again;
+  - the twins' guard;
+  - a ticket kept under the counterparty's statement;
+  - the rebuild read back from the out folder;
+  - the copies told and alarmed;
+  - a delegate's exits, the 27-basis-point shade disputed, and the budget counting an exit not yet applied.
+
+  `exit_cli.rs` (7) moved to the fee and the coins. `bwatch::tests::ir14_1_an_exit_and_its_ticket_again_are_read`: an
+  exit's statement read holding the position's coins alone, and the ticket again at its output.
+- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR14_exit`: 10 passed;
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR14_cli`: 6 passed.
+- **The default run:** 1,116 passed, 0 failed (140 binaries). The first run found four, mended and run again:
+  `bilateral_step2`'s three pinned costs of a statement's round, 2,000 sompi less with `KpfBiState` 18 bytes shorter;
+  and `par_tool_cli`'s band of a statement that is no exit, which IR14-7's default had first moved too (it now holds
+  for exits by another key alone). `kpf-artifacts check`: the pinned artifacts match a fresh compile.
+
+### What the founder decides
+
+1. **The ticket survives every execution that does not stand, and its fee comes out of the side's own share.** The
+   execution writes the note again, and the close pays the fee out of the user's due, or the reserve's share behind
+   one. Recommended: yes. Nothing of the user's is at stake on any failure, and a stop is never down because another
+   key failed.
+2. **A ticket holds 1 KAS of your own coins**, which come back at a cancel or a `replace`. Its transactions pay their
+   storage at the floor, about 0.08 KAS to place one (0.045 a ticket in a batch of nine), and an Executor about 0.05
+   KAS an exit. Recommended: yes. At 0.2 KAS a ticket weighed five times as much and ranked at a tenth of the floor.
+3. **The fee's bound is the tool's, not the script's** (0.1 KAS on small positions, a quarter of the bond less 0.1
+   above). Recommended: keep the tool's bound as the default. A script bound would protect nothing now, and one that
+   refused would let the counterparty disarm a stop.
+4. **`placeMany` nine and `replace` three, as built** (8,241 bytes), against two and two (5,152). Recommended: keep at
+   1 KAS tickets. Choose two and two only if tickets go back to 0.2 KAS.
+5. **Two positions stamped at one DAA stay alike at the script; the tool guards them.** Recommended: accept. The
+   script fix is a birth mark in the position's bytes, all 33 scripts.

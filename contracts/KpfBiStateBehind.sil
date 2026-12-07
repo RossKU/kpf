@@ -19,10 +19,12 @@ pragma silverscript ^0.1.0;
 //       The stater signs (s). Of kinds 2 and 4 it is the key of the side
 //       said, or, of kind 4 alone, any key's through the side's exit note at
 //       the third place of `who` (an offer note of tag 31 to EXIT_MARK and a
-//       time, shown by `xn`: its low and high levels, its time and its
-//       expiry; docs/DESIGN-EXIT-ONE.md, 2.3), at a price past a level by
-//       half the tolerance or at or after the time, its coins the last entry
-//       of `outs`, paid to the stater when the close is applied; or anyone's
+//       time, shown by `xn`: its low and high levels, its time, its expiry
+//       and its gift, the fee; docs/DESIGN-EXIT-ONE.md, 2.3), at a price past
+//       a level by half the tolerance or at or after the time, the fee the
+//       last entry of `outs`, to the stater, paid out of the side's own share
+//       when the close is applied (KpfBiAnswerCloseBehind), the note written
+//       again under the id as it was, after a reserve shown; or anyone's
 //       where that side is behind a called reserve, shown by its
 //       fixed hash and moving part (rfixed, rmoving) and written again as it
 //       was. Of kind 3 it is the other side's key, the side said being in the
@@ -129,7 +131,7 @@ contract KpfBiStateBehind(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, byte[] form, int ns, int asked, byte[32] rfixed, byte[171] rmoving, byte[32] xn, sig s) {
+    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, byte[] form, int ns, int asked, byte[32] rfixed, byte[171] rmoving, byte[40] xn, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -204,12 +206,12 @@ contract KpfBiStateBehind(int init_version) {
         // at the third place, an object of the position's script under the
         // position's id: a note of tag 31 whose `h` is the side's (the fixed
         // part, the side's own time and its reserve), whose key is the side's,
-        // of no gift, to EXIT_MARK and its time, and its trigger holds: the
+        // whose gift is the fee, to EXIT_MARK and its time, and its trigger holds: the
         // first row's price at or below the low level by half the tolerance
         // g, or at or above the high one by as much, or t0 at or after the
         // note's time (a level or a time of nothing is none; a product past
-        // 64 bits fails). The note's coins are the last entry of `outs`,
-        // paid to the stater when the close is applied. Of a stranger's close
+        // 64 bits fails). The fee is the last entry of `outs`, to the stater,
+        // paid out of the side's own share when the close is applied. Of a stranger's close
         // of a called reserve's side, the reserve is shown, under the
         // position's id, its id the side's, of a bilateral registry, its call
         // place not nothing. A side's own statement shows the reserve of the
@@ -231,7 +233,7 @@ contract KpfBiStateBehind(int init_version) {
             require(kind == 4);
             require(OpInputCovenantId(jn) == id);
             byte[] xb = byte[](xn);
-            require(tx.inputs[jn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(OFFER_TAG) + p33(blake2b(p33(fixed) + mv.slice(wAt - 1, wAt + 8) + mv.slice(150 + 33 * side, 183 + 33 * side))) + mv.slice(33 * side - 33, 33 * side) + i9(side) + byte[](0x08) + xb.slice(0, 8) + byte[](0x08) + xb.slice(8, 16) + i9(0) + byte[](0x20) + byte[](EXIT_MARK) + xb.slice(16, 24) + byte[](0x08) + xb.slice(24, 32))) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.inputs[jn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(OFFER_TAG) + p33(blake2b(p33(fixed) + mv.slice(wAt - 1, wAt + 8) + mv.slice(150 + 33 * side, 183 + 33 * side))) + mv.slice(33 * side - 33, 33 * side) + i9(side) + byte[](0x08) + xb.slice(0, 8) + byte[](0x08) + xb.slice(8, 16) + byte[](0x08) + xb.slice(32, 40) + byte[](0x20) + byte[](EXIT_MARK) + xb.slice(16, 24) + byte[](0x08) + xb.slice(24, 32))) + rs.slice(STATE_AT + 32, slotLen))));
             int q = iAt(form, G_AT) / 2;
             int a = iAt(said, 116) * BPS;
             int ok = 0;
@@ -240,7 +242,7 @@ contract KpfBiStateBehind(int init_version) {
             if (iAt(xb, 0) > 0 && a <= iAt(xb, 0) * (BPS - q)) { ok = 1; }
             if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q)) { ok = 1; }
             require(ok == 1);
-            fee = tx.inputs[jn].value;
+            fee = iAt(xb, 32);
             ex = 1;
             if (mv.slice(33 * side - 32, 33 * side) != byte[](stater)) {
                 wAt = 0;
@@ -348,7 +350,7 @@ contract KpfBiStateBehind(int init_version) {
 
             // The payment. A second output, where there is one, pays the other
             // side, which is in the position, at its key. An exit's last output
-            // pays the note's coins to the stater.
+            // pays the note's fee to the stater.
             int nb = outs.length - 41 * ex;
             require(nb == 41 || nb == 82);
             if (ex == 1) {
@@ -368,7 +370,7 @@ contract KpfBiStateBehind(int init_version) {
                 require(v >= PAY_MIN);
                 sum = sum + v;
             }
-            require(sum <= held + fee);
+            require(sum <= held);
         }
 
         // The bond. It is twice the greatest of the lesser of the two
@@ -402,10 +404,19 @@ contract KpfBiStateBehind(int init_version) {
         // The change. The object goes on under the hash of the change, and it
         // holds the bond more. The copy goes on.
         require(OpCovInputCount(id) == 1 + nr + ex);
-        require(OpCovOutputCount(id) == 1 + nr);
+        require(OpCovOutputCount(id) == 1 + nr + ex);
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](changeHash(blake2b(p33(fixed) + bound), kind, t0, blake2b(said), blake2b(outs), bond, stater, disputePeriod, maxDelay, held + fee)) + rs.slice(STATE_AT + 32, slotLen))));
-        require(tx.outputs[c].value >= held + fee + bond);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](changeHash(blake2b(p33(fixed) + bound), kind, t0, blake2b(said), blake2b(outs), bond, stater, disputePeriod, maxDelay, held)) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= held + bond);
+        // The exit note again, after the reserve shown, holding no less: an
+        // execution takes nothing of its coins, so that no failed one moves
+        // them (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review
+        // IR14").
+        if (ex == 1) {
+            int cn = OpCovOutputIdx(id, 1 + nr);
+            require(tx.outputs[cn].scriptPubKey == tx.inputs[jn].scriptPubKey);
+            require(tx.outputs[cn].value >= tx.inputs[jn].value);
+        }
         goesOn();
     }
 

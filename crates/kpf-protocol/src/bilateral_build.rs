@@ -593,7 +593,7 @@ pub fn bilateral_state(lib: &[u8; 32], position: &OLive<Bilateral>, script: &Lib
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "bilateral position", 0)?;
     let mut args = head(0);
-    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), bv(vec![0; 32]), Arg::Sig(st.stater_key)]);
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), bv(vec![0; 40]), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiState", "state", args)?;
     d.lock(st.t0 as u64);
     d.payload = crate::post::legs_bilateral(a).payload();
@@ -603,15 +603,17 @@ pub fn bilateral_state(lib: &[u8; 32], position: &OLive<Bilateral>, script: &Lib
     d.finish()
 }
 
-/// `KpfBiState.state` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3): the statement `st` on the position (input 0) through the
-/// side's exit note `note` (input 2, named at places 1 and 2, its `xn` shown); the stater signs. Output 0 the statement,
-/// holding the position's coins, the note's and the bond; output 1 the copy. Locked to `t0`, its payload the legs.
+/// `KpfBiState.state` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3, with the corrections of review IR14): the statement
+/// `st` on the position (input 0) through the side's exit note `note` (input 2, named at places 1 and 2, its `xn`
+/// shown); the stater signs. Output 0 the statement, holding the position's coins and the bond; output 1 the copy;
+/// output 2 the note again, as it was. Locked to `t0`, its payload the legs. Its fee pays every mass the mempool ranks
+/// it by, the storage of the note written again among them (`FeeMode::Priority`: review IR14-5).
 pub fn bilateral_state_exit(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
     if blake2b(said) != st.arg {
         return invalid("what is shown as stated is not what the statement's argument is the hash of");
     }
     let a = &position.s;
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut d = ODraft::new(p.rate, FeeMode::Priority);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "bilateral position", 0)?;
     let mut args = head(0);
     args[0] = bv([0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect());
@@ -620,17 +622,19 @@ pub fn bilateral_state_exit(lib: &[u8; 32], position: &OLive<Bilateral>, note: &
     slot_in(&mut d, lib, note, &note.s.hash(), 1, 1, "the side's exit note", 0)?;
     d.lock(st.t0 as u64);
     d.payload = crate::post::legs_bilateral(a).payload();
-    d.out(position.value + note.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "bilateral statement", None);
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "bilateral statement", None);
     keep_out(&mut d, script, 1, lid)?;
+    d.out(note.value, hash_spk(lib, &note.s.hash()), Some((0, id)), "the side's exit note, again", None);
     d.fund(p.funds, &p.change_to);
     d.finish()
 }
 
 /// An exit (docs/DESIGN-EXIT-ONE.md, 2.3): the close of `side` at the prices `a` of `t0` by `stater` (any key) through the
-/// side's exit note `note` (the model's `Bilateral::exit_by`): its fee the last entry, paid to the stater when applied.
+/// side's exit note `note` (the model's `Bilateral::exit_by`): the note's fee the last entry, out of the side's due,
+/// paid to the stater when applied; the note written again.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_exit(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, BilateralEnd)> {
-    let (st, tk, e) = position.s.exit_by(side, a, t0, position.value as i64, stater, &note.s, note.value as i64)?;
+    let (st, tk, e) = position.s.exit_by(side, a, t0, position.value as i64, stater, &note.s)?;
     Ok((bilateral_state_exit(lib, position, note, script, &st, &tk.said(), p)?, st, tk, e))
 }
 
@@ -1077,9 +1081,21 @@ pub fn bilateral_offer_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript
     bilateral_offer_place_as(lib, anchor, script, o, value, p)
 }
 
+/// The fee mode of a transaction of offer notes (review IR14-5): where any is an exit's ticket, every mass the mempool
+/// ranks it by is paid, its storage among them (a ticket is an output under a covenant, two storage units:
+/// `FeeMode::Priority`), so that a placement, a renewal or a cancel of tickets ranks with the transactions that pay
+/// the relay floor; an offered side's note as before.
+pub fn notes_fee_mode<'a>(mut notes: impl Iterator<Item = &'a BilateralOffer>) -> FeeMode {
+    if notes.any(|o| crate::exit::is_exit_to(&o.to)) {
+        FeeMode::Priority
+    } else {
+        FeeMode::Relay
+    }
+}
+
 /// The same with the note and its value as given (a test's forgeries): nothing is checked here.
 pub fn bilateral_offer_place_as(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &BilateralOffer, value: u64, p: Payer) -> Result<OBuilt> {
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut d = ODraft::new(p.rate, notes_fee_mode([o].into_iter()));
     let id = slot_in(&mut d, lib, anchor, &anchor_bilateral_hash(), 1, 0, "bilateral anchor", 0)?;
     let mut args = head(0);
     args.extend(offer_fields(o));
@@ -1116,7 +1132,7 @@ pub fn bilateral_offer_replace(lib: &[u8; 32], olds: &[OLive<BilateralOffer>], n
             return invalid(format!("KpfOfferPlaceBilateral refuses a new note: {why}"));
         }
     }
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut d = ODraft::new(p.rate, notes_fee_mode(olds.iter().map(|o| &o.s).chain(news.iter().map(|(o, _)| o))));
     let id = slot_in(&mut d, lib, &olds[0], &olds[0].s.hash(), 1, 0, "a note replaced", 0)?;
     // (Note k at place k: the first at input 0, the others at inputs 2 and 3; a place after the last names it again.)
     let p1 = if olds.len() > 1 { 2i64 } else { 0 };
@@ -1168,7 +1184,7 @@ pub fn bilateral_offer_place_many(lib: &[u8; 32], anchor: &Anchor, script: &LibS
             return invalid(format!("KpfOfferPlaceBilateral refuses a note: {why}"));
         }
     }
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut d = ODraft::new(p.rate, notes_fee_mode(news.iter().map(|(o, _)| o)));
     let id = slot_in(&mut d, lib, anchor, &anchor_bilateral_hash(), 1, 0, "bilateral anchor", 0)?;
     let mut args = head(0);
     let nb: Vec<u8> = news.iter().flat_map(|(o, _)| offer_bytes(o)).collect();
@@ -1203,7 +1219,7 @@ fn offer_end(lib: &[u8; 32], note: &OLive<BilateralOffer>, script: &LibScript, s
         let (a, k) = o.refunded(note.value as i64, 0, IDLE_DAA)?;
         (a, k, IDLE_DAA, 0)
     };
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let mut d = ODraft::new(p.rate, notes_fee_mode([o].into_iter()));
     slot_in(&mut d, lib, note, &o.hash(), 1, 0, "offered side", age as u64)?;
     let mut args = head(age);
     args.extend(offer_fields(o));

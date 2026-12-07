@@ -135,14 +135,18 @@ of both forms read the form from the file; these are the bilateral form's flags
                    [--now] (--t0 DAA --price KAS | --prices X,Y | --feed-log FILE) [--reserve R] [--shade] [--force]
                    [--no-wait]   the default: your own close at the last grid time (`position close` of the form);
                    coins about 75 s after its time, its bond held meanwhile
-                   [--stop X] [--take Y] [--after DAA | --anyone] [--fee KAS] [--dir DIR] [--replace] [--ticket FILE]
+                   [--stop X] [--take Y] [--after DAA | --anyone] [--fee KAS] [--ticket-coins KAS] [--dir DIR]
+                   [--replace] [--ticket FILE]
                    [--anchor FILE --registry R-tx.json | --registry-unchecked] [--script FILE] [--force]   a TICKET
                    of the side: the offer note (KpfOfferPlaceBilateral) addressed to the exit's mark, which nobody
                    takes, binding the position's fixed part and your side alone (its key, time and reserve). A long
                    side stops below and takes above, a short the reverse; anyone may close the side at a stated price
                    half the tolerance past a level (25 basis points at a tolerance of 50), or at the market from
-                   --after DAA (--anyone: the next grid time). F, its coins (--fee, 0.2 KAS unless said, at most the
-                   late void's cut of your side's close), is paid to whoever executes it when the close is applied. A
+                   --after DAA (--anyone: the next grid time). Its fee, the note's gift (--fee, 0.2 KAS unless said,
+                   at most what a late execution costs a stranger on the position's bond: 0.1 KAS on a bond of 0.5 or
+                   less), is paid to whoever executes it out of your side's own share when the close is applied, and
+                   on no other end; its coins (--ticket-coins, 1 KAS unless said) are yours, written again by an
+                   execution and back to you at a cancel or a --replace (review IR14). A
                    stop that fills within two grid moves of the close band (the maintenance and the tolerance) is
                    refused unless --force. One ticket a position side: --replace spends the standing tickets and
                    writes the new one in ONE transaction (KpfOfferPlaceBilateral.replace, three in at the most, their
@@ -153,8 +157,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    --execute --ticket FILE (--price KAS | --prices X,Y) --t0 DAA [--reserve R] [--script FILE]
                    a ticket executed by the funder, any key: the side's close through the
                    ticket (KpfBiState, KpfBiStateBehind), at a price half the tolerance past a level or at or after
-                   its time; its bond the side's rule's, back at the apply; the ticket's coins paid to the funder
-                   when the close is applied, and on no other end. A key of neither side writes no time; the
+                   its time; its bond the side's rule's, back at the apply; the ticket's fee paid to the funder out
+                   of the side's share when the close is applied, and on no other end; the ticket written again. A
+                   key of neither side writes no time; the
                    counterparty's states only at or after its own time and writes it; below the side's maintenance
                    and the tolerance more another key's close of a side in the position is answered WRONG on the
                    249 form, every close there on the 183
@@ -163,8 +168,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    [--previous FILE] [--dir DIR]   a close by both at your reading, the payouts moved N basis points of
                    the notional toward the counterparty, funded by one coin of yours, signed by you over the whole
                    transaction and written partly signed: the counterparty signs last (`key sign`). It stays valid
-                   until the position, the copy or that coin is spent; a rebuild (--previous FILE, or the same --dir)
-                   first spends the previous partial's coin (review IR12-7). On a position with a side behind, only
+                   until the position, the copy or that coin is spent; a rebuild (--previous FILE, the same --dir, or
+                   the same --out-dir) first spends the previous partial's coin (reviews IR12-7, IR14-4). On a
+                   position with a side behind, only
                    where no reserve owes a gain
                    --at PRICE [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS] [--small]
                    [--committee FILE] [--judge-stake FILE]   a sale at a limit: the side offered (`offer place`);
@@ -223,18 +229,21 @@ of both forms read the form from the file; these are the bilateral form's flags
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
                    liquidate, one merge or net, and its own notes cancelled at expiry or placed again (--reoffer); the
-                   exit's tickets (job exits, on by default where the loop holds the keys, open to a delegate: any
+                   exit's tickets (job exits, on by default, a delegate's loop's too: any
                    key's ticket whose trigger holds at the market's newest reading executed through it (the side's
-                   close of `position exit` of a ticket), the funder the stater and paid the ticket's coins when the
+                   close of `position exit` of a ticket), the funder the stater and paid the ticket's fee when the
                    close is applied: another
                    key's at the line, half the tolerance past its level, once the reading is past the level by that
-                   less the spread a stater is held to and 5 basis points, within --exit-bonds KAS of bonds a round
-                   (20 unless said); yours at your reading moved against you through the ticket where that passes
+                   less the spread a stater is held to and 5 basis points, within --exit-bonds KAS of bonds staked at
+                   once, its exits not yet applied counted (20 unless said); yours at your reading moved against you
+                   through the ticket where that passes
                    it, else by your own close; in one transaction each (KpfOfferPlaceBilateral.replace, three in and
                    three out): every dead ticket of yours spent at once, its coins moved into the ticket of a side of
                    yours with none at the levels DIR/exits.json keeps for its market and direction, or back to you;
                    a ticket a week from ninety idle days written again; the sides still with none given one by
-                   placeMany, as many a transaction as a block's storage mass takes (two at 0.2 KAS, nine at 0.85));
+                   placeMany, as many a transaction as a block's storage mass takes (nine at 1 KAS); a ticket that fits
+                   the position a standing statement binds kept; a side's ticket renewed three times in a row at the
+                   most, then an alarm; an alarm while the library holds fewer than four copies of the exit's three);
                    the
                    exposure rule's taker (job take, on by default where the loop holds the keys: an order behind a reserve
                    a key faces, of a fee book or not, off its feed's newest reading no older than 150 DAA (or the
@@ -756,6 +765,12 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
         println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind, KpfResTakeLeg, KpfOrderMatchBehindFee and KpfResTakeLegFee (review IR10-1; `library copy` writes more): the thirty of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more.)
+        println!("NEXT, THE EXIT'S COPIES: the genesis holds one copy each of {}; every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy. Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
+        for name in tb::EXIT_COPIES {
+            println!("  kpf library copy --lib GENESIS-tx.json --copy {name} --count 3 --funder KEY --node URL --submit");
+        }
+        println!("(three more of each; `library status` says how many stand, and the loop's job exits alarms while fewer than four do)");
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)
@@ -852,6 +867,7 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
     let list = n.utxos(&addrs)?;
     let mut none = vec![];
     let mut one = vec![];
+    let mut short: Vec<String> = vec![];
     for name in names {
         let spk = tb::bilateral_script_spk(name).map_err(e)?;
         let of: Vec<_> = list.iter().filter(|u| u.spk.as_ref() == Some(&spk) && u.covenant_id.map(|c| c.as_bytes()) == Some(lib)).collect();
@@ -861,9 +877,15 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
         } else if of.len() == 1 && tb::RACE_COPIES.contains(&name) {
             one.push(name);
         }
+        if of.len() < 4 && tb::EXIT_COPIES.contains(&name) {
+            short.push(format!("{name} ({})", of.len()));
+        }
     }
     if !one.is_empty() {
         println!("NOTE: one copy at the node of {}: a match of a side behind spends a copy that stood 20 DAA unspent, so whoever spends it every 2 s holds back every such match; `library copy --copy NAME --count K` writes more", one.join(", "));
+    }
+    if !short.is_empty() {
+        println!("NOTE: fewer than four copies at the node of {}: every ticket and every statement on a 249 position goes through one, one a block a copy (review IR14-6); `library copy --copy NAME --count 3` writes three more", short.join(", "));
     }
     if !none.is_empty() {
         println!("NOTE: no live copy this moment of {} (in a transaction not yet in a block)", none.join(", "));

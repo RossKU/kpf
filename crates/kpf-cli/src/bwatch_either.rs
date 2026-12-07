@@ -115,11 +115,10 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     let outs = Outs::read_249(&p[8])?;
     // (The stater the statement names: the side's own key, anyone's where that side is behind a called reserve, or any
     // key's through the side's exit note at the third place (docs/DESIGN-EXIT-ONE.md 2.3); a key that is not a side's
-    // writes no time, and an exit's statement holds the note's coins, its last entry, beside the position's.)
+    // writes no time, and an exit's statement holds the position's coins alone, the note written again: review IR14-1.)
     let stater_key = b32(&p[9])?;
     let noted = p[0].len() == 24 && p[0][16..24] != p[0][8..16];
     let on = x.bound_stated(kind, tk.side, t0, &stater_key, noted);
-    let held = held + if noted { outs.list().last().map(|o| o.value).unwrap_or(0) } else { 0 };
     // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2; no more
     // than that reserve holds where the statement shows it, review IR4-5.)
     let rh = p.get(14).filter(|rm| rm.len() == 171 && rm[138] == 0x20 && rm[139..171] == x.sid_of(ns)).map(|rm| kpf_protocol::state::int8(&rm[67..75]));
@@ -335,6 +334,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfBiStateBehind") {
                 v.extend(stated(x, p, l.f.amount as i64).map(either));
                 v.extend(closed_by_anyone_of(p, others));
+                v.extend(ticket_again(x, p));
             }
             // (An addition to a side in the position; a close by both, its note.)
             if let Some((side, delta)) = args_of("KpfBiDepositBehind").and_then(|p| Some((num(p.get(5)?)?, num(p.get(6)?)?))) {
@@ -484,6 +484,18 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     v
 }
 
+/// The exit note an exit's statement on `x` wrote again (its arguments `p`: the note at the third place of `who`, `xn`
+/// at 15; review IR14-1), as the ticket it was.
+fn ticket_again(x: &Either, p: &[Vec<u8>]) -> Option<BilateralObj> {
+    let noted = p.first().is_some_and(|w| w.len() == 24 && w[16..24] != w[8..16]);
+    if !noted {
+        return None;
+    }
+    let side = PosWithdraw::read(p.get(7)?)?.side;
+    let n = kpf_protocol::exit::ExitNote::from_xn(kpf_protocol::exit::hu_249(x, side).ok()?, x.x.key_of(side)?, side, p.get(15)?)?;
+    Some(BilateralObj::Offer(n.offer()))
+}
+
 /// What anyone's close (`KpfBiStateBehind` or its twin of several legs, its arguments `p`) made beside the object read:
 /// the statement on a position the folder holds, and the called reserve it showed (its moving part the arguments'),
 /// written again as it was.
@@ -587,7 +599,7 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
         };
         // (Review IR4-2: for whoever states it, a key that is neither side's held to the spread on both sides.)
         // (An exit stated by another key than the side's: the committee's spread in its favour, docs/DESIGN-EXIT-ONE.md 2.5.)
-        let favour = if st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && on.x.key_of(tk.side) != Some(st.stater_key) { super::spread_known(w, leg, on.x.t.g_bps).0 } else { kpf_protocol::thin::spread_most(on.x.t.g_bps) };
+        let favour = if st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && on.x.key_of(tk.side) != Some(st.stater_key) { super::spread_of_exits(w, leg, on.x.t.g_bps) } else { kpf_protocol::thin::spread_most(on.x.t.g_bps) };
         if ls.iter().all(|l| super::beyond_favour(r.a, *l, on.x.t.g_bps, w.margin_bps, up, favour)) {
             return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.x.t.g_bps, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|l| r.a > *l)), st.t0))));
         }

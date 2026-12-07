@@ -46,6 +46,8 @@ contract KpfBiAnswerCloseBehind(int init_version) {
     int constant NOTE_BEHIND = 33;
     // What the position holds for a side behind.
     int constant BEHIND_LEAST = 100000000;
+    // The least a note holds, what whoever applies a ledger note has of it.
+    int constant NOTE_MIN = 20000000;
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
@@ -303,8 +305,22 @@ contract KpfBiAnswerCloseBehind(int init_version) {
         // far as its margin goes and the fee. The side in the position is paid
         // the rest at its key, where it is PAY_MIN or more, else the note
         // holds it too. `outs` is exactly these.
+        //
+        // An exit's fee (docs/DESIGN-EXIT-ONE.md, "As built, the corrections
+        // of review IR14"). A close stated through the side's exit note has
+        // one entry more than its end, the last: the note's fee to the
+        // stater, out of the side's own share. A side in the position pays it
+        // of its due, which stays a payment. A side behind pays it of what
+        // the note brings its reserve: the note holds the fee less, and what
+        // its reserve's apply keeps, a note's least, and the payee's least
+        // where both are behind; where both are behind and the side won, the
+        // note asks the fee less too, so that the loser pays nothing of it.
+        // `ob` is `outs` shown, and its hash the statement's; of one entry
+        // more than the end's, it is read so. Nothing else pays the fee: a
+        // close that does not stand pays it to nobody.
         if (ok == 1) {
             byte[] due2 = z8.slice(0, 0);
+            int x = 0;
             if (ba + bb == 2) {
                 int q = 2;
                 int asked = g;
@@ -312,7 +328,14 @@ contract KpfBiAnswerCloseBehind(int init_version) {
                     q = 1;
                     asked = 0 - g;
                 }
-                due2 = byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * q, 183 + 33 * q) + i9(NOTE_BEHIND) + p33(root) + i9(q) + mv.slice(249 - 33 * q, 282 - 33 * q) + mv.slice(66 - 33 * q, 99 - 33 * q) + i9(asked))) + byte[]((2 * BEHIND_LEAST) as byte[8]);
+                int nv = 2 * BEHIND_LEAST;
+                if (kind == 4 && ob.length == 82) {
+                    x = int(byte[8](ob.slice(74, 82)));
+                    nv = nv - x;
+                    if (side != q) { asked = asked - x; }
+                    if (x < PAY_MIN || nv < NOTE_MIN + BEHIND_LEAST || asked < 0) { ok = 0; }
+                }
+                due2 = byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * q, 183 + 33 * q) + i9(NOTE_BEHIND) + p33(root) + i9(q) + mv.slice(249 - 33 * q, 282 - 33 * q) + mv.slice(66 - 33 * q, 99 - 33 * q) + i9(asked))) + byte[](nv as byte[8]);
             } else {
                 int p = 1;
                 if (ba == 1) { p = 2; }
@@ -331,21 +354,28 @@ contract KpfBiAnswerCloseBehind(int init_version) {
                     c = c + due;
                     due = 0;
                 }
+                int ne = 41;
+                if (due >= PAY_MIN) { ne = 82; }
+                if (kind == 4 && ob.length == ne + 41) {
+                    x = int(byte[8](ob.slice(ne + 33, ne + 41)));
+                    if (side == p) {
+                        due = due - x;
+                        if (due < PAY_MIN) { ok = 0; }
+                    } else {
+                        c = c - x;
+                        if (BEHIND_LEAST + c < NOTE_MIN) { ok = 0; }
+                    }
+                    if (x < PAY_MIN) { ok = 0; }
+                }
                 due2 = byte[](0x00) + byte[](blake2b(i9(NOTE_TAG) + mv.slice(150 + 33 * q, 183 + 33 * q) + i9(NOTE_BEHIND) + p33(root) + i9(q) + p33(byte[32](z32)) + mv.slice(33 * p - 33, 33 * p) + i9(asked))) + byte[]((BEHIND_LEAST + c) as byte[8]);
                 if (due >= PAY_MIN) {
                     due2 = due2 + byte[](0x01) + mv.slice(33 * p - 32, 33 * p) + byte[](due as byte[8]);
                 }
             }
-            // A close stated through an exit note (docs/DESIGN-EXIT-ONE.md, 2.3)
-            // pays the note's coins to the stater in one more entry, the last,
-            // whoever states it. `ob` is `outs` shown, and its hash the
-            // statement's.
-            int okOuts = 0;
-            if (ob == due2) { okOuts = 1; }
-            if (kind == 4 && ob.length == due2.length + 41) {
-                if (ob.slice(0, due2.length + 33) == due2 + byte[](0x01) + byte[](stater)) { okOuts = 1; }
+            if (x > 0) {
+                due2 = due2 + byte[](0x01) + byte[](stater) + byte[](x as byte[8]);
             }
-            if (okOuts == 0) { ok = 0; }
+            if (ob != due2) { ok = 0; }
         }
 
         // The answer. The verdict stated is the one found above, and the

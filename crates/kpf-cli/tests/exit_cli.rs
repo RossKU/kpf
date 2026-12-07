@@ -112,7 +112,7 @@ fn the_own_close_and_the_sale_at_a_limit_on_every_form() {
 
 /// A ticket: placed with a stop and a take-profit (its note read back: the exit's mark, `hu` of the side, lo and hi by
 /// the side's direction, F), shown live; a second one refused while one stands; `--replace` in two transactions;
-/// `--cancel`; a fee above the late void's cut refused; a stop at the close band refused; on 249, of the side behind.
+/// `--cancel`; a fee above what a late execution costs a stranger refused; a stop at the close band refused; on 249, of the side behind.
 #[test]
 fn a_ticket_is_placed_replaced_and_cancelled() {
     let mut h = H::new("exit-ticket");
@@ -135,8 +135,9 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     assert_eq!(n.hu, exit::hu_183(&x, 1).unwrap(), "the ticket binds the user's side");
     assert_eq!((n.key, n.side, n.lo, n.hi, n.after, n.expiry), (x.a_key, 1, 960_000_000, 1_100_000_000, 0, 0));
     let BilateralObj::Offer(o) = obj_of(&t) else { panic!() };
-    assert!(exit::is_exit_to(&o.to) && o.gift == 0);
-    assert_eq!(read(&t)["amount"].as_u64(), Some(20_000_000), "F: 0.2 KAS by default");
+    assert!(exit::is_exit_to(&o.to) && o.gift == 20_000_000, "the fee, its gift: 0.2 KAS by default");
+    assert_eq!(read(&t)["amount"].as_u64(), Some(100_000_000), "the ticket's coins: 1 KAS by default (review IR14-5)");
+    assert!(out.contains("THE FEE: 0.2 KAS") && out.contains("THE TICKET'S COINS: 1 KAS"), "{out}");
     assert!(read(&format!("{dir}/exits.json"))["levels"][0]["stop"].as_i64() == Some(960_000_000), "the market's levels kept");
     let shown = h.ok(&["show", "--object", &t, "--position", &p0]);
     assert!(shown.contains("a TICKET of the exit") && shown.contains("LIVE") && shown.contains("9.576"), "{shown}");
@@ -150,7 +151,7 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     assert!(out.contains("ONE TRANSACTION") && out.contains("== position exit: tickets replaced in one transaction") && !out.contains("== position exit --cancel"), "{out}");
     let t1 = h.obj(&d, "offered-side", 31_020);
     assert_eq!(note_of(&t1).lo, 950_000_000);
-    assert_eq!(read(&t1)["amount"].as_u64(), Some(20_000_000), "the old ticket's coins moved into the new one");
+    assert_eq!(read(&t1)["amount"].as_u64(), Some(100_000_000), "the old ticket's coins moved into the new one");
     // --cancel, of the file given (the new ticket).
     let t1 = into(&dir, &t1, 31_020);
     std::fs::remove_file(&t0).unwrap();
@@ -162,9 +163,10 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     into(&dir, &h.obj(&d, "offered-side", 31_010), 31_010);
     let (_, out) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--cancel", "--dir", &dir, "--script", &place]);
     assert!(out.contains("live on this position") && out.contains("dead: of no position of the folder"), "{out}");
-    // F above the late void's cut ((4 - 0.1) / 4 = 0.975 KAS: the bond of 20 KAS margins at 1,000 basis points) is refused; a stop at the close band too.
+    // A fee above what a late execution costs a stranger ((4 - 0.1) / 4 = 0.975 KAS: the bond of 20 KAS margins at 1,000
+    // basis points) is refused; a stop at the close band too.
     let err = h.refused(&a, &["position", "exit", "--position", &ps[1], "--side", "a", "--stop", "9.6", "--fee", "1", "--daa", "31000", "--anchor", &lib.anchors[9], "--registry", &lib.registry, "--script", &place]);
-    assert!(err.contains("above the late void's cut") && err.contains("0.975"), "{err}");
+    assert!(err.contains("above what a late execution costs a stranger") && err.contains("0.975"), "{err}");
     let err = h.refused(&a, &["position", "exit", "--position", &ps[1], "--side", "a", "--stop", "8.25", "--daa", "31000", "--anchor", &lib.anchors[9], "--registry", &lib.registry, "--script", &place]);
     assert!(err.contains("within two grid moves") && err.contains("close band"), "{err}");
     // B short: a stop is the high level, a take-profit the low; "close by anyone" from the next grid time.
