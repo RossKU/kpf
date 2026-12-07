@@ -1,5 +1,9 @@
 # Review IR13: form P (the members' posts) and P_PRICE as built (7 December 2026)
 
+Corrected on branch `par/ir13` (8 December 2026): `docs/RESEARCH-COMMITTEE-ONCHAIN.md`, section 11, "As built, the
+corrections of review IR13". The tests below now hold the corrected behaviour (their assertions marked "THE
+CORRECTION"); IR13-11 is left to the founder.
+
 **Scope.** Commits `944c2ef..cf29c71` (branch `par/ir13`): form P on the tool's side and the two script changes of
 branch `par/lib` (`docs/RESEARCH-COMMITTEE-ONCHAIN.md`, sections 9 and 10). Read: `crates/kpf-protocol/src/post.rs`;
 `crates/kpf-cli/src/posts.rs` (the reader's log, the walks, a member's round, its roll and retire, `price post`,
