@@ -49,6 +49,7 @@ use kpf_protocol::bilateral::{stater_of, Bilateral, BilateralObj, Outs, Pointed,
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{SIDE_A, SIDE_B};
+use kpf_protocol::either::EitherObj;
 use kpf_protocol::error::to_hex;
 use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
@@ -282,6 +283,8 @@ struct Runtime {
     one_copy: std::cell::Cell<bool>,
     /// Whether the library's one copy of a script a match of a side behind runs was said (review IR10-1).
     one_race: std::cell::Cell<bool>,
+    /// Whether the library's copies of `EXIT_COPIES` fewer than four were said (review IR14-6).
+    exit_short: std::cell::Cell<bool>,
     /// Whether `--from-now` began the reading again (at the first round of the process).
     begun: std::cell::Cell<bool>,
     /// The registry's folder is not read to the present: it is read on at the next round, whatever wakes it.
@@ -367,7 +370,8 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
     let jobs: Vec<&'static str> = match a.get("jobs") {
         // (The exposure rule's taker, on by default where the loop holds the participant's keys: the founder's word of 7
         // December 2026, docs/RESEARCH-RESERVE-EXPOSURE.md.)
-        None if delegate => vec!["keep", "watch"],
+        // (A delegate's loop executes tickets too, with its funder's key: review IR14-7, docs/DESIGN-EXIT-ONE.md 4.3.)
+        None if delegate => vec!["keep", "watch", "exits"],
         // (The exit's tickets, on by default where the loop holds the participant's keys: docs/DESIGN-EXIT-ONE.md 2.9.)
         None => vec!["keep", "watch", "take", "exits"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
@@ -1373,8 +1377,11 @@ fn committee_price(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64) -> Resul
 }
 
 /// The committee's spread the loop knows for `leg` where it holds no price of a time: that of an `--epoch-table FILE` of
-/// its committee, else the most a citation may carry (`thin::spread_most`).
+/// its committee, or of a `--committee FILE` of it; else the spread of the testnet's committee terms (review IR14-7:
+/// an exit by another key is disputed beyond the committee's spread and the loop's margin, 26 basis points at the
+/// testnet, not beyond the most a citation may carry, 28), within the most a citation may carry (`thin::spread_most`).
 fn spread_known(w: &Watch, leg: &kpf_protocol::cross::XLeg, g_bps: i64) -> (i64, &'static str) {
+    let most = kpf_protocol::thin::spread_most(g_bps);
     for f in w.a.all("epoch-table") {
         let mut b = w.a.with_only(&["network"]);
         b.set("epoch-table", f);
@@ -1384,7 +1391,14 @@ fn spread_known(w: &Watch, leg: &kpf_protocol::cross::XLeg, g_bps: i64) -> (i64,
             }
         }
     }
-    (kpf_protocol::thin::spread_most(g_bps), "the most spread a citation carries")
+    for f in w.a.all("committee") {
+        if let Some(c) = crate::posts::committee_file(f, w.net) {
+            if c.id.map(|h| h.as_bytes()) == Some(leg.committee) {
+                return (c.s.p.spread_bps.min(most), "the committee's spread (its terms)");
+            }
+        }
+    }
+    (kpf_protocol::committee::CommitteeParams::testnet().spread_bps.min(most), "the spread of the testnet's committee terms")
 }
 
 /// Why a price is judged wrong at the committee's price the loop holds, in words.
@@ -2197,6 +2211,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // ---- 8b: the exit's tickets (any key's executed; the participant's own moved, renewed and placed).
     if w.jobs.contains(&"exits") {
+        if node.is_none() {
+            let short = exit_short_files(w);
+            if !short.is_empty() && !w.rt.exit_short.replace(true) {
+                alarms.push(exit_short_said(&short));
+            }
+        }
         if let Err(x) = exits(w, node, &all, now) {
             alarms.push(format!("the exit's tickets were not kept: {x}"));
         }
@@ -2815,17 +2835,24 @@ fn offers(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
 /// reading is executed (`exit_cmds::execute_other`: `position exit --execute`, the side's close through the note, the
 /// funder the stater): another key's (an Executor's duty, open to a delegate) at the line, half the tolerance past the
 /// level, once the reading is past it by that less the spread a stater is held to and a margin (`exit_cmds::executed_at`),
-/// within `--exit-bonds` KAS of bonds a round; the participant's own at its reading moved against it (as the loop states
+/// within `--exit-bonds` KAS of bonds staked at once (the funder's exits not yet applied counted: review IR14-7); the
+/// participant's own at its reading moved against it (as the loop states
 /// its own ends) where that passes the trigger, else by its own close at the level and the note spent after. Of the
 /// participant's own keys, in one transaction each (`KpfOfferPlaceBilateral.replace`, three in and three out; review
 /// IR12-9: a dead note is only dormant): every dead ticket spent at once, its coins moved into the ticket of a side of
 /// that key with none at the levels kept for its market and direction (`DIR/exits.json`), or back to the key; a ticket a
 /// week from ninety idle days written again; the sides still with none given one by `placeMany`, as many a transaction
-/// as a block's storage mass takes (a ticket is an output under the registry's id: two of 0.2 KAS, nine of 0.85).
+/// as a block's storage mass takes (a ticket is an output under the registry's id: nine of 1 KAS). As corrected after
+/// review IR14: a ticket that fits the position a standing statement or disputed point binds is not dead (IR14-3); a
+/// side's ticket is renewed three times in a row at the most, then the loop places none for it and says so every round
+/// until a ticket of it stands again (IR14-1, docs/DESIGN-EXIT-ONE.md 2.7).
 fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     use crate::exit_cmds::{self as xc, Pos};
     use kpf_protocol::exit::ExitNote;
     let positions: Vec<(&Entry, Pos)> = all.iter().filter_map(|en| xc::pos_of(&en.l.obj).map(|p| (en, p))).collect();
+    // (Review IR14-3: the positions standing statements and disputed points bind. A ticket that fits one is the
+    // ticket of a position that comes back where the statement does not stand: kept, and the side given no other.)
+    let pending: Vec<(&Entry, Pos)> = all.iter().filter_map(|en| bound_of(&en.l.obj).map(|p| (en, p))).collect();
     let tickets: Vec<(&Entry, ExitNote)> = all.iter().filter_map(|en| if let BilateralObj::Offer(o) = &en.l.obj { ExitNote::of_offer(o).map(|n| (en, n)) } else { None }).collect();
     let levels = xc::levels_read(&w.dir);
     let base = ["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"];
@@ -2837,7 +2864,9 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
         b.get("script").map(String::from)
     };
     let budget = if w.a.has("exit-bonds") { crate::cmds::price(&w.a, "exit-bonds")? } else { EXIT_BONDS_DEFAULT };
-    let mut bonds = 0i64;
+    // (Review IR14-7: the budget is of the bonds staked at once, the funder's exits of other keys' tickets not yet
+    // applied counted, not of a round's.)
+    let mut bonds = staked_on_exits(w, all);
     let mut failed: Vec<String> = vec![];
     let mut closing: Vec<String> = vec![];
     let mut spent: Vec<String> = vec![];
@@ -2868,7 +2897,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             let Some(at) = xc::executed_at(n, p, t0, x.t.g_bps, s) else { continue };
             let bond = x.bond_of(n.side);
             if bonds + bond > budget {
-                println!("exits: another key's ticket {} is past its level at {} KAS (grid time {t0}): not executed this round, its bond {} KAS beyond what is left of --exit-bonds {} KAS", ten.path, fmt_kas(p as i128), fmt_kas(bond as i128), fmt_kas(budget as i128));
+                println!("exits: another key's ticket {} is past its level at {} KAS (grid time {t0}): not executed this round, its bond {} KAS beyond what is left of --exit-bonds {} KAS ({} KAS staked on exits not yet applied)", ten.path, fmt_kas(p as i128), fmt_kas(bond as i128), fmt_kas(budget as i128), fmt_kas(bonds as i128));
                 continue;
             }
             println!("exits: another key's ticket {} of side {} of {} is past its level at {} KAS (grid time {t0}): executed at {} KAS, its fee paid to the funder when the close is applied", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128), fmt_kas(at as i128));
@@ -2948,6 +2977,12 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             continue;
         }
         let live = positions.iter().find(|(pen, p)| p.holds(n) && !closing.contains(&pen.path));
+        if live.is_none() {
+            if let Some((sen, _)) = pending.iter().find(|(_, p)| p.holds(n)) {
+                println!("exits: the ticket {} stands: it fits the position the statement {} binds, which comes back where that statement does not stand (review IR14-3); kept", ten.path, sen.path);
+                continue;
+            }
+        }
         match live {
             None => {
                 println!("exits: the ticket {} is dead (of no live position side of the folder, or its position closed this round): spent at once", ten.path);
@@ -2965,6 +3000,9 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             }
         }
     }
+    // (Review IR14-1: renewals in a row, a side's count kept in the folder.)
+    let mut counts = renewals_read(&w.dir);
+    let mut alarmed: Vec<String> = vec![];
     for (pen, pos) in &positions {
         if closing.contains(&pen.path) {
             continue;
@@ -2972,20 +3010,35 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
         let x = pos.x();
         for side in [SIDE_A, SIDE_B] {
             let Some(key) = x.key_of(side) else { continue };
-            if !mine(&key) || tickets.iter().any(|(t, n)| n.key == key && n.side == side && pos.holds(n) && !spent.contains(&t.path)) {
+            if !mine(&key) {
+                continue;
+            }
+            let id = renewal_id(x, side, &key);
+            if tickets.iter().any(|(t, n)| n.key == key && n.side == side && pos.holds(n) && !spent.contains(&t.path)) {
+                // (A ticket stands on the side this round: its count starts again.)
+                counts.insert(id, (true, 0));
                 continue;
             }
             let Some(long) = xc::side_long(x, side) else { continue };
             let Some(lv) = levels.iter().find(|l| l.market == x.legs[0].market && l.long == long) else { continue };
             let Ok(hu) = pos.hu(side) else { continue };
             let (lo, hi) = kpf_protocol::exit::levels(long, (lv.stop > 0).then_some(lv.stop), (lv.take > 0).then_some(lv.take));
-            let n = ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0 };
-            if n.check(lv.fee).is_err() {
+            // (The fee the levels keep, within the tool's bound of this position's bond: review IR14-1.)
+            let cap = if pos.behind(side) { kpf_protocol::exit::fee_cap(x.bond_of(side)).min(kpf_protocol::exit::BEHIND_FEE_MAX) } else { kpf_protocol::exit::fee_cap(x.bond_of(side)) };
+            let n = ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(cap) };
+            if n.check(lv.coins).is_err() {
                 failed.push(format!("the folder's levels of side {} of {} make no ticket", side_word(side), pen.path));
                 continue;
             }
-            println!("exits: side {} of {} has no live ticket: one at the market's {} levels kept in {}", side_word(side), pen.path, if long { "long" } else { "short" }, xc::LEVELS_FILE);
-            news.push((n, lv.fee));
+            // (A side that had a ticket and has none now: a renewal; three in a row at the most.)
+            let (had, renewed) = counts.get(&id).copied().unwrap_or((false, 0));
+            if had && renewed >= RENEWALS_IN_A_ROW {
+                alarmed.push(format!("the ticket of side {} of {} was renewed {RENEWALS_IN_A_ROW} times in a row and is gone again: the loop places none until you do (`position exit --stop ... --dir`), so that no failure of an execution, the user's own key's among them, costs a placement a round without end (review IR14-1, docs/DESIGN-EXIT-ONE.md 2.7)", side_word(side), pen.path));
+                continue;
+            }
+            counts.insert(id, (had, if had { renewed + 1 } else { 0 }));
+            println!("exits: side {} of {} has no live ticket: one at the market's {} levels kept in {}{}", side_word(side), pen.path, if long { "long" } else { "short" }, xc::LEVELS_FILE, if had { format!(" (renewal {} of {RENEWALS_IN_A_ROW} in a row)", renewed + 1) } else { String::new() });
+            news.push((n, lv.coins));
             lib_file.get_or_insert(pen.path.clone());
         }
     }
@@ -3002,6 +3055,8 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             failed.push(format!("the tickets were not moved: {x}"));
         }
     }
+    renewals_write(&w.dir, &counts);
+    failed.extend(alarmed);
     if failed.is_empty() {
         Ok(())
     } else {
@@ -3009,8 +3064,75 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     }
 }
 
-/// The bonds the loop's job exits stakes on other keys' tickets in a round where `--exit-bonds` is not said: 20 KAS.
+/// The copies of each script of `EXIT_COPIES` a library keeps (docs/DESIGN-EXIT-ONE.md 2.9): the genesis writes one, and
+/// `library copy` three more.
+const EXIT_COPIES_WANTED: usize = 4;
+
+/// The alarm of the scripts of `EXIT_COPIES` with fewer copies than `EXIT_COPIES_WANTED` (review IR14-6).
+fn exit_short_said(short: &[(&str, usize)]) -> String {
+    let list: Vec<String> = short.iter().map(|(n, k)| format!("{n} ({k})")).collect();
+    format!("the library has fewer than {EXIT_COPIES_WANTED} copies of {}: every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy, and anyone holds a lone copy busy. Copy each (`library copy --lib GENESIS-tx.json --copy NAME --count 3`) so that the exits of the registry are not held back (review IR14-6)", list.join(", "))
+}
+
+/// The scripts of `EXIT_COPIES` of which `--scripts DIR` holds fewer than `EXIT_COPIES_WANTED` copies' files, each with
+/// its count, where the loop reads no node (review IR14-6).
+fn exit_short_files(w: &Watch) -> Vec<(&'static str, usize)> {
+    let Some(d) = w.a.get("scripts") else { return vec![] };
+    let Ok(rd) = std::fs::read_dir(d) else { return vec![] };
+    let files: Vec<String> = rd.flatten().map(|f| f.path().display().to_string()).collect();
+    tb::EXIT_COPIES.iter().copied().map(|n| (n, files.iter().filter(|p| p.ends_with(&format!("script-{n}.json"))).count())).filter(|(_, k)| *k < EXIT_COPIES_WANTED).collect()
+}
+
+/// The bonds the loop's job exits stakes at once on other keys' tickets where `--exit-bonds` is not said: 20 KAS.
 const EXIT_BONDS_DEFAULT: i64 = 2_000_000_000;
+
+/// How many times in a row the loop renews a side's ticket (docs/DESIGN-EXIT-ONE.md 2.7, review IR14-1).
+const RENEWALS_IN_A_ROW: u32 = 3;
+/// Where the loop keeps each side's renewals in a row, in its folder.
+const RENEWALS_FILE: &str = "exits-renewals.json";
+
+/// A side's name in `RENEWALS_FILE`: its position's fixed part, the side and its key (the side's time is left out: a
+/// failure of the side's own execution writes it).
+fn renewal_id(x: &Bilateral, side: i64, key: &[u8; 32]) -> String {
+    format!("{}:{side}:{}", to_hex(&x.fixed_hash()), to_hex(key))
+}
+
+/// Each side's count: whether a ticket of it stood, and its renewals in a row since one last stood.
+fn renewals_read(dir: &Path) -> HashMap<String, (bool, u32)> {
+    let Ok(v) = crate::files::read_json(&dir.join(RENEWALS_FILE).display().to_string()) else { return HashMap::new() };
+    v.get("sides").and_then(Value::as_object).map(|m| m.iter().filter_map(|(k, x)| Some((k.clone(), (x.get("stood")?.as_bool()?, x.get("renewed")?.as_u64()? as u32)))).collect()).unwrap_or_default()
+}
+
+fn renewals_write(dir: &Path, c: &HashMap<String, (bool, u32)>) {
+    let m: serde_json::Map<String, Value> = c.iter().map(|(k, (s, r))| (k.clone(), json!({"stood": s, "renewed": r}))).collect();
+    let _ = crate::files::write_json(&dir.join(RENEWALS_FILE), &json!({"format": "kpf-exits-renewals/1", "sides": m}));
+}
+
+/// The position a standing statement or a disputed point binds (review IR14-3).
+fn bound_of(o: &BilateralObj) -> Option<crate::exit_cmds::Pos> {
+    use crate::exit_cmds::Pos;
+    match o {
+        BilateralObj::Statement { on, .. } | BilateralObj::Pointed { on, .. } => Some(Pos::Two(on.clone())),
+        BilateralObj::Either(EitherObj::Statement { on, .. } | EitherObj::Pointed { on, .. }) => Some(Pos::Either(on.clone())),
+        _ => None,
+    }
+}
+
+/// The bonds the funder stakes on exits of other keys' tickets not yet applied: its statements of a close (kind 4) of a
+/// side whose key is not the funder's, standing or disputed (review IR14-7: the job's budget is of these and a round's).
+fn staked_on_exits(w: &Watch, all: &[Entry]) -> i64 {
+    all.iter()
+        .filter_map(|en| match &en.l.obj {
+            BilateralObj::Statement { on, st, .. } => Some((on.clone(), st.clone())),
+            BilateralObj::Pointed { on, q, .. } => Some((on.clone(), q.st.clone())),
+            BilateralObj::Either(EitherObj::Statement { on, st, .. }) => Some((on.x.clone(), st.clone())),
+            BilateralObj::Either(EitherObj::Pointed { on, q, .. }) => Some((on.x.clone(), q.st.clone())),
+            _ => None,
+        })
+        .filter(|(on, st)| st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && st.stater_key == w.funder && on.key_of(SIDE_A) != Some(w.funder) && on.key_of(SIDE_B) != Some(w.funder))
+        .map(|(_, st)| st.bond)
+        .sum()
+}
 
 fn set_script(w: &Watch, b: &mut Args, name: &str) {
     if let Some(d) = w.a.get("scripts") {
@@ -3108,12 +3230,18 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
                     let said = p[7].clone();
                     if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
                         // (An exit, docs/DESIGN-EXIT-ONE.md 2.3: the side's exit note at the second place, any key the
-                        // stater, its time written only where it is a side's key, the note's coins the last entry and
-                        // held beside the position's.)
+                        // stater, its time written only where it is a side's key, the note's fee the last entry; the
+                        // statement holds the position's coins alone and the note is written again (review IR14-1).)
                         let noted = p[0].len() == 24 && p[0][8..16] != p[0][0..8];
-                        let fee = if noted { outs.list().last().map(|o| o.value).unwrap_or(0) } else { 0 };
+                        if noted {
+                            if let (Ok(hu), Some(key)) = (kpf_protocol::exit::hu_183(x, tk.side), x.key_of(tk.side)) {
+                                if let Some(n) = kpf_protocol::exit::ExitNote::from_xn(hu, key, tk.side, &p[11]) {
+                                    cands.push(BilateralObj::Offer(n.offer()));
+                                }
+                            }
+                        }
                         let on = x.bound_by(kind, tk.side, t0, &stater_key);
-                        let st = Statement { position: on.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: x.bond_of(stater_of(kind, tk.side)), stater_key, held: l.f.amount as i64 + fee };
+                        let st = Statement { position: on.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: x.bond_of(stater_of(kind, tk.side)), stater_key, held: l.f.amount as i64 };
                         cands.push(BilateralObj::Statement { on, st, said });
                     }
                 }
@@ -3443,6 +3571,11 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     }
     // (Review IR10-1: a match of a side behind spends its copy and each take's only where it stood 20 DAA unspent; one
     // copy is one that anyone holds back.)
+    // (Review IR14-6: every ticket of the registry goes through a copy of the offer script, every statement on a 249
+    // position through one of its state script; the library's creator runs `library copy` three times.)
+    if !snap.exit_short.is_empty() && !w.rt.exit_short.replace(true) {
+        alarms.push(exit_short_said(&snap.exit_short));
+    }
     if !snap.race_one.is_empty() && !w.rt.one_race.replace(true) {
         alarms.push(format!("the library has one copy of {} at the node: a match of a side behind spends a copy of each script it runs only where that copy stood 20 DAA unspent, so whoever spends that one copy every 2 s holds back every such match of the registry (a jam gives nobody an edge: every match waits with every other). Copy it (`library copy --lib GENESIS-tx.json --copy NAME --count K --node URL`) so that a match takes another", snap.race_one.join(", ")));
     }
@@ -3624,6 +3757,8 @@ pub(crate) struct Snap {
     /// The scripts a match of a side behind runs (`RACE_COPIES`) of which the node lists one copy, where the list shows
     /// the scripts (review IR10-1).
     race_one: Vec<&'static str>,
+    /// The scripts of `EXIT_COPIES` of which the node lists fewer than four copies, each with its count (review IR14-6).
+    exit_short: Vec<(&'static str, usize)>,
     /// The copies of `WALKED_FIRST`'s scripts among them, where the list shows the scripts (review IR3-5).
     first: HashSet<TransactionOutpoint>,
 }
@@ -3640,7 +3775,20 @@ fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T
     let firsts: Vec<_> = WALKED_FIRST.iter().filter_map(|s| tb::bilateral_script_spk(s).ok()).collect();
     let first = list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.as_ref().is_some_and(|s| firsts.contains(s))).map(|u| u.op).collect();
     let race_one = if disputes.is_some() { tb::RACE_COPIES.iter().copied().filter(|n| { let spk = tb::bilateral_script_spk(n).ok(); list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.is_some() && u.spk == spk).count() == 1 }).collect() } else { vec![] };
-    Ok(Snap { stand, listed, disputes, race_one, first })
+    let exit_short = if disputes.is_some() {
+        tb::EXIT_COPIES
+            .iter()
+            .copied()
+            .filter_map(|n| {
+                let spk = tb::bilateral_script_spk(n).ok();
+                let k = list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.is_some() && u.spk == spk).count();
+                (k < EXIT_COPIES_WANTED).then_some((n, k))
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    Ok(Snap { stand, listed, disputes, race_one, exit_short, first })
 }
 
 /// What one walk read: the transactions found, each with the chain block that accepted it, in the chain's order; and
@@ -4440,5 +4588,38 @@ mod tests {
         assert!(!in_band(at(-49), l, 50, 16, 10, Some(true)) && in_band(at(-51), l, 50, 16, 10, Some(true)) && !in_band(at(-67), l, 50, 16, 10, Some(true)), "against it: 50 to 66");
         assert!(in_band(at(-11), l, 50, 16, 10, None) && in_band(at(11), l, 50, 16, 10, None), "a stater of neither side: the spread both ways");
         assert!(watch_said(16, false).contains("28 at a tolerance of 50") && watch_said(16, false).contains("lapsed at a time of the loop's own drawing"));
+    }
+    /// Review IR14-1: an exit's transaction, read from the chain. The statement holds the position's coins alone, and the
+    /// ticket the execution wrote again (the id's second output) is read as the ticket it was, so that the folder keeps it.
+    #[test]
+    fn ir14_1_an_exit_and_its_ticket_again_are_read() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let funds: Vec<KeyUtxo> = [coin(xk(&f), 1)].iter().map(|u| KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let l = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: LONG, left: 10 * 100_000_000, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let sh = BilateralOrder { owner: xk(&b), direction: SHORT, ..l };
+        let x = bilateral_match(&tpl, &l, 10 * KAS, &sh, 10 * KAS, 10 * 100_000_000, P10).expect("a match").position;
+        let id = Hash::from_bytes([0x85; 32]);
+        let p_on = OLive { value: x.pot() as u64, s: x.clone(), id: Some(id), op: op(800), daa: 6_000 };
+        let n = kpf_protocol::exit::ExitNote { hu: kpf_protocol::exit::hu_183(&x, SIDE_A).expect("A's side"), key: xk(&a), side: SIDE_A, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee: 20_000_000 };
+        let n_on = OLive { value: 100_000_000, s: n, id: Some(id), op: op(801), daa: 6_000 };
+        let (bx, st, _, _) = tb::bilateral_exit(&lib, &p_on, &n_on, &script("KpfBiState"), SIDE_A, &[957_600_000], T0, xk(&f), Payer { funds: &[coin(xk(&f), 2)], change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a stranger's exit");
+        let sg = bx.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "the engine takes the exit");
+        let lp = Loaded { f: crate::files::ObjFile { op: p_on.op, amount: p_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &x.hash()) }, lib, obj: BilateralObj::Position(x.clone()), v: json!({}) };
+        let made = made_of(&sg.tx, &lp, &[], &[]).expect("the exit is read");
+        assert!(made.iter().any(|(i, o)| *i == 0 && matches!(o, BilateralObj::Statement { st: s, .. } if *s == st && s.held == p_on.value as i64)), "the statement, holding the position's coins alone: {made:?}");
+        assert!(made.iter().any(|(i, o)| *i == 2 && *o == BilateralObj::Offer(n.offer())), "the ticket again at output 2: {made:?}");
+        assert_eq!(sg.tx.outputs[2].value, n_on.value, "its coins as they were");
     }
 }
