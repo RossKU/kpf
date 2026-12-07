@@ -1428,7 +1428,7 @@ signed on a network) the price items change nothing on testnet-10; they take eff
   point lapsed by 32,230, the end of the window, where it was 31,700).
 
 **Suites** (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --no-fail-fast` and the same of `kpf-protocol`, default
-features, in the shared target directory with `__CARGO_DEFAULT_LIB_METADATA` set to the branch's name: a worktree of
+features, in the shared target directory with a build variable set to the branch's name: a worktree of
 the same layout otherwise takes another worktree's build of `kpf-protocol` as fresh). `kpf-cli`: 212 passed, 0 failed
 (204 at `7f2fcd8`, the six of `par_tool_cli` and the two of `bwatch::tests` new). `kpf-protocol`: 1,076 passed, 0
 failed (unchanged). `cargo clippy -p kpf-cli --tests`: no warning of `kpf-cli`. No script, artifact, manifest or pin
