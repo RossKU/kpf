@@ -1,0 +1,417 @@
+# Research: the committee's prices on chain only, with no message off chain (7 December 2026)
+
+Status: research on paper by one protocol researcher, at branch `push/clean`. Nothing compiled, run or sent to a node;
+no script or source changed. Arithmetic by `node -e`. `docs/PRINCIPLES.md` holds over this page. Nothing here adds a
+party: members post their own prices, and anyone writes the note, as anyone does today.
+
+Marks: **(c)** computed here from constants in code; **(m)** measured in a run or test named; **(e)** estimated;
+**(a)** assumed. Script sizes are given twice, my reading and four times its growth, because past estimates came in
+three to four times low (`docs/DESIGN-RESERVE-SOUND.md`, IR6-11). **Plan on the second.** Fees are at the relay floor,
+100 sompi a gram (0.001 KAS a thousand grams), unless a line says a busy node. Ten DAA a second.
+
+## 0. The answer first
+
+1. **It works, with today's scripts.** A member that sees a disputed price writes its signed price on chain as a small
+   transaction of its own: a **post**, whose payload is the signed price. Anyone reads the posts and writes the price
+   note with today's `KpfPriceWrite` and the epoch table's `attest`, which checks each signature as it does now. No
+   script must change. The dispute itself is the request.
+2. **Spending a member's output adds nothing the signature does not already prove.** A Kaspa output shows only a key
+   or the hash of a script. So a price and a signature reach other readers only in a payload or a signature script,
+   whatever output holds them. Once they are published, the attest's signature check is the whole proof. A "member
+   price output" that the note's transaction spends costs up to about twice as much, locks a coin a member a time, needs a
+   new script and a reclaim, and checks nothing new (section 2.2). Not recommended.
+3. **Cost per answered dispute** (c, e): posts 0.0018 to 0.0036 KAS each, one a member of the quorum; with the note
+   and the answer, **0.05 to 0.09 KAS where 3 members make the quorum, 0.06 to 0.12 KAS where 11 do**. Today's
+   path (a human collects the signatures) costs 0.044 to 0.08 KAS of fees per answer. The posts add 0.005 to 0.04 KAS.
+4. **Time.** The answer must land within the dispute period after the dispute, 600 DAA (60 s) at the tool's default.
+   On the measured path a listening quorum answers in about 38 s (c, from LIVE-26 and LIVE-36). A member that polls
+   (17 to 35 s a round) makes it about 69 s: late. Recommended: the answer period of a disputed price point as a library
+   number, 1,800 DAA to start, sized by run W3.
+5. **What it changes for q.** Today q = 0 on testnet-10 because nobody asks the members and nobody hands their files
+   over (`docs/ECONOMICS-AS-BUILT.md`, "After the corrections"). Posts remove both steps. q becomes the chance that
+   members holding the quorum are up, listening and funded, and that an epoch table covers the time. Three equal
+   members (the testnet's) need all three: q = 0.73 where each is up 90 % of the time, and the break-even of a lie
+   that asks a reserve falls from 0.9999 to 0.87. Fifteen members up 95 % of the time: q = 0.999, break-even 0.83.
+6. **Two prices of one member for one time are now public on chain.** Any loop that reads them sends `member forfeit`,
+   which is built. The chain becomes the member's journal.
+7. **A gap made visible, not made by this design.** A time is answerable only while an epoch table of its epoch can be
+   spent. Nobody rolls on a schedule, and a roll that jumps past a time's epoch leaves that time unanswerable for good.
+   A liar can time a lie to the end of an unrolled epoch and roll past it. Closed by members rolling every epoch (11 to
+   20 KAS a day a committee, c) or by a roll whose tables reach one epoch back (about 15 bytes, 60 at four times, in
+   `KpfCommittee`).
+8. **Compared with a relay.** A public file server answers faster (the signatures exist before the dispute) but adds a
+   host every reader depends on and is the off-chain message the founder's model has none of. Posting every grid
+   time as a rule costs 46 to 92 KAS a day for three members and 231 to 461 for fifteen (c). Posting on a dispute costs
+   nothing while nobody disputes.
+
+## 1. The founder's model, what is built, and what the chain can hold
+
+**The founder's model.** The committee writes its price nowhere as a rule. When a price is needed, each member writes
+its own price on chain. No message passes off chain.
+
+**As built.** `kpf member run` signs the feed at every grid time (100 DAA) and keeps the file
+(`crates/kpf-cli/src/ccmds.rs` 834-922). A disputed price point is answered by a citation of a price note of the
+statement's own `t0`. The note is written by `KpfPriceWrite.write` beside an epoch table spent by `attest`, whose
+signature script holds the prices and signatures of members holding at least the quorum (`contracts/committee/
+KpfEpochTable.sil` 63-110: `quorumBps` above half, 6,700 on the testnet). So one transaction must hold a quorum's
+signatures, and someone must gather them: "No command delivers the request: by hand, whoever needs the price note asks
+the members off chain" (`docs/RUNBOOK.md` section 5, item 3; `docs/DESIGN-COMMITTEE.md` section 7: "tooling, not a
+rule"). The loop of the 249 form writes the note only from a folder it is given (`--signed-prices DIR`); the loop of
+the 183 form writes none. No member has signed on a network, and nobody asks: q = 0.
+
+**What the chain can hold** (`docs/RESEARCH-KASPA-PLATFORM.md`, sections 1.1, 1.4, 4; the rest my reading):
+
+| Fact | What follows here |
+|---|---|
+| A standard output is a key (P2PK) or the hash of a redeem script (P2SH, 35 bytes). The mempool refuses other output forms (my reading of the node's standard-script check). | An output cannot show a price and a signature. A P2SH output shows its script, and so its state, only when it is spent. |
+| A version-1 transaction may have a payload; it is paid by the byte (1 gram compute, 4 transient). The tool's transaction has the field (`crates/kpf-protocol/src/tx.rs` 851). | A payload is where a member can publish its signed price. |
+| No reference inputs: a script reads only the inputs and outputs of its own transaction. | A script that must read a member's state must spend it. |
+| `KpfPriceCite` reads a note's **transaction** against a chain block's commitment (`OpChainblockSeqCommit`) without spending the note. | Reading on chain without spending already exists in this design, for the note. |
+| The epoch table's `attest` checks each member's data signature over `blake2b("kpf-tick-1" ‖ committee ‖ market ‖ t0 ‖ price)`. | A signature is proof wherever it travels. No script needs to know where the tool found it. |
+
+So "write on chain" can mean two things. **Form P**: the member posts its signed price in a payload, and the note's
+attest takes the signature as an argument, as today. **Form O**: the member writes an output that the note's
+transaction spends. Form O still needs the payload, because its output hides its state until spent.
+
+## 2. The design
+
+### 2.1 Form P: a post on a dispute (recommended)
+
+**The post.** A version-1 transaction of the member: one input, a coin at the member key's own P2PK address; one output,
+the change back to that address; the payload:
+
+| Bytes | What |
+|---|---|
+| 10 | `kpf-post-1` |
+| 32 | the committee id |
+| 1 | the number of records r |
+| 144 a record | the market (32), t0 (8), the price (8), the member's x-only key (32), its data signature (64) |
+
+One record makes about 190 bytes of payload and a transaction of about 420 bytes (c). Several markets or several times
+of one round go in one post (112 bytes a record more where the key is not repeated; 144 as above).
+
+**Only a kept signature is posted.** `member run` signs at `t0 + 20` DAA and keeps 200 grid times (about 33 minutes).
+A post publishes that file. A member that was down at `t0 + 20` has no signature of `t0` and posts nothing. A member
+never signs a past time anew from today's feed: that is how two prices of one time would arise.
+
+**The request is the dispute.** A price point is a point of kind 2, 3 or 4 at an even number above 0 (`KpfStmtAnswerPrice`,
+`KpfBiAnswerPrice*`: point 2i is the price of row i). Every dispute spends a copy of `KpfStmtDisputePoint` (four copies in a
+library of the bilateral registry, `crates/kpf-protocol/src/bilateral_build.rs` 87) or of `KpfStmtDispute`. Every copy
+of a script keeps that script, so all copies of one script share one address. A member's loop listens to the two
+dispute scripts' addresses of each library it serves, reads each new
+dispute's `kind`, `t0` and `point` from its signature script, and learns the leg's market from the statement, as the
+watch reads it (`bwatch.rs`, `thin_read.rs`). To spare that reading, the disputer's tool writes a hint in the dispute's
+own payload: `kpf-ask-1`, the committee, the market, `t0` (82 bytes, about 0.0001 KAS more). A hint is not trusted: the
+member posts only where the dispute it names exists and its point is a price.
+
+**Before it posts, a member checks:** its key is in the epoch table whose window holds `t0`; an epoch table of that
+epoch still stands (none retires before one epoch after its window); it has no post of that market and time already in the mempool or on chain
+(the chain is its journal); its budget for the day (`--post-max`) holds.
+
+**Who writes the note.** Anyone, as today. A writer asks the node's mempool for the members' addresses
+(`getMempoolEntriesByAddresses`, which the tool calls already: `node.rs` `waiting_spends`), then the chain blocks as the
+watch reads a spender. It keeps the posts whose signature checks against the table of `t0`'s epoch, and writes the note
+with `thin_build::price_write` once their weight reaches the quorum. The note does not wait for the posts to land: it
+copies their signatures. One note of a market and a time serves every answer of that time. The answer then cites it as
+today. The stater's loop (for RIGHT), the disputer's loop (for WRONG) and a member's own loop may each write it; the
+answer's pay goes to whoever lands it.
+
+**Other requests a chain object makes.** The day's price of an option's expiry (`KpfPriceWriteExpiry`): its time is in
+the market file, so members post at each listed expiry, once a day a market. A fee payment (`KpfFeePay`) needs any
+attest: its sender uses posts of any recent time. The entry dispute of step 4 (`docs/DESIGN-RESERVE-SOUND.md` 5, not
+built) is a request like a statement's dispute, at two grid times.
+
+### 2.2 Form O: a member price output spent by the note (the founder's words, literally)
+
+**The output.** `M`, a P2SH output of at least 1 KAS (a smaller one weighs 10^12 / value grams of storage: 0.1 KAS is
+100,000 grams). Its redeem script holds the committee, the market, `t0`, the price and the member's key. Two entries:
+`use(u)`, anyone, beside an epoch table at input u spent by `attest` for this market and time with this member's bit
+set and this price at its place; `reclaim(s)`, the member's key. The member's transaction must still publish the price
+and the signature in its payload: a writer cannot spend `M` without its redeem script, and the attest needs the
+signature anyway.
+
+**Under a covenant id?** Writing under the committee's id needs a spend of an epoch table, the committee or an exit:
+the epoch tables are the notes' own inputs, so members' posts and notes would contend for them. Under the library's id
+it needs a copy of a new script, which every post holds in its transaction and contends for. Neither lets the attest drop a check. No
+gain.
+
+**What `M` adds, and what it costs.**
+
+| | Form O | Form P |
+|---|---|---|
+| What proves the price | the signature in the attest | the same |
+| Found by | the address (computable from the committee, market, time and key) | the member's address, in the mempool or the chain |
+| Bytes in the note's transaction | about 6 kB plus 520 to 1,570 bytes for each `M` (k up to 11: +5.8 to +17.3 kB) (e) | about 6 kB (m: 5,769 to 6,131) |
+| Coins locked | 1 KAS a member a time, until used or reclaimed | none |
+| Never used | a reclaim each, 0.002 KAS | nothing to do |
+| New script | `KpfMemberPrice`, 350 bytes, 1,400 at four times | none |
+| Spent by someone else | where `use` does not check the attest's market, time and bit, a griefer spends the members' outputs in a note of another time and the members must post again; the check is most of the 350 bytes | nothing to spend |
+
+The literal form is a ceremony around the same signature. Section 4 prices it.
+
+## 3. Time
+
+**The windows** (c, `contracts/KpfStmtDisputePoint.sil`): a statement of `t0` lands within the max delay (100 DAA) and
+may be disputed until `t0 + 700`. A disputed point lapses once the dispute is one period old (600 DAA, the tool's
+default and least; the object holds its own age, `KpfObject.sil` 42-47). The loop lapses as soon as it may. So the
+answer must land within **60 s of the dispute**.
+
+| Step | Listening members | Polling members | Source |
+|---|---|---|---|
+| The dispute lands; a member's loop wakes | 3.6 to 4.9 s | 17 to 35 s | m: LIVE-36; LIVE-27 |
+| The member posts; another node holds it | about 2 s | about 2 s | e |
+| The note, with its wait for a chain block | 20 s | 20 s | m: LIVE-26 |
+| The answer citing it | 11.5 s | 11.5 s | m: LIVE-26 |
+| **Total, at the slowest member of the quorum** | **about 38 s** | **about 69 s** | c |
+
+So **a listening quorum answers in time with about 20 s to spare; a polling member does not.** Not all members need
+to answer, only members holding the quorum. But with three equal members at 6,700 bp the quorum is all three (c:
+3 x 0.67 = 2.01, rounded up), so the slowest of three decides. LIVE-26 took about 40 s from dispute to answer, with a
+human handing the signatures over in 4.7 s.
+
+**The answer period as a library number.** The founder decided that windows are numbers of the library, not of a pair
+(IR7-4; `docs/DESIGN-RESERVE-SOUND.md` 5.1, where the entry dispute's members have 10 minutes). The same fits here:
+`P_PRICE`, the least age at which a disputed **price point** lapses, 1,800 DAA (3 minutes) to start, W3 to size it. The
+time to dispute stays the pair's period, so an undisputed statement is applied as fast as now. Only a disputed price
+point that nobody answers holds its position longer: 3 minutes in place of 1. A griefer's hold of a right liquidation
+is then answered as soon as the posts come (about 38 s), not held 3 minutes, where members answer.
+
+**The epoch table's life.** `attest` serves `t0` only from an epoch table whose window holds it, and an epoch table
+retires one epoch after its window (`KpfEpochTable.sil` 112-120; E is 3,000 DAA, 5 minutes). So a note of `t0` can be
+written for at least one epoch after `t0`'s: ample for 60 s, or 3 minutes. **But only where that epoch was rolled.**
+`roll(m)` may jump (`KpfCommittee.sil` 524-548): a roll into a later epoch leaves every earlier time without a table, for
+good. Today nobody rolls on a schedule: no loop rolls, only `committee roll` by hand
+(`crates/kpf-cli/src/ccmds.rs` 358). A liar that lies in the last 700 DAA of an unrolled
+epoch can roll into the next one at its first block (rolls need no rest, `REST_DAA` binds only join, topUp and leave),
+and its lie is never answered. This holds today as well; posts make it the next thing that sets q. Two closings:
+
+- members' loops roll every epoch at its start: 288 rolls a day, 0.023 to 0.055 KAS each, and the retires of four
+  tables an epoch: about 11 to 20 KAS a day a committee (c, e); the tables' 4 KAS go to whoever retires them, so the
+  roller's loop retires its own;
+- or a roll writes tables whose window begins one epoch earlier (`nf - E` to `nf + E`). A roll to a start `nf` needs
+  `tx.daa >= nf`, so before a dispute's last answer (`t0` + 700 + the answer period: 2,500 DAA with `P_PRICE` of 1,800)
+  no roll reaches past the epoch after `t0`'s, as long as those 2,500 DAA stay below one epoch (3,000). Then a roll at
+  the first dispute of an epoch is enough, and a roll past a time's epoch still serves it. About 15 bytes, 60 at four
+  times, in `KpfCommittee.roll`; a new committee. A member that joined between the two epochs could then sign the
+  earlier one: its stake is under the committee and can be charged like any other.
+
+## 4. Costs
+
+### 4.1 Each piece
+
+| Piece | Bytes | Mass | KAS | Paid by | Paid back from |
+|---|---|---|---|---|---|
+| A post, one record (P) | about 420 (c) | about 1,780 g compute (bytes, 10 g a byte of output script, 1,000 g the input's signature); storage about 0 (one coin in, one out) (c) | 0.0018; 0.0036 with a margin of two | the member | the fee pool, by weight, to every member of the table whether it posted or not (`KpfFeePay.sil`) |
+| A post with `M` (O) | about 475 (e) | 2,200 g compute; 10,000 g storage for `M` of 1 KAS (40,000 at the rate live run 3 measured on a roll, `KpfCommittee.sil` 102-103) | 0.0022 at the floor; 0.01 to 0.04 where a block counts storage | the member | as above |
+| The note | 5,769 to 6,131 (m) | about 15,000 g with three signatures, 1,000 g a signature more (c, e); the note's output of 1 KAS weighs 10,000 to 40,000 g of storage | 0.015 (k = 3) to 0.023 (k = 11); up to 0.04 on a busy node; 1 KAS held, back by `price reclaim` (0.001) | its writer | the answer's pay, where the same loop answers |
+| The note, form O | +520 to +1,570 an `M` (e) | +1 to +2.5 g a byte | +0.006 to +0.043 (k = 11) | its writer | the same |
+| The answer | 8,900 (m) | about 22,000 g (e) | 0.022 to 0.033 | its writer | half the stater's bond (WRONG), or a quarter of the disputer's (RIGHT, where a quarter is 0.1 KAS or more) |
+| The copies' fees | | | 0.006 (`ORACLE_FEE`, 0.002 an operation: the write, the citation, the answer) | the note's writer and the answerer | they go to the copies, then the fee pool, then the members |
+| The request hint in the dispute | 82 | 82 g | 0.0001 | the disputer | |
+
+### 4.2 Per answered dispute
+
+k is the number of members whose weight makes the quorum: 3 of 3 on the testnet's three equal members, 11 of 15 equal
+members (c: 15 x 0.67 = 10.05, rounded up).
+
+| Path | k = 3 | k = 11 | Coins held a while |
+|---|---|---|---|
+| Today, a human collects the files | 0.044 to 0.08 | 0.052 to 0.088 | the note's 1 KAS |
+| **Form P, posts** | **0.049 to 0.091** | **0.064 to 0.119** | the note's 1 KAS |
+| Form O, outputs spent | 0.05 to 0.13 (to 0.22 where storage counts at four times) | 0.07 to 0.26 (to 0.59) | the note's 1 KAS and k KAS |
+
+Of each, 0.006 KAS goes to the fee pool, so to the members. The least bond of a statement is 0.2 KAS; the losing bond's
+kept half goes the same way: at least 0.1 KAS to the members a dispute, against 0.02 to 0.04 of posts at k = 11.
+
+### 4.3 Small outputs and what is never used
+
+Form P makes no new small output: a post spends one coin of the member and writes one back, so its storage mass is
+about nothing. A member keeps a few coins at its key's address so that it can post several times in a round (IR3-2's
+lesson: one coin is one transaction a round). Nothing is left to reclaim. Form O writes k outputs of at least 1 KAS a
+time asked; each unused one is reclaimed by its member (0.002 KAS) once the epoch table of its time has retired, after
+which no attest can use it.
+
+### 4.4 Standing costs, while nobody disputes
+
+| Path | A day, a committee |
+|---|---|
+| Form P | nothing on chain; members' loops listen |
+| Every grid time, as a rule (8,640 posts a member a day) | 46 to 92 KAS (3 members), 231 to 461 KAS (15 members) (c); 17,000 to 168,000 KAS a year |
+| Rolling every epoch (any path, where the roll does not reach back) | 11 to 20 KAS |
+
+## 5. Safety
+
+**Two prices of one time.** Today a member's journal refuses a second price, and two prices handed over off chain are
+proof only where someone keeps both. With posts, every price a member publishes is on chain, and every price a note
+uses is in the note's attest. Two different prices of one key, market and time are proof anyone can check:
+`KpfCommittee.forfeit` (built, anyone, no judge) empties the member, a tenth to the sender and the rest burned; a held
+member keeps a tenth and the sender gets nothing; an exit before its release by `KpfExit`'s forfeit. **It can be charged
+automatically**: any loop that reads posts checks pairs and sends the forfeit. A miner may take the sender's tenth; the
+member is slashed either way. After a restart a member reads its own posts first, so a crash between two posts is no
+proof against it. The proof lasts as long as block data is kept, and a stake leaves only `exitDaa` (2 hours) after its
+last epoch.
+
+**Spam disputes to make members pay.** A dispute needs a statement and a bond as large as the stater's (0.2 KAS at the
+least). Where members answer, a dispute of a right price is answered RIGHT and the disputer loses its bond: a quarter
+to the stater, a quarter to the answerer, half to the copy and so to the members (at least 0.1 KAS, against 0.02 to
+0.04 of posts). A griefer that is also the stater and the answerer still loses half. Where members do not reach the quorum, the point
+lapses, both bonds come back, and the members who posted lost 0.0018 to 0.0036 KAS each, about what the griefer's own
+dispute cost it (about 0.0095 KAS). Bounded by the number of statements (one a position each 2,601 DAA) and by each
+member's `--post-max`. Disputes of a row or an end ask no post.
+
+**A minority front-running the note.** Fewer members than the quorum write no note. Whoever writes a note still chooses
+the price p and which posts it includes, each within the spread of p, as today (`KpfEpochTable.sil` 27-34): it moves p
+by at most the spread, which is at most a quarter of g. Two notes of one time may both exist (`docs/ARCHITECTURE.md`,
+review T11's D1); the answer's band is the same for each. New with posts: a member that posts late sees the others'
+prices. Copying them is laziness, not a lie the scripts can see. `member run` signs at `t0 + 20` before any dispute, and
+a post publishes that file, so an honest member has nothing to copy. A writer front-run by another writer loses only its
+fees; the tool looks for a note of the time first.
+
+**Members' outputs spent by someone else.** Form P: a post's change pays the member's own key; nobody else spends it.
+Anyone may copy a posted signature into a note: that is the purpose. Form O: see 2.2.
+
+**A quorum from stale epochs.** One attest is one epoch table: every signature checks against that table's keys, and
+its window must hold `t0`, so no quorum mixes epochs. A member that left during an epoch still signs within it, as the
+exit time allows. A post of a time whose tables retired is useless and harmless. The real risk is the skipped epoch of
+section 3.
+
+**Silence.** A third of the weight that does not post stops every answer, as today (`docs/ECONOMICS-AS-BUILT.md`, row
+6). It is not charged: a charge for silence would let a griefer drain a member that was offline. What changes is that
+silence is now on chain: for each disputed price, who posted and who did not. With three equal members one silent
+member is a third.
+
+**Crowded blocks and busy epoch tables.** A post pays to land; under full blocks it pays more (IR3: 5 KAS a second keeps
+blocks full at the floor). Anyone may keep the four epoch tables busy for about 224 KAS a 5-minute epoch (review C1):
+then no note is written. Both hold today; posts change neither.
+
+**Node load, stated.** A member's loop listens to two addresses a library and reads one dispute and its
+statement a dispute. A writer asks the mempool for at most fifteen members' addresses a round. No new subscription per
+position.
+
+## 6. Compared with today and with a relay
+
+| | Today (a human relays) | A public file server | Posts every grid time (a payload channel as a rule) | **Form P: posts on a dispute** | Form O: outputs spent |
+|---|---|---|---|---|---|
+| Message off chain | yes | yes | no | **no** | no |
+| Founder's "nowhere as a rule" | yes | no: every grid time published | no | **yes** | yes |
+| Fees per answered dispute (k = 11) | 0.052 to 0.088 | the same | the same | **0.064 to 0.119** | 0.07 to 0.26 |
+| A day while nobody disputes | 0 | a host | 231 to 461 KAS (15 members) | **0** | 0 |
+| Signatures ready at the dispute | when a human asks | at once | at once | after the members see it (about 7 s) | the same as P |
+| What sets q | a human asks and hands over: q = 0 on testnet | the host up, members uploading | members up at `t0` | **members up and listening at the dispute** | the same as P |
+| What it adds | nothing | a host every reader depends on | the largest standing cost | posts' fees; members' loops listen | a script, locked coins, reclaims |
+
+**What posts remove from q = 0.** The two steps nobody did: asking the members and handing their files over. The 183
+form's loop, which writes no note (`docs/ECONOMICS-AS-BUILT.md`, D item 4), gets the same writer; any loop, a member's
+included, can answer. **What is left:** members running `member run` and listening, funded, in the table of `t0`'s
+epoch; that epoch rolled; the window; an unbusy epoch table.
+
+With n equal members each up with probability u, independently, q is the chance that the quorum is up (c; independence
+is optimistic, as members share feeds and often a node):
+
+| Members (quorum) | Silent ones that stop it | u = 0.8 | u = 0.9 | u = 0.95 | u = 0.99 |
+|---|---|---|---|---|---|
+| 3 (3) | 1 | 0.512 | 0.729 | 0.857 | 0.970 |
+| 4 (3) | 2 | 0.819 | 0.948 | 0.986 | 0.999 |
+| 5 (4) | 2 | 0.737 | 0.919 | 0.977 | 0.999 |
+| 7 (5) | 3 | 0.852 | 0.974 | 0.996 | 1.000 |
+| 15 (11) | 5 | 0.836 | 0.987 | 0.999 | 1.000 |
+
+The break-even of a lie that asks another's reserve, 1 / (1 + 2rq) at the bond rate r of 1,000 bp, and of the 183
+form's reference lie (G 10, S 2) (c, as `docs/ECONOMICS-AS-BUILT.md`):
+
+| q | 0 | 0.5 | 0.73 | 0.9 | 0.97 | 1 |
+|---|---|---|---|---|---|---|
+| A lie that asks a reserve (F249) | 0.9999 | 0.909 | 0.873 | 0.847 | 0.838 | 0.833 |
+| The 183 form's lie | 0.9991 | 0.908 | 0.872 | 0.847 | 0.837 | 0.833 |
+
+q need not be 1: half of it already brings the break-even from 0.9999 to 0.91.
+
+## 7. What changes
+
+### 7.1 Scripts
+
+| Script | Change | Bytes, my reading | Four times | Needed for form P? |
+|---|---|---|---|---|
+| none | form P needs no script | 0 | 0 | |
+| `KpfStmtDisputePoint` (2,763 bytes) | `lapse` of a price point (kind 2 to 4, an even point above 0) waits `max(disputePeriod, P_PRICE)`; a new library | +25 | +100 | no; recommended |
+| `KpfCommittee` (17,417 bytes) | `roll` writes tables from `nf - E`; a new committee | +15 | +60 | no; recommended before mainnet |
+| `KpfMemberPrice` (new, form O) | `use(u)` and `reclaim(s)` | 350 | 1,400 | form O only; not recommended |
+
+To be checked by a review with `P_PRICE`: the scripts that count a statement's life from the period (the stater's next
+statement at `t0 + 2 (maxDelay + 2 disputePeriod) + 1`, `KpfBiStateBehind.sil` 249) still hold when a lapse comes later;
+a later lapse only makes the next statement wait.
+
+### 7.2 The tool
+
+1. `member run --answer --lib GENESIS...`: besides signing every grid time and keeping, it listens to each library's
+   dispute copies; for a price point of a market it signs, at a time it holds a kept signature of, with its key in that
+   time's table, it posts once a market and a time (several records a round in one post); `--post-max KAS` a day; it
+   reads its own posts in the mempool and the chain first and never posts a second price for a time. Where no table
+   covers the present it rolls the committee (and retires the tables it funded).
+2. `price post --signed-price FILE` by hand; `price posts --market M.json --t0 T0` lists the posts on chain, each
+   checked against the table of `t0`'s epoch.
+3. `price write --from-chain`: the signatures from posts in place of `--signed-price1...`. The loop's price writer
+   (`bwatch_either.rs`, the `Pointed` branch) reads posts where no `--signed-prices DIR` is given; the 183 form's loop
+   (`bwatch.rs` 1371-1376) gets the same writer.
+4. Any loop that reads two prices of one key, market and time sends `member forfeit` (or the exit's).
+5. The dispute's builder writes the `kpf-ask-1` hint in its payload.
+6. A right price disputed by its own stater's key (`docs/ECONOMICS-AS-BUILT.md`, row 4) is answered RIGHT from posts by
+   any loop.
+7. `committee show` prints, for each member, the disputed prices of the last day it posted for and those it did not.
+
+### 7.3 Tests
+
+Engine (`crates/kpf-protocol/tests/`):
+
+- a note whose attest takes signatures read from post payloads is accepted; one with a post's price changed is refused
+  by the attest (the reader adds no trust);
+- with `P_PRICE`: a price point lapses only at `max(period, P_PRICE)`; a row point and an end lapse at the period; kinds
+  5 and up as now;
+- with the roll reaching back: a roll past `t0`'s epoch writes tables that serve `t0`; a time two epochs back is refused;
+  the tables retire at `nf + 3E`.
+
+Tool (`crates/kpf-cli/tests/`, the node harness of `listen_cli.rs` and `either_watch_cli.rs`):
+
+- a lie on a 249 position: the disputer's loop disputes, three `member run --answer` post, the disputer's loop writes
+  the note from the posts and answers WRONG within the period; no `--signed-prices` folder anywhere;
+- a right close disputed by a stranger: the stater's loop answers RIGHT from posts; the same disputed by its own stater:
+  a member's loop answers RIGHT;
+- two posts of one member with two prices: a loop sends the forfeit and the member is emptied;
+- members below the quorum: the loop alarms, the point lapses, no note is written;
+- K disputes at one time and at K times: one post a member a market and time a round; the budget holds;
+- a member outside `t0`'s table does not post; a non-member's post and a post with a bad signature are passed over; a
+  dispute of a row or an end asks no post;
+- a member restarted after posting posts nothing new;
+- an epoch nobody rolled: the member's loop rolls before it posts.
+
+On testnet-10: run W3 (`docs/ECONOMICS-AS-BUILT.md`, C) with posts: seconds from dispute to the last post of the quorum,
+to the note, to the answer; prices answered in time out of those disputed; members' post fees a day.
+
+## 8. Recommendation and questions for the founder
+
+**Recommendation.** Build form P, tool only: members keep signing every grid time and keep it, as built; a member's
+loop that sees a disputed price posts its kept signature on chain; anyone writes the note from the posts with today's
+scripts. Do not build form O. Have members' loops roll each epoch now; with the next library and committee, add the
+answer period `P_PRICE` and the roll that reaches one epoch back. Then run W3.
+
+Questions, each with the answer recommended:
+
+1. **Do members publish their prices in a transaction's payload, with the note checking the signatures as today, rather
+   than as outputs the note spends?** Recommended: the payload. The same proof, about half the fees, no coin locked, no
+   new script. An output on Kaspa shows only a hash, so the payload is needed either way.
+2. **Does a member post only the price it signed at the time, never a price signed later for a past time?**
+   Recommended: yes. Two prices of one time cost the whole stake.
+3. **Does a disputed price that nobody answers wait a library number, 3 minutes to start, before it lapses?**
+   Recommended: yes, with the next library; W3 sets the number. Undisputed statements keep their speed.
+4. **Who rolls the committee?** Recommended: members' loops each epoch now (11 to 20 KAS a day a committee at the floor);
+   before mainnet a roll whose tables reach one epoch back, so a roll at the first dispute suffices and a jump never
+   leaves a time unanswerable.
+5. **Who pays the posts?** Recommended: each member, paid back from the fee pool by weight, as built. A silent member is
+   paid the same: told, and shown in `committee show`. Paying only the members who posted needs a script that reads
+   posts; not now.
+6. **Is two prices of one time slashed by whichever loop reads them first?** Recommended: yes; `member forfeit` is
+   built.
+7. **May a member's loop also write the note and the answer?** Recommended: yes; anyone may, and the answer's pay goes
+   to whoever lands it.
+8. **How many members before W3?** Recommended: at least five independent members on testnet-10 (two silent to stop
+   it, q 0.92 at 90 % up), seven where found (q 0.97). Three equal members make each one a veto.
