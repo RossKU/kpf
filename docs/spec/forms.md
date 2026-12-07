@@ -333,6 +333,17 @@ an order lands no sooner than its landing and 600 DAA (its rest; an output writt
 landing and 20 (the quiet); its expiry is nothing or at least its landing and 1,200; its counter margin at most twice
 the floor's rate (`KpfResTakeLeg`).
 
+**A mark (kind 2)** (docs/DESIGN-MARK-LIVE.md, "As built, step 1"): a statement of `KpfBiStateBehind` by the key of the
+side said, of a position of one leg, under no flag of a holding fee, with one side behind; `said` as a 183 withdrawal (one
+row, no leg named), the amount nothing or 0.1 KAS and up (nothing for a side behind); `ns` the side behind and `asked` the
+gain of the side in the position where it won, nothing otherwise. Its one output is flag 3: `0x03`, the hash of the
+position as it goes on (the leg at the last row's price, the second chain; the margin of the side in the position moved by
+its gain and less the amount where it states; the stater's time written) and what it holds, `held` with that gain and less
+the amount. `KpfStmtApply` refuses the flag; `KpfBiApplyWithdrawBehind` applies it with the reserve behind (its held and
+basis by its side's gain, its row's entries by the leg's, `F` to the leg's new entry), or gives the position back with the
+stater's time `t0 + max delay + dispute period + 1`, made odd; one grid step after it could first be applied, anyone gives
+it back for 0.1 KAS of the bond. Its end is answered by `KpfBiAnswerWithdrawBehind`.
+
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
 coins brought to a reserve, and for a claim (rebuild D) its floor (the floors of the legs whose note wrote it), 1 where

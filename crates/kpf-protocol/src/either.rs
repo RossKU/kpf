@@ -13,7 +13,7 @@ use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
 use crate::reserve::{gross_rate_up, Reserve, ReserveRow, RowHead, NOTE_MIN, RESERVE_ROWS};
 use crate::state::{sm8, BPS, LOCK_TIME_THRESHOLD, LONG, SHORT};
-use crate::thin::{leg_bytes, Out, Outs, Pointed, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, ORDER_SIZE_MAX};
+use crate::thin::{leg_bytes, Out, Outs, Pointed, PosWithdraw, Row, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, ORDER_SIZE_MAX};
 
 /// What the position holds for each side behind, and what a side behind's order takes for each match: the least of the
 /// note its end writes (RE-8: at 0.2 KAS a match of two sides behind with both orders resting is not minable).
@@ -1505,6 +1505,9 @@ impl Either {
 
     /// Whether the end of a statement on this position (as it binds it) is right (point 0).
     pub fn end_right(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        if kind == KIND_POSITION_WITHDRAW {
+            return self.mark_end_right(tk, stater_key, outs, held);
+        }
         let Some(e) = self.ended(kind, tk.side, tk.skip, &tk.rows, stater_key, held) else { return false };
         tk.amount == e.fee && self.end_outs(&e) == *outs
     }
@@ -1539,8 +1542,11 @@ impl Either {
     /// of the ask than that reserve holds).
     #[allow(clippy::too_many_arguments)]
     pub fn state_refusal(&self, kind: i64, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>) -> Option<&'static str> {
+        if kind == KIND_POSITION_WITHDRAW {
+            return self.mark_refusal(t0, tk, outs, ns, asked, stater_key, held, shown);
+        }
         if kind != KIND_POSITION_LIQUIDATE && kind != KIND_POSITION_CLOSE {
-            return Some("a statement on a position of this form is a liquidation (3) or a close (4): a withdrawal is not built");
+            return Some("a statement on a position of this form is a mark (2), a liquidation (3) or a close (4)");
         }
         if t0 < 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
             return Some("its time is of the price grid, below 500,000,000,000");
@@ -1694,6 +1700,368 @@ impl Either {
         };
         let l = if x.key_of(ns) != Some(*stater_key) { base.max(ak) } else { base };
         two_bond(l, l, 0, x.bond_bps)
+    }
+}
+
+// ---------------------------------------------------------------- a mark (docs/DESIGN-MARK-LIVE.md, step 1)
+
+/// The least gain a mark that takes nothing out settles (`KpfBiAnswerWithdrawBehind.SETTLE_LEAST`): 0.2 KAS, or the
+/// tolerance of the leg's notional at the price stated where that is more (docs/DESIGN-MARK-LIVE.md, 3.4, 4).
+pub const SETTLE_LEAST: i64 = 20_000_000;
+/// How long a stood mark stands at its `t0` price before anyone gives it back for `MARK_ENDER_PAY` of its bond
+/// (`KpfBiApplyWithdrawBehind.GRID`; review IR11-1): one step of the price grid, from the first time it could be applied.
+pub const MARK_STANDS_DAA: i64 = 100;
+/// What whoever gives a stood mark back after its grid step is paid of the stater's bond (`ENDER_PAY`, as `KpfStmtVoid`).
+pub const MARK_ENDER_PAY: i64 = crate::thin::VOID_ENDER_PAY;
+
+/// What a file of a mark keeps where a statement's file keeps the note its end writes: a mark writes none.
+pub const NO_NOTE: EitherNote = EitherNote { sid: NONE, root: NONE, side: 0, payee: NONE, key: NONE, asked: 0 };
+
+/// What a mark writes (`KpfBiStateBehind` of kind 2; `KpfBiAnswerWithdrawBehind`): the position as it goes on (its leg at
+/// the price stated, the margin of the side in the position moved by its gain and less the amount where it states, the
+/// stater's time written) and what it holds; the side behind; the gain of the side in the position (above nothing the
+/// reserve behind pays it, below nothing the position pays that reserve); the amount out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Marked {
+    pub next: Either,
+    pub value: i64,
+    pub behind: i64,
+    pub gain: i64,
+    pub amount: i64,
+}
+
+/// What `KpfBiApplyWithdrawBehind.apply` writes of a mark that stood: applied (`whole`), or the position given back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkApplied {
+    pub whole: bool,
+    /// Why it is given back, where it is.
+    pub why: Option<&'static str>,
+    /// The position after, and what it holds.
+    pub position: Either,
+    pub value: i64,
+    /// The reserve after (as it was where given back), its row of the leg, and what its output holds more (below
+    /// nothing: less).
+    pub reserve: Reserve,
+    pub row: usize,
+    pub moved: i64,
+    /// What the stater is paid: its amount and its bond, or its bond.
+    pub to_stater: i64,
+}
+
+impl Either {
+    /// The side in the position and the side behind, where one side alone is behind (the cells of step 1).
+    pub fn mark_sides(&self) -> Option<(i64, i64)> {
+        match (self.behind(SIDE_A), self.behind(SIDE_B)) {
+            (true, false) => Some((SIDE_B, SIDE_A)),
+            (false, true) => Some((SIDE_A, SIDE_B)),
+            _ => None,
+        }
+    }
+
+    /// Whether a mark of step 1 is of this position: one leg, under no flag of a holding fee, one side behind.
+    pub fn markable(&self) -> bool {
+        let c = self.x.count % K_A;
+        self.x.legs.len() == 1 && (c == 1 || c == 1 + MARK) && self.mark_sides().is_some()
+    }
+
+    /// What a mark by `side` taking out `amount` with the trace `rows` writes, `self` as the statement binds it (its
+    /// stater's time written), the position holding `held` (`KpfBiStateBehind`'s outputs of kind 2). `None` where it is
+    /// no mark of step 1 or a margin would fall below nothing.
+    pub fn mark_next(&self, side: i64, amount: i64, rows: &[Row], held: i64) -> Option<Marked> {
+        if !self.markable() || rows.len() != 1 {
+            return None;
+        }
+        let (p, q) = self.mark_sides()?;
+        let last = rows[0];
+        let gp = if p == SIDE_A { last.gain } else { last.gain.checked_neg()? };
+        let mut mp = self.margin_of(p).checked_add(gp)?;
+        if side == p {
+            mp = mp.checked_sub(amount)?;
+        }
+        if mp < 0 {
+            return None;
+        }
+        let mut next = self.clone();
+        next.x.legs = vec![XLeg { entry: last.a, ..self.x.legs[0] }];
+        if p == SIDE_A {
+            next.x.a_margin = mp;
+        } else {
+            next.x.b_margin = mp;
+        }
+        let value = held.checked_add(gp)?.checked_sub(amount)?;
+        Some(Marked { next, value, behind: q, gain: gp, amount })
+    }
+
+    /// A mark's one output (flag 3), as `KpfBiStateBehind` and `KpfBiAnswerWithdrawBehind` hash it: the position `m`
+    /// writes with its leg's chain the row's second chain `h`.
+    pub fn mark_outs(&self, m: &Marked, h: &[u8; 32]) -> Outs {
+        let to = blake2b(&[p33(&blake2b(&[self.x.terms(), p33(h)].concat())), m.next.moving()].concat());
+        Outs::mark_of(to, m.value)
+    }
+
+    /// `KpfBiStateBehind`'s refusals of a mark (kind 2) on this position (`None`: taken). Of step 1 alone
+    /// (docs/DESIGN-MARK-LIVE.md, 3.3; review IR11-5): one leg, under no flag of a holding fee, one side behind;
+    /// `ns` the side behind and `asked` the gain of the side in the position where it won, nothing otherwise.
+    #[allow(clippy::too_many_arguments)]
+    fn mark_refusal(&self, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>) -> Option<&'static str> {
+        if t0 < 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
+            return Some("its time is of the price grid, below 500,000,000,000");
+        }
+        let side = tk.side;
+        if side != SIDE_A && side != SIDE_B {
+            return Some("the side is a (1) or b (2)");
+        }
+        if self.x.key_of(side) != Some(*stater_key) {
+            return Some("a mark is stated by the side's own key");
+        }
+        if self.x.time_of(side).is_some_and(|tm| t0 < tm) {
+            return Some("before the stater's time");
+        }
+        if let Some(r) = shown {
+            if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || r.sid != self.sid_of(ns) || r.dispute_period != 0 {
+                return Some("a side's own statement shows no reserve but the one its note asks, of a bilateral registry");
+            }
+        }
+        if self.x.legs.len() != 1 || tk.rows.len() != 1 || tk.skip != 0 || tk.leave.is_some() {
+            return Some("a mark of several legs is not built (docs/DESIGN-MARK-LIVE.md, 3.8): a mark of one leg shows one row and names no leg");
+        }
+        let c = self.x.count % K_A;
+        if c != 1 && c != 1 + MARK {
+            return Some("a mark of a position under the flag of a holding fee is not built (docs/DESIGN-MARK-LIVE.md, 3.8)");
+        }
+        let Some((_, q)) = self.mark_sides() else { return Some("a mark of a position with both sides behind is not built (cell c, docs/DESIGN-MARK-LIVE.md, 7)") };
+        if ns != q {
+            return Some("the side behind is the one whose reserve a mark moves");
+        }
+        if tk.amount != 0 && tk.amount < PAY_MIN {
+            return Some("a mark takes out nothing (it settles only) or 0.1 KAS at the least");
+        }
+        if side == q && tk.amount != 0 {
+            return Some("a side behind takes nothing out of the position: it marks to bank its gain in its reserve");
+        }
+        let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
+        let Some(m) = b.mark_next(side, tk.amount, &tk.rows, held) else { return Some("no margin of a side in the position falls below nothing") };
+        if asked != m.gain.max(0) {
+            return Some("what a mark asks of the reserve behind is the gain of the side in the position where it won, and nothing otherwise (review IR11-5)");
+        }
+        if *outs != b.mark_outs(&m, &tk.rows[0].h) {
+            return Some("a mark's one output is the position as it goes on (flag 3), computed from its last row");
+        }
+        let base = self.x.a_margin.min(self.x.b_margin).max(self.x.counter_margin_of(side));
+        if self.x.key_of(ns) != Some(*stater_key) && asked > base && asked > held && shown.is_none() {
+            return Some("a side's own statement whose note asks the other side's reserve more than the position holds shows that reserve (review IR5-3): give it");
+        }
+        None
+    }
+
+    /// The mark by `side`, taking out `amount` (nothing: it settles only), at the price `a` of `t0`, the position
+    /// holding `held`; `shown` the reserve behind the other side, where its ask is beyond what the position holds (review
+    /// IR5-3). Refused where `KpfBiStateBehind` or the end refuses it (`mark_end_right`).
+    pub fn marked_by(&self, side: i64, amount: i64, a: i64, t0: i64, held: i64, shown: Option<&Reserve>) -> Result<(Statement, PosWithdraw, Marked)> {
+        self.check()?;
+        let stater_key = self.x.key_of(side).ok_or_else(|| Error::Invalid("a mark is of side a (1) or b (2)".into()))?;
+        let rows = self.x.trace_without_at(&[a], 0, t0);
+        let tk = PosWithdraw { side, amount, rows, skip: 0, leave: None };
+        let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
+        let m = b.mark_next(side, amount, &tk.rows, held).ok_or_else(|| Error::Invalid(if self.markable() { "no margin of a side in the position falls below nothing".into() } else { "a mark of step 1 is of one leg, under no flag of a holding fee, with one side behind (docs/DESIGN-MARK-LIVE.md, \"As built, step 1\")".into() }))?;
+        let outs = b.mark_outs(&m, &tk.rows[0].h);
+        let asked = m.gain.max(0);
+        if let Some(why) = self.state_refusal(KIND_POSITION_WITHDRAW, t0, &tk, &outs, m.behind, asked, &stater_key, held, shown) {
+            return no(format!("KpfBiStateBehind refuses it: {why}"));
+        }
+        if !b.mark_end_right(&tk, &stater_key, &outs, held) {
+            return no("its end is wrong (KpfBiAnswerWithdrawBehind): a stater in the position keeps its floor, a side behind leaves the side in the position above its line, a mark that takes nothing out settles a gain of at least the larger of 0.2 KAS and the tolerance of the notional");
+        }
+        let rh = shown.filter(|r| r.sid == self.sid_of(m.behind)).map(|r| r.held);
+        let bond = self.bond_of_end_shown(KIND_POSITION_WITHDRAW, side, m.behind, asked, &stater_key, rh);
+        if bond == i64::MAX {
+            return no("its bond is beyond what is counted");
+        }
+        let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond, stater_key, held };
+        Ok((st, tk, m))
+    }
+
+    /// Review IR5-3 of a mark: the side behind, whose reserve a mark by `side` (in the position) at the price `a` of `t0`
+    /// shows, where the gain it asks of that reserve is beyond what the position holds (`held`) and the position's own
+    /// bound (the lesser margin, or the counter margin asked of the stater); `None` where it shows none.
+    pub fn mark_shows(&self, side: i64, a: i64, t0: i64, held: i64) -> Option<i64> {
+        let (p, q) = self.mark_sides()?;
+        if side != p {
+            return None;
+        }
+        let rows = self.x.trace_without_at(&[a], 0, t0);
+        let g = rows.first()?.gain;
+        let gp = if p == SIDE_A { g } else { -g };
+        let base = self.x.a_margin.min(self.x.b_margin).max(self.x.counter_margin_of(side));
+        (gp > base && gp > held).then_some(q)
+    }
+
+    /// The most `side` takes out by a mark at the price `a` of `t0` (a side in the position; nothing for a side behind):
+    /// what it is due after its gain less its floor, as `KpfBiAnswerWithdrawBehind` counts it.
+    pub fn mark_max(&self, side: i64, a: i64, t0: i64) -> i64 {
+        let Some((p, _)) = self.mark_sides() else { return 0 };
+        if side != p {
+            return 0;
+        }
+        let rows = self.x.trace_without_at(&[a], 0, t0);
+        let Some(row) = rows.first() else { return 0 };
+        let gp = if p == SIDE_A { row.gain } else { -row.gain };
+        let due = self.margin_of(p) + gp;
+        let (ws, es) = row.asked(p);
+        let floor = (rate_up(ws, self.x.t.mmr_bps + self.x.t.g_bps) + es).max(self.x.counter_margin_of(p)).min(due);
+        (due - floor).max(0)
+    }
+
+    /// `KpfBiAnswerWithdrawBehind`: whether the end of a mark is right on this position as the statement binds it
+    /// (`self`, the stater's time written), holding `held` when stated.
+    pub fn mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        let Some((p, q)) = self.mark_sides() else { return false };
+        let c = self.x.count % K_A;
+        let side = tk.side;
+        if tk.rows.len() != 1 || (c != 1 && c != 1 + MARK) || tk.skip != 0 || (side != SIDE_A && side != SIDE_B) {
+            return false;
+        }
+        let row = tk.rows[0];
+        if row.g != self.x.legs_root() || row.wa < 0 || row.wb < 0 || held < self.pot() || self.x.key_of(side) != Some(*stater_key) {
+            return false;
+        }
+        let t = &self.x.t;
+        let gp = if p == SIDE_A { row.gain } else { -row.gain };
+        let due = self.margin_of(p) + gp;
+        let mp = due - if side == p { tk.amount } else { 0 };
+        if mp < 0 || (tk.amount != 0 && tk.amount < PAY_MIN) || (side == q && tk.amount != 0) {
+            return false;
+        }
+        let mine = if side == q { -gp } else { gp };
+        if tk.amount == 0 && mine < rate_up(row.wa.max(row.wb), t.g_bps).max(SETTLE_LEAST) {
+            return false;
+        }
+        let (ws, es) = row.asked(p);
+        if side == p {
+            let floor = (rate_up(ws, t.mmr_bps + t.g_bps) + es).max(self.x.counter_margin_of(p)).min(due);
+            if due - tk.amount < floor {
+                return false;
+            }
+        } else if mp < rate_up(ws, (t.mmr_bps - t.g_bps).max(0)) + es {
+            return false;
+        }
+        let Some(m) = self.mark_next(side, tk.amount, &tk.rows, held) else { return false };
+        *outs == self.mark_outs(&m, &row.h)
+    }
+}
+
+/// The first DAA a mark of `st`, whose object landed at `landed`, may be applied at (`KpfBiApplyWithdrawBehind`'s
+/// `stood`, read from the lock time): its landing and a dispute period, or its landing where it stands again late.
+pub fn mark_first(st: &Statement, landed: i64) -> i64 {
+    let lateness = if st.max_delay >= crate::thin::LATE_AGAIN { st.max_delay - crate::thin::LATE_AGAIN } else { st.max_delay };
+    if landed < st.t0 + lateness + st.dispute_period {
+        landed + st.dispute_period
+    } else {
+        landed
+    }
+}
+
+/// The position a mark gives back: as the statement binds it (`bound`), its stater's time written again as `t0`, the
+/// max delay, a dispute period and one more, made odd (review IR11-3: the first time the statement could surely have
+/// been applied), so that the side closes at the next grid time.
+pub fn mark_given_back(bound: &Either, side: i64, t0: i64) -> Either {
+    let mut w = t0 + bound.x.t.late_daa + bound.x.dispute_period + 1;
+    if w % 2 == 0 {
+        w += 1;
+    }
+    let mut e = bound.clone();
+    if side == SIDE_A {
+        e.x.a_cooldown = w;
+    } else {
+        e.x.b_cooldown = w;
+    }
+    e
+}
+
+/// The mark's test and what it writes to the reserve `rs` behind side `q` of the leg `l` (its row `r`), the row stating
+/// the price `e2`, A's gain `ga` and the second chain `h` (`KpfBiApplyWithdrawBehind.apply`'s arithmetic): the reserve
+/// after and its side's gain where whole, the reason where the position is given back. The reserve's held and basis
+/// move by its side's gain, so that its equity is the same at every price; the row's entries by the leg's, not below
+/// nothing; its floors to the leg's new entry (out rounded down, in up). A reserve that pays holds, after it and with
+/// every floor kept, what it owes and free the same move for every other row it keeps, of either side, and for the rest
+/// of the leg's own row on the leg's side (review IR11-2).
+pub fn mark_test(rs: &Reserve, q: i64, l: &XLeg, r: usize, e2: i64, ga: i64, h: &[u8; 32]) -> std::result::Result<(Reserve, i64), &'static str> {
+    if r >= RESERVE_ROWS || rs.rows[r].head() != RowHead::of(l) {
+        return Err("the leg is not in the reserve's row shown");
+    }
+    let (we, wp) = (worth(l.size, l.entry, l.scale), worth(l.size, e2, l.scale));
+    let mut gq = wp - we;
+    if l.dir != LONG {
+        gq = -gq;
+    }
+    if q == SIDE_B {
+        gq = -gq;
+    }
+    let ga_leg = if q == SIDE_A { gq } else { -gq };
+    if e2 <= 0 || ga != ga_leg || *h != root_of(&XLeg { entry: e2, ..*l }) {
+        return Err("the row does not state the leg's move at its price and the leg at its new entry");
+    }
+    if rs.called != 0 {
+        return Err("the reserve is called: a mark is given back, and the side closes");
+    }
+    let fb = floor_bps(&rs.t);
+    let down = (we / BPS) * fb + ((we % BPS) * fb) / BPS;
+    let up = (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
+    let fl = (rs.floors() - down).max(0) + up;
+    let free = rs.held + gq - rs.owed - fl;
+    if free < 0 {
+        return Err("the reserve would not hold what it owes and its floors, the leg's at its new entry: a mark never takes a floor");
+    }
+    if gq < 0 {
+        let u = units_as(q, l);
+        let mut x: i64 = 0;
+        for (i, row) in rs.rows.iter().enumerate().take(RESERVE_ROWS) {
+            let (mut g2, mut a2, mut e3) = (row.gross, row.net, row.entered);
+            if i == r {
+                g2 -= l.size;
+                a2 -= u;
+                e3 = (e3 - we).max(0);
+                if (a2 > 0) != (u > 0) {
+                    a2 = 0;
+                }
+            }
+            if g2 > 0 && a2 != 0 {
+                x = x.saturating_add(net_part(e3, a2.abs(), g2).unwrap_or(i64::MAX));
+            }
+        }
+        let k = (we + 1).max(x) / 3_000_000_000 + 1;
+        let (a3, s3, pg) = (x / k, we / k + 1, -gq);
+        if a3 > 0 && (pg / s3 > free / a3 || (pg / s3).saturating_mul(a3).saturating_add(((pg % s3) * a3) / s3) > free) {
+            return Err("the reserve would not hold free the same move for every other row it keeps, of either side (docs/DESIGN-MARK-LIVE.md, 3.5; review IR11-2): a mark pays from free coins only, and the side closes");
+        }
+    }
+    let mut s = *rs;
+    let ent = s.rows[r].entered + wp - we;
+    s.rows[r].entered = ent.max(0);
+    s.held += gq;
+    s.basis += gq;
+    Ok((s.with_floors(fl), gq))
+}
+
+/// `KpfBiApplyWithdrawBehind.apply` of the mark `st` (its trace `tk`) on `bound`, the position as it binds it, with the
+/// reserve `rs` behind the side behind: applied where `mark_test` passes, the position given back otherwise.
+pub fn mark_applied(bound: &Either, tk: &PosWithdraw, st: &Statement, rs: &Reserve) -> Result<MarkApplied> {
+    let (_, q) = bound.mark_sides().ok_or_else(|| Error::Invalid("a mark of step 1 has one side behind".into()))?;
+    if st.kind != KIND_POSITION_WITHDRAW || !st.outs.is_mark() || bound.hash() != st.position || tk.arg() != st.arg || tk.rows.len() != 1 || bound.x.legs.len() != 1 {
+        return no("the statement is not a mark of one leg on this position (as it binds it)");
+    }
+    if rs.sid != bound.sid_of(q) || rs.dispute_period != 0 {
+        return no("the reserve shown is not the one behind the side behind, of a bilateral registry");
+    }
+    let l = bound.x.legs[0];
+    let r = rs.rows.iter().take(RESERVE_ROWS).position(|x| x.head() == RowHead::of(&l)).ok_or_else(|| Error::Invalid("the leg is in no row of the reserve".into()))?;
+    let row = tk.rows[0];
+    match mark_test(rs, q, &l, r, row.a, row.gain, &row.h) {
+        Ok((after, gq)) => {
+            let m = bound.mark_next(tk.side, tk.amount, &tk.rows, st.held).ok_or_else(|| Error::Invalid("the mark's margins".into()))?;
+            Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: r, moved: gq, to_stater: tk.amount + st.bond })
+        }
+        Err(why) => Ok(MarkApplied { whole: false, why: Some(why), position: mark_given_back(bound, tk.side, st.t0), value: st.held, reserve: *rs, row: r, moved: 0, to_stater: st.bond }),
     }
 }
 
@@ -1872,7 +2240,9 @@ impl EitherObj {
                 };
                 let note = note_read(&rest[at..]).ok_or_else(|| bad("a note"))?;
                 let said = rest[at + 144..].to_vec();
-                if st.position != on.hash() || st.arg != blake2b(&said) || PosWithdraw::read(&said).is_none() || st.outs.list().first().map(|o| o.to) != Some(note.hash()) {
+                // (A mark writes no note: its file keeps `NO_NOTE`, and its one output is flag 3.)
+                let note_ok = if st.outs.is_mark() { note == NO_NOTE } else { st.outs.list().first().map(|o| o.to) == Some(note.hash()) };
+                if st.position != on.hash() || st.arg != blake2b(&said) || PosWithdraw::read(&said).is_none() || !note_ok {
                     return Err(bad("the statement is not of the position, the words and the note its file gives"));
                 }
                 Ok(match q {

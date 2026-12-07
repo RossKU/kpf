@@ -562,3 +562,113 @@ reviewer's changes (written into this page: the top note).
 - How often a mark is given back on real books: it depends on how much reserves keep free, which no run has shown.
 - The catch probability p and the answering probability q (ECONOMICS C): every break-even above rests on them as the
   closes' do.
+
+## As built, step 1
+
+Branch `par/mark`, after the second writing. Step 1 of section 7: a mark on the 249 form with one side in the position
+and the other behind its own reserve (cells a and b), one leg, no holding fee. Not built in it, refused at the statement
+and at the command line: several legs, a leg with a holding fee, both sides behind (cell c). Where this section and the
+design above differ, this section is the fact.
+
+**Scripts** (compiled bytes, version 1; the deepest stack each asked at the engine, of the engine's 244 and the
+project's budget of 230; m, `auditM1_mark.rs` and `either_engine.rs`):
+
+| Script | Bytes | Design's "mine" / four times | Stack |
+|---|---|---|---|
+| `KpfBiStateBehind` (changed: kind 2) | 2,472 (was 2,157: +315) | 2,510 / 3,560 | 112 |
+| `KpfBiAnswerWithdrawBehind` (new) | 2,504 | 2,800 / 4,630 | 108 |
+| `KpfBiApplyWithdrawBehind` (new; `apply` and `back`) | 4,937 | 4,800 / 9,300 | 185 applied, 182 given back |
+
+The sizes landed at the "mine" column, as rebuild D's did. The apply's stack (185) leaves 45 of the project's 230 for a
+second reserve: cell (c) in one script is unlikely to fit, so step 3 measures it first and, if it does not, builds the
+companion that decides by written state (IR11-4).
+
+**The statement** (`KpfBiStateBehind`, kind 2). As 3.3: the stater the side's own key; `said` one row (228 bytes), no
+leg named; the count one leg, marked or not, under no fee flag (`count % 10000` is 1 or 1,001); the side behind `ns` and
+the other in the position (so not both behind); the amount nothing or 0.1 KAS and up, nothing for a side behind; the
+margin of the side in the position after its gain (and the amount where it states) not below nothing; `asked` exactly
+the gain of the side in the position where it won, else nothing (IR11-5); `outs` exactly `0x03`, the position after
+(computed here from the last row: its second chain, the margin moved, the stater's time written) and `held` with that
+gain and less the amount. The ends' outputs and sum test are not asked of kind 2. The bond is E2's, unchanged.
+
+**The end** (`KpfBiAnswerWithdrawBehind`, point 0). As 3.4, with one difference: **the least gain of a settle is counted
+at the notional at the price stated** (the row's `wa`, `wb`), not at entry, because the end is shown no leg; the two
+differ by g of G (0.5 % of the gain: 0.505 against 0.5 KAS on 100 KAS at 10.1). The other side's line is asked only
+where the side behind states (a side in the position's other side is behind, judged by its reserve).
+
+**The apply** (`KpfBiApplyWithdrawBehind`). Two entries:
+
+- `apply` spends the mark and the reserve behind (the stray guard: two inputs and two outputs of the id). **The standing
+  is read from the lock time** (`tx.daa >= landed + disputePeriod` where the mark landed before `t0 + maxDelay +
+  disputePeriod`), not from an age: `KpfObject` asks the age a script names of every object it names, so an age would
+  hold the reserve to the statement's age too, which a reserve spent every few DAA never has. It computes the leg's move
+  from the leg itself (`quoteAt` at the entry and at the row's price) and is **whole** only where the row states that
+  move and the leg at its new entry in its second chain (else an undisputed row out of step with its leg would put the
+  position and the reserve out of step), the reserve is not called, holds `free' >= 0` with the leg's floor at its new
+  entry, and, where it pays, passes the test of 3.5 with IR11-2's `x`. Whole: the position as `outs` names it, the
+  reserve's held and basis by its side's gain, its row's entries by the leg's (not below nothing), `F` to the new entry
+  (out rounded down, in up), the stater paid its amount and its bond at the last output. Otherwise given back: the
+  position as the statement bound it with the stater's time `t0 + maxDelay + disputePeriod + 1`, made odd (IR11-3), the
+  reserve written again as it was, the bond to the stater.
+- `back` spends the mark alone, one grid step after it could first be applied (`tx.daa >= first + 100`, IR11-1): the
+  position given back as above, `ENDER_PAY` (0.1 KAS) to the key the ender names at the output before the last, the
+  bond less it to the stater at the last; the bond is at least 0.2 KAS (the least bond), so both are payments.
+
+**The model** (`either.rs`): `Either::marked_by`, `mark_next`, `mark_outs`, `mark_end_right`, `mark_max`, `mark_shows`;
+`mark_test`, `mark_applied`, `mark_given_back`, `mark_first`; `MARK_STANDS_DAA`, `MARK_ENDER_PAY`, `SETTLE_LEAST`,
+`NO_NOTE` (a mark's file keeps no note). `Outs` carries the flag 3 (`Outs::mark_of`, `is_mark`), read by `Outs::read_249`
+where a statement of the 249 form is read; `Outs::read` refuses it still (no other statement writes it), and a 183
+statement's file holding it is refused. `state_refusal` and
+`end_right` take kind 2. **Builders** (`either_build.rs`): `mark_behind`, `answer_withdraw_behind`, `apply_mark_behind`
+(and `_as`), `give_back_mark` (and `_at`).
+
+**The tool.** `position withdraw` of a position of this form, by the side in the position (`--amount KAS`; left out,
+all above its floor at the price; `--amount 0` settles only); `position mark`, by the side behind, which takes nothing
+out (`position mark` of any other file stays the 171 family's refusal). Both read the reserve behind (`--reserve FILE`,
+or its file beside the position's) and **state the mark only where that reserve passes the test now** (IR11-3); they
+show the reserve where the gain asked of it is beyond what the position holds (IR5-3), and print the mark's told lines
+(the grid step, the give-back, room not coins for a side behind, the odd cooldown, the jam). `statement apply` of a
+mark applies it with the reserve (`--reserve`, or found beside) or gives it back; `--give-back` is `back`, the funder
+paid. `statement answer` of a mark's point 0 is `KpfBiAnswerWithdrawBehind`. The loop: a mark is judged and disputed as
+any statement (its end by `mark_end_right`, its price one-sided); once it stood, its stater's loop applies it at once
+with the folder's reserve (whole or given back), another's loop at its drawn time, and past the grid step another's loop
+gives it back for pay (`back`), as does any loop past the step where the folder does not hold the reserve. The Indexer
+rebuilds a mark's statement (no note), the position after it or given back, and the reserve after its apply.
+
+**Not as the design said, or said here first:**
+
+1. "Room for the notes it sees pending" (IR11-3): the tool and the loop test the reserve as its file stands; pending
+   notes are not counted. A note applied before the mark makes it fail, and it is given back.
+2. The give-back's shorter cooldown lets a mark that fails be stated again every 800 DAA (not 2,601), each spending the
+   reserve once at its apply. A jam's cost is per spend (a statement and an apply), unchanged; the positions needed to
+   keep a reserve spent every 20 DAA fall from about 130 to about 40.
+3. Several legs: not built in this step. The one-leg apply already asks 185 of the stack; a twin of several legs (the
+   test leg by leg over up to six rows, the legs' moves summed) is its own step.
+4. `lib_has_either` still asks every name of the thirty; the library's line at the command line counts the names its
+   genesis wrote, so a library written before the marks (122) is read and said as such.
+
+**The library and its pins.** The 249 list is thirty (`MARK_BEHIND`, the two new ones, after `CALL_BEHIND`); the library
+of the live forms is 124 names, 133 copies at one copy each. A library written before the marks (122) is still read
+(`bilateral_lib_check`). Moved, in `either_engine.rs`: the 249 manifest `dbd7d9d7…b574` to `1f82e856…6c38`; all 124
+`dd97a574…ba2c` (all 122 was `c067902c…05ba`); the genesis of one copy each at 11 KAS `71293c39…8e13` (11,663 bytes,
+storage mass 476,328) to `529640bd…dd66` (11,837 bytes, 483,601); the registry of four anchors `481e2747…d966` to
+`55189e4f…8cde`. Unchanged: the first 94 (`f85c4f86…a7ea`), the 183 manifest, the default library's and the 171
+family's. The tool's least copy stays 12 KAS (11 KAS is still taken: 483,601 of 500,000). The counts 122 and 131 in the
+tests of the library and of the tool move to 124 and 133.
+
+**Tests.** `crates/kpf-protocol/tests/auditM1_mark.rs` (engine): each cell applied, and a later close telescoping with
+the mark to the sompi (R pays 20 at the mark and 10 at the close: 30, a close at 13 alone; W is paid 30 at 8 then 7);
+every line of the apply a sompi off refused (the three outputs, R's held, basis, floors and row's entries, the position
+written the other way); the end at its edges (the floor and a sompi beyond, the least gain and a sompi below, an amount
+of 0.1 KAS less a sompi, `asked` nothing or a sompi below the gain); a lied mark (13 against 10, all above the floor out,
+bond 6 KAS) answered WRONG with the committee's citation; IR11-1 (R of 25 KAS: the whole path forged and refused, the
+apply gives back; stated again, given back by a stranger at the grid step, refused a DAA before it); IR11-2 (the
+long/short book: 25 given back, the largest passing 15.38, 15 applied); IR11-3 (A's close at `t0 + 800` after a
+give-back, refused at `t0 + 700`); a mark given back while R is called; 4,000 random books (`held - owed >= F` and the
+equity kept after every mark applied); sizes. `crates/kpf-cli/tests/auditM1_mark_cli.rs` (command line): `position
+withdraw` and `position mark` with their refusals, `statement apply` and `--give-back`, the tool refusing a mark the
+reserve would not pay; the loop applying its own mark, giving back another's past the step, and disputing a lie. Run
+with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditM1_mark` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditM1_mark_cli`; a reader test in the loop
+(`a_mark_its_apply_and_its_give_back_are_read`). The default run: 1,019 passed, 0 failed (128 binaries; 1,003 at
+`944c2ef`); the artifacts match a fresh compile.

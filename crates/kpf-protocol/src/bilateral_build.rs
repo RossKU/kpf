@@ -209,7 +209,11 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     // docs/DESIGN-RESERVE-EITHER-SIDE.md, "The call, written again".)
     let either_call = |n: &&str| crate::either_artifacts::CALL_BEHIND.contains(n);
     let none_of_either_call = !seen.iter().any(either_call);
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n))) {
+    // (A library written before the two of a mark on that form has neither: docs/DESIGN-MARK-LIVE.md, "As built, step
+    // 1". Of the two, both or none.)
+    let either_mark = |n: &&str| crate::either_artifacts::MARK_BEHIND.contains(n);
+    let none_of_either_mark = !seen.iter().any(either_mark);
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {

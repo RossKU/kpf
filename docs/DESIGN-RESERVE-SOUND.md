@@ -1275,7 +1275,8 @@ their code `f85c4f86…a7ea`; all 122, `d03f12db…17b8`; its genesis of one cop
 the exposure rule's corrections changes the 249 form's scripts: merged, the second and the genesis's lines move with
 them, and the first and the 183 manifest stay. Merged with the corrections of review IR9: the 249 manifest
 `dbd7d9d7…b574`, its `SHA256SUMS` `09660bd8…896f`; all 122, `c067902c…05ba`; the genesis `71293c39…8e13`, 11,663 bytes,
-storage mass 476,328 as before; the registry `481e2747…d966`.)
+storage mass 476,328 as before; the registry `481e2747…d966`. Marks on the live forms, step 1, move the 249 manifest,
+the whole library, the genesis and the registry again: docs/DESIGN-MARK-LIVE.md, "As built, step 1".)
 
 ### The tool
 
