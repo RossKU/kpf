@@ -241,3 +241,7 @@ path = "tests/exit_cli.rs"
 [[test]]
 name = "auditIR14_cli"
 path = "tests/auditIR14_cli.rs"
+
+[[test]]
+name = "auditM2_fee_mark_cli"
+path = "tests/auditM2_fee_mark_cli.rs"

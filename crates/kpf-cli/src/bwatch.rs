@@ -106,7 +106,7 @@ const WALKED_FIRST: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 8] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits"];
+const JOBS: [&str; 9] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -373,12 +373,14 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // (A delegate's loop executes tickets too, with its funder's key: review IR14-7, docs/DESIGN-EXIT-ONE.md 4.3.)
         None if delegate => vec!["keep", "watch", "exits"],
         // (The exit's tickets, on by default where the loop holds the participant's keys: docs/DESIGN-EXIT-ONE.md 2.9.)
-        None => vec!["keep", "watch", "take", "exits"],
+        // (The settle of a fee a reserve pays, on by default where the loop holds the participant's keys: step 2 of the
+        // marks, docs/DESIGN-MARK-LIVE.md 3.8.)
+        None => vec!["keep", "watch", "take", "exits", "settle"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
-        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take"].contains(j)) {
-            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off or takes a reserve's order (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16), so --jobs {j} is not its"));
+        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take", "settle"].contains(j)) {
+            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off, takes a reserve's order or marks (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16), so --jobs {j} is not its"));
         }
         if a.has("reoffer") || a.has("withdraw-surplus") {
             return Err("REFUSED: a delegate (--watch-for) holds no key of the participant's: --reoffer and a withdrawal of the surplus are the participant's own loop's (--keys)".into());
