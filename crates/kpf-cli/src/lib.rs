@@ -64,8 +64,8 @@ is built on the live forms until then. Every command and flag of it answers one 
 family: position open, position mark, position split, position pay-owed, leg open, leg cancel, leg close, leg expire,
 leg token-in, leg token-out, leg token-sold, leg vault-pay, statement end-by-note, offer sweep, bid place, bid hit,
 bid match, bid cancel, reserve call, reserve call-close, reserve call-end, reserve row, reserve expiry, market risk,
-library copy, library check, library status, registry create, registry read, fees sweep, fees pay, price
-write-expiry; library create with no --form; buy, sell or book with a --reserve that is not of the 249 form; book
+registry create, registry read, fees sweep, fees pay, price write-expiry; library create with no --form; library
+copy, check or status of the default library; buy, sell or book with a --reserve that is not of the 249 form; book
 --form reserve-backed; executor run --reserve; registry sync of the default library; and every command given a file
 of that family.
 
@@ -215,7 +215,7 @@ pub const COMMANDS: &[&str] = &[
     "reserve open", "reserve deposit", "reserve withdraw", "reserve apply-note", "reserve back",
     "executor run",
     "market create", "market check", "market candles",
-    "library create", "registry sync",
+    "library create", "library copy", "library check", "library status", "registry sync",
     "committee create", "committee check", "committee show", "committee roll", "committee retire-table",
     "member join", "member top-up", "member leave", "member withdraw", "member run", "member forfeit",
     "price sign", "price check", "price write", "price cite", "price reclaim",
@@ -237,7 +237,7 @@ pub const REFUSED_171: &[&str] = &[
     "leg open", "leg cancel", "leg close", "leg expire", "leg token-in", "leg token-out", "leg token-sold", "leg vault-pay",
     "statement end-by-note", "offer sweep", "bid place", "bid hit", "bid match", "bid cancel",
     "reserve call", "reserve call-close", "reserve call-end", "reserve row", "reserve expiry",
-    "market risk", "library copy", "library check", "library status", "registry create", "registry read", "fees sweep",
+    "market risk", "registry create", "registry read", "fees sweep",
     "fees pay", "price write-expiry",
 ];
 
@@ -262,8 +262,9 @@ pub const LEGACY_COMMANDS: &[&str] = &[
 ];
 
 /// The two forms a file is read as: of the live kinds (a bilateral object's file: both margins in the position, or a
-/// side behind its own reserve, its file saying `either` too), or of the 171-byte family, which is refused (every file
-/// that is not a bilateral object's).
+/// side behind its own reserve, its file saying `either` too), or of the 171-byte family, which is refused (a file of an
+/// object of that family or of the thin family, its state under `backed` or `thin`). A file that is neither, a
+/// market's or a key's, is read as of the live kinds, whose command then says what it is not (review IR10-9).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Form {
     Bilateral,
@@ -276,14 +277,15 @@ thread_local! {
 }
 
 /// The form of the object the file of `--flag` holds: a bilateral object's file has its state under the key `bilateral`
-/// (docs/NAMING-AUDIT.md 10.4).
+/// (docs/NAMING-AUDIT.md 10.4), an object of the 171-byte family's under `backed` and of the thin family's under
+/// `thin`.
 fn form_of(a: &Args, flag: &str) -> Result<Form, String> {
     if let Some(f) = FORM_HINT.with(|c| c.get()) {
         return Ok(f);
     }
     let path = a.need(flag)?;
     let v = files::read_json(path)?;
-    Ok(if v.get("bilateral").is_some() { Form::Bilateral } else { Form::ReserveBacked })
+    Ok(if v.get("bilateral").is_none() && (v.get("backed").is_some() || v.get("thin").is_some()) { Form::ReserveBacked } else { Form::Bilateral })
 }
 
 /// The commands of the book and of a position at will, each one transaction: sent again where the node refused the
@@ -499,6 +501,9 @@ fn run_one(a: &Args) -> Result<(), String> {
         "market candles" => reserve_cmds::candles_cmd(a),
 
         "library create" if a.get("form") == Some("bilateral") => bilateral_cmds::lib_cmd(&without(a, "form")),
+        "library copy" => bilateral_cmds::lib_copy_cmd(a),
+        "library check" => bilateral_cmds::lib_check_cmd(a),
+        "library status" => bilateral_cmds::lib_status_cmd(a),
         "library create" if a.has("form") => Err("--form is bilateral".into()),
         "library create" => Err(entrance::legacy_171("`library create` with no --form (the default library)")),
         "registry sync" => xcmds::registry_sync_cmd(a),

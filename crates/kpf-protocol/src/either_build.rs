@@ -91,44 +91,142 @@ pub fn place_behind_shown(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o
     d.finish()
 }
 
-/// `KpfOrderCancelBehind.cancel`: the owner cancels its order; all it holds to the owner at output 0. An order that names
-/// a reserve is firm (review IR9-1): `reserve` is that reserve, shown at input 2 and written again as it was at output
-/// 2, and the lock time is `firm_until` of the order's landing and the reserve's. Another order shows none.
-pub fn cancel_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, reserve: Option<&OLive<Reserve>>, script: &LibScript, p: Payer) -> Result<OBuilt> {
-    let o = &order.s;
-    match reserve {
-        Some(r) if o.behind() && r.s.sid != o.sid => return invalid("the reserve shown is not the one the order names"),
-        Some(r) if o.behind() && r.s.owner != o.owner => return invalid("the reserve shown is not of the order's owner"),
-        None if o.behind() => return invalid("an order that names a reserve is cancelled with that reserve shown beside it (its file: --reserve)"),
-        Some(_) if !o.behind() => return invalid("an order of a side in the position is cancelled with no reserve shown"),
-        _ => {}
+/// The firm end of an order that names a reserve (review IR10-1): what its cancel and its refund at the expiry run
+/// beside. Its reserve, shown and written again as it was; a copy of the take of the order's book, as a take of it runs
+/// one; and the order's terms whole (201 bytes, 210 of a fee book), which choose the book. The end runs in a copy of
+/// that book's match (`KpfOrderMatchBehind` or `KpfOrderMatchBehindFee`), whose own copy, the take's and the reserve
+/// each stood `2 x QUIET_DAA` unspent: a jam of what a take spends ends in no cancel and no refund.
+#[derive(Clone, Copy, Debug)]
+pub struct Firm<'a> {
+    pub reserve: &'a OLive<Reserve>,
+    pub take: &'a LibScript,
+    pub terms: &'a [u8],
+}
+
+/// The match and the take of the book whose terms are `terms` long: a fee book's are 210 bytes.
+pub fn book_scripts(terms: &[u8]) -> (&'static str, &'static str) {
+    if terms.len() == 210 {
+        ("KpfOrderMatchBehindFee", "KpfResTakeLegFee")
+    } else {
+        ("KpfOrderMatchBehind", "KpfResTakeLeg")
     }
-    cancel_behind_as(lib, order, reserve, script, p)
+}
+
+/// The cancel of an order of tag 32 by its owner; all it holds to the owner at output 0. An order of a side in the
+/// position is cancelled by `KpfOrderCancelBehind.cancel` (`script` a copy of it, `firm` none). An order that names a
+/// reserve is firm (reviews IR9-1 and IR10-1): `firm` holds its reserve, a copy of its book's take and its terms, and
+/// `script` is a copy of its book's match, which runs `end` (`firm_end`).
+pub fn cancel_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&Firm>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+    held_firm(order, firm)?;
+    cancel_behind_as(lib, order, firm, script, p)
+}
+
+/// What `cancel_behind` and `refund_behind` check of an order and its firm end.
+fn held_firm(order: &OLive<EitherOrder>, firm: Option<&Firm>) -> Result<()> {
+    let o = &order.s;
+    match firm {
+        Some(f) if o.behind() && f.reserve.s.sid != o.sid => invalid("the reserve shown is not the one the order names"),
+        Some(f) if o.behind() && f.reserve.s.owner != o.owner => invalid("the reserve shown is not of the order's owner"),
+        Some(f) if o.behind() && crate::committee::blake2b(f.terms) != o.tpl => invalid("the terms shown are not the order's"),
+        Some(f) if o.behind() && f.take.s != book_scripts(f.terms).1 => invalid(format!("the copy of the take is not one of {}, the take of the order's book", book_scripts(f.terms).1)),
+        None if o.behind() => invalid("an order that names a reserve ends with that reserve shown beside it (its file: --reserve), a copy of its book's take (--take) and in a copy of its book's match (--script)"),
+        Some(_) if !o.behind() => invalid("an order of a side in the position ends with no reserve shown"),
+        _ => Ok(()),
+    }
 }
 
 /// The same, nothing checked here (a test's forgeries: a reserve of another order shown, or none).
-pub fn cancel_behind_as(lib: &[u8; 32], order: &OLive<EitherOrder>, reserve: Option<&OLive<Reserve>>, script: &LibScript, p: Payer) -> Result<OBuilt> {
+pub fn cancel_behind_as(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&Firm>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     let o = &order.s;
+    if let Some(f) = firm {
+        return firm_end(lib, order, f, script, None, p);
+    }
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", 0)?;
     let mut args = head(0);
-    if reserve.is_some() {
-        args[0] = bv([0i64, 0, 2].iter().flat_map(|w| sm8(*w)).collect());
-    }
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
     args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
-    args.push(bv(reserve.map(|r| [r.s.fixed_hash().to_vec(), r.s.moving()].concat()).unwrap_or_default()));
     args.push(Arg::Sig(o.owner));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancelBehind", "cancel", args)?;
     d.payout(order.value as i64, &o.owner, "the order, back to its owner");
     keep_out(&mut d, script, 1, lid)?;
-    if let Some(r) = reserve {
-        let id = slot_in(&mut d, lib, r, &r.s.hash(), 1, 2, "reserve", 0)?;
-        d.out(r.value, hash_spk(lib, &r.s.hash()), Some((2, id)), "reserve", None);
-        d.lock(firm_until(order.daa as i64, r.daa as i64).max(0) as u64);
-    }
     d.fund(p.funds, &p.change_to);
     d.finish()
+}
+
+/// The sender's part of a refund of `o` holding `value`: one min fill's share of its tip, rounded down, a note's least
+/// left to the owner.
+fn refund_part(o: &EitherOrder, value: i64) -> i64 {
+    let u = o.min_fill.max(1).min(o.left.max(1));
+    let left = o.left.max(1);
+    ((o.tip / left) * u + ((o.tip % left) * u) / left).min(value - crate::reserve::NOTE_MIN).max(0)
+}
+
+/// The firm end of an order that names a reserve, in a copy `script` of its book's match (review IR10-1): its owner's
+/// cancel, or with `refund` (the sender's part) anyone's refund at its expiry. Input 0 the order, 1 the match's copy, 2
+/// the reserve, 3 the take's copy (its `release`); output 0 the owner, 1 and 3 the copies again, 2 the reserve as it
+/// was. The lock time is `refundable_from` or `firm_from` of the four landings.
+fn firm_end(lib: &[u8; 32], order: &OLive<EitherOrder>, f: &Firm, script: &LibScript, refund: Option<i64>, p: Payer) -> Result<OBuilt> {
+    let o = &order.s;
+    let (mname, tname) = book_scripts(f.terms);
+    let r = f.reserve;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", 0)?;
+    let who: Vec<u8> = [0i64, 2, 3].iter().flat_map(|w| sm8(*w)).collect();
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(f.terms.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec()), bv(o.numbers()), bv([r.s.fixed_hash().to_vec(), r.s.moving()].concat())];
+    // (The owner's signature for a cancel; nothing for a refund.)
+    args.push(if refund.is_some() { bv(vec![]) } else { Arg::Sig(o.owner) });
+    let (_, lid) = copy_in(&mut d, lib, script, mname, "end", args)?;
+    let id = slot_in(&mut d, lib, r, &r.s.hash(), 1, 1, "reserve", 0)?;
+    let (_, tlid) = copy_in(&mut d, lib, f.take, tname, "release", vec![iv(1), iv(2)])?;
+    d.payout(order.value as i64 - refund.unwrap_or(0), &o.owner, "the order, back to its owner");
+    keep_out(&mut d, script, 1, lid)?;
+    d.out(r.value, hash_spk(lib, &r.s.hash()), Some((2, id)), "reserve", None);
+    keep_out(&mut d, f.take, 3, tlid)?;
+    let copies = [script.daa as i64, f.take.daa as i64];
+    let from = match refund {
+        Some(_) => refundable_from(order.daa as i64, r.daa as i64, &copies, o.expiry).unwrap_or(0),
+        None => firm_from(order.daa as i64, r.daa as i64, &copies),
+    };
+    d.lock(from.max(0) as u64);
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// The refund of an order of tag 32 by anyone once its time came, the sender keeping one min fill's share of its tip
+/// (returned with the build), the owner paid the rest at output 0. An order that names a reserve and has an expiry is
+/// refunded at that expiry on the firm cancel's terms (review IR10-2): `firm` as for its cancel, `script` a copy of its
+/// book's match, the lock time `refundable_from`. With `firm` none, `KpfOrderCancelBehind.refund` (`script` a copy of
+/// it): an order of a side in the position with an expiry is refunded with a coin of the payer that landed at or after
+/// it; an order of no expiry, or one that names a reserve, once it stood ninety days (`IDLE_DAA`) unspent.
+pub fn refund_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&Firm>, script: &LibScript, p: Payer) -> Result<(OBuilt, i64)> {
+    let o = &order.s;
+    let value = order.value as i64;
+    if value < crate::reserve::NOTE_MIN {
+        return invalid("the order holds less than a note's least");
+    }
+    let k = refund_part(o, value);
+    if let Some(f) = firm {
+        held_firm(order, firm)?;
+        if o.expiry <= 0 {
+            return invalid("an order of no expiry is refunded only once ninety days idle, with no reserve shown");
+        }
+        return Ok((firm_end(lib, order, f, script, Some(k), p)?, k));
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    // (An order of no expiry, or one behind a reserve, is held to ninety days of age by its object.)
+    let idle = o.expiry == 0 || o.behind();
+    slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", if idle { crate::bilateral::IDLE_DAA as u64 } else { 0 })?;
+    let mut args = head(if idle { crate::bilateral::IDLE_DAA } else { 0 });
+    args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
+    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
+    // (The payer's first coin is input 2: the coin that landed at or after the expiry.)
+    args.push(iv(2));
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancelBehind", "refund", args)?;
+    d.payout(value - k, &o.owner, "the order, back to its owner");
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, k))
 }
 
 /// A reserve behind a side of a match: the reserve, the seed its id is of, the row it takes the leg in.
@@ -252,6 +350,8 @@ pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short:
     args.extend([iv(n), iv(x), iv(ta), iv(tb)]);
     let (at, lid) = copy_in(&mut d, lib, script, mname, "match", args)?;
     debug_assert_eq!(at, 2);
+    // (Review IR10-1: the match's copy and each take's stood their quiet, as the reserve did.)
+    d.lock(copies_quiet_from(&[script.daa as i64]).max(0) as u64);
     let mut copies = vec![(2usize, script.clone(), lid)];
     for (side, r, jo, order) in [(1i64, a, 0i64, &long.s), (2, b, 1, &short.s)] {
         let Some(r) = r else { continue };
@@ -267,6 +367,7 @@ pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short:
             targs.extend([iv(f), iv(from)]);
         }
         let (t, tlid) = copy_in(&mut d, lib, r.take, tname, "take", targs)?;
+        d.lock(copies_quiet_from(&[r.take.daa as i64]).max(0) as u64);
         copies.push((t, r.take.clone(), tlid));
     }
     // What stands under the id, in its order; then who is paid at the orders' indexes.

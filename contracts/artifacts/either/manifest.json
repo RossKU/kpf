@@ -115,24 +115,24 @@
     },
     "KpfOrderCancelBehind": {
       "artifact": "KpfOrderCancelBehind.json",
-      "artifact_sha256": "4a868e5c84da6eb7692652f1017115f6da8495f513fd79eceb768a96856ffc04",
-      "script_len": 1772,
+      "artifact_sha256": "906e2b46698f5d67ecc3da9468745850be3cdb51c98126796065cd0dec242b37",
+      "script_len": 1457,
       "source": "contracts/KpfOrderCancelBehind.sil",
-      "source_sha256": "1f910a9a1bd39ce05f5f5209a204765ec772242a7bb3f7783b29834bbb310660"
+      "source_sha256": "8ee8e4089096db50993c2e5a585051d527368492fa433c000138c75cd59fa9ec"
     },
     "KpfOrderMatchBehind": {
       "artifact": "KpfOrderMatchBehind.json",
-      "artifact_sha256": "153ef69f594dd20b3cece467ff97be3620919069f163eecbb3ae197a9d4db9ec",
-      "script_len": 3178,
+      "artifact_sha256": "27ad21181e2f55aef580cc475b466010c6b8e3adc7ef02a58aff3b1c813646d0",
+      "script_len": 4145,
       "source": "contracts/KpfOrderMatchBehind.sil",
-      "source_sha256": "23f3087b758e7d51a69a57dc6d87a90a8189a8105ca13ce58c9577e204c3cdd9"
+      "source_sha256": "b887b28a02ede7f73d9f3f0037975ac0e2e85f8a6885fde4b505608fea71a542"
     },
     "KpfOrderMatchBehindFee": {
       "artifact": "KpfOrderMatchBehindFee.json",
-      "artifact_sha256": "44b189681e2b4873684dd91d7ef4b30ed03e40adda7e353c23e2218bc43d1886",
-      "script_len": 3317,
+      "artifact_sha256": "71af719fa80120b19f4780e9abb03864c22081e902e4893da11d01c126f66290",
+      "script_len": 4284,
       "source": "contracts/KpfOrderMatchBehindFee.sil",
-      "source_sha256": "c8190090b34ffc0d5889ad7b7f5e8154022b6680bf079ebcadde895abe345629"
+      "source_sha256": "99a03e67a2700b9db3478a5e7fd4e5b9e0cc80bbe6cbc50a8225523224057bfd"
     },
     "KpfOrderPlaceBehind": {
       "artifact": "KpfOrderPlaceBehind.json",

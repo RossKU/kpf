@@ -278,11 +278,25 @@ pub fn generate() -> Vec<(String, String)> {
     ];
     files.extend(generate_oracle(&r));
     files.extend(generate_committee(&r));
-    files.extend(generate_thin(&r));
-    files.extend(generate_bilateral(&r));
-    files.extend(generate_either(&r));
-    files.extend(generate_backed(&r));
+    // (The families compiled after the default library's scripts hold the address of its `KpfPriceCite`, and the
+    // 171-byte family's `KpfResWriteExpiry` the fee pool's script, as this compile writes them, not as they are pinned:
+    // one `write` after a change of either leaves nothing stale. Review IR10-9.)
+    let thin = generate_thin(&r);
+    let cite = fresh_code(&thin, "KpfPriceCite");
+    let pool = fresh_code(&thin, "KpfFeePool");
+    files.extend(thin);
+    files.extend(generate_bilateral(&r, &cite));
+    files.extend(generate_either(&r, &cite));
+    files.extend(generate_backed(&r, &cite, &pool));
     files
+}
+
+/// The compiled bytes of `name` among the files a generator wrote (its artifact's JSON at `artifacts/{name}.json`).
+fn fresh_code(files: &[(String, String)], name: &str) -> Vec<u8> {
+    let want = format!("artifacts/{name}.json");
+    let (_, text) = files.iter().find(|(p, _)| *p == want).unwrap_or_else(|| panic!("{name} is compiled by generate_thin"));
+    let a: SilAbiArtifact = serde_json::from_str(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+    a.contracts.values().next().expect("one contract").compiled.bytecode.clone()
 }
 
 /// The fifty-seven scripts of the 171-byte family (a position with one side behind a reserve, side A fixed as the side
@@ -291,17 +305,16 @@ pub fn generate() -> Vec<(String, String)> {
 /// features to the form of 249 bytes (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"): pinned under
 /// `contracts/legacy/artifacts/backed/` with a manifest and `SHA256SUMS` of their own. Each is compiled as
 /// `generate_thin` compiled it before the move, as a library holds it (version 1): `KpfResAnswerPrice` with the address
-/// of the pinned `KpfPriceCite`, `KpfResWriteExpiry` with what stands before and after the state's hash in the pinned
-/// fee pool's script (an expiry's price note is an object of that form). Not a byte of them changed: the library of the
+/// of `KpfPriceCite` as this compile writes it (`cite`), `KpfResWriteExpiry` with what stands before and after the
+/// state's hash in the fee pool's script as this compile writes it (`pool`, of a sample state; an expiry's price note
+/// is an object of that form). Not a byte of them changed: the library of the
 /// live forms writes them still (`kpf_protocol::thin_artifacts::SCRIPTS`).
-fn generate_backed(r: &Path) -> Vec<(String, String)> {
+fn generate_backed(r: &Path, cite: &[u8], pool: &[u8]) -> Vec<(String, String)> {
     let names = kpf_protocol::backed_artifacts::BACKED;
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
-    let kit = kpf_protocol::thin_artifacts::kit();
-    let cite = kpf_protocol::tx::p2sh_spk(kit.script("KpfPriceCite").expect("KpfPriceCite is pinned"));
+    let cite = kpf_protocol::tx::p2sh_spk(cite);
     let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
     let state_at = kpf_protocol::thin_artifacts::manifest().slot.state_at;
-    let pool = kit.fee_pool(&[0x5a; 32]);
     let day_reader = [ArtifactValue::Bytes(pool[..state_at].to_vec()), ArtifactValue::Bytes(pool[state_at + 32..].to_vec()), ArtifactValue::Int(1)];
     let arts: Vec<SilAbiArtifact> = names
         .iter()
@@ -355,13 +368,13 @@ fn generate_backed(r: &Path) -> Vec<(String, String)> {
 /// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`.
 pub const EITHER: [&str; 28] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral"];
 
-fn generate_either(r: &Path) -> Vec<(String, String)> {
+fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
     let spk_arg = |code: &[u8]| {
         let spk = kpf_protocol::tx::p2sh_spk(code);
         [ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat()), ArtifactValue::Int(1)]
     };
-    let cite_spk = spk_arg(kpf_protocol::thin_artifacts::kit().script("KpfPriceCite").expect("KpfPriceCite is pinned"));
+    let cite_spk = spk_arg(cite);
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
     let mut arts: Vec<SilAbiArtifact> = vec![];
     for (n, s) in EITHER.iter().zip(&srcs) {
@@ -415,10 +428,10 @@ fn generate_either(r: &Path) -> Vec<(String, String)> {
 /// address of the default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
 pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"];
 
-fn generate_bilateral(r: &Path) -> Vec<(String, String)> {
+fn generate_bilateral(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = BILATERAL.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
-    // (What reads a citation holds the citing input to the pinned KpfPriceCite's script, as `generate_thin` does.)
-    let cite = kpf_protocol::tx::p2sh_spk(kpf_protocol::thin_artifacts::kit().script("KpfPriceCite").expect("KpfPriceCite is pinned"));
+    // (What reads a citation holds the citing input to KpfPriceCite's script as `generate_thin` compiles it, as it does.)
+    let cite = kpf_protocol::tx::p2sh_spk(cite);
     let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
     let arts: Vec<SilAbiArtifact> = BILATERAL.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfBiAnswerPrice" || *n == "KpfBiAnswerPriceHoldingFee" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();

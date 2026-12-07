@@ -1,11 +1,11 @@
-//! Review IR10 of the corrections of review IR9 at the command line (docs/audit/REVIEW-IR10-ir9-and-legacy.md). From
-//! files, with no node, as `auditIR9_exposure_cli.rs` runs them (its helpers copied). Each test passes on the code as it
-//! is: where it shows a defect it asserts the present (wrong) behaviour and says so in its comment.
+//! Review IR10 of the corrections of review IR9 at the command line (docs/audit/REVIEW-IR10-ir9-and-legacy.md), turned by
+//! the corrections of review IR10 (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR10"). From
+//! files, with no node, as `auditIR9_exposure_cli.rs` runs them (its helpers copied).
 //!
-//! - `ir10_2_*` (DEFECT, medium): an order behind a reserve whose expiry has passed is passed over by the loop of the
-//!   side facing that reserve (job `take`), silently, while `show` says its expiry ends nothing and `order match` still
-//!   builds its match: an order that was no gift while anyone could take it is a gift no loop takes once the market
-//!   moves after its expiry. `order cancel` tells it may be refunded at its expiry, which the script no longer does.
+//! - `ir10_2_*` (corrected, medium; IR10-6): the loop of the side facing a reserve keeps an order behind that reserve
+//!   in view after its expiry, takes it where it is off the market, and refunds it where it is not; `show`, `order
+//!   place` and `order cancel` say what the expiry does.
+//! - `ir10_7_*` (corrected, medium): `library copy` and `library check` serve the library of the live forms.
 
 #![allow(dead_code)]
 
@@ -84,31 +84,31 @@ fn sent(h: &H, w: &str, kind: &str, daa: u64) -> Vec<String> {
     v.iter().map(|f| format!("{w}/{}", PathBuf::from(f).file_name().unwrap().to_string_lossy())).collect()
 }
 
-// ---------------------------------------------------------------- IR10-2: an expired order, passed over
+// ---------------------------------------------------------------- IR10-2: an expired order, watched and refunded
 
-/// DEFECT (IR10-2, medium), asserted as it is. A faces B's reserve R (A long 10 at 10 in the position, R's side short).
-/// B's order behind R: long 10 at 20, its expiry 32,200 (1,200 DAA after it lands at 31,000, the least the take allows).
-/// While anyone may take it (31,600 to 32,200) the market stands at 20: no gift, and A's loop places nothing. At 32,300,
-/// after its expiry, the market is 10: the order is 100 % off it, a gift of 100 KAS to whoever sells to it. A's loop
-/// passes it over without a word (`bwatch_either.rs`, take: `now >= lock + OPEN_DAA && o.expiry > 0 && now >=
-/// o.expiry`), while `show` says the expiry ends nothing, and C's crossing order and `order match` at 32,400 build the
-/// match. `order cancel` tells "cancelled, or refunded at its expiry, no sooner than 1,200 DAA": the script refunds an
-/// order that names a reserve only once it is ninety days idle.
+/// CORRECTED (IR10-2, medium; IR10-6). A faces B's reserve R (A long 10 at 10 in the position, R's side short). B's
+/// order behind R: long 10 at 20, its expiry 32,200 (1,200 DAA after it lands at 31,000, the least the take allows).
+/// `show` and `order cancel` say what the expiry does: from it anyone refunds the order, its reserve shown. While anyone
+/// may take it (31,600 to 32,200) the market stands at 20: no gift, and A's loop places nothing. At 32,300, after its
+/// expiry, the market is 10: the loop keeps judging it, and places its crossing order to take it (the order is still
+/// takeable until refunded). Where the market stands at 20 after the expiry instead, the loop refunds it: from then
+/// nobody matches it, whatever the market does.
 #[test]
-fn ir10_2_the_loop_passes_over_an_expired_order_still_matched() {
+fn ir10_2_the_loop_keeps_an_expired_order_in_view_and_refunds_it() {
     let mut h = H::new("ir10-expired");
-    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
     let lib = h.lib(&funder, 12);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, pos, r2) = facing(&mut h, &lib, &market, &b, &a, &funder);
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--expiry", "32200", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let (d, out) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--expiry", "32200", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    assert!(out.contains("its expiry, DAA 32200: from then anyone may refund it") && out.contains("is firm again for two minutes from its landing"), "the placement tells the expiry and the part: {out}");
     let off = h.obj(&d, "either-order", 31_000);
     let shown = h.ok(&["show", "--object", &off]);
-    assert!(shown.contains("its expiry, DAA 32200, ends nothing"), "{shown}");
-    let cs = s(&h, "KpfOrderCancelBehind");
-    let (_, told) = h.build(&b, &["order", "cancel", "--order", &off, "--reserve", &r2, "--script", &cs, "--daa", "32200"]);
-    assert!(told.contains("it is cancelled, or refunded at its expiry, no sooner than 1,200 DAA"), "DEFECT: the told line says a refund at the expiry: {told}");
+    assert!(shown.contains("its expiry, DAA 32200: from then anyone may refund it") && !shown.contains("ends nothing"), "{shown}");
+    let (cs, ct) = (s(&h, "KpfOrderMatchBehind"), s(&h, "KpfResTakeLeg"));
+    let (_, told) = h.build(&b, &["order", "cancel", "--order", &off, "--reserve", &r2, "--script", &cs, "--take", &ct, "--daa", "32200"]);
+    assert!(told.contains("its owner cancels it no sooner than 1,200 DAA") && told.contains("from its expiry, where it has one, anyone may refund it on the same terms") && !told.contains("cancelled, or refunded at its expiry"), "{told}");
     // While anyone may take it, the market stands at its limit.
     let feed = h.p("feed.log");
     std::fs::write(&feed, feed_line(31_500, 20)).unwrap();
@@ -116,19 +116,46 @@ fn ir10_2_the_loop_passes_over_an_expired_order_still_matched() {
     let coins = h.funding_at(1_000, 30_000);
     let w = folder(&h, "w", &pos, &r2, &[&off]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w, "31600", &[]);
-    assert!(!out.contains("your crossing order") && !std::path::Path::new(&format!("{w}/dry-run")).exists(), "no gift, nothing placed: {out}");
-    // After its expiry the market falls to 10.
+    assert!(!out.contains("your crossing order") && !out.contains("refund:") && !std::path::Path::new(&format!("{w}/dry-run")).exists(), "no gift, nothing placed: {out}");
+    // After its expiry the market falls to 10: the loop still judges it, and takes it.
     std::fs::write(&feed, feed_line(31_500, 20) + &feed_line(32_300, 10)).unwrap();
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w, "32300", &[]);
-    println!("A's loop at 32,300, the order 100 % off the market:\n{out}");
-    assert!(!out.contains("your crossing order") && !out.contains("100.0 % off") && !std::path::Path::new(&format!("{w}/dry-run")).exists(), "DEFECT: the loop passes the expired order over, silently: {out}");
-    // The same order, matched by hand.
-    let (d, _) = h.build(&c, &["order", "place", "--takes-behind", "--margin", "10", "--direction", "short", "--market", &market, "--units", "10", "--price", "20", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlaceBehind")]);
-    let co = h.obj(&d, "either-order", 32_300);
-    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
-    let (d, out) = h.build(&c, &["order", "match", "--long", &off, "--short", &co, "--reserve", &r2, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind"), "--daa", "32400"]);
-    assert!(!h.objs(&d, "either-position", 32_410).is_empty(), "the match of the expired order is built: {out}");
-    println!("C's match of B's expired order at 32,400 built: short 10 at 20 with the market at 10");
+    println!("A's loop at 32,300, the expired order 100 % off the market:\n{out}");
+    assert!(out.contains("100.0 % off") && out.contains("your crossing order") && !out.contains("refund:"), "the loop keeps the expired order in view: {out}");
+    assert_eq!(sent(&h, &w, "either-order", 32_310).len(), 1, "its crossing order");
+    // The same order where the market stays at 20 after its expiry: refunded by the loop.
+    std::fs::write(&feed, feed_line(31_500, 20) + &feed_line(32_300, 20)).unwrap();
+    let w2 = folder(&h, "w2", &pos, &r2, &[&off]);
+    let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w2, "32300", &[]);
+    println!("A's loop at 32,300, the expired order at the market:\n{out}");
+    assert!(out.contains("refund: the order") && out.contains("expired at DAA 32200") && out.contains("refunded, so that nobody matches it later"), "{out}");
+    let refunds = sent(&h, &w2, "script-KpfResTakeLeg", 32_310);
+    assert_eq!(refunds.len(), 1, "the refund runs in a copy of the match beside a copy of the take, each written again");
+    let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w2, "32320", &[]);
+    assert!(!out.contains("refund: the order"), "one refund while the first may still land: {out}");
+}
+
+// ---------------------------------------------------------------- IR10-7: `library copy` of the live library
+
+/// CORRECTED (IR10-7, medium). `library copy` serves the library of the live forms: two more copies of
+/// `KpfOrderMatchBehind` (from the files `library create --form bilateral` wrote), each holding what the copy it is made
+/// from holds, by `KpfLibCopy.copy`; the scripts that collect are not copied; `library check` reads the genesis and the
+/// registry. The library's genesis writes two copies of each script a match of a side behind runs (review IR10-1).
+#[test]
+fn ir10_7_library_copy_serves_the_live_library() {
+    let mut h = H::new("ir10-copy");
+    let funder = h.key("funder");
+    let lib = h.lib(&funder, 4);
+    for name in ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfOrderMatchBehindFee", "KpfResTakeLegFee"] {
+        assert_eq!(h.objs(&lib.dir, &format!("script-{name}"), 30_050).len(), 2, "two copies of {name} at the genesis");
+    }
+    let (d, out) = h.build(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfOrderMatchBehind", "--count", "2", "--scripts", &lib.dir]);
+    assert!(out.contains("2 more copies of KpfOrderMatchBehind, each holding 12 KAS"), "{out}");
+    assert_eq!(h.objs(&d, "script-KpfOrderMatchBehind", 31_000).len(), 3, "the copy written again and two more: {out}");
+    let err = h.refused(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfFeeSweep", "--scripts", &lib.dir]);
+    assert!(err.contains("not copied"), "{err}");
+    let out = h.ok(&["library", "check", "--lib", &lib.genesis, "--registry", &lib.registry]);
+    assert!(out.contains("nothing else under its id"), "{out}");
 }
 
 struct H {

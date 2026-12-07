@@ -1244,6 +1244,9 @@ pub(super) const TAKE_LEAST: i64 = 10_000_000;
 const TOOK_KEPT: i64 = 2_400;
 /// How many prices between the reserve's limit and the market the loop weighs a take at.
 const TAKE_STEPS: i64 = 64;
+/// How many times one round builds a match again on other copies where the node refused it for a copy another
+/// transaction spent (review IR10-1).
+const TAKE_TRIES: usize = 4;
 
 /// The gain a unit of taking `o`, an order behind a reserve, at its own limit, where it is off the market `p` by more
 /// than the tolerance and the loop's margin: a reserve's buy above the market, or its sell below it. None where it is
@@ -1369,6 +1372,49 @@ fn present_price(w: &Watch, t: &BilateralTerms, now: i64) -> Result<(i64, String
     Ok((p.clamp(0, t.price_max), format!("your feed at DAA {tick}")))
 }
 
+/// An order `o` (its file `en`) behind a reserve the loop faces, whose expiry passed, refunded on the firm cancel's
+/// terms (review IR10-2): its reserve shown and written again as it was, in a copy of its book's match beside a copy of
+/// its book's take, each 40 DAA unspent (review IR10-1), no sooner than `refundable_from`; the owner paid all but one min
+/// fill's share of its tip, which is the loop's. Sent once a while (its record in `State::taking`,
+/// `REFUND` in the place of a crossing order); nothing where the order has no expiry, or it is not yet past.
+#[allow(clippy::too_many_arguments)]
+fn refund_expired(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &Entry, o: &EitherOrder, all: &[Entry], now: i64, why: &str, alarms: &mut Vec<String>) {
+    let hex = to_hex(&o.hash());
+    if o.expiry <= 0 || now < o.expiry || state.taking.iter().any(|r| r.0 == hex) {
+        return;
+    }
+    let Some((ren, rs, _)) = reserve_in(all, &o.sid) else {
+        alarms.push(format!("the order {} behind the reserve {} that you face expired at DAA {}, and is still takeable until refunded: the reserve's file is not in the folder (`--sync-dir`), so it is not refunded", en.path, &to_hex(&o.sid)[..16], o.expiry));
+        return;
+    };
+    let (Some(landed), Some(rl)) = (en.l.f.daa, ren.l.f.daa) else { return };
+    if now < ei::refundable_from(landed as i64, rl as i64, &[], o.expiry).unwrap_or(i64::MAX) {
+        return;
+    }
+    let Some(book) = either_terms(&en.l, &en.path, o) else { return };
+    let terms = book.bytes();
+    let (mname, tname) = eb::book_scripts(&terms);
+    let r = coin_of(w, pool).and_then(|c| {
+        let lib = en.l.lib;
+        // (Copies that stood 40 DAA unspent: the refund asks them twice the quiet.)
+        let (Some(ms), Some(ts)) = (quiet_copy(w, &lib, mname, node, now - ei::QUIET_DAA, &[]), quiet_copy(w, &lib, tname, node, now - ei::QUIET_DAA, &[])) else {
+            return Err(format!("no copy of {mname} and of {tname} that stood {} DAA unspent is free this moment", 2 * ei::QUIET_DAA));
+        };
+        let rlive = live(&ren.l, rs);
+        let (b, k) = eb::refund_behind(&lib, &live(&en.l, *o), Some(&eb::Firm { reserve: &rlive, take: &ts, terms: &terms }), &ms, payer(w, &c)).map_err(e)?;
+        println!("refund: the order {} behind the reserve {} that you face expired at DAA {} and is {why}: refunded, so that nobody matches it later once the market moves (its owner paid all it holds but {} KAS, your share of its tip)", en.path, &to_hex(&o.sid)[..16], o.expiry, fmt_kas(k as i128));
+        let seed = reserve_in(all, &o.sid).map(|x| x.2).unwrap_or([0; 32]);
+        send(w, node, "order refund (an expired order behind a reserve you face)", b, None, &lib, &[Made2::Script(1, mname), Made2::Obj(2, either(EitherObj::Reserve { r: rs, seed }), None), Made2::Script(3, tname)]).map(|_| ())
+    });
+    match r {
+        Ok(()) => state.taking.push((hex, REFUND.to_string(), now, 0, 0)),
+        Err(x) => alarms.push(format!("the order {} behind the reserve {} that you face expired at DAA {} and is still takeable: its refund was not sent: {x}", en.path, &to_hex(&o.sid)[..16], o.expiry)),
+    }
+}
+
+/// The record of a refund in `State::taking`, in the place of a crossing order's hash.
+const REFUND: &str = "refund";
+
 /// The loop's crossing order `m` (its file `men`) cancelled: all it holds back to its key. It names no reserve, so it is
 /// firm for no time (review IR9-4): the loop takes it off the round it finds its aim gone or no longer off the market.
 fn cancel_mine(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, men: &Entry, m: &EitherOrder, why: &str) -> R<()> {
@@ -1478,6 +1524,11 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
         let (p, from, gain) = match judged {
             Ok((p, from, Some(gain))) => (p, from, gain),
             Ok((p, from, None)) => {
+                // (Review IR10-2: an order whose expiry passed is no gift this moment; it is refunded, so that nobody
+                // matches it later once the market moves.)
+                if ours.is_none() {
+                    refund_expired(w, node, state, pool, en, o, all, now, &format!("no longer off the market's {} KAS ({from})", fmt_kas(p as i128)), alarms);
+                }
                 if let Some((men, m)) = ours {
                     match cancel_mine(w, node, pool, men, &m, &format!("the reserve's order it aimed at is no longer off the market's {} KAS ({from})", fmt_kas(p as i128))) {
                         Ok(()) => {
@@ -1494,6 +1545,9 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             }
             Err(why) => {
                 alarms.push(format!("the order {} behind the reserve {} that you face is not judged: {why}", en.path, &to_hex(&o.sid)[..16]));
+                if ours.is_none() {
+                    refund_expired(w, node, state, pool, en, o, all, now, "not judged", alarms);
+                }
                 if let Some((men, m)) = ours {
                     match cancel_mine(w, node, pool, men, &m, "the market's present is not read, so the reserve's order is not judged off it") {
                         Ok(()) => {
@@ -1576,31 +1630,50 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             }
             let r = coin_for(w, pool, added + 2 * kpf_protocol::reserve::NOTE_MIN).and_then(|c| {
                 let lib = en.l.lib;
-                let ts = script(w, &lib, tname, node)?;
-                let ms = script(w, &lib, mname, node)?;
-                let rl = live(&ren.l, rs);
-                let behind = eb::Behind { reserve: &rl, seed, row, take: &ts };
-                let (lo, so, a, b) = if rside == SIDE_A { (live(&en.l, *o), live(&men.l, m), Some(&behind), None) } else { (live(&men.l, m), live(&en.l, *o), None, Some(&behind)) };
-                let (aa, ab) = if rside == SIDE_A { (added, 0) } else { (0, added) };
-                let (bt, mb) = match &ft {
-                    Some(ft) => eb::match_behind_fee_adding(&lib, ft, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
-                    None => eb::match_behind_adding(&lib, &t, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
-                }
-                .map_err(e)?;
-                let at = |h: &[u8; 32]| bt.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&lib, h));
-                let mut made = vec![Made2::Script(2, mname), Made2::Script(4, tname)];
-                for r in [mb.a, mb.b].into_iter().flatten() {
-                    made.extend(at(&r.hash()).map(|i| Made2::Obj(i, either(EitherObj::Reserve { r, seed }), None)));
-                }
-                made.extend(at(&mb.m.position.hash()).map(|i| Made2::Obj(i, either(EitherObj::Position(mb.m.position.clone())), None)));
-                for rest in [mb.m.long_rest, mb.m.short_rest] {
-                    if let EitherRest::Order(ro, _) = rest {
-                        made.extend(at(&ro.hash()).map(|i| Made2::Obj(i, either(EitherObj::Order(ro)), Some(book))));
+                // (Review IR10-1: a copy of each script the match runs that stood its quiet, at random among those free;
+                // a match the node refuses for a copy another transaction spent is built again at once on others.)
+                let mut tried: Vec<TransactionOutpoint> = vec![];
+                let mut last = String::new();
+                for _ in 0..TAKE_TRIES {
+                    let (Some(ts), Some(ms)) = (quiet_copy(w, &lib, tname, node, now, &tried), quiet_copy(w, &lib, mname, node, now, &tried)) else {
+                        return Err(format!("no copy of {mname} and of {tname} that stood {} DAA unspent is free this moment{}: the match waits for one (`library copy` writes more)", ei::QUIET_DAA, if last.is_empty() { String::new() } else { format!("; the node refused the last: {last}") }));
+                    };
+                    tried.extend([ts.op, ms.op]);
+                    let rl = live(&ren.l, rs);
+                    let behind = eb::Behind { reserve: &rl, seed, row, take: &ts };
+                    let (lo, so, a, b) = if rside == SIDE_A { (live(&en.l, *o), live(&men.l, m), Some(&behind), None) } else { (live(&men.l, m), live(&en.l, *o), None, Some(&behind)) };
+                    let (aa, ab) = if rside == SIDE_A { (added, 0) } else { (0, added) };
+                    let (bt, mb) = match &ft {
+                        Some(ft) => eb::match_behind_fee_adding(&lib, ft, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
+                        None => eb::match_behind_adding(&lib, &t, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
+                    }
+                    .map_err(e)?;
+                    let at = |h: &[u8; 32]| bt.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&lib, h));
+                    let mut made = vec![Made2::Script(2, mname), Made2::Script(4, tname)];
+                    for r in [mb.a, mb.b].into_iter().flatten() {
+                        made.extend(at(&r.hash()).map(|i| Made2::Obj(i, either(EitherObj::Reserve { r, seed }), None)));
+                    }
+                    made.extend(at(&mb.m.position.hash()).map(|i| Made2::Obj(i, either(EitherObj::Position(mb.m.position.clone())), None)));
+                    for rest in [mb.m.long_rest, mb.m.short_rest] {
+                        if let EitherRest::Order(ro, _) = rest {
+                            made.extend(at(&ro.hash()).map(|i| Made2::Obj(i, either(EitherObj::Order(ro)), Some(book))));
+                        }
+                    }
+                    let floor = ei::floor_in(&t.t, rside, &leg, fee.as_ref()).unwrap_or(0);
+                    let brought = if added > 0 && added > floor { format!(", bringing {} KAS into the reserve for its take ({} KAS of it, the new leg's floor, back with that floor when the leg ends; the {} KAS beyond it, which the reserve's gate over every row asks, given to the reserve: its owner's free coins, counted as spent here)", fmt_kas(added as i128), fmt_kas(floor as i128), fmt_kas((added - floor) as i128)) } else if added > 0 { format!(", bringing {} KAS into the reserve for its take (within the new leg's floor: back with that floor when the leg ends, unless the reserve is called first)", fmt_kas(added as i128)) } else { String::new() };
+                    match send(w, node, "order match (the exposure rule's taker)", bt, None, &lib, &made) {
+                        Ok(_) => {
+                            println!("took: {said}: your side {} {} at {} KAS against it, from DAA {lock}{brought}; at the market your gain is {} KAS (its floor kept for you in the reserve), brought in by the close your loop states at the next time of the grid", way(m.side_way()), crate::args::fmt_units(n as i128, t.scale as i128), fmt_kas(x as i128), fmt_kas(gained as i128));
+                            return Ok(to_hex(&mb.m.position.hash()));
+                        }
+                        Err(x) if super::refused_input(&x) => {
+                            println!("take: {said}: the node refused the match ({x}): built again at once on other copies");
+                            last = x;
+                        }
+                        Err(x) => return Err(x),
                     }
                 }
-                let brought = if added > 0 { format!(", bringing {} KAS into the reserve for its take (back with your floor when the leg ends)", fmt_kas(added as i128)) } else { String::new() };
-                println!("took: {said}: your side {} {} at {} KAS against it, from DAA {lock}{brought}; at the market your gain is {} KAS (its floor kept for you in the reserve), brought in by the close your loop states at the next time of the grid", way(m.side_way()), crate::args::fmt_units(n as i128, t.scale as i128), fmt_kas(x as i128), fmt_kas(gained as i128));
-                send(w, node, "order match (the exposure rule's taker)", bt, None, &lib, &made).map(|_| to_hex(&mb.m.position.hash()))
+                Err(format!("the match was refused {TAKE_TRIES} times for copies others spent: {last}"))
             });
             match r {
                 Ok(pos) => {
@@ -1623,9 +1696,6 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             continue;
         }
         if state.taking.iter().any(|r| r.0 == hex(o)) {
-            continue;
-        }
-        if now >= lock + ei::OPEN_DAA && o.expiry > 0 && now >= o.expiry {
             continue;
         }
         // ---- The crossing order, placed TAKE_LEAD before the rest's end (review IR9-4).

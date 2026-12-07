@@ -279,6 +279,8 @@ struct Runtime {
     chain_at: std::cell::Cell<Option<i64>>,
     /// Whether the library's one copy of `KpfStmtDisputePoint` was said.
     one_copy: std::cell::Cell<bool>,
+    /// Whether the library's one copy of a script a match of a side behind runs was said (review IR10-1).
+    one_race: std::cell::Cell<bool>,
     /// Whether `--from-now` began the reading again (at the first round of the process).
     begun: std::cell::Cell<bool>,
     /// The registry's folder is not read to the present: it is read on at the next round, whatever wakes it.
@@ -812,6 +814,45 @@ fn fresh_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, skip:
     }
     let u = &free[crate::node::pick(free.len()) % free.len()];
     Some(LibScript { s: name, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa })
+}
+
+/// A copy of `name` for a match of a side behind a reserve (review IR10-1): one that stood `QUIET_DAA` unspent by the
+/// DAA `by` (the match's script holds its copy and each take's to it), that no send of the loop's, none of `skip` and,
+/// where the node says it, no waiting transaction spends; chosen at random among them, so that no copy is the one every
+/// taker builds on. Of the files of `--scripts DIR`, or found at the node. `None` where none is so this moment.
+fn quiet_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, by: i64, skip: &[TransactionOutpoint]) -> Option<LibScript> {
+    let quiet = kpf_protocol::either::QUIET_DAA;
+    let spent: Vec<TransactionOutpoint> = w.rt.spent.borrow().iter().copied().chain(skip.iter().copied()).collect();
+    let mut free: Vec<LibScript> = vec![];
+    if let Some(d) = w.a.get("scripts") {
+        let want = format!("script-{name}.json");
+        let mut files: Vec<PathBuf> = std::fs::read_dir(d).ok()?.flatten().map(|f| f.path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
+        files.sort();
+        for f in files {
+            let mut s = w.a.with_only(&["node", "network"]);
+            s.set("script", &f.display().to_string());
+            if let Ok(c) = crate::bilateral_cmds::script_in(&s, lib, name, node, w.net) {
+                if !spent.contains(&c.op) && c.daa as i64 + quiet <= by {
+                    free.push(c);
+                }
+            }
+        }
+    } else if let Some(n) = node.as_mut() {
+        let at = p2sh_address(tb::code_of(name).ok()?, w.net);
+        let taken = n.waiting_spends(std::slice::from_ref(&at)).unwrap_or_default();
+        free = n.utxos(&[at]).ok()?.into_iter().filter(|u| u.covenant_id.map(|c| c.as_bytes()) == Some(*lib) && !spent.contains(&u.op) && !taken.contains(&format!("{}:{}", u.op.transaction_id, u.op.index)) && u.daa as i64 + quiet <= by).map(|u| LibScript { s: name, value: u.amount, id: u.covenant_id, op: u.op, daa: u.daa }).collect();
+    }
+    if free.is_empty() {
+        return None;
+    }
+    let i = crate::node::pick(free.len()) % free.len();
+    Some(free.swap_remove(i))
+}
+
+/// Whether the node refused a send for an input another transaction spent, or one it does not list: the send is built
+/// again on other copies at once (review IR10-1), not a quiet later.
+fn refused_input(x: &str) -> bool {
+    ["already spent by transaction", "is an orphan where orphan is disallowed", "no UTXO", "double spend", "orphan"].iter().any(|t| x.contains(t))
 }
 
 /// The arguments the sends of the loop are finished with: the node, the submission, where files go, the fee's flags
@@ -2947,7 +2988,12 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     }
     // (Review T37-2: a library of one copy of the dispute's script is one that anyone keeps busy.)
     if snap.disputes == Some(1) && !w.rt.one_copy.replace(true) {
-        alarms.push("the library has one copy of KpfStmtDisputePoint at the node: whoever keeps it busy (a chain of its own operations waiting at the node) delays every dispute until its transactions are in a block; the loop waits for them within each dispute's time. Copy it (`library copy`) so that a dispute takes another".into());
+        alarms.push("the library has one copy of KpfStmtDisputePoint at the node: whoever keeps it busy (a chain of its own operations waiting at the node) delays every dispute until its transactions are in a block; the loop waits for them within each dispute's time. Copy it (`library copy --lib GENESIS-tx.json --copy KpfStmtDisputePoint --node URL`) so that a dispute takes another".into());
+    }
+    // (Review IR10-1: a match of a side behind spends its copy and each take's only where it stood 20 DAA unspent; one
+    // copy is one that anyone holds back.)
+    if !snap.race_one.is_empty() && !w.rt.one_race.replace(true) {
+        alarms.push(format!("the library has one copy of {} at the node: a match of a side behind spends a copy of each script it runs only where that copy stood 20 DAA unspent, so whoever spends that one copy every 2 s holds back every such match of the registry (a jam gives nobody an edge: every match waits with every other). Copy it (`library copy --lib GENESIS-tx.json --copy NAME --count K --node URL`) so that a match takes another", snap.race_one.join(", ")));
     }
     let mut addrs: Vec<String> = watched.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net)).collect();
     addrs.sort();
@@ -3124,6 +3170,9 @@ pub(crate) struct Snap {
     /// The same, each with its landing (`follow::Place`).
     listed: Vec<(TransactionOutpoint, u64)>,
     disputes: Option<usize>,
+    /// The scripts a match of a side behind runs (`RACE_COPIES`) of which the node lists one copy, where the list shows
+    /// the scripts (review IR10-1).
+    race_one: Vec<&'static str>,
     /// The copies of `WALKED_FIRST`'s scripts among them, where the list shows the scripts (review IR3-5).
     first: HashSet<TransactionOutpoint>,
 }
@@ -3139,7 +3188,8 @@ fn snapshot<T: crate::node::Transport>(net: Network, n: &mut crate::node::Node<T
     let disputes = list.iter().any(|u| u.spk.is_some()).then(|| list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.is_some() && u.spk == spk).count());
     let firsts: Vec<_> = WALKED_FIRST.iter().filter_map(|s| tb::bilateral_script_spk(s).ok()).collect();
     let first = list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.as_ref().is_some_and(|s| firsts.contains(s))).map(|u| u.op).collect();
-    Ok(Snap { stand, listed, disputes, first })
+    let race_one = if disputes.is_some() { tb::RACE_COPIES.iter().copied().filter(|n| { let spk = tb::bilateral_script_spk(n).ok(); list.iter().filter(|u| u.covenant_id == Some(lib_id) && u.spk.is_some() && u.spk == spk).count() == 1 }).collect() } else { vec![] };
+    Ok(Snap { stand, listed, disputes, race_one, first })
 }
 
 /// What one walk read: the transactions found, each with the chain block that accepted it, in the chain's order; and

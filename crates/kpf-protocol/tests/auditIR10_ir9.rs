@@ -1,18 +1,17 @@
 //! Review IR10 of the corrections of review IR9 (commit `8026c3f`; docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the
-//! corrections of review IR9") and of the 171-byte family's move to legacy (`7d7015b`, `d383b23`, `944c2ef`), at the
-//! engine. Each test passes on the code as it is: where it shows a defect it asserts the present (wrong) behaviour and
-//! says so in its comment (docs/audit/REVIEW-IR10-ir9-and-legacy.md).
+//! corrections of review IR9") and of the 171-byte family's move to legacy, at the engine, turned by the corrections of
+//! review IR10 (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review IR10";
+//! docs/audit/REVIEW-IR10-ir9-and-legacy.md). Each test shows the corrected behaviour, or the behaviour kept and why.
 //!
-//! - `ir10_1_*` (DEFECT, high): the jam that `QUIET` closes for the reserve's output stays open through the library's
-//!   copies. Every match spends the registry's one copy of `KpfOrderMatchBehind` (and a copy of `KpfResTakeLeg`); a
-//!   copy spent a block before the rest's end (by `KpfLibCopy`, which anyone may send) leaves every take prepared on it
-//!   a double spend, and the owner's friend's match, built on the copy written again, lands at the rest's end.
-//! - `ir10_2_*` (DEFECT, medium): an order behind a reserve is no longer refunded at its expiry (only once ninety days
-//!   idle), and no script refuses a match after it: an order whose expiry passed is matched fifty minutes on, and a fee
-//!   book's order two days on, its leg born with two days of the fee due (the clock of review T40-3/T41-8 held back).
-//!   The facing loop passes such an order over (`auditIR10_cli`).
-//! - `ir10_3_*` (DEFECT, low): a part filled starts the firm time again: an order of three positions' leasts is held
-//!   firm from 7,000 to 9,420 by two parts of one base unit each.
+//! - `ir10_1_*` (corrected, high): a match of a side behind spends its own copy and each take's only where that copy
+//!   stood the reserve's quiet (20 DAA) unspent. A copy spent just before the rest's end holds back the match built on
+//!   the copy written again as long as every other, and the ready stranger's match on another copy lands at the rest's
+//!   end: the gift goes to whoever was ready, not to the owner's friend.
+//! - `ir10_2_*` (corrected, medium): an order behind a reserve is refunded by anyone at its expiry on the firm cancel's
+//!   terms (its reserve shown, 40 DAA unspent), so a match long after the expiry is a double spend; a fee book's order
+//!   expiring a day on is refunded then, and no leg is born with days of its fee due.
+//! - `ir10_3_*` (kept, low): a part filled starts the firm time again, so that what rests of a part is open its own
+//!   600 DAA before its owner may cancel it.
 //! - `ir10_4_*` (checked): the counter margin at exactly the maintenance leaves the taker liquidatable only beyond the
 //!   tolerance, not at once; the shortfall of a fee book's take (`take_shortfall`, `match_behind_fee_adding`) with
 //!   remainders in every rounding is what the scripts take.
@@ -230,6 +229,34 @@ fn known(b: Vec<u8>) -> [u8; 32] {
 }
 fn shown(h: &[u8; 32]) -> Vec<u8> {
     TERMS.with(|m| m.borrow().get(h).cloned()).unwrap_or_else(|| h.to_vec())
+}
+
+/// `o`'s cancel by its owner `who` as the builder builds it (`checked`), or as the scripts are shown it whatever the
+/// builder says (a test's forgery): behind `r`, its firm end in a copy of its book's match beside the first copy of its
+/// book's take (review IR10-1); with no reserve, by `KpfOrderCancelBehind`.
+fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo], checked: bool) -> kpf_protocol::error::Result<OBuilt> {
+    let terms = shown(&o.s.tpl);
+    let (m, t) = eb::book_scripts(&terms);
+    let take = w.takes(t).0;
+    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    if checked {
+        eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
+    } else {
+        eb::cancel_behind_as(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
+    }
+}
+
+/// `o`'s refund by `who`, as the builder builds it: behind `r` at its expiry, its firm end in a copy of its book's match
+/// beside the first copy of its book's take (review IR10-2); with no reserve, by `KpfOrderCancelBehind`. And the
+/// sender's part.
+fn refund_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo]) -> kpf_protocol::error::Result<(OBuilt, i64)> {
+    let terms = shown(&o.s.tpl);
+    let (m, t) = eb::book_scripts(&terms);
+    let take = w.takes(t).0;
+    let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    eb::refund_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
 }
 
 #[derive(Clone)]
@@ -465,122 +492,290 @@ impl Spent {
     }
 }
 
-/// DEFECT (IR10-1, high), asserted as it is. `ir2_3`'s book (R 100 KAS; A long 10 at 10 in the position; B, R's owner,
-/// short behind R). B's order behind R, long 10 at 20 (P1) or one unit at 1,900 (P4), lands at 7,000 while the market is
-/// 10. D, a stranger, is ready: its crossing order lands at 7,300 and its match is built for 7,600, the rest's end. C, the
-/// owner's friend, has a crossing order standing since 6,500. At 7,599 C sends `KpfLibCopy.copy` of the registry's one
-/// copy of `KpfOrderMatchBehind` (anyone may: it asks no key and no object), and builds its match on that copy as the
-/// copy writes it again. R is not touched, so its quiet asks nothing: both matches are valid from 7,600. In the ledger
-/// D's match is then a double spend (its copy was spent at 7,599) and C's lands: C is paid 71.6 KAS (P4: 96.52), A 30
-/// (5.08), D nothing. The rule's condition 2 (docs/RESEARCH-RESERVE-EXPOSURE.md, 0 and 5.3: "otherwise B spends R just
-/// before the rest ends and sends C's match built on R's new output: every other taker's match names the old output and
-/// fails") holds for R's output only; the copies every take spends are as good a lever. Printed: what the jam cost.
+/// The copies of `name` the library's genesis wrote, in its order.
+fn copies(w: &W, name: &str) -> Vec<LibScript> {
+    w.scripts.iter().filter(|s| s.s == name).cloned().collect()
+}
+
+/// `KpfLibCopy.copy` of `of` landed at `daa`: the jam, and the copy it writes again (its output 1).
+fn jam(w: &W, of: &LibScript, k: u32, daa: u64) -> (OBuilt, OSigned, LibScript) {
+    let f = coin(&w.c, k);
+    let b = tb::bilateral_lib_copy(&w.lib, &w.script("KpfLibCopy"), of, 1, w.payer(&w.c, &f)).expect("a copy of the script");
+    let sg = ok("the jam", &b, &w.keys);
+    let again = eb::either_lib_scripts(&sg.tx, daa).into_iter().find(|s| s.s == of.s && s.op.index == 1).expect("the copy written again");
+    assert_ne!(again.op, of.op, "the copy is a new output");
+    (b, sg, again)
+}
+
+/// CORRECTED (IR10-1, high). `ir2_3`'s book (R 100 KAS; A long 10 at 10 in the position; B, R's owner, short behind R).
+/// B's order behind R, long 10 at 20 (P1) or one unit at 1,900 (P4), lands at 7,000 while the market is 10. D, a
+/// stranger, is ready: its crossing order lands at 7,300 and its match is built for 7,600, the rest's end, on the first
+/// copy of `KpfOrderMatchBehind`. C, the owner's friend, has a crossing order standing since 6,500. At 7,599 C spends
+/// that copy by `KpfLibCopy.copy` and builds its match on the copy written again. The match now holds its own copy, and
+/// each take's, to the quiet the reserve is held to (`KpfOrderMatchBehind`, `QUIET`: 20 DAA): C's match is refused at
+/// 7,600 and valid from 7,619, as every match built on that copy. D's prepared match is a double spend, as before; D
+/// builds it again at once on the library's second copy, which stood since the genesis, and lands at 7,600: D 71.6 KAS
+/// (P4: 96.52), A 30 (5.08), C nothing. The same where C spends the take's copy instead. Where C spends every copy of
+/// the match, nobody matches before 7,619, and then on the copies written again, C's match and D's alike: the jam is a
+/// delay of 2 s for everyone, not an edge (the first match the ledger takes lands, here D's). A match of a fee book is
+/// held the same (`KpfOrderMatchBehindFee`). Printed: what the jam costs, and what one match costs its sender.
 #[test]
-fn ir10_1_a_copy_spent_before_the_rest_ends_jams_every_prepared_take() {
+fn ir10_1_a_copy_spent_before_the_rest_ends_gives_no_edge() {
     let w = world();
-    for (k, n, x, margin, want_a, want_c) in [(100u32, 10 * SC, P20, 10 * KAS, 30 * KAS, 7_160_000_000i64), (300, SC, 1_900 * KAS, 95 * KAS, 508_000_000, 9_652_000_000)] {
+    let ms = copies(&w, "KpfOrderMatchBehind");
+    let ts = copies(&w, "KpfResTakeLeg");
+    assert_eq!((ms.len(), ts.len()), (2, 2), "the genesis writes two copies of the match and of the take (RACE_COPIES)");
+    for (k, n, x, margin, want_a, want_d) in [(100u32, 10 * SC, P20, 10 * KAS, 30 * KAS, 7_160_000_000i64), (300, SC, 1_900 * KAS, 95 * KAS, 508_000_000, 9_652_000_000)] {
         let r0 = open(&w, &w.b, 100 * KAS, k);
         let (pa, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, 10 * SC, P10, k + 1, 6_100);
         let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, x, 0), k + 10, 7_000);
-        // D is ready: its crossing order in the rest, its match built for the rest's end on the copies it knows.
+        // D is ready: its crossing order in the rest, its match built for the rest's end on the first copies.
         let dl = place_at(&w, &order(&w, &w.d, None, 2, n, x, margin), k + 11, 7_300);
         let (db, _) = match_of(&w, &bo, &dl, Some(&r1), None, n, x, k + 12).expect("D's match");
         assert_eq!(db.tx.lock_time, 7_600);
         // C's crossing order, standing since 6,500.
         let cl = place_at(&w, &order(&w, &w.c, None, 2, n, x, margin), k + 13, 6_500);
-        // At 7,599: the match's copy spent and written again, by anyone's KpfLibCopy.
-        let ms = w.script("KpfOrderMatchBehind");
-        let f = coin(&w.c, k + 14);
-        let jam = tb::bilateral_lib_copy(&w.lib, &w.script("KpfLibCopy"), &ms, 1, w.payer(&w.c, &f)).expect("a copy of the match's script");
-        let jsg = ok("the copy at 7,599", &jam, &w.keys);
-        let again = eb::either_lib_scripts(&jsg.tx, 7_599).into_iter().find(|s| s.s == "KpfOrderMatchBehind" && s.op.index == 1).expect("the copy written again");
-        assert_ne!(again.op, ms.op, "the copy is a new output");
-        let (t1, _) = w.takes("KpfResTakeLeg");
-        let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &t1 };
+        // At 7,599: the match's first copy spent and written again, by anyone's KpfLibCopy.
+        let (jb, jsg, again) = jam(&w, &ms[0], k + 14, 7_599);
+        let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &ts[0] };
         let f = coin(&w.f, k + 15);
-        let (cb, cm) = eb::match_behind(&w.lib, &w.tpl(), &bo, &cl, Some(&ba), None, &again, n, x, w.payer(&w.f, &f)).expect("C's match on the copy written again");
-        assert_eq!(cb.tx.lock_time, 7_600, "R untouched: its quiet asks nothing more of C's match than of D's");
+        let (cb, _) = eb::match_behind(&w.lib, &w.tpl(), &bo, &cl, Some(&ba), None, &again, n, x, w.payer(&w.f, &f)).expect("C's match on the copy written again");
+        assert_eq!(cb.tx.lock_time, 7_619, "the copy written at 7,599 is quiet from 7,619");
+        refused("C's match at 7,600 on the copy written at 7,599", &at_lock(&cb, 7_600), &w.keys, input_of(&cb, "KpfOrderMatchBehind"));
+        refused("C's match at 7,618", &at_lock(&cb, 7_618), &w.keys, input_of(&cb, "KpfOrderMatchBehind"));
         let mut ledger = Spent::new();
-        ledger.land("the copy at 7,599", &jam, &w.keys).expect("the copy lands");
-        let lost = ledger.land("D's match at 7,600", &db, &w.keys).expect_err("D's match after the copy");
+        ledger.land("the copy at 7,599", &jb, &w.keys).expect("the jam lands");
+        let lost = ledger.land("D's prepared match at 7,600", &db, &w.keys).expect_err("D's match after the jam");
         assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
-        let csg = ledger.land("C's match at 7,600", &cb, &w.keys).expect("C's match lands at the rest's end");
-        let cost = jsg.tx.outputs.iter().skip(2).filter(|o| o.covenant.is_some()).map(|o| o.value as i64).sum::<i64>();
-        println!("the jam: one KpfLibCopy at 7,599, {} KAS put into a copy more ({} bytes, {} priority mass); D's match, prepared for 7,600, is a double spend", kas(cost), jsg.mass.size, jsg.mass.priority_mass);
-        let e = wrote(&w, &csg, &cm, 7_610);
-        assert_eq!(e.pos.s.x.b_key, xk(&w.c), "the position is the owner's friend's");
+        // D builds it again at once on the second copy, quiet since the genesis.
+        let f = coin(&w.f, k + 16);
+        let (db2, dm2) = eb::match_behind(&w.lib, &w.tpl(), &bo, &dl, Some(&ba), None, &ms[1], n, x, w.payer(&w.f, &f)).expect("D's match on the second copy");
+        assert_eq!(db2.tx.lock_time, 7_600);
+        let dsg = ledger.land("D's match at 7,600 on the second copy", &db2, &w.keys).expect("D's match lands at the rest's end");
+        let late = ledger.land("C's match at 7,619", &cb, &w.keys).expect_err("C's match after D's");
+        assert!(late.contains("which a transaction that landed before it spent"), "{late}");
+        println!("the jam: one KpfLibCopy at 7,599, {} KAS put into a copy more ({} bytes, {} priority mass, {} KAS of fee); one match of a side behind costs its sender {} KAS of fee ({} bytes, {} priority mass)", kas(jsg.tx.outputs.iter().skip(2).filter(|o| o.covenant.is_some()).map(|o| o.value as i64).sum::<i64>()), jsg.mass.size, jsg.mass.priority_mass, kas(jsg.fee as i64), kas(dsg.fee as i64), dsg.mass.size, dsg.mass.priority_mass);
+        let e = wrote(&w, &dsg, &dm2, 7_610);
+        assert_eq!(e.pos.s.x.b_key, xk(&w.d), "the position is the ready stranger's");
         let mut run = Run { w: &w, r: e.ra.clone().unwrap(), claims: vec![], k: k + 50 };
-        let ac = run.close(&e.pos, P10, T0);
+        let ad = run.close(&e.pos, P10, T0);
         let aa = run.close(&pa, P13, T1);
         let got = run.finish();
         let a_total = aa.paid + got.get(&xk(&w.a)).copied().unwrap_or(0);
-        let c_total = ac.paid + got.get(&xk(&w.c)).copied().unwrap_or(0);
-        let d_total = got.get(&xk(&w.d)).copied().unwrap_or(0);
-        println!("the copy spent a block before the rest's end: C paid {}, A {} of 30, D {}", kas(c_total), kas(a_total), kas(d_total));
-        assert_eq!((a_total, c_total, d_total), (want_a, want_c, 0), "DEFECT: the gift went to the owner's friend, the ready stranger's match a double spend");
+        let d_total = ad.paid + got.get(&xk(&w.d)).copied().unwrap_or(0);
+        let c_total = got.get(&xk(&w.c)).copied().unwrap_or(0);
+        println!("the copy spent a block before the rest's end: D paid {}, A {} of 30, C {}", kas(d_total), kas(a_total), kas(c_total));
+        assert_eq!((a_total, d_total, c_total), (want_a, want_d, 0), "the gift goes to the ready stranger, as with no jam");
+    }
+
+    // The take's copy spent at 7,599 instead: the same.
+    let k = 500u32;
+    let (n, x, margin) = (10 * SC, P20, 10 * KAS);
+    let r0 = open(&w, &w.b, 100 * KAS, k);
+    let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, 10 * SC, P10, k + 1, 6_100);
+    let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, x, 0), k + 10, 7_000);
+    let dl = place_at(&w, &order(&w, &w.d, None, 2, n, x, margin), k + 11, 7_300);
+    let cl = place_at(&w, &order(&w, &w.c, None, 2, n, x, margin), k + 13, 6_500);
+    let (_, _, t_again) = jam(&w, &ts[0], k + 14, 7_599);
+    let f = coin(&w.f, k + 15);
+    let ca = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &t_again };
+    let (cb, _) = eb::match_behind(&w.lib, &w.tpl(), &bo, &cl, Some(&ca), None, &ms[0], n, x, w.payer(&w.f, &f)).expect("C's match on the take written again");
+    assert_eq!(cb.tx.lock_time, 7_619);
+    refused("C's match at 7,600 on the take's copy written at 7,599", &at_lock(&cb, 7_600), &w.keys, input_of(&cb, "KpfOrderMatchBehind"));
+    let da = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &ts[1] };
+    let (db, _) = eb::match_behind(&w.lib, &w.tpl(), &bo, &dl, Some(&da), None, &ms[0], n, x, w.payer(&w.f, &f)).expect("D's match on the second take");
+    assert_eq!(db.tx.lock_time, 7_600);
+    ok("D's match at 7,600 on the second copy of the take", &db, &w.keys);
+
+    // Every copy of the match spent at 7,599: no match before 7,619, then C's and D's alike.
+    let k = 700u32;
+    let r0 = open(&w, &w.b, 100 * KAS, k);
+    let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, 10 * SC, P10, k + 1, 6_100);
+    let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, x, 0), k + 10, 7_000);
+    let dl = place_at(&w, &order(&w, &w.d, None, 2, n, x, margin), k + 11, 7_300);
+    let cl = place_at(&w, &order(&w, &w.c, None, 2, n, x, margin), k + 13, 6_500);
+    let (_, _, m1) = jam(&w, &ms[0], k + 14, 7_599);
+    let (_, _, m2) = jam(&w, &ms[1], k + 15, 7_599);
+    let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &ts[0] };
+    let f = coin(&w.f, k + 16);
+    let (cb, _) = eb::match_behind(&w.lib, &w.tpl(), &bo, &cl, Some(&ba), None, &m1, n, x, w.payer(&w.f, &f)).expect("C's match");
+    let (db, _) = eb::match_behind(&w.lib, &w.tpl(), &bo, &dl, Some(&ba), None, &m2, n, x, w.payer(&w.f, &f)).expect("D's match");
+    for (who, b) in [("C", &cb), ("D", &db)] {
+        assert_eq!(b.tx.lock_time, 7_619, "{who}'s match waits for its copy's quiet");
+        refused(&format!("{who}'s match at 7,600"), &at_lock(b, 7_600), &w.keys, input_of(b, "KpfOrderMatchBehind"));
+        ok(&format!("{who}'s match at 7,619"), b, &w.keys);
+    }
+    println!("every copy of the match spent at 7,599: no match lands before 7,619, and then C's and D's alike: a delay of 2 s for every taker, not an edge");
+
+    // A fee book's match holds its copies the same.
+    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+    let r2 = open(&w, &w.b, 300 * KAS, 900);
+    let fo = place_at(&w, &order_of(&ft.bytes(), &w.b, Some(&r2), 1, n, P10, 0), 901, 7_000);
+    let fd = place_at(&w, &order_of(&ft.bytes(), &w.d, None, 2, n, P10, 10 * KAS), 902, 6_500);
+    let (tf1, _) = w.takes("KpfResTakeLegFee");
+    let fresh = LibScript { daa: 7_599, ..tf1.clone() };
+    for (what, mcopy, tcopy) in [("its match's copy", LibScript { daa: 7_599, ..w.script("KpfOrderMatchBehindFee") }, tf1.clone()), ("its take's copy", w.script("KpfOrderMatchBehindFee"), fresh)] {
+        let bf = Behind { reserve: &r2.r, seed: r2.seed, row: 0, take: &tcopy };
+        let f = coin(&w.f, 903);
+        let (b, _) = eb::match_behind_fee(&w.lib, &ft, &fo, &fd, Some(&bf), None, &mcopy, n, P10, w.payer(&w.f, &f)).expect("a fee match");
+        assert_eq!(b.tx.lock_time, 7_619, "a fee book's match, {what} landed at 7,599");
+        refused(&format!("a fee book's match at 7,600, {what} landed at 7,599"), &at_lock(&b, 7_600), &w.keys, input_of(&b, "KpfOrderMatchBehindFee"));
+        ok(&format!("a fee book's match at 7,619, {what} landed at 7,599"), &b, &w.keys);
     }
 }
 
-// ---------------------------------------------------------------- IR10-2: an expired order behind a reserve ends nothing
-
-/// DEFECT (IR10-2, medium), asserted as it is. `KpfOrderCancelBehind.refund` refunds an order that names a reserve only
-/// once it is ninety days idle, whatever its expiry (`KpfOrderCancelBehind.sil`, refund: `expiry > 0 && sid == 0`), and
-/// no script refuses a match after an expiry. So an expiry of an order behind a reserve ends nothing before its owner's
-/// cancel. B's order behind R, short 10 at 10 (the market), its expiry 8,200 (1,200 DAA after it lands, the least the take
-/// allows): at 40,000, 31,800 DAA (53 minutes) after its expiry, with the market at 13, C's fresh order takes it at 10, a
-/// gain of 30 KAS out of R. The loop of the side facing R passes such an order over from its expiry
-/// (`bwatch_either.rs`, take: `now >= lock + OPEN_DAA && o.expiry > 0 && now >= o.expiry`; `auditIR10_cli`).
-///
-/// A fee book's order is the same: B behind R2 long in the book of 5,000 (B pays), its expiry a day after it lands (the
-/// tool's default for a fee order, "so that nobody matches it late"), D's order of the book standing since 6,500. Matched
-/// at 1,735,000, two days after B's order landed and a day after its expiry, the leg's clock is 7,000, the later order's
-/// landing: the leg is born with two days of the fee due from R2's side (review T40-3 / T41-8: the thirty days R2 holds
-/// are an amount fixed at the take). The tool refuses such a match (`order match`: a day at the most); the scripts do not.
+/// CORRECTED (IR10-1, the veto the copies' quiet would open). With the copies quiet, an owner that spends every copy of
+/// the match (or of the take) stops every take of its order, its friend's too; were its cancel free of the copies, it
+/// would keep them busy from the rest's end to the firm time and then cancel, once it saw a rival ready. The firm end
+/// runs in a copy of the order's book's match beside a copy of its take, each 40 DAA unspent: B spends both copies of
+/// the match through 8,190 (its last spends land then); D's match, on a copy written then, is valid from 8,210, B's
+/// cancel, on the other, from 8,230; in a ledger D's lands and B's is a double spend. A cancel beside a take's copy
+/// written at 8,190 waits as long. A jam of the copies, as one of the reserve, stops the takes and the end alike, and
+/// once it stops every take lands 20 DAA before the end may.
 #[test]
-fn ir10_2_an_expired_order_behind_a_reserve_is_matched_long_after() {
+fn ir10_1_a_jam_of_the_copies_ends_in_no_cancel() {
+    let w = world();
+    let k = 600u32;
+    let n = 10 * SC;
+    let r0 = open(&w, &w.b, 100 * KAS, k);
+    let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, n, P10, k + 1, 6_100);
+    let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, P20, 0), k + 10, 7_000);
+    let dl = place_at(&w, &order(&w, &w.d, None, 2, n, P20, 10 * KAS), k + 11, 7_300);
+    let ms = copies(&w, "KpfOrderMatchBehind");
+    let ts = copies(&w, "KpfResTakeLeg");
+    // B's last spends of both copies of the match land at 8,190.
+    let (j1, j1sg, m1) = jam(&w, &ms[0], k + 12, 8_190);
+    // (The second spend runs on the copy of KpfLibCopy the first wrote again.)
+    let lc = eb::either_lib_scripts(&j1sg.tx, 8_190).into_iter().find(|s| s.s == "KpfLibCopy").expect("KpfLibCopy written again");
+    let f2 = coin(&w.c, k + 13);
+    let j2 = tb::bilateral_lib_copy(&w.lib, &lc, &ms[1], 1, w.payer(&w.c, &f2)).expect("the second copy spent");
+    let j2sg = ok("the second copy spent", &j2, &w.keys);
+    let m2 = eb::either_lib_scripts(&j2sg.tx, 8_190).into_iter().find(|s| s.s == "KpfOrderMatchBehind" && s.op.index == 1).expect("written again");
+    let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &ts[0] };
+    let f = coin(&w.f, k + 14);
+    let (db, _) = eb::match_behind(&w.lib, &w.tpl(), &bo, &dl, Some(&ba), None, &m1, n, P20, w.payer(&w.f, &f)).expect("D's match on a copy written at 8,190");
+    assert_eq!(db.tx.lock_time, 8_210, "the copy's quiet");
+    let fc = coin(&w.b, k + 15);
+    let terms = shown(&bo.s.tpl);
+    let cb = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ts[1], terms: &terms }), &m2, w.payer(&w.b, &fc)).expect("B's cancel on the other copy");
+    assert_eq!(cb.tx.lock_time, 8_230, "the copy's quiet twice");
+    refused("B's cancel at 8,200, its firm time, its copy written at 8,190", &at_lock(&cb, 8_200), &w.keys, 1);
+    refused("B's cancel at 8,229", &at_lock(&cb, 8_229), &w.keys, 1);
+    let mut ledger = Spent::new();
+    ledger.land("B's spend of the first copy", &j1, &w.keys).expect("lands");
+    ledger.land("B's spend of the second copy", &j2, &w.keys).expect("lands");
+    ledger.land("D's match at 8,210", &db, &w.keys).expect("D's match lands");
+    let lost = ledger.land("B's cancel at 8,230", &cb, &w.keys).expect_err("B's cancel after D's match");
+    assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+    // A cancel beside a take's copy written at 8,190 waits as long; beside copies quiet since the genesis, the firm time.
+    let (_, _, t1) = jam(&w, &ts[0], k + 16, 8_190);
+    let ct = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &t1, terms: &terms }), &ms[1], w.payer(&w.b, &fc)).expect("B's cancel beside a take's copy written at 8,190");
+    assert_eq!(ct.tx.lock_time, 8_230);
+    refused("B's cancel at 8,229 beside the take's copy written at 8,190", &at_lock(&ct, 8_229), &w.keys, 1);
+    let quiet = eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ts[1], terms: &terms }), &ms[1], w.payer(&w.b, &fc)).expect("B's cancel beside quiet copies");
+    assert_eq!(quiet.tx.lock_time, 8_200, "the firm time alone");
+    let sg = ok("B's cancel at 8,200 beside copies quiet since the genesis", &quiet, &w.keys);
+    w.stack_of("KpfOrderMatchBehind", &sg);
+    let end_stack = stack::deepest_at(&sg, 1).1;
+    assert!(end_stack < 230, "the end's stack {end_stack}");
+    println!("a jam of every copy of the match through 8,190: D's match valid from 8,210, B's cancel from 8,230; the firm end, its reserve and two copies shown: {} bytes, {} priority mass, {} KAS of fee, its deepest stack {end_stack} of 244", sg.mass.size, sg.mass.priority_mass, kas(sg.fee as i64));
+    // A take's copy of the other book: the builder refuses it (the script holds the take's address of its own book).
+    let ft = w.takes("KpfResTakeLegFee").0;
+    assert!(eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ft, terms: &terms }), &ms[1], w.payer(&w.b, &fc)).is_err(), "the builder holds the take to the book");
+}
+
+// ---------------------------------------------------------------- IR10-2: an expired order behind a reserve
+
+/// CORRECTED (IR10-2, medium). `KpfOrderCancelBehind.refund` of an order that names a reserve and has an expiry passes
+/// at that expiry on the firm cancel's terms: the reserve shown and written again as it was, its output 40 DAA unspent,
+/// no sooner than the firm time (the take holds the expiry 1,200 DAA after the landing at the least). B's order behind
+/// R, short 10 at 10, its expiry 8,200: D refunds it at 8,200 (8,199 refused), B is paid all it holds (its tip is
+/// nothing), R stands written again as it was. C's match at 40,000, 31,800 DAA after the expiry, is then a double spend:
+/// the expiry ends the order for whoever refunds it, the facing loops among them (`auditIR10_cli`). A jam of R ends in no
+/// refund either: R spent at 8,190, a take may land from 8,210 and the refund from 8,230. A fee book's order expiring a
+/// day after it landed is refunded then, and the match two days on is a double spend: no leg is born with two days of
+/// its fee due. An order of a side in the position is refunded as before, with a coin that landed at or after its expiry.
+#[test]
+fn ir10_2_an_expired_order_behind_a_reserve_is_refunded_at_its_expiry() {
     let w = world();
     let k = 1_300u32;
     let n = 10 * SC;
     let r0 = open(&w, &w.b, 100 * KAS, k);
     let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, n, P10, k + 1, 6_100);
     let bo = place_at(&w, &EitherOrder { expiry: 8_200, ..order(&w, &w.b, Some(&r1), 2, n, P10, 0) }, k + 10, 7_000);
-    let cl = place_at(&w, &order(&w, &w.c, None, 1, n, P10, 10 * KAS), k + 11, 39_900);
-    let (cb, cm) = match_of(&w, &cl, &bo, None, Some(&r1), n, P10, k + 12).expect("C's match of an order past its expiry");
-    let late = at_lock(&cb, 40_000);
-    let sg = ok("C's match at 40,000, 31,800 DAA after B's order's expiry", &late, &w.keys);
-    let e = wrote(&w, &sg, &cm, 40_010);
-    assert_eq!(e.pos.s.x.a_key, xk(&w.c));
-    let gain = kpf_protocol::bilateral::worth(n, P13 - P10, SC);
-    println!("B's order behind R, expired at 8,200, taken at 40,000 at its limit of 10: with the market at 13, C's gain out of R is {} KAS", kas(gain));
-    assert_eq!(gain, 30 * KAS);
+    let f = coin(&w.d, k + 11);
+    let (rb, part) = refund_of(&w, &bo, Some(&r1.r), &w.d, &f).expect("D's refund");
+    assert_eq!(rb.tx.lock_time, 8_200, "refundable from its expiry, its firm time");
+    assert_eq!(part, 0, "no tip, no share");
+    refused("the refund at 8,199", &at_lock(&rb, 8_199), &w.keys, 1);
+    let mut ledger = Spent::new();
+    let rsg = ledger.land("D's refund at 8,200", &rb, &w.keys).expect("the refund lands at the expiry");
+    assert_eq!(paid_to(&rsg, &xk(&w.b)), bo.value as i64, "the owner is paid all the order holds");
+    assert_eq!(rsg.tx.outputs[2].script_public_key, hash_spk(&w.lib, &r1.r.s.hash()), "R written again as it was");
+    assert_eq!(rsg.tx.outputs[2].value, r1.r.value);
+    // C's match of the expired order, at 40,000: the order is gone.
+    let cl = place_at(&w, &order(&w, &w.c, None, 1, n, P10, 10 * KAS), k + 12, 39_900);
+    let (cb, _) = match_of(&w, &cl, &bo, None, Some(&r1), n, P10, k + 13).expect("C's match of the order past its expiry");
+    let lost = ledger.land("C's match at 40,000", &at_lock(&cb, 40_000), &w.keys).expect_err("the order was refunded");
+    assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+    println!("B's order behind R, its expiry 8,200: refunded by anyone at 8,200 ({} bytes, {} KAS of fee); C's match at 40,000 a double spend", rsg.mass.size, kas(rsg.fee as i64));
+    // The builder holds the reserve to the order's.
+    let other = open(&w, &w.c, 100 * KAS, k + 14);
+    assert!(refund_of(&w, &bo, Some(&other.r), &w.d, &f).is_err(), "another reserve");
+    // A jam of R ends in no refund: R's output landed at 8,190.
+    let jammed = OLive { daa: 8_190, ..r1.r.clone() };
+    let (jb, _) = refund_of(&w, &bo, Some(&jammed), &w.d, &f).expect("the refund after the jam");
+    assert_eq!(jb.tx.lock_time, 8_230);
+    refused("the refund at 8,229, R spent at 8,190", &at_lock(&jb, 8_229), &w.keys, 1);
+    let dl = place_at(&w, &order(&w, &w.d, None, 1, n, P10, 10 * KAS), k + 15, 7_300);
+    let jr = Opened { r: jammed, seed: r1.seed };
+    let (tb_, _) = match_of(&w, &dl, &bo, None, Some(&jr), n, P10, k + 16).expect("D's take after the jam");
+    assert_eq!(tb_.tx.lock_time, 8_210, "every take lands 20 DAA before the refund may");
+    ok("D's take at 8,210", &tb_, &w.keys);
 
-    // A fee book's order, its expiry a day on: matched two days after it landed, its leg's clock held back.
+    // A fee book's order, its expiry a day on: refunded then; the match two days on a double spend.
     let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
     let r2 = open(&w, &w.b, 300 * KAS, k + 20);
     let fo = place_at(&w, &EitherOrder { expiry: 7_000 + 864_000, ..order_of(&ft.bytes(), &w.b, Some(&r2), 1, n, P10, 0) }, k + 21, 7_000);
     let dl = place_at(&w, &order_of(&ft.bytes(), &w.d, None, 2, n, P10, 10 * KAS), k + 22, 6_500);
+    let f = coin(&w.a, k + 23);
+    let (fr, _) = refund_of(&w, &fo, Some(&r2.r), &w.a, &f).expect("the fee order's refund");
+    assert_eq!(fr.tx.lock_time, 871_000);
+    let mut ledger = Spent::new();
+    ledger.land("the fee order refunded at its expiry, 871,000", &fr, &w.keys).expect("refunded");
     let (t1, _) = w.takes("KpfResTakeLegFee");
     let ba = Behind { reserve: &r2.r, seed: r2.seed, row: 0, take: &t1 };
-    let f = coin(&w.f, k + 23);
-    let (fb, fm) = eb::match_behind_fee(&w.lib, &ft, &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), n, P10, w.payer(&w.f, &f)).expect("a fee match past the order's expiry");
-    ok("the fee match at 1,735,000, a day after B's order's expiry", &at_lock(&fb, 1_735_000), &w.keys);
-    let fee = fm.m.position.x.fee_of(0).expect("the leg's fee");
-    let day = fee.day(&ft.terms.leg(n, P10));
-    println!("the leg's clock: DAA {} (B's order's landing), the match at 1,735,000: {} ticks of the fee due at its birth, {} KAS a day: {} KAS due at once of the {} KAS (thirty days) R2 holds", fee.from, fee.ticks(1_735_000), kas(day), kas(2 * day), kas(30 * day));
-    assert_eq!(fee.from, 7_000, "DEFECT: the leg's fee is counted from two days before the leg");
-    assert_eq!(fee.ticks(1_735_000), 2_000);
+    let f = coin(&w.f, k + 24);
+    let (fb, _) = eb::match_behind_fee(&w.lib, &ft, &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), n, P10, w.payer(&w.f, &f)).expect("a fee match past the order's expiry");
+    let lost = ledger.land("the fee match at 1,735,000", &at_lock(&fb, 1_735_000), &w.keys).expect_err("the order was refunded");
+    assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
+
+    // An order of a side in the position with an expiry: refunded with a coin that landed at or after it.
+    let po = place_at(&w, &EitherOrder { expiry: 8_000, ..order(&w, &w.c, None, 1, n, P10, 10 * KAS) }, k + 25, 7_000);
+    for (daa, good) in [(7_999u64, false), (8_000, true)] {
+        let f = vec![fund_at(xk(&w.d), k + 26, daa)];
+        let (b, _) = refund_of(&w, &po, None, &w.d, &f).expect("a refund of a side in the position");
+        if good {
+            ok("refunded with a coin of 8,000", &b, &w.keys);
+        } else {
+            refused("refunded with a coin of 7,999", &b, &w.keys, 1);
+        }
+    }
 }
 
-// ---------------------------------------------------------------- IR10-3: a part starts the firm time again
+// ---------------------------------------------------------------- IR10-3: a part starts the firm time again (kept)
 
-/// DEFECT (IR10-3, low), asserted as it is. A part filled writes what rests of the order as a new output, and the firm
-/// cancel counts from that output's landing (`firm_until`). B's order behind R, long 10 at 10 with three positions'
-/// leasts (`order place --positions 3`), any part: D takes one base unit at 7,600, and what rests (landed at 7,610) is
-/// firm until 8,810, not 8,200; D takes one base unit again at 8,210, and the rest is firm until 9,420. Two parts of one
-/// base unit hold the owner's quote, told firm for two minutes, for four (a third part must take all that is left: the
-/// rest keeps a least). The owner's way out is a match of its own at the next rest's end, which races every taker.
+/// KEPT, by decision (IR10-3, low). A part filled writes what rests of the order as a new output, and the firm cancel
+/// counts from that output's landing (`firm_until`). B's order behind R, long 10 at 10 with three positions' leasts
+/// (`order place --positions 3`), any part: D takes one base unit at 7,600, and what rests (landed at 7,610) is firm
+/// until 8,810, not 8,200; D takes one base unit again at 8,210, and the rest is firm until 9,420. Kept because the
+/// other way opens the race it protects: what rests of the part waits its own rest and is takeable from 8,210, so a firm
+/// time counted from the first landing (8,200) would let the owner cancel it before anyone may take it, and a part its
+/// friend took at the rest's end would end the exposure of all the rest. The owner who does not want its quote held
+/// longer places it whole (one position, `buy`/`sell --reserve`'s default) or with a min fill; the tool says it
+/// (`TOLD_WAIT`). A third part is refused (what rests keeps a least, so it is taken whole).
 #[test]
-fn ir10_3_each_part_starts_the_firm_time_again() {
+fn ir10_3_each_part_starts_the_firm_time_again_by_design() {
     let w = world();
     let k = 1_500u32;
     let n = 10 * SC;
@@ -593,10 +788,14 @@ fn ir10_3_each_part_starts_the_firm_time_again() {
     assert_eq!(e1.sg.tx.lock_time, 7_600);
     let rest = e1.rests.iter().find(|o| o.s.owner == xk(&w.b)).cloned().expect("what rests of B's order");
     let ra = e1.ra.clone().expect("R after the part");
+    // Why the firm time starts again: what rests is takeable from 8,210, after a firm time from the first landing.
+    let takeable = takeable_from(rest.daa as i64, ra.daa as i64);
+    assert_eq!(takeable, 8_210);
+    assert!(firm_until(7_000, ra.daa as i64) < takeable, "a firm time from the first landing ends before anyone may take what rests");
     let fc = coin(&w.b, k + 13);
-    let cb = eb::cancel_behind(&w.lib, &rest, Some(&ra), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
-    assert_eq!(cb.tx.lock_time, 8_810, "DEFECT: firm again for 1,200 DAA from the part");
-    refused("B's cancel at 8,200, the order's firm time", &at_lock(&cb, 8_200), &w.keys, 1);
+    let cb = cancel_of(&w, &rest, Some(&ra), &w.b, &fc, true).expect("B's cancel");
+    assert_eq!(cb.tx.lock_time, 8_810, "firm again for 1,200 DAA from the part: what rests is open {} DAA before it may be cancelled", 8_810 - takeable);
+    refused("B's cancel at 8,200, the order's first firm time", &at_lock(&cb, 8_200), &w.keys, 1);
     refused("B's cancel at 8,809", &at_lock(&cb, 8_809), &w.keys, 1);
     ok("B's cancel at 8,810", &cb, &w.keys);
     // A second part at the rest's end, 8,210.
@@ -606,13 +805,13 @@ fn ir10_3_each_part_starts_the_firm_time_again() {
     assert_eq!(e2.sg.tx.lock_time, 8_210);
     let rest2 = e2.rests.iter().find(|o| o.s.owner == xk(&w.b)).cloned().expect("what rests again");
     let ra2 = e2.ra.clone().unwrap();
-    let cb2 = eb::cancel_behind(&w.lib, &rest2, Some(&ra2), &w.script("KpfOrderCancelBehind"), w.payer(&w.b, &fc)).expect("B's cancel");
-    assert_eq!(cb2.tx.lock_time, 9_420, "DEFECT: firm until 9,420, 2,420 DAA after the order landed");
+    let cb2 = cancel_of(&w, &rest2, Some(&ra2), &w.b, &fc, true).expect("B's cancel");
+    assert_eq!(cb2.tx.lock_time, 9_420, "firm until 9,420: each rest open its own 600 DAA");
     // A third part is refused: what rests keeps a least, so it is taken whole.
     let d3 = place_at(&w, &order(&w, &w.d, None, 2, 1, P10, KAS), k + 16, 9_000);
     let r3 = Opened { r: ra2, seed: r1.seed };
     assert!(match_of(&w, &rest2, &d3, Some(&r3), None, 1, P10, k + 17).is_err(), "a third part");
-    println!("B's quote, firm two minutes as told, held firm 2,420 DAA by two parts of one base unit each");
+    println!("each part's rest is open 600 DAA before its owner may cancel it: B's quote, of three leasts, held 2,420 DAA by two parts of one base unit each, by design");
 }
 
 // ---------------------------------------------------------------- IR10-4: what was checked and holds

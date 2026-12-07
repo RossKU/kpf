@@ -641,7 +641,10 @@ pub fn floors_out(t: &crate::cross::XTerms, side: i64, legs: &[XLeg], fees: &[Op
 pub const REST_DAA: i64 = 600;
 /// How long such an order stays takeable after its rest, where it has an expiry (`OPEN`).
 pub const OPEN_DAA: i64 = 600;
-/// How long the reserve's own output stands unspent before a take may spend it (`QUIET`): the jam.
+/// How long the reserve's own output stands unspent before a take may spend it (`QUIET`): the jam. The same holds of
+/// the copies of the scripts a match of a side behind runs (`KpfOrderMatchBehind`, `KpfOrderMatchBehindFee`: their
+/// own copy and each take's; review IR10-1): a copy spent just before the rest ends is written again, and a match
+/// built on it waits `QUIET_DAA` with every other.
 pub const QUIET_DAA: i64 = 20;
 
 /// The most counter margin a reserve's order may ask of the other side: the terms' maintenance, which every order
@@ -657,8 +660,29 @@ pub fn takeable_from(order_landed: i64, reserve_landed: i64) -> i64 {
     (order_landed + REST_DAA).max(reserve_landed + QUIET_DAA)
 }
 
-/// The first DAA a cancel, or a refund at its expiry, of an order that names a reserve may land at
-/// (`KpfOrderCancelBehind`; review IR9-1): `REST_DAA + OPEN_DAA` after the order landed, so that its price is firm
+/// The first DAA a match that runs copies of scripts that landed at `copies_landed` may land at, as
+/// `KpfOrderMatchBehind` reads them: `QUIET_DAA` after the latest (review IR10-1).
+pub fn copies_quiet_from(copies_landed: &[i64]) -> i64 {
+    copies_landed.iter().map(|d| d + QUIET_DAA).max().unwrap_or(0)
+}
+
+/// The first DAA the firm end of an order that names a reserve may land at, as `KpfOrderMatchBehind`'s `cancel` reads
+/// it (review IR10-1): `firm_until` of the order and its reserve, and `2 x QUIET_DAA` after the copies it runs in
+/// landed, its book's match's and take's (`copies_landed`), so that an owner that spends every copy of what a take
+/// runs, to hold the takes back, cannot end the order before every take has had `QUIET_DAA` in which to land.
+pub fn firm_from(order_landed: i64, reserve_landed: i64, copies_landed: &[i64]) -> i64 {
+    firm_until(order_landed, reserve_landed).max(copies_landed.iter().map(|d| d + 2 * QUIET_DAA).max().unwrap_or(0))
+}
+
+/// The first DAA anyone may refund, at its expiry, an order that names a reserve (`KpfOrderMatchBehind.refund`, its
+/// reserve shown; review IR10-2): its expiry and `firm_from`. `None` for an order of no expiry, which is refunded only
+/// once ninety days idle.
+pub fn refundable_from(order_landed: i64, reserve_landed: i64, copies_landed: &[i64], expiry: i64) -> Option<i64> {
+    (expiry > 0).then(|| firm_from(order_landed, reserve_landed, copies_landed).max(expiry))
+}
+
+/// The first DAA a cancel, or a refund at its expiry, of an order that names a reserve may land at, of its order and its
+/// reserve (`KpfOrderMatchBehind.cancel`, `firm_from` with the copies; review IR9-1): `REST_DAA + OPEN_DAA` after the order landed, so that its price is firm
 /// while anyone may take it, and `2 x QUIET_DAA` after its reserve's output landed, so that an owner that spends its
 /// reserve to stop the takes cannot end the order before every take has had `QUIET_DAA` in which to land.
 pub fn firm_until(order_landed: i64, reserve_landed: i64) -> i64 {

@@ -58,6 +58,12 @@ fn the_manifest_and_the_checksums_agree_with_the_sources() {
     let k = pinned::kit();
     assert_eq!(k.object_len(), m.contracts[pinned::SLOT].script_len);
     for n in pinned::SCRIPTS {
+        // (The feature `legacy` puts the thin position family's twenty-six before the 75 in `SCRIPTS`: in the default
+        // manifest, neither shared nor of the 171 family. Review IR10-8.)
+        if !pinned::SHARED.contains(&n) && !kpf_protocol::backed_artifacts::BACKED.contains(&n) {
+            assert!(cfg!(feature = "legacy") && m.contracts.contains_key(n), "{n}: a script of the thin family, in the default manifest, and only with the feature legacy");
+            continue;
+        }
         let pinned_len = match m.contracts.get(n) {
             Some(c) => c.script_len,
             None => b.contracts[n].script_len,
