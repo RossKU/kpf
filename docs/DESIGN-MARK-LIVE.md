@@ -686,3 +686,40 @@ moved by the two together, all 124 `85fd0bef…aa9e` (the mark alone `dd97a574�
 alone `529640bd…dd66`, `P_PRICE` alone `b9b2c3f7…41c0`), and the registry of four anchors `f10313d5…4952` (the mark
 alone `55189e4f…8cde`, `P_PRICE` alone `26e367d2…ddf2`). The 183 manifest, the 171 family's and the committee's are as
 `P_PRICE` left them.
+
+**The mark's times with `P_PRICE`** (m, `auditM1_mark.rs`, `p_price_*`). A mark is kind 2, so its price (point 2 of
+its one leg) waits `P_PRICE`; its row (point 1) and its end (point 0) the period, as before.
+
+1. **Lapsed.** Disputed at the last time to dispute (`t0 + 700`), the price lapses no sooner than `t0 + 2,500` (refused
+   at the period and a DAA before 1,800; told 1,800 and spent younger, refused), and the position comes back as the
+   mark bound it, the stater's time `t0 + 2,601` written, both bonds back, the reserve untouched. That is 4.9's 101 DAA,
+   and it holds: the stater's mark of `t0 + 2,600` is refused by the model and by `KpfBiStateBehind`, the same of
+   `t0 + 2,700` taken. At every period a match writes (600 and up) the latest lapse comes before the stater's time (by
+   one DAA at a period of 600 and a max delay of 0: `auditPP_price_lapse.rs`, `pp4`), so the cooldown needs no
+   `P_PRICE` term; a period below 600 is written by no match. The next mark, stood and applied by nobody, is given back
+   by a stranger one grid step after it could first be applied (a DAA sooner refused), paid 0.1 KAS of the bond.
+2. **Answered after the period.** New with `P_PRICE`: a price may be answered up to 1,800 DAA after its dispute, where
+   before anyone lapsed it at 600. Answered RIGHT past the last time to dispute (1,700 DAA after the dispute,
+   `t0 + 1,720`, in the test), the mark stands again late, so `stood` takes it from that landing (`mark_first`; a DAA
+   sooner refused): a reserve that pays applies it whole, the position written with the stater's time `t0 + 2,601` as
+   the mark stated it (its next mark of `t0 + 2,600` refused, of `t0 + 2,700` taken); a reserve that does not pay gives
+   it back at once, the stater's time `t0 + 701`, already past, so the side closes at the next grid time (IR11-3). Not
+   applied, a stranger gives it back one grid step after that landing (a DAA sooner refused), paid 0.1 KAS. So where
+   the side that wants the position lapses an unanswered price at `P_PRICE` (an answer comes later only where nobody
+   does), a disputed mark holds the position, and its stater's side cannot be liquidated, until about `t0 + 2,600` at
+   the latest (an answer just before the lapse, and a grid step): 4.9's "about 250 s" (260 s), not 70.
+3. **Fixed in the loop.** The loop applied a statement that stood a dispute period after its object landed, its own
+   at once. A mark that stands again late may be applied at its landing and is given back by anyone 100 DAA later, so
+   its stater's loop, waiting 600, would have let a stranger give its mark back for 0.1 KAS of its bond. The loop now
+   applies a mark from `mark_first` (`bwatch_either.rs`, `apply_from`: its own at once, another's within a period
+   after; any other statement as before; the unit test `a_mark_standing_again_late_is_applied_before_its_grid_step`).
+   The loop lapses a mark's points at `Pointed::lapse_age()` and bounds the answer of its end by it (both lines kept
+   at the merge: the end's answer by `KpfBiAnswerWithdrawBehind`, sent before `lapse_age()`); the line said when a
+   price the loop disputes lapses, and the alarm on a row it cannot answer, now say the DAA `lapse_age()` gives.
+   `position mark` and `position withdraw` tell it: a disputed price holds the mark until the committee's note
+   answers it, or 1,800 DAA unanswered, when it lapses and the stater states again from the time the mark wrote.
+
+Not changed: what 4.9 said of a friend's dispute of one's own right mark (it holds the position until members answer
+or `P_PRICE` passes), and IR11-1's window, which counts from the answer's landing. The default run with these
+changes: 1,051 passed, 0 failed (131 binaries; 1,032 at `cf29c71`, 1,019 at `d360ebb`); the pinned artifacts match a
+fresh compile.

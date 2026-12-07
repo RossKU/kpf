@@ -586,7 +586,7 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
         return Ok(answer_row(w, node, &mut change, &lib, obj, on, note, tk, pt, true).err());
     }
     if pt != 0 {
-        println!("its price is answered with the committee's price note of DAA {} (E1: the loop writes the note from the members' signed prices of `--signed-prices DIR`, once it is in a block cites it); unanswered within the period it lapses, both bonds back", st.t0);
+        println!("its price is answered with the committee's price note of DAA {} (E1: the loop writes the note from the members' signed prices of `--signed-prices DIR`, once it is in a block cites it); unanswered by DAA {} (a price point waits P_PRICE where that is longer than the period) it lapses, both bonds back", st.t0, obj.daa as i64 + obj.s.lapse_age());
         return Ok(None);
     }
     Ok(answer(w, node, &mut change, &lib, obj, on, note, tk, true).err())
@@ -669,6 +669,17 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
         println!("apply: the mark {} stood; given back: {}", en.path, ma.why.unwrap_or("the reserve does not pay it"));
     }
     send(w, node, "statement apply (a mark)", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ma.position.clone())), None), Made2::Obj(2, either(EitherObj::Reserve { r: ma.reserve, seed }), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ())
+}
+
+/// When the loop applies the statement `st` that stood, its object landed at `landed`, from the first time it may: its
+/// own at once, another's at a time of the loop's own drawing within a dispute period after (review IR3-7). That first
+/// time is a dispute period after its landing; of a mark, the first time it could be applied (`either::mark_first`),
+/// which is its landing where it stands again late: P_PRICE lets a price point be answered up to 1,800 DAA after its
+/// dispute, and a mark that stood again so late is given back by anyone one grid step after its landing, so its
+/// stater's loop applies it then, not a period later (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE").
+fn apply_from(salt: &[u8; 32], st: &Statement, landed: i64, ours: bool) -> i64 {
+    let first = if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW { ei::mark_first(st, landed) } else { landed + st.dispute_period };
+    first + if ours { 0 } else { apply_delay(salt, st) }
 }
 
 /// The reserve of the folder whose id is `sid`, with its seed.
@@ -792,7 +803,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                         alarms.push(format!("not applied: {} was judged WRONG: {judged}; {done}", en.path));
                         continue;
                     }
-                    let at = landed as i64 + st.dispute_period + if ours_stated(st) { 0 } else { apply_delay(&salt, st) };
+                    let at = apply_from(&salt, st, landed as i64, ours_stated(st));
                     if now < at {
                         retry.push(at as u64);
                         continue;
@@ -914,7 +925,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                             }
                         }
                         Ok(_) => {}
-                        Err(x) if mine => alarms.push(format!("a row of your statement on a position with a side behind is disputed ({}) and its answer is not built: {x}; answer it by DAA {} (`statement answer --at {}`), or it lapses", en.path, landed as i64 + st.dispute_period, q.point)),
+                        Err(x) if mine => alarms.push(format!("a row of your statement on a position with a side behind is disputed ({}) and its answer is not built: {x}; answer it by DAA {} (`statement answer --at {}`), or it lapses", en.path, landed as i64 + q.lapse_age(), q.point)),
                         Err(_) => {}
                     }
                     continue;
@@ -1981,6 +1992,29 @@ mod tests {
         let back = ei::mark_given_back(&on, SIDE_B, T0);
         assert_eq!(back.x.b_cooldown, T0 + 701);
         assert!(matches!(&made[..], [(0, BilateralObj::Either(EitherObj::Position(p)))] if *p == back), "{made:?}");
+    }
+
+    /// When the loop applies a statement that stood (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE"): a mark
+    /// that stood in time, its landing and a period, its stater's loop at once and another's within a period after; a
+    /// mark standing again late (its price answered 1,700 DAA after its dispute, which P_PRICE lets come), its stater's
+    /// loop at its landing, before anyone may give it back a grid step later (it was a period later, past the step); a
+    /// close standing again late, a period after its landing, as before.
+    #[test]
+    fn a_mark_standing_again_late_is_applied_before_its_grid_step() {
+        let salt = [0x5a; 32];
+        let st = |kind| Statement { position: [7; 32], dispute_period: 600, max_delay: 100, kind, t0: T0, arg: [1; 32], outs: Outs::of(&[Out { key: false, to: [3; 32], value: 1 }]).expect("an entry"), bond: KAS, stater_key: [2; 32], held: 10 * KAS };
+        let mark = st(kpf_protocol::bilateral::KIND_POSITION_WITHDRAW);
+        assert_eq!(apply_from(&salt, &mark, T0 + 10, true), T0 + 610);
+        let theirs = apply_from(&salt, &mark, T0 + 10, false);
+        assert!((T0 + 610..T0 + 1_210).contains(&theirs), "{theirs}");
+        let late = T0 + 20 + 1_700;
+        assert!(late >= mark.last_dispute() && late < T0 + 20 + kpf_protocol::thin::P_PRICE, "answered after the period, before P_PRICE");
+        let again = mark.again();
+        assert_eq!(ei::mark_first(&again, late), late);
+        assert_eq!(apply_from(&salt, &again, late, true), late, "its stater's loop applies it at its landing");
+        assert!(apply_from(&salt, &again, late, true) < late + ei::MARK_STANDS_DAA, "before anyone may give it back");
+        let close = st(KIND_POSITION_CLOSE).again();
+        assert_eq!(apply_from(&salt, &close, late, true), late + 600, "a close as before");
     }
 
     /// A merge of two positions with a side behind (the second turned) and a net of the one position, built and taken

@@ -16,6 +16,10 @@
 //! - `a_mark_is_given_back_while_the_reserve_is_called`.
 //! - `the_floor_is_never_touched_at_random`: the model's test on random books.
 //! - `sizes_and_stacks`: the three scripts' bytes and the deepest stack each asked (of 244).
+//! - `p_price_*`: merged with P_PRICE (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE"): a mark's price point
+//!   lapses at P_PRICE, its stater states again no sooner than its time, and the next mark is given back by anyone
+//!   after its grid step; a price answered after the period, which P_PRICE lets come, leaves a mark that stands again
+//!   late, applied or given back from its landing and given back by anyone a grid step after it.
 
 #![allow(dead_code)]
 
@@ -32,10 +36,12 @@ use kpf_protocol::committee::{blake2b, sign_price, Attestation, CommitteeParams,
 use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::either::*;
 use kpf_protocol::either_build::{self as eb, Behind};
-use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
+use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
 use kpf_protocol::reserve::Reserve;
+use kpf_protocol::state::sm8;
+use kpf_protocol::thin::{is_price_point, P_PRICE};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
-use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
+use kpf_protocol::tx::{bv, p2pk_spk, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
 mod stack;
@@ -205,6 +211,31 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 fn output_moved(b: &OBuilt, i: usize, d: i64) -> OBuilt {
     let mut c = b.clone();
     c.tx.outputs[i].value = (c.tx.outputs[i].value as i64 + d) as u64;
+    c
+}
+/// `b` with the argument `i` of input `input` changed to `a`.
+fn with_arg(b: &OBuilt, input: usize, i: usize, a: Arg) -> OBuilt {
+    let mut c = b.clone();
+    match &mut c.plans[input] {
+        OPlan::Contract { args, .. } => args[i] = a,
+        _ => panic!("input {input} is not a script"),
+    }
+    c
+}
+/// The operation at input 1 told that the object is `age` old (its `ageb`, the second argument).
+fn told_age(b: &OBuilt, age: i64) -> OBuilt {
+    with_arg(b, 1, 1, bv(&sm8(age)))
+}
+/// Input `i` spent with the sequence `s` (the age `this.ageDaa` reads).
+fn with_sequence(b: &OBuilt, i: usize, s: u64) -> OBuilt {
+    let mut c = b.clone();
+    c.tx.inputs[i].sequence = s;
+    c
+}
+/// `b` with the lock time `t` (the DAA `tx.daa` reads).
+fn locked_at(b: &OBuilt, t: u64) -> OBuilt {
+    let mut c = b.clone();
+    c.tx.lock_time = t;
     c
 }
 /// The output of `b` paying `key` the most.
@@ -377,23 +408,29 @@ fn disputed(w: &W, s: &Stated, by: &Keypair, point: i64) -> OLive<Pointed> {
 /// `amount` at `x`, stating `asked` of the reserve.
 #[allow(clippy::too_many_arguments)]
 fn forged(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, side: i64, amount: i64, x: i64, asked: Option<i64>, show: bool) -> (OBuilt, Stated) {
+    forged_at(w, pos, r, side, amount, x, T0, asked, show)
+}
+
+/// The same at the time `t0`, whatever the stater's time on `pos` (landed 10 DAA after it).
+#[allow(clippy::too_many_arguments)]
+fn forged_at(w: &W, pos: &OLive<Either>, r: &OLive<Reserve>, side: i64, amount: i64, x: i64, t0: i64, asked: Option<i64>, show: bool) -> (OBuilt, Stated) {
     let p = &pos.s;
     let held = pos.value as i64;
-    let rows = p.x.trace_without_at(&[x], 0, T0);
+    let rows = p.x.trace_without_at(&[x], 0, t0);
     let tk = PosWithdraw { side, amount, rows, skip: 0, leave: None };
-    let on = p.bound(KIND_POSITION_WITHDRAW, side, T0);
+    let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
     let m = on.mark_next(side, amount, &tk.rows, held).expect("the rule's margins");
     let outs = on.mark_outs(&m, &tk.rows[0].h);
     let asked = asked.unwrap_or(m.gain.max(0));
     let stater_key = p.x.key_of(side).unwrap();
     let rh = show.then_some(r.s.held);
     let bond = p.bond_of_end_shown(KIND_POSITION_WITHDRAW, side, m.behind, asked, &stater_key, rh);
-    let st = Statement { position: on.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0: T0, arg: tk.arg(), outs, bond, stater_key, held };
+    let st = Statement { position: on.hash(), dispute_period: p.x.dispute_period, max_delay: p.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond, stater_key, held };
     let who = w.who_of(&stater_key);
     let k = w.k();
     let f = coin(who, k);
     let b = eb::state_behind_shown(&w.lib, pos, &w.script("KpfBiStateBehind"), &st, &tk.said(), m.behind, asked, show.then_some(r), w.payer(who, &f)).expect("built");
-    let live = OLive { s: st, value: pos.value + st.bond as u64, id: pos.id, op: op(k + 1), daa: LANDED };
+    let live = OLive { s: st, value: pos.value + st.bond as u64, id: pos.id, op: op(k + 1), daa: (t0 + 10) as u64 };
     (b, Stated { st: live, tk, m, on, r: None })
 }
 
@@ -808,4 +845,142 @@ fn a_side_in_the_position_takes_out_what_is_above_its_floor() {
     assert_eq!(pos2.value as i64, pos.value as i64 + 20 * KAS - most);
     assert_eq!(r2.s.held, r.s.held - 20 * KAS);
     floors_kept(&r2.s);
+}
+
+// ---------------------------------------------------------------- merged with P_PRICE
+
+/// Merged with P_PRICE (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE"), the lapse. A long 10 at 10 in the
+/// position, B behind R (100 KAS); A marks at 12 to settle (R pays 20). Its price (point 2 of kind 2, a price point) is
+/// disputed by B's key at the last time to dispute, `t0 + 700`. The lapse waits `P_PRICE`: refused at the period and a
+/// DAA before 1,800, and told 1,800 but spent a DAA younger; taken at 1,800, `t0 + 2,500`, the latest a disputed mark
+/// lives unanswered. The position comes back as the mark bound it, A's time `t0 + 2,601` written, both bonds back, R
+/// untouched. A states again no sooner than its time: the rule's mark of `t0 + 2,600` refused by the model and by
+/// `KpfBiStateBehind`, the same mark of `t0 + 2,700` taken. That mark stands and nobody applies it: a stranger gives it
+/// back one grid step after it could first be applied (a DAA sooner refused), paid 0.1 KAS of A's bond, A's time
+/// `t0 + 2,700 + 701`.
+#[test]
+fn p_price_a_mark_lapsed_and_the_next_given_back_by_anyone() {
+    let w = world();
+    let n = 10 * SC;
+    let r0 = open(&w, &w.b, 100 * KAS);
+    let (pos, r) = facing(&w, &w.tpl(), &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    let x = 12 * P10 / 10;
+    let s = mark(&w, &pos, &r.r, SIDE_A, 0, x, T0);
+    let r = s.r.clone().unwrap_or(r.r);
+    let st = s.st.s;
+    assert!(is_price_point(st.kind, 2) && !is_price_point(st.kind, 1) && !is_price_point(st.kind, 0), "point 2 of a mark is its price");
+    let q = OLive { daa: st.last_dispute() as u64, ..disputed(&w, &s, &w.b, 2) };
+    assert_eq!(q.s.lapse_age(), P_PRICE);
+    let latest = st.last_dispute() + q.s.lapse_age();
+    assert_eq!((st.last_dispute(), latest, s.on.x.a_cooldown), (T0 + 700, T0 + 2_500, T0 + 2_601), "the latest lapse 101 DAA before A's time");
+    let f = coin(&w.f, w.k());
+    let l = thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &f)).expect("a lapse");
+    refused("the mark's price point lapsed at the period", &told_age(&l, 600), &w.keys);
+    refused("the mark's price point lapsed a DAA before P_PRICE", &told_age(&l, P_PRICE - 1), &w.keys);
+    refused("told P_PRICE, spent a DAA younger", &with_sequence(&l, 0, (P_PRICE - 1) as u64), &w.keys);
+    let sl = ok("the mark's price point lapsed at P_PRICE", &l, &w.keys);
+    assert_eq!((sl.tx.outputs[0].value, &sl.tx.outputs[0].script_public_key), (pos.value, &hash_spk(&w.lib, &s.on.hash())), "the position as the mark bound it, A's time written");
+    assert!(paid_to(&sl, &xk(&w.a)) >= st.bond && paid_to(&sl, &xk(&w.b)) >= st.bond, "both bonds back");
+    let back = nth(&sl, 0, s.on.clone(), latest as u64);
+    // A states again no sooner than its time.
+    let show = back.s.mark_shows(SIDE_A, x, T0 + 2_700, back.value as i64).is_some();
+    assert!(back.s.marked_by(SIDE_A, 0, x, T0 + 2_600, back.value as i64, Some(&r.s)).is_err(), "the model: A's mark before its time");
+    assert!(back.s.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[x], T0 + 2_600, back.value as i64).is_err(), "the model: A's close before its time");
+    let (early, _) = forged_at(&w, &back, &r, SIDE_A, 0, x, T0 + 2_600, None, show);
+    refused("A's mark of t0 + 2,600, before its time", &early, &w.keys);
+    let (on_time, _) = forged_at(&w, &back, &r, SIDE_A, 0, x, T0 + 2_700, None, show);
+    ok("the same mark of t0 + 2,700, at its time", &on_time, &w.keys);
+    // That mark, stated by the rule, stood; nobody applies it: given back by anyone after its grid step.
+    let s2 = mark(&w, &back, &r, SIDE_A, 0, x, T0 + 2_700);
+    let first = mark_first(&s2.st.s, s2.st.daa as i64);
+    assert_eq!(first, T0 + 2_710 + 600);
+    let script = w.script("KpfBiApplyWithdrawBehind");
+    let f = coin(&w.d, w.k());
+    refused("the next mark given back a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &s2.st, &s2.on, &s2.tk, &script, xk(&w.d), first + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
+    let f = coin(&w.d, w.k());
+    let sg = ok("the next mark given back by a stranger after its grid step", &eb::give_back_mark(&w.lib, &s2.st, &s2.on, &s2.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back"), &w.keys);
+    w.stack_of("KpfBiApplyWithdrawBehind", &sg);
+    let given = mark_given_back(&s2.on, SIDE_A, T0 + 2_700);
+    assert_eq!(given.x.a_cooldown, T0 + 2_700 + 701);
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &given.hash()), "the position given back");
+    assert!(paid_to(&sg, &xk(&w.d)) >= MARK_ENDER_PAY, "the stranger is paid 0.1 KAS of the bond");
+    assert!(paid_to(&sg, &xk(&w.a)) >= s2.st.s.bond - MARK_ENDER_PAY, "A has the rest of its bond");
+}
+
+/// Merged with P_PRICE, an answer after the period. A long 10 at 10 in the position, B behind R; A marks at 12 to settle.
+/// Its price, disputed by B's key 10 DAA after the mark landed, is not lapsed at the period (refused), and the
+/// committee's price note answers it RIGHT 1,700 DAA after the dispute: past the period, which `P_PRICE` lets come. The
+/// mark stands again late, so it may be applied from its landing (`mark_first`; a DAA sooner refused). With R of 100
+/// KAS it is applied whole, the position written with A's time `t0 + 2,601` as the mark stated it, and A states again
+/// no sooner than that (its mark at 13 of `t0 + 2,600` refused, of `t0 + 2,700` taken); with R of 25 KAS the apply gives
+/// the position back at that landing, A's time `t0 + 701`. Not applied, the mark is given back by a stranger one grid
+/// step after its landing (a DAA sooner refused), paid 0.1 KAS of A's bond, A's time `t0 + 701`.
+#[test]
+fn p_price_a_mark_answered_after_the_period_applies_or_is_given_back() {
+    let w = world();
+    let n = 10 * SC;
+    let x = 12 * P10 / 10;
+    let script = w.script("KpfBiApplyWithdrawBehind");
+    for held in [100 * KAS, 25 * KAS] {
+        let r0 = open(&w, &w.b, held);
+        let (pos, r) = facing(&w, &w.tpl(), &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+        let s = mark(&w, &pos, &r.r, SIDE_A, 0, x, T0);
+        let r = s.r.clone().unwrap_or(r.r);
+        let q = disputed(&w, &s, &w.b, 2);
+        let f = coin(&w.f, w.k());
+        let l = thb::point_lapse(&w.lib, &q, &w.script("KpfStmtDisputePoint"), w.payer(&w.f, &f)).expect("a lapse");
+        refused("the mark's price point lapsed at the period", &told_age(&l, 600), &w.keys);
+        // The committee's note answers it RIGHT past the period.
+        let cited = w.cited(x);
+        let f = coin(&w.c, w.k());
+        let (b, right) = eb::answer_price_behind(&w.lib, &q, &s.on, &s.tk, &w.script(eb::price_twin_of(&s.on, 0)), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &f), None).expect("an answer");
+        assert!(right, "the mark's price is the committee's");
+        let sa = ok("the mark's price answered RIGHT after the period", &b, &w.keys);
+        let st = s.st.s.again();
+        assert_eq!(sa.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st.hash()), "the mark stands again");
+        let late = q.daa as i64 + 1_700;
+        assert!(late > q.daa as i64 + 600 && late < q.daa as i64 + P_PRICE && late > s.st.s.last_dispute(), "after the period, before P_PRICE, past the last time to dispute");
+        let again = nth(&sa, 0, st, late as u64);
+        assert_eq!(mark_first(&st, late), late, "standing again late, it may be applied from its landing");
+        // The apply, from its landing.
+        let f = coin(&w.f, w.k());
+        let (ab, ma) = eb::apply_mark_behind(&w.lib, &again, &s.on, &s.tk, &r, &script, w.payer(&w.f, &f)).expect("an apply");
+        assert_eq!(ab.tx.lock_time, late as u64);
+        refused("the mark standing again applied a DAA before its landing", &locked_at(&ab, late as u64 - 1), &w.keys);
+        let sg = ok(if ma.whole { "the mark standing again applied at its landing" } else { "the mark standing again given back by the apply at its landing" }, &ab, &w.keys);
+        w.stack_of("KpfBiApplyWithdrawBehind", &sg);
+        assert_eq!(sg.tx.outputs[2].script_public_key, hash_spk(&w.lib, &ma.reserve.hash()), "R as the model writes it");
+        assert_eq!(paid_to(&sg, &xk(&w.a)), ma.to_stater, "A is paid its bond");
+        if held == 100 * KAS {
+            assert!(ma.whole, "{:?}", ma.why);
+            assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &ma.position.hash()), "the position marked");
+            assert_eq!((ma.position.x.a_cooldown, ma.position.x.legs[0].entry), (T0 + 2_601, x), "A's time as the mark stated it; the leg from 12");
+            assert_eq!(ma.reserve.held, r.s.held - 20 * KAS, "R paid 20");
+            floors_kept(&ma.reserve);
+            let marked = nth(&sg, 0, ma.position.clone(), late as u64);
+            let ra = nth(&sg, 2, ma.reserve, late as u64);
+            let y = 13 * P10 / 10;
+            let show = marked.s.mark_shows(SIDE_A, y, T0 + 2_700, marked.value as i64).is_some();
+            assert!(marked.s.marked_by(SIDE_A, 0, y, T0 + 2_600, marked.value as i64, Some(&ra.s)).is_err(), "the model: A's next mark before its time");
+            let (early, _) = forged_at(&w, &marked, &ra, SIDE_A, 0, y, T0 + 2_600, None, show);
+            refused("A's next mark of t0 + 2,600, before its time", &early, &w.keys);
+            let (on_time, _) = forged_at(&w, &marked, &ra, SIDE_A, 0, y, T0 + 2_700, None, show);
+            ok("A's next mark of t0 + 2,700, at its time", &on_time, &w.keys);
+        } else {
+            assert!(!ma.whole, "R of 25 KAS does not pay it");
+            assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&s.on, SIDE_A, T0).hash()), "the position given back");
+            assert_eq!(ma.position.x.a_cooldown, T0 + 701);
+            assert_eq!(ma.reserve, r.s, "R written again as it was");
+        }
+        // Not applied: given back by anyone one grid step after its landing.
+        let f = coin(&w.d, w.k());
+        refused("the mark standing again given back by a stranger a DAA before its grid step", &eb::give_back_mark_at(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), late + MARK_STANDS_DAA - 1, w.payer(&w.d, &f)).expect("built"), &w.keys);
+        let f = coin(&w.d, w.k());
+        let gb = eb::give_back_mark(&w.lib, &again, &s.on, &s.tk, &script, xk(&w.d), w.payer(&w.d, &f)).expect("a give-back");
+        assert_eq!(gb.tx.lock_time, (late + MARK_STANDS_DAA) as u64);
+        let sg = ok("the mark standing again given back by a stranger after its grid step", &gb, &w.keys);
+        assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &mark_given_back(&s.on, SIDE_A, T0).hash()), "the position given back, A's time t0 + 701");
+        assert!(paid_to(&sg, &xk(&w.d)) >= MARK_ENDER_PAY, "the stranger is paid 0.1 KAS of the bond");
+        assert!(paid_to(&sg, &xk(&w.a)) >= st.bond - MARK_ENDER_PAY, "A has the rest of its bond");
+    }
 }
