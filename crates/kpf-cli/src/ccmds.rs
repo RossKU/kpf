@@ -399,7 +399,8 @@ pub fn committee_roll_cmd(a: &Args) -> R<()> {
         r.s.roll_steps(t).ok_or(format!("the epoch has not ended: it runs to DAA {} (now {t}); nothing to roll", r.s.from + r.s.p.epoch))?
     };
     let (b, r2, tk) = roll(&r, m, &fu, &fk, rate(a)?).map_err(e)?;
-    println!("epoch [{}, {}) with {} epoch tables; total stake {} KAS, a price needs {} KAS of it", tk.from, tk.until, r2.p.epoch_tables, fmt_kas(tk.total as i128), fmt_kas(tk.quorum() as i128));
+    // (The tables serve the new epoch and the one before it: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9.)
+    println!("epoch [{}, {}) with {} epoch tables, which serve signed prices [{}, {}); total stake {} KAS, a price needs {} KAS of it", r2.from, r2.from + r2.p.epoch, r2.p.epoch_tables, tk.from, tk.until, fmt_kas(tk.total as i128), fmt_kas(tk.quorum() as i128));
     finish(a, "committee roll", &b, &keys, net, &mut node)
 }
 

@@ -68,7 +68,7 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   the library: the library's scripts take a price from the committee (`KpfPriceWrite`, `KpfPriceWriteExpiry` and the
   scripts that pay the fees are held to the epoch table's template, its compiled script).
   - `committee/KpfCommittee.sil` holds the stake of the members who sign prices, and writes the epoch
-    tables.
+    tables. A roll writes tables that serve the new epoch and the one before it (`[nf - E, nf + E)`).
   - `committee/KpfEpochTable.sil` is one epoch's copy of the member table, which verifies a signed
     price.
   - `committee/KpfExit.sil` is the stake of a member that left or was outbid, on its way out.

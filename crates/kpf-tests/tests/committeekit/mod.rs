@@ -290,7 +290,8 @@ pub fn roll_outs(l: &LCommittee, m: i64) -> (Committee, EpochTable, Vec<Transact
     let nf = l.s.from + m * p.epoch;
     let mut r = l.s;
     r.from = nf;
-    let t = EpochTable { members: l.s.members, total: l.s.total(), from: nf, until: nf + p.epoch, quorum_bps: p.quorum_bps, spread_bps: p.spread_bps };
+    // (The window is the new epoch and the one before it: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9.)
+    let t = EpochTable { members: l.s.members, total: l.s.total(), from: nf - p.epoch, until: nf + p.epoch, quorum_bps: p.quorum_bps, spread_bps: p.spread_bps };
     let mut outs = vec![out(l.value, committee_spk(&r), bind(0, RID))];
     for _ in 0..p.epoch_tables {
         outs.push(out(p.epoch_table_value as u64, epoch_table_spk(&t), bind(0, RID)));

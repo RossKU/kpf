@@ -386,8 +386,9 @@ fn c2_bounded_a_quiet_time_of_a_quarter_term_or_more_lets_anyone_hold_a_pair_by_
 #[test]
 fn c2_bounded_a_roll_costs_its_roller_the_epoch_tables_and_whoever_retires_them_keeps_them() {
     // Unchanged by decision (review C1, C1-N2), with the epoch tables five times dearer: the roller funds `epoch tables` x
-    // epochTableValue (3 KAS on the fixture, 4 KAS an epoch on the testnet defaults: 1,152 KAS a day), and two epochs later
-    // anyone spends each epoch table to outputs of its own.
+    // epochTableValue (3 KAS on the fixture, 4 KAS an epoch on the testnet defaults: 1,152 KAS a day), and three epochs after
+    // the roll (its window, the new epoch and the one before it, retires a window after its end) anyone spends each epoch
+    // table to outputs of its own.
     let r = committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: kpf_protocol::committee::NO_HOLDS });
     let roll = roll_tx(&r, 1, 6_000, |_| {});
     must("the roll", &roll);
@@ -396,9 +397,9 @@ fn c2_bounded_a_roll_costs_its_roller_the_epoch_tables_and_whoever_retires_them_
     let (_, tk) = r.s.roll(1, 6_000, r.value as i64).unwrap();
     let lt = live(&roll, 1, 6_000, &tk);
     let stranger = keypair(77);
-    let retire = retire_tx(&lt, 8_000, |o| *o = vec![out(KAS1 as u64 - 1_000_000, p2pk_spk(&stranger), None)]);
+    let retire = retire_tx(&lt, 9_000, |o| *o = vec![out(KAS1 as u64 - 1_000_000, p2pk_spk(&stranger), None)]);
     must("a stranger retires an epoch table to its own key", &retire);
-    refused("not before two epochs", &retire_tx(&lt, 7_999, |_| {}), 0);
+    refused("not before three epochs after the roll", &retire_tx(&lt, 8_999, |_| {}), 0);
     let p = CommitteeParams::testnet();
     assert_eq!(p.epoch_tables * p.epoch_table_value * (864_000 / p.epoch), 1_152 * KAS1);
 }

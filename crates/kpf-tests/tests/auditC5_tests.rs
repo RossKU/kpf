@@ -80,13 +80,14 @@ fn c5_holds_a_epoch_table_or_an_exit_dressed_as_a_slash_passes_the_charge_and_fa
     must("the slash", &good);
     let ss = good.0.inputs[0].signature_script.clone();
     let committee_len = CObj::Committee(l.s).redeem().len();
-    assert_eq!((committee_len, ss.len(), ss[0], ss[310]), (17_417, 318 + committee_len, 0x08, 0x04));
+    assert_eq!((committee_len, ss.len(), ss[0], ss[310]), (17_421, 318 + committee_len, 0x08, 0x04));
     let tag = ss[310..315].to_vec();
 
     // An epoch table of the committee retires beside the charge, dressed as the committee's slash.
     let (_, tk, _) = roll_outs(&committee(&Committee { p: rparams(), from: 5_000, members: table(TOP3), holds: NO_HOLDS }), 1);
     let lt = epoch_table(&tk);
-    let plain = build_ext(&[epoch_table_in(&lt, "retire", vec![]), charge_in(&ch, 0), exec_in(60)], vec![change(1)], 8_000, &[]);
+    // (The roll to 6,000's tables retire at 9,000: their window is [5,000, 7,000).)
+    let plain = build_ext(&[epoch_table_in(&lt, "retire", vec![]), charge_in(&ch, 0), exec_in(60)], vec![change(1)], 9_000, &[]);
     let v = verdicts(&plain);
     assert!(v[0].starts_with("Ok") && v[1].starts_with("Err"), "a retire as it is: the epoch table passes, the charge does not: {v:?}");
     let mut t = plain.clone();

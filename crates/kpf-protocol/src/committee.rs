@@ -725,7 +725,7 @@ impl Committee {
     }
 
     /// `KpfCommittee.roll` at a lock time of `lock`, from a committee UTXO of `value`: the committee and the epoch table it writes
-    /// `epoch tables` copies of.
+    /// `epoch tables` copies of, whose window is the new epoch and the one before it.
     pub fn roll(&self, m: i64, lock: i64, value: i64) -> std::result::Result<(Committee, EpochTable), Refusal> {
         self.p.check()?;
         chk(m >= 1 && m <= ROLL_MAX, "m out of range")?;
@@ -738,7 +738,9 @@ impl Committee {
         chk(total <= value, "the committee's value does not back its members")?;
         let mut r = *self;
         r.from = nf;
-        Ok((r, EpochTable { members: self.members, total, from: nf, until: nf + self.p.epoch, quorum_bps: self.p.quorum_bps, spread_bps: self.p.spread_bps }))
+        // (The window reaches one epoch back, [nf - E, nf + E): a roll that jumps past a time's epoch still serves it.
+        // docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back".)
+        Ok((r, EpochTable { members: self.members, total, from: nf - self.p.epoch, until: nf + self.p.epoch, quorum_bps: self.p.quorum_bps, spread_bps: self.p.spread_bps }))
     }
 }
 
