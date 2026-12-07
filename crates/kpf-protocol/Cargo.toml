@@ -550,3 +550,7 @@ path = "tests/post_engine.rs"
 [[test]]
 name = "auditPP_price_lapse"
 path = "tests/auditPP_price_lapse.rs"
+
+[[test]]
+name = "auditIR13_roll_back"
+path = "tests/auditIR13_roll_back.rs"
