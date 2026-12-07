@@ -574,3 +574,7 @@ path = "tests/auditIR13_roll_back.rs"
 [[test]]
 name = "auditIR14_exit"
 path = "tests/auditIR14_exit.rs"
+
+[[test]]
+name = "auditM2_fee_mark"
+path = "tests/auditM2_fee_mark.rs"

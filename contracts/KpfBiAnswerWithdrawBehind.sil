@@ -3,7 +3,7 @@ pragma silverscript ^0.1.0;
 // KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2, a
 // withdrawal of the whole) on a position of 249 bytes, one side in the
 // position and the other behind its reserve. The end is right when the
-// position has one leg under no flag of a holding fee and holds its margins
+// position has one leg, with a holding fee or without, and holds its margins
 // and a least, the last row's chain is its leg's, the stater is the side's
 // key, the amount is nothing or a payment (nothing for a side behind, and
 // nothing only of a side that won at least the least gain), no margin falls
@@ -24,7 +24,7 @@ pragma silverscript ^0.1.0;
 // State: a change with a point disputed (KpfStmtDisputePoint). The position it
 // binds has the stater's time written (KpfBiStateBehind).
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-MARK-LIVE.md, 3.4.
+// Design: docs/DESIGN-MARK-LIVE.md, 3.4 and 3.8.
 contract KpfBiAnswerWithdrawBehind(int init_version) {
     int version = init_version;
 
@@ -192,8 +192,8 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
 
         // The trace. It is one row of 112 bytes, whose chain is the position's
         // one leg. Neither side's notional is below zero; the count is one
-        // leg, marked or not, under no flag of a holding fee; the mark names
-        // no leg.
+        // leg, marked or not, with a holding fee or without (its fee to t0 is
+        // in the row's gain); the mark names no leg.
         int ok = 1;
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
@@ -206,8 +206,7 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
-        int count = int(byte[8](mv.slice(157, 165))) % 10000;
-        if (count != 1 && count != 1001) { ok = 0; }
+        if (int(byte[8](mv.slice(157, 165))) % 1000 != 1) { ok = 0; }
         if (int(byte[8](said.slice(16, 24))) != 0) { ok = 0; }
         if (side != SIDE_A) {
             if (side != SIDE_B) { ok = 0; side = SIDE_B; }
@@ -280,7 +279,7 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         }
 
         // The outputs. `outs` is exactly the position with its leg at the
-        // price stated (the row's second chain), the margin of the side in the
+        // price stated and its fee's clock moved (the row's second chain), the margin of the side in the
         // position moved by its gain and less the amount where it states, the
         // rest as it is bound, the stater's time among it and the other side's
         // raised, holding what it held with the gain and less the amount (flag

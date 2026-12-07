@@ -1938,15 +1938,17 @@ impl Either {
         }
     }
 
-    /// Whether a mark of step 1 is of this position: one leg, under no flag of a holding fee, one side behind.
+    /// Whether a mark of steps 1 and 2 is of this position: one leg, with a holding fee or without (step 2,
+    /// docs/DESIGN-MARK-LIVE.md 3.8), one side behind.
     pub fn markable(&self) -> bool {
-        let c = self.x.count % K_A;
-        self.x.legs.len() == 1 && (c == 1 || c == 1 + MARK) && self.mark_sides().is_some()
+        self.x.legs.len() == 1 && self.x.count % MARK == 1 && self.mark_sides().is_some()
     }
 
     /// What a mark by `side` taking out `amount` with the trace `rows` writes, `self` as the statement binds it (its
-    /// stater's time written), the position holding `held` (`KpfBiStateBehind`'s outputs of kind 2). `None` where it is
-    /// no mark of step 1 or a margin would fall below nothing.
+    /// stater's time written), the position holding `held` (`KpfBiStateBehind`'s outputs of kind 2). A leg with a
+    /// holding fee has its fee to the mark's time in the row's gain, and its clock moved by the whole ticks counted (the
+    /// row's second chain; the time is the one the stater's time written tells). `None` where it is no mark of one leg
+    /// with one side behind or a margin would fall below nothing.
     pub fn mark_next(&self, side: i64, amount: i64, rows: &[Row], held: i64) -> Option<Marked> {
         if !self.markable() || rows.len() != 1 {
             return None;
@@ -1963,6 +1965,9 @@ impl Either {
         }
         let mut next = self.clone();
         next.x.legs = vec![XLeg { entry: last.a, ..self.x.legs[0] }];
+        if let Some(f) = self.x.fee_of(0) {
+            next.x.fees = vec![Some(f.paid_to(&self.x.legs[0], self.x.stated_t0(side)).1)];
+        }
         // (D, docs/DESIGN-EXIT-ONE.md 2.2: the other side's time raised from the mark's time, which the stater's time
         // written in this position, as the mark binds it, tells.)
         next.x = next.x.raised(3 - side, self.x.stated_t0(side));
@@ -1982,8 +1987,8 @@ impl Either {
         Outs::mark_of(to, m.value)
     }
 
-    /// `KpfBiStateBehind`'s refusals of a mark (kind 2) on this position (`None`: taken). Of step 1 alone
-    /// (docs/DESIGN-MARK-LIVE.md, 3.3; review IR11-5): one leg, under no flag of a holding fee, one side behind;
+    /// `KpfBiStateBehind`'s refusals of a mark (kind 2) on this position (`None`: taken). Of steps 1 and 2
+    /// (docs/DESIGN-MARK-LIVE.md, 3.3 and 3.8; review IR11-5): one leg, with a holding fee or without, one side behind;
     /// `ns` the side behind and `asked` the gain of the side in the position where it won, nothing otherwise.
     #[allow(clippy::too_many_arguments)]
     fn mark_refusal(&self, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>) -> Option<&'static str> {
@@ -2008,9 +2013,8 @@ impl Either {
         if self.x.legs.len() != 1 || tk.rows.len() != 1 || tk.skip != 0 || tk.leave.is_some() {
             return Some("a mark of several legs is not built (docs/DESIGN-MARK-LIVE.md, 3.8): a mark of one leg shows one row and names no leg");
         }
-        let c = self.x.count % K_A;
-        if c != 1 && c != 1 + MARK {
-            return Some("a mark of a position under the flag of a holding fee is not built (docs/DESIGN-MARK-LIVE.md, 3.8)");
+        if self.x.count % MARK != 1 {
+            return Some("a mark is of a position of one leg, as its count says");
         }
         let Some((_, q)) = self.mark_sides() else { return Some("a mark of a position with both sides behind is not built (cell c, docs/DESIGN-MARK-LIVE.md, 7)") };
         if ns != q {
@@ -2046,7 +2050,7 @@ impl Either {
         let rows = self.x.trace_without_at(&[a], 0, t0);
         let tk = PosWithdraw { side, amount, rows, skip: 0, leave: None };
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
-        let m = b.mark_next(side, amount, &tk.rows, held).ok_or_else(|| Error::Invalid(if self.markable() { "no margin of a side in the position falls below nothing".into() } else { "a mark of step 1 is of one leg, under no flag of a holding fee, with one side behind (docs/DESIGN-MARK-LIVE.md, \"As built, step 1\")".into() }))?;
+        let m = b.mark_next(side, amount, &tk.rows, held).ok_or_else(|| Error::Invalid(if self.markable() { "no margin of a side in the position falls below nothing".into() } else { "a mark is of one leg, with one side behind (docs/DESIGN-MARK-LIVE.md, \"As built, step 1\" and \"As built, step 2: fee legs\")".into() }))?;
         let outs = b.mark_outs(&m, &tk.rows[0].h);
         let asked = m.gain.max(0);
         if let Some(why) = self.state_refusal(KIND_POSITION_WITHDRAW, t0, &tk, &outs, m.behind, asked, &stater_key, held, shown) {
@@ -2099,9 +2103,8 @@ impl Either {
     /// (`self`, the stater's time written), holding `held` when stated.
     pub fn mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         let Some((p, q)) = self.mark_sides() else { return false };
-        let c = self.x.count % K_A;
         let side = tk.side;
-        if tk.rows.len() != 1 || (c != 1 && c != 1 + MARK) || tk.skip != 0 || (side != SIDE_A && side != SIDE_B) {
+        if tk.rows.len() != 1 || self.x.count % MARK != 1 || tk.skip != 0 || (side != SIDE_A && side != SIDE_B) {
             return false;
         }
         let row = tk.rows[0];
@@ -2169,20 +2172,33 @@ pub fn mark_given_back(bound: &Either, side: i64, t0: i64) -> Either {
 /// every floor kept, what it owes and free the same move for every other row it keeps, of either side, and for the rest
 /// of the leg's own row on the leg's side (review IR11-2).
 pub fn mark_test(rs: &Reserve, q: i64, l: &XLeg, r: usize, e2: i64, ga: i64, h: &[u8; 32]) -> std::result::Result<(Reserve, i64), &'static str> {
+    mark_test_fee(rs, q, l, None, 0, r, e2, ga, h)
+}
+
+/// `mark_test` of a leg with the holding fee `f` (none: `mark_test`) marked at `t0` (docs/DESIGN-MARK-LIVE.md 3.8,
+/// "As built, step 2: fee legs"): A's gain is the leg's by the price and its fee to `t0` (`HoldingFee::a_gain`), the
+/// row's second chain the leg at its new entry with its clock moved by the whole ticks counted. The reserve's held moves
+/// by its side's whole gain, its basis by its gain by the price alone (its entries and its floors as `mark_test`'s, the
+/// fee's bound kept), so that its equity moves by the fee alone. The test of the other rows asks the same price move of
+/// them, where the reserve pays: a fee is no move of the other rows, each of which holds its own fee's bound in the
+/// floors. What it returns is the reserve after and its side's whole gain.
+#[allow(clippy::too_many_arguments)]
+pub fn mark_test_fee(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, ga: i64, h: &[u8; 32]) -> std::result::Result<(Reserve, i64), &'static str> {
     if r >= RESERVE_ROWS || rs.rows[r].head() != RowHead::of(l) {
         return Err("the leg is not in the reserve's row shown");
     }
     let (we, wp) = (worth(l.size, l.entry, l.scale), worth(l.size, e2, l.scale));
-    let mut gq = wp - we;
+    let mut ga_price = wp - we;
     if l.dir != LONG {
-        gq = -gq;
+        ga_price = -ga_price;
     }
-    if q == SIDE_B {
-        gq = -gq;
-    }
-    let ga_leg = if q == SIDE_A { gq } else { -gq };
-    if e2 <= 0 || ga != ga_leg || *h != root_of(&XLeg { entry: e2, ..*l }) {
-        return Err("the row does not state the leg's move at its price and the leg at its new entry");
+    let (ga_fee, next) = match f {
+        Some(f) => (f.a_gain(l, t0), fee_leg_bytes(&XLeg { entry: e2, ..*l }, Some(&f.paid_to(l, t0).1))),
+        None => (0, leg_bytes(&XLeg { entry: e2, ..*l })),
+    };
+    let (gp, gq) = if q == SIDE_A { (ga_price, ga_price + ga_fee) } else { (-ga_price, -(ga_price + ga_fee)) };
+    if e2 <= 0 || ga != ga_price + ga_fee || *h != blake2b(&[&[0u8; 32][..], &next].concat()) {
+        return Err("the row does not state the leg's move at its price, its fee to the mark's time, and the leg at its new entry and clock");
     }
     if rs.called != 0 {
         return Err("the reserve is called: a mark is given back, and the side closes");
@@ -2195,7 +2211,7 @@ pub fn mark_test(rs: &Reserve, q: i64, l: &XLeg, r: usize, e2: i64, ga: i64, h: 
     if free < 0 {
         return Err("the reserve would not hold what it owes and its floors, the leg's at its new entry: a mark never takes a floor");
     }
-    if gq < 0 {
+    if gq < 0 && gp < 0 {
         let u = units_as(q, l);
         let mut x: i64 = 0;
         for (i, row) in rs.rows.iter().enumerate().take(RESERVE_ROWS) {
@@ -2213,7 +2229,7 @@ pub fn mark_test(rs: &Reserve, q: i64, l: &XLeg, r: usize, e2: i64, ga: i64, h: 
             }
         }
         let k = (we + 1).max(x) / 3_000_000_000 + 1;
-        let (a3, s3, pg) = (x / k, we / k + 1, -gq);
+        let (a3, s3, pg) = (x / k, we / k + 1, -gp);
         if a3 > 0 && (pg / s3 > free / a3 || (pg / s3).saturating_mul(a3).saturating_add(((pg % s3) * a3) / s3) > free) {
             return Err("the reserve would not hold free the same move for every other row it keeps, of either side (docs/DESIGN-MARK-LIVE.md, 3.5; review IR11-2): a mark pays from free coins only, and the side closes");
         }
@@ -2222,7 +2238,7 @@ pub fn mark_test(rs: &Reserve, q: i64, l: &XLeg, r: usize, e2: i64, ga: i64, h: 
     let ent = s.rows[r].entered + wp - we;
     s.rows[r].entered = ent.max(0);
     s.held += gq;
-    s.basis += gq;
+    s.basis += gp;
     Ok((s.with_floors(fl), gq))
 }
 
@@ -2239,7 +2255,7 @@ pub fn mark_applied(bound: &Either, tk: &PosWithdraw, st: &Statement, rs: &Reser
     let l = bound.x.legs[0];
     let r = rs.rows.iter().take(RESERVE_ROWS).position(|x| x.head() == RowHead::of(&l)).ok_or_else(|| Error::Invalid("the leg is in no row of the reserve".into()))?;
     let row = tk.rows[0];
-    match mark_test(rs, q, &l, r, row.a, row.gain, &row.h) {
+    match mark_test_fee(rs, q, &l, bound.x.fee_of(0).as_ref(), st.t0, r, row.a, row.gain, &row.h) {
         Ok((after, gq)) => {
             let m = bound.mark_next(tk.side, tk.amount, &tk.rows, st.held).ok_or_else(|| Error::Invalid("the mark's margins".into()))?;
             Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: r, moved: gq, to_stater: tk.amount + st.bond })
