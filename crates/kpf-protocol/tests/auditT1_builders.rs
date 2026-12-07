@@ -14823,8 +14823,10 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     // (3 December 2026, a late statement on a bilateral position gives nine tenths back, the position it binds shown:
     // KpfStmtVoid 940 from 855; and its twentieth paid to the other side, not burned: 1,000. Review T35's rule, 0.1 KAS
     // to whoever ends it and a quarter of the rest to the other side's margin in the position written again: 1,145.
-    // Docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a bilateral position gives most of its bond back".)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 1145), ("KpfBackedOpenLeg", 3342), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8139), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_665), ("KpfStmtDisputePoint", 2763), ("KpfBackedAnswerSplit", 2716)]);
+    // Docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a bilateral position gives most of its bond back".
+    // 7 December 2026, branch par/script: the same refund for a position of 249 bytes shown, its burn where no side in
+    // the position takes the quarter: 1,643. Docs/DESIGN-IR-CORRECTIONS.md, "As built, the script's open items".)
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 1643), ("KpfBackedOpenLeg", 3342), ("KpfStmtState", 2023), ("KpfBackedAnswerRow", 8139), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_665), ("KpfStmtDisputePoint", 2763), ("KpfBackedAnswerSplit", 2716)]);
 }
 
 // ================================================================================================================

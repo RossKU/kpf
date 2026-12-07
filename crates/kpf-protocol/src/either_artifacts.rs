@@ -10,9 +10,9 @@
 //! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,517,
 //! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 6,793,
 //! `KpfBiMergeHoldingFeeBehind` 3,111, `KpfBiNetHoldingFeeBehind` 4,547; of a hand-over and an offered side
-//! `KpfResTakeHandOver` 3,368, `KpfBiHandOverBehind` 1,710, `KpfOfferTakeBehind` 2,033; of a called reserve
+//! `KpfResTakeHandOver` 3,368, `KpfBiHandOverBehind` 3,003, `KpfOfferTakeBehind` 3,334; of a called reserve
 //! `KpfResCallPayBilateral` 2,181. Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them, and
-//! rebuild C ("As built, rebuild C") twelve.
+//! rebuild C ("As built, rebuild C") twelve; branch par/script ("As built, the script's open items") two.
 //! `either_engine.rs` holds them to these numbers.
 
 use std::collections::BTreeMap;

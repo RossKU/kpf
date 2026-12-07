@@ -149,14 +149,16 @@ fn t35_1_the_loop_voids_at_the_relay_floor() {
     let sg = sign_floor(&args(&["x"]), built, &keys, "a void").unwrap();
     let b_gets = sg.tx.outputs.iter().filter(|o| o.script_public_key == p2pk_spk(&xk(&b))).map(|o| o.value as i64).sum::<i64>() - 1_000 * KAS as i64;
     println!("T35-1 at the tool: the loop pays {} sompi of fee ({} grams of compute, {} a block counts), B nets {} sompi", sg.fee, sg.mass.compute, sg.mass.priority_mass, b_gets);
-    assert_eq!(sg.fee, sg.mass.compute * MIN_FEE_RATE, "the relay floor of the compute mass");
+    // (The relay floor of the fee mass, the greater of the compute mass and the transient mass normalized: since branch
+    // par/script the void's script is 498 bytes longer, and its transient mass is the greater.)
+    assert_eq!(sg.fee, sg.mass.fee_mass * MIN_FEE_RATE, "the relay floor of the fee mass");
     assert_eq!(b_gets, 10_000_000 - 200_000 - sg.fee as i64, "B nets its 0.1 KAS less the copy's fee and the network's");
     assert!(b_gets > 9_000_000);
     assert_eq!(sg.tx.outputs[0].value, 20 * KAS + 2_500_000, "A's quarter in the position (B's margin)");
     // --fee-rate 300: 300 of the compute mass.
     let built = stated_void_shown(&lib, &lv, &shown, &void, xk(&b), Payer { funds: &[coin(xk(&b), 4)], change_to: xk(&b), rate: 300 }).unwrap();
     let sg3 = sign_floor(&args(&["x", "--fee-rate", "300"]), built, &keys, "a void").unwrap();
-    assert_eq!(sg3.fee, sg3.mass.compute * 300);
+    assert_eq!(sg3.fee, sg3.mass.fee_mass * 300);
 }
 
 /// T35-4, turned round (it was `t35_4_defect_one_log_judges_every_market`: one log without `MARKET=` judged the second

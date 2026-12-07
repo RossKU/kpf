@@ -74,7 +74,8 @@ kept is a party whose role is to clear for others.
   it; beyond them a note that asks more than that reserve holds free pays nothing and calls it). A side is handed over or offered and taken (the side that stays signing
   wherever the side's backing changes, or the plain form: the leaver closes, the newcomer enters) in the four
   cells of leaver and newcomer (a newcomer behind only where the side that stays took a side behind, and of a
-  position of one leg; a leaver behind paid into its reserve). A reserve that cannot pay in full is called by the
+  position of one leg; a leaver behind paid into its reserve, which is shown and holds what its owner's withdrawal
+  keeps, else the plain form). A reserve that cannot pay in full is called by the
   note it cannot pay, or, of one leg, by the note whose own move asks more of the rest of its row on that side than
   the reserve then holds free (no price is said for a whole reserve), its positions ended one by one at their own
   prices (by either side, or once it is called by anyone, the reserve shown; anyone's close judged for whoever states

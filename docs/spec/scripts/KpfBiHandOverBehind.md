@@ -22,8 +22,26 @@ the newcomer enters at the market. RE-3: a newcomer behind only where the side t
 the count), and only of a position of one leg; no script takes 183 bytes and writes 249. RE-5: a leaver behind is paid
 into its reserve by its note, never to its key.
 
-**Unsafe, said.** The side that stays signs a backing measured at the leg's entry (the tool shows the market beside it);
-a leaver and a newcomer that collude pay the leaver's key beside the transaction; a fee owed so far goes with the leg.
+**A leaver behind shows its reserve** (branch par/script, 7 December 2026: `docs/ECONOMICS-AS-BUILT.md`, N8 (b);
+`docs/DESIGN-IR-CORRECTIONS.md`, "As built, the script's open items"). What the newcomer pays the leaver beside the
+transaction no script sees, and as built it took the side's worth at the market from the leaver's reserve's other
+counterparties: a winning leg left the reserve with nothing paid into it. So the leaver's reserve is shown (`res`, its
+terms, rows, ledger and moving part, 750 bytes; at the second place of `who` in a hand-over, the third in a taking),
+under the position's id, its own id the side's, and written again as it was, the id's third output (position, the
+leaver's note, the reserve, then a newcomer's reserve, which its take writes last). It owes nothing (76..84), it is not
+called (130..138), and it holds (67..75) what its owner's withdrawal keeps (`KpfResWithdrawBilateral`'s loop): its
+basis, the entries of its long legs and the bounds of the fees it pays, and each row's short units worth at the market's
+limit, the side's own legs among them. What leaves to the leaver's key beside the transaction is then free coins of
+the reserve, as a withdrawal would be. Otherwise the plain form serves: the leaver closes, its note pays its reserve,
+and the newcomer enters. The counts are `1 + nb + lb` inputs and `1 + 2 lb + nb` outputs of the id. A leaver in the
+position shows nothing (`res` empty; `who` repeats the position, or the note in a taking).
 
-**Sizes and stack.** `KpfBiHandOverBehind` 1,710 bytes, 93 of 244; `KpfOfferTakeBehind` 2,033, 119. A hand-over to a
-newcomer behind: 7,553 bytes; a taking by a newcomer behind of a side behind: 8,152.
+**Unsafe, said.** The side that stays signs a backing measured at the leg's entry (the tool shows the market beside it);
+a leaver behind and a newcomer pay what they like beside the transaction, but only out of a reserve that keeps every
+leg's worst case (a short side behind is not handed over where the market's limit is the price cap); a fee owed so far
+goes with the leg.
+
+**Sizes and stack.** `KpfBiHandOverBehind` 3,003 bytes (1,710 before the leaver's reserve shown), 123 of 244
+(93); `KpfOfferTakeBehind` 3,334 (2,033), 148 (119). A hand-over to a newcomer behind: 7,553 bytes; of a side
+behind, its reserve shown, to a newcomer behind: 11,034 bytes, compute mass 19,614; a taking of the same: 11,602 bytes,
+compute mass 19,282 (8,152 bytes before).

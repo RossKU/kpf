@@ -575,8 +575,10 @@ fn a_hand_over_read_and_a_note_that_waits() {
     first.push(tx_in(&dd));
     ch.block(31_000, first);
     assert_eq!(files(&ch.dir, "either-reserve").len(), 2, "both reserves after their takes");
-    // A hands side A to D in the position; B, the side that stays, signs.
-    let (dd, out) = h.build(&a, &["position", "hand-over", "--position", &ch.one("either-position"), "--side", "a", "--to", &d, "--margin", "20", "--paid", "3", "--key", &d, "--key", &b, "--script", &s(&h, "KpfBiHandOverBehind")]);
+    // A hands side A to D in the position; B, the side that stays, signs. A's reserve is shown (it keeps the long's
+    // entry, 100 KAS of its 300).
+    let ra_now = files(&ch.dir, "either-reserve").into_iter().find(|f| read(f)["sid"] == read(&ra)["sid"]).expect("A's reserve after its take");
+    let (dd, out) = h.build(&a, &["position", "hand-over", "--position", &ch.one("either-position"), "--side", "a", "--to", &d, "--margin", "20", "--paid", "3", "--key", &d, "--key", &b, "--leaver-reserve", &ra_now, "--script", &s(&h, "KpfBiHandOverBehind")]);
     assert!(out.contains("THE SIDE THAT STAYS SIGNS"), "{out}");
     ch.block(31_100, vec![tx_in(&dd)]);
     let shown = h.ok(&["show", "--object", &ch.one("either-position")]);
@@ -929,8 +931,9 @@ fn the_loop_writes_the_committees_price_note_for_a_disputed_price() {
 }
 
 /// Review IR1-3, the loop's part: a statement on a position of 249 bytes that landed beyond its max delay is voided by
-/// the loop that holds the position (never applied, never disputed: no script takes either), its stake lost, half to
-/// the funder; the position again. B's close of the time 31,000 lands at 31,200 (its max delay 100); A's delegate's
+/// the loop that holds the position (never applied, never disputed: no script takes either): before its stater may
+/// state again, 0.1 KAS to the funder, a quarter of the rest of B's bond burned (A is behind its reserve), the rest
+/// back to B (branch par/script, item 13); the position again. B's close of the time 31,000 lands at 31,200 (its max delay 100); A's delegate's
 /// round at 31,210 voids it.
 #[test]
 fn the_loop_voids_a_late_close() {

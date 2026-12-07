@@ -1146,3 +1146,163 @@ passed, 0 failed: the tool's 1,424 and the ten new of `auditIR4_rebuildB` (`kpf-
 `kpf-tests` 159, `kpf-artifacts` 2). `kpf-artifacts check`: the pinned artifacts match a fresh compile. `--features
 legacy` was not run (it did not compile at `b47a42d` either). No node was used.
 
+---
+
+## As built, the script's open items (7 December 2026, branch par/script)
+
+**The answer in one line.** Of the script-level items of `docs/ECONOMICS-AS-BUILT.md` ("After the corrections", D,
+"What is still open"), item 13 is built for the 249-byte form and left, with its numbers, for the 183-byte form at a
+market of 1 % maintenance; item 10 is closed; item 15 is bounded and told, not closed. Three scripts changed
+(`KpfStmtVoid` of the default library, `KpfBiHandOverBehind` and `KpfOfferTakeBehind` of the 249-byte form); no other
+script, and none of the scripts this branch was asked to leave (`KpfResApplyLeft*Bilateral`, `KpfBiStateBehind`,
+`KpfBiStateLegsBehind`, the loop's dispute code). Nothing was sent to a node.
+
+**What changed, and where.**
+
+- **Item 13 (N10), late statements** (`KpfStmtVoid`). A statement that lands late on a position of 249 bytes, before
+  its stater may state again, is shown in 282 bytes (`EI_SHOWN`) and has the refund the 183-byte form had alone:
+  whoever ends it 0.1 KAS (`ENDER_PAY`), a quarter of the rest of the stake to the other side's margin where that side
+  is in the position, the stater the rest. Two rules are new. (a) A side's own stake on 249 bytes is no more than the
+  bond the position asks of that side: twice the greater of the lesser margin and the counter margin asked of it, at
+  the bond rate, a note's least at the least (`KpfBiStateBehind`'s rule without E2's ask). What the bond holds above
+  it, staked on what its note asks of another's reserve, comes back: a late statement is applied and answered by
+  nobody, so nothing it says was at stake. Anyone's close counts its whole stake: its void writes the side's time, so
+  it holds that side for everybody, the claimants' closes too, for 2,601 DAA. (b) Where no side in the position takes
+  the quarter (the other side behind a reserve, or a stater of neither side), it is burned, 0.1 KAS at the least and
+  no more than what is left of the stake; nothing goes to a key a side behind keeps its gains out of (RE-5). On 183
+  bytes nothing changes. Model: `thin::EITHER_SHOWN`, `void_stater_side`, `void_base`, `void_credit_at`,
+  `Statement::void_burns`, `void_split_shown`, `void_shown_after`, `void_position` (both forms); `Either::shown`,
+  `Either::voided`. Builder: `thin_build::stated_void_shown` writes the burn's layout (the stater two before the last,
+  the burn before it, the ender last or the funder's change). Tool, the lines that follow the void: the chain reader's
+  candidate after a void is `Either::voided`; `statement void` of this form and the loop's `void_late` say the rule
+  (`void_told`) and record the position the void writes.
+- **Item 10 (N8 b), a hand-over paid beside the transaction** (`KpfBiHandOverBehind`, `KpfOfferTakeBehind`). A leaver
+  behind shows its reserve (`res`: its terms, rows, ledger and moving part, 750 bytes; the second place of the
+  hand-over, the third of the taking), the id's third output written again as it was. The reserve must be the side's
+  own (its id at 138..171), owe nothing (76..84), not be called (130..138), and hold (67..75) what its owner's
+  withdrawal keeps: its basis and each row's short units worth at the market's limit, the side's own legs still in its
+  rows (`KpfResWithdrawBilateral`'s rule, the same loop). Then whatever the newcomer pays the leaver beside the
+  transaction is the reserve's free coins, as a withdrawal would be, and no other side the reserve backs is short for
+  it. The counts are `1 + nb + lb` inputs and `1 + 2 lb + nb` outputs of the id. `KpfResTakeHandOver` is unchanged.
+  Model: `either::leaver_lets_go`. Builders: `hand_over_behind`, `hand_over_behind_as` and `offer_take_behind` take
+  the leaver's reserve (`leaver`), the last input of the id; `either_build::leaver_shown`. Tool: `position hand-over`
+  and `offer take` of this form take `--leaver-reserve R` where the leaving side is behind (refused without it, with
+  the plain form said), record the reserve written again, and the chain reader rebuilds it as it was where its folder
+  holds it; the help and the limits told say the rule.
+- **Item 15 (IR4-1's rest), rings of three or more called reserves**: bounded and told, no script changed. A ring
+  stands only while no claim's part reaches a note's least (anyone pays a part of 0.2 KAS or more), and what a called
+  reserve with empty rows holds is the sum of its open claims' parts and the later shares of claims already ended. So
+  a stuck ring keeps under 0.2 KAS of part a claim of the ring and each claim's own 0.2 KAS, beside those later
+  shares, which are its owner's at a call's end as built; a claim to a key is ended by its key with its part. Closing
+  a ring by the script asks each of its reserves and claims shown (six objects for three: two copies at once, since
+  `who` names three) and each owner's count held to the claim before it: left.
+  `docs/spec/scripts/KpfResCallPayBilateral.md` and `forms.md` say the bound; the limits told say it.
+
+**Sizes and stacks (m)** (`contracts/artifacts/manifest.json`, `contracts/artifacts/either/manifest.json`; the deepest
+stack of the script's own input, printed by `par_script.rs`).
+
+| Script | Bytes before | Bytes after | Deepest stack of 244 |
+|---|---|---|---|
+| `KpfStmtVoid` | 1,145 | 1,643 | 92, a late void, 282 bytes shown, the cut burned |
+| `KpfBiHandOverBehind` | 1,710 | 3,003 | 123 (93), a leaver behind, its reserve shown, a newcomer behind |
+| `KpfOfferTakeBehind` | 2,033 | 3,334 | 148 (119), the same of a taking |
+
+The keep's loop over four rows, unrolled, is most of the 1,293 and 1,301 bytes the two hand-overs grew. A transaction
+that hands a side behind, its reserve shown, to a newcomer behind is 11,034 bytes, compute mass 19,614; a taking of
+the same, 11,602 bytes and 19,282 (before: a hand-over of a side in the position to a newcomer behind, 7,553 bytes; a
+taking of a side behind by a newcomer behind, 8,152). Each is a fifth of a standard transaction's 100,000 of compute
+mass. The late void of 282 bytes shown that burns its cut is 3,075 bytes. `kpf-artifacts check`: the pinned artifacts
+match a fresh compile. The default manifest's digest is `707bed68...ef3472beb` (`31565097...` before,
+`either_engine::built_scripts_unchanged`); the either manifest's `331e3bbf...4df6a2`; the bilateral manifest's is
+unchanged (`261e59ce...`). **The libraries**: the default library and a library of a bilateral registry hold new
+addresses for the changed scripts; their genesis counts outputs, not bytes, so its sizes and masses are as before
+(`auditT39_either::library_genesis_masses`: 132 copies, 11,750 bytes, storage mass 439,960 at 12 KAS a copy). A
+library written before holds the scripts as they were; none was sent to a node.
+
+**What was chosen, and why.**
+
+1. **The stake that prices lateness, not the bond.** T35-10 priced a deliberate late statement against its own
+   liquidation by a quarter of the stake. E2 made a 249-byte close stake twice its ask at the bond rate, a fifth of
+   its gain, which has nothing to do with the hold a late statement buys. So a side's own stake counts at the
+   position's bond of that side, which is at least twice the maintenance at the bond rate (the counter margin asked of
+   a side is never below the maintenance). An honest close of P249-1 that lands late now loses 0.325 KAS of its 6 KAS
+   bond (0.1 to the ender, 0.225 burned), where it lost all 6 (3 to the ender, 3 burned):
+   `n10_a_late_close_of_249_bytes_keeps_what_it_staked_on_its_ask`.
+2. **A liar's lateness on 249 bytes.** Ended by its own key it keeps the ender's 0.1 and loses the cut: at the
+   testnet's terms 0.225 KAS on 100 KAS of notional, 1.41 to 1.74 times what 10 to 20 s of a held liquidation are
+   worth (T35-10: 0.129 to 0.160 KAS at 0.5 %):
+   `n10_a_late_statement_against_ones_own_liquidation_costs_more_than_it_holds_off`. The cut scales with the base, so
+   with the notional: unprofitable wherever `maintenance x bond rate / 2` is at least about a third of the liquidation
+   fee.
+3. **Anyone's close counts its whole stake.** Its void writes the side's time, so a late close by a key of neither
+   side holds that side's closes, the claimants' too, for 2,601 DAA; with the base alone such a hold would cost 0.325
+   KAS where it cost the whole bond. Its stater loses 0.1 KAS and a quarter of the rest of its bond (1.575 KAS of 6 in
+   the test, 1.365 of 5.16 in IR1-3's book): a claimant's honest late close is not ruined, a hold is priced by its
+   ask.
+4. **Burned, not paid to a key.** Where the other side is behind a reserve it has no margin in the position; an output
+   to its key would take a gain past its reserve (RE-5), and a note into its reserve would need the reserve shown in
+   every void. The burn is the void's existing output; its least, 0.1 KAS, keeps it an output a block takes.
+5. **Left of item 13: the 183-byte form at a market of 1 % maintenance (100x).** The match holds each margin to at
+   least the counter margin asked, never below the maintenance, so at the testnet's 5 % no position is above 20x and
+   the quarter deters (1.4 to 1.9 times). At 1 % maintenance and a bond rate of 10 % the quarter of a 4 KAS bond on
+   2,000 KAS of notional is 0.975 KAS against 2.58 to 3.19 KAS of worth: the void is shown neither the notional nor
+   the liquidation fee (they are in the fixed part, a hash), and the whole stake, 4 KAS, is the most any refund rule
+   can take. Closing it asks the terms shown in every void of kinds 2 to 4 (`shown` 122 bytes longer, every builder
+   and reader of the void), or a floor on the bond rate at the match (`bond rate x maintenance >= 0.64 x liquidation
+   fee`, four match scripts outside this branch's list). Told; the market's check (the tool) is where to warn.
+6. **Item 10's rule is the withdrawal's.** A hand-over paid beside the transaction is, for the leaver's reserve, a
+   withdrawal of the side's worth to its owner's key. The script cannot see that worth (no price is said), and cannot
+   see a payment outside the transaction, so it asks what a withdrawal asks: every leg the reserve backs covered at
+   the most its other side can gain. The side's own legs stay in the count (the hand-over is not shown them), which
+   asks a reserve that backs this position alone for its worst case too. Smaller rules were weighed: a gate at entry
+   after the leg leaves (closes nothing at the market: the set-off book of the test passes it and still leaves S2
+   short); "the reserve backs nothing else" (needs the legs shown, and refuses books anyway); the leaver behind
+   refused outright (two cells of the hand-over gone). On markets whose limit is the price cap a short side behind is
+   never handed over; at ten times the index it needs nine times its notional: the plain form serves (the leaver
+   closes, its note pays its reserve, the newcomer enters).
+7. **Item 15 bounded, not closed.** IR4-1's rule takes the pair because the payee's own claim shows the payer is owed
+   by it alone. In a ring the payer's debtor is a third reserve, and only every reserve and claim of the ring shown
+   proves nothing outside it is owed: six objects and two copies for three, more for each further one. What a stuck
+   ring keeps is dust and leasts (`ir4_1_a_ring_of_three_stays_called_with_dust_alone`: 0.3 KAS of parts and 0.6 of
+   leasts in a ring of three), and every claimant that is a key is paid its part and ends its claim.
+
+**Limits to tell, changed.**
+
+- A statement on a position of 249 bytes that lands beyond its max delay, before its stater may state again, loses 0.1
+  KAS and a quarter of the rest of its side's bond (anyone's close, of its whole bond), to the other side's margin
+  where it is in the position, burned otherwise; later, the whole bond (`either_cmds::limits_told`, the help).
+- A side behind is handed over, or its offer taken, only where its reserve holds what its owner's withdrawal keeps.
+- Three or more called reserves in a ring stay called while no claim's part reaches a note's least: under 0.2 KAS a
+  claim.
+- Kept: on the 183-byte form at a market of low maintenance, a late statement can still be worth more than its cut.
+
+**Tests.** New file `crates/kpf-protocol/tests/par_script.rs` (seven tests, `[[test]]` entry in
+`crates/kpf-protocol/Cargo.toml`): `n10_a_late_close_of_249_bytes_keeps_what_it_staked_on_its_ask` (honest; the
+outputs of the old rule, a burn and the stater each a sompi short, refused at the void's script),
+`n10_a_late_statement_credits_the_side_in_the_position` (A's margin raised 0.225 KAS; written without it, refused),
+`n10_anyones_late_close_burns_its_cut` (W's lie: 4.425 KAS back of 6, 1.475 burned),
+`n10_a_late_statement_against_ones_own_liquidation_costs_more_than_it_holds_off` (the cut against T35-10's worth; the
+183-byte form at 100x, 0.975 KAS, left), `n8b_a_hand_over_paid_beside_the_transaction_refused` (the set-off book: the
+winning long handed to N behind its reserve with RL holding 10 KAS refused by the model and at the engine, RL shown or
+not; the offered side refused; as built RL kept 10 KAS for S2's 30; the plain form pays S2 30 KAS whole),
+`n8b_a_reserve_that_keeps_what_a_withdrawal_keeps_hands_over` (honest: a hand-over and a taking, RL shown and written
+again, its note empties it), `ir4_1_a_ring_of_three_stays_called_with_dust_alone` (each sweep refused with nothing and
+with the debtor's claim shown, at the model and at the engine; the bound; the pair still ends). Turned or moved with
+what changed: `either_engine::hand_overs_in_four_cells` and `offered_sides_in_four_cells` (the cell behind to behind
+hands A's long side, its reserve shown; C's short side refused by the model), `sizes_and_masses`,
+`built_scripts_unchanged` (the default manifest's digest);
+`auditT40_either::t40_1_a_losing_side_behind_handed_to_its_own_key_in_the_position` (A's reserve shown) and
+`t40_1b_...` (the stayer's signature one argument later in both); `auditIR1_call::ir1_3_...` (G has 3.795 KAS of its
+5.16 back, 0.1 to the ender); `bwatch_either::tests::hand_overs_and_a_taking_are_read` (A's reserve shown);
+`either_cli::a_hand_over_and_an_offer_from_files` (A's long side offered and taken with `--leaver-reserve`; C's short
+side refused; without the flag refused), the limits told and the void's line; `either_watch_cli` (the hand-over with
+`--leaver-reserve`). Fee pins of the void, whose script is 498 bytes longer (its relay fee about 0.0005 KAS more):
+`bilateral_step2::two2_void_deliberate_rounds`, `two2_void_the_other_side`, `two2_void_the_quarter_in_the_margin`,
+`stmt_void_refund::v4_a_reserve_backed_position_pays_as_it_did`; `auditT35_cli::t35_1_the_loop_voids_at_the_relay_floor`
+(the void pays the relay floor of its fee mass, now its transient mass); `auditT1_builders::t1b_r59_...` (`KpfStmtVoid`
+1,643); `auditT3_legtime::t3r2_...` (the two hand-overs open a reserve's rows, the 36 bytes with them).
+
+**Suites** (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace --no-fail-fast`, default features, this worktree's own
+build). The workspace: 1,448 passed, 0 failed: the 1,434 of rebuild C, review IR5's seven and the seven of
+`par_script.rs` (`kpf-protocol` 1,083, `kpf-cli` 204, `kpf-tests` 159, `kpf-artifacts` 2). `kpf-artifacts check`: the
+pinned artifacts match a fresh compile. `--features legacy` was not run. No node was used.

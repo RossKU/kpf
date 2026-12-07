@@ -59,10 +59,10 @@
     },
     "KpfBiHandOverBehind": {
       "artifact": "KpfBiHandOverBehind.json",
-      "artifact_sha256": "32411ab5956368afbe0e206f2fe9e54ba0cedbc4c01fbde4c9d302ed0eadad8a",
-      "script_len": 1710,
+      "artifact_sha256": "7608abf11e7b942065b844ba99de26002e7b600fa2bc39867f6de1adf7fe91bc",
+      "script_len": 3003,
       "source": "contracts/KpfBiHandOverBehind.sil",
-      "source_sha256": "6c5828835813fc801d746c871ee7740006636de8086dc6ed68ca3f77096fbba9"
+      "source_sha256": "f6d45bcd97510f378fae64c87a5c7427aa8a33c0825ca5540031836ebc0884f5"
     },
     "KpfBiMergeBehind": {
       "artifact": "KpfBiMergeBehind.json",
@@ -108,10 +108,10 @@
     },
     "KpfOfferTakeBehind": {
       "artifact": "KpfOfferTakeBehind.json",
-      "artifact_sha256": "c6bd1c30c3ce5cbf5454cfe3de0f73482aee10b4e788629c61eb05e10bae8f98",
-      "script_len": 2033,
+      "artifact_sha256": "89eb57a3150b2351ec8b7040438e2b58d0f462e7fbffbab77268da0d4932b6ff",
+      "script_len": 3334,
       "source": "contracts/KpfOfferTakeBehind.sil",
-      "source_sha256": "9dbf7fd0142922a64704bf23f29af48ad29e82314acf9116afd31188d10212b5"
+      "source_sha256": "2fc6eff1c103b747250386334ab70b0012f09d429a9c0b0686a878e595c56090"
     },
     "KpfOrderCancelBehind": {
       "artifact": "KpfOrderCancelBehind.json",

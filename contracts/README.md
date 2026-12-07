@@ -167,8 +167,8 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiMergeHoldingFeeBehind.sil` | 3,111 | KpfBiMergeHoldingFeeBehind is KpfBiMergeBehind of positions of 249 bytes where either carries the flag of a holding fee: two positions of the same two keys, the same two reserves and the same terms made one, their legs side by side, each leg keeping its fee and its clock. |
 | `KpfBiNetHoldingFeeBehind.sil` | 4,547 | KpfBiNetHoldingFeeBehind is KpfBiNetBehind of a position of 249 bytes under the flag of a holding fee: two legs of opposite directions are set off by the smaller's size, each piece at its entry with its fee and clock, and the fees of the units that cancel are paid at the net as KpfBiNetHoldingFee pays them. |
 | `KpfResTakeHandOver.sil` | 3,368 | KpfResTakeHandOver puts the one leg of a position that changes hands into the ledger of the reserve behind its newcomer. |
-| `KpfBiHandOverBehind.sil` | 1,710 | KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer, each of the two in the position or behind a reserve of its own. |
-| `KpfOfferTakeBehind.sil` | 2,033 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver and the newcomer each in the position or behind a reserve of its own; the side that stays signs where the side's backing changes. |
+| `KpfBiHandOverBehind.sil` | 3,003 | KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer, each of the two in the position or behind a reserve of its own. |
+| `KpfOfferTakeBehind.sil` | 3,334 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver and the newcomer each in the position or behind a reserve of its own; the side that stays signs where the side's backing changes. |
 | `KpfResCallPayBilateral.sil` | 2,181 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its share, never first come; a part below a note's least is swept, and the last claim ends the call. |
 
 ### The earlier family, side B always behind a reserve (58)
@@ -256,7 +256,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfStmtDispute.sil` | 1,339 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
 | `KpfStmtDisputePoint.sil` | 2,763 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
 | `KpfStmtState.sil` | 2,023 | KpfStmtState states a change of an object, with a bond. |
-| `KpfStmtVoid.sil` | 1,145 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
+| `KpfStmtVoid.sil` | 1,643 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
 | `KpfStmtVoidWrongKind.sil` | 844 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
 
 ## Comments in `.sil`

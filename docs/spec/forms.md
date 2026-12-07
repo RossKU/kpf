@@ -66,7 +66,12 @@ A number is 8 bytes after `0x08`.
   stake where it is less), the side that did not state (its key read from the bytes shown, A's at 34, B's at 67) a
   quarter of the rest in its margin (A's at 100, B's at 109 of the bytes shown, held to `MARGIN_MAX`), the position
   written again with that margin raised and holding that much more, and the stater the rest of the bond before the
-  last; `KpfStmtDisputePoint.dismiss`
+  last. Shown in 282 bytes, a position of 249 bytes (branch par/script), the same, but a side's own stake is the bond
+  the position asks of the stating side (twice the greater of the lesser margin and the counter margin asked of that
+  side at the bond rate, a note's least at the least: what a statement staked beyond it on what its note asks comes
+  back), the stater may be neither side's key (anyone's close, whose whole stake counts), and where the other side is
+  behind a reserve or the stater is neither side the quarter is burned (0.1 KAS at the least), the stater paid two
+  before the last; `KpfStmtDisputePoint.dismiss`
   pays the stater at the last output, whoever dismissed it two before where a quarter is 0.1 KAS or more, and the
   rest of the disputer's bond to the burn script at the output before the last. No copy keeps anything but its
   fee.
@@ -306,6 +311,12 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
   margins and 1 KAS (`BEHIND_LEAST`) for each side behind, the least its end's note holds.
 - **The fixed part**: of one leg `blake2b(terms(90) + push(root))`, as a bilateral position; of several legs
   `blake2b(terms + push(root) + i9(34))`, so that no script of one leg rebuilds a position of several, nor the reverse.
+- **A side behind handed over or taken** (`KpfBiHandOverBehind`, `KpfOfferTakeBehind`; branch par/script): its reserve
+  is shown, its terms, rows, ledger and moving part (`res`, 750 bytes), at the second place of the hand-over (the
+  third of a taking), the id's third output written again as it was. It is not called, owes nothing (76..84) and holds
+  (67..75) what its owner's withdrawal keeps: its basis (121..129) and each row's short units worth at its market's
+  limit, the side's own legs still among them. What the newcomer pays the leaver beside the transaction is then the
+  reserve's free coins.
 
 **An order of tag 32**: `blake2b(i9(32) + push(tpl) + push(owner) + push(sid) + i9(direction) + i9(left) + i9(price) +
 i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry))`. `sid` the reserve behind its side
@@ -328,7 +339,7 @@ pay). Where this form reads it otherwise than the 171 family:
 |---|---|---|
 | 84..93 | 85 | what claims owe this reserve (in the 171 family, its time): counted up by a payer that takes a winner's legs out with something still owed to it, down by a share paid in (below nothing where the coins come first); read by the sweep of a called reserve's claims alone (the owner's withdrawal does not read it, and no signature writes it: rebuild B, review IR1-1) |
 | 121..129 | 121 | the basis, of three uses: what its legs were entered at (a long leg above nothing, a short below; a short leg leaves rounded up), thirty days of every holding fee it pays, and what it still owes on claims (what they ask less what was paid them and what they wrote off) |
-| 130..138 | 130 | the call's mark: 1 while called, nothing otherwise, never a time. Written by the payer whose note asks more than the reserve holds free of its claims, or, of one leg, whose own move asks more of the rest of its row on that side than the reserve then holds free (rebuild C, E4 (4b)); nothing again by the last claim paid or ended, or by `back`. A take, the take of a hand-over and the withdrawal refuse a called reserve |
+| 130..138 | 130 | the call's mark: 1 while called, nothing otherwise, never a time. Written by the payer whose note asks more than the reserve holds free of its claims, or, of one leg, whose own move asks more of the rest of its row on that side than the reserve then holds free (rebuild C, E4 (4b)); nothing again by the last claim paid or ended, or by `back`. A take, the take of a hand-over, the withdrawal and the hand-over or taking of a side behind it (its reserve shown) refuse a called reserve |
 | a row's 96..105 | 97 | what the row's legs were entered at, gross (rebuild C, E4 (4a)): a take adds `floor(n x / scale)` of the leg; a payer takes each leaving leg's off, rounded down, not below nothing, and nothing where the row's gross is nothing. The takes' gate reads it for every row but the leg's |
 | the ledger's 9..18, 27..36 | 10, 28 | of its 69 bytes: what the call has paid its claims, and what its claims wrote off (the 171 family's second class, nothing there in this form); both nothing outside a call |
 
@@ -347,7 +358,9 @@ closes a position a side of which is behind it (a close of kind 4 of that side, 
 written again, its price judged for whoever states it: review IR4-2); once no row has a unit every claim is paid
 `asked x W / owed` (`W` what it holds and has paid them), a part below a note's least ending its claim where nothing
 is owed to the reserve (a claim to a reserve also at thirty days, where its payee alone owes the reserve: review
-IR4-1), and the last claim ends the call. `KpfResWithdrawBilateral.back` uncalls a called reserve that holds what its claims ask, no share paid.
+IR4-1), and the last claim ends the call. Three or more called reserves that owe each other in a ring stay called while
+no claim's part reaches a note's least: what they keep is under a note's least a claim and each claim's own least
+(bounded, branch par/script). `KpfResWithdrawBilateral.back` uncalls a called reserve that holds what its claims ask, no share paid.
 No price is said for a whole reserve; `KpfResStateShortBilateral` and `KpfResCallCloseBehind`, which said one, are in
 `contracts/legacy/`.
 
