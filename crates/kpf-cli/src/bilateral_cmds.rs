@@ -222,7 +222,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    members' posts of each price disputed in the folder are read at the node (waiting, and in the chain
                    of DIR/posts-chain.json), held to the epoch table of their time (an --epoch-table FILE, or the same
                    members' table of that epoch at the node), and the note is written from them; a dispute of a price
-                   writes the hint kpf-ask-1 in its payload; two prices of one key read are proof (DIR/proof-*.json),
+                   writes the hint kpf-ask-1 and the position's legs in its payload, and a dispute whose payload lacks
+                   them has the legs written once at a side's address (the members hold them to the statement's own
+                   transaction, never trusting a hint); two prices of one key read are proof (DIR/proof-*.json),
                    and with --committee R.json (or --exit E.json of that key) the loop sends `member forfeit`, once.
                    The tool's open items (docs/DESIGN-IR-CORRECTIONS.md): a price is judged at the committee's price
                    of its time where the loop holds it (a price note in DIR, or the members' signed prices of
@@ -1703,7 +1705,7 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let obj = OLive { daa: l.f.known_daa()?, ..live(&l, st) };
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
-    let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, crate::bwatch::ask_of(&on.legs, &st, point).as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, q) = tb::bilateral_point_asking(&l.lib, &obj, &script, fk, point, &crate::bwatch::hint_183(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", st.dispute_period);
     // (Bound to the last time to dispute: a dispute after it is dismissed.)
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;

@@ -532,7 +532,7 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     let lib = l.lib;
     // (Review IR3-4: a copy held by a waiting transaction is met at once: `point_sent`.)
     let made = |q: Pointed| either(EitherObj::Pointed { on: on.clone(), q, said: said.to_vec(), note: *note });
-    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, pt, super::ask_of(&on.x.legs, st, pt), &coin, &made)?;
+    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, pt, super::hint_249(on, st, pt), &coin, &made)?;
     kept_dispute(w, node, state, &sg, &lib, &q, (l.f.redeem.as_slice(), l.f.op), &coin, st.last_dispute());
     state.disputed.push((to_hex(&st.again().hash()), position_id(&on.x), pt));
     state.pending.push((to_hex(&q.hash()), now));

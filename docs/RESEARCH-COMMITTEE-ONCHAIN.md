@@ -457,9 +457,11 @@ for a role, and no message passes off chain.
    writes one, so `member forfeit` takes them by hand) and, where the loop holds the committee's file (`--committee
    FILE`; an unbonding stake's with `--exit FILE`), `member forfeit` (or the exit's) is sent, once (a mark in the folder).
 5. **The hint**: every dispute of a price point the tool builds (the loop's, its replacement and its second dispute after
-   a shield; `statement dispute` of either form) writes `kpf-ask-1` ‖ committee ‖ market ‖ t0 in its payload
-   (`thin_build::point_dispute_with`, `bilateral_build::bilateral_point_asking`). No script reads it and no member trusts
-   it (9.2, c).
+   a shield; `statement dispute` of either form) writes `kpf-ask-1` ‖ committee ‖ market ‖ t0 in its payload, and the
+   position's legs after it (`kpf-legs-1`, `post::dispute_payload`; `thin_build::point_dispute_with`,
+   `bilateral_build::bilateral_point_asking`). No script reads it and no member trusts it: the market is read from the
+   legs, held to the statement's own transaction (9.2, c); a loop that holds the position writes the legs at a side's
+   address where a dispute carries none.
 6. **A right price disputed by its own stater's key** is answered RIGHT from posts by any loop that holds the position:
    the path of item 9 of review IR1 (`bwatch_either.rs`, the `Pointed` branch) now holds the committee's price from posts,
    so the other side's loop writes the note and answers.
@@ -479,11 +481,27 @@ for a role, and no message passes off chain.
   coin's spends (48 transactions a coin at the most). So a reader begun after a post landed reads it only where its coin
   still stands at its address, or while it waits; a member's earlier post spent by its next one is reached by the walk.
   A loop reads posts only while a price is disputed in its folder.
-- c. **The market of a dispute is read from its hint alone.** The dispute's own transaction shows the statement's kind,
-  time, point, stater and period (its copy's arguments, `post::dispute_of`), but the position's legs only as the hash of
-  its fixed part. So the hint is believed only where that transaction disputes a price point at the hint's own time and
-  the hint names the member's committee and market; a dispute with no hint (a tool that writes none) asks no post of this
-  tool, and says so. A false market in a hint costs a member at most one post of a price it kept, within its budget.
+- c. **The market of a disputed leg is read from the position's legs, held to the statement's own transaction; the hint
+  is a shortcut.** The statement's `state` transaction (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`) does not
+  show the legs in plain: it shows the fixed part as its hash (`fixed`), the moving part (`moving`, the sides' keys among
+  it) and `form`, the terms and the root of the legs, a chain of hashes of each leg's bytes (`legs_root`). No transaction
+  near a dispute shows a market in plain (a match does, long before). So the legs travel as `kpf-legs-1` ‖ fixed ‖ each
+  leg's bytes: after the hint in every dispute the tool writes, and, for a dispute whose payload does not carry this
+  position's legs (no hint, a griefer's, or another tool's), written once by a loop that wants it answered, at a side's
+  address (`post::legs_tx`: from its funder's coin to itself where the funder is a side's key, else 0.2 KAS to the side
+  it watches; `bwatch.rs`, `legs_pass`). A member holds them to the statement before it believes them (`posts::market_read`):
+  from the output the dispute spends it walks back (eight steps at the most: a statement that stands again was written
+  by an answer or a dismissal, which spent a disputed point, which a dispute wrote from the statement) to the statement's
+  own `state` transaction in its log; blake2b(push(fixed) ‖ moving) must be the position that transaction spent; the
+  legs must fold to the root `form` shows, and terms and root must give `fixed` (`post::Shown::holds`); the market of the
+  disputed leg is then read from its bytes. Where a hint names another market or time, the statement's legs are taken,
+  and it is said. The hint alone is taken only where the statement's legs cannot be read: where the statement's
+  transaction is not in the member's log (a member whose log began after the statement landed: its log begins about 30
+  selected parents behind the node's sink when it first runs; a statement lands within 100 DAA of its t0 and is disputed
+  by t0 + 700, so a member that runs from before the statement lands reads it, and one started between the statement and
+  its dispute does not), or where no legs are published yet. A dispute with no hint and no legs published asks no post
+  until a loop that holds the position writes them: a hold of a right price by a hint-less dispute is so answered, at the
+  cost of that loop's one small transaction.
 - d. **`KpfStmtDispute`** disputes only a withdrawal of the 171-byte family, whole: its disputes are read and passed over
   (no point, no post).
 - e. **The hint is 81 bytes**, not 82: the tag `kpf-ask-1` is nine.
@@ -498,9 +516,12 @@ for a role, and no message passes off chain.
 ### 9.3 Node load, stated
 
 A member's loop: one subscription of two addresses; each round, the chain's ids from its log's tip, the two lists of the
-dispute scripts' addresses, and for each new dispute its accepting block and that block's merge set's bodies; where it
-posts, the two lists of its own address. A loop that writes a note, only while a price is disputed in its folder: the
-chain's ids from its log's tip, the two lists of the table's members' addresses, the blocks of the posts read. No
+dispute scripts' addresses, and for each new dispute its accepting block and that block's merge set's bodies; for each
+dispute of a price in its period, the statement's own transaction (one to three blocks back along its spends, from its
+log) and, where the dispute carries no legs, the two lists of the sides' two addresses; where it posts, the two lists of
+its own address. A loop that writes a note, only while a price is disputed in its folder: the
+chain's ids from its log's tip, the two lists of the table's members' addresses, the blocks of the posts read; and once a
+dispute, its own transaction, to see whether it carries the position's legs (one small transaction where it does not). No
 subscription per position; no stream of the node's transactions.
 
 ### 9.4 Tests
@@ -508,7 +529,7 @@ subscription per position; no stream of the node's transactions.
 - Engine (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test post_engine`): a note whose attest takes the
   signatures read from three posts' payloads is accepted; the same with one post's price changed by a sompi is passed over
   by the reader and, put into the attest's arguments anyway, refused by the epoch table's input. Unit tests of the
-  payloads, the post's shape and the pairs of prices in `post.rs`.
+  payloads (the post, the hint, the legs after it), the post's shape and the pairs of prices in `post.rs`.
 - Tool (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test posts_cli`), the commands run as the binary against a
   node of the test on this machine that answers from the world's transactions: a lie on a 249 position disputed by A's
   loop with the hint, three `member run --answer` post, A's loop with no `--signed-prices` anywhere writes the note at
@@ -521,7 +542,10 @@ subscription per position; no stream of the node's transactions.
   below a post's fee posts nothing, a round after nothing again; a member outside the table does not post, a post of a key
   outside the table (a payment to a member's address carrying it) and a post whose price was changed are passed over by
   `price posts` and by `price write --from-chain`, which writes the note from the three members' posts; a dispute of an
-  end or a row asks no post; an epoch nobody rolled: the member's loop rolls it before it
+  end or a row asks no post; a right close disputed by a griefer with no hint: no post until B's loop writes the legs at
+  B's address, then the members read them there, hold them to the statement's own transaction and post, and B's loop
+  answers RIGHT; a hint naming another market than its leg's: the members take the statement's legs and post for its
+  market; an epoch nobody rolled: the member's loop rolls it before it
   posts, and not again once its table covers the present.
 - The citation in those answers reads the test node's sequencing commitment: each chain block's header carries the
   commitment of its native lane, folded as `kpf_protocol::cite` folds it, with a lane proof of no step (one lane in the
@@ -538,3 +562,14 @@ subscription per position; no stream of the node's transactions.
   dispute period after the dispute (60 s at 600 DAA), and a roll that jumps past an epoch leaves its times unanswerable
   for good (members' loops rolling each epoch close it while they run). `KEEP_DAA` (3,000) stays above a dispute's last
   answer with `P_PRICE` of 1,800 (2,500 DAA).
+
+### 9.6 For the founder to decide
+
+1. **A dispute of a price with no hint** (a griefer's hold of a right price, or another tool's dispute) is answered only
+   once a loop that holds the position writes the position's legs at a side's address: one small transaction of that
+   loop (a delegate also pays 0.2 KAS to the side it watches, which stays that side's). Recommended: accept; the members
+   never trust a hint, and the party that wants the answer pays for the one transaction that makes it possible.
+2. **A member's budget of posts**, 1 KAS a day unless `--post-max` says otherwise. Recommended: keep it until run W3
+   measures what members pay.
+3. **A member's roll needs the committee's newest file** after a join, a leave or a forfeit (rolls by other members are
+   followed). Recommended: accept on testnet-10; before mainnet, a reader that follows the committee's output itself.

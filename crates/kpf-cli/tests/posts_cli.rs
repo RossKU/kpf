@@ -494,6 +494,23 @@ impl W {
         self.block(self.t0 + 30, vec![t.clone()]);
         (t, self.h.obj(&d, "either-pointed", self.t0 + 30))
     }
+    /// `disputed`, its payload replaced by `payload` (what another tool or a griefer writes; the test's node does not run
+    /// the disputer's signature, which a real dispute signs with its own payload), the file of the disputed point named by
+    /// the transaction it is then.
+    fn disputed_with(&mut self, who: &str, payload: Vec<u8>) -> (Transaction, String) {
+        let copy = self.script("KpfStmtDisputePoint");
+        let stmt = self.stmt.clone();
+        let (d, _) = self.h.build(who, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        let mut t = tx_in(&d);
+        t.payload = payload;
+        t.finalize();
+        self.block(self.t0 + 30, vec![t.clone()]);
+        let f = self.h.obj(&d, "either-pointed", self.t0 + 30);
+        let mut v = read(&f);
+        v["outpoint"]["transactionId"] = json!(t.id().to_string());
+        std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        (t, f)
+    }
     fn committee_id(&self) -> [u8; 32] {
         kpf_protocol::error::hex32(read(&self.market)["committeeId"].as_str().unwrap()).unwrap()
     }
@@ -536,6 +553,7 @@ fn a_lie_on_a_249_position_is_priced_from_posts_alone() {
     for (i, m) in w.members.iter().enumerate() {
         let out = w.answer(m, 33_540 + i as u64, &[]);
         assert!(out.contains("price post: 1 record(s), DAA 33500") && out.contains("SUBMITTED"), "member {i}: {out}");
+        assert!(out.contains("read from the statement's legs (its own payload), held to its own transaction"), "the hint's legs held to the statement: {out}");
         if i == 1 {
             w.mine(33_545);
         }
@@ -666,8 +684,69 @@ fn members_below_the_quorum_make_no_note_and_the_point_lapses() {
     assert!(files(&wa, "-note.json").is_empty(), "{out}");
 }
 
-/// A dispute's transaction made again by the test with another time (its copy's argument and its hint), another point
-/// or another disputer: what a member's loop reads of a dispute is its own transaction (no script runs it here).
+/// A griefer disputes a right close (B's at 10 KAS) with no hint: the members find no market in the dispute and post
+/// nothing; B's loop, which holds the position, writes its legs at B's address; the members read them there, hold them
+/// to the statement's own transaction, and post; B's loop writes the note from the posts and answers RIGHT. Nobody's
+/// hint is trusted.
+#[test]
+fn a_right_close_griefed_with_no_hint_is_answered_right_from_posts() {
+    let mut w = world("nohint", "10", 33_500);
+    let stranger = w.stranger.clone();
+    let (dtx, pointed) = w.disputed_with(&stranger, vec![]);
+    assert!(dtx.payload.is_empty());
+    for m in &w.members {
+        w.sign(m, 33_520);
+        let out = w.answer(m, 33_540, &[]);
+        assert!(out.contains("disputes a price, carries no hint, and its market is not read yet: no legs of the position are published yet") && !out.contains("== price post"), "{out}");
+    }
+    let wb = w.folder("b-loop", &pointed, 33_530);
+    let out = w.round(&w.b, &wb, 33_550, &["--submit"]);
+    assert!(out.contains("carries no legs of its position: they are written at the address of side B") && out.contains("== price legs: a position's legs for the members"), "{out}");
+    w.mine(33_552);
+    for m in &w.members {
+        let out = w.answer(m, 33_560, &[]);
+        assert!(out.contains("read from the statement's legs (a side's address), held to its own transaction") && out.contains("price post: 1 record(s), DAA 33500"), "{out}");
+    }
+    w.mine(33_565);
+    let out = w.round(&w.b, &wb, 33_570, &["--submit"]);
+    assert!(out.contains("price write: the committee's price of the market") && out.contains("is 10 KAS") && out.contains("from 3 member(s)' posts"), "{out}");
+    assert!(!out.contains("== price legs"), "the legs written once: {out}");
+    w.mine(33_572);
+    let out = w.round(&w.b, &wb, 33_580, &["--submit"]);
+    assert!(out.contains("by the committee's price note of DAA 33500: RIGHT: the statement stands again"), "{out}");
+}
+
+/// A dispute whose hint names another market than its leg's (its legs as the tool writes them): the members take the
+/// market of the statement's legs, held to its own transaction, and post for it.
+#[test]
+fn a_hint_naming_the_wrong_market_is_overridden_by_the_statements_legs() {
+    let mut w = world("wronghint", "10", 33_500);
+    let stranger = w.stranger.clone();
+    let (t, _) = {
+        let copy = w.script("KpfStmtDisputePoint");
+        let stmt = w.stmt.clone();
+        let (d, _) = w.h.build(&stranger, &["statement", "dispute", "--statement", &stmt, "--point", "2", "--script", &copy]);
+        (tx_in(&d), d)
+    };
+    let mut payload = t.payload.clone();
+    let at = kpf_protocol::post::ASK_TAG.len() + 32;
+    payload[at..at + 32].copy_from_slice(&[0x77; 32]);
+    let (_, pointed) = w.disputed_with(&stranger, payload);
+    for m in &w.members {
+        w.sign(m, 33_520);
+        let out = w.answer(m, 33_540, &[]);
+        assert!(out.contains("its hint names the market 7777777777777777 of DAA 33500; the statement's legs (read from its own payload, held to its own transaction) say the market") && out.contains("the statement's is taken"), "{out}");
+        assert!(out.contains("price post: 1 record(s), DAA 33500"), "{out}");
+    }
+    w.mine(33_545);
+    let wb = w.folder("b-loop", &pointed, 33_530);
+    let out = w.round(&w.b, &wb, 33_550, &[]);
+    assert!(out.contains("price write: the committee's price of the market") && out.contains("is 10 KAS"), "{out}");
+}
+
+/// A dispute's transaction made again by the test with another time (its copy's argument and its hint, the legs left
+/// out: the member takes that hint's market, the statement's legs being published nowhere), another point or another
+/// disputer: what a member's loop reads of a dispute is its own transaction (no script runs it here).
 fn dispute_like(base: &Transaction, prev: &Transaction, t0: Option<u64>, point: Option<i64>, dkey: Option<[u8; 32]>) -> Transaction {
     let code = kpf_protocol::bilateral_build::code_of("KpfStmtDisputePoint").unwrap();
     let mut t = base.clone();

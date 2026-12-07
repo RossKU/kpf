@@ -886,15 +886,26 @@ fn other_copy(w: &Watch, lib: &[u8; 32], name: &'static str, node: &mut N, taken
     None
 }
 
-/// Item 5 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: the hint a dispute of the point `pt` of `st` writes in its payload,
-/// where that point is a price (the committee, the market and the time whose price the members' posts answer); none of a
-/// row or an end, which ask no post. Nobody trusts it: a member posts only where the dispute it rides on is one.
-pub(crate) fn ask_of(legs: &[kpf_protocol::cross::XLeg], st: &Statement, pt: i64) -> Option<Ask> {
+/// Item 5 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: what a dispute of the point `pt` of `st` writes in its payload where
+/// that point is a price: the hint (the committee, the market and the time whose price the members' posts answer) and the
+/// position's legs (`post::dispute_payload`), which a member holds to the statement's own transaction; nothing for a row or
+/// an end, which ask no post. `fixed` and `leg_bytes`: the position's fixed part's hash and its legs' bytes.
+fn hint_of(fixed: [u8; 32], leg_bytes: Vec<Vec<u8>>, legs: &[kpf_protocol::cross::XLeg], st: &Statement, pt: i64) -> Vec<u8> {
     if !kpf_protocol::post::price_point(st.kind, pt) {
-        return None;
+        return vec![];
     }
-    let leg = legs.get((pt / 2 - 1) as usize)?;
-    Some(Ask { committee: leg.committee, market: leg.market, t0: st.t0 })
+    let Some(leg) = legs.get((pt / 2 - 1) as usize) else { return vec![] };
+    kpf_protocol::post::dispute_payload(&Ask { committee: leg.committee, market: leg.market, t0: st.t0 }, &kpf_protocol::post::Legs { fixed, legs: leg_bytes })
+}
+
+/// `hint_of` of a position of 183 bytes.
+pub(crate) fn hint_183(on: &Bilateral, st: &Statement, pt: i64) -> Vec<u8> {
+    hint_of(on.fixed_hash(), (0..on.legs.len()).map(|i| on.leg_bytes_at(i)).collect(), &on.legs, st, pt)
+}
+
+/// `hint_of` of a position of 249 bytes.
+pub(crate) fn hint_249(on: &kpf_protocol::either::Either, st: &Statement, pt: i64) -> Vec<u8> {
+    hint_of(on.fixed(), (0..on.x.legs.len()).map(|i| on.x.leg_bytes_at(i)).collect(), &on.x.legs, st, pt)
 }
 
 /// The dispute of the point `pt` of the statement `obj` sent on `coin`, its object written by `made` (review IR3-4: no
@@ -904,7 +915,7 @@ pub(crate) fn ask_of(legs: &[kpf_protocol::cross::XLeg], st: &Statement, pt: i64
 /// which outbids a hold at the relay floor. What is refused after that is an error: the round goes on to its next duty,
 /// and the dispute is tried again in a round soon.
 #[allow(clippy::too_many_arguments)]
-fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, pt: i64, ask: Option<Ask>, coin: &KeyUtxo, made: &dyn Fn(Pointed) -> BilateralObj) -> R<(OSigned, Pointed)> {
+fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, pt: i64, hint: Vec<u8>, coin: &KeyUtxo, made: &dyn Fn(Pointed) -> BilateralObj) -> R<(OSigned, Pointed)> {
     let st = obj.s;
     let mut s = script(w, lib, "KpfStmtDisputePoint", node)?;
     let mut replace = false;
@@ -914,7 +925,7 @@ fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, p
         if tries > 4 {
             return Err("the copies of KpfStmtDisputePoint are held by waiting transactions, and its replacement was not taken: tried again in a round soon".into());
         }
-        let (b, q) = tb::bilateral_point_asking(lib, obj, &s, w.funder, pt, ask.as_ref(), payer(w, coin)).map_err(e)?;
+        let (b, q) = tb::bilateral_point_asking(lib, obj, &s, w.funder, pt, &hint, payer(w, coin)).map_err(e)?;
         println!("dispute: the point {pt}, a bond of {} KAS, by DAA {}{}", fmt_kas(st.bond as i128), st.last_dispute(), if replace { ", as a replacement of the waiting transaction that holds the copy" } else { "" });
         match send_with(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], replace) {
             Ok(sg) => return Ok((sg, q)),
@@ -930,7 +941,7 @@ fn point_sent(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Statement>, p
                     println!("the copy of KpfStmtDisputePoint is taken by a transaction waiting at the node ({}): the dispute goes on another copy, {}:{}", &id[..id.len().min(16)], c.op.transaction_id, c.op.index);
                     s = c;
                     // (Another copy taken too: the last try is a replacement.)
-                    match tb::bilateral_point_asking(lib, obj, &s, w.funder, pt, ask.as_ref(), payer(w, coin)).map_err(e).and_then(|(b, q)| send_with(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], false).map(|sg| (sg, q))) {
+                    match tb::bilateral_point_asking(lib, obj, &s, w.funder, pt, &hint, payer(w, coin)).map_err(e).and_then(|(b, q)| send_with(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), lib, &[Made2::Obj(0, made(q), None), Made2::Script(1, "KpfStmtDisputePoint")], false).map(|sg| (sg, q))) {
                         Ok(v) => return Ok(v),
                         Err(y) if y.contains("already spent by transaction") => {}
                         Err(y) => return Err(y),
@@ -1164,10 +1175,12 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
         return;
     }
     let mut wanted: Vec<(kpf_protocol::cross::XLeg, i64)> = vec![];
+    // (The disputes of a price the loop wants answered, with the position's legs and its sides' keys: `legs_pass`.)
+    let mut legs_of: Vec<(TransactionOutpoint, kpf_protocol::cross::XLeg, kpf_protocol::post::Legs, [u8; 32], [u8; 32])> = vec![];
     for en in all {
-        let (q, legs) = match &en.l.obj {
-            BilateralObj::Pointed { q, on, .. } => (q, on.legs.clone()),
-            BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, on, .. }) => (q, on.x.legs.clone()),
+        let (q, legs, shown, keys) = match &en.l.obj {
+            BilateralObj::Pointed { q, on, .. } => (q, on.legs.clone(), kpf_protocol::post::Legs { fixed: on.fixed_hash(), legs: (0..on.legs.len()).map(|i| on.leg_bytes_at(i)).collect() }, (on.a_key, on.b_key)),
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, on, .. }) => (q, on.x.legs.clone(), kpf_protocol::post::Legs { fixed: on.fixed(), legs: (0..on.x.legs.len()).map(|i| on.x.leg_bytes_at(i)).collect() }, (on.x.a_key, on.x.b_key)),
             _ => continue,
         };
         let Some(landed) = en.l.f.daa else { continue };
@@ -1175,7 +1188,11 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             continue;
         }
         let Some(leg) = legs.get((q.point / 2 - 1) as usize) else { continue };
-        if note_of(w, None, &leg.market, Some(&leg.committee), q.st.t0).is_some() || wanted.iter().any(|(l, t)| l.market == leg.market && l.committee == leg.committee && *t == q.st.t0) {
+        if note_of(w, None, &leg.market, Some(&leg.committee), q.st.t0).is_some() {
+            continue;
+        }
+        legs_of.push((en.l.f.op, *leg, shown, keys.0, keys.1));
+        if wanted.iter().any(|(l, t)| l.market == leg.market && l.committee == leg.committee && *t == q.st.t0) {
             continue;
         }
         wanted.push((*leg, q.st.t0));
@@ -1213,6 +1230,9 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             return;
         }
     };
+    legs_of.retain(|(_, leg, _, _, _)| wanted.iter().any(|(l, _)| l.committee == leg.committee));
+    legs_pass(w, node, pool, &log, &legs_of, alarms);
+    let n = node.as_mut().expect("a node");
     let mut read: Vec<([u8; 32], Vec<kpf_protocol::post::Record>)> = vec![];
     for (leg, t0) in wanted {
         let got = (|| -> Result<_, String> {
@@ -1240,6 +1260,51 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
     }
     for (committee, records) in read {
         forfeit_pass(w, node, pool, &committee, &records, now, alarms);
+    }
+}
+
+/// The members read the market of a disputed leg from the position's legs, held to the statement's own transaction (`post::
+/// Shown`), never from a hint alone where those are published. A dispute the loop wants answered whose own payload does
+/// not carry this position's legs (a dispute with no hint, or another tool's) has them written by the loop, once, at
+/// the address of a side (`post::legs_tx`: the funder's own where it is a side's key, else 0.2 KAS to the watched side's
+/// key, which a reader lists there). A mark in the folder says it was sent.
+fn legs_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, log: &crate::posts::ChainLog, legs_of: &[(TransactionOutpoint, kpf_protocol::cross::XLeg, kpf_protocol::post::Legs, [u8; 32], [u8; 32])], alarms: &mut Vec<String>) {
+    let map = log.map();
+    let mut c = crate::posts::Bodies::default();
+    let mut waiting: Option<Vec<Transaction>> = None;
+    for (op, leg, legs, a, b) in legs_of {
+        let id = op.transaction_id.to_string();
+        let mark = w.dir.join(format!("legs-{}.sent", &id[..16]));
+        if mark.exists() {
+            continue;
+        }
+        // (The dispute's own transaction: in the log, else waiting at the node; not found, the legs are written.)
+        let Some(n) = node.as_mut() else { return };
+        let mut tx = crate::posts::body(n, &map, &id, &mut c).ok().flatten().map(|(t, _)| t);
+        if tx.is_none() {
+            let v = waiting.get_or_insert_with(|| crate::posts::waiting(n, &crate::posts::dispute_addresses(w.net)).unwrap_or_default());
+            tx = v.iter().find(|t| t.id() == op.transaction_id).cloned();
+        }
+        if tx.as_ref().is_some_and(|t| kpf_protocol::post::legs_in(&t.payload).as_ref() == Some(legs)) {
+            continue;
+        }
+        let to = if w.funder == *a || w.funder == *b { w.funder } else if w.me.contains(b) && !w.me.contains(a) { *b } else if w.me.contains(a) { *a } else { *a };
+        let r = (|| -> R<()> {
+            let coin = coin_of(w, pool)?;
+            let built = kpf_protocol::post::legs_tx(&coin, &to, legs, crate::ocmds::rate(&w.a)?).map_err(e)?;
+            let sg = built.sign(&w.keys).map_err(e)?;
+            println!("legs: the dispute {} of the market {} carries no legs of its position: they are written at the address of side {} ({}), where the members read them and hold them to the statement's own transaction (no hint is trusted)", &id[..16], &to_hex(&leg.market)[..16], if to == *a { "A" } else { "B" }, p2pk_address(&to, w.net));
+            crate::ocmds::finish_signed(&send_args(w), "price legs: a position's legs for the members", &sg, w.net, node, w.a.has("submit"))?;
+            w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
+            w.rt.change.borrow_mut().extend(change_of(w, &sg));
+            Ok(())
+        })();
+        match r {
+            Ok(()) => {
+                let _ = std::fs::write(&mark, "sent\n");
+            }
+            Err(x) => alarms.push(format!("the legs of the position of the dispute {} were not written for the members: {x}", &id[..16])),
+        }
     }
 }
 
@@ -2470,7 +2535,7 @@ fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec
     // (Review IR3-4: the copy taken by a waiting transaction is met at once, never waited for inside the round:
     // `point_sent`.)
     let made = |q: Pointed| BilateralObj::Pointed { on: on.clone(), q, said: said.clone() };
-    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, pt, ask_of(&on.legs, st, pt), &coin, &made)?;
+    let (sg, q) = point_sent(w, node, &lib, &OLive { daa: landed, ..live(l, *st) }, pt, hint_183(on, st, pt), &coin, &made)?;
     kept_dispute(w, node, state, &sg, &lib, &q, (l.f.redeem.as_slice(), l.f.op), &coin, st.last_dispute());
     state.disputed.push((to_hex(&st.again().hash()), position_id(on), pt));
     state.pending.push((to_hex(&q.hash()), now));
@@ -2556,7 +2621,7 @@ fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l
     let mut change = change_of(w, &sg);
     let c2 = coin_of(w, &mut change)?;
     let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
-    let (b2, q2) = tb::bilateral_point_asking(&lib, &stmt, &s, w.funder, pt, ask_of(&on.legs, &again, pt).as_ref(), payer(w, &c2)).map_err(e)?;
+    let (b2, q2) = tb::bilateral_point_asking(&lib, &stmt, &s, w.funder, pt, &hint_183(on, &again, pt), payer(w, &c2)).map_err(e)?;
     let sg2 = send(w, node, "statement dispute", b2, Some(Bound::Land(again.last_dispute())), &lib, &[Made2::Obj(0, BilateralObj::Pointed { on: on.clone(), q: q2, said: tk.said() }, None), Made2::Script(1, "KpfStmtDisputePoint")])?;
     let st_redeem = kpf_protocol::thin_artifacts::kit().object(&lib, &again.hash());
     kept_dispute(w, node, state, &sg2, &lib, &q2, (&st_redeem[..], stmt.op), &c2, again.last_dispute());
@@ -2588,11 +2653,11 @@ fn replace_stuck(w: &Watch, node: &mut N, u: &crate::ocmds::Unwaited, now: i64) 
     let landed = en.l.f.daa.ok_or("the statement's landing")?;
     let (b, made, st) = match &en.l.obj {
         BilateralObj::Statement { on: x, st, said } => {
-            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, ask_of(&x.legs, st, pt).as_ref(), payer(w, &u.coin)).map_err(e)?;
+            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, &hint_183(x, st, pt), payer(w, &u.coin)).map_err(e)?;
             (b, BilateralObj::Pointed { on: x.clone(), q, said: said.clone() }, *st)
         }
         BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { on: x, st, said, note }) => {
-            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, ask_of(&x.x.legs, st, pt).as_ref(), payer(w, &u.coin)).map_err(e)?;
+            let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(&en.l, *st) }, &copy, w.funder, pt, &hint_249(x, st, pt), payer(w, &u.coin)).map_err(e)?;
             (b, BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { on: x.clone(), q, said: said.clone(), note: *note }), *st)
         }
         _ => return Err("the disputed file is not a statement".into()),

@@ -196,18 +196,13 @@ pub(crate) struct Seen {
     pub post: Post,
 }
 
-/// The posts of the keys `keys` that wait at the node or that the chain of the log accepted at `since` or later: the
-/// coins the node lists at the keys' addresses, and back along the coins of those keys each spent (an earlier post of a
-/// member is spent by its next one).
-pub(crate) fn posts_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, keys: &[[u8; 32]], since: u64) -> R<Vec<Seen>> {
+/// The transactions of the keys `keys` that wait at the node or that the chain of the log accepted at `since` or later:
+/// the coins the node lists at the keys' addresses, and back along the coins of those keys each spent (an earlier post
+/// of a member is spent by its next one). Each once: its id, its landing (none while it waits), the transaction.
+pub(crate) fn txs_at<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, keys: &[[u8; 32]], since: u64) -> R<Vec<(String, Option<u64>, Transaction)>> {
     let addrs: Vec<String> = keys.iter().map(|k| p2pk_address(k, net)).collect();
     let spks: Vec<_> = keys.iter().map(kpf_protocol::tx::p2pk_spk).collect();
-    let mut out: Vec<Seen> = vec![];
-    for t in waiting(n, &addrs)? {
-        if let Some(p) = post_of(&t) {
-            out.push(Seen { id: t.id().to_string(), daa: None, post: p });
-        }
-    }
+    let mut out: Vec<(String, Option<u64>, Transaction)> = waiting(n, &addrs)?.into_iter().map(|t| (t.id().to_string(), None, t)).collect();
     let map = log.map();
     let mut c = Bodies::default();
     let mut queue: Vec<(String, u32)> = n.utxos(&addrs)?.iter().filter(|u| u.covenant_id.is_none() && u.daa >= since).map(|u| (u.op.transaction_id.to_string(), u.op.index)).collect();
@@ -226,19 +221,22 @@ pub(crate) fn posts_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Netwo
             continue;
         }
         done.insert(id.clone());
-        if let Some(p) = post_of(&tx) {
-            if !out.iter().any(|s| s.id == id) {
-                out.push(Seen { id: id.clone(), daa: Some(daa), post: p });
-            }
-        }
         for i in &tx.inputs {
             let prev = i.previous_outpoint.transaction_id.to_string();
             if map.contains_key(&prev) && !done.contains(&prev) {
                 queue.push((prev, i.previous_outpoint.index));
             }
         }
+        if !out.iter().any(|(x, _, _)| *x == id) {
+            out.push((id, Some(daa), tx));
+        }
     }
     Ok(out)
+}
+
+/// The posts of the keys `keys` (`txs_at`).
+pub(crate) fn posts_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, keys: &[[u8; 32]], since: u64) -> R<Vec<Seen>> {
+    Ok(txs_at(n, log, net, keys, since)?.into_iter().filter_map(|(id, daa, t)| post_of(&t).map(|post| Seen { id, daa, post })).collect())
 }
 
 /// A dispute read: its transaction's id, its landing (none while it waits), what it disputes, the hint of its payload,
@@ -250,6 +248,8 @@ pub(crate) struct DisputeSeen {
     pub d: Disputed,
     pub ask: Option<Ask>,
     pub lib: [u8; 32],
+    /// The dispute's transaction.
+    pub tx: Transaction,
 }
 
 /// The two scripts every dispute spends a copy of (docs/RESEARCH-COMMITTEE-ONCHAIN.md 2.1): every copy keeps its script,
@@ -277,7 +277,7 @@ pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Ne
     let mut out: Vec<DisputeSeen> = vec![];
     for t in waiting(n, &addrs)? {
         let (Some(d), Some(lib)) = (dispute_of(&t), copy_spent(&t).and_then(|o| of_lib.get(&o).copied())) else { continue };
-        out.push(DisputeSeen { id: t.id().to_string(), daa: None, d, ask: kpf_protocol::post::ask_of(&t), lib });
+        out.push(DisputeSeen { id: t.id().to_string(), daa: None, d, ask: kpf_protocol::post::ask_of(&t), lib, tx: t.clone() });
     }
     let map = log.map();
     let mut c = Bodies::default();
@@ -296,7 +296,7 @@ pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Ne
         done.insert(id.clone());
         if let Some(d) = dispute_of(&tx) {
             if !out.iter().any(|s| s.id == id) {
-                out.push(DisputeSeen { id: id.clone(), daa: Some(daa), d, ask: kpf_protocol::post::ask_of(&tx), lib });
+                out.push(DisputeSeen { id: id.clone(), daa: Some(daa), d, ask: kpf_protocol::post::ask_of(&tx), lib, tx: tx.clone() });
             }
         }
         if let Some(prev) = copy_spent(&tx) {
@@ -307,6 +307,51 @@ pub(crate) fn disputes_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Ne
         }
     }
     Ok(out)
+}
+
+/// How far back a reader walks from the output a dispute spends to the statement's own `state` transaction (a statement
+/// that stands again after a point was answered right, or a dispute was dismissed, was written by that answer or that
+/// dismissal, which spent a disputed point, which a dispute wrote from the statement).
+pub(crate) const STATEMENT_STEPS: usize = 8;
+
+/// The position the statement a dispute spends was stated on, as its own `state` transaction shows it (`post::Shown`,
+/// held to the position it spent): from the output the dispute spends, back along the library's objects each transaction
+/// spent, `STATEMENT_STEPS` transactions at the most, each found in the log. `Err`: why not.
+pub(crate) fn statement_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, d: &DisputeSeen, c: &mut Bodies) -> Result<kpf_protocol::post::Shown, String> {
+    let map = log.map();
+    let mut op = d.d.statement;
+    for _ in 0..STATEMENT_STEPS {
+        let id = op.transaction_id.to_string();
+        let Some((tx, _)) = body(n, &map, &id, c)? else {
+            return Err(format!("the transaction {} that wrote the statement (or a step back to it) is not in the log of the chain this reader keeps (it keeps {KEEP_DAA} DAA back from where it began)", &id[..16]));
+        };
+        if let Some(s) = kpf_protocol::post::state_shown(&tx) {
+            return Ok(s);
+        }
+        op = kpf_protocol::post::object_spent(&tx, &d.lib).ok_or("a step back from the statement spends no object of the library")?;
+    }
+    Err(format!("no statement's own transaction within {STATEMENT_STEPS} steps back"))
+}
+
+/// The committee and the market of the leg a dispute of a price disputes, read without trusting anyone: the position's
+/// legs, from the dispute's own payload or from a payload of legs at a side's address (`post::legs_tx`, written by a loop
+/// that holds the position), held to the statement's own transaction (`statement_of`, `Shown::holds`). `Err`: why not
+/// (then the hint alone is left).
+pub(crate) fn market_read<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, d: &DisputeSeen) -> Result<([u8; 32], [u8; 32], &'static str), String> {
+    let i = d.d.point.map(|p| (p / 2 - 1).max(0) as usize).ok_or("not a dispute of a point")?;
+    let mut c = Bodies::default();
+    let shown = statement_of(n, log, d, &mut c)?;
+    let at = |l: &kpf_protocol::post::Legs| l.market_of(i);
+    if let Some(l) = kpf_protocol::post::legs_in(&d.tx.payload).filter(|l| shown.holds(l)) {
+        return at(&l).map(|(c, m)| (c, m, "its own payload")).ok_or_else(|| "the legs hold no leg of that point".to_string());
+    }
+    let (a, b) = shown.keys().ok_or("the position's moving part names no keys")?;
+    for (_, _, t) in txs_at(n, log, net, &[a, b], d.d.t0.max(0) as u64)? {
+        if let Some(l) = kpf_protocol::post::legs_in(&t.payload).filter(|l| shown.holds(l)) {
+            return at(&l).map(|(c, m)| (c, m, "a side's address")).ok_or_else(|| "the legs hold no leg of that point".to_string());
+        }
+    }
+    Err("no legs of the position are published yet (neither in the dispute's payload nor at a side's address)".into())
 }
 
 /// An epoch table at the node: the standing outputs of its script under the committee's id, one of which no
@@ -604,18 +649,35 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             println!("passed over: {what} disputes {}: it asks no post", match s.d.point { Some(0) => "an end".to_string(), Some(p) if p % 2 == 1 => format!("a row (point {p})"), Some(p) => format!("the point {p}, no price of a position"), None => "a whole statement".to_string() });
             continue;
         }
-        let Some(ask) = s.ask else {
-            println!("passed over: {what} disputes a price and carries no hint: its market is not read here (the hint is the tool's, `kpf-ask-1`)");
-            continue;
-        };
-        if ask.t0 != s.d.t0 {
-            println!("passed over: {what} carries a hint of DAA {}: a hint is believed only of its dispute's own time", ask.t0);
-            continue;
-        }
-        if ask.committee != committee || ask.market != market {
-            continue;
-        }
         if s.daa.is_some_and(|d| d as i64 + s.d.dispute_period <= now as i64) {
+            continue;
+        }
+        // (The market of the leg disputed: the statement's legs, held to its own transaction, whatever the hint says;
+        // the hint alone where those are not read: `market_read`.)
+        let (c, m) = match market_read(n, &log, mb.net, s) {
+            Ok((c, m, from)) => {
+                match s.ask {
+                    Some(a) if a.committee != c || a.market != m || a.t0 != s.d.t0 => println!("{what}: its hint names the market {} of DAA {}; the statement's legs (read from {from}, held to its own transaction) say the market {}: the statement's is taken", &to_hex(&a.market)[..16], a.t0, &to_hex(&m)[..16]),
+                    _ => println!("{what}: its market {} read from the statement's legs ({from}), held to its own transaction", &to_hex(&m)[..16]),
+                }
+                (c, m)
+            }
+            Err(why) => match s.ask {
+                Some(a) if a.t0 == s.d.t0 => {
+                    println!("{what}: its market {} is taken from its hint alone: the statement's legs are not read ({why})", &to_hex(&a.market)[..16]);
+                    (a.committee, a.market)
+                }
+                Some(a) => {
+                    println!("passed over: {what} carries a hint of DAA {} and the statement's legs are not read ({why}): a hint is believed only of its dispute's own time", a.t0);
+                    continue;
+                }
+                None => {
+                    println!("passed over: {what} disputes a price, carries no hint, and its market is not read yet: {why}");
+                    continue;
+                }
+            },
+        };
+        if c != committee || m != market {
             continue;
         }
         if !asked.iter().any(|(t, _)| *t == s.d.t0) {

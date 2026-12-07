@@ -10,6 +10,13 @@
 //! A **hint** is what a dispute's builder writes in the dispute's own payload: `kpf-ask-1` ‖ committee (32) ‖ market (32)
 //! ‖ t0 (8). It spares a member the reading of the position a dispute is of; it is never trusted: a member posts only
 //! where the dispute's own transaction disputes a price point at the hint's time ([`dispute_of`], [`price_point`]).
+//!
+//! The market of a disputed leg is read without trusting anyone from the position's **legs** ([`Legs`]: `kpf-legs-1` ‖
+//! the position's fixed part's hash ‖ the bytes of each leg), held to the statement's own `state` transaction
+//! ([`Shown`]): that transaction shows the position's fixed part's hash, its moving part and its terms with the root of its
+//! legs, and the hash of those is the position it spent. The legs travel after the hint in the dispute's payload, or in
+//! a payload of their own at a side's address (the sides' keys are in the moving part), written by a loop that holds the
+//! position: a dispute with no hint, or with a hint that names another market, is so priced all the same.
 
 use kaspa_consensus_core::tx::Transaction;
 
@@ -104,8 +111,9 @@ impl Ask {
     pub fn payload(&self) -> Vec<u8> {
         [&ASK_TAG[..], &self.committee, &self.market, &sm8(self.t0)].concat()
     }
+    /// The hint a payload begins with (the legs may follow it: [`legs_in`]).
     pub fn read(payload: &[u8]) -> Option<Ask> {
-        let rest = payload.strip_prefix(&ASK_TAG[..]).filter(|r| r.len() == ASK_LEN - ASK_TAG.len())?;
+        let rest = payload.strip_prefix(&ASK_TAG[..]).filter(|r| r.len() >= ASK_LEN - ASK_TAG.len())?;
         Some(Ask { committee: rest[..32].try_into().ok()?, market: rest[32..64].try_into().ok()?, t0: int8(&rest[64..72]) })
     }
 }
@@ -160,6 +168,8 @@ pub struct Disputed {
     pub dispute_period: i64,
     /// The hash of the position the statement binds.
     pub position: [u8; 32],
+    /// The output of the statement the dispute spends (its object's input).
+    pub statement: kaspa_consensus_core::tx::TransactionOutpoint,
 }
 
 impl Disputed {
@@ -178,8 +188,168 @@ pub fn dispute_of(tx: &Transaction) -> Option<Disputed> {
             return None;
         }
         let point = if c.script == "KpfStmtDisputePoint" { Some(c.int("point")?) } else { None };
-        Some(Disputed { script: c.script, kind: c.int("kind")?, t0: c.int("t0")?, point, disputer: c.key("dkey")?, stater: c.key("stater")?, dispute_period: c.int("disputePeriod")?, position: c.key("position")? })
+        let statement = tx.inputs.iter().find(|x| crate::thin_read::slot_of(&x.signature_script).is_some())?.previous_outpoint;
+        Some(Disputed { script: c.script, kind: c.int("kind")?, t0: c.int("t0")?, point, disputer: c.key("dkey")?, stater: c.key("stater")?, dispute_period: c.int("disputePeriod")?, position: c.key("position")?, statement })
     })
+}
+
+/// What a payload begins with where it carries a position's legs.
+pub const LEGS_TAG: &[u8; 10] = b"kpf-legs-1";
+
+/// A position's legs as its fixed part commits to them: the fixed part's hash, and each leg's bytes as the root of the
+/// legs folds them (`Bilateral::leg_bytes_at`: the leg, and its holding fee where it has one).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Legs {
+    pub fixed: [u8; 32],
+    pub legs: Vec<Vec<u8>>,
+}
+
+impl Legs {
+    /// `kpf-legs-1` ‖ fixed ‖ n ‖ n times (length ‖ the leg's bytes).
+    pub fn payload(&self) -> Vec<u8> {
+        let mut b = LEGS_TAG.to_vec();
+        b.extend_from_slice(&self.fixed);
+        b.push(self.legs.len() as u8);
+        for l in &self.legs {
+            b.push(l.len() as u8);
+            b.extend_from_slice(l);
+        }
+        b
+    }
+
+    /// The legs a payload carries from its start, exactly.
+    pub fn read(b: &[u8]) -> Option<Legs> {
+        let rest = b.strip_prefix(&LEGS_TAG[..])?;
+        if rest.len() < 33 {
+            return None;
+        }
+        let fixed: [u8; 32] = rest[..32].try_into().ok()?;
+        let n = rest[32] as usize;
+        let mut at = 33;
+        let mut legs = vec![];
+        for _ in 0..n {
+            let k = *rest.get(at)? as usize;
+            legs.push(rest.get(at + 1..at + 1 + k)?.to_vec());
+            at += 1 + k;
+        }
+        (at == rest.len() && n > 0).then_some(Legs { fixed, legs })
+    }
+
+    /// The root of the legs (`Bilateral::legs_root`).
+    pub fn root(&self) -> [u8; 32] {
+        self.legs.iter().fold([0u8; 32], |g, l| crate::committee::blake2b(&[&g[..], l].concat()))
+    }
+
+    /// The committee and the market of the leg `i` (from 0): its first two pushes of 32 bytes.
+    pub fn market_of(&self, i: usize) -> Option<([u8; 32], [u8; 32])> {
+        let l = self.legs.get(i)?;
+        if l.len() < 66 || l[0] != 0x20 || l[33] != 0x20 {
+            return None;
+        }
+        Some((l[34..66].try_into().ok()?, l[1..33].try_into().ok()?))
+    }
+}
+
+/// The legs a payload carries: after a hint, or alone.
+pub fn legs_in(payload: &[u8]) -> Option<Legs> {
+    match payload.strip_prefix(&ASK_TAG[..]) {
+        Some(_) => Legs::read(payload.get(ASK_LEN..)?),
+        None => Legs::read(payload),
+    }
+}
+
+/// The payload of a dispute of a price: the hint, and the position's legs after it.
+pub fn dispute_payload(ask: &Ask, legs: &Legs) -> Vec<u8> {
+    [ask.payload(), legs.payload()].concat()
+}
+
+/// The scripts whose entry `state` writes a statement on a position of either live form.
+pub const STATE_SCRIPTS: [&str; 3] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind"];
+
+/// An entry of a script of a library with bilateral positions as a signature script calls it: the script, the entry, and
+/// its arguments by name (the pushes before the entry's tag and the code, held to the entry's count of parameters).
+fn call_in(sig: &[u8], names: &[&'static str]) -> Option<(&'static str, String, Vec<(String, Vec<u8>)>)> {
+    let mut p = crate::thin_read::pushes(sig)?;
+    let code = p.pop()?;
+    let tag = p.pop()?;
+    let name = names.iter().copied().find(|n| crate::bilateral_build::code_of(n).ok() == Some(&code[..]))?;
+    let abi = crate::thin_artifacts::base(name)?;
+    let (entry, e) = abi.contracts.values().next()?.entries.iter().find(|(_, e)| e.dispatch_tag.as_bytes()[..] == tag[..])?;
+    (e.params.len() == p.len()).then(|| (name, entry.to_string(), e.params.iter().map(|q| q.name.clone()).zip(p).collect()))
+}
+
+/// What a statement's own `state` transaction shows of the position it was stated on, held to that position: its fixed
+/// part's hash and its moving part hash to the state of the object the transaction spent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shown {
+    pub script: &'static str,
+    pub fixed: [u8; 32],
+    pub moving: Vec<u8>,
+    /// The position's terms (90 bytes) and the root of its legs, as the statement's `form` shows them.
+    pub terms: Vec<u8>,
+    pub root: [u8; 32],
+    /// The state hash of the position spent.
+    pub position: [u8; 32],
+}
+
+impl Shown {
+    /// Whether `l` are this position's legs: of its fixed part, folding to its root, and that root and its terms the
+    /// fixed part (of one leg `blake2b(terms ‖ push(root))`, of several of the 249 form the mark more).
+    pub fn holds(&self, l: &Legs) -> bool {
+        let root = l.root();
+        let one = crate::committee::blake2b(&[&self.terms[..], &[0x20], &root[..]].concat());
+        let many = crate::committee::blake2b(&[&self.terms[..], &[0x20], &root[..], &[&[0x08u8][..], &crate::state::sm8(crate::either::LEGS_TAG)[..]].concat()[..]].concat());
+        l.fixed == self.fixed && root == self.root && (self.fixed == one || self.fixed == many)
+    }
+
+    /// The keys of side A and side B (the first two pushes of the moving part).
+    pub fn keys(&self) -> Option<([u8; 32], [u8; 32])> {
+        let m = &self.moving;
+        if m.len() < 66 || m[0] != 0x20 || m[33] != 0x20 {
+            return None;
+        }
+        Some((m[1..33].try_into().ok()?, m[34..66].try_into().ok()?))
+    }
+}
+
+/// The position a transaction's `state` entry shows, if the transaction is a statement's (`STATE_SCRIPTS`), held to
+/// the object it spent: `blake2b(push(fixed) ‖ moving)` is that object's state.
+pub fn state_shown(tx: &Transaction) -> Option<Shown> {
+    let (script, entry, args) = tx.inputs.iter().find_map(|i| call_in(&i.signature_script, &STATE_SCRIPTS))?;
+    if entry != "state" {
+        return None;
+    }
+    let arg = |n: &str| args.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+    let (fixed, moving, form) = (arg("fixed")?, arg("moving")?, arg("form")?);
+    let fixed: [u8; 32] = fixed.try_into().ok()?;
+    if form.len() != 122 {
+        return None;
+    }
+    let (_, position) = tx.inputs.iter().find_map(|i| crate::thin_read::slot_of(&i.signature_script))?;
+    if crate::committee::blake2b(&[&[0x20u8][..], &fixed[..], &moving[..]].concat()) != position {
+        return None;
+    }
+    Some(Shown { script, fixed, moving, terms: form[..90].to_vec(), root: form[90..].try_into().ok()?, position })
+}
+
+/// The object of the library `lib` a transaction spends (its first input that is an object of it): the output spent.
+pub fn object_spent(tx: &Transaction, lib: &[u8; 32]) -> Option<kaspa_consensus_core::tx::TransactionOutpoint> {
+    tx.inputs.iter().find(|i| crate::thin_read::slot_of(&i.signature_script).is_some_and(|(l, _)| l == *lib)).map(|i| i.previous_outpoint)
+}
+
+/// A payload of a position's legs at a side's address: `coin` in (a coin of the payer), its change back; where `to` is
+/// another key than the coin's, 0.2 KAS to it (an output a reader of `to's` address lists; the least the tool writes).
+pub fn legs_tx(coin: &KeyUtxo, to: &[u8; 32], legs: &Legs, rate: u64) -> Result<OBuilt> {
+    if legs.legs.is_empty() || legs.legs.len() > 6 {
+        return Err(Error::Invalid("a position holds one to six legs".into()));
+    }
+    if *to == coin.key {
+        let mut d = ODraft::new(rate, FeeMode::Relay);
+        d.fund(std::slice::from_ref(coin), &coin.key);
+        d.payload = legs.payload();
+        return d.finish();
+    }
+    crate::thin_build::send(to, 20_000_000, legs.payload(), crate::thin_build::Payer { funds: std::slice::from_ref(coin), change_to: coin.key, rate })
 }
 
 /// The signed prices of `records` that an attest of `table` for `market` at `t0` takes: each of a member of the table,
@@ -265,6 +435,19 @@ mod tests {
         let sg = b.sign(&ks).unwrap();
         assert!(crate::verify::verify(&sg.tx, &sg.entries).is_ok());
         assert!(sg.fee < 300_000, "a post of one record pays about 0.0018 KAS at the floor: {}", sg.fee);
+    }
+
+    #[test]
+    fn legs_read_back_after_a_hint_and_name_their_market() {
+        let leg = |m: u8| crate::thin::leg_bytes(&crate::cross::XLeg { market: [m; 32], committee: [9; 32], scale: 100_000_000, price_max: 1_000, size: 5, dir: 1, entry: 10 });
+        let l = Legs { fixed: [3; 32], legs: vec![leg(1), leg(2)] };
+        let a = Ask { committee: [9; 32], market: [2; 32], t0: 7 };
+        let p = dispute_payload(&a, &l);
+        assert_eq!((Ask::read(&p), legs_in(&p)), (Some(a), Some(l.clone())));
+        assert_eq!(legs_in(&l.payload()), Some(l.clone()));
+        assert_eq!(l.market_of(1), Some(([9; 32], [2; 32])));
+        assert_eq!(l.market_of(2), None);
+        assert_eq!(Legs::read(&l.payload()[..l.payload().len() - 1]), None);
     }
 
     #[test]

@@ -609,10 +609,10 @@ pub fn bilateral_point(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScrip
     crate::thin_build::point_dispute(lib, obj, script, disputer, point, p)
 }
 
-/// `bilateral_point` with the hint `ask` in its payload (`thin_build::point_dispute_with`): a price point's dispute names the
-/// committee, the market and the time the members' posts are asked of.
-pub fn bilateral_point_asking(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, ask: Option<&crate::post::Ask>, p: Payer) -> Result<(OBuilt, Pointed)> {
-    crate::thin_build::point_dispute_with(lib, obj, script, disputer, point, ask, p)
+/// `bilateral_point` with `hint` as its payload (`thin_build::point_dispute_with`): a price point's dispute names the
+/// committee, the market and the time the members' posts are asked of, and the position's legs (`post::dispute_payload`).
+pub fn bilateral_point_asking(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, hint: &[u8], p: Payer) -> Result<(OBuilt, Pointed)> {
+    crate::thin_build::point_dispute_with(lib, obj, script, disputer, point, hint, p)
 }
 
 /// `KpfStmtApply` of a bilateral statement nobody disputed (`thin_build::stated_apply`, as it is).

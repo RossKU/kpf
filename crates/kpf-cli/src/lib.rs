@@ -148,9 +148,10 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    grid time (default 100 DAA) the feed's price; members on one grid sign the same times. With --answer
                    --lib GENESIS-tx.json... [--post-max KAS] [--epoch-table T.json] [--committee R.json] [--submit]: it
                    reads the disputes of those libraries at the node (waiting, and in the chain) and posts its kept
-                   signature of a disputed price of its market, once a time (several in one post), at most --post-max
-                   KAS a day (1); never a price it did not sign at the time; where no epoch table covers the present it
-                   rolls the committee, and retires the tables its rolls wrote
+                   signature of a disputed price of its market (read from the position's legs, held to the statement's
+                   own transaction; a hint alone only where those are not read), once a time (several in one post),
+                   at most --post-max KAS a day (1); never a price it did not sign at the time; where no epoch table
+                   covers the present it rolls the committee, and retires the tables its rolls wrote
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member
                    that signed two prices for one time is slashed; a tenth to the sender
   member forfeit   --exit E.json --signed-price A.json --signed-price B.json   the same, of an unbonding stake

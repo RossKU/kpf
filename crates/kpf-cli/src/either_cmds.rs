@@ -954,7 +954,7 @@ fn dispute(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let point = int_or(a, "point", 0)?;
     // (Form P: a price point's dispute names the committee, the market and the time in its payload, for the members.)
-    let (b, q) = tb::bilateral_point_asking(&g.lib, &g.live(st), &s, fk, point, crate::bwatch::ask_of(&on.x.legs, &st, point).as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let (b, q) = tb::bilateral_point_asking(&g.lib, &g.live(st), &s, fk, point, &crate::bwatch::hint_249(&on, &st, point), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
     let sg = b.sign(&keys).map_err(e)?;
     done(a, "statement dispute (KpfStmtDisputePoint)", &sg, net, &mut node, &g.lib, &[Made::Pointed(0, q, tk.said(), on, note)], &[Made2::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
 }
