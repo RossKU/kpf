@@ -549,6 +549,11 @@ impl PWorld {
         position.check().unwrap();
         OLive { s: position, value: x.floor() as u64, id: Some(Hash::from_bytes([0x71; 32])), op: op(10), daa: 6_100 }
     }
+    /// The same, by the name the tests behind the feature `legacy` call it (review IR10-8: they did not build).
+    #[cfg(feature = "legacy")]
+    fn thin_position(&self, two: bool) -> OLive<ThinPosition> {
+        self.position(two)
+    }
 }
 fn pworld() -> PWorld {
     let (a, b, w, f) = (kp(1), kp(2), kp(3), kp(9));

@@ -687,7 +687,7 @@ fn t18_w1_a_positions_payment_and_an_undone_entrys_premium_meet_at_one_place() {
     let written = leg_entered(&oleg(&w, 0, 4, 10, P10 / 10 * 9, P10, DAY, 2 * KAS1), T0);
     let m1 = cov(&w, &base, &[], 40 * KAS1).s.c_marked(&written, 20 * KAS1, T0).unwrap();
     let l1 = OLive { s: m1.clone(), value: m1.0.a_margin as u64, id: Some(Hash::from_bytes([0x74; 32])), op: op(90), daa: 6_700 };
-    let (off, _, _) = enter_off(&w.lib, &l1, &w.script("KpfBackedCancelLeg"), w.payer(&w.f, &ff)).unwrap();
+    let (off, _, _) = cancel_leg(&w.lib, &l1, &w.script("KpfBackedCancelLeg"), w.payer(&w.f, &ff)).unwrap();
     let off_alone = signed("the entry undone alone", &off, &w.keys);
     // A position of the first family: the user is side A, the reserve's holder side B. A's claim, at the entries.
     let mut x = samples::position().x;

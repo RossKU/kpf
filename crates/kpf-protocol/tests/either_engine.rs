@@ -951,7 +951,6 @@ fn built_scripts_unchanged() {
 /// `KpfOrderCancelBehind`, `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee`, and the genesis writes a second copy of
 /// each match, `RACE_COPIES`.)
 #[test]
-#[cfg_attr(feature = "legacy", ignore = "the feature legacy writes the thin family's twenty-six in the genesis too (148 scripts): this library is the default build's (review IR10-8)")]
 fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
     use sha2::{Digest, Sha256};
     let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();

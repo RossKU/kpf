@@ -49,8 +49,10 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
 /// The scripts of a library with bilateral positions, in the order its genesis writes them: the default library's 75,
 /// then the fourteen (89; 87 before the offered side's two: docs/DESIGN-STEP3-OFFERED.md 2.6).
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    // (And the nineteen of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
-    SCRIPTS.iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
+    // (And the nineteen of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9. The 75 are the last
+    // of `SCRIPTS`: with the feature `legacy` it holds the thin position family's twenty-six before them, which the
+    // library of the live forms does not write, so that the feature builds the same library: review IR10-8.)
+    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the nineteen of a reserve on either side; one written before

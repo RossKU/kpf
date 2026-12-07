@@ -148,7 +148,8 @@ fn world() -> World {
     let rid = Hash::from_bytes([0x53; 32]);
     let mut markets: Vec<CMarket> = (0..2u8).map(|i| CMarket::testnet(rid.as_bytes(), [0xd0 + i; 32])).collect();
     markets.sort_by_key(|m| kpf_protocol::ledger::Key::futures(m.id()).numbers());
-    let funds = vec![fund(xk(&f), 200)];
+    // (2,000 KAS: with the feature `legacy` the default library writes the thin family's twenty-six too. Review IR10-8.)
+    let funds = vec![KeyUtxo { amount: 2_000 * KAS1 as u64, ..fund(xk(&f), 200) }];
     let (g, lib) = lib_genesis(1, 10 * KAS1 as u64, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).unwrap();
     let gs = g.sign(&keys).expect("genesis");
     let scripts = lib_scripts(&gs.tx, 6_000);
