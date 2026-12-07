@@ -22,6 +22,18 @@ pragma silverscript ^0.1.0;
 //       Anyone sends it. Input f landed at or after the expiry, or a note of
 //       no expiry is IDLE_DAA old. The leaver is paid all the note holds less
 //       PAY_MIN, which is the sender's.
+//   replace(who, ageb, slotLen, key, olds, news, s)
+//       The key signs (s). One to three notes of the key are spent, note i at
+//       place i of `who` (the places after the last name it again), and none
+//       to three notes of the key written under the same id, each as `place`
+//       writes one. `olds` and `news` are the notes' fields, 104 bytes a
+//       note: h, side, base, price, gift, to and expiry. Where the coins go
+//       is the key's, which signs the whole transaction
+//       (docs/DESIGN-EXIT-ONE.md, 2.9).
+//   placeMany(who, ageb, slotLen, key, news, s)
+//       The key signs (s). The anchor is written again, the last output of
+//       its id, after one to nine notes of the key, each as `place` writes
+//       one.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -95,6 +107,34 @@ contract KpfOfferPlaceBilateral(int init_version) {
     // The state of the note of an offered side.
     function noteHash(byte[32] h, byte[32] key, int side, int base, int price, int gift, byte[32] to, int expiry) : byte[32] {
         return blake2b(i9(OFFER_TAG) + p33(h) + p33(key) + i9(side) + i9(base) + i9(price) + i9(gift) + p33(to) + i9(expiry));
+    }
+
+    // The state of a note of `key` whose fields are the 104 bytes at `at` in
+    // b: h, side, base, price, gift, to and expiry. Where `fresh` is 1 the
+    // note is held to the ranges `place` asks of a note it writes.
+    function noteOf(byte[] b, int at, byte[32] key, int fresh) : byte[32] {
+        byte[] n = b.slice(at, at + 104);
+        if (fresh == 1) {
+            int side = int(byte[8](n.slice(32, 40)));
+            require(side == 1 || side == 2);
+            for (i, 0, 3, 3) {
+                int v = int(byte[8](n.slice(40 + 8 * i, 48 + 8 * i)));
+                require(v >= 0);
+                require(v <= MARGIN_MAX);
+            }
+            int expiry = int(byte[8](n.slice(96, 104)));
+            require(expiry >= 0);
+            require(expiry < LOCK_TIME_THRESHOLD);
+        }
+        return blake2b(i9(OFFER_TAG) + byte[](0x20) + n.slice(0, 32) + p33(key) + byte[](0x08) + n.slice(32, 40) + byte[](0x08) + n.slice(40, 48) + byte[](0x08) + n.slice(48, 56) + byte[](0x08) + n.slice(56, 64) + byte[](0x20) + n.slice(64, 96) + byte[](0x08) + n.slice(96, 104));
+    }
+
+    // Note i of `news` written as the id's output i, an object of the script
+    // rs with its state, holding its gift and a note's least at the least.
+    function noteOut(byte[32] id, int i, byte[] rs, int slotLen, byte[32] key, byte[] news) {
+        int c = OpCovOutputIdx(id, i);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](noteOf(news, 104 * i, key, 1)) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= int(byte[8](news.slice(104 * i + 56, 104 * i + 64))) + NOTE_MIN);
     }
 
     // The note at input j, held to the fields shown.
@@ -213,6 +253,88 @@ contract KpfOfferPlaceBilateral(int init_version) {
         // The leaver. It is paid all the note holds less PAY_MIN, at the note's
         // index. PAY_MIN is the sender's.
         back(j, key, v - PAY_MIN);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    entry replace(byte[24] who, byte[8] ageb, int slotLen, byte[32] key, byte[] olds, byte[] news, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Who signs. The key signs the whole transaction (s), so the coins of
+        // the notes spent go where it says.
+        signedBy(s, byte[](key));
+
+        // The notes in. One to three, of `key`: note i at place i of `who`,
+        // the places after the last naming it again, each another input under
+        // the first's id, its state built from its fields.
+        int k = olds.length / 104;
+        require(olds.length == 104 * k);
+        require(k >= 1);
+        require(k <= 3);
+        int j = int(byte[8](who.slice(0, 8)));
+        byte[] rs = slotOf(j, slotLen);
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == noteOf(olds, 0, key, 0));
+        byte[32] id = OpInputCovenantId(j);
+        for (i, 1, 3, 2) {
+            int ji = int(byte[8](who.slice(8 * i, 8 * i + 8)));
+            if (i < k) {
+                require(ji != int(byte[8](who.slice(8 * i - 8, 8 * i))));
+                require(ji != j);
+                byte[] ri = slotOf(ji, slotLen);
+                require(OpInputCovenantId(ji) == id);
+                require(byte[32](ri.slice(STATE_AT, STATE_AT + 32)) == noteOf(olds, 104 * i, key, 0));
+            } else {
+                require(who.slice(8 * i, 8 * i + 8) == who.slice(8 * i - 8, 8 * i));
+            }
+        }
+
+        // The notes out. None to three, the id's outputs, each as `place`
+        // writes a note. No other object of the id is spent or written.
+        int m = news.length / 104;
+        require(news.length == 104 * m);
+        require(m <= 3);
+        require(OpCovInputCount(id) == k);
+        require(OpCovOutputCount(id) == m);
+        for (i, 0, m, 3) {
+            noteOut(id, i, rs, slotLen, key, news);
+        }
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    entry placeMany(byte[24] who, byte[8] ageb, int slotLen, byte[32] key, byte[] news, sig s) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input, a bilateral
+        // anchor, as `place` reads it.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(28)));
+
+        // Who signs. The key signs the whole transaction (s).
+        signedBy(s, byte[](key));
+
+        // The notes. One to nine, the id's first outputs, each as `place`
+        // writes a note; the anchor again after them, holding no less.
+        int m = news.length / 104;
+        require(news.length == 104 * m);
+        require(m >= 1);
+        require(m <= 9);
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == m + 1);
+        for (i, 0, m, 9) {
+            noteOut(id, i, rs, slotLen, key, news);
+        }
+        int oa = OpCovOutputIdx(id, m);
+        require(tx.outputs[oa].scriptPubKey == tx.inputs[j].scriptPubKey);
+        require(tx.outputs[oa].value >= tx.inputs[j].value);
 
         // The copy goes on.
         goesOn();

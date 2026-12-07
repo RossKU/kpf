@@ -297,9 +297,17 @@ contract KpfOrderMatchHoldingFee(int init_version) {
             if (OpTxInputDaaScore(j2) > from) { from = OpTxInputDaaScore(j2); }
 
             int ao = OpCovOutputIdx(id, 0);
+            // Each side's time is the later landing of the two orders, made even
+            // (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): a past time, which holds back only
+            // a statement dated before it, and even, as a side that never stated
+            // has it, so that merges take it. A side's exit note binds its time, so
+            // that a position of the same terms born later never fits an old one.
+            int ts = OpTxInputDaaScore(j1);
+            if (OpTxInputDaaScore(j2) > ts) { ts = OpTxInputDaaScore(j2); }
+            ts = ts + ts % 2;
             byte[] z8 = byte[](0 as byte[8]);
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(z8 + z8 + z8 + z8 + t.slice(90, 174) + i9(n) + i9(1) + i9(x) + i9(fee) + i9(from))));
-            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(1 + MARK * (FEE_FLAG + g / 3)) + i9(0) + i9(0)), slotLen));
+            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(1 + MARK * (FEE_FLAG + g / 3)) + i9(ts) + i9(ts)), slotLen));
             require(tx.outputs[ao].value >= am + bm);
         }
 

@@ -233,3 +233,7 @@ path = "tests/auditIR10_cli.rs"
 [[test]]
 name = "auditIR13_posts_cli"
 path = "tests/auditIR13_posts_cli.rs"
+
+[[test]]
+name = "exit_cli"
+path = "tests/exit_cli.rs"

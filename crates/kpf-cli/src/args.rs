@@ -35,7 +35,11 @@ pub fn is_switch(name: &str) -> bool {
 const EITHER_SWITCHES: &[&str] = &["takes-behind", "coins-only", "shade", "replace", "end", "give-back"];
 
 /// The switches of the bilateral form's commands.
-const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest"];
+const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest", "anyone", "ask-counterparty", "cancel", "execute"];
+
+/// Switches of one command alone, where the same name takes a value in others (`book --now DAA`): `position exit --now`
+/// (docs/DESIGN-EXIT-ONE.md 2.8: the user's own close, the default way out).
+const COMMAND_SWITCHES: &[(&str, &str)] = &[("position exit", "now")];
 
 /// Parsed arguments of one command.
 #[derive(Clone, Debug, Default)]
@@ -59,7 +63,7 @@ impl Args {
                     Some((n, v)) => (n, Some(v.to_string())),
                     None => (name, None),
                 };
-                if is_switch(name) {
+                if is_switch(name) || COMMAND_SWITCHES.contains(&(a.command.as_str(), name)) {
                     if inline.is_some() {
                         return Err(format!("--{name} takes no value"));
                     }

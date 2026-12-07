@@ -444,7 +444,8 @@ fn t29_unwatched_false_statements() {
     let sg = settle(&st, &ftk, 420);
     let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, ftk.amount, &ftk.rows).expect("taken");
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()), "this position and nothing else");
-    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.a_price, after.b_price), (10 * KAS, x.a_key, x.b_key, x.b_cooldown, x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price));
+    // (B's time raised by A's applied withdrawal: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
+    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.a_price, after.b_price), (10 * KAS, x.a_key, x.b_key, raised_time(x.b_cooldown, T0), x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price));
     assert_eq!(paid_to(&sg, &x.a_key) - st.bond, ftk.amount, "10 KAS of B's moved to A by the price, and taken out");
     // Kind 4 by A, kind 3 by B (on A, who stands well above its maintenance).
     let (st, tk) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, p, 0, &[(x.a_key, held)], T0, held, x.a_key);
@@ -1303,22 +1304,23 @@ fn t29_7_the_bond_after_a_winners_take() {
     }
     // A's false close alone, paying itself the whole position: it stakes twice the lesser counter margin at the rate (1 KAS),
     // not the least bond the lesser margin alone gave (T29-7, corrected).
-    // (Review T31-9: a bilateral statement is of a time of the members' grid: of T0, where it was T0 + 1. A's time is not written: it states at once.)
-    let (fst, ftk) = raw_end(&after, KIND_POSITION_CLOSE, SIDE_A, p, 0, &[(x.a_key, nh)], T0, nh, x.a_key);
+    // (Review T31-9: a bilateral statement is of a time of the members' grid. A's time is raised by B's applied take, to
+    // T0 + 2 (docs/DESIGN-EXIT-ONE.md, 2.2 (D)): it states at the next grid time.)
+    let (fst, ftk) = raw_end(&after, KIND_POSITION_CLOSE, SIDE_A, p, 0, &[(x.a_key, nh)], T0 + 100, nh, x.a_key);
     assert_eq!(fst.bond, KAS);
     assert!(states(&w, &next, &fst, &ftk.said()), "A's false close for 1 KAS");
     assert!(!states(&w, &next, &Statement { bond: NOTE_MIN, ..fst }, &ftk.said()), "the least bond refused");
     assert!(!states(&w, &next, &Statement { bond: 399 * KAS / 100, ..fst }, &ftk.said()), "the pot's bond refused");
-    let on = after.bound(KIND_POSITION_CLOSE, SIDE_A, T0);
+    let on = after.bound(KIND_POSITION_CLOSE, SIDE_A, T0 + 100);
     assert!(!on.end_right(KIND_POSITION_CLOSE, &ftk, &fst.stater_key, &fst.outs, nh));
-    let fs = OLive { daa: (T0 + 11) as u64, ..w.stated(&next, &fst, &ftk.said()) };
+    let fs = OLive { daa: (T0 + 111) as u64, ..w.stated(&next, &fst, &ftk.said()) };
     // Undisputed: applied, B has nothing of its 39.6 KAS.
     let sg = ok("A's false close applied", &tb::bilateral_apply(&w.lib, &fs, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 901))).expect("applied"), &w.keys);
     assert_eq!((paid_to(&sg, &x.a_key), paid_to(&sg, &x.b_key)), (nh + KAS, 0));
     // Disputed and answered by B: what B nets.
     let (db, q) = tb::bilateral_point(&w.lib, &fs, &w.script("KpfStmtDisputePoint"), x.b_key, 0, w.payer(&w.b, &coin(&w.b, 902))).expect("B disputes");
     let dsg = ok("B disputes for 1 KAS", &db, &w.keys);
-    let pq = nth(&dsg, 0, q, (T0 + 12) as u64);
+    let pq = nth(&dsg, 0, q, (T0 + 112) as u64);
     let (ab, right) = tb::bilateral_answer_withdraw(&w.lib, &pq, &on, &ftk, &w.script("KpfBiAnswerClose"), x.b_key, w.payer(&w.b, &coin(&w.b, 903)), None).expect("B answers");
     assert!(!right);
     let asg = ok("answered wrong by B", &ab, &w.keys);
@@ -1568,7 +1570,8 @@ fn t29_12_counter_margins_fixed_and_the_losers_exits() {
         println!("the loser at {} KAS against {} KAS, the lesser counter margin {} KAS: it posts {} KAS to close alone or to dispute ({}x what it has left); a hand-over or a close by both posts nothing", y.a_margin as f64 / KAS as f64, y.b_margin as f64 / KAS as f64, c as f64 / KAS as f64, y.bond_of(SIDE_A) as f64 / KAS as f64, y.bond_of(SIDE_A) as f64 / y.a_margin as f64);
         assert_eq!(y.bond_of(SIDE_A), 2 * c / 10);
         let live = at_daa(&w, &y, y.pot(), 6_000, 970 + (c / KAS) as u32);
-        let (hb, _) = tb::bilateral_hand_over(&w.lib, &live, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 980 + (c / KAS) as u32))).unwrap();
+        // (A coin that landed after A's time, which B's applied take raised to T0 + 2: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
+        let (hb, _) = tb::bilateral_hand_over(&w.lib, &live, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &[fund_at(xk(&w.n), 980 + (c / KAS) as u32, 6_600)])).unwrap();
         ok("the loser hands its side on, posting no bond", &hb, &w.keys);
     }
 }

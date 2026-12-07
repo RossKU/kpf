@@ -498,8 +498,16 @@ contract KpfOrderMatchBehindFee(byte[37] TAKE_SPK, int init_version) {
             if (OpTxInputDaaScore(j2) > from) { from = OpTxInputDaaScore(j2); }
 
             int ao = OpCovOutputIdx(id, nb);
+            // Each side's time is the later landing of the two orders, made even
+            // (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): a past time, which holds back only
+            // a statement dated before it, and even, as a side that never stated
+            // has it, so that merges take it. A side's exit note binds its time, so
+            // that a position of the same terms born later never fits an old one.
+            int ts = OpTxInputDaaScore(j1);
+            if (OpTxInputDaaScore(j2) > ts) { ts = OpTxInputDaaScore(j2); }
+            ts = ts + ts % 2;
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(z32 + t.slice(90, 174) + i9(n) + i9(1) + i9(x) + i9(fee) + i9(from))));
-            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + MARK * (FEE_FLAG + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(0) + i9(0) + p33(lsid) + p33(ssid);
+            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + MARK * (FEE_FLAG + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(ts) + i9(ts) + p33(lsid) + p33(ssid);
             require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + mv), slotLen));
             require(tx.outputs[ao].value >= am + bm + BEHIND_LEAST * nb);
         }

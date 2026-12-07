@@ -1831,6 +1831,8 @@ fn legs_match_mark() {
             }
             m
         });
+        // (Both side times the later landing of the two orders, made even, as the match writes them: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
+        let m = BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)), ..m };
         let b = tb::bilateral_match_as(&w.lib, &t2.bytes(), &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, &m, w.payer(&w.f, &coin(&w.f, 1_722))).expect("built");
         assert_eq!(accepted(&b, &w.keys), taken, "a period of {period}");
     }
@@ -1861,8 +1863,9 @@ fn two3_library() {
     println!("at 10 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 10 KAS a copy the genesis of 124 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[854, 3_061, 1_370, 549, 420, 1_932, 2_189, 3_298, 1_686, 701, 2_445, 3_843, 1_789, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5)");
-    let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
+    assert_eq!(&sizes[..14], &[854, 3_089, 1_370, 549, 420, 2_822, 2_273, 3_307, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiState 2,822, KpfBiAnswerWithdraw 2,273, KpfBiAnswerClose 3,307, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241)");
+    // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)
+    let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");

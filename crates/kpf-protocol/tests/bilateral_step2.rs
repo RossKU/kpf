@@ -356,7 +356,8 @@ fn two2_take() {
     assert_eq!((after.a_margin, after.b_margin), (20 * KAS + 10 * KAS - max, 10 * KAS));
     assert_eq!(after.legs[0].entry, p);
     assert_eq!((after.a_counter_margin, after.b_counter_margin, after.a_price, after.b_price), (x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price), "counter margins and prices carried unchanged");
-    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, 0));
+    // (B's time raised by A's applied withdrawal: the later of it and t0, its parity kept, and 2: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
+    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, T0 + 2));
     // Disputed at its end: answered right.
     let (ab, right) = end_answer(&w, &pos, &st, &tk, None);
     assert!(right);
@@ -680,7 +681,7 @@ fn two2_state() {
     }
     // Unsigned, and signed of another kind than the whole.
     let b = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &coin(&w.a, 35))).expect("built");
-    refused_at("signed by another key", &with_arg(&b, 1, 11, Arg::Sig(xk(&w.c))), &w.keys, 1);
+    refused_at("signed by another key", &with_arg(&b, 1, 12, Arg::Sig(xk(&w.c))), &w.keys, 1);
     let sg = ok("a withdrawal", &b, &w.keys);
     not_of_the_whole("the stater of KpfBiState", &sg, 1, &w.a);
 }
@@ -698,7 +699,8 @@ fn two2_time() {
     let sg = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
     let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()));
-    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, 0));
+    // (B's time raised by A's applied withdrawal: the later of it and t0, its parity kept, and 2: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
+    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, T0 + 2));
     let next = at_daa(&w, &after, sg.tx.outputs[0].value as i64, 7_000, 303);
     let held = next.value as i64;
     // A, before its time: refused by the model and by KpfBiState. (Review T31-9: a bilateral statement is of a time of the members' grid: the last time of the
@@ -720,12 +722,15 @@ fn two2_time() {
     // B at once, a withdrawal; and a step of A by B at once. (Review T31-9: a bilateral statement is of a time of the members' grid: of T0, where they were of T0 + 1.)
     // (At 9.9 KAS, where it was 9: at 9 A has nothing left, and since several legs a withdrawal that leaves the other side
     // to be liquidated is wrong: B steps A instead, below. docs/DESIGN-STEP2-LEGS.md 3.4.)
-    let (b1, bt) = after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0, held).expect("B takes at once");
-    assert!(states(&w, &next, &b1, &bt.said()), "B states at once");
+    // (Since the exit's rebuild A's applied withdrawal raises B's time to T0 + 2, docs/DESIGN-EXIT-ONE.md 2.2 (D): B states
+    // at the next grid time, not of T0.)
+    assert!(after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0, held).is_err(), "B's time raised: not of T0");
+    let (b1, bt) = after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0 + 100, held).expect("B takes at the next grid time");
+    assert!(states(&w, &next, &b1, &bt.said()), "B states at the next grid time");
     // (After the withdrawal A holds 20 KAS from 11; at 9.2 it has 2 KAS of 92 KAS of worth.)
     let low = P10 * 92 / 100;
-    let (s1, stk, _) = after.liq(SIDE_A, &at(low), T0, held).expect("B steps A at once");
-    assert!(states(&w, &next, &s1, &stk.said()), "a step on A by B at once");
+    let (s1, stk, _) = after.liq(SIDE_A, &at(low), T0 + 100, held).expect("B steps A at the next grid time");
+    assert!(states(&w, &next, &s1, &stk.said()), "a step on A by B at the next grid time");
     assert_eq!(x.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0).b_cooldown, T0 + 401, "the step writes B's time");
 }
 
@@ -1168,9 +1173,11 @@ fn two2_void_deliberate_rounds() {
     // and 0.005378 of fees); banked, beyond the window, as a time ahead. (Review T35's rule; it was 2.016212 and
     // 0.216613 at `9ddee78`. Branch par/script: the void's script 498 bytes longer, its relay fee about 0.0005 KAS
     // more: 2.016882 and 0.991880. The live t0 fix: the statement's script 13 bytes longer, 0.000026 KAS more: 2.016908 and 0.991906.
-    // Review IR13: the statement carries the position's legs in its payload, 0.00031 KAS more: 2.017218 and 0.992216.)
-    const AHEAD_ROUND: i64 = 201_721_800;
-    const LATE_ROUND: i64 = 99_221_600;
+    // Review IR13: the statement carries the position's legs in its payload, 0.00031 KAS more: 2.017218 and 0.992216.
+    // The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 0.00183 KAS more: 2.019048 and
+    // 0.994046.)
+    const AHEAD_ROUND: i64 = 201_904_800;
+    const LATE_ROUND: i64 = 99_404_600;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1192,10 +1199,11 @@ fn two2_void_deliberate_rounds() {
 #[test]
 fn two2_void_the_other_side() {
     // (Pinned at the relay floor: B's net of outputs where it ends A's late statement; A's own late round at the least
-    // bond.)
-    const B_ENDS: i64 = 9_208_800;
+    // bond. The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, B's net 1,600 sompi more; it
+    // was 9,208,800.)
+    const B_ENDS: i64 = 9_210_400;
     // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_221_400;
+    const SMALL_LATE_ROUND: i64 = 4_404_400;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1238,10 +1246,12 @@ fn two2_void_the_other_side() {
     let va2 = ok("the least bond, late, ended by A", &tb::bilateral_void(&w.lib, &l2, &sbound, &void, xk(&w.a), w.payer(&w.a, &coin(&w.a, 399))).expect("small, by A"), &w.keys);
     let small_round = -(nets(&s2, &w.a) + nets(&va2, &w.a));
     assert_eq!(small_round, 2_500_000 + 2 * 200_000 + s2.fee as i64 + va2.fee as i64, "A's own late round at the least bond: B's 0.025 and the fees");
-    // The stater neither side of the position shown: the builder refuses it (the script: `stmt_void_refund.rs` v3).
+    // The stater neither side of the position shown: since the exit's rebuild a key that is neither side's states on
+    // this form too (anyone's exit through a side's note, docs/DESIGN-EXIT-ONE.md 2.3), and its late statement is voided,
+    // its whole stake counted and its cut burned: the builder takes it (`stmt_void_refund.rs` v3, `auditX1_exit.rs`).
     let stranger = Statement { stater_key: xk(&w.c), ..st };
     let ls = OLive { s: stranger, value: s.value, id: s.id, op: s.op, daa: s.daa };
-    assert!(tb::bilateral_void(&w.lib, &ls, &bound, &void, xk(&w.f), w.payer(&w.f, &coin(&w.f, 400))).is_err(), "the builder: the stater is neither side");
+    assert!(tb::bilateral_void(&w.lib, &ls, &bound, &void, xk(&w.f), w.payer(&w.f, &coin(&w.f, 400))).is_ok(), "the builder: a stater of neither side is voided");
     println!("two2 the other side: (a) B nets {} of outputs and {credit} in its margin; (c) the pair {} / {}; (e) the third key {}, A's own round {}", nets(&vb, &w.b), pair, pair_a, nets(&vc, &w.c), small_round);
     assert_eq!(small_round, SMALL_LATE_ROUND);
     assert_eq!(nets(&vb, &w.b), B_ENDS);
@@ -1335,8 +1345,9 @@ fn two2_void_the_quarter_in_the_margin() {
         println!("  {r:?}");
     }
     assert_eq!(rows.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), vec![(NOTE_MIN, 2_500_000), (217_000_000, 51_750_000), (4 * KAS, 97_500_000)]);
-    // (The live t0 fix: 2,600 sompi more each; review IR13: the statement's legs in its payload, 31,000 sompi more each.)
-    const OWN_ROUNDS: [i64; 3] = [4_221_400, 53_471_600, 99_221_600];
+    // (The live t0 fix: 2,600 sompi more each; review IR13: the statement's legs in its payload, 31,000 sompi more each; the
+    // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each.)
+    const OWN_ROUNDS: [i64; 3] = [4_404_400, 53_654_600, 99_404_600];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -1989,8 +2000,11 @@ fn two2_library() {
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     // (Several legs: KpfBiState 1,919, KpfBiAnswerWithdraw 2,189, KpfBiAnswerClose 3,298, KpfBiHandOver 701: docs/DESIGN-STEP2-LEGS.md.)
-    assert_eq!(sizes, [1_932, 2_189, 3_298, 1_686, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
-    let args = [("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
+    // (The exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfBiState 1,932 to 2,822 and one argument more, `xn`; KpfBiAnswerWithdraw
+    // 2,189 to 2,273, the other side's time raised; KpfBiAnswerClose 3,298 to 3,307 and one argument more, `ob`;
+    // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key.)
+    assert_eq!(sizes, [2_822, 2_273, 3_307, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
+    let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = base.contracts.values().next().expect("one contract");

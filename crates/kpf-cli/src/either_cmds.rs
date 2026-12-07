@@ -942,11 +942,11 @@ fn state(a: &Args, kind: i64) -> R<()> {
         let (gr, r, seed) = reserve_at(rf, &mut node, net)?;
         let pos = g.live(p.clone());
         let (b, st, tk, en) = eb::close_by_anyone(&g.lib, &pos, &gr.live(r), &s, side, &xs, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
-        println!("anyone's close of side {} behind the called reserve {}: the side's own close at {} KAS; the note asks {} KAS; the funder states it, its bond {} KAS, disputable by the position's two sides", if side == SIDE_A { "A" } else { "B" }, &to_hex(&r.sid)[..16], fmt_kas(x as i128), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128));
+        println!("anyone's close of side {} behind the called reserve {}: the side's own close at {} KAS; the note asks {} KAS; the funder states it, its bond {} KAS, disputable by the position's two sides; it writes no side's time (docs/DESIGN-EXIT-ONE.md 2.3: only a key's own time is written)", if side == SIDE_A { "A" } else { "B" }, &to_hex(&r.sid)[..16], fmt_kas(x as i128), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128));
         // (Review IR1-3: at the node's estimate for landing by its max delay, where a node is given: one that lands late
         // is voided and loses 0.1 KAS and a quarter of the rest of its bond, burned.)
         let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
-        let on = p.bound(kind, side, t0);
+        let on = p.bound_stated(kind, side, t0, &fk, false);
         let at = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())).ok_or("the reserve again")?;
         return done(a, "statement (anyone's close)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, en.note), Made::Reserve(at, r, seed)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ());
     }
@@ -1808,6 +1808,67 @@ fn plain_close(a: &Args, side: i64) -> R<()> {
 /// `offer place --position P --side a|b --price KAS [--gift KAS] [--to KEY] [--expiry DAA]` of a position of this form:
 /// the note of `KpfOfferPlaceBilateral` (which never reads the position), its hash of the 249 bytes; the side's key
 /// signs and funds.
+/// `offer place --to` of a key that begins with the exit's mark: a ticket is placed by `position exit` alone.
+pub(crate) const EXIT_TO_REFUSED: &str = "REFUSED: --to begins with the exit's mark (EXIT_MARK, docs/DESIGN-EXIT-ONE.md 2.1): that note is a ticket, which nobody takes; a ticket is placed by `position exit --stop X --take Y` alone";
+
+/// `position exit` of a position of this form: the side's own close (`position close`, the default way out).
+pub(crate) fn own_close(a: &Args) -> R<()> {
+    state(a, KIND_POSITION_CLOSE)
+}
+
+/// `position exit --execute --ticket T` of a position of this form (docs/DESIGN-EXIT-ONE.md, 2.3): the close of the ticket's
+/// side at `--price` (or `--prices`, one a leg) of `--t0`, stated by the funder, whatever key it is, through the side's
+/// exit note `note` (KpfBiStateBehind, the note at the third place). The reserve its note asks is shown where the ask
+/// would raise the bond beyond what the position holds (`--reserve FILE`, or its file beside the position's: review
+/// IR5-3). The note's coins are the close's last entry, paid to the funder when the close is applied.
+pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>) -> R<()> {
+    let net = net_of(a, &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve"])?;
+    let mut node = connect(a)?;
+    let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    let side = note.s.side;
+    let t0 = int_or(a, "t0", -1)?;
+    if t0 < 0 || t0 % 100 != 0 {
+        return Err("--t0 DAA: the grid time of the close (a multiple of 100 DAA)".into());
+    }
+    let xs = leg_prices(a, &p)?;
+    let s = bc::script_in(a, &g.lib, p.named("KpfBiStateBehind"), &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let held = g.f.amount as i64;
+    // (Review IR5-3 of an exit: the note's reserve, not the stater's own, asked beyond the position's own bound and what
+    // it holds, is shown, so that the bond counts no more than that reserve holds.)
+    let base = p.x.a_margin.min(p.x.b_margin).max(p.x.counter_margin_of(side));
+    let shows = p.end_note(KIND_POSITION_CLOSE, side, &xs, t0, held).ok().filter(|n| p.x.key_of(n.side) != Some(fk) && n.asked > base && n.asked > held).map(|n| n.side);
+    let mut shown_file = a.get("reserve").map(String::from);
+    if shown_file.is_none() {
+        if let Some(ns) = shows {
+            let beside = Path::new(a.need("position")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+            shown_file = Some(reserve_file(&beside, &p.sid_of(ns), &mut node, net).ok_or_else(|| format!("REFUSED: the close's note asks side {}'s reserve more than this position holds: the statement shows that reserve (review IR5-3). Give --reserve FILE, that reserve's file as it stands now", if ns == SIDE_A { "A" } else { "B" }))?);
+        }
+    }
+    let shown = match shown_file.as_deref() {
+        Some(rf) => Some(reserve_at(rf, &mut node, net)?),
+        None => None,
+    };
+    let pos = g.live(p.clone());
+    let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
+    let (b, st, tk, en) = eb::exit_behind(&g.lib, &pos, note, &s, side, &xs, t0, fk, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let who = if p.x.key_of(side) == Some(fk) { "your own key: it writes your side's time" } else if p.x.key_of(3 - side) == Some(fk) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
+    println!("an exit of side {} at {} KAS through its ticket, stated by {} ({who}); the note asks {} KAS; its bond {} KAS, back at the apply; the ticket's {} KAS paid to you when the close is applied, and on no other end", if side == SIDE_A { "A" } else { "B" }, fmt_kas(xs[0] as i128), kpf_protocol::network::p2pk_address(&fk, net), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128), fmt_kas(note.value as i128));
+    let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+    let on = p.bound_by(KIND_POSITION_CLOSE, side, t0, &fk);
+    let mut made = vec![Made::Statement(0, st, tk.said(), on, en.note)];
+    if let Some((_, r, seed)) = shown {
+        let at = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())).ok_or("the reserve again")?;
+        made.push(Made::Reserve(at, r, seed));
+    }
+    done(a, "position exit --execute (a ticket executed)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ())
+}
+
+/// `position exit --at PRICE` of a side in the position of this form: the side offered (`offer place`).
+pub(crate) fn offer_side(a: &Args) -> R<()> {
+    offer_place(a)
+}
+
 fn offer_place(a: &Args) -> R<()> {
     let net = net_of(a, &["position", "side", "price", "gift", "to", "expiry", "offer-coins", "anchor", "registry", "registry-unchecked", "script", "daa"])?;
     let mut node = connect(a)?;
@@ -1821,6 +1882,9 @@ fn offer_place(a: &Args) -> R<()> {
     let now = if a.has("daa") || node.is_some() { crate::ocmds::now(a, &mut node)? as i64 } else { 0 };
     let expiry = if a.has("expiry") { int_or(a, "expiry", 0)? } else { now + kpf_protocol::bilateral::OFFER_EXPIRY_DEFAULT };
     let to = if a.has("to") { crate::keys::party(a.need("to")?, net)? } else { NONE };
+    if kpf_protocol::exit::is_exit_to(&to) {
+        return Err(EXIT_TO_REFUSED.into());
+    }
     let gift = if a.has("gift") { price(a, "gift")? } else { 0 };
     let o = p.offered(side, price(a, "price")?, gift, to, expiry).map_err(e)?;
     let value = if a.has("offer-coins") { price(a, "offer-coins")? } else { o.least() };

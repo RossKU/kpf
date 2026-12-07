@@ -1119,8 +1119,8 @@ pub const SHOWN_A_SID_AT: usize = 217;
 pub const SHOWN_B_SID_AT: usize = 250;
 
 /// The stater's side of a late void as `KpfStmtVoid` reads it from the bytes shown: 1 where it is side A's key, 2 where B's,
-/// 0 where it is neither on a position of 249 bytes (anyone's close of a side behind a called reserve); none where it is
-/// neither on 183 bytes (the script refuses that void) or the bytes are no bilateral position's length.
+/// 0 where it is neither (anyone's close of a side behind a called reserve, anyone's exit: docs/DESIGN-EXIT-ONE.md, 2.3);
+/// none where the bytes are no bilateral position's length.
 pub fn void_stater_side(shown: &[u8], stater: &[u8; 32]) -> Option<i64> {
     if shown.len() != BILATERAL_SHOWN && shown.len() != EITHER_SHOWN {
         return None;
@@ -1129,10 +1129,10 @@ pub fn void_stater_side(shown: &[u8], stater: &[u8; 32]) -> Option<i64> {
         Some(1)
     } else if shown[SHOWN_B_KEY_AT..SHOWN_B_KEY_AT + 32] == stater[..] {
         Some(2)
-    } else if shown.len() == EITHER_SHOWN {
-        Some(0)
     } else {
-        None
+        // (Neither side's key, on either form: anyone's close of a side behind a called reserve, or anyone's exit through a
+        // side's exit note, docs/DESIGN-EXIT-ONE.md 2.3: its whole stake counted, its cut burned.)
+        Some(0)
     }
 }
 

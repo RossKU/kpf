@@ -185,9 +185,10 @@ contract KpfStmtVoid(int init_version) {
         // quarter of the rest, rounded down, goes to the side that did not
         // state, in its margin, which stays within MARGIN_MAX, where that side
         // is in the position; else it is burned, ENDER_PAY at the least, within
-        // the stake. The stater has the rest. On 183 bytes the stater is one
-        // side. On 249 bytes it may be neither (anyone's close of a side behind
-        // a called reserve), and then its whole stake is counted. A side's own
+        // the stake. The stater has the rest. The stater may be neither side's
+        // key, on either form (anyone's close of a side behind a called
+        // reserve, or anyone's exit of a side through its exit note:
+        // docs/DESIGN-EXIT-ONE.md, 2.3), and then its whole stake is counted. A side's own
         // stake there is the bond the position asks of it: twice the greater
         // of the lesser margin and the counter margin asked of that side, at
         // the bond rate, rounded down, a note's least at the least. What its
@@ -213,8 +214,6 @@ contract KpfStmtVoid(int init_version) {
                         at = A_MARGIN_AT;
                         ka = A_ASK_AT;
                         sa = A_SID_AT;
-                    } else {
-                        require(sl == EI_SHOWN);
                     }
                 }
                 int stake = lost;

@@ -129,6 +129,46 @@ of both forms read the form from the file; these are the bilateral form's flags
   position deposit --position FILE --side a|b --amount KAS   anyone adds to a side's margin (0.2 KAS or more)
   position close   --position FILE --both --to-a KAS --to-b KAS   both sign (--key twice), any split; the two parts
                    are all the position holds
+  position exit    --position FILE --side a|b   ONE EXIT (docs/DESIGN-EXIT-ONE.md), every kind of position (183;
+                   249 with one side or both behind a reserve), the form read from the file. Closing and selling are
+                   one thing; the ways out, one at a time:
+                   [--now] (--t0 DAA --price KAS | --prices X,Y | --feed-log FILE) [--reserve R] [--shade] [--force]
+                   [--no-wait]   the default: your own close at the last grid time (`position close` of the form);
+                   coins about 75 s after its time, its bond held meanwhile
+                   [--stop X] [--take Y] [--after DAA | --anyone] [--fee KAS] [--dir DIR] [--replace] [--ticket FILE]
+                   [--anchor FILE --registry R-tx.json | --registry-unchecked] [--script FILE] [--force]   a TICKET
+                   of the side: the offer note (KpfOfferPlaceBilateral) addressed to the exit's mark, which nobody
+                   takes, binding the position's fixed part and your side alone (its key, time and reserve). A long
+                   side stops below and takes above, a short the reverse; anyone may close the side at a stated price
+                   half the tolerance past a level (25 basis points at a tolerance of 50), or at the market from
+                   --after DAA (--anyone: the next grid time). F, its coins (--fee, 0.2 KAS unless said, at most the
+                   late void's cut of your side's close), is paid to whoever executes it when the close is applied. A
+                   stop that fills within two grid moves of the close band (the maintenance and the tolerance) is
+                   refused unless --force. One ticket a position side: --replace spends the standing tickets and
+                   writes the new one in ONE transaction (KpfOfferPlaceBilateral.replace, three in at the most, their
+                   coins moved into it), and with --dir every dead ticket of the side's key there is spent too
+                   (review IR12-9); --dir also keeps the levels, one stop and one take-profit a market and direction
+                   (DIR/exits.json), at which the loop keeps a ticket on every position side of yours. Levels need
+                   legs of one market. Anyone executes it (`--execute`, below; the loop's job exits)
+                   --execute --ticket FILE (--price KAS | --prices X,Y) --t0 DAA [--reserve R] [--script FILE]
+                   a ticket executed by the funder, any key: the side's close through the
+                   ticket (KpfBiState, KpfBiStateBehind), at a price half the tolerance past a level or at or after
+                   its time; its bond the side's rule's, back at the apply; the ticket's coins paid to the funder
+                   when the close is applied, and on no other end. A key of neither side writes no time; the
+                   counterparty's states only at or after its own time and writes it; below the side's maintenance
+                   and the tolerance more another key's close of a side in the position is answered WRONG on the
+                   249 form, every close there on the 183
+                   --cancel (--ticket FILE | --dir DIR)   the side's tickets cancelled, all their coins back
+                   --ask-counterparty [--pay-bps 5] (--price KAS | --prices X,Y | --feed-log FILE) [--t0 DAA]
+                   [--previous FILE] [--dir DIR]   a close by both at your reading, the payouts moved N basis points of
+                   the notional toward the counterparty, funded by one coin of yours, signed by you over the whole
+                   transaction and written partly signed: the counterparty signs last (`key sign`). It stays valid
+                   until the position, the copy or that coin is spent; a rebuild (--previous FILE, or the same --dir)
+                   first spends the previous partial's coin (review IR12-7). On a position with a side behind, only
+                   where no reserve owes a gain
+                   --at PRICE [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS] [--small]
+                   [--committee FILE] [--judge-stake FILE]   a sale at a limit: the side offered (`offer place`);
+                   refused for a side behind a reserve (an exit is a close)
   position withdraw --position FILE --side a|b [--amount KAS | --leave KAS] (--t0 DAA --price KAS | --feed-log FILE)
                    [--force]   the side's key states that it withdraws a gain above its withdrawal floor (0.1 KAS
                    at the least); refused before the side cooldown
@@ -171,9 +211,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    over the funder's positions in DIR: two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
-  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take]
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits]
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
-                   [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json]
+                   [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json] [--exit-bonds KAS]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now | --catch-up]]
@@ -183,6 +223,19 @@ of both forms read the form from the file; these are the bilateral form's flags
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
                    liquidate, one merge or net, and its own notes cancelled at expiry or placed again (--reoffer); the
+                   exit's tickets (job exits, on by default where the loop holds the keys, open to a delegate: any
+                   key's ticket whose trigger holds at the market's newest reading executed through it (the side's
+                   close of `position exit` of a ticket), the funder the stater and paid the ticket's coins when the
+                   close is applied: another
+                   key's at the line, half the tolerance past its level, once the reading is past the level by that
+                   less the spread a stater is held to and 5 basis points, within --exit-bonds KAS of bonds a round
+                   (20 unless said); yours at your reading moved against you through the ticket where that passes
+                   it, else by your own close; in one transaction each (KpfOfferPlaceBilateral.replace, three in and
+                   three out): every dead ticket of yours spent at once, its coins moved into the ticket of a side of
+                   yours with none at the levels DIR/exits.json keeps for its market and direction, or back to you;
+                   a ticket a week from ninety idle days written again; the sides still with none given one by
+                   placeMany, as many a transaction as a block's storage mass takes (two at 0.2 KAS, nine at 0.85));
+                   the
                    exposure rule's taker (job take, on by default where the loop holds the keys: an order behind a reserve
                    a key faces, of a fee book or not, off its feed's newest reading no older than 150 DAA (or the
                    committee's note of that time) by more than the tolerance and --margin-bps, is taken: a crossing order
@@ -2230,7 +2283,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
@@ -3222,6 +3275,9 @@ pub fn offer_place_cmd(a: &Args) -> R<()> {
         return Err(format!("REFUSED: the expiry {expiry} is not after the present {now}"));
     }
     let to = if a.has("to") { crate::keys::party(a.need("to")?, net)? } else { [0; 32] };
+    if kpf_protocol::exit::is_exit_to(&to) {
+        return Err(crate::either_cmds::EXIT_TO_REFUSED.into());
+    }
     let gift = if a.has("gift") { price(a, "gift")? } else { 0 };
     let o = x.offered(side, price(a, "price")?, gift, to, expiry).map_err(e)?;
     let value = if a.has("offer-coins") { price(a, "offer-coins")? } else { TOOL_MIN.max(o.least()) };
@@ -3290,6 +3346,8 @@ pub(crate) fn cancel_standing(a: &Args, net: Network, node: &mut N, l: &Loaded, 
     let standing: Vec<(&String, &Loaded, BilateralOffer)> = objs
         .iter()
         .filter_map(|(p, o)| if let BilateralObj::Offer(n) = &o.obj { Some((p, o, *n)) } else { None })
+        // (A ticket of the exit is spent by `position exit` and the loop's job exits, not here.)
+        .filter(|(_, _, n)| kpf_protocol::exit::ExitNote::of_offer(n).is_none())
         .filter(|(_, o, n)| n.key == key && n.side == side && o.lib == l.lib && o.f.covenant_id == l.f.covenant_id && (n.of_position(x) || !positions.iter().any(|y| n.of_position(y))))
         .collect();
     let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
@@ -3461,6 +3519,8 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
     let mut books: Vec<(bool, i64, i64)> = vec![];
     for (path, l) in &objs {
         match &l.obj {
+            // (A ticket of the exit, docs/DESIGN-EXIT-ONE.md: no side offered, nobody takes it.)
+            BilateralObj::Offer(o) if kpf_protocol::exit::ExitNote::of_offer(o).is_some() => continue,
             BilateralObj::Offer(o) => {
                 let Some((_, x)) = positions.iter().find(|(pl, x)| o.of_position(x) && pl.f.covenant_id == l.f.covenant_id && pl.lib == l.lib) else {
                     aside.push(format!("an offered side for {} KAS: of no position in the folder (taken, ended, or the position changed)", fmt_kas(o.price as i128)));
@@ -3539,7 +3599,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
 /// counter margins, both side cooldowns and their parity and the prices promised; of an order, an offered side, an
 /// anchor and a statement what it says; of a statement with `--prices P[,P...]` (one a leg), its first wrong point.
 pub fn show_cmd(a: &Args) -> R<()> {
-    a.only(&["object", "node", "network", "prices", "daa"])?;
+    a.only(&["object", "node", "network", "prices", "daa", "position"])?;
     let net = Network::parse(a.get("network").unwrap_or("testnet-10")).map_err(|x| x.to_string())?;
     let mut node = connect(a)?;
     let path = a.need("object")?;
@@ -3581,6 +3641,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
                 println!("  its terms: market {}, the dispute period {} DAA, the max delay {} DAA, the bond rate {} basis points; {}", &to_hex(&t.terms.market)[..8], t.terms.dispute_period, t.terms.t.late_daa, t.terms.bond_bps, if t.k == 0 { "the book of no fee".to_string() } else { format!("the fee book of {} bp a day, the {} pays: its owner {}", crate::entrance::bp2(t.k.abs()), if t.k > 0 { "long" } else { "short" }, crate::entrance::fee_words(t.mine(o.side_way() == LONG))) });
             }
         }
+        BilateralObj::Offer(o) if kpf_protocol::exit::ExitNote::of_offer(o).is_some() => crate::exit_cmds::show_ticket(a, o, l.f.amount as i64, net)?,
         BilateralObj::Offer(o) => println!("  side {} ({}) offered for {} KAS, the gift {} KAS, its margin read {} KAS, to {}; {}", side_word(o.side), p2pk_address(&o.key, net), fmt_kas(o.price as i128), fmt_kas(o.gift as i128), fmt_kas(o.base as i128), if o.anyone() { "anyone".to_string() } else { p2pk_address(&o.to, net) }, if o.expiry > 0 { format!("expiry DAA {} (soft)", o.expiry) } else { "no expiry".into() }),
         BilateralObj::Anchor => println!("  an anchor of a bilateral registry: orders and offered sides enter through it"),
         BilateralObj::Either(o) => println!("  an object of a reserve on either side ({}): `show --object` of its file says it", o.word()),

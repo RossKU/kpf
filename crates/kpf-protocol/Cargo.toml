@@ -560,6 +560,10 @@ name = "auditIR12_t0_future"
 path = "tests/auditIR12_t0_future.rs"
 
 [[test]]
+name = "auditX1_exit"
+path = "tests/auditX1_exit.rs"
+
+[[test]]
 name = "auditIR10_ir9"
 path = "tests/auditIR10_ir9.rs"
 

@@ -253,7 +253,8 @@ pub struct MatchedBehind {
 /// at its index.
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let m = either_match(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
+    let mut m = either_match(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
+    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
@@ -271,7 +272,8 @@ pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrd
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_fee(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
     let from = long.daa.max(short.daa) as i64;
-    let m = either_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
+    let mut m = either_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
+    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
@@ -289,7 +291,8 @@ pub fn match_behind_fee(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<EitherOrder>
 /// (`either::take_adding`): a hedge's floor (rebuild D, 4.1).
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let m = either_match(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
+    let mut m = either_match(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
+    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
@@ -306,7 +309,8 @@ pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<Ei
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_fee_adding(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
     let from = long.daa.max(short.daa) as i64;
-    let m = either_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
+    let mut m = either_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
+    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
@@ -425,32 +429,53 @@ pub fn state_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript
 /// show the reserve its note asks the same way (review IR4-5).
 #[allow(clippy::too_many_arguments)]
 pub fn state_behind_shown(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<OBuilt> {
+    state_behind_note(lib, position, script, st, said, ns, asked, shown, None, p)
+}
+
+/// `state_behind_shown` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3): the side's exit note `note` spent at the third place of
+/// `who` (the input after the reserve shown, or after the copy), its `xn` shown; the statement holds the note's coins.
+#[allow(clippy::too_many_arguments)]
+pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, st: &Statement, said: &[u8], ns: i64, asked: i64, shown: Option<&OLive<Reserve>>, note: Option<&OLive<crate::exit::ExitNote>>, p: Payer) -> Result<OBuilt> {
     let a = &position.s;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "position", 0)?;
     let mut args = head(0);
-    if shown.is_some() {
-        args[0] = bv([0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect());
+    let jr = if shown.is_some() { 2i64 } else { 0 };
+    let jn = if note.is_some() { 2 + shown.is_some() as i64 } else { jr };
+    if shown.is_some() || note.is_some() {
+        args[0] = bv([0i64, jr, jn].iter().flat_map(|w| sm8(*w)).collect());
     }
     let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
     let (rf, rm) = match shown {
         Some(r) => (r.s.fixed_hash().to_vec(), r.s.moving()),
         None => (vec![0; 32], vec![0; 171]),
     };
-    args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), bv(rf), bv(rm), Arg::Sig(st.stater_key)]);
+    let xn = note.map(|n| n.s.xn().to_vec()).unwrap_or_else(|| vec![0; 32]);
+    args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), bv(rf), bv(rm), bv(xn), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, a.named("KpfBiStateBehind"), "state", args)?;
     d.payload = crate::post::legs_either(a).payload();
     if let Some(r) = shown {
         slot_in(&mut d, lib, r, &r.s.hash(), 1, 1, "the called reserve", 0)?;
     }
+    if let Some(n) = note {
+        slot_in(&mut d, lib, n, &n.s.hash(), 1, 2, "the side's exit note", 0)?;
+    }
     d.lock(st.t0 as u64);
-    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
+    d.out(position.value + note.map(|n| n.value).unwrap_or(0) + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "statement", None);
     keep_out(&mut d, script, 1, lid)?;
     if let Some(r) = shown {
         d.out(r.value, hash_spk(lib, &r.s.hash()), Some((0, id)), "the called reserve, as it is", None);
     }
     d.fund(p.funds, &p.change_to);
     d.finish()
+}
+
+/// An exit (docs/DESIGN-EXIT-ONE.md, 2.3): the close of `side` at the prices `a` of `t0` by `stater` (any key) through the
+/// side's exit note `note`, showing `shown` (the reserve its note asks) where given (the model's `Either::exit_by`).
+#[allow(clippy::too_many_arguments)]
+pub fn exit_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    let (st, tk, e) = position.s.exit_by(side, a, t0, position.value as i64, stater, &note.s, note.value as i64, shown.map(|r| &r.s))?;
+    Ok((state_behind_note(lib, position, script, &st, &tk.said(), e.note.side, e.note.asked, shown, Some(note), p)?, st, tk, e))
 }
 
 /// A stranger's close of `side`, behind the called reserve `reserve`, at a price a leg `a` of `t0`, stated by `stater`
@@ -514,6 +539,8 @@ pub fn answer_close_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
     let mut args = head(0);
     args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind)]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
+    // (`ob`: the outputs shown, so that the answer reads an exit's last entry: docs/DESIGN-EXIT-ONE.md, 2.3.)
+    args.push(bv(c.outs.bytes()));
     let (_, lid) = copy_in(&mut d, lib, script, on.named("KpfBiAnswerCloseBehind"), "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))

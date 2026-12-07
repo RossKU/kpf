@@ -824,9 +824,11 @@ fn the_floor_is_never_touched_at_random() {
 }
 
 /// The three scripts' bytes, as the manifest pins them (the deepest stack each asks is printed by each test's world).
+/// The exit's rebuild (docs/DESIGN-EXIT-ONE.md, "As built") moved two: KpfBiStateBehind 2,486 to 3,491 (the exit's note and
+/// the mark's raise of the other side's time, D), KpfBiAnswerWithdrawBehind 2,504 to 2,589 (the raise).
 #[test]
 fn sizes_and_stacks() {
-    for (name, len) in [("KpfBiStateBehind", 2_486), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfBiApplyWithdrawBehind", 4_937)] {
+    for (name, len) in [("KpfBiStateBehind", 3_491), ("KpfBiAnswerWithdrawBehind", 2_589), ("KpfBiApplyWithdrawBehind", 4_937)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");

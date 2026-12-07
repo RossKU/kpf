@@ -1,0 +1,254 @@
+//! One exit, with stops anyone executes (docs/DESIGN-EXIT-ONE.md, second writing; its "As built" section holds): the
+//! model of the exit note, the user's ticket of a position side.
+//!
+//! The ticket is the offer note that exists (`KpfOfferPlaceBilateral`, tag 31) addressed to a mark no key signs for, so
+//! that no take passes and no new script places, cancels or refunds it (2.1):
+//!
+//! | Field | In an exit note |
+//! |---|---|
+//! | `h` | `hu`, the user's side: `blake2b(push(fixed) + i9(T))`, and on the 249 form `+ push(sid)` (2.2) |
+//! | `key`, `side` | the user's key and side |
+//! | `base`, `price` | `lo` and `hi`: anyone may close the side at a stated price at or below `lo (1 - g/2)`, or at or above `hi (1 + g/2)`; 0 for none |
+//! | `gift` | 0 |
+//! | `to` | `EXIT_MARK` (24 bytes) and `after` (8 bytes): from grid time `after` anyone may close at the market; 0 for never |
+//! | `expiry` | 0: refunded by anyone only after ninety idle days, and the tool renews it before |
+//! | its coins | the fee F, paid to whoever executes it when the close is applied, and on no other end (2.7) |
+//!
+//! `T` is the user's own side time (166 of A, 175 of B), `fixed` the position's fixed part and `sid` the reserve behind
+//! the user's side or 32 zero bytes. Nothing of the counterparty is bound: its key, time, margin and reserve, the position
+//! cooldown and both margins move freely under a live ticket.
+
+use crate::bilateral::{Bilateral, BilateralOffer, NOTE_MIN, PAY_MIN};
+use crate::committee::blake2b;
+use crate::cross::{SIDE_A, SIDE_B};
+use crate::either::Either;
+use crate::error::{Error, Result};
+use crate::state::{sm8, BPS, LONG};
+
+/// What the mark is the hash of: `EXIT_MARK` is its first 24 bytes (2.1).
+pub const EXIT_MARK_PREIMAGE: &[u8] = b"kpf exit note 1";
+
+/// The fee the tool writes where none is said: 0.2 KAS (2.7), a note's least.
+pub const EXIT_FEE_DEFAULT: i64 = NOTE_MIN;
+
+/// The first 24 bytes of `blake2b("kpf exit note 1")`: with any 8 bytes after it, `to` is no key anyone holds, so no take
+/// of an exit note passes (`KpfOfferTakeBilateral`, `KpfOfferTakeBehind`: the newcomer signs as `to` where it is not
+/// zeros; review IR12, Checked 1).
+pub fn exit_mark() -> [u8; 24] {
+    blake2b(EXIT_MARK_PREIMAGE)[..24].try_into().expect("24 bytes")
+}
+
+/// Whether `to` is an exit note's: it begins with `EXIT_MARK` (`offer place` refuses such a `to`).
+pub fn is_exit_to(to: &[u8; 32]) -> bool {
+    to[..24] == exit_mark()
+}
+
+/// `to` of an exit note whose market close is open from `after`: `EXIT_MARK` and `after`'s 8 bytes.
+pub fn exit_to(after: i64) -> [u8; 32] {
+    let mut to = [0u8; 32];
+    to[..24].copy_from_slice(&exit_mark());
+    to[24..].copy_from_slice(&sm8(after));
+    to
+}
+
+fn p33(h: &[u8; 32]) -> Vec<u8> {
+    [&[0x20][..], h].concat()
+}
+
+fn i9(v: i64) -> Vec<u8> {
+    [&[0x08][..], &sm8(v)].concat()
+}
+
+fn no<T>(why: impl Into<String>) -> Result<T> {
+    Err(Error::Invalid(why.into()))
+}
+
+/// The user's side of a position of 183 bytes (2.2): `blake2b(push(fixed) + i9(T))`, `T` the side's own time.
+pub fn hu_183(x: &Bilateral, side: i64) -> Result<[u8; 32]> {
+    let t = x.time_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+    Ok(blake2b(&[p33(&x.fixed_hash()), i9(t)].concat()))
+}
+
+/// The user's side of a position of 249 bytes (2.2): `blake2b(push(fixed) + i9(T) + push(sid))`, `sid` the reserve
+/// behind the side or 32 zero bytes.
+pub fn hu_249(e: &Either, side: i64) -> Result<[u8; 32]> {
+    let t = e.x.time_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+    Ok(blake2b(&[p33(&e.fixed()), i9(t), p33(&e.sid_of(side))].concat()))
+}
+
+/// The exit note of a position side (2.1): the user's levels, its open time and its expiry.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExitNote {
+    /// The user's side (`hu_183`, `hu_249`).
+    pub hu: [u8; 32],
+    /// The user's key, at the side's place.
+    pub key: [u8; 32],
+    /// 1 (A) or 2 (B).
+    pub side: i64,
+    /// Anyone closes the side at a stated price at or below `lo (1 - g/2)`; 0 for none.
+    pub lo: i64,
+    /// Anyone closes the side at a stated price at or above `hi (1 + g/2)`; 0 for none.
+    pub hi: i64,
+    /// From this grid time anyone closes the side at the market; 0 for never.
+    pub after: i64,
+    /// From this DAA anyone refunds the note; 0 for none (the tool's: it renews before ninety idle days).
+    pub expiry: i64,
+}
+
+impl ExitNote {
+    /// The offer note it is (`KpfOfferPlaceBilateral`'s fields): `base` the low level, `price` the high, no gift.
+    pub fn offer(&self) -> BilateralOffer {
+        BilateralOffer { h: self.hu, key: self.key, side: self.side, base: self.lo, price: self.hi, gift: 0, to: exit_to(self.after), expiry: self.expiry }
+    }
+
+    /// The exit note an offer note is, where its `to` begins with `EXIT_MARK` and it has no gift.
+    pub fn of_offer(o: &BilateralOffer) -> Option<ExitNote> {
+        if !is_exit_to(&o.to) || o.gift != 0 {
+            return None;
+        }
+        let after = i64::from_le_bytes(o.to[24..].try_into().ok()?);
+        Some(ExitNote { hu: o.h, key: o.key, side: o.side, lo: o.base, hi: o.price, after, expiry: o.expiry })
+    }
+
+    pub fn hash(&self) -> [u8; 32] {
+        self.offer().hash()
+    }
+
+    /// The 32 bytes the state scripts are shown beside the note (`xn`): `lo`, `hi`, `after` and `expiry`, 8 each.
+    pub fn xn(&self) -> [u8; 32] {
+        let mut b = [0u8; 32];
+        b[..8].copy_from_slice(&sm8(self.lo));
+        b[8..16].copy_from_slice(&sm8(self.hi));
+        b[16..24].copy_from_slice(&sm8(self.after));
+        b[24..].copy_from_slice(&sm8(self.expiry));
+        b
+    }
+
+    /// Whether the note is of the position `x` (183): its key is the side's and `hu` the side's now.
+    pub fn of_183(&self, x: &Bilateral) -> bool {
+        x.key_of(self.side) == Some(self.key) && hu_183(x, self.side).is_ok_and(|h| h == self.hu)
+    }
+
+    /// Whether the note is of the position `e` (249).
+    pub fn of_249(&self, e: &Either) -> bool {
+        e.x.key_of(self.side) == Some(self.key) && hu_249(e, self.side).is_ok_and(|h| h == self.hu)
+    }
+
+    /// Whether a close of the side stated at `a` (the first row's price) at the grid time `t0` passes the trigger on a
+    /// position of tolerance `g_bps` (2.3): `t0` at or after `after`, or `a` past a level by half the tolerance. A
+    /// product past 64 bits is a refusal, as the script's.
+    pub fn trigger_met(&self, a: i64, t0: i64, g_bps: i64) -> bool {
+        trigger_met(self.lo, self.hi, self.after, a, t0, g_bps)
+    }
+
+    /// The ranges `place` asks of the note holding `value`, and those of an exit note: no gift, the levels and the time
+    /// not below nothing, a level or a time.
+    pub fn check(&self, value: i64) -> Result<()> {
+        if self.lo < 0 || self.hi < 0 || self.after < 0 {
+            return no("a level and the time are nothing or more");
+        }
+        if self.lo == 0 && self.hi == 0 && self.after == 0 {
+            return no("an exit note has a level or a time");
+        }
+        if self.lo > 0 && self.hi > 0 && self.lo >= self.hi {
+            return no("the low level is below the high one");
+        }
+        if self.side != SIDE_A && self.side != SIDE_B {
+            return no("a side is 1 (A) or 2 (B)");
+        }
+        if let Some(why) = crate::bilateral::offer_place_refusal(&self.offer(), value) {
+            return no(format!("KpfOfferPlaceBilateral refuses it: {why}"));
+        }
+        Ok(())
+    }
+}
+
+/// Half the tolerance, the room past a level (2.3, IR12-3): `q = g/2` in basis points.
+pub fn room_bps(g_bps: i64) -> i64 {
+    g_bps / 2
+}
+
+/// The state scripts' trigger (2.3): `t0 >= after > 0`, or `a * BPS <= lo * (BPS - q)` with `lo > 0`, or `a * BPS >=
+/// hi * (BPS + q)` with `hi > 0`; `q = g/2`. A product past 64 bits fails the script, so it is no trigger here.
+pub fn trigger_met(lo: i64, hi: i64, after: i64, a: i64, t0: i64, g_bps: i64) -> bool {
+    let q = room_bps(g_bps);
+    let mul = |x: i64, y: i64| x.checked_mul(y);
+    if after > 0 && t0 >= after {
+        return true;
+    }
+    let ab = match mul(a, BPS) {
+        Some(v) => v,
+        None => return false,
+    };
+    if lo > 0 && mul(lo, BPS - q).is_some_and(|l| ab <= l) {
+        return true;
+    }
+    if hi > 0 && mul(hi, BPS + q).is_some_and(|h| ab >= h) {
+        return true;
+    }
+    false
+}
+
+/// The price at which a level fires and fills at the most (2.3): `lo (1 - g/2)` rounded down, `hi (1 + g/2)` rounded up
+/// (the least and the most price a stated close may say and pass the trigger).
+pub fn fills_at(lo: i64, hi: i64, g_bps: i64) -> (Option<i64>, Option<i64>) {
+    let q = room_bps(g_bps) as i128;
+    let b = BPS as i128;
+    let l = (lo > 0).then(|| ((lo as i128 * (b - q)) / b) as i64);
+    let h = (hi > 0).then(|| ((hi as i128 * (b + q) + b - 1) / b) as i64);
+    (l, h)
+}
+
+/// The levels `lo` and `hi` of a side's stop and take-profit (2.8): a long side stops below and takes above; a short
+/// side stops above and takes below. Nothing for a level not said.
+pub fn levels(side_long: bool, stop: Option<i64>, take: Option<i64>) -> (i64, i64) {
+    let (s, t) = (stop.unwrap_or(0), take.unwrap_or(0));
+    if side_long {
+        (s, t)
+    } else {
+        (t, s)
+    }
+}
+
+/// Whether the side is long on a position of one leg (`dir` the leg's direction, A's): A holds the leg's direction.
+pub fn side_long(leg_dir: i64, side: i64) -> bool {
+    (leg_dir == LONG) == (side == SIDE_A)
+}
+
+/// The most F the tool writes (2.7): the late void's cut `(R - 0.1 KAS) / 4` of the bond `R` of the side's close, the
+/// note's least at the least.
+pub fn fee_cap(bond: i64) -> i64 {
+    ((bond - PAY_MIN) / 4).max(NOTE_MIN)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_mark_and_the_note() {
+        let m = exit_mark();
+        assert_eq!(m.len(), 24);
+        let to = exit_to(123_400);
+        assert!(is_exit_to(&to));
+        assert!(!is_exit_to(&[0; 32]));
+        let n = ExitNote { hu: [7; 32], key: [9; 32], side: 2, lo: 900, hi: 1_100, after: 123_400, expiry: 0 };
+        assert_eq!(ExitNote::of_offer(&n.offer()), Some(n));
+        assert_eq!(n.xn()[16..24], to[24..]);
+    }
+
+    #[test]
+    fn the_trigger_at_half_the_tolerance() {
+        // g = 50 bp: q = 25 bp. A stop at 9.60 fires at 9.576 and below; a take at 11 at 11.0275 and above.
+        let (lo, hi) = (960_000_000, 1_100_000_000);
+        assert!(trigger_met(lo, 0, 0, 957_600_000, 100, 50));
+        assert!(!trigger_met(lo, 0, 0, 957_600_001, 100, 50));
+        assert!(trigger_met(0, hi, 0, 1_102_750_000, 100, 50));
+        assert!(!trigger_met(0, hi, 0, 1_102_749_999, 100, 50));
+        assert!(trigger_met(0, 0, 200, 1, 200, 50));
+        assert!(!trigger_met(0, 0, 200, 1, 100, 50));
+        assert!(!trigger_met(0, 0, 0, 1, 100, 50));
+        assert_eq!(fills_at(lo, hi, 50), (Some(957_600_000), Some(1_102_750_000)));
+        assert!(!trigger_met(lo, 0, 0, i64::MAX / 2, 100, 50));
+    }
+}

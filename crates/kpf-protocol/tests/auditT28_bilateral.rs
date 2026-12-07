@@ -177,7 +177,9 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
 
 fn forced(w: &W, tbytes: &[u8], l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: i64, m: &BilateralMatched) -> Result<OBuilt, String> {
     let c = vec![fund(xk(&w.f), 7, 6_000)];
-    bilateral_match_as(&w.lib, tbytes, l, s, &w.script("KpfOrderMatch"), n, x, m, w.payer(&c)).map_err(|e| e.to_string())
+    // (The match writes each side's time as the later landing of the two orders, made even: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
+    let m = BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m.clone() };
+    bilateral_match_as(&w.lib, tbytes, l, s, &w.script("KpfOrderMatch"), n, x, &m, w.payer(&c)).map_err(|e| e.to_string())
 }
 
 /// A field of an order set out of its range, at its edge plus or minus one (S2: a forged order).
@@ -287,7 +289,7 @@ fn t28_match_random() {
                 taken += 1;
                 // A sompi short anywhere an owner is paid or kept: refused by the match.
                 let find = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, h)).expect("written");
-                let mut shorts = vec![find(&mm.position.hash())];
+                let mut shorts = vec![find(&mm.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)).hash())];
                 for q in [&mm.long, &mm.short] {
                     if let BilateralRest::Order(o, _) = q {
                         shorts.push(find(&o.hash()));
@@ -690,6 +692,7 @@ fn t28_template_push_bytes() {
     let l = live(&w, BilateralOrder { tpl: h, ..order(&t, xk(&w.a), LONG, 10 * SC, P10, 20 * KAS, 0) }, 20 * KAS, 9_001);
     let s = live(&w, BilateralOrder { tpl: h, ..order(&t, xk(&w.b), SHORT, 10 * SC, P10, 20 * KAS, 0) }, 20 * KAS, 9_002);
     let m = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10);
+    let m = BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m };
     let b = forced(&w, &tb_, &l, &s, 10 * SC, P10, &m).expect("built");
     // The position as the script writes it: the fixed part of the template's bytes as they are.
     let leg = [tb_[90..174].to_vec(), [8u8].to_vec(), sm8(10 * SC).to_vec(), [8u8].to_vec(), sm8(1).to_vec(), [8u8].to_vec(), sm8(P10).to_vec()].concat();

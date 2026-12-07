@@ -792,7 +792,8 @@ fn t35_2_a_bundled_lie_is_read() {
     println!("T35-2: the lie pays A {} KAS of the pot of {} where the market's price pays A 20", end.pay_a as f64 / KAS as f64, x.pot() as f64 / KAS as f64);
     let name_of = |code: &[u8]| tb::bilateral_lib_names().into_iter().find(|n| tb::code_of(n).ok() == Some(code));
     let (name, args) = kpf_protocol::thin_read::spender_args(&sg.tx, &p_on.op, name_of).expect("P's spender read");
-    assert_eq!((name, args.len()), ("KpfBiState", 12));
+    // (Thirteen since the exit's rebuild: `xn`, the exit note shown, before the signature: docs/DESIGN-EXIT-ONE.md, 2.3.)
+    assert_eq!((name, args.len()), ("KpfBiState", 13));
     assert_eq!(args[7], ltk.said(), "the arguments read are P's statement's, the lie");
     let (qname, qargs) = kpf_protocol::thin_read::spender_args(&sg.tx, &q_on.op, name_of).expect("Q's spender read");
     assert_eq!((qname, &qargs[7]), ("KpfBiState", &qtk.said()), "Q's from Q's own copy");

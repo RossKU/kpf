@@ -3,13 +3,15 @@ pragma silverscript ^0.1.0;
 // KpfBiAnswerClose answers the point 0 of a statement that ends a bilateral
 // position: a liquidation (kind 3), stated by the other side's key on a side
 // below its maintenance, for the liquidation fee, or a close (kind 4), stated
-// by the side's own key. Every leg leaves at the price stated, and the position
-// ends: each side is paid its due and the liquidator its fee.
+// by the side's own key or, through the side's exit note, by any key
+// (docs/DESIGN-EXIT-ONE.md, 2.3). Every leg leaves at the price stated, and
+// the position ends: each side is paid its due and the liquidator its fee; a
+// close through an exit note pays the note's coins to its stater.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
 //          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
-//          verdict)
+//          verdict, ob)
 //       Anyone, and nobody signs. `at` is the point answered, and it is 0.
 //       The verdict is 1 where the end is right and 0 where it is wrong. The
 //       dispute ends as `ends` says.
@@ -142,7 +144,7 @@ contract KpfBiAnswerClose(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob) {
         // The position. It is a bilateral position, 183 bytes by its type. The
         // position is hashed from the terms, the root of the legs and the
         // moving part.
@@ -169,6 +171,7 @@ contract KpfBiAnswerClose(int init_version) {
         // The change. `pre` is the change without its max delay. c0 is the
         // change as it stands. c1 is the change as it stands again, with the
         // mark beside its max delay.
+        require(blake2b(ob) == outs);
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
         byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
         int again = maxDelay;
@@ -296,16 +299,14 @@ contract KpfBiAnswerClose(int init_version) {
         int lo = (worth / BPS) * rate + ((worth % BPS) * rate + BPS - 1) / BPS + extra;
         int lo2 = (worth2 / BPS) * rate + ((worth2 % BPS) * rate + BPS - 1) / BPS + extra2;
 
-        // The stater. A close is the side's own key, and a liquidation is the
-        // other side's key.
-        byte[] key = mv.slice(1, 33);
-        byte[] other = mv.slice(34, 66);
-        if (side != SIDE_A) {
-            key = mv.slice(34, 66);
-            other = mv.slice(1, 33);
+        // The stater. A liquidation is the other side's key. A close is any
+        // key's: the side's own, or another's through the side's exit note,
+        // which only the state script takes (docs/DESIGN-EXIT-ONE.md, 2.3).
+        if (kind == 3) {
+            byte[] other = mv.slice(1, 33);
+            if (side == SIDE_A) { other = mv.slice(34, 66); }
+            if (other != byte[](stater)) { ok = 0; }
         }
-        if (kind == 3) { key = other; }
-        if (key != byte[](stater)) { ok = 0; }
 
         // The rule of the kind. A liquidation has a fee, and a close has none.
         int fee = 0;
@@ -370,7 +371,16 @@ contract KpfBiAnswerClose(int init_version) {
             if (fee >= PAY_MIN) {
                 due2 = due2 + byte[](0x01) + byte[](stater) + byte[](fee as byte[8]);
             }
-            if (blake2b(due2) != outs) { ok = 0; }
+            // A close stated through an exit note (docs/DESIGN-EXIT-ONE.md, 2.3)
+            // pays the note's coins to the stater in one more entry, the last,
+            // whoever states it. `ob` is `outs` shown, and its hash the
+            // statement's.
+            int okOuts = 0;
+            if (ob == due2) { okOuts = 1; }
+            if (kind == 4 && ob.length == due2.length + 41) {
+                if (ob.slice(0, due2.length + 33) == due2 + byte[](0x01) + byte[](stater)) { okOuts = 1; }
+            }
+            if (okOuts == 0) { ok = 0; }
         }
 
         // The answer. The verdict stated is the one found above, and the

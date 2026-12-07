@@ -311,9 +311,10 @@ fn v1_the_rule_and_the_split_to_the_sompi() {
         // Of a time ahead: the position as it is, half and half.
         assert_eq!((st.void_split_shown(ahead, &bytes), st.void_position(ahead, &bytes)), (Some((0, 2 * KAS1, 2 * KAS1)), Some(st.position)));
     }
-    // The stater neither side: no split, no position.
+    // The stater neither side (anyone's exit through a side's note since the exit's rebuild, docs/DESIGN-EXIT-ONE.md 2.3):
+    // its whole stake counted, 0.1 KAS to the ender, the cut burned, the position as it was.
     let neither = Statement { stater_key: c, ..sb };
-    assert_eq!((neither.void_split_shown(late, &shown), neither.void_position(late, &shown)), (None, None));
+    assert_eq!((neither.void_split_shown(late, &shown), neither.void_position(late, &shown)), (Some((4 * KAS1 - 10_000_000 - 97_500_000, 10_000_000, 97_500_000)), Some(blake2b(&shown))));
 }
 
 /// The engine, on statements made by hand: each form (bilateral, a position of 138 bytes, reserve-backed, a reserve's
@@ -491,8 +492,9 @@ fn v3_a_form_cannot_pass_for_another() {
     let mut t = whole.clone();
     t.entries[0].block_daa_score = late;
     assert!(!accepted(&t, &w.keys), "the whole stake's split for a late bilateral statement");
-    // The stater neither side of the position shown: the builder refuses the late void; the script refuses the outputs it
-    // takes where the stater is side A (the void built as of a time ahead, then shown landed late, its outputs the late
+    // The stater neither side of the position shown: the builder takes the late void (since the exit's rebuild a key of
+    // neither side states on this form too, its cut burned: docs/DESIGN-EXIT-ONE.md 2.3); the script refuses the outputs it
+    // takes where the stater is side A, and the same outputs where it is neither (its cut is burned, not credited) (the void built as of a time ahead, then shown landed late, its outputs the late
     // split's: the position written again with B's margin raised by 0.975 KAS, the stater 2.925 KAS, the ender 0.1).
     let (kz, kw) = (xk(&w.z), xk(&w.w));
     for (a, what) in [(kw, "the stater side A"), (xk(&w.c), "the stater neither side")] {
@@ -500,7 +502,7 @@ fn v3_a_form_cannot_pass_for_another() {
         let (base, _) = by_hand(Form::Other, 2, 4 * KAS1, held, T0, kw, 51);
         let sn = Statement { position: blake2b(&bytes), ..base };
         let ln = OLive { s: sn, value: (held + 4 * KAS1) as u64, id: Some(w.rid()), op: op(51), daa: late };
-        assert_eq!(w.void(&ln, &bytes, &w.f, 52).is_ok(), a == kw, "the builder, {what}");
+        assert!(w.void(&ln, &bytes, &w.f, 52).is_ok(), "the builder, {what}");
         let ahead = signed(&format!("{what}: as of a time ahead"), &w.void(&OLive { daa: (T0 - 1) as u64, ..ln }, &bytes, &w.f, 53).unwrap(), &w.keys);
         let credited = blake2b(&with_number(&bytes, SHOWN_B_MARGIN_AT, 20 * KAS1 + 97_500_000));
         let taken = script_takes_landed(&ahead, late, |t| {
@@ -548,7 +550,8 @@ fn v4_a_reserve_backed_position_pays_as_it_did() {
     // rule of the quarter).
     // (Branch par/script: the void's script 498 bytes longer, 0.116955 KAS a round.)
     // (The live t0 fix: `KpfStmtState` 14 bytes longer, 0.116983 KAS a round.)
-    assert!(costs.iter().all(|c| c.1 == 11_698_300), "{costs:?}");
+    // (The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, 0.116975 KAS a round.)
+    assert!(costs.iter().all(|c| c.1 == 11_697_500), "{costs:?}");
 }
 
 /// Stated by `KpfStmtState` on a reserve: a call (kind 11) by a stranger's key of a time ahead, and a withdrawal by its
