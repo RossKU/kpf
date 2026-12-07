@@ -599,7 +599,7 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
         };
         // (Review IR4-2: for whoever states it, a key that is neither side's held to the spread on both sides.)
         // (An exit stated by another key than the side's: the committee's spread in its favour, docs/DESIGN-EXIT-ONE.md 2.5.)
-        let favour = if st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && on.x.key_of(tk.side) != Some(st.stater_key) { super::spread_known(w, leg, on.x.t.g_bps).0 } else { kpf_protocol::thin::spread_most(on.x.t.g_bps) };
+        let favour = if st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && on.x.key_of(tk.side) != Some(st.stater_key) { super::spread_of_exits(w, leg, on.x.t.g_bps) } else { kpf_protocol::thin::spread_most(on.x.t.g_bps) };
         if ls.iter().all(|l| super::beyond_favour(r.a, *l, on.x.t.g_bps, w.margin_bps, up, favour)) {
             return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.x.t.g_bps, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|l| r.a > *l)), st.t0))));
         }

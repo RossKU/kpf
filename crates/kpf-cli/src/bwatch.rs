@@ -1054,7 +1054,7 @@ fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result
         };
         // (An exit stated by another key than the side's (docs/DESIGN-EXIT-ONE.md 2.5): in its stater's favour beyond the
         // committee's spread and the margin, 26 basis points at testnet, not the most spread a citation carries.)
-        let favour = if st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && on.key_of(tk.side) != Some(st.stater_key) { spread_known(w, leg, on.t.g_bps).0 } else { kpf_protocol::thin::spread_most(on.t.g_bps) };
+        let favour = if st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && on.key_of(tk.side) != Some(st.stater_key) { spread_of_exits(w, leg, on.t.g_bps) } else { kpf_protocol::thin::spread_most(on.t.g_bps) };
         if ls.iter().all(|l| beyond_favour(r.a, *l, on.t.g_bps, w.margin_bps, up, favour)) {
             return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.t.g_bps, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|l| r.a > *l)), st.t0))));
         }
@@ -1377,11 +1377,8 @@ fn committee_price(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64) -> Resul
 }
 
 /// The committee's spread the loop knows for `leg` where it holds no price of a time: that of an `--epoch-table FILE` of
-/// its committee, or of a `--committee FILE` of it; else the spread of the testnet's committee terms (review IR14-7:
-/// an exit by another key is disputed beyond the committee's spread and the loop's margin, 26 basis points at the
-/// testnet, not beyond the most a citation may carry, 28), within the most a citation may carry (`thin::spread_most`).
+/// its committee, else the most a citation may carry (`thin::spread_most`).
 fn spread_known(w: &Watch, leg: &kpf_protocol::cross::XLeg, g_bps: i64) -> (i64, &'static str) {
-    let most = kpf_protocol::thin::spread_most(g_bps);
     for f in w.a.all("epoch-table") {
         let mut b = w.a.with_only(&["network"]);
         b.set("epoch-table", f);
@@ -1391,14 +1388,27 @@ fn spread_known(w: &Watch, leg: &kpf_protocol::cross::XLeg, g_bps: i64) -> (i64,
             }
         }
     }
+    (kpf_protocol::thin::spread_most(g_bps), "the most spread a citation carries")
+}
+
+/// The spread in the stater's favour at which the loop disputes an exit stated by another key than the side's, where it
+/// holds no price of the time (docs/DESIGN-EXIT-ONE.md 2.5; review IR14-7): the committee's, from an `--epoch-table
+/// FILE` or a `--committee FILE` of it, else that of the testnet's committee terms; within the most a citation may carry
+/// (`thin::spread_most`). With the loop's margin, 26 basis points at the testnet, not 28.
+fn spread_of_exits(w: &Watch, leg: &kpf_protocol::cross::XLeg, g_bps: i64) -> i64 {
+    let most = kpf_protocol::thin::spread_most(g_bps);
+    let (s, which) = spread_known(w, leg, g_bps);
+    if which == "the committee's spread" {
+        return s;
+    }
     for f in w.a.all("committee") {
         if let Some(c) = crate::posts::committee_file(f, w.net) {
             if c.id.map(|h| h.as_bytes()) == Some(leg.committee) {
-                return (c.s.p.spread_bps.min(most), "the committee's spread (its terms)");
+                return c.s.p.spread_bps.min(most);
             }
         }
     }
-    (kpf_protocol::committee::CommitteeParams::testnet().spread_bps.min(most), "the spread of the testnet's committee terms")
+    kpf_protocol::committee::CommitteeParams::testnet().spread_bps.min(most)
 }
 
 /// Why a price is judged wrong at the committee's price the loop holds, in words.
@@ -1418,7 +1428,7 @@ pub(crate) fn in_band(a: i64, l: i64, g_bps: i64, margin_bps: i64, spread_bps: i
 
 /// What the loop says at its start of how it judges a price and when it lapses (items 5, 6, 9 and 14).
 fn watch_said(margin_bps: i64, signed: bool) -> String {
-    format!("a price is judged at the committee's price of its time where the loop holds it (a price note in DIR, or the members' signed prices of --signed-prices on --epoch-table{}), exactly as its citation answers; where it holds none, at its feed: disputed in the stater's favour beyond the most spread a citation carries and {margin_bps} basis points ({} at a tolerance of 50), against the stater beyond the tolerance and {margin_bps} ({}); a wrong price inside that band is not disputed, and is said. A disputed point nobody answered is lapsed at a time of the loop's own drawing within one dispute period after its period, at once where the watched side needs the position. A right point of the other side's that a key not the loop's disputes (its own key, holding off its liquidation) is answered RIGHT, a price by the committee's price note", if signed { "" } else { ": none given" }, kpf_protocol::thin::spread_most(50) + margin_bps, 50 + margin_bps)
+    format!("a price is judged at the committee's price of its time where the loop holds it (a price note in DIR, or the members' signed prices of --signed-prices on --epoch-table{}), exactly as its citation answers; where it holds none, at its feed: disputed in the stater's favour beyond the most spread a citation carries and {margin_bps} basis points ({} at a tolerance of 50), against the stater beyond the tolerance and {margin_bps} ({}); an exit stated by another key than the side's, in its stater's favour beyond the committee's spread (an --epoch-table's or a --committee's, else the testnet's terms) and {margin_bps} ({} at the testnet: review IR14-7); a wrong price inside that band is not disputed, and is said. A disputed point nobody answered is lapsed at a time of the loop's own drawing within one dispute period after its period, at once where the watched side needs the position. A right point of the other side's that a key not the loop's disputes (its own key, holding off its liquidation) is answered RIGHT, a price by the committee's price note", if signed { "" } else { ": none given" }, kpf_protocol::thin::spread_most(50) + margin_bps, 50 + margin_bps, kpf_protocol::committee::CommitteeParams::testnet().spread_bps + margin_bps)
 }
 
 thread_local! {

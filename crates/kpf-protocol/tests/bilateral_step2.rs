@@ -1175,9 +1175,10 @@ fn two2_void_deliberate_rounds() {
     // more: 2.016882 and 0.991880. The live t0 fix: the statement's script 13 bytes longer, 0.000026 KAS more: 2.016908 and 0.991906.
     // Review IR13: the statement carries the position's legs in its payload, 0.00031 KAS more: 2.017218 and 0.992216.
     // The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 0.00183 KAS more: 2.019048 and
-    // 0.994046.)
-    const AHEAD_ROUND: i64 = 201_904_800;
-    const LATE_ROUND: i64 = 99_404_600;
+    // 0.994046. The corrections of review IR14: the statement's script 18 bytes shorter, 0.00002 KAS less: 2.019028 and
+    // 0.994026.)
+    const AHEAD_ROUND: i64 = 201_902_800;
+    const LATE_ROUND: i64 = 99_402_600;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1202,8 +1203,9 @@ fn two2_void_the_other_side() {
     // bond. The exit's rebuild, docs/DESIGN-EXIT-ONE.md: the void's script 8 bytes shorter, B's net 1,600 sompi more; it
     // was 9,208,800.)
     const B_ENDS: i64 = 9_210_400;
-    // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_404_400;
+    // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
+    // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less.)
+    const SMALL_LATE_ROUND: i64 = 4_402_400;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1346,8 +1348,9 @@ fn two2_void_the_quarter_in_the_margin() {
     }
     assert_eq!(rows.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), vec![(NOTE_MIN, 2_500_000), (217_000_000, 51_750_000), (4 * KAS, 97_500_000)]);
     // (The live t0 fix: 2,600 sompi more each; review IR13: the statement's legs in its payload, 31,000 sompi more each; the
-    // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each.)
-    const OWN_ROUNDS: [i64; 3] = [4_404_400, 53_654_600, 99_404_600];
+    // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each; the
+    // corrections of review IR14: 18 bytes shorter, 2,000 sompi less each.)
+    const OWN_ROUNDS: [i64; 3] = [4_402_400, 53_652_600, 99_402_600];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
