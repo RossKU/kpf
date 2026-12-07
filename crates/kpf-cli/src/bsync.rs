@@ -49,7 +49,7 @@ use serde_json::{json, Value};
 
 use crate::args::Args;
 use crate::bilateral_cmds::{keep_terms_in, load, terms_kept, terms_tried, unknown_terms_said, write_bilateral, Book, Loaded, Made2};
-use crate::bwatch::{candidates, fee_match_found, match_made, num, order_landings, spender_of, under_id};
+use crate::bwatch::{candidates, match_found, num, order_landings, spender_of, under_id};
 use crate::cmds::{connect, e, network, R};
 use crate::files::{outpoint_from, read_json, write_json, ListedUtxo, ObjFile};
 use crate::follow::{self, Place, Store};
@@ -396,25 +396,18 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
                 cands.extend(crate::bwatch::either_from_args(name, &p, &i.previous_outpoint, &items));
             }
             "KpfOfferPlaceBilateral" => cands.extend(note_placed(&p).map(BilateralObj::Offer)),
-            "KpfOrderMatch" => {
-                // (Both orders' inputs are named by the one copy: read once.)
-                if let Some((tpl, v)) = match_made(&p, None).filter(|(_, v)| !cands.contains(&v[0])) {
-                    matches.push((tpl, num(&p[22]).unwrap_or(0), num(&p[23]).unwrap_or(0)));
-                    cands.extend(v);
-                }
-            }
-            "KpfOrderMatchHoldingFee" => {
+            "KpfOrderMatch" | "KpfOrderMatchHoldingFee" => {
                 // (The clock is the later of the two orders' landings, as the walk read them, else as the folder's
                 // files say (the walk wrote them): docs/DESIGN-SWITCHES.md, B.6, 1. An order older than the chain read
                 // is searched for: B.6, 4.)
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
                 let known = order_landings(tx, &p, &held, walked);
-                match fee_match_found(tx, &p, &f.lib, known).filter(|(_, v)| !cands.contains(&v[0])) {
+                match match_found(tx, &p, &f.lib, known).filter(|(_, v)| !cands.contains(&v[0])) {
                     Some((tpl, v)) => {
                         matches.push((tpl, num(&p[22]).unwrap_or(0), num(&p[23]).unwrap_or(0)));
                         cands.extend(v);
                     }
-                    None if known.iter().all(|k| k.is_none()) => why.push("a match of a fee book whose two orders' landings are not known: its clock is not read, and its position is not judged (docs/DESIGN-SWITCHES.md, B.6)".into()),
+                    None if known.iter().all(|k| k.is_none()) => why.push("a match whose two orders' landings are not known: its clock and its sides' times (the later landing, docs/DESIGN-EXIT-ONE.md 2.2) are not read, and its position is not judged (docs/DESIGN-SWITCHES.md, B.6)".into()),
                     None => {}
                 }
             }

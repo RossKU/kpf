@@ -10,8 +10,12 @@
 //!   previous partial's coin (review IR12-7);
 //! - `--at PRICE`: the side offered at a limit (`offer place`), for a side in the position alone.
 //!
-//! Step 1 of the design's build (no script changed): the ticket stands on the chain and the user's own loop executes
-//! it by the user's own close; others execute it once the state scripts take the note (step 2: `execute_other`).
+//! - `--execute --ticket T`: a ticket executed by whoever sends it (an Executor, the counterparty, the user's own loop):
+//!   the side's close through the note, at a price past a level by half the tolerance or at or after its time.
+//!
+//! The state scripts take the note (step 2 of the design's build): anyone executes a ticket, the loop's job exits among
+//! them (`execute_other`); a ticket is replaced, renewed and spent dead in one transaction (`KpfOfferPlaceBilateral.replace`,
+//! three a transaction) and placed for new positions nine a transaction (`placeMany`).
 
 use std::path::{Path, PathBuf};
 
@@ -40,8 +44,11 @@ use crate::tcmds::N;
 /// Every flag `position exit` takes, of every way out (each way holds its own below).
 pub(crate) const FLAGS: &[&str] = &[
     "position", "side", "now", "stop", "take", "after", "anyone", "fee", "ask-counterparty", "pay-bps", "previous", "at", "cancel", "replace", "ticket", "dir", "price", "prices", "t0", "script", "force", "no-wait",
-    "reserve", "shade", "anchor", "registry", "registry-unchecked", "gift", "to", "expiry", "days", "offer-coins", "small", "committee", "judge-stake",
+    "reserve", "shade", "anchor", "registry", "registry-unchecked", "gift", "to", "expiry", "days", "offer-coins", "small", "committee", "judge-stake", "execute",
 ];
+
+/// The flags of a ticket executed.
+const EXECUTE: &[&str] = &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve"];
 
 /// The flags of the user's own close (`position close` of the form).
 const NOW: &[&str] = &["position", "side", "now", "price", "prices", "t0", "script", "force", "no-wait", "reserve", "shade"];
@@ -181,9 +188,13 @@ pub(crate) fn above_band(pos: &Pos, side: i64, p: i64) -> bool {
 pub(crate) fn exit_cmd(a: &Args) -> R<()> {
     let net = net_of(a)?;
     let ticket = ["stop", "take", "after", "anyone"].iter().any(|f| a.has(f));
-    let ways = [a.has("now"), a.has("ask-counterparty"), a.has("at"), ticket || a.has("replace"), a.has("cancel")];
+    let ways = [a.has("now"), a.has("ask-counterparty"), a.has("at"), ticket || a.has("replace"), a.has("cancel"), a.has("execute")];
     if ways.iter().filter(|w| **w).count() > 1 {
-        return Err("one way out at a time: --now (your own close), a ticket (--stop, --take, --after, --anyone; --replace), --cancel, --ask-counterparty or --at".into());
+        return Err("one way out at a time: --now (your own close), a ticket (--stop, --take, --after, --anyone; --replace), --cancel, --ask-counterparty, --at or --execute".into());
+    }
+    if a.has("execute") {
+        way_only(a, "--execute", EXECUTE)?;
+        return execute_cmd(a, net);
     }
     if a.has("replace") && !ticket {
         return Err("--replace places the new ticket's levels: give --stop, --take, --after or --anyone".into());
@@ -334,7 +345,7 @@ pub(crate) fn ticket_told(pos: &Pos, side: i64, n: &ExitNote, fee: i64, cap: i64
     v.push("THE LEVELS ARE PUBLIC: anyone reads the note. The price that decides is the committee's reading, which nobody moves by trading with you".into());
     v.push("WHAT ENDS IT WITHOUT YOU: every change to your own side (its key, its legs or entries, a merge, a net, a withdrawal, a mark, its own hand-over or offer taken). NOT the counterparty's hand-over, an addition by anyone, or a statement of the counterparty's that comes back. Your loop (`executor run --keys`, job exits) spends a dead ticket at once and places the market's levels again".into());
     v.push("TIMES: an Executor states it within a grid time or two of the crossing (100 DAA each, about 10 s); the coins come about 75 s after its time, once it stands its dispute period (600 DAA) undisputed; disputed, about 40 s more with the committee's note; the members silent, its point lapses at t0 + 2,500 DAA (about 4.2 min), and your own close follows at once".into());
-    v.push("STEP 1 (no script takes the ticket yet): until the state scripts take the note (docs/DESIGN-EXIT-ONE.md, 4.2), your own loop alone executes it, by your own close at the first grid time its feed crosses a level, and F comes back to you by a cancel".into());
+    v.push("WHO EXECUTES IT: anyone (an Executor, the counterparty, your own loop) states your side's close through it once a level's line or its time is passed (`position exit --execute`; the loop's job exits); F is paid to that stater when the close is applied, and on no other end. Another key's execution writes none of your time: your own close is never held by it".into());
     v
 }
 
@@ -488,8 +499,25 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
         if standing.is_empty() {
             println!("--replace: no ticket of side {} stands in the folder: one is placed", side_word(side));
         } else {
-            println!("--replace: TWO TRANSACTIONS in this step, a cancel and then the place, between which side {} has no ticket (one `replace` comes with the scripts of the exit, docs/DESIGN-EXIT-ONE.md 2.9)", side_word(side));
-            (fu, script) = cancel_tickets(a, net, &mut node, &lib, &standing, &keys, fu, script)?;
+            // (One transaction, KpfOfferPlaceBilateral.replace: the standing tickets in, three at the most, the new one
+            // out, their coins moved; side {} is never without a ticket. More than three: the rest spent before.)
+            let (first, rest) = standing.split_at(standing.len().min(3));
+            if !rest.is_empty() {
+                (fu, script) = cancel_tickets(a, net, &mut node, &lib, rest, &keys, fu, script)?;
+            }
+            println!("position exit: a ticket of side {} of {} ({})", side_word(side), path, pos.word());
+            for line in ticket_told(&pos, side, &n, fee, cap, now_daa.unwrap_or(0)) {
+                println!("{line}");
+            }
+            println!("--replace: ONE TRANSACTION (KpfOfferPlaceBilateral.replace): {} standing ticket(s) in, the new one out, their coins moved into it", first.len());
+            let olds: Vec<(String, OLive<BilateralOffer>)> = first.iter().map(|(p, l, n, _)| (p.clone(), bc::live(l, n.offer()))).collect();
+            replace_tickets(a, net, &mut node, &lib, &olds, &[(n, fee)], &keys, fu, script)?;
+            if let (Some(dir), Some(lg)) = (a.get("dir"), long) {
+                if stop.is_some() || take.is_some() {
+                    levels_set(Path::new(dir), Levels { market: x.legs[0].market, long: lg, stop: stop.unwrap_or(0), take: take.unwrap_or(0), fee })?;
+                }
+            }
+            return Ok(());
         }
     } else if standing.iter().any(|t| t.3) {
         return Err(format!("REFUSED: a ticket of side {} stands on this position ({}): one ticket a position side. --replace replaces it, --cancel cancels it", side_word(side), standing.iter().find(|t| t.3).map(|t| t.0.as_str()).unwrap_or("")));
@@ -701,13 +729,231 @@ fn blake_pid(x: &Bilateral) -> [u8; 32] {
     kpf_protocol::committee::blake2b(&[&x.a_key[..], &x.b_key[..], &x.fixed_hash()[..]].concat())
 }
 
-// ---------------------------------------------------------------- the loop's hook for others' tickets
+// ---------------------------------------------------------------- a ticket executed
 
-/// Another key's ticket whose trigger the loop's feed meets: executed by a statement of the user's close that spends
-/// the note (KpfBiState, KpfBiStateBehind, KpfBiStateLegsBehind taking the note, docs/DESIGN-EXIT-ONE.md 2.3). Not yet:
-/// the state scripts take no note before the scripts of the exit (step 2).
-pub(crate) fn execute_other(_ticket: &str, _position: &str, _n: &ExitNote, _t0: i64, _price: i64) -> R<()> {
-    Err("not yet: needs the step-2 scripts (the state scripts take no ticket before the exit's rebuild, docs/DESIGN-EXIT-ONE.md 4.2)".into())
+/// `position exit --execute --ticket T --position P (--price KAS | --prices X,Y) --t0 DAA` (docs/DESIGN-EXIT-ONE.md, 2.3):
+/// the close of the ticket's side, stated by the funder (any key: an Executor, the counterparty, the user's own) through
+/// the side's exit note, at a price past a level by half the tolerance or at or after the ticket's time. Its bond is the
+/// side's rule's, back at the apply; the ticket's coins are its last entry, paid to the funder when the close is
+/// applied, and on no other end. A key of neither side writes no time; the counterparty's key states only at or after
+/// its own time and writes it.
+fn execute_cmd(a: &Args, net: Network) -> R<()> {
+    let mut node = connect(a)?;
+    let (l, pos) = position_at(a.need("position")?, &mut node, net)?;
+    let tl = bc::load(a.need("ticket")?, &mut node, net)?;
+    let BilateralObj::Offer(o) = &tl.obj else { return Err(format!("--ticket is an {}, not a ticket", tl.obj.kind())) };
+    let n = ExitNote::of_offer(o).ok_or("--ticket is an offered side, not a ticket (its `to` is not the exit's mark)")?;
+    if !pos.holds(&n) || tl.lib != l.lib || tl.f.covenant_id != l.f.covenant_id {
+        return Err("REFUSED: the ticket is dead on this position: its side changed (its key, legs or entries, a merge, a net, a withdrawal or mark of either side, its own hand-over) or it is of another position or registry (docs/DESIGN-EXIT-ONE.md 2.2)".into());
+    }
+    let note = bc::live(&tl, n);
+    if let Pos::Either(_) = pos {
+        return crate::either_cmds::exit_by_note(a, &note);
+    }
+    for f in ["reserve"] {
+        if a.has(f) {
+            return Err(format!("--{f} is of a position with a side behind a reserve: this one keeps both margins in it"));
+        }
+    }
+    let x = pos.x().clone();
+    let t0 = int_or(a, "t0", -1)?;
+    if t0 < 0 || t0 % 100 != 0 {
+        return Err("--t0 DAA: the grid time of the close (a multiple of 100 DAA)".into());
+    }
+    let prices: Vec<i64> = match a.get("prices") {
+        Some(list) => list.split(',').map(|v| crate::args::kas(v.trim()).map_err(|m| format!("--prices: {m}"))).collect::<R<Vec<_>>>()?,
+        None => vec![price(a, "price")?; x.legs.len()],
+    };
+    if prices.len() != x.legs.len() {
+        return Err(format!("--prices gives one price a leg: the position has {} leg(s)", x.legs.len()));
+    }
+    if !n.trigger_met(prices[0], t0, x.t.g_bps) {
+        let (lf, hf) = exit::fills_at(n.lo, n.hi, x.t.g_bps);
+        return Err(format!("REFUSED: the ticket's trigger does not hold at {} KAS and DAA {t0}: it fires at or below {} and at or above {} (half the tolerance past each level){}", fmt_kas(prices[0] as i128), lf.map(|v| format!("{} KAS", fmt_kas(v as i128))).unwrap_or("nothing".into()), hf.map(|v| format!("{} KAS", fmt_kas(v as i128))).unwrap_or("nothing".into()), if n.after > 0 { format!(", or at the market from DAA {}", n.after) } else { String::new() }));
+    }
+    let script = bc::script_in(a, &l.lib, "KpfBiState", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, st, tk, end) = tb::bilateral_exit(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
+    let who = if x.key_of(n.side) == Some(fk) { "your own key: it writes your side's time" } else if x.key_of(3 - n.side) == Some(fk) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
+    println!("an exit of side {} at {} KAS through its ticket, stated by {} ({who}): A is paid {} KAS, B {} KAS; its bond {} KAS, back at the apply; the ticket's {} KAS paid to you when the close is applied, and on no other end (a void, a wrong answer or a lapse leaves it in the position)", side_word(n.side), fmt_kas(prices[0] as i128), p2pk_address(&fk, net), fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(st.bond as i128), fmt_kas(note.value as i128));
+    let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + x.t.late_daa))?;
+    let on = x.bound_by(KIND_POSITION_CLOSE, n.side, t0, &fk);
+    bc::sent(a, "position exit --execute (a ticket executed)", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState")])
+}
+
+// ---------------------------------------------------------------- the loop's execution of a ticket
+
+/// The margin the loop keeps between its reading and the price it states of another key's ticket (basis points): its
+/// reading and the committee's may part (docs/DESIGN-EXIT-ONE.md 2.5).
+pub(crate) const EXECUTE_MARGIN_BPS: i64 = 5;
+
+/// The price the loop states of a ticket `n` at its reading `p` (docs/DESIGN-EXIT-ONE.md 2.3 and 4.3): the line itself
+/// (half the tolerance past the level), the best fill for the user, where the reading is past the level by half the
+/// tolerance less the spread `s_bps` a stater is held to and the loop's margin; the reading where it is past the line
+/// (a gap); the reading where the ticket's time came. `None`: not yet.
+pub(crate) fn executed_at(n: &ExitNote, p: i64, t0: i64, g_bps: i64, s_bps: i64) -> Option<i64> {
+    let (lo, hi) = exit::fills_at(n.lo, n.hi, g_bps);
+    let room = (s_bps - EXECUTE_MARGIN_BPS).max(0) as i128;
+    if let Some(l) = lo {
+        if p <= l {
+            return Some(p);
+        }
+        if (p as i128) * BPS as i128 <= l as i128 * (BPS as i128 + room) {
+            return Some(l);
+        }
+    }
+    if let Some(h) = hi {
+        if p >= h {
+            return Some(p);
+        }
+        if (p as i128) * BPS as i128 >= h as i128 * (BPS as i128 - room) {
+            return Some(h);
+        }
+    }
+    (n.after > 0 && t0 >= n.after).then_some(p)
+}
+
+/// A ticket executed by the loop (any key's: its own participant's, the counterparty's, a stranger's): `position exit
+/// --execute` at the price `executed_at` gives, of the grid time `t0`, the funder the stater. `base` holds the loop's
+/// funding and node flags.
+pub(crate) fn execute_other(base: &Args, ticket: &str, position: &str, at: i64, t0: i64, script: Option<String>) -> R<()> {
+    let mut b = base.clone();
+    b.command = "position exit".into();
+    b.set("execute", "");
+    b.set("ticket", ticket);
+    b.set("position", position);
+    b.set("price", &format!("{at}s"));
+    b.set("t0", &t0.to_string());
+    if let Some(s) = script {
+        b.set("script", &s);
+    }
+    crate::reserve_cmds::picks_anew();
+    exit_cmd(&b)
+}
+
+// ---------------------------------------------------------------- tickets moved in one transaction
+
+/// `KpfOfferPlaceBilateral.replace` (docs/DESIGN-EXIT-ONE.md 2.9): the tickets `olds` (one to three, of one key) spent and
+/// `news` (none to three, each with its coins) written in one transaction the key signs: a dead ticket's coins moved
+/// into the new one, or back to the key. Returns the funder's coins and the copy the next transaction goes on with.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn replace_tickets(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], olds: &[(String, OLive<BilateralOffer>)], news: &[(ExitNote, i64)], keys: &KeySet, fu: Vec<KeyUtxo>, script: LibScript) -> R<(Vec<KeyUtxo>, LibScript)> {
+    let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
+    let key = olds.first().map(|o| o.1.s.key).ok_or("no ticket to replace")?;
+    if !keys.has(&key) {
+        return Err(format!("REFUSED: a ticket is replaced by its key ({}), which is not given (--funder, or --key)", p2pk_address(&key, net)));
+    }
+    let lo: Vec<OLive<BilateralOffer>> = olds.iter().map(|(_, o)| o.clone()).collect();
+    let nw: Vec<(BilateralOffer, u64)> = news.iter().map(|(n, f)| (n.offer(), *f as u64)).collect();
+    let b = tb::bilateral_offer_replace(lib, &lo, &nw, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let sg = b.sign(keys).map_err(e)?;
+    let mut made = vec![Made2::Script(1, "KpfOfferPlaceBilateral")];
+    for (k, (o, _)) in nw.iter().enumerate() {
+        made.push(Made2::Obj(if k == 0 { 0 } else { k + 1 }, BilateralObj::Offer(*o), None));
+    }
+    for (p, _) in olds {
+        println!("  {p}: spent by the replace");
+    }
+    bc::sent(a, "position exit: tickets replaced in one transaction (KpfOfferPlaceBilateral.replace)", &sg, net, node, lib, &made)?;
+    chained(&sg, fk)
+}
+
+/// `KpfOfferPlaceBilateral.placeMany` (2.9): one to nine tickets of one key placed through one anchor in one transaction.
+pub(crate) fn place_many(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], news: &[(ExitNote, i64)], keys: &KeySet, fu: Vec<KeyUtxo>, script: LibScript) -> R<(Vec<KeyUtxo>, LibScript)> {
+    let fk = fu.first().map(|c| c.key).ok_or("no coin of the funder")?;
+    let key = news.first().map(|n| n.0.key).ok_or("no ticket to place")?;
+    if !keys.has(&key) {
+        return Err(format!("REFUSED: a ticket is a promise in its side's name: its key ({}) signs it", p2pk_address(&key, net)));
+    }
+    let anchor = bc::anchor_bilateral_of(a, lib, node, net)?;
+    let nw: Vec<(BilateralOffer, u64)> = news.iter().map(|(n, f)| (n.offer(), *f as u64)).collect();
+    let b = tb::bilateral_offer_place_many(lib, &anchor, &script, &nw, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let sg = b.sign(keys).map_err(e)?;
+    let mut made = vec![Made2::Script(1, "KpfOfferPlaceBilateral"), Made2::Obj(nw.len() + 1, BilateralObj::Anchor, None)];
+    for (k, (o, _)) in nw.iter().enumerate() {
+        made.push(Made2::Obj(if k == 0 { 0 } else { k + 1 }, BilateralObj::Offer(*o), None));
+    }
+    bc::sent(a, &format!("position exit: {} ticket(s) placed in one transaction (KpfOfferPlaceBilateral.placeMany)", nw.len()), &sg, net, node, lib, &made)?;
+    chained(&sg, fk)
+}
+
+/// The loop's tickets moved (docs/DESIGN-EXIT-ONE.md 2.9): the tickets of the files `olds` (dead, or renewed) spent and
+/// `news` written, by `replace` (three in and three out at the most), the coins of the old moved into the new; what is
+/// left of either by `replace` with none out or `placeMany` (nine at the most). A transaction holds as many as a block's
+/// storage mass takes: a ticket is an output under the registry's id, two storage units, so two of 0.2 KAS a placement
+/// (nine fit at 0.85 KAS each); where the builder refuses the mass, fewer are tried. `base` holds the loop's funding and
+/// node flags (and its anchor or registry where a ticket is placed); `lib_of` a file of the library's.
+pub(crate) fn move_tickets(base: &Args, olds: &[String], news: &[(ExitNote, i64)], lib_of: &str) -> R<()> {
+    let net = base.get("network").map(|n| Network::parse(n).map_err(e)).transpose()?.unwrap_or(Network::Testnet10);
+    let mut node = connect(base)?;
+    let lib = bc::load(lib_of, &mut node, net)?.lib;
+    let mut old: Vec<(String, OLive<BilateralOffer>)> = vec![];
+    for p in olds {
+        let l = bc::load(p, &mut node, net)?;
+        let BilateralObj::Offer(o) = &l.obj else { return Err(format!("{p} is not a ticket")) };
+        if l.lib != lib {
+            return Err(format!("{p} is of another library"));
+        }
+        old.push((p.clone(), bc::live(&l, *o)));
+    }
+    let script = bc::script_in(base, &lib, "KpfOfferPlaceBilateral", &mut node, net)?;
+    let (_, keys, fu) = funding(base, net, &mut node)?;
+    let (mut fu, mut script) = (fu, script);
+    let (mut oi, mut ni) = (0usize, 0usize);
+    // (Of one key a transaction: the old and the new of the same key go together.)
+    let massive = |x: &str| x.contains("storage mass");
+    while oi < old.len() {
+        let key = old[oi].1.s.key;
+        let o: Vec<(String, OLive<BilateralOffer>)> = old[oi..].iter().take_while(|x| x.1.s.key == key).take(3).cloned().collect();
+        let mut k = news[ni..].iter().take_while(|x| x.0.key == key).take(3).count();
+        loop {
+            match replace_tickets(base, net, &mut node, &lib, &o, &news[ni..ni + k], &keys, fu.clone(), script.clone()) {
+                Ok(next) => {
+                    (fu, script) = next;
+                    break;
+                }
+                Err(x) if massive(&x) && k > 0 => {
+                    println!("exits: {k} new ticket(s) beside {} spent are beyond a block's storage mass: {} tried", o.len(), k - 1);
+                    k -= 1;
+                }
+                Err(x) => return Err(x),
+            }
+        }
+        oi += o.len();
+        ni += k;
+    }
+    while ni < news.len() {
+        let key = news[ni].0.key;
+        let mut k = news[ni..].iter().take_while(|x| x.0.key == key).take(9).count();
+        loop {
+            match place_many(base, net, &mut node, &lib, &news[ni..ni + k], &keys, fu.clone(), script.clone()) {
+                Ok(next) => {
+                    (fu, script) = next;
+                    break;
+                }
+                Err(x) if massive(&x) && k > 1 => {
+                    println!("exits: {k} tickets in one placement are beyond a block's storage mass: {} tried", k - 1);
+                    k -= 1;
+                }
+                Err(x) => return Err(x),
+            }
+        }
+        ni += k;
+    }
+    Ok(())
+}
+
+/// The funder's coins and the copy of `KpfOfferPlaceBilateral` a transaction left (output 1), for the next.
+fn chained(sg: &kpf_protocol::oracle_build::OSigned, fk: [u8; 32]) -> R<(Vec<KeyUtxo>, LibScript)> {
+    let id = sg.tx.id();
+    let spk = kpf_protocol::tx::p2pk_spk(&fk);
+    let fu: Vec<KeyUtxo> = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect();
+    let c = &sg.tx.outputs[1];
+    let script = OLive { s: "KpfOfferPlaceBilateral", value: c.value, id: c.covenant.map(|b| b.covenant_id), op: TransactionOutpoint { transaction_id: id, index: 1 }, daa: 0 };
+    if fu.is_empty() {
+        return Err("the transaction left the funder no coin to go on with: run the command again".into());
+    }
+    Ok((fu, script))
 }
 
 /// Whether the reading `p` at `t0` crosses a level of the user's own ticket `n` (its own close needs no room past the

@@ -1,9 +1,11 @@
-//! One exit at the command line (docs/DESIGN-EXIT-ONE.md, step 1 of its build: the tool alone, no script changed).
+//! One exit at the command line (docs/DESIGN-EXIT-ONE.md; its steps 1 and 2: the tool, then the scripts that take a ticket).
 //! `position exit` is the one entrance for every kind of position: the user's own close (the default), a ticket (`--stop`,
 //! `--take`, `--after`, `--anyone`; `--cancel`, `--replace`), a close by both written partly signed for the counterparty
 //! (`--ask-counterparty`, each rebuild first spending the previous partial's coin: review IR12-7) and a sale at a limit
-//! (`--at`, refused for a side behind a reserve); `offer place` refuses a `--to` of the exit's mark; the loop's job exits
-//! executes its own ticket at the first crossing by its own close and spends dead tickets at once (IR12-9). From files,
+//! (`--at`, refused for a side behind a reserve); `offer place` refuses a `--to` of the exit's mark; anyone executes a
+//! ticket (`--execute`), the fee paid to it when the close is applied; `--replace` in one transaction; the loop's job
+//! exits executes any key's ticket and spends dead tickets at once in one transaction each (IR12-9); the 183 watch judges
+//! a price by the stater's key; a match stamps both side times with its orders' later landing (E). From files,
 //! with no node, as `auditIR9_exposure_cli.rs` and `auditM1_mark_cli.rs` run them: every transaction is verified in the
 //! script engine before its files are written.
 
@@ -126,7 +128,7 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     // A long: a stop at 9.6 is the low level, a take-profit at 11 the high.
     let (d, out) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.6", "--take", "11", "--dir", &dir, "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
     assert!(out.contains("STOP (the low level) at 9.6 KAS") && out.contains("at or below 9.576 KAS") && out.contains("at or above 11.0275 KAS"), "{out}");
-    assert!(out.contains("THE LEVELS ARE PUBLIC") && out.contains("WHAT ENDS IT WITHOUT YOU") && out.contains("NOT the counterparty's hand-over") && out.contains("STEP 1"), "{out}");
+    assert!(out.contains("THE LEVELS ARE PUBLIC") && out.contains("WHAT ENDS IT WITHOUT YOU") && out.contains("NOT the counterparty's hand-over") && out.contains("WHO EXECUTES IT: anyone"), "{out}");
     let t = h.obj(&d, "offered-side", 31_010);
     let n = note_of(&t);
     let BilateralObj::Position(x) = obj_of(&p0) else { panic!() };
@@ -141,14 +143,18 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     let shown = h.ok(&["show", "--object", &t, "--position", &ps[1]]);
     assert!(shown.contains("DEAD"), "of the other position, which binds another side: {shown}");
     let t0 = into(&dir, &t, 31_010);
-    // One ticket a position side: a second refused; --replace cancels the first, then places (two transactions).
+    // One ticket a position side: a second refused; --replace spends the first and writes the new one in ONE transaction.
     let err = h.refused(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.5", "--dir", &dir, "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry, "--script", &place]);
     assert!(err.contains("a ticket of side A stands on this position"), "{err}");
     let (d, out) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.5", "--take", "11.5", "--replace", "--dir", &dir, "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry, "--script", &place]);
-    assert!(out.contains("TWO TRANSACTIONS") && out.contains("== position exit --cancel") && out.contains("== position exit: a ticket"), "{out}");
-    assert_eq!(note_of(&h.obj(&d, "offered-side", 31_020)).lo, 950_000_000);
-    // --cancel, of the file given.
-    let (_, out) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--cancel", "--ticket", &t0, "--script", &place]);
+    assert!(out.contains("ONE TRANSACTION") && out.contains("== position exit: tickets replaced in one transaction") && !out.contains("== position exit --cancel"), "{out}");
+    let t1 = h.obj(&d, "offered-side", 31_020);
+    assert_eq!(note_of(&t1).lo, 950_000_000);
+    assert_eq!(read(&t1)["amount"].as_u64(), Some(20_000_000), "the old ticket's coins moved into the new one");
+    // --cancel, of the file given (the new ticket).
+    let t1 = into(&dir, &t1, 31_020);
+    std::fs::remove_file(&t0).unwrap();
+    let (_, out) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--cancel", "--ticket", &t1, "--script", &place]);
     assert!(out.contains("live on this position") && out.contains("== position exit --cancel"), "{out}");
     // --cancel of the folder: the live ticket and a dead one of the side's key (another position's ticket, its position
     // not in the folder).
@@ -218,9 +224,10 @@ fn a_close_by_both_asked_of_the_counterparty_and_rebuilt() {
     assert!(err.contains("a close by both asks a reserve nothing"), "{err}");
 }
 
-/// The loop's job exits (on by default where the loop holds the keys): A's live ticket whose stop the feed crosses is
-/// executed at once by A's own close and then cancelled; a dead ticket of A's (of no position of the folder) is
-/// cancelled at once (IR12-9); a position of A's with no ticket gets one at the levels the folder keeps for its market.
+/// The loop's job exits (on by default where the loop holds the keys): A's live ticket whose stop the feed crosses past
+/// its line is executed at once through the ticket (the funder stating it, one transaction); a dead ticket of A's (of no
+/// position of the folder) is spent at once (IR12-9) by one replace; a position of A's with no ticket gets one at the
+/// levels the folder keeps for its market, a dead ticket's coins moved into it in the same transaction.
 #[test]
 fn the_loop_executes_its_own_ticket_and_spends_dead_ones() {
     let mut h = H::new("exit-loop");
@@ -247,20 +254,128 @@ fn the_loop_executes_its_own_ticket_and_spends_dead_ones() {
     };
     let out = round(&h, &w, "31120", "keep,watch,exits");
     let (live, dead, p0) = (name_of(&live), name_of(&dead), name_of(&p0));
-    assert!(out.lines().any(|l| l.starts_with("exits: the ticket ") && l.contains(&format!("{live} of side A of ")) && l.contains(&format!("{p0} is crossed at 9.5 KAS (grid time 31100): your own close"))), "{out}");
-    assert!(out.contains("== position close") && out.contains("was executed by your own close"), "{out}");
+    assert!(out.lines().any(|l| l.starts_with("exits: your ticket ") && l.contains(&format!("{live} of side A of ")) && l.contains(&format!("{p0} is crossed at 9.5 KAS (grid time 31100): closed through it at 9.5 KAS, one transaction"))), "{out}");
+    assert!(out.contains("== position exit --execute (a ticket executed)") && !out.contains("== position close"), "{out}");
     assert!(out.lines().any(|l| l.starts_with("exits: the ticket ") && l.contains(&format!("{dead} is dead"))), "{out}");
-    assert!(out.matches("== offer cancel").count() == 2, "the executed ticket and the dead one, each cancelled: {out}");
-    // A position of A's with no ticket, and the folder's levels for its market: a ticket placed.
+    assert!(out.matches("== position exit: tickets replaced in one transaction").count() == 1 && !out.contains("== offer cancel"), "the dead ticket spent by one replace, the executed one by its execution: {out}");
+    // A position of A's with no ticket, the folder's levels for its market, and a dead ticket of A's: one replace, the
+    // dead one in and the new one out, its coins moved.
     let w2 = h.p("loop-b");
     std::fs::create_dir_all(&w2).unwrap();
     let p1 = into(&w2, &ps[1], 30_600);
     h.build(&a, &["position", "exit", "--position", &p1, "--side", "a", "--stop", "9.4", "--take", "11", "--dir", &w2, "--daa", "31000", "--anchor", &lib.anchors[9], "--registry", &lib.registry, "--script", &place]);
+    let (d, _) = h.build(&a, &["position", "exit", "--position", &ps[0], "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[10], "--registry", &lib.registry, "--script", &place]);
+    into(&w2, &h.obj(&d, "offered-side", 31_010), 31_010);
+    for f in std::fs::read_dir(&w2).unwrap().map(|e| e.unwrap().path()) {
+        if f.to_string_lossy().ends_with("-offered-side.json") && note_of(&f.display().to_string()).lo == 940_000_000 {
+            std::fs::remove_file(f).unwrap();
+        }
+    }
     let out = round(&h, &w2, "31120", "keep,watch,exits");
-    assert!(out.contains("has no live ticket: the market's long levels kept in exits.json: a ticket placed") && out.contains("== position exit: a ticket"), "{out}");
+    assert!(out.contains("has no live ticket: one at the market's long levels kept in exits.json") && out.contains("is dead") && out.matches("== position exit: tickets replaced in one transaction").count() == 1, "{out}");
+    let BilateralObj::Position(x1) = obj_of(&p1) else { panic!() };
+    let made: Vec<ExitNote> = std::fs::read_dir(format!("{w2}/dry-run")).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-offered-side.json")).map(|p| note_of(&p)).collect();
+    assert!(made.iter().any(|n| n.hu == exit::hu_183(&x1, 1).unwrap() && n.lo == 940_000_000 && n.hi == 1_100_000_000), "the new ticket at the folder's levels: {made:?}");
     // (The default jobs of the participant's own loop include exits.)
     let out = h.ok(&["executor", "run", "--dir", &w2, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "30700", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w2, "--feed-log", &feed_arg]);
     assert!(out.contains("jobs keep,watch,take,exits"), "{out}");
+}
+
+/// Another key's ticket executed by an Executor's loop (a stranger's: C's, holding no side of the position): A's stop
+/// crossed past its line is stated by C through the ticket, writing no time; applied after its dispute period, the
+/// close pays its last entry, the ticket's 0.2 KAS, to C. By hand, `position exit --execute` of a price short of the
+/// line is refused; the counterparty's execution writes its own time.
+#[test]
+fn another_keys_ticket_is_executed_by_an_executors_loop_and_paid_at_the_apply() {
+    let mut h = H::new("exit-other");
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let ps = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let place = s(&h, "KpfOfferPlaceBilateral");
+    let w = h.p("loop-c");
+    std::fs::create_dir_all(&w).unwrap();
+    let p0 = into(&w, &ps[0], 30_600);
+    let (d, _) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
+    let t = into(&w, &h.obj(&d, "offered-side", 31_010), 31_010);
+    // By hand: a price short of the line (9.58 above 9.576) refused; at the line taken, by B, writing B's own time.
+    let err = h.refused(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &p0, "--price", "9.58", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    assert!(err.contains("the ticket's trigger does not hold") && err.contains("9.576"), "{err}");
+    let (d, out) = h.build(&b, &["position", "exit", "--execute", "--ticket", &t, "--position", &p0, "--price", "9.576", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    assert!(out.contains("the counterparty's key: it writes its own time") && out.contains("== position exit --execute"), "{out}");
+    let BilateralObj::Statement { on, st, .. } = obj_of(&h.obj(&d, "bilateral-statement", 31_110)) else { panic!() };
+    let BilateralObj::Position(x) = obj_of(&p0) else { panic!() };
+    assert_eq!((on.a_cooldown, on.b_cooldown), (x.a_cooldown, x.next_time(31_100).unwrap()), "B writes its own time, not A's");
+    assert_eq!(st.outs.list().last().map(|o| (o.to, o.value)), Some((x.b_key, 20_000_000)), "the ticket's coins, the last entry, to B");
+    // C's loop: an Executor's, of no side of the position.
+    let feed = h.p("feed.log");
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    std::fs::write(&feed, format!("{}\n", json!({"tick": 31_100, "t": ms - 1_000, "p": 9.5}))).unwrap();
+    let feed_arg = format!("{market}={feed}");
+    let coins = h.funding_at(1_000, 30_000);
+    let out = h.ok(&["executor", "run", "--dir", &w, "--keys", &c, "--key", &c, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &c, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "exits"]);
+    assert!(out.contains("exits: another key's ticket") && out.contains("executed at 9.5 KAS") && out.contains("a key of neither side: it writes no time") && out.contains("== position exit --execute"), "{out}");
+    let stf = h.obj(&format!("{w}/dry-run"), "bilateral-statement", 31_110);
+    let BilateralObj::Statement { on, st, .. } = obj_of(&stf) else { panic!() };
+    assert_eq!(on.hash(), x.hash(), "a stranger binds the position as it was");
+    assert!(st.stater_key != x.a_key && st.stater_key != x.b_key, "C is neither side's key");
+    assert_eq!(st.outs.list().last().map(|o| (o.to, o.value)), Some((st.stater_key, 20_000_000)), "the fee's entry to C");
+    // Applied after its dispute period: KpfStmtApply pays every entry, the fee to C with its bond.
+    let (_, out) = h.build(&funder, &["statement", "apply", "--statement", &stf, "--script", &s(&h, "KpfStmtApply"), "--daa", "31800"]);
+    assert!(out.contains("== statement apply"), "{out}");
+    // On 249 (A in the position against B behind its reserve): C executes A's stop through the ticket (KpfBiStateBehind).
+    let (pos, _) = facing(&mut h, &lib, &market, &b, &a, &funder, "300");
+    let (d, _) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry, "--script", &place]);
+    let t2 = h.obj(&d, "offered-side", 31_010);
+    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t2, "--position", &pos, "--price", "9.576", "--t0", "31100", "--script", &s(&h, "KpfBiStateBehind")]);
+    assert!(out.contains("a key of neither side: it writes no time") && out.contains("== position exit --execute"), "{out}");
+    let BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { st, .. }) = obj_of(&h.obj(&d, "either-statement", 31_110)) else { panic!() };
+    assert_eq!(st.outs.list().last().map(|o| (o.to, o.value)), Some((st.stater_key, 20_000_000)), "the fee's entry to C on 249");
+}
+
+/// The 183 watch judges a price by the stater's key (docs/DESIGN-EXIT-ONE.md 2.5): B, the counterparty, executes A's stop
+/// at 40 basis points below A's loop's reading, in B's own favour (B is short). Judged by the side said (A's) it stood
+/// within the tolerance and the margin (66 basis points); judged for B, beyond the most spread and the margin (28), A's
+/// loop disputes its price.
+#[test]
+fn the_183_watch_disputes_the_counterpartys_shade() {
+    let mut h = H::new("exit-shade");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let ps = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let w = h.p("loop-a");
+    std::fs::create_dir_all(&w).unwrap();
+    let p0 = into(&w, &ps[0], 30_600);
+    let (d, _) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.6", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &s(&h, "KpfOfferPlaceBilateral")]);
+    let t = h.obj(&d, "offered-side", 31_010);
+    let (d, _) = h.build(&b, &["position", "exit", "--execute", "--ticket", &t, "--position", &p0, "--price", "9.5616", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    into(&w, &h.obj(&d, "bilateral-statement", 31_110), 31_110);
+    let feed = h.p("feed.log");
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    std::fs::write(&feed, format!("{}\n", json!({"tick": 31_100, "t": ms - 1_000, "p": 9.6}))).unwrap();
+    let feed_arg = format!("{market}={feed}");
+    let coins = h.funding_at(1_000, 30_000);
+    let out = h.ok(&["executor", "run", "--dir", &w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--jobs", "watch"]);
+    assert!(out.contains("== statement dispute") && out.contains("in its stater's favour"), "the counterparty's shade disputed: {out}");
+}
+
+/// A match stamps both side times with the later landing of its two orders, made even (docs/DESIGN-EXIT-ONE.md 2.2 (E)):
+/// the positions `order match` writes, read back, and the registry's reading of them.
+#[test]
+fn a_match_stamps_its_sides_times() {
+    let mut h = H::new("exit-stamp");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let ps = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let BilateralObj::Position(x0) = obj_of(&ps[0]) else { panic!() };
+    let BilateralObj::Position(x1) = obj_of(&ps[1]) else { panic!() };
+    assert_eq!((x0.a_cooldown, x0.b_cooldown), (30_200, 30_200), "the orders landed at 30,100 and 30,200");
+    assert_eq!((x1.a_cooldown, x1.b_cooldown), (30_400, 30_400), "the orders landed at 30,300 and 30,400");
+    assert_ne!(exit::hu_183(&x0, 1).unwrap(), exit::hu_183(&x1, 1).unwrap());
 }
 
 /// The name of a file, without its folder.

@@ -365,6 +365,17 @@ impl H {
         assert!(stdout.contains("not submitted"), "{stdout}");
         (format!("{out}/dry-run"), stdout)
     }
+    /// `build` with the funder's coin landed at `daa`.
+    fn build_at(&mut self, funder: &str, args: &[&str], daa: u64) -> (String, String) {
+        let fund = self.funding_at(100_000, daa);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        let stdout = self.ok(&a);
+        assert!(stdout.contains("not submitted"), "{stdout}");
+        (format!("{out}/dry-run"), stdout)
+    }
     fn objs(&self, dir: &str, kind: &str, daa: u64) -> Vec<String> {
         let want = format!("-{}.json", kind.replace(' ', "-"));
         let mut all: Vec<PathBuf> = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with(&want)).collect();
@@ -654,7 +665,9 @@ fn the_loop_liquidates_at_a_price_a_market() {
         ra = h.obj(&d, "either-reserve", 30_300);
         pos.push(h.obj(&d, "either-position", 30_300));
     }
-    let (d, _) = h.build(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")]);
+    // (A merge's coin lands at or after every side's time, which the match stamps with its orders' later landing:
+    // docs/DESIGN-EXIT-ONE.md 2.2 (E).)
+    let (d, _) = h.build_at(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")], 30_300);
     let one = h.obj(&d, "either-position", 30_400);
     let w = h.p("loop");
     std::fs::create_dir_all(&w).unwrap();

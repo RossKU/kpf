@@ -205,7 +205,8 @@ fn built(h: &mut H) -> Built {
         mat = h.obj(&dd, "script-KpfOrderMatch", 31_000);
     }
     // A offers its side of P1 (through the anchor its first order wrote again); C takes it.
-    let (dd, _) = h.build(&a, &["offer", "place", "--position", &positions[0], "--price", "3", "--anchor", &first_anchor, "--registry", &lib.registry, "--script", &offer_place, "--daa", "30700"]);
+    // (At or after A's time, which the match stamps with its orders' later landing, 31,000: docs/DESIGN-EXIT-ONE.md 2.2 (E).)
+    let (dd, _) = h.build(&a, &["offer", "place", "--position", &positions[0], "--price", "3", "--anchor", &first_anchor, "--registry", &lib.registry, "--script", &offer_place, "--daa", "31000"]);
     chain.push(tx_in(&dd));
     let note = h.obj(&dd, "offered-side", 31_000);
     let (dd, _) = h.build(&c, &["offer", "take", "--offer", &note, "--position", &positions[0], "--committee", &staked, "--script", &offer_take, "--price", "10", "--delta", "20"]);

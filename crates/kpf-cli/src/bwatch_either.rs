@@ -113,9 +113,13 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     let said = p[7].clone();
     let tk = PosWithdraw::read(&said)?;
     let outs = Outs::read_249(&p[8])?;
-    // (The stater the statement names: the side's own key, or anyone's where that side is behind a called reserve.)
+    // (The stater the statement names: the side's own key, anyone's where that side is behind a called reserve, or any
+    // key's through the side's exit note at the third place (docs/DESIGN-EXIT-ONE.md 2.3); a key that is not a side's
+    // writes no time, and an exit's statement holds the note's coins, its last entry, beside the position's.)
     let stater_key = b32(&p[9])?;
-    let on = x.bound(kind, tk.side, t0);
+    let noted = p[0].len() == 24 && p[0][16..24] != p[0][8..16];
+    let on = x.bound_stated(kind, tk.side, t0, &stater_key, noted);
+    let held = held + if noted { outs.list().last().map(|o| o.value).unwrap_or(0) } else { 0 };
     // (The bond takes what the note asks of a reserve not the stater's own: docs/DESIGN-IR-CORRECTIONS.md E2; no more
     // than that reserve holds where the statement shows it, review IR4-5.)
     let rh = p.get(14).filter(|rm| rm.len() == 171 && rm[138] == 0x20 && rm[139..171] == x.sid_of(ns)).map(|rm| kpf_protocol::state::int8(&rm[67..75]));
@@ -227,6 +231,12 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
                 if let Some(after) = ei::reserve_of_parts(terms, &p[4], &p[5], &p[6]).and_then(|rs| ei::take(&rs, side, &tpl.leg(n, x), r.max(0) as usize).ok()) {
                     v.push(either(EitherObj::Reserve { r: after, seed }));
                 }
+                // (The position the match wrote, its moving part shown whole to the take: each side's time the match's
+                // stamp, the later of its orders' landings made even, docs/DESIGN-EXIT-ONE.md 2.2 (E), which the match's
+                // own arguments do not show.)
+                if let Some(pos) = taken_position(terms, &[tpl.leg(n, x)], &[None], &p[8]) {
+                    v.push(pos);
+                }
             }
         }
         "KpfResTakeLegFee" if p.len() >= 17 => {
@@ -234,6 +244,9 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
                 let f = HoldingFee { fee, from };
                 if let Some(after) = ei::reserve_of_parts(terms, &p[4], &p[5], &p[6]).and_then(|rs| ei::take_fee(&rs, side, &ft.terms.leg(n, x), Some(&f), r.max(0) as usize).ok()) {
                     v.push(either(EitherObj::Reserve { r: after, seed }));
+                }
+                if let Some(pos) = taken_position(terms, &[ft.terms.leg(n, x)], &[Some(f)], &p[8]) {
+                    v.push(pos);
                 }
             }
         }
@@ -247,6 +260,14 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
         _ => {}
     }
     v
+}
+
+/// The position a take shows whole (its terms, its one leg, the moving part the match wrote): as a match wrote it.
+fn taken_position(terms: &[u8], legs: &[kpf_protocol::cross::XLeg], fees: &[Option<HoldingFee>], moving: &[u8]) -> Option<BilateralObj> {
+    if moving.len() != ei::EITHER_MOVING_LEN {
+        return None;
+    }
+    Either::from_file_bytes(&[terms.to_vec(), ei::legs_bytes(legs, fees), moving.to_vec()].concat()).ok().map(|p| either(EitherObj::Position(p)))
 }
 
 /// What the transaction `tx` that spent the object of this form `o` (the folder's `l`) may have made: by the copy that
@@ -423,6 +444,16 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfOrderMatchBehind") {
                 v.extend(match_made(p).map(|(_, x)| x).unwrap_or_default());
             }
+            // (The position as the match wrote it, stamped: the takes beside it show its moving part whole.)
+            if name == "KpfOrderMatchBehind" || name == "KpfOrderMatchBehindFee" {
+                let mut items = vec![l];
+                items.extend(others.iter().copied());
+                for i in &tx.inputs {
+                    if let Some((n, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, _)| ["KpfResTakeLeg", "KpfResTakeLegFee"].contains(n)) {
+                        v.extend(from_args(n, &p, &i.previous_outpoint, &items).into_iter().filter(|o| matches!(o, BilateralObj::Either(EitherObj::Position(_)))));
+                    }
+                }
+            }
             if let (Some(p), Some(from)) = (args.filter(|_| name == "KpfOrderMatchBehindFee"), fee_clock(tx)) {
                 v.extend(match_made_fee(p, from).map(|(_, x)| x).unwrap_or_default());
             }
@@ -555,7 +586,9 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
             continue;
         };
         // (Review IR4-2: for whoever states it, a key that is neither side's held to the spread on both sides.)
-        if ls.iter().all(|l| super::beyond_stated(r.a, *l, on.x.t.g_bps, w.margin_bps, up)) {
+        // (An exit stated by another key than the side's: the committee's spread in its favour, docs/DESIGN-EXIT-ONE.md 2.5.)
+        let favour = if st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && on.x.key_of(tk.side) != Some(st.stater_key) { super::spread_known(w, leg, on.x.t.g_bps).0 } else { kpf_protocol::thin::spread_most(on.x.t.g_bps) };
+        if ls.iter().all(|l| super::beyond_favour(r.a, *l, on.x.t.g_bps, w.margin_bps, up, favour)) {
             return Ok(Some((2 * (i as i64 + 1), price_said(r.a, &ls, on.x.t.g_bps, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|l| r.a > *l)), st.t0))));
         }
         super::band_kept(w, st, &position_id(&on.x), 2 * (i as i64 + 1), r.a, &ls, leg, on.x.t.g_bps, up);

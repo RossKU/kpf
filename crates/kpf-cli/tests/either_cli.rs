@@ -201,7 +201,7 @@ fn several_legs_merged_netted_and_closed() {
         ra = h.obj(&d, "either-reserve", 30_300);
         pos.push(h.obj(&d, "either-position", 30_300));
     }
-    let (d, out) = h.build(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")]);
+    let (d, out) = h.build_at(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")], 30_300);
     assert!(out.contains("one position of 2 legs"), "{out}");
     let p12 = h.obj(&d, "either-position", 30_400);
     let err = h.refused(&funder, &["position", "merge", "--position", &p12, "--with", &pos[2], "--script", &s(&h, "KpfBiMergeBehind")]);
@@ -618,7 +618,7 @@ fn legs_of_two_markets_from_files() {
         ra = h.obj(&d, "either-reserve", 30_300);
         pos.push(h.obj(&d, "either-position", 30_300));
     }
-    let (d, out) = h.build(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")]);
+    let (d, out) = h.build_at(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")], 30_300);
     assert!(out.contains("one position of 2 legs"), "{out}");
     let p12 = h.obj(&d, "either-position", 30_400);
     let shown = h.ok(&["show", "--object", &p12]);
