@@ -16,7 +16,7 @@ pragma silverscript ^0.1.0;
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
 //          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
-//          verdict)
+//          verdict, ob)
 //       Anyone, and nobody signs. `at` is the point answered, and it is 0.
 //       The verdict is 1 where the end is right and 0 where it is wrong. The
 //       dispute ends as `ends` says.
@@ -159,7 +159,7 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
     }
 
 
-    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob) {
         // The position. It is a position of 249 bytes by its type. The
         // position is hashed from the terms, the root of the legs, the mark of
         // several legs and the moving part.
@@ -185,6 +185,7 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
         // The change. `pre` is the change without its max delay. c0 is the
         // change as it stands. c1 is the change as it stands again, with the
         // mark beside its max delay.
+        require(blake2b(ob) == outs);
         byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
         byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
         int again = maxDelay;
@@ -264,11 +265,14 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
 
         // The rule of the kind. A liquidation is of a side in the position, by
         // the other side's key, below its maintenance less the tolerance. A
-        // close of a side in the position is by its own key, and below its
-        // maintenance and the tolerance more it pays the fee. A close of a
-        // side behind is taken whoever states it: its statement lets anyone
-        // state it only where that side's reserve is called, and it has no
-        // fee, so its end is the same whoever states it.
+        // close of a side in the position is by any key, its own or another's
+        // through its exit note; below its maintenance and the tolerance more
+        // it is the side's own alone, and pays the fee, so that waiting there
+        // to execute another's note earns nothing (docs/DESIGN-EXIT-ONE.md,
+        // 2.6). A close of a side behind is taken whoever states it: its
+        // statement lets another key state it only where that side's reserve
+        // is called or through its exit note, and it has no fee, so its end is
+        // the same whoever states it.
         {
             int ws = int(byte[8](row.slice(8 + 8 * side, 16 + 8 * side)));
             int es = int(byte[8](row.slice(24 + 8 * side, 32 + 8 * side)));
@@ -286,8 +290,10 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
                 fee = f0;
             } else {
                 if (bs == 0) {
-                    if (mv.slice(33 * side - 32, 33 * side) != byte[](stater)) { ok = 0; }
-                    if (mine < line) { fee = f0; }
+                    if (mine < line) {
+                        fee = f0;
+                        if (mv.slice(33 * side - 32, 33 * side) != byte[](stater)) { ok = 0; }
+                    }
                 }
             }
         }
@@ -336,7 +342,16 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
                     due2 = due2 + byte[](0x01) + mv.slice(33 * p - 32, 33 * p) + byte[](due as byte[8]);
                 }
             }
-            if (blake2b(due2) != outs) { ok = 0; }
+            // A close stated through an exit note (docs/DESIGN-EXIT-ONE.md, 2.3)
+            // pays the note's coins to the stater in one more entry, the last,
+            // whoever states it. `ob` is `outs` shown, and its hash the
+            // statement's.
+            int okOuts = 0;
+            if (ob == due2) { okOuts = 1; }
+            if (kind == 4 && ob.length == due2.length + 41) {
+                if (ob.slice(0, due2.length + 33) == due2 + byte[](0x01) + byte[](stater)) { okOuts = 1; }
+            }
+            if (okOuts == 0) { ok = 0; }
         }
 
         // The answer. The verdict stated is the one found above, and the

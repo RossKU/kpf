@@ -1018,10 +1018,41 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
     if am < 0 || bm < 0 {
         return None;
     }
-    let b = Bilateral { a_margin: am, b_margin: bm, ..a.bound(KIND_POSITION_WITHDRAW, side, t0) };
+    let b = Bilateral { a_margin: am, b_margin: bm, ..a.bound(KIND_POSITION_WITHDRAW, side, t0) }.raised(3 - side, t0);
     let h: [u8; 32] = row[80..112].try_into().ok()?;
     let next = blake2b(&[p33(&blake2b(&[a.terms(), p33(&h)].concat())), b.moving()].concat());
     Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?).to_vec(), vec![1u8], stater_key.to_vec(), sm8(amount).to_vec()].concat())
+}
+
+/// Each side's time a match writes (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): the later landing of its two orders (their inputs'
+/// DAA, as the four matches read them), made even. A past time, which holds back only a statement dated before it; even,
+/// as a side that never stated has it, so that merges take it; and a position born later of the same terms, legs and
+/// entries has another, so that an exit note of an ended position never fits it.
+pub fn match_stamp(long_landed: u64, short_landed: u64) -> i64 {
+    let t = long_landed.max(short_landed) as i64;
+    t + t % 2
+}
+
+/// A side's time raised by an applied withdrawal or mark of the other side at `t0` (docs/DESIGN-EXIT-ONE.md, 2.2 (D)): the
+/// later of it and `t0`, its parity kept, and 2 more, so that a side's time only rises and the exit note it binds
+/// never fits again.
+pub fn raised_time(t: i64, t0: i64) -> i64 {
+    let mut m = t.max(t0);
+    if (m - t) % 2 != 0 {
+        m += 1;
+    }
+    m.saturating_add(2)
+}
+
+/// Whether the entries `outs` stated are the end's `end`: the same, or, of a close (kind 4), the same and one more,
+/// the last, a payment to the stater (the coins of an exit note: docs/DESIGN-EXIT-ONE.md, 2.3), as the close answers
+/// read them.
+pub fn exit_outs_right(kind: i64, end: &crate::thin::Outs, outs: &crate::thin::Outs, stater_key: &[u8; 32]) -> bool {
+    if end == outs {
+        return true;
+    }
+    let (e, o) = (end.list(), outs.list());
+    kind == KIND_POSITION_CLOSE && o.len() == e.len() + 1 && o[..e.len()] == e[..] && o[e.len()].key && o[e.len()].to == *stater_key
 }
 
 /// The side that states a statement of `kind` on `side`: the side itself for a withdrawal (2) and a close (4), the
@@ -1048,6 +1079,15 @@ pub struct BilateralEnd {
 
 /// Why `KpfBiState` refuses a statement (`None`: it takes it, its stater's signature aside).
 pub fn change_refusal(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8], stater_key: &[u8; 32], held: i64) -> Option<&'static str> {
+    change_refusal_with(a, kind, t0, said, outs, stater_key, held, None)
+}
+
+/// `change_refusal` of a statement that spends the side's exit note `exit` holding its fee (docs/DESIGN-EXIT-ONE.md, 2.3):
+/// a close (kind 4) of that side by any key, at a price past a level by half the tolerance or at or after the note's
+/// time, the side's time come and, where the stater is the other side's key, its own; the last entry the fee to the
+/// stater; `held` the position's coins (the note's are counted beside them).
+#[allow(clippy::too_many_arguments)]
+pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8], stater_key: &[u8; 32], held: i64, exit: Option<(&crate::exit::ExitNote, i64)>) -> Option<&'static str> {
     if !(KIND_POSITION_WITHDRAW..=KIND_POSITION_CLOSE).contains(&kind) {
         return Some("a statement on a bilateral position is of kind 2, 3 or 4");
     }
@@ -1068,11 +1108,35 @@ pub fn change_refusal(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs: &[u8
         return Some("the side said is not 1 or 2");
     }
     let st = stater_of(kind, side);
-    if a.key_of(st) != Some(*stater_key) {
-        return Some("the stater is not the stater's key (the side's own for a withdrawal or a close, the other side's for a liquidation)");
-    }
     if t0 < a.time_of(st).unwrap_or(i64::MAX) {
         return Some("the stater's time has not come");
+    }
+    let mut held = held;
+    match exit {
+        None => {
+            if a.key_of(st) != Some(*stater_key) {
+                return Some("the stater is not the stater's key (the side's own for a withdrawal or a close, the other side's for a liquidation)");
+            }
+        }
+        Some((n, fee)) => {
+            if kind != KIND_POSITION_CLOSE {
+                return Some("an exit note is spent by a close of its side alone");
+            }
+            if n.side != side || !n.of_183(a) {
+                return Some("the exit note is not of this side: its key, the fixed part or the side's time");
+            }
+            if said.len() < 124 || !n.trigger_met(int8(&said[116..124]), t0, a.t.g_bps) {
+                return Some("the exit note's trigger does not hold: the price is not past a level by half the tolerance, and its time has not come");
+            }
+            let other = 3 - side;
+            if a.key_of(other) == Some(*stater_key) && t0 < a.time_of(other).unwrap_or(i64::MAX) {
+                return Some("the other side's key states an exit before its own time");
+            }
+            if outs.len() < 41 || outs[outs.len() - 41..] != [&[1u8][..], &stater_key[..], &sm8(fee)[..]].concat()[..] {
+                return Some("the last entry of an exit is not the note's coins to the stater");
+            }
+            held = held.saturating_add(fee);
+        }
     }
     if kind == KIND_POSITION_WITHDRAW && int8(&said[8..16]) < PAY_MIN {
         return Some("a withdrawal below the least payment");
@@ -1134,6 +1198,44 @@ impl Bilateral {
     /// earlier than it, is the same grid time where the rule's time is off the grid and 100 DAA later where it is on it.
     pub fn next_time(&self, t0: i64) -> Option<i64> {
         self.dispute_period.checked_mul(2)?.checked_add(self.t.late_daa)?.checked_mul(2)?.checked_add(t0)?.checked_add(1)
+    }
+
+    /// The position a statement of `kind` on `side` of the time `t0` stated by `stater_key` binds
+    /// (docs/DESIGN-EXIT-ONE.md, 2.3): the time of the stater written where it is a key of the position, its own side's
+    /// (the other side's key stating a side's exit writes its own time); a key that is neither side's writes none.
+    pub fn bound_by(&self, kind: i64, side: i64, t0: i64, stater_key: &[u8; 32]) -> Bilateral {
+        let st = stater_of(kind, side);
+        let who = if self.key_of(st) == Some(*stater_key) { st } else if self.key_of(3 - st) == Some(*stater_key) { 3 - st } else { return self.clone() };
+        let mut b = self.clone();
+        let t = self.next_time(t0).unwrap_or(i64::MAX);
+        match who {
+            SIDE_A => b.a_cooldown = t,
+            _ => b.b_cooldown = t,
+        }
+        b
+    }
+
+    /// This position with both sides' times `t`, as a match writes them (`match_stamp`).
+    pub fn stamped(&self, t: i64) -> Bilateral {
+        Bilateral { a_cooldown: t, b_cooldown: t, ..self.clone() }
+    }
+
+    /// This position with `side`'s time raised as an applied withdrawal of the other side at `t0` raises it
+    /// (docs/DESIGN-EXIT-ONE.md, 2.2 (D)): `raised_time`.
+    pub fn raised(&self, side: i64, t0: i64) -> Bilateral {
+        let mut b = self.clone();
+        match side {
+            SIDE_A => b.a_cooldown = raised_time(self.a_cooldown, t0),
+            _ => b.b_cooldown = raised_time(self.b_cooldown, t0),
+        }
+        b
+    }
+
+    /// The time `t0` of the statement by `side` that wrote `side`'s time in this position (as the statement binds it):
+    /// the time less twice the longest a statement lives and one.
+    pub fn stated_t0(&self, side: i64) -> i64 {
+        let life = self.dispute_period.saturating_mul(2).saturating_add(self.t.late_daa).saturating_mul(2).saturating_add(1);
+        self.time_of(side).unwrap_or(0).saturating_sub(life).max(0)
     }
 
     /// The position a statement of `kind` on `side` of the time `t0` binds (review U2, i): this one with the
@@ -1256,7 +1358,7 @@ impl Bilateral {
     /// is (the stater's time written where `self` is the bound position). `None` where a margin falls below zero.
     pub fn took(&self, side: i64, amount: i64, rows: &[Row]) -> Option<Bilateral> {
         debug_assert!(!self.has_fee(), "a position with a holding fee: took_at");
-        self.took_at(side, amount, rows, 0)
+        self.took_at(side, amount, rows, self.stated_t0(side))
     }
 
     /// `took` of a withdrawal stated at `t0`: a leg with a holding fee is counted from `from'`, its clock moved by the
@@ -1274,7 +1376,8 @@ impl Bilateral {
         }
         let legs = self.legs.iter().zip(rows).map(|(l, r)| XLeg { entry: r.a, ..*l }).collect();
         let fees = (0..self.fees.len()).map(|i| self.fee_of(i).map(|f| f.paid_to(&self.legs[i], t0).1)).collect();
-        Some(Bilateral { legs, a_margin: am, b_margin: bm, fees, ..self.clone() })
+        // (D, docs/DESIGN-EXIT-ONE.md 2.2: the other side's time raised.)
+        Some(Bilateral { legs, a_margin: am, b_margin: bm, fees, ..self.clone() }.raised(3 - side, t0))
     }
 
     /// `KpfBiAnswerWithdraw`: whether the end of a withdrawal is right on this position as the statement binds it (`self`, the
@@ -1302,8 +1405,9 @@ impl Bilateral {
         if am < 0 || bm < 0 {
             return false;
         }
-        // The next state by the last row's second chain (the script has no legs to rebuild).
-        let next = Bilateral { a_margin: am, b_margin: bm, ..self.clone() };
+        // The next state by the last row's second chain (the script has no legs to rebuild), the other side's time
+        // raised (D, docs/DESIGN-EXIT-ONE.md 2.2) from the statement's time, which the stater's time written tells.
+        let next = Bilateral { a_margin: am, b_margin: bm, ..self.clone() }.raised(3 - tk.side, self.stated_t0(tk.side));
         let h = blake2b(&[p33(&blake2b(&[self.terms(), p33(&last.h)].concat())), next.moving()].concat());
         Outs::of(&[Out { key: false, to: h, value: held - tk.amount }, Out { key: true, to: *stater_key, value: tk.amount }]).is_some_and(|o| o == *outs)
     }
@@ -1384,7 +1488,8 @@ impl Bilateral {
                 }
             }
             KIND_POSITION_CLOSE => {
-                if self.key_of(side) != Some(*stater_key) || (mine < rate_up(ws, self.t.mmr_bps + self.t.g_bps) + es && pot - mine >= lo_other) {
+                // (Any key's: the side's own, or another's through its exit note, which `KpfBiState` alone takes.)
+                if mine < rate_up(ws, self.t.mmr_bps + self.t.g_bps) + es && pot - mine >= lo_other {
                     return None;
                 }
                 0
@@ -1430,7 +1535,7 @@ impl Bilateral {
             return false;
         }
         let Some(e) = self.ended(kind, tk.side, tk.skip, &tk.rows, stater_key) else { return false };
-        tk.amount == e.fee && self.end_outs(&e, stater_key).is_some_and(|o| o == *outs)
+        tk.amount == e.fee && self.end_outs(&e, stater_key).is_some_and(|o| exit_outs_right(kind, &o, outs, stater_key))
     }
 
     /// The end twin's verdict of a statement of `kind` on this position as it binds it.
@@ -1468,16 +1573,18 @@ impl Bilateral {
         if !self.end_right(kind, tk, stater_key, outs, held) {
             return Some(0);
         }
+        // (Each price judged for whoever states it, a key of side A for A and of B for B, a stater that is neither held
+        // to the spread on both sides: docs/DESIGN-EXIT-ONE.md, 2.5.)
         if !self.has_fee() {
-            return self.shell().rows_wrong_point_sided(kind, tk, c, spread_bps);
+            return self.shell().rows_wrong_point_stated(kind, tk, c, spread_bps, stater_key);
         }
-        self.rows_wrong_point_fee(kind, tk, c, t0, spread_bps)
+        self.rows_wrong_point_fee(kind, tk, c, t0, spread_bps, stater_key)
     }
 
     /// `thin::Position::rows_wrong_point_by` over the chain of this position's legs, 129 bytes a leg with a fee: the
     /// first row or price of the trace that is wrong at the committee's prices `c`, its end being right.
-    pub(crate) fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64, spread_bps: i64) -> Option<i64> {
-        self.rows_wrong_point_fee_by(kind, tk, c, t0, spread_bps, &|l| Some(crate::thin::favours_up(kind, tk.side, l)))
+    pub(crate) fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64, spread_bps: i64, stater_key: &[u8; 32]) -> Option<i64> {
+        self.rows_wrong_point_fee_by(kind, tk, c, t0, spread_bps, &|l| crate::thin::stater_favours_up(stater_key, &self.a_key, &self.b_key, l))
     }
 
     /// `rows_wrong_point_fee`, each price judged in the favour `up` says (`thin::price_right_stated`): the 249 form's
@@ -1537,6 +1644,7 @@ impl Bilateral {
         let key = self.key_of(side).ok_or_else(|| Error::Invalid("a withdrawal is by side a (1) or b (2)".into()))?;
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
         let after = b.took_at(side, amount, &tk.rows, t0).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
+        // (took_at raises the other side's time: D, docs/DESIGN-EXIT-ONE.md 2.2.)
         let outs = Outs::of(&[Out { key: false, to: after.hash(), value: held - amount }, Out { key: true, to: key, value: amount }]).ok_or_else(|| Error::Invalid("the withdrawal's outputs".into()))?;
         Ok((self.statement(KIND_POSITION_WITHDRAW, &tk, &outs, t0, held)?, tk))
     }
@@ -1560,6 +1668,38 @@ impl Bilateral {
         let leave = (named == 1).then(|| (crate::reserve::Head::of(l), crate::reserve::units_of(l)));
         let tk = PosWithdraw { side, amount: e.fee, rows, skip: named, leave };
         Ok((self.statement(kind, &tk, &outs, t0, held)?, tk, e))
+    }
+
+    /// An exit (docs/DESIGN-EXIT-ONE.md, 2.3): the close of `side` at the prices `a` of `t0`, stated by `stater_key`
+    /// (any key) through the side's exit note `n` holding `fee`, of this position holding `held`. Its entries are the
+    /// close's and the fee to the stater, the last; its bond the side's rule's; the statement holds the position's coins
+    /// and the fee; the position it binds has the stater's time written where it is a side's key, else none. Refused
+    /// where `KpfBiState` refuses it or where its end would be answered wrong at the prices it states.
+    #[allow(clippy::too_many_arguments)]
+    pub fn exit_by(&self, side: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], n: &crate::exit::ExitNote, fee: i64) -> Result<(Statement, PosWithdraw, BilateralEnd)> {
+        self.check()?;
+        if a.len() != self.legs.len() || self.legs.is_empty() {
+            return no("an end states one price a leg");
+        }
+        let named = self.end_named();
+        let rows = self.trace_without_at(a, named, t0);
+        let b = self.bound_by(KIND_POSITION_CLOSE, side, t0, &stater_key);
+        let e = b.ended(KIND_POSITION_CLOSE, side, named, &rows, &stater_key).ok_or_else(|| Error::Invalid("the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close".into()))?;
+        let o = b.end_outs(&e, &stater_key).ok_or_else(|| Error::Invalid("no entry of the end would pay 0.1 KAS or more".into()))?;
+        let mut list = o.list().to_vec();
+        list.push(Out { key: true, to: stater_key, value: fee });
+        let outs = Outs::of(&list).ok_or_else(|| Error::Invalid("an exit's entries are no more than four".into()))?;
+        let l = &self.legs[0];
+        let leave = (named == 1).then(|| (crate::reserve::Head::of(l), crate::reserve::units_of(l)));
+        let tk = PosWithdraw { side, amount: e.fee, rows, skip: named, leave };
+        if let Some(why) = change_refusal_with(self, KIND_POSITION_CLOSE, t0, &tk.said(), &outs.bytes(), &stater_key, held, Some((n, fee))) {
+            return no(format!("KpfBiState refuses it: {why}"));
+        }
+        let all = held.checked_add(fee).ok_or_else(|| Error::Invalid("the coins".into()))?;
+        if !b.end_right(KIND_POSITION_CLOSE, &tk, &stater_key, &outs, all) {
+            return no("its end would be answered wrong at the prices it states");
+        }
+        Ok((Statement { position: b.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_POSITION_CLOSE, t0, arg: tk.arg(), outs, bond: self.bond_of(side), stater_key, held: all }, tk, e))
     }
 
     /// A close (kind 4) by `side`.
