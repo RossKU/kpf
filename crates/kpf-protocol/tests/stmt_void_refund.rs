@@ -546,7 +546,8 @@ fn v4_a_reserve_backed_position_pays_as_it_did() {
     // price of `5b26ad3`, the void's fee 0.000145 KAS more than at `9ddee78` for the script's 145 more bytes, review T35's
     // rule of the quarter).
     // (Branch par/script: the void's script 498 bytes longer, 0.116955 KAS a round.)
-    assert!(costs.iter().all(|c| c.1 == 11_695_500), "{costs:?}");
+    // (The live t0 fix: `KpfStmtState` 14 bytes longer, 0.116983 KAS a round.)
+    assert!(costs.iter().all(|c| c.1 == 11_698_300), "{costs:?}");
 }
 
 /// Stated by `KpfStmtState` on a reserve: a call (kind 11) by a stranger's key of a time ahead, and a withdrawal by its

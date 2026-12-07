@@ -1167,9 +1167,9 @@ fn two2_void_deliberate_rounds() {
     // shown and the script's 290); a late round 0.991346 (B's quarter, 0.975, in its margin, 0.004 to the copies, 0.006968
     // and 0.005378 of fees); banked, beyond the window, as a time ahead. (Review T35's rule; it was 2.016212 and
     // 0.216613 at `9ddee78`. Branch par/script: the void's script 498 bytes longer, its relay fee about 0.0005 KAS
-    // more: 2.016882 and 0.991880.)
-    const AHEAD_ROUND: i64 = 201_688_200;
-    const LATE_ROUND: i64 = 99_188_000;
+    // more: 2.016882 and 0.991880. The live t0 fix: the statement's script 13 bytes longer, 0.000026 KAS more: 2.016908 and 0.991906.)
+    const AHEAD_ROUND: i64 = 201_690_800;
+    const LATE_ROUND: i64 = 99_190_600;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1193,7 +1193,7 @@ fn two2_void_the_other_side() {
     // (Pinned at the relay floor: B's net of outputs where it ends A's late statement; A's own late round at the least
     // bond.)
     const B_ENDS: i64 = 9_208_800;
-    const SMALL_LATE_ROUND: i64 = 4_187_800;
+    const SMALL_LATE_ROUND: i64 = 4_190_400;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1333,7 +1333,7 @@ fn two2_void_the_quarter_in_the_margin() {
         println!("  {r:?}");
     }
     assert_eq!(rows.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), vec![(NOTE_MIN, 2_500_000), (217_000_000, 51_750_000), (4 * KAS, 97_500_000)]);
-    const OWN_ROUNDS: [i64; 3] = [4_187_800, 53_438_000, 99_188_000];
+    const OWN_ROUNDS: [i64; 3] = [4_190_400, 53_440_600, 99_190_600];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -1986,7 +1986,7 @@ fn two2_library() {
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);
     let sizes: Vec<usize> = five.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     // (Several legs: KpfBiState 1,919, KpfBiAnswerWithdraw 2,189, KpfBiAnswerClose 3,298, KpfBiHandOver 701: docs/DESIGN-STEP2-LEGS.md.)
-    assert_eq!(sizes, [1_919, 2_189, 3_298, 1_686, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
+    assert_eq!(sizes, [1_932, 2_189, 3_298, 1_686, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952)");
     let args = [("KpfBiState", "state", 12), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 20), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");

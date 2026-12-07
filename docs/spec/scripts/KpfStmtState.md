@@ -47,7 +47,8 @@ whose owner a withdrawal wrote anew leaves its positions' second key as it was.
 `require(t0 % GRID == 0)` after the lock time's threshold. Members run `member run --grid` at a divisor of
 100 (100, 50, 20 or 10), so every multiple of 100 is signed and published before anyone disputes, and a
 disputed price is answered by a citation of the statement's own time: a silence cannot be aimed at a time
-chosen off the grid. 9 bytes (2,014 to 2,023). Not a term of the market (35 bytes and the terms' layout in
+chosen off the grid. 9 bytes (2,014 to 2,023). It is not ahead of the present either: `require(tx.daa >= t0)`, the
+transaction's lock time is `t0` or later, so no statement lands before its time (review IR12-1; 2,023 to 2,037 bytes). Not a term of the market (35 bytes and the terms' layout in
 every script that reads them), not the stater's loss kept off the grid (it refuses nothing). An entry
 (kind 10, `KpfBackedOpenLeg`) is not held to it.
 

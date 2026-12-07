@@ -140,10 +140,12 @@ contract KpfBiState(int init_version) {
         require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, 122)) == fixed);
 
         // The time. The statement's time t0 is not below zero, and it is below
-        // LOCK_TIME_THRESHOLD. It is a time of the price grid.
+        // LOCK_TIME_THRESHOLD. It is a time of the price grid. It has come:
+        // the lock time is t0 or later, so no statement lands before its time.
         require(t0 >= 0);
         require(t0 < LOCK_TIME_THRESHOLD);
         require(t0 % GRID == 0);
+        require(tx.daa >= t0);
 
         // Who signs. The stater signs the whole transaction (s).
         byte[] sb = byte[](s);

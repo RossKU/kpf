@@ -3,9 +3,9 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned in contracts/artifacts/either/manifest.json:
 //! `KpfResOpenBilateral` 771, `KpfOrderPlaceBehind` 948, `KpfOrderCancelBehind` 1,772, `KpfResTakeLeg` 3,612,
-//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,472, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
+//! `KpfOrderMatchBehind` 3,178, `KpfBiStateBehind` 2,486, `KpfBiAnswerCloseBehind` 2,871, `KpfBiAnswerPriceBehind`
 //! 1,703, `KpfResApplyLeftBilateral` 4,760, `KpfResWithdrawBilateral` 2,020, `KpfBiDepositBehind` 589,
-//! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,169, `KpfBiAnswerCloseLegsBehind` 2,961,
+//! `KpfBiCloseBothBehind` 776; of several legs `KpfBiStateLegsBehind` 2,183, `KpfBiAnswerCloseLegsBehind` 2,961,
 //! `KpfBiAnswerPriceLegsBehind` 1,716, `KpfBiCloseBothLegsBehind` 790, `KpfResApplyLeftManyBilateral` 7,136,
 //! `KpfBiMergeBehind` 2,970, `KpfBiNetBehind` 2,869; of the holding fee `KpfResTakeLegFee` 3,765,
 //! `KpfOrderMatchBehindFee` 3,317, `KpfBiAnswerPriceHoldingFeeBehind` 1,740, `KpfResApplyLeftFeeBilateral` 8,227,

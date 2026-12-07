@@ -1282,7 +1282,7 @@ fn t5_the_sizes_of_the_scripts_and_of_the_transactions_of_a_trace() {
     // in each of KpfResAnswerPrice (2,700 from 2,697) and KpfResAnswerRow (2,098 from 2,095); the others as they were.)
     // (Review T7, docs 17.8c (b) and (c): KpfResCallClose 5,439 from 5,056; KpfResApplyLeft 2,916 from 2,506; KpfResApplyLeftMany 5,093 from 4,310; KpfResVoidLeft 2,088 from 2,030; KpfResApplyMark 1,419 from 1,190; KpfBackedOpenLeg 2,982 from 2,484.)
     // (Docs 17.8f, S1's rate: KpfResAnswerWithdraw 1,891 from 1,858.)
-    assert_eq!(sizes, vec![("KpfResAnswerWithdraw", 1891), ("KpfResAnswerCall", 1963), ("KpfResAnswerPrice", 2367), ("KpfResCallClose", 7_665), ("KpfStmtState", 2023), ("KpfResAnswerRow", 2169)]);
+    assert_eq!(sizes, vec![("KpfResAnswerWithdraw", 1891), ("KpfResAnswerCall", 1963), ("KpfResAnswerPrice", 2367), ("KpfResCallClose", 7_665), ("KpfStmtState", 2037), ("KpfResAnswerRow", 2169)]);
     let scale = w.markets[0].p.scale;
     let two = w.reserve();
     // (Four markets' books are asked 100.34 KAS at the upper level since docs 17.8f's rate on the gross, 3.13 %, where

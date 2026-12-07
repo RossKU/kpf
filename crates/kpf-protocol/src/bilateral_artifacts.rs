@@ -6,7 +6,7 @@
 //!
 //! Script sizes (compiled bytes, version 1), as pinned: `KpfOrderPlace` 854 (842 before its ways 11 and 12),
 //! `KpfOrderMatch` 3,061 (2,996 before the mark and the least dispute period), `KpfOrderCancel` 1,370, `KpfBiDeposit` 549,
-//! `KpfBiCloseBoth` 420; step 2's `KpfBiState` 1,919 (1,960 before the bond's floor of the stater's counter margin, a withdrawal that
+//! `KpfBiCloseBoth` 420; step 2's `KpfBiState` 1,932 (1,919 before the lock time held to t0, docs/DESIGN-RESERVE-SOUND.md, "As built, the live t0 fix"; 1,960 before the bond's floor of the stater's counter margin, a withdrawal that
 //! names no leg and the odd time), `KpfBiAnswerWithdraw` 2,189 (1,979 before the count of rows and the other side's liquidation),
 //! `KpfBiAnswerClose` 3,298 (2,412 before an end of n legs and the fee of the largest leg), `KpfBiAnswerPrice` 1,599,
 //! `KpfBiHandOver` 701 (678 before it kept the parity of the side's time); several legs' `KpfBiMerge` 2,445 and `KpfBiNet`

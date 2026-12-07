@@ -1351,3 +1351,100 @@ Counts: at `68559d9` the default workspace suite listed 1,520 tests in 150 test 
 review IR9's six). After: 998 tests in 122 binaries, all pass (1,520, less 527 behind the feature: 391 in the 28
 files, 136 one by one; and 5 added). `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh
 compile. Run as `CARGO_BUILD_JOBS=2 cargo test --workspace --jobs 2`.
+
+## As built, the live t0 fix (8 December 2026)
+
+Built at branch `push/clean` from `a580db2`; not sent to a node. It is the first item of review IR12 (IR12-1, high:
+`docs/audit/REVIEW-IR12-exit-design.md` on branch `par/exit`, not merged), whose design (`docs/DESIGN-EXIT-ONE.md` on
+the same branch, "Second writing" and 4.1) asks for it alone, ahead of the rest. `docs/PRINCIPLES.md` holds over this
+page. Marks: **(m)** measured by the tests named, in `crates/kpf-protocol/tests/auditIR12_t0_future.rs`.
+
+### The flaw
+
+The three state scripts held a statement's time `t0` to 0 up to `LOCK_TIME_THRESHOLD` on the grid and to the stater's
+side time, never to the present. A statement dated ahead lands before its time, so nobody can dispute or apply it, and
+anyone voids it (`KpfStmtVoid`). The void gives the position back as the statement bound it, with the stater's side time
+written at `t0` + 2,601. On the 249 form today the stater may be a stranger: anyone's close of a side behind a called
+reserve writes that side's time. A stranger dated at 499,999,999,900 therefore leaves the side's time past
+`LOCK_TIME_THRESHOLD` for about 0.5 KAS (IR12-1's number on its reference position), and nobody can close, hand over or
+liquidate that side on that position again.
+
+### What was built
+
+`require(tx.daa >= t0);` right after `require(t0 % GRID == 0);`, for every kind, with one line of comment in each script:
+
+| Script | Bytes before | Bytes after |
+|---|---|---|
+| `KpfBiState` (183 form) | 1,919 | 1,932 (+13) |
+| `KpfBiStateBehind` (249 form, one leg) | 2,472 | 2,486 (+14) |
+| `KpfBiStateLegsBehind` (249 form, several legs) | 2,169 | 2,183 (+14) |
+| `KpfStmtState` (the default library's statement machinery) | 2,023 | 2,037 (+14) |
+
+**What the line is.** The compiler writes `t0 OpDup 0 LOCK_TIME_THRESHOLD OpWithin OpVerify OpCheckLockTimeVerify`
+(`compile_require_tx_daa_statement` of the vendored compiler). The script's input passes only if the transaction's lock
+time is a DAA score, is `t0` or later, and the input is not of the maximum sequence. The node then takes the transaction
+only in a block of a greater DAA score than its lock time (a lock time is final only below the block's score, and a
+transaction whose every input is final is the one exception, which this input rules out). So `t0` is at most the lock
+time, and the lock time is below the DAA at which the statement lands: a lower bound on the present, as `KpfFeePay`,
+`KpfOrderCancelBehind`, `KpfResTakeLeg` and `committee/KpfEpochTable` (`attest`) use it. Not `this.ageDaa` (an input's
+age) nor `OpTxInputDaaScore` (an input's landing, which is the past). Nothing bounds the lock time from above, and
+nothing needs to: an honest statement never has a `t0` in the future, since no price of the future is signed.
+
+**`KpfStmtState`.** Its statements have no side time to write, so a void gives the object back unchanged and a statement
+dated ahead costs its stater only its bond. It has the same missing line, and one rule for every statement script is
+simpler than two. No command of the live forms (183 and 249 bytes) states through it.
+
+**The builders already lock every statement to `t0`.** `bilateral_state` (the 183 form), `state_behind_shown` and
+`state_behind` (the 249 form, the legs form, a stranger's close, a mark, each `end_behind*`), `stmt_state` and `state_raw`
+(`KpfStmtState`) all call `d.lock(st.t0)`, which keeps the greater of the locks a draft has, and give every input the
+sequence 0. No tool or model change was needed, and `t35_never_ahead` passes unchanged. (m, `every_builder_locks_a_statement_to_t0`:
+each builder's statement at four times, the last 499,999,999,900: the lock time is `t0`, every sequence 0.)
+
+### Tests (m, `auditIR12_t0_future.rs`, 6)
+
+Each case is run at the engine, with the statement built by the tool's own builder, then locked to the present (6,520
+against a `t0` ahead) and signed again, which is what an attacker's transaction is, since a node takes no lock time above
+the present. A statement dated ahead (6,600, 1,000,000, 499,999,999,900) is refused at the copy of the state script and
+at no other input; the same statement locked to its `t0` is taken by the script (a node holds it until the DAA passes it);
+one DAA short of `t0`, a lock time of nothing, and the copy's input of the maximum sequence are each refused at the copy
+alone; a lock time equal to `t0`, and later, is taken.
+
+- `a_strangers_close_of_a_called_reserves_side_dated_ahead_is_refused`: the case that exists today (IR1's called book:
+  R called by B's note, C's position, the funder stating anyone's close of R's side): at the present grid time taken.
+- `a_sides_own_close_a_liquidation_and_a_mark_dated_ahead_are_refused_on_the_249_form`: each side's own close, B's
+  liquidation of A at 8.3, A's mark (kind 2) at 12.
+- `the_183_form_refuses_a_close_a_liquidation_and_a_withdrawal_dated_ahead`.
+- `the_legs_form_refuses_a_close_and_a_liquidation_dated_ahead`: two legs merged, each side's close, A's liquidation of B.
+- `kpf_stmt_state_refuses_a_withdrawal_dated_ahead`.
+- `every_builder_locks_a_statement_to_t0`.
+
+Against the artifacts of `a580db2` (the four compiled scripts swapped back for the run, then restored) the first five
+fail at their first refusal (the lock time one DAA short of `t0`), and the sixth, which tests only the tool, passes: the tests would
+have caught the flaw.
+
+### Pins
+
+Re-pinned from the fresh compile (`kpf-artifacts write`; `kpf-artifacts check` says the pinned artifacts match a fresh
+compile). In `either_engine.rs`: the 183 manifest `261e59ce` to `ab923f5b`, the 249 manifest `1f82e856` to `1a22aab8`,
+the default manifest `11a84c86` to `c0a8f498`, the first 94 of the library `91f939ef` to `b034e972`, all 124 `85fd0bef`
+to `6258dd5b`, the genesis `dc3cfbbb` to `bea8e588` (11,837 bytes and storage mass 483,601 as before: the outputs hold a
+script's hash, not the script), the registry `f10313d5` to `bc5eac33`. The backed manifest (`c13cce4d`) is unchanged.
+The four scripts' sizes are pinned in `either_engine::sizes_and_masses` (the 249 pair), `auditM1_mark::sizes_and_stacks`,
+`bilateral_fee`, `bilateral_legs` and `bilateral_step2` (`KpfBiState` 1,919 to 1,932) and in the size tables of
+`auditT1_builders.rs` and `auditT5_trace.rs` (`KpfStmtState` 2,023 to 2,037; those behind the feature `legacy` too, which
+were changed and not run). The statements cost 13 and 14 bytes more in every transaction that carries the script: the cost
+tables of `bilateral_step2` (a round of a statement and its void, 2,600 sompi more) and `stmt_void_refund` (2,800 more) move
+by that. One test composed a statement and a void into one transaction by hand, `auditT35_void::t35_two_voids_one_transaction`: the
+transaction now takes the statement's lock time, `t0`.
+
+Default run: 1,057 passed, 0 failed (132 binaries; 1,051 and 131 before, and the six of `auditIR12_t0_future`); the pinned
+artifacts match a fresh compile.
+
+### What this does not do
+
+- A library already written holds the old copies: a copy is fixed at its genesis, so a position of a library written
+  before keeps the hole. A new library has the fix. The tool and the Indexer do not yet report a side's time more than
+  2,601 DAA past the present as a lock (IR12-1, point 3).
+- The other items of review IR12 (IR12-2 to IR12-9 and the exit design) are not built.
+- Two scripts of the retired 171 family in `contracts/legacy/`, `KpfResStateBilateral` and
+  `KpfResStateShortBilateral`, have the same missing line. They are not live and not changed.

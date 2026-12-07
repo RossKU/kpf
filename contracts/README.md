@@ -140,7 +140,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfOrderCancel.sil` | 1,370 | KpfOrderCancel cancels an order for a bilateral position. |
 | `KpfBiDeposit.sil` | 549 | KpfBiDeposit adds coins to either side's margin of a bilateral position. |
 | `KpfBiCloseBoth.sil` | 420 | KpfBiCloseBoth ends a bilateral position as its two users sign. |
-| `KpfBiState.sil` | 1,919 | KpfBiState states a change of a bilateral position, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiState.sil` | 1,932 | KpfBiState states a change of a bilateral position, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
 | `KpfBiAnswerWithdraw.sil` | 2,189 | KpfBiAnswerWithdraw answers the point 0 of a withdrawal (kind 2) on a bilateral position, the end of the trace. |
 | `KpfBiAnswerClose.sil` | 3,298 | KpfBiAnswerClose answers the point 0 of a statement that ends a bilateral position: a liquidation (kind 3), stated by the other side's key on a side below its maintenance, for the liquidation fee, or a close (kind 4), stated by the side's own key. |
 | `KpfBiAnswerPrice.sil` | 1,686 | KpfBiAnswerPrice answers a point 2i of a statement on a bilateral position: the price of row i is right when it is within the position's tolerance g of the committee's price for the leg's market at the statement's time. |
@@ -164,14 +164,14 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfOrderCancelBehind.sil` | 1,772 | KpfOrderCancelBehind cancels an order of a side that may be behind a reserve. |
 | `KpfResTakeLeg.sil` | 3,612 | KpfResTakeLeg puts the leg of a new position into the ledger of the reserve behind one of its sides. |
 | `KpfOrderMatchBehind.sil` | 3,178 | KpfOrderMatchBehind matches two crossing orders of tag 32 into a position of one futures leg in which a side, or both, is behind a reserve. |
-| `KpfBiStateBehind.sil` | 2,472 | KpfBiStateBehind states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark (kind 2, one leg, no holding fee, one side behind; its one output flag 3, computed from the last row), a liquidation (kind 3) or a close (kind 4), anyone's where the side said is behind a called reserve, shown and written again. |
+| `KpfBiStateBehind.sil` | 2,486 | KpfBiStateBehind states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark (kind 2, one leg, no holding fee, one side behind; its one output flag 3, computed from the last row), a liquidation (kind 3) or a close (kind 4), anyone's where the side said is behind a called reserve, shown and written again. |
 | `KpfBiAnswerCloseBehind.sil` | 2,871 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve; a close of a side behind whoever states it. |
 | `KpfBiAnswerPriceBehind.sil` | 1,703 | KpfBiAnswerPriceBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve. |
 | `KpfResApplyLeftBilateral.sil` | 4,760 | KpfResApplyLeftBilateral applies a note of a position of 249 bytes to the reserve behind one of its sides; its leg's floor is paid at once, and a note it cannot pay from what it holds free of its floors and its claims calls it. |
 | `KpfResWithdrawBilateral.sil` | 2,020 | KpfResWithdrawBilateral pays coins of a reserve of a bilateral registry to its owner, at once and by no statement, while it owes nothing; `back` uncalls a called reserve that holds what its claims ask and its floors. |
 | `KpfBiDepositBehind.sil` | 589 | KpfBiDepositBehind adds coins to the margin of a side in the position of a position of 249 bytes. |
 | `KpfBiCloseBothBehind.sil` | 776 | KpfBiCloseBothBehind ends a position of 249 bytes as its two sides sign. |
-| `KpfBiStateLegsBehind.sil` | 2,169 | KpfBiStateLegsBehind states the end of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiStateLegsBehind.sil` | 2,183 | KpfBiStateLegsBehind states the end of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4). |
 | `KpfBiAnswerCloseLegsBehind.sil` | 2,961 | KpfBiAnswerCloseLegsBehind answers the point 0 of a statement that ends a position of 249 bytes of several legs, a side or both behind a reserve; a close of a side behind whoever states it. |
 | `KpfBiAnswerPriceLegsBehind.sil` | 1,716 | KpfBiAnswerPriceLegsBehind answers a point 2i of a statement on a position of 249 bytes of several legs, a side or both behind a reserve. |
 | `KpfBiCloseBothLegsBehind.sil` | 790 | KpfBiCloseBothLegsBehind ends a position of 249 bytes of several legs as its two sides sign. |
@@ -274,7 +274,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfStmtApply.sil` | 1,579 | KpfStmtApply applies a statement that nobody disputed within the position's dispute period (see KpfStmtState). |
 | `KpfStmtDispute.sil` | 1,339 | KpfStmtDispute lets anyone dispute a statement (KpfStmtState), and lets a dispute that nobody answers lapse. |
 | `KpfStmtDisputePoint.sil` | 2,803 | KpfStmtDisputePoint disputes one point of a statement that is answered a point at a time, and ends a point that nobody answers or that came too late. |
-| `KpfStmtState.sil` | 2,023 | KpfStmtState states a change of an object, with a bond. |
+| `KpfStmtState.sil` | 2,037 | KpfStmtState states a change of an object, with a bond. |
 | `KpfStmtVoid.sil` | 1,643 | KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before the time it prices at, or more than its max delay after it. |
 | `KpfStmtVoidWrongKind.sil` | 844 | KpfStmtVoidWrongKind ends a withdrawal (kind 1) that is stated on a position. |
 

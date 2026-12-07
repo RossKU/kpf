@@ -15,7 +15,8 @@ bytes (`rfixed`, `rmoving`), under the position's id, its id the side's, of a bi
 nothing, and written again as it was (the id's second output, its script the input's, its value no less). The stater
 holds the bond of that side's close and writes that side's time. Nothing else changes, so its end is the side's own
 close at its price, disputable by the position's two sides. The time, the max delay, the said's shape and the stater's
-time as `KpfBiState`. **The bond** (rebuild B, E2 of `docs/DESIGN-IR-CORRECTIONS.md`): twice the greatest of the lesser
+time as `KpfBiState`, with its lock time: `require(tx.daa >= t0)`, so anyone's close dated ahead is refused (review IR12-1;
+2,472 to 2,486 bytes, and 2,169 to 2,183 for the twin of several legs). **The bond** (rebuild B, E2 of `docs/DESIGN-IR-CORRECTIONS.md`): twice the greatest of the lesser
 margin, the counter margin asked of the stater's side, and what the note asks where its reserve is not the stater's own
 (side `ns`'s key is not the stater), at the bond rate, rounded down, 0.2 KAS at the least. A statement that asks
 another's reserve stakes a fifth of its ask at the default 1,000 bp: a close on a thousandth of a unit at the price

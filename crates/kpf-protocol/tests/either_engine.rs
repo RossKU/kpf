@@ -915,7 +915,7 @@ fn sizes_and_masses() {
     for name in kpf_protocol::either_artifacts::EITHER {
         println!("{name}: {} bytes; stack at its deepest here {:?} of 244", code_of(name).unwrap().len(), w.most.borrow().get(name));
     }
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_772), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_472), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_169), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfBiApplyWithdrawBehind", 4_937)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_772), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 3_178), ("KpfBiStateBehind", 2_486), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 2_183), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 3_317), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfBiApplyWithdrawBehind", 4_937)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -982,21 +982,25 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
 // registry's id move again; its first 94 do not. Merged with P_PRICE (docs/DESIGN-MARK-LIVE.md, "As built, merged with
 // P_PRICE"): the 249 manifest is the mark's (dbd7d9d7 before it), the first 94 P_PRICE's, the genesis's mass the
 // mark's, and the 124, the genesis's id and the registry's of the two together (the mark alone: dd97a574, 529640bd and
-// 55189e4f; P_PRICE alone: f50d5215 of 122, b9b2c3f7 and 26e367d2).)
-const EITHER_MANIFEST: &str = "1f82e85666db40ac81a7faf1bb8bc587648ed423087fd1704364ad17a3ff6c38";
-const LIB_94: &str = "91f939efe17a70fb19af3e8d62fe4d97beb6ced1cde8912a2efb416999171aa5";
-const LIB_124: &str = "85fd0bef89e81770fc3c9c7766166b8386e8eac0c3ce741fb4a30c98f54caa9e";
-const LIB_GENESIS: &str = "dc3cfbbb9c42f25947cb7e31e1b76d9207977d654f49e53d59e81ac762499b44";
+// 55189e4f; P_PRICE alone: f50d5215 of 122, b9b2c3f7 and 26e367d2).
+// The live t0 fix (docs/DESIGN-RESERVE-SOUND.md, "As built, the live t0 fix"): `require(tx.daa >= t0)` in KpfBiState,
+// KpfBiStateBehind, KpfBiStateLegsBehind and KpfStmtState moves the 183 manifest (261e59ce), the 249 manifest (1f82e856),
+// the default manifest (11a84c86), the first 94 (91f939ef), all 124 (85fd0bef), the genesis's id (dc3cfbbb) and the
+// registry's (f10313d5); the genesis's size and storage mass do not move: the outputs hold a script's hash.)
+const EITHER_MANIFEST: &str = "1a22aab8c9c80386c2052913ab2cc64fdd4fc7b36bf5afbc21ed5c2e8d5b01b3";
+const LIB_94: &str = "b034e97248130a637510e32540ee2a07220c3f6edf36d075cb72da1230af54be";
+const LIB_124: &str = "6258dd5bdf1f82f50daca116997b0ccfa8e0ac3efab8772a100522cd5da7eeec";
+const LIB_GENESIS: &str = "bea8e5883c369ac13c99a2013193407a6ab074785d666467cea476e385bad32b";
 const LIB_GENESIS_SIZE: u64 = 11_837;
 const LIB_GENESIS_STORAGE: u64 = 483_601;
-const REGISTRY_GENESIS: &str = "f10313d5ccda9fe5896b1628c455dd50c9cbff6f5f8709726c98a362473e4952";
+const REGISTRY_GENESIS: &str = "bc5eac33b4eb3dd0f6cba6abfc2a3c7e83550fd0d5cf980f5d70fc6ef0357475";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
 // manifest is the second line here. With P_PRICE, KpfStmtDisputePoint moves the default manifest: it was 40f188d6.)
-const DEFAULT_MANIFEST: &str = "11a84c86622099d5c68f9a467d02c048997ec99c28ee7a8878568ee9b10ebf50";
+const DEFAULT_MANIFEST: &str = "c0a8f4986fc3653433c19b729e53c89560fa16e65d3b2dd6beb65d07e7d04330";
 const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e8d16fc3f5e95488";
-const BILATERAL_MANIFEST: &str = "261e59ce8cd3e2cedbc925a999c121303bd1995c51e05d5a3e678f4637bc3857";
+const BILATERAL_MANIFEST: &str = "ab923f5b35be4f08f061cf73a0ba8a95af859a8a199cb2e2612716f902d52c25";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

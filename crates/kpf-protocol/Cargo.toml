@@ -554,3 +554,7 @@ path = "tests/auditPP_price_lapse.rs"
 [[test]]
 name = "auditM1_mark"
 path = "tests/auditM1_mark.rs"
+
+[[test]]
+name = "auditIR12_t0_future"
+path = "tests/auditIR12_t0_future.rs"

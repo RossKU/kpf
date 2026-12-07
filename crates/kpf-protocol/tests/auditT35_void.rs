@@ -538,7 +538,9 @@ fn t35_two_voids_one_transaction() {
     let on = w.live(&x, Hash::from_bytes([0x73; 32]), 303, 6_000);
     let (st, tk) = x.take(SIDE_A, KAS, &[P10], T0 + 1_000, on.value as i64).unwrap();
     let bs = tb::bilateral_state(&w.lib, &on, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &[fund_at(xk(&w.a), 304, 6_000)])).unwrap();
-    let beside = merged(&b1, &bs, 2, 0);
+    let mut beside = merged(&b1, &bs, 2, 0);
+    // (The statement's lock time is its t0, which `KpfBiState` holds to the present: the transaction beside it has that lock time.)
+    beside.tx.lock_time = bs.tx.lock_time;
     ok("a void beside a statement", &beside, &w.keys);
 }
 

@@ -817,7 +817,7 @@ fn the_floor_is_never_touched_at_random() {
 /// The three scripts' bytes, as the manifest pins them (the deepest stack each asks is printed by each test's world).
 #[test]
 fn sizes_and_stacks() {
-    for (name, len) in [("KpfBiStateBehind", 2_472), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfBiApplyWithdrawBehind", 4_937)] {
+    for (name, len) in [("KpfBiStateBehind", 2_486), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfBiApplyWithdrawBehind", 4_937)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");
