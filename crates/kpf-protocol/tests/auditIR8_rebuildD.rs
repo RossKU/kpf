@@ -4,6 +4,7 @@
 //! rusty-kaspa engine by the builders of `either_build` (and of `thin_build` for the 171 family's scripts), as
 //! `auditIR7_rebuildD.rs` runs them; its helpers are copied here so that this file stands alone.
 #![allow(dead_code)]
+#![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 
 
 use std::cell::RefCell;
@@ -652,6 +653,8 @@ fn ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form() {
 
 /// IR8-3, the honest path: a reserve of the 171 family (`KpfResOpen`, a dispute period of 600) still backs a position
 /// of 171 bytes of that dispute period (`KpfBackedOpen`), and takes its leg (`KpfBackedOpenLeg`).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn ir8_3_a_171_reserve_still_opens_a_position_and_a_leg() {
     let w = world();

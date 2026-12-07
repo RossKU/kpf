@@ -1,6 +1,7 @@
 # KpfResApplyLeft
 
-> Of the earlier family, in which side A is always the side in the position and side B always the side behind a reserve (`contracts/README.md`, "What this is"). It is kept until the form with a switch a side has what it has, and then retired. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
+> Of the 171-byte family, in which side A is always the side in the position and side B always the side behind a reserve: moved to `contracts/legacy/backed/` on 7 December 2026 by the founder's decision, ahead of porting its features to the form of 249 bytes; no command makes or works its objects.
+> Kept as the record of the script as it was. Where this page and `docs/PRINCIPLES.md` differ, the principles hold.
 
 The family of the scripts that apply, spend or pay a ledger note that legs left a reserve-backed
 position. The scripts of one family share this page. The layouts are

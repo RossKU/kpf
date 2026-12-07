@@ -113,6 +113,8 @@ path = "tests/help_cli.rs"
 [[test]]
 name = "clearing_cli"
 path = "tests/clearing_cli.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "committee_cli"

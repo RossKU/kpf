@@ -1,5 +1,8 @@
 # KPF runbook (testnet-10 only; 2 December 2026)
 
+> The 171-byte family this page describes as live (side A always in the position, side B always behind a reserve) moved
+> to `contracts/legacy/` on 7 December 2026 by the founder's decision; nothing of it is live (`docs/PRINCIPLES.md`).
+
 **This is the testnet's runbook. Nothing here is for a mainnet, and the tool refuses one** (HELP of
 `crates/kpf-cli/src/lib.rs`, line 22; the bilateral commands, `bilateral_cmds.rs` 118-122).
 

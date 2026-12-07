@@ -56,11 +56,15 @@ kept is a party whose role is to clear for others.
 
 ## Where the code is not yet so (gaps, not rules)
 
-- Three forms of one switch: both sides in the position (183 bytes); one side behind a reserve (171 bytes) with side
-  A fixed as the side in the position and side B as the side behind; and, as a first piece, each side in the position
-  or behind its own reserve (249 bytes; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9). The 171 family stays until the
-  249 form has what it has (options, token legs, bids, offers, marks, parts, the holding fee, calls): it retires when
-  each is rebuilt on 249, and no new 171-byte position is made where 249 serves the cell.
+- Three kinds of position and no more (the founder's decision of 7 December 2026): both margins in the position (183
+  bytes); one side in the position and one behind its own reserve; both behind their own reserves (these two of 249
+  bytes; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9). The 171-byte family (one side behind a reserve, side A fixed as
+  the side in the position and side B as the side behind) moved to `contracts/legacy/` on 7 December 2026 by the
+  founder's decision, ahead of porting its features to the 249 form: every command and flag of it is refused, and no
+  loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs,
+  bids, marks and parts are not built on the live forms until rebuilt on the 249 form. The library of the live forms
+  still writes the family's fifty-seven scripts at its genesis, as they were: a library is its genesis, and one without
+  them would be another library; no command spends them.
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
   behind a reserve only through its own order that stood a minute in the clear, which anyone may take first, the
   reserve's output 2 s untouched: the exposure rule; a `buy` with a reserve rests its order and says so; the loop of a
@@ -103,19 +107,19 @@ kept is a party whose role is to clear for others.
   loop learns them from the registry's folder, `--sync-dir`), its claims paid their share and swept, a reserve made
   whole brought back; a late statement voided). A disputed price is answered with the committee's price note, which
   the loop writes from the members' signed prices it is given, or by hand; where the members do not sign, by nobody.
-- `buy`/`sell --reserve FILE` means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral
-  registry, and still the other side's reserve where it is one of the 171 family's registry: two senses of one flag
-  until that family retires.
-- A holding fee is built in both older forms, paid by either side (`--fee-bps N`: what this side pays a day, below zero
-  what it is paid), and merged and netted in both, and on the 249 form (`--fee-bps` of an order of tag 32). Not built: a
-  net of two fees of two ends where one side is behind a reserve of the 171 family. A fee leg of the 171 family has an
-  end of thirty days; one of the 249 form has none (thirty days of it are held where a reserve pays it). With both margins in the position, a merge of positions with a fee asks both
-  signatures, and a position keeps the flag of a fee once it had one.
+- A holding fee is built with both margins in the position, paid by either side (`--fee-bps N`: what this side pays a
+  day, below zero what it is paid), and merged and netted, and on the 249 form (`--fee-bps` of an order of tag 32),
+  with no end (thirty days of it are held where a reserve pays it). With both margins in the position, a merge of
+  positions with a fee asks both signatures, and a position keeps the flag of a fee once it had one.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.
-- Two libraries, two registries, two loops, two chain readers.
-- The glossary's and the help's English still say "the user's side" and "the reserve's holder" as if they were two
-  kinds; `position open --a KEY --b HOLDER-KEY`.
+- Not built for the library of the live forms at the command line: `library copy`, `library check`, `library status`,
+  `fees sweep`, `fees pay` (they took the default library alone, the 171 family's, and are refused with it); its
+  genesis writes no fee pool.
+- Statement scripts that only the 171 family's objects reach stay among the shared ones (`KpfStmtState`,
+  `KpfStmtDispute`, `KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtVoidWrongKind`, `KpfStmtAnswerPrice`,
+  `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfPriceWriteExpiry`), and the Rust model and builders of the family
+  are compiled still (the 249 form shares the reserve's codec and some builders with them).
 
 ## How this page is kept
 

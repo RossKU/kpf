@@ -411,6 +411,8 @@ fn t23_a_the_models_rate_at_the_ends_of_64_bits_where_the_scripts_fail() {
 /// the sompi, takes it; a sompi less, it does not (the second arm, that the row is asked no more, being the other
 /// way in). The paper is written here in wide numbers and, where a step of the script's 64 bits does not fit, the
 /// engine refuses whatever is held.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_b_the_entry_gate_at_other_terms_is_the_papers_and_the_models() {
     let w = world();
@@ -547,6 +549,8 @@ fn end_taken(w: &World, reserve: &OLive<Reserve>, st: &Statement, d: &Draw) -> O
 /// equity after the withdrawal at least the requirement with the rate on the gross at its upper level), to the sompi, and
 /// the engine and the model's `draw_end_judged` agree; where a step of the script's 64 bits does not fit it takes
 /// neither verdict.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_c_the_end_of_a_withdrawal_at_other_terms_is_the_papers_to_the_sompi() {
     let w = world();
@@ -650,6 +654,8 @@ fn gate_paper(s: &Reserve, row: &Row, e: i64) -> i64 {
     (asked as i128 + up_paper(wg as i128, rg)) as i64
 }
 
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_d_the_dated_rows_gate_at_other_terms_is_the_papers_and_the_models() {
     let w = world();
@@ -746,6 +752,8 @@ fn entry_at_engine(w: &World, reserve: &OLive<Reserve>, leg: XLeg, unit: i64, ad
 /// the two branches of the new rule (the half, and the tolerance more), by the first arm of the gate and by the
 /// second; and the leg that opens the fourth row of three (the new row's checks). The engine takes each as the
 /// model does: no entry runs the script out of its 244 places.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_f_the_entry_still_runs_at_its_deepest_path_with_the_new_rule() {
     let w = world();
@@ -854,6 +862,8 @@ fn slack(s: &Reserve, p: [i64; 4]) -> (i64, i64, i64) {
 /// 1,000 units entered at 12.935 and short of 1,000 entered at 13.065, beside a user's long of 5; the reserve withdrawn
 /// to its upper requirement at 13. Each leaving is stated, settled and its note applied at the engine; the reserve
 /// after is the one the engine wrote.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_e1_one_side_of_a_pair_leaving_at_the_draws_price_and_at_others() {
     let w = world();
@@ -897,6 +907,8 @@ fn t23_e1_one_side_of_a_pair_leaving_at_the_draws_price_and_at_others() {
 /// own statements at the withdrawal's prices, in six orders; after each the reserve is at or above its lower level and
 /// no call is due. Every statement, settlement and note at the engine. And a row not set off (a long of 1,000
 /// against a short of 400): the short leaves, then the long; the long first.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_e2_several_rows_legs_leaving_in_any_order_at_the_draws_prices() {
     let w = world();
@@ -938,6 +950,8 @@ fn t23_e2_several_rows_legs_leaving_in_any_order_at_the_draws_prices() {
 /// withdrawn to the upper requirement (trace of the withdrawal with the dated row's part); one side of the pair leaves at the
 /// withdraw's price; is a call due (over the call's own trace, the tolerance in the reserve's favour and the lower
 /// rates), and by how much does the reserve hold more than the least it needs to be not due?
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_e3_a_dated_row_beside_the_pair() {
     let w = world();
@@ -1010,6 +1024,8 @@ fn t23_e3_a_dated_row_beside_the_pair() {
 /// within twice the tolerance of it (a withdrawal at one edge of the committee's price and a leaving at the other).
 /// For each: the reserve's equity less its lower level at the withdrawal's price, at the leaving's own price, and whether a
 /// call is due at either (`call_due`: the call's price is moved the tolerance in the reserve's favour).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t23_e1b_a_pair_entered_at_the_draws_price_and_one_side_leaving_at_a_price_within_the_tolerance() {
     let w = world();

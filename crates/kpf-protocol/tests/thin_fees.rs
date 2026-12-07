@@ -188,7 +188,7 @@ fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
     // The fee pool as it now stands takes the next copy.
     let fee_pool = nth(&s, 0, w.fee_pool.s, 6_010);
     let sweeper = nth(&s, 1, "KpfFeeSweep", 6_010);
-    let copy2 = used(&w.script("KpfBackedHandOver"), 100);
+    let copy2 = used(&w.script("KpfStmtApply"), 100);
     let (b2, moved2, to2) = sweep(&w.lib, &fee_pool, &sweeper, &copy2, w.payer(&funds)).unwrap();
     assert_eq!((moved2, to2), (SWEEP_MIN, SWEEP_MIN - SWEEP_MIN / ORACLE_FEE_CUT));
     let s2 = signed("sweep of the least", &b2, &w.keys);
@@ -196,7 +196,7 @@ fn what_merged_in_a_copy_is_swept_to_the_fee_pool_less_the_senders_part() {
 
     // Less than the least above the floor: the builder refuses, and so does the script (the copy's value and the
     // fee pool's part set a sompi's oracle fees lower by hand).
-    let short = used(&w.script("KpfBackedHandOver"), 99);
+    let short = used(&w.script("KpfStmtApply"), 99);
     assert!(sweep(&w.lib, &fee_pool, &sweeper, &short, w.payer(&funds)).unwrap_err().to_string().contains("nothing to sweep yet"));
     // A copy goes on at exactly its floor: a sweep that leaves it more (to sweep the rest in another block, for
     // the sender's part again) is refused (review T1b, F24).
@@ -409,21 +409,21 @@ fn two_sweeps_do_not_share_the_fee_pools_growth() {
     // The second copy of KpfFeeSweep at input 4, naming the fee pool (input 0) and a copy of KpfTMatch at input 5 that
     // holds as much; both go on at their own indices, and the fee pool's output is what the first sweep alone asks.
     let second = w.scripts.iter().filter(|s| s.s == "KpfFeeSweep").nth(1).cloned().expect("two copies");
-    let other = used(&w.script("KpfBackedHandOver"), 250);
+    let other = used(&w.script("KpfStmtApply"), 250);
     let lid = Hash::from_bytes(w.lib);
     let kit = kpf_protocol::thin_artifacts::kit();
     let mut t = b.clone();
     let who: Vec<u8> = [0i64, 5, 5].iter().flat_map(|x| kpf_protocol::state::sm8(*x)).collect();
     let v = |x: ArtifactValue| Arg::V(x);
     let sweep_args = vec![v(ArtifactValue::Bytes(who)), v(ArtifactValue::Bytes(kpf_protocol::state::sm8(0).to_vec())), v(ArtifactValue::Int(w.fee_pool.s.script().len() as i64)), v(ArtifactValue::Bytes(w.rid.as_bytes().to_vec())), v(ArtifactValue::Int(FLOOR))];
-    for (live, name, entry, args) in [(&second, "KpfFeeSweep", "sweep", sweep_args), (&other, "KpfBackedHandOver", "release", vec![v(ArtifactValue::Int(4)), v(ArtifactValue::Int(1))])] {
+    for (live, name, entry, args) in [(&second, "KpfFeeSweep", "sweep", sweep_args), (&other, "KpfStmtApply", "release", vec![v(ArtifactValue::Int(4)), v(ArtifactValue::Int(1))])] {
         let code = kit.script(name).unwrap().to_vec();
         t.tx.inputs.push(TransactionInput::new_with_compute_budget(live.op, vec![], 0, 0));
         t.entries.push(UtxoEntry::new(live.value, pay_to_script_hash_script(&code), live.daa, false, live.id));
         t.plans.push(OPlan::Contract { which: OWhich::T(name), redeem: code, entry, args });
         t.input_labels.push(name.into());
     }
-    for (i, (name, value)) in [("KpfFeeSweep", second.value), ("KpfBackedHandOver", FLOOR as u64)].into_iter().enumerate() {
+    for (i, (name, value)) in [("KpfFeeSweep", second.value), ("KpfStmtApply", FLOOR as u64)].into_iter().enumerate() {
         t.tx.outputs.push(TransactionOutput { value, script_public_key: script_spk(name).unwrap(), covenant: Some(CovenantBinding { authorizing_input: 4 + i as u16, covenant_id: lid }) });
         t.output_labels.push(name.into());
     }
@@ -464,7 +464,7 @@ fn more_copies_of_a_script_are_written_by_whoever_pays_and_no_object_is_copied()
     let under = |o: &kaspa_consensus_core::tx::TransactionOutput| o.covenant.map(|c| c.covenant_id.as_bytes()) == Some(w.lib);
     assert_eq!(sg.tx.outputs.iter().filter(|o| under(o)).count(), 5);
     assert_eq!(sg.tx.outputs[..5].iter().map(|o| (o.value, o.script_public_key == spk, under(o))).collect::<Vec<_>>(), vec![(copier.value + 200_000, false, true), (of.value, true, true), (of.value, true, true), (of.value, true, true), (of.value, true, true)]);
-    let other = script_spk("KpfBackedHandOver").unwrap();
+    let other = script_spk("KpfStmtApply").unwrap();
     type Bend<'a> = Box<dyn Fn(&mut OBuilt) + 'a>;
     let bends: Vec<(&str, Bend)> = vec![
         ("a copy that holds a sompi less", Box::new(|t| t.tx.outputs[3].value -= 1)),
@@ -516,7 +516,7 @@ fn more_copies_of_a_script_are_written_by_whoever_pays_and_no_object_is_copied()
         t
     };
     // The control: another script's copy, which lets go by its `release`.
-    let pass = lib_copy(&w.lib, &copier, &w.script("KpfBackedHandOver"), 1, w.payer(&funds)).unwrap();
+    let pass = lib_copy(&w.lib, &copier, &w.script("KpfStmtApply"), 1, w.payer(&funds)).unwrap();
     assert!(accepted(&exchanged(&pass, 1, vec![0, 0]), &w.keys), "the control: another script's copy where the copy is");
     // The fee pool: an object under the library's id, which goes with any script of the library that names it.
     let (sw, _, _) = sweep(&w.lib, &w.fee_pool, &w.script("KpfFeeSweep"), &used(&w.script("KpfBackedDeposit"), 250), w.payer(&funds)).unwrap();

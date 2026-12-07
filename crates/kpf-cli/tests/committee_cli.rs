@@ -1227,6 +1227,8 @@ fn an_executor_runs_rounds_over_its_folder() {
 
 /// A library with a fee pool (`library create --committee`): the oracle fees its operations leave are for that committee; without one
 /// they stay in the copies, and the tool says so.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn a_library_with_a_fee_pool_from_the_command_line() {
     let mut h = H::new("oracle fees");

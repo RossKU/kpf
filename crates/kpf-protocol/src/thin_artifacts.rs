@@ -2,6 +2,11 @@
 //! object, and the scripts of the operations as a library holds them. The compiler is not a dependency of this crate;
 //! `kpf-artifacts` regenerates and checks these files.
 //!
+//! What every form shares is here: the statement machinery (`KpfStmt*`), the price notes (`KpfPrice*`), the copier, the
+//! fee scripts and the reserve's addition (`KpfBackedDeposit`, which a reserve of the 249 form takes too). The 171-byte
+//! family moved to `contracts/legacy/` on 7 December 2026 (`backed_artifacts`): its artifacts are read from there, so
+//! that a library written with them (the 75 of `SCRIPTS`) is the one it was.
+//!
 //! An object's script is `KpfObject`'s with two values of 32 bytes in it: the covenant id of the library whose scripts
 //! may move it, and the hash of its state. A script of an operation has no value of its own: its bytes are the same
 //! in every library, so its address is too.
@@ -13,7 +18,7 @@ use serde::Deserialize;
 use silverscript_abi::SilAbiArtifact;
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/manifest.json");
-const TEXTS: [(&str, &str); 104] = [
+const TEXTS: [(&str, &str); 47] = [
     ("KpfObject", include_str!("../../../contracts/artifacts/KpfObject.json")),
     ("KpfTAdd", include_str!("../../../contracts/artifacts/KpfTAdd.json")),
     ("KpfTBoth", include_str!("../../../contracts/artifacts/KpfTBoth.json")),
@@ -43,26 +48,6 @@ const TEXTS: [(&str, &str); 104] = [
     ("KpfTReplace", include_str!("../../../contracts/artifacts/KpfTReplace.json")),
     ("KpfPriceWrite", include_str!("../../../contracts/artifacts/KpfPriceWrite.json")),
     ("KpfPriceWriteExpiry", include_str!("../../../contracts/artifacts/KpfPriceWriteExpiry.json")),
-    ("KpfResPutRowOption", include_str!("../../../contracts/artifacts/KpfResPutRowOption.json")),
-    ("KpfResRemoveRowOption", include_str!("../../../contracts/artifacts/KpfResRemoveRowOption.json")),
-    ("KpfResAnswerRowOption", include_str!("../../../contracts/artifacts/KpfResAnswerRowOption.json")),
-    ("KpfBackedOpenLegOption", include_str!("../../../contracts/artifacts/KpfBackedOpenLegOption.json")),
-    ("KpfResApplyLeftOption", include_str!("../../../contracts/artifacts/KpfResApplyLeftOption.json")),
-    ("KpfResApplyLeftManyOption", include_str!("../../../contracts/artifacts/KpfResApplyLeftManyOption.json")),
-    ("KpfResApplyLeftOptionCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftOptionCalled.json")),
-    ("KpfResApplyLeftManyOptionCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftManyOptionCalled.json")),
-    ("KpfResVoidLeftOption", include_str!("../../../contracts/artifacts/KpfResVoidLeftOption.json")),
-    ("KpfResWriteExpiry", include_str!("../../../contracts/artifacts/KpfResWriteExpiry.json")),
-    ("KpfBackedExpireLeg", include_str!("../../../contracts/artifacts/KpfBackedExpireLeg.json")),
-    ("KpfOfferPlace", include_str!("../../../contracts/artifacts/KpfOfferPlace.json")),
-    ("KpfOfferTake", include_str!("../../../contracts/artifacts/KpfOfferTake.json")),
-    ("KpfOfferTakePart", include_str!("../../../contracts/artifacts/KpfOfferTakePart.json")),
-    ("KpfOfferCancel", include_str!("../../../contracts/artifacts/KpfOfferCancel.json")),
-    ("KpfBidPlace", include_str!("../../../contracts/artifacts/KpfBidPlace.json")),
-    ("KpfBidHit", include_str!("../../../contracts/artifacts/KpfBidHit.json")),
-    ("KpfBidHitPart", include_str!("../../../contracts/artifacts/KpfBidHitPart.json")),
-    ("KpfBidCancel", include_str!("../../../contracts/artifacts/KpfBidCancel.json")),
-    ("KpfBackedNet", include_str!("../../../contracts/artifacts/KpfBackedNet.json")),
     ("KpfLibCopy", include_str!("../../../contracts/artifacts/KpfLibCopy.json")),
     ("KpfPriceCite", include_str!("../../../contracts/artifacts/KpfPriceCite.json")),
     ("KpfStmtState", include_str!("../../../contracts/artifacts/KpfStmtState.json")),
@@ -76,44 +61,7 @@ const TEXTS: [(&str, &str); 104] = [
     ("KpfStmtAnswerWithdraw", include_str!("../../../contracts/artifacts/KpfStmtAnswerWithdraw.json")),
     ("KpfStmtAnswerClose", include_str!("../../../contracts/artifacts/KpfStmtAnswerClose.json")),
     ("KpfStmtVoidWrongKind", include_str!("../../../contracts/artifacts/KpfStmtVoidWrongKind.json")),
-    ("KpfResOpen", include_str!("../../../contracts/artifacts/KpfResOpen.json")),
-    ("KpfBackedOpen", include_str!("../../../contracts/artifacts/KpfBackedOpen.json")),
     ("KpfBackedDeposit", include_str!("../../../contracts/artifacts/KpfBackedDeposit.json")),
-    ("KpfBackedHandOver", include_str!("../../../contracts/artifacts/KpfBackedHandOver.json")),
-    ("KpfBackedMerge", include_str!("../../../contracts/artifacts/KpfBackedMerge.json")),
-    ("KpfBackedCloseEmpty", include_str!("../../../contracts/artifacts/KpfBackedCloseEmpty.json")),
-    ("KpfResAnswerWithdraw", include_str!("../../../contracts/artifacts/KpfResAnswerWithdraw.json")),
-    ("KpfResAnswerRow", include_str!("../../../contracts/artifacts/KpfResAnswerRow.json")),
-    ("KpfResAnswerCall", include_str!("../../../contracts/artifacts/KpfResAnswerCall.json")),
-    ("KpfResCallClose", include_str!("../../../contracts/artifacts/KpfResCallClose.json")),
-    ("KpfResCallCloseOneLeg", include_str!("../../../contracts/artifacts/KpfResCallCloseOneLeg.json")),
-    ("KpfBidMatch", include_str!("../../../contracts/artifacts/KpfBidMatch.json")),
-    ("KpfBidHitOffered", include_str!("../../../contracts/artifacts/KpfBidHitOffered.json")),
-    ("KpfBidMatchPart", include_str!("../../../contracts/artifacts/KpfBidMatchPart.json")),
-    ("KpfResCallPay", include_str!("../../../contracts/artifacts/KpfResCallPay.json")),
-    ("KpfResCallVoidOpenLeg", include_str!("../../../contracts/artifacts/KpfResCallVoidOpenLeg.json")),
-    ("KpfResAnswerPrice", include_str!("../../../contracts/artifacts/KpfResAnswerPrice.json")),
-    ("KpfResVoidWithdrawByNote", include_str!("../../../contracts/artifacts/KpfResVoidWithdrawByNote.json")),
-    ("KpfResApplyLeft", include_str!("../../../contracts/artifacts/KpfResApplyLeft.json")),
-    ("KpfResApplyLeftCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftCalled.json")),
-    ("KpfResPayIou", include_str!("../../../contracts/artifacts/KpfResPayIou.json")),
-    ("KpfResApplyLeftMany", include_str!("../../../contracts/artifacts/KpfResApplyLeftMany.json")),
-    ("KpfResApplyLeftManyCalled", include_str!("../../../contracts/artifacts/KpfResApplyLeftManyCalled.json")),
-    ("KpfBackedAnswerRow", include_str!("../../../contracts/artifacts/KpfBackedAnswerRow.json")),
-    ("KpfBackedAnswerWithdrawClose", include_str!("../../../contracts/artifacts/KpfBackedAnswerWithdrawClose.json")),
-    ("KpfBackedAnswerSplit", include_str!("../../../contracts/artifacts/KpfBackedAnswerSplit.json")),
-    ("KpfBackedAnswerMark", include_str!("../../../contracts/artifacts/KpfBackedAnswerMark.json")),
-    ("KpfBackedAnswerTokenOut", include_str!("../../../contracts/artifacts/KpfBackedAnswerTokenOut.json")),
-    ("KpfBackedPayOwed", include_str!("../../../contracts/artifacts/KpfBackedPayOwed.json")),
-    ("KpfBackedDepositToken", include_str!("../../../contracts/artifacts/KpfBackedDepositToken.json")),
-    ("KpfBackedPayVaultNote", include_str!("../../../contracts/artifacts/KpfBackedPayVaultNote.json")),
-    ("KpfResApplyMark", include_str!("../../../contracts/artifacts/KpfResApplyMark.json")),
-    ("KpfResApplyMarkCalled", include_str!("../../../contracts/artifacts/KpfResApplyMarkCalled.json")),
-    ("KpfBackedOpenLeg", include_str!("../../../contracts/artifacts/KpfBackedOpenLeg.json")),
-    ("KpfBackedAnswerOpenLeg", include_str!("../../../contracts/artifacts/KpfBackedAnswerOpenLeg.json")),
-    ("KpfBackedCancelLeg", include_str!("../../../contracts/artifacts/KpfBackedCancelLeg.json")),
-    ("KpfResVoidWithdrawByOpenLeg", include_str!("../../../contracts/artifacts/KpfResVoidWithdrawByOpenLeg.json")),
-    ("KpfResVoidLeft", include_str!("../../../contracts/artifacts/KpfResVoidLeft.json")),
     ("KpfFeeSweep", include_str!("../../../contracts/artifacts/KpfFeeSweep.json")),
     ("KpfFeePay", include_str!("../../../contracts/artifacts/KpfFeePay.json")),
     ("KpfPriceNote", include_str!("../../../contracts/artifacts/KpfPriceNote.json")),
@@ -133,18 +81,29 @@ pub const COLLECTORS: [&str; 2] = ["KpfFeeSweep", "KpfFeePay"];
 /// the feature `legacy` writes them in its genesis as before, for that family's tests.
 pub const POSITIONS: [&str; 26] = ["KpfTAdd", "KpfTBoth", "KpfTClose", "KpfTSettle", "KpfTLate", "KpfTDispute", "KpfTProve", "KpfTLiq", "KpfTLiqSettle", "KpfTCure", "KpfTLiqDispute", "KpfTLiqProve", "KpfTExit", "KpfTExitEnd", "KpfTExitRefute", "KpfTMatch", "KpfTCancel", "KpfTMerge", "KpfTNovate", "KpfTPlace", "KpfTOpen", "KpfTJoin", "KpfTTurn", "KpfTFold", "KpfTLeave", "KpfTReplace"];
 /// Where the source of a script is, under `contracts/`: the thin position family's are in `legacy/positions/`, the
-/// committee's four (`committee_artifacts::COMMITTEE`) in `committee/`, the others beside `KpfObject.sil`. (The
-/// artifacts are all in `contracts/artifacts/`, the committee's in its `committee/`.)
+/// 171-byte family's (`backed_artifacts::BACKED`) in `legacy/backed/`, the committee's four
+/// (`committee_artifacts::COMMITTEE`) in `committee/`, the others beside `KpfObject.sil`. (The artifacts are in
+/// `contracts/artifacts/`, the committee's in its `committee/`, the 171-byte family's in
+/// `contracts/legacy/artifacts/backed/`.)
 pub fn source_path(name: &str) -> String {
     if POSITIONS.contains(&name) {
         format!("legacy/positions/{name}.sil")
+    } else if crate::backed_artifacts::is_backed(name) {
+        format!("legacy/backed/{name}.sil")
     } else if crate::committee_artifacts::COMMITTEE.contains(&name) {
         format!("committee/{name}.sil")
     } else {
         format!("{name}.sil")
     }
 }
-/// The scripts of a library, in the order its genesis writes them.
+/// The scripts of the 75 that every form shares, in the order of `SCRIPTS`: the price notes, the statement machinery,
+/// the reserve's addition, the copier and the two that collect the oracle fees.
+pub const SHARED: [&str; 18] = ["KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtApply", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"];
+/// The 75 scripts every library has written first, in the order its genesis writes them: the eighteen of `SHARED` and the
+/// fifty-seven of the 171-byte family (`backed_artifacts::BACKED`), which moved to `contracts/legacy/` on 7 December
+/// 2026. The library of the live forms writes them still (`bilateral_build::bilateral_lib_names`): a library is its
+/// genesis, and one written without them would be another library. No command makes or works an object of the
+/// fifty-seven, and the default library of the 75 alone (`library create` with no form) is refused.
 #[cfg(not(feature = "legacy"))]
 pub const SCRIPTS: [&str; 75] = ["KpfPriceWrite", "KpfPriceWriteExpiry", "KpfPriceCite", "KpfStmtState", "KpfStmtApply", "KpfStmtDispute", "KpfStmtVoid", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose", "KpfResOpen", "KpfBackedOpen", "KpfBackedDeposit", "KpfBackedHandOver", "KpfBackedMerge", "KpfBackedCloseEmpty", "KpfResAnswerWithdraw", "KpfResAnswerRow", "KpfResAnswerCall", "KpfResCallClose", "KpfResCallPay", "KpfResCallVoidOpenLeg", "KpfResAnswerPrice", "KpfResVoidWithdrawByNote", "KpfResApplyLeft", "KpfResApplyLeftCalled", "KpfResPayIou", "KpfResApplyLeftMany", "KpfResApplyLeftManyCalled", "KpfResVoidLeft", "KpfBackedAnswerRow", "KpfBackedAnswerWithdrawClose", "KpfBackedAnswerSplit", "KpfBackedAnswerMark", "KpfBackedAnswerTokenOut", "KpfBackedPayOwed", "KpfBackedDepositToken", "KpfBackedPayVaultNote", "KpfResApplyMark", "KpfResApplyMarkCalled", "KpfBackedOpenLeg", "KpfBackedAnswerOpenLeg", "KpfBackedCancelLeg", "KpfResVoidWithdrawByOpenLeg", "KpfResPutRowOption", "KpfResRemoveRowOption", "KpfResAnswerRowOption", "KpfBackedOpenLegOption", "KpfResApplyLeftOption", "KpfResApplyLeftManyOption", "KpfResApplyLeftOptionCalled", "KpfResApplyLeftManyOptionCalled", "KpfResVoidLeftOption", "KpfResWriteExpiry", "KpfBackedExpireLeg", "KpfOfferPlace", "KpfBidPlace", "KpfBackedNet", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay", "KpfResCallCloseOneLeg", "KpfBidMatch", "KpfBidMatchPart", "KpfOfferTake", "KpfOfferTakePart", "KpfOfferCancel", "KpfBidHit", "KpfBidHitPart", "KpfBidCancel", "KpfBidHitOffered"];
 /// The scripts of a library, in the order its genesis writes them (with the thin position family's: the feature `legacy`).
@@ -201,7 +160,12 @@ pub fn manifest() -> &'static TManifest {
 
 fn bases() -> &'static BTreeMap<&'static str, SilAbiArtifact> {
     static A: OnceLock<BTreeMap<&'static str, SilAbiArtifact>> = OnceLock::new();
-    A.get_or_init(|| TEXTS.iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/{n}.json: {e}")))).collect())
+    // (With the 171-byte family's, read from `contracts/legacy/artifacts/backed/`: `backed_artifacts`.)
+    A.get_or_init(|| {
+        let live = TEXTS.iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/artifacts/{n}.json: {e}"))));
+        let backed = crate::backed_artifacts::artifact_texts().iter().map(|(n, t)| (*n, serde_json::from_str(t).unwrap_or_else(|e| panic!("contracts/legacy/artifacts/backed/{n}.json: {e}"))));
+        live.chain(backed).collect()
+    })
 }
 
 /// The pinned artifact of a contract of the family (its ABI encodes the signature script of an entry).

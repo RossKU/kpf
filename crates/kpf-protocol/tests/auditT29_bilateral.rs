@@ -1572,3 +1572,202 @@ fn t29_12_counter_margins_fixed_and_the_losers_exits() {
         ok("the loser hands its side on, posting no bond", &hb, &w.keys);
     }
 }
+
+// ======================================================================================== a signature made apart (review T27, A9)
+
+// Review T27's three tests of `sign_apart`, the signer of a transaction that two keys sign on two machines, were written
+// over a position of the 171-byte family; that family moved to contracts/legacy/ on 7 December 2026, and they are here
+// over a bilateral position, whose hand-over and close by both the tool signs apart (`position hand-over --partial`,
+// `key sign`): the same doors, shown on the form of both margins in the position.
+
+fn only_keys(ks: &[&Keypair]) -> KeySet {
+    let mut s = KeySet::new();
+    for k in ks {
+        s.add_keypair(**k);
+    }
+    s
+}
+
+/// The pushes of a signature script, as ranges.
+fn chunks(s: &[u8]) -> Vec<std::ops::Range<usize>> {
+    let (mut v, mut i) = (vec![], 0);
+    while i < s.len() {
+        let n = match s[i] {
+            op @ 0x01..=0x4b => 1 + op as usize,
+            0x4c => 2 + s[i + 1] as usize,
+            0x4d => 3 + u16::from_le_bytes([s[i + 1], s[i + 2]]) as usize,
+            0x4e => 5 + u32::from_le_bytes([s[i + 1], s[i + 2], s[i + 3], s[i + 4]]) as usize,
+            _ => 1,
+        };
+        v.push(i..i + n);
+        i += n;
+    }
+    v
+}
+
+struct Apart<'a> {
+    what: &'static str,
+    mk: Box<dyn Fn(thb::Swap) -> kpf_protocol::Result<OBuilt> + 'a>,
+    /// The key of the first machine, the key it waits for, and the keys of the machines after it.
+    first: Keypair,
+    second: Keypair,
+    rest: Vec<Keypair>,
+}
+
+/// The transactions of a bilateral position that two keys sign, as `sign_apart` is given them: a hand-over
+/// (`KpfBiHandOver`: the leaver and the newcomer sign; the newcomer pays), signed first by the newcomer and first by the
+/// leaver (its coin then left to the newcomer), and a close by both (`KpfBiCloseBoth`: both sides sign; side A pays).
+fn apart_cases(w: &W) -> Vec<Apart<'_>> {
+    let lib = w.lib;
+    // (Side A's time 6,400, after the position landed: the coin that shows it is an argument the hand-over holds to that
+    // time. With the time nothing, any input shows it, and a changed argument is no refusal: review T27, A9.)
+    let base = w.base();
+    let pos = OLive { s: Bilateral { a_cooldown: 6_400, ..base.s.clone() }, ..base };
+    let swapped = move |f: thb::Swap| -> OLive<Bilateral> { OLive { s: Bilateral { a_key: f(pos.s.a_key), b_key: f(pos.s.b_key), ..pos.s.clone() }, ..pos.clone() } };
+    let (s_pass, s_both) = (w.script("KpfBiHandOver"), w.script("KpfBiCloseBoth"));
+    let (fa, fnc) = (vec![fund_at(xk(&w.a), 0xA1, 6_400)], vec![fund_at(xk(&w.n), 0xE1, 6_400)]);
+    let newcomer = xk(&w.n);
+    let hand_over = {
+        let (swapped, s_pass, fnc) = (swapped.clone(), s_pass.clone(), fnc.clone());
+        move |f: thb::Swap| tb::bilateral_hand_over(&lib, &swapped(f), &s_pass, SIDE_A, f(newcomer), 5 * KAS, Payer { funds: &thb::swap_funds(&fnc, f), change_to: f(newcomer), rate: MIN_FEE_RATE }).map(|r| r.0)
+    };
+    let both = {
+        let (swapped, s_both, fa, a) = (swapped.clone(), s_both.clone(), fa.clone(), xk(&w.a));
+        move |f: thb::Swap| tb::bilateral_close_both(&lib, &swapped(f), &s_both, 15 * KAS, 25 * KAS, Payer { funds: &thb::swap_funds(&fa, f), change_to: f(a), rate: MIN_FEE_RATE })
+    };
+    vec![
+        Apart { what: "a hand-over, the newcomer signing first and paying", mk: Box::new(hand_over.clone()), first: w.n, second: w.a, rest: vec![w.a] },
+        Apart { what: "a hand-over, the leaver signing first", mk: Box::new(hand_over), first: w.a, second: w.n, rest: vec![w.n] },
+        Apart { what: "a close by both, side A paying", mk: Box::new(both), first: w.a, second: w.b, rest: vec![w.b] },
+    ]
+}
+
+/// Review T27's A9 (T22's list), `t1b_r14_a_signature_made_apart_serves_its_transaction_and_its_place_only`, over a
+/// bilateral position: signed on two machines it is the transaction of one machine to the byte, and verify takes it;
+/// the co-signer's signature written at another place, beyond the signature script, or into the object's own input, an
+/// argument changed after the signatures, or a signature spoiled: refused; no twin key leaves the machine.
+#[test]
+fn a9_a_signature_made_apart_serves_its_transaction_and_its_place_only() {
+    let w = world();
+    let (mut moved, mut args, mut beyond, mut n) = (0, 0, 0, 0);
+    for c in apart_cases(&w) {
+        let what = c.what;
+        let (part, size) = thb::sign_apart(c.mk.as_ref(), &only_keys(&[&c.first])).unwrap_or_else(|e| panic!("{what}: {e}"));
+        let rest = only_keys(&c.rest.iter().collect::<Vec<_>>());
+        let done = part.sign_more(&rest).unwrap().finished().unwrap();
+        assert!(kpf_protocol::verify::verify(&done.tx, &done.entries).is_ok(), "{what}: signed on two machines: {:?}", kpf_protocol::verify::verify(&done.tx, &done.entries).errors());
+        assert_eq!(size, done.mass.size, "{what}: the size the twin measured is the whole transaction's");
+        let whole = (c.mk)(&|k| k).unwrap().sign(&only_keys(&[&w.a, &w.b, &w.n])).unwrap_or_else(|e| panic!("{what}: {e}"));
+        assert_eq!(done.tx, whole.tx, "{what}: the transaction of one machine, to the byte");
+        let (si, at, key) = *part.open_sigs.iter().find(|(_, _, k)| *k == xk(&c.second)).expect("the co-signer's signature is waited for");
+        let len = part.tx.inputs[si].signature_script.len();
+        for off in [0usize, at - 1, at + 1, len - 65] {
+            let mut p = part.clone();
+            for s in p.open_sigs.iter_mut().filter(|(_, _, k)| *k == key) {
+                s.1 = off;
+            }
+            let t = p.sign_more(&rest).unwrap().finished().unwrap();
+            assert!(!kpf_protocol::verify::verify(&t.tx, &t.entries).is_ok(), "{what}: the co-signer's signature written at {off} instead of {at}");
+            moved += 1;
+        }
+        let mut p = part.clone();
+        p.open_sigs.iter_mut().for_each(|s| s.1 = len - 64);
+        assert!(p.sign_more(&rest).is_err(), "{what}: a place that ends beyond the signature script");
+        beyond += 1;
+        let mut p = part.clone();
+        p.open_sigs.push((0, 0, key));
+        let t = p.sign_more(&rest).unwrap().finished().unwrap();
+        assert!(!kpf_protocol::verify::verify(&t.tx, &t.entries).is_ok(), "{what}: the co-signer's signature written into the object's own signature script");
+        let ss = done.tx.inputs[si].signature_script.clone();
+        let ch = chunks(&ss);
+        for j in 0..ch.len() - 1 {
+            let mut t = done.clone();
+            let mut d = ss[ch[j].clone()].to_vec();
+            if d.len() <= 1 {
+                d = if d == vec![0x51] { vec![0x52] } else { vec![0x51] };
+            } else {
+                let m = d.len();
+                d[m - 1] ^= 1;
+            }
+            t.tx.inputs[si].signature_script = [&ss[..ch[j].start], &d[..], &ss[ch[j].end..]].concat();
+            assert!(!kpf_protocol::verify::verify(&t.tx, &t.entries).is_ok(), "{what}: argument {j} of the script changed after the signatures");
+            args += 1;
+        }
+        let mut spoiled = part.sign_more(&rest).unwrap();
+        spoiled.tx.inputs[si].signature_script[at + 3] ^= 1;
+        let t = spoiled.finished().expect("finished returns it");
+        assert!(!kpf_protocol::verify::verify(&t.tx, &t.entries).is_ok(), "{what}: and verify refuses it");
+        let bytes = serde_json::to_vec(&part).unwrap();
+        for k in [&w.a, &w.b, &w.n] {
+            let secret = blake2b(&[&b"kpf twin key"[..], &xk(k)[..]].concat());
+            let twin = KeySet::new().add_secret(&secret).expect("a hash is a secret key");
+            assert!(!part.entries.iter().any(|e| e.script_public_key == spk(&twin)) && !part.tx.outputs.iter().any(|o| o.script_public_key == spk(&twin)), "{what}: a twin key in the file");
+            assert!(!part.tx.inputs.iter().any(|i| i.signature_script.windows(32).any(|x| x == twin)), "{what}: a twin key in a signature script");
+            assert!(!bytes.windows(32).any(|x| x == secret), "{what}: a twin secret in the file");
+        }
+        n += 1;
+    }
+    println!("A9 on the form of both margins: {n} transactions signed apart; the co-signer's signature at {moved} other places refused; {beyond} beyond the script not signed; {args} arguments changed after signing refused");
+    assert_eq!(n, 3);
+}
+
+/// Review T27's A9, `t1b_r14_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id`, over a bilateral
+/// position's hand-over: an output under an id is of that id only where an input of the transaction holds it; an id
+/// no input holds, or a plain coin (the first machine's or the one left open) as the authorizing input, is no id's.
+#[test]
+fn a9_an_output_is_of_a_registry_only_if_the_transaction_gives_it_that_id() {
+    let w = world();
+    let mut tried = 0;
+    for c in apart_cases(&w).into_iter().take(2) {
+        let what = c.what;
+        let (part, _) = thb::sign_apart(c.mk.as_ref(), &only_keys(&[&c.first])).unwrap();
+        let registry = part.tx.outputs.iter().find_map(|o| o.covenant.map(|c| c.covenant_id)).expect("an output under an id");
+        let under: Vec<usize> = (0..part.tx.outputs.len()).filter(|i| part.tx.outputs[*i].covenant.map(|c| c.covenant_id) == Some(registry)).collect();
+        assert!(!under.is_empty());
+        for i in &under {
+            assert_eq!(part.bound(*i), Some(registry), "{what}: output {i} is of the registry");
+            let mut p = part.clone();
+            p.tx.outputs[*i].covenant = Some(kaspa_consensus_core::tx::CovenantBinding { authorizing_input: 0, covenant_id: Hash::from_bytes([0x5A; 32]) });
+            assert_eq!(p.bound(*i), None, "{what}: an id no input holds");
+            for ci in (0..part.entries.len()).filter(|c| part.entries[*c].covenant_id.is_none()) {
+                let mut p = part.clone();
+                p.tx.outputs[*i].covenant = Some(kaspa_consensus_core::tx::CovenantBinding { authorizing_input: ci as u16, covenant_id: registry });
+                assert_eq!(p.bound(*i), None, "{what}: authorized by the plain coin at input {ci}");
+                if part.open.iter().any(|(j, _)| *j == ci) {
+                    p.entries[ci].covenant_id = Some(registry);
+                    assert_eq!(p.bound(*i), None, "{what}: authorized by the open coin at input {ci}, which the file puts under the id");
+                }
+                tried += 1;
+            }
+            tried += 1;
+        }
+    }
+    println!("A9 bound, on the form of both margins: {tried} outputs under an id the transaction does not give: no object of the registry");
+    assert!(tried >= 4);
+}
+
+/// Review T27's A9, `t1b_fixed_f19_a_coin_is_not_signed_as_a_signature_a_script_waits_for`, over a bilateral position's
+/// hand-over signed first by the leaver, the newcomer's coin left to it: a file that lists that coin among the
+/// signatures a script waits for is refused and nothing is signed; as the file should list it, the coin is signed and
+/// the transaction is whole; an input left to a key that is not its coin's is refused.
+#[test]
+fn a9_a_coin_is_not_signed_as_a_signature_a_script_waits_for() {
+    let w = world();
+    let cases = apart_cases(&w);
+    let c = &cases[1];
+    let (part, _) = thb::sign_apart(c.mk.as_ref(), &only_keys(&[&c.first])).unwrap();
+    assert_eq!(part.open.len(), 1, "{}: the newcomer's coin is left to it", c.what);
+    let (ci, key) = part.open[0];
+    assert_eq!(key, xk(&w.n));
+    let mut p = part.clone();
+    p.open.clear();
+    p.tx.inputs[ci].signature_script = [vec![65u8], vec![0xEE; 65]].concat();
+    p.open_sigs.push((ci, 1, key));
+    let r = p.sign_more(&only_keys(&[&w.n]));
+    assert!(r.as_ref().err().is_some_and(|e| e.to_string().contains("is a plain coin, which the file lists among the signatures a script waits for")), "{:?}", r.map(|x| x.open_sigs));
+    let honest = part.sign_more(&only_keys(&[&w.n])).unwrap().finished().unwrap();
+    assert!(kpf_protocol::verify::verify(&honest.tx, &honest.entries).is_ok());
+    let mut q = part.clone();
+    q.open[0].1 = xk(&w.b);
+    assert!(q.sign_more(&only_keys(&[&w.b, &w.n])).is_err(), "an input left to a key that is not its coin's");
+}

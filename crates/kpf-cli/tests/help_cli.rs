@@ -136,7 +136,9 @@ fn the_help_names_every_command_dispatched_and_only_flags_the_parser_takes() {
     let listed: BTreeSet<String> = kpf_cli::COMMANDS.iter().map(|c| c.to_string()).filter(|c| !skip.contains(&c.as_str())).collect();
     let mut wrong: Vec<String> = named.difference(&listed).map(|c| format!("the help names `{c}`, which is not dispatched")).collect();
     wrong.extend(listed.difference(&named).map(|c| format!("`{c}` is dispatched and not in the help")));
-    for (help, form) in [(kpf_cli::HELP, Form::ReserveBacked), (kpf_cli::bilateral_cmds::HELP, Form::Bilateral)] {
+    // (Both parts are run as the live kinds: the 171-byte family's form, which the main part was run as before 7 December
+    // 2026, is refused, `the_171_family_is_refused_in_one_line`.)
+    for (help, form) in [(kpf_cli::HELP, Form::Bilateral), (kpf_cli::bilateral_cmds::HELP, Form::Bilateral)] {
         let mine: Vec<&str> = entries(help, false).into_iter().flat_map(|e| e.commands).map(|c| &*Box::leak(c.into_boxed_str())).collect();
         wrong.extend(hold(help, &mine, Some(form), &[], false, &skip));
     }
@@ -167,4 +169,59 @@ fn no_old_name_of_a_command_is_dispatched() {
         assert!(r.as_ref().is_err_and(|x| x.contains("unknown command")), "`{old}` still answers: {r:?}");
     }
     assert!(kpf_cli::run(&["position".to_string()]).is_err_and(|x| x.contains("needs a verb")));
+}
+
+/// The founder's decision of 7 December 2026: the 171-byte family moved to contracts/legacy/. Each of its own commands,
+/// and every command given a file or a flag of it (here the help's form of it, `FORM_HINT`, in place of a file), answers
+/// one REFUSED line that names contracts/legacy/ and the decision; the live kinds' commands are dispatched as before.
+#[test]
+fn the_171_family_is_refused_in_one_line() {
+    let said = |r: Result<(), String>, what: &str| {
+        let x = r.expect_err(what);
+        assert!(x.starts_with("REFUSED: ") && x.contains("171-byte family") && x.contains("contracts/legacy/") && x.contains("7 December 2026") && !x.contains('\n'), "{what}: {x}");
+    };
+    let run = |w: &[&str]| kpf_cli::run(&w.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(kpf_cli::REFUSED_171.len(), 32);
+    for c in kpf_cli::REFUSED_171 {
+        assert!(!kpf_cli::COMMANDS.contains(c), "`{c}` is in the live list");
+        let words: Vec<&str> = c.split(' ').collect();
+        said(run(&words), c);
+    }
+    // (A file of the family: the form a file is read as, given by the hint.)
+    FORM_HINT.with(|h| h.set(Some(Form::ReserveBacked)));
+    for (c, flag) in [("show", "object"), ("position deposit", "position"), ("position withdraw", "position"), ("position close", "position"), ("position liquidate", "position"), ("position hand-over", "position"), ("position merge", "position"), ("leg net", "position"), ("statement apply", "statement"), ("statement dispute", "statement"), ("statement answer", "statement"), ("statement lapse", "statement"), ("statement void", "statement"), ("statement dismiss", "statement"), ("statement kill", "statement"), ("offer place", "position"), ("offer take", "offer"), ("offer cancel", "offer"), ("key sign", "tx")] {
+        let mut words: Vec<&str> = c.split(' ').collect();
+        words.extend([&*format!("--{flag}").leak(), "no-such-file.json"]);
+        said(run(&words), c);
+    }
+    FORM_HINT.with(|h| h.set(None));
+    // (A flag of the family.)
+    for w in [
+        &["buy", "--reserve", "no-such-file.json", "--market", "m.json", "--units", "1", "--price", "1"][..],
+        &["sell", "--reserve", "no-such-file.json"],
+        &["book", "--reserve", "no-such-file.json", "--dir", ".", "--market", "m.json"],
+        &["book", "--form", "reserve-backed", "--dir", ".", "--market", "m.json"],
+        &["library", "create"],
+        &["reserve", "open", "--market", "m.json", "--held", "10"],
+        &["reserve", "deposit", "--reserve", "no-such-file.json", "--amount", "1"],
+        &["reserve", "withdraw", "--reserve", "no-such-file.json"],
+        &["reserve", "apply-note", "--note", "no-such-file.json", "--reserve", "no-such-file.json"],
+        &["reserve", "back", "--reserve", "no-such-file.json"],
+        &["executor", "run", "--reserve", "no-such-file.json", "--dir", "."],
+        &["price", "write", "--statement", "no-such-file.json"],
+        // (With flags of the family's own that no live command takes: still the one line.)
+        &["buy", "--reserve", "no-such-file.json", "--into", "mine.json", "--pay-max", "5"],
+        &["reserve", "open", "--market1", "m.json", "--lib", "g.json", "--dispute-period", "600"],
+        &["reserve", "apply-note", "--reserve", "no-such-file.json", "--ledger-note", "n.json"],
+        &["reserve", "withdraw", "--reserve", "no-such-file.json", "--prices", "p.json", "--t0", "6500"],
+        &["executor", "run", "--reserve", "no-such-file.json", "--jobs", "all", "--take-max", "5"],
+    ] {
+        said(run(w), &w.join(" "));
+    }
+    // (The live kinds are not refused: a bilateral library is made, an order of tag 32 is placed; here each stops at a
+    // file it is not given.)
+    for w in [&["library", "create", "--form", "bilateral"][..], &["order", "place", "--reserve", "no-such-file.json"]] {
+        let r = run(w);
+        assert!(r.as_ref().is_err_and(|x| !x.contains("171-byte family")), "{}: {r:?}", w.join(" "));
+    }
 }

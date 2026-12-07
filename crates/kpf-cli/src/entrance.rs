@@ -9,6 +9,12 @@ use crate::cmds::R;
 // Every refusal of a direction that is not built has one shape, alike in every form (Part C, item 3): "REFUSED: WHAT
 // is not built (docs/DESIGN-SWITCHES.md, WHERE)", then what to do instead.
 
+/// The one line every command and flag of the 171-byte family answers (the founder's decision of 7 December 2026: three
+/// kinds of position and no more; docs/PRINCIPLES.md). `what` names what was asked.
+pub fn legacy_171(what: &str) -> String {
+    format!("REFUSED: {what} is of the 171-byte family (side A always in the position, side B always behind a reserve), which moved to contracts/legacy/ by the founder's decision of 7 December 2026, ahead of porting its features to the form of 249 bytes. Three kinds of position stand: both margins in the position (183 bytes); one side in the position and one behind its own reserve; both behind their own reserves (249 bytes) (`kpf help`)")
+}
+
 /// What `order place --fee-bps` says of merges and nets before it signs (docs/DESIGN-SWITCHES.md, B.4, and its section
 /// on the net's twin).
 pub(crate) const FEE_NO_NET: &str = "a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and netted by KpfBiNetHoldingFee: signed as a net of no fee, and by the side a fee on balance is paid to where two cancelled legs owe each other one; it keeps the count's flag of a holding fee for good (docs/DESIGN-SWITCHES.md, B.4)";
@@ -172,34 +178,24 @@ pub(crate) fn reserve_name(path: &str) -> String {
     std::path::Path::new(path).file_stem().and_then(|s| s.to_str()).unwrap_or(path).to_string()
 }
 
-/// `book` (A.3): the bilateral orders and offered sides of the folder `--dir` in the market `--market`, and for each
-/// `--reserve FILE` that reserve's offers and bids, on one price axis, each line saying its two switches. `--form
-/// bilateral` or `--form reserve-backed` narrows; `any`, the default, lists both.
+/// `book` (A.3): the orders and offered sides of the folder `--dir` in the market `--market`, of both margins in the
+/// position and of a side behind its own reserve, on one price axis, each line saying its two switches. `--form
+/// bilateral` narrows; `any`, the default, lists every kind. The offers and bids of a reserve of the 171-byte family
+/// (`--reserve FILE`, `--form reserve-backed`) are refused: that family moved to contracts/legacy/ on 7 December 2026.
 pub fn book_cmd(a: &Args) -> R<()> {
     a.only(&["dir", "market", "reserve", "committee", "judge-stake", "price", "price-file", "feed", "now", "form", "node", "daa"])?;
     let form = a.get("form").unwrap_or("any");
-    if !["any", "bilateral", "reserve-backed"].contains(&form) {
-        return Err(format!("--form is any, bilateral or reserve-backed, not `{form}`"));
+    if form == "reserve-backed" || a.has("reserve") {
+        return Err(legacy_171("`book --reserve` or `book --form reserve-backed` (the book of a reserve)"));
     }
-    let reserves = a.all("reserve");
-    if form == "reserve-backed" && reserves.is_empty() {
-        return Err("REFUSED: a reserve-backed book is of a reserve: give --reserve FILE".into());
-    }
-    if form == "bilateral" && !reserves.is_empty() {
-        return Err("--reserve is of a reserve-backed book: not with --form bilateral".into());
+    if !["any", "bilateral"].contains(&form) {
+        return Err(format!("--form is any or bilateral, not `{form}`"));
     }
     let index = crate::reserve_cmds::index_of(a)?;
     let scale = crate::ccmds::market_parts(a.need("market")?)?.3;
     let (mut rows, mut aside): (Vec<BookRow>, Vec<String>) = (vec![], vec![]);
-    if form != "reserve-backed" {
-        crate::bilateral_cmds::book_rows(a, &mut rows, &mut aside)?;
-        crate::either_cmds::book_rows(a, &mut rows, &mut aside)?;
-    }
-    if form != "bilateral" {
-        for r in &reserves {
-            crate::reserve_cmds::book_rows(a, r, &mut rows, &mut aside)?;
-        }
-    }
+    crate::bilateral_cmds::book_rows(a, &mut rows, &mut aside)?;
+    crate::either_cmds::book_rows(a, &mut rows, &mut aside)?;
     let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
     // (How deep each line's object is: settled from `follow::SETTLE_DAA`, at `--daa` or the node's present.)
     let now: Option<u64> = match a.get("now").or_else(|| a.get("daa")) {
@@ -233,9 +229,6 @@ pub fn book_cmd(a: &Args) -> R<()> {
     println!("each line says its two switches: isolated (no reserve, a bilateral position) or the reserve that backs it; no fee, or the fee its taker pays a day");
     println!("each line says how deep its object is: settled at {} DAA deep (a reorganization can still undo what is not; the folder that `registry sync` keeps follows it)", crate::follow::SETTLE_DAA);
     println!("ranked by the price a unit alone: the fee a day, an order's tip and the counter margin it asks are beside it and not in the rank; a bilateral order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over");
-    if form != "bilateral" && reserves.is_empty() {
-        println!("no --reserve: no reserve-backed offer or bid is listed (--reserve FILE, once a reserve)");
-    }
     if let Some(i) = index {
         let (ask, bid) = (rows.iter().filter(|r| r.ask).map(|r| r.unit).min(), rows.iter().filter(|r| !r.ask).map(|r| r.unit).max());
         let said = match (ask, bid) {

@@ -31,8 +31,9 @@ use crate::ocmds::{finish_signed, funding, only, out_dir, rate};
 use crate::tcmds::N;
 
 pub const HELP: &str = "
-A reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md): each side of a position keeps its margin in it, or
-behind a reserve of its own. A reserve is called by the note it cannot pay, never by a price said for all of it.
+A reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md; 249 bytes): each side of a position keeps its margin in
+it, or behind a reserve of its own: one side in the position and one behind its own reserve, or both behind their own.
+A reserve is called by the note it cannot pay, never by a price said for all of it.
   reserve open --form bilateral --market M --held KAS --lib GENESIS-tx.json --anchor F --registry R   a reserve in a
                    bilateral registry (KpfResOpenBilateral); its max delay is the market's and its bond rate
                    --bond-bps (1,000 by default); its dispute period is nothing
@@ -154,6 +155,24 @@ behind a reserve of its own. A reserve is called by the note it cannot pay, neve
 /// The one wording of what this piece does not build.
 pub(crate) fn not_built(what: &str) -> String {
     format!("REFUSED: {what} is not built (docs/DESIGN-RESERVE-EITHER-SIDE.md, 9.7)")
+}
+
+/// The flags of `buy`/`sell --reserve` of this form, held where the file given is no reserve of it (the 171-byte
+/// family's reserve, refused after: `entrance::legacy_171`).
+pub(crate) fn trade_flags(a: &Args) -> R<()> {
+    net_of(a, &["market", "units", "price", "reserve", "dir", "rest", "positions", "coins-only", "anchor", "registry", "registry-unchecked", "lib", "lib-unchecked", "script", "scripts", "dispute-period", "bond-bps", "take", "min-fill", "tip", "expiry", "fee-bps", "force", "market-only", "daa"]).map(|_| ())
+}
+
+/// The flags of a reserve's command of this form, held where the file given is not of this form (the 171-byte family's,
+/// refused after: `entrance::legacy_171`).
+pub(crate) fn reserve_flags(cmd: &str, a: &Args) -> R<()> {
+    let flags: &[&str] = match cmd {
+        "reserve open" => &["form", "market", "held", "lib", "lib-unchecked", "bond-bps", "anchor", "registry", "registry-unchecked", "script"],
+        "reserve deposit" | "reserve withdraw" => &["reserve", "amount", "script"],
+        "reserve apply-note" => &["note", "reserve", "script", "end", "counter"],
+        _ => &["reserve", "script"],
+    };
+    net_of(a, flags).map(|_| ())
 }
 
 /// The kind of this form the file at `path` is of, if it is one.

@@ -6472,6 +6472,8 @@ fn verdicts(m: Option<bool>) -> (bool, bool) {
 /// makes it, of another market, and of other units; and with each of the six numbers of the row off by one. For each
 /// the engine takes exactly the verdict the model gives, and where the model gives none (a chain that does not open
 /// the row) the engine takes neither.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r34_a_rows_answer_is_the_models_for_every_kind_of_leg() {
     let w = ow();
@@ -6639,6 +6641,8 @@ fn step_as_if(x: &Position, kind: i64, side: i64, skip: i64, rows: &[Row], held:
 /// the fee a sompi more and less. The engine takes exactly the model's verdict each time. And the rule itself, in
 /// numbers: a side that takes the most keeps what its options were counted at; a side all of whose legs are options
 /// it holds is liquidated at no price.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r34_an_ends_answer_is_the_models_for_takes_and_legs_that_leave() {
     let w = ow();
@@ -6835,6 +6839,8 @@ fn step_as_if35(x: &Position, kind: i64, side: i64, skip: i64, rows: &[Row], hel
 /// holds no option (a writer) is judged as before. And the holder that was paid its option's gain through a note of
 /// what is owed, the option still standing: its margin is then the pot and what it keeps whole was paid out, it is
 /// below while the option is worth anything, and a step exercises the option.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f57_a_holder_of_an_option_alone_is_not_liquidated_for_what_the_pot_did_not_pay() {
     let w = ow();
@@ -6986,6 +6992,8 @@ fn t1b_fixed_f57_a_holder_of_an_option_alone_is_not_liquidated_for_what_the_pot_
 /// wrong. And where the row of the leg that leaves carries a chain of the stater's making (nobody opens it), in
 /// each of the three ways the chains can then be written another point is wrong and is answered so. So no statement
 /// whose note names another row has all its points right, and none has its wrong points all without an answer.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r35_a_leaving_legs_note_names_the_legs_own_row_or_its_row_is_answered_wrong() {
     let w = ow();
@@ -7093,6 +7101,8 @@ fn row_taken_past_the_model(w: &OW, q: &OLive<Pointed>, tk: &PosWithdraw, at: i6
 /// not asking it; they do now (verified in round 36: the ninth leg is not added and not moved in, the eighth is).
 /// `KpfTLegAdd` still takes the ninth leg built past the model. The row nobody answers stands as it did, for two
 /// parties who sign such legs past the tool.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_open_f58_the_tool_states_on_no_position_whose_sums_do_not_fit_and_adds_no_leg_into_one() {
     use kpf_protocol::cross::MARGIN_MAX;
@@ -7183,6 +7193,8 @@ fn other_terms40(t: XTerms) -> Vec<(&'static str, XTerms)> {
 /// and no other (another committee shown; the id of another committee, of another term or period, the id as it
 /// was in round 39, the seed alone, nothing, another opening's). A reserve of other terms has another id. And what
 /// a user reads off a reserve: its terms and its moving part are arguments of its opening.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r39_a_reserves_id_is_of_its_opening_its_committee_and_its_terms() {
     let w = ow();
@@ -7236,6 +7248,8 @@ fn t1b_r39_a_reserves_id_is_of_its_opening_its_committee_and_its_terms() {
 /// built past it. Another seed or another committee shown is refused. A position of other terms is opened under
 /// the id those terms give, which is no reserve's: a note of it names that id. The lease and the two asks are free.
 /// And a reserve is not opened with a second key.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f64_a_reserve_backed_position_is_opened_only_with_its_reserves_terms_and_periods() {
     let w = ow();
@@ -7315,6 +7329,8 @@ fn t1b_fixed_f64_a_reserve_backed_position_is_opened_only_with_its_reserves_term
 /// the position as it was. On a position whose side A is below its maintenance a withdrawal of nothing is not stated by
 /// the model; but a step of its liquidation that lets a leg of next to nothing leave is right (its fee a sompi or
 /// so) and leaves the leg that matters standing. While any of these stands the position takes no other statement.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r42_a_statement_that_changes_nothing_is_right_and_holds_the_position_for_a_dispute_period() {
     let w = ow();
@@ -7676,6 +7692,8 @@ fn draw_end_as_the_script45(s: &Reserve, d: &Draw, stater_key: &[u8; 32]) -> Opt
 /// the script gives no verdict (F71). (The least 64-bit
 /// number is left out: its eight bytes are read by the engine as nothing; F70.) And the outputs:
 /// a withdrawal whose outcome has another basis or is called has a wrong end.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r45_the_end_of_a_withdrawal_is_the_models_on_random_books() {
     let w = ow();
@@ -7872,6 +7890,8 @@ fn t1b_r45_the_end_of_a_withdrawal_is_the_models_on_random_books() {
 /// than a sompi a short row (under four sompi in all), and the script takes it. Here: a row of 15 parts of a unit
 /// short at a price of 7 a ten of them, a liability of 10.5 sompi counted as 10; the withdrawal of the most is answered
 /// right, and with the liability rounded up it would be a sompi more than the most.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r45_a_short_rows_worth_is_rounded_down_which_is_for_the_owner() {
     let w = ow();
@@ -7902,6 +7922,8 @@ fn t1b_r45_a_short_rows_worth_is_rounded_down_which_is_for_the_owner() {
 /// units of a market the committee prices, and 1,000 units short in a market it does not (an owner's own leg),
 /// the basis as the entries make it: by a withdrawal at true prices nothing can be withdrawn; with the row stated at a sompi
 /// the withdrawal is of all 50, and its end is answered right.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f69_a_withdrawal_whose_price_nobody_answers_costs_its_claimer_the_bond() {
     let w = ow();
@@ -7979,6 +8001,8 @@ fn t1b_fixed_f69_a_withdrawal_whose_price_nobody_answers_costs_its_claimer_the_b
 /// Round 45, item 3. The two numbers of a reserve's moving part are written by nothing that exists: a reserve is not
 /// opened with a basis or called; a note applied to a reserve (a join, a deposit) leaves both as they were, and the
 /// same application with either changed in the reserve that goes on is refused.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r45_nothing_that_exists_writes_a_reserves_basis_or_calls_it() {
     let w = ow();
@@ -8004,6 +8028,8 @@ fn t1b_r45_nothing_that_exists_writes_a_reserves_basis_or_calls_it() {
 /// state is the hash of its bytes, and whoever reads the two numbers back as nothing and writes them as eight
 /// zero bytes has another hash: a tool that keeps numbers and not bytes does not find that reserve, to apply a note
 /// to it or to dispute its withdrawal. (The same is so of side B's margin of a reserve, asked nothing the same way.)
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f70_a_reserve_is_opened_with_eight_zero_bytes_for_its_basis_its_call_and_side_bs_margin() {
     let w = ow();
@@ -8035,6 +8061,8 @@ fn t1b_fixed_f70_a_reserve_is_opened_with_eight_zero_bytes_for_its_basis_its_cal
 /// `Reserve::draw_end_judged` stops at the first thing that is wrong and says wrong. So where the tool says "answer
 /// it wrong", nobody can: the dispute lapses, both bonds back. Here a withdrawal of a sompi more than a reserve holds, its
 /// basis the largest number: the model says wrong, and the engine takes neither answer.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f71_the_model_gives_no_verdict_where_the_script_computes_an_equity_that_does_not_fit() {
     let w = ow();
@@ -8161,6 +8189,8 @@ fn left_taken46(w: &OW, reserve: &OLive<Reserve>, note: &OLive<Left>, at: &[usiz
 /// and notes that are not of the books: a leg of another size, entry, direction or market, the same leg twice, no
 /// leg, seven legs; asked nothing, less than is held, more, and below zero. For each the engine takes the
 /// transaction the script's arithmetic written out gives and no other, and the model says the same.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r46_a_note_that_legs_left_is_applied_as_the_model_says() {
     let w = ow();
@@ -8292,6 +8322,8 @@ fn t1b_r46_a_note_that_legs_left_is_applied_as_the_model_says() {
 /// rest. While the reserve is called: a note that asks something is not applied, one that asks nothing is. The same
 /// leg twice in a note is applied where it is twice in the books and not where it is once. A row is no market's
 /// again when its last leg has left, and not before.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r46_a_note_that_legs_left_is_applied_once_to_the_rows_it_names_and_pays_its_key() {
     let w = ow();
@@ -8391,6 +8423,8 @@ fn t1b_r46_a_note_that_legs_left_is_applied_once_to_the_rows_it_names_and_pays_i
 /// left and no other (the same note again, a sompi more, another key); the key is paid and no other, not a sompi
 /// less; a reserve that holds nothing pays nothing (no transaction); a reserve that is called pays none; a note of
 /// nothing is none.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r46_a_note_of_the_rest_is_paid_once_to_its_key_as_far_as_the_reserve_holds() {
     let w = ow();
@@ -8473,6 +8507,8 @@ fn t1b_r46_a_note_of_the_rest_is_paid_once_to_its_key_as_far_as_the_reserve_hold
 /// note whose legs are in no row of the reserve ends the withdrawal all the same (the script reads only the chain, the
 /// key and the amount from it), while `KpfResApplyLeft.apply` can never apply such a note (a leg in no row is refused).
 /// Nothing writes a kind-6 note today, so this cannot be reached now; it is what stage 3's settlement must not do.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r46_a_withdrawal_is_ended_by_a_note_of_this_reserve_and_the_settlement_must_only_write_appliable_ones() {
     let w = ow();
@@ -8510,6 +8546,8 @@ fn t1b_r46_a_withdrawal_is_ended_by_a_note_of_this_reserve_and_the_settlement_mu
 /// which already landed, so the owner cannot be made to wait for it; the disputer's bond is lost to the owner, not
 /// the owner's to the disputer. The lapse that costs the stater is reached only where no citation of the row's
 /// price can be made, which is F69's row that no committee prices.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r46_a_disputer_of_an_honest_draws_row_loses_its_bond_not_the_owners() {
     let w = ow();
@@ -8637,6 +8675,8 @@ fn random_cov47(w: &OW, r: &mut Rng, kind: i64, most: i64) -> (Vec<XLeg>, Vec<i6
 /// outputs are those the model makes of the changed statement where it makes any (so that an end that is right
 /// with odd sums is asked too), else those of the rule's. For each the engine takes exactly the verdict the model
 /// gives, and neither where the model gives none.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r47_the_end_of_a_reserve_backed_positions_statement_is_the_models_also_where_it_is_malformed() {
     let w = ow();
@@ -8749,6 +8789,8 @@ fn t1b_r47_the_end_of_a_reserve_backed_positions_statement_is_the_models_also_wh
 /// leg shown that does not open the row; what the statement says in the place of the chain where no leg leaves
 /// alone; a point beyond the trace. The engine takes exactly the model's verdict, and neither where it gives none.
 /// And a trace of one row more than the position has legs: the model names the row, and the script answers it wrong.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r47_a_backed_rows_answer_is_the_models_also_where_it_is_malformed() {
     let w = ow();
@@ -8887,6 +8929,8 @@ fn book47(w: &OW, s: &Reserve, i: usize) -> (i64, i64) {
 /// to the books without the legs that left and no others, the basis with them, what the reserve holds less what
 /// was paid or more by what the position paid, as the model and the script's arithmetic written out both say;
 /// while the reserve is called, a note that asks something waits and one that pays or asks nothing is applied.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r47_the_note_a_leaving_of_the_rules_writes_is_applied_where_its_legs_are_booked() {
     let w = ow();
@@ -8970,6 +9014,8 @@ fn t1b_r47_the_note_a_leaving_of_the_rules_writes_is_applied_where_its_legs_are_
 /// loss and at a gain; the note is applied in one transaction; the books are then empty, the basis nothing, the
 /// coins right. And the count of a position is what its opening and its statements make it (the entry of stage
 /// (b) is what will refuse a seventh leg: not built, said in the review).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f72_six_legs_at_most_and_the_note_that_they_left_is_applied_whole() {
     let w = ow();
@@ -8998,6 +9044,8 @@ fn t1b_fixed_f72_six_legs_at_most_and_the_note_that_they_left_is_applied_whole()
 /// step is now of every leg: the reserve is paid the 135, the liquidator the 2.8 the coins have over, the user keeps a
 /// note's least. And with coins of 200 KAS the legs still leave one at a time while the coins pay the rest: two
 /// steps, the reserve paid 90 of 90, and the position then stands with its last leg and coins that pay what it lost.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f73_a_liquidation_takes_one_leg_only_where_the_coins_pay_what_the_legs_that_stay_lost() {
     let w = ow();
@@ -9061,6 +9109,8 @@ fn good47(x: &Position, a: &[i64], floor: bool) -> i64 {
 /// and a leg that gained leaving alone, make it fall by up to a note's least on a small position (F75); and counted
 /// as the numbers model counts (each position good for all its coins), every leg leaving at a loss makes it fall
 /// by up to a note's least (F75).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r47_what_a_reserve_is_good_for_falls_by_no_statement_of_a_reserve_backed_positions_own() {
     let w = ow();
@@ -9161,6 +9211,8 @@ fn t1b_r47_what_a_reserve_is_good_for_falls_by_no_statement_of_a_reserve_backed_
 /// of 40 KAS of worth: with coins of 2.2 KAS no withdrawal leaves it at its maintenance; from 3.4 KAS the most a withdrawal
 /// gives is 1 KAS, a sompi more is wrong at the engine, and the 2.4 KAS that stay pay the whole of a loss of 5.5 %
 /// of the worth (2.2 KAS) where every leg leaves, a note's least staying with the user.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f75_the_coins_of_a_position_count_a_notes_least_less_in_every_test() {
     let w = ow();
@@ -9200,6 +9252,8 @@ fn t1b_fixed_f75_the_coins_of_a_position_count_a_notes_least_less_in_every_test(
 /// and on a reserve; kind 6 and kind 10 with the same bytes; a withdrawal (kind 5) on a reserve-backed position; what is stated a
 /// byte short, a byte long, 47 bytes; a row of 111 bytes. Taken: 48 bytes and no row (its end is answered wrong).
 /// And (round 53) the kinds of the old form, 2 to 4, are stated on a reserve-backed position no more.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r47_the_kinds_of_a_reserve_backed_position_are_stated_on_one_alone_with_their_lengths() {
     let w = ow();
@@ -9265,6 +9319,8 @@ fn t1b_r47_the_kinds_of_a_reserve_backed_position_are_stated_on_one_alone_with_t
 /// with those bytes as its moving part, the outputs as they were (what the scripts would write: they read the
 /// first 171): refused. So the mark in the length is read by them without a line of theirs changed, as the paper
 /// says; were either taken, it would write the position back WITHOUT the mark and with the leg.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r48_no_script_of_today_takes_a_moving_part_of_180_bytes() {
     let w = ow();
@@ -9322,6 +9378,8 @@ fn t1b_r48_no_script_of_today_takes_a_moving_part_of_180_bytes() {
 /// position is opened (engine; both keys sign, which for a position of the owner's own are one party's) with a
 /// count of 58 below nothing and a time far ahead, and with a count of six and no leg. So the six legs of 14.2 are
 /// six only if the opening holds both places to nothing. Passes while the opening takes any numbers there.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_r6_a_reserve_backed_position_is_opened_with_nothing_where_a_position_has_its_asks() {
     let w = ow();
@@ -9376,6 +9434,8 @@ fn aged50(b: &OBuilt, age: i64) -> OBuilt {
 ///    shown wrong); right, where it is right.
 ///  - The settlement: a statement as first stated waits a dispute period; one that stands again and landed before
 ///    6,650 waits one too; one that landed at 6,650 or after is applied at once.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r50_the_life_of_a_statement_a_right_answer_from_anyone_a_late_dispute_dismissed_applied_at_once_after() {
     let w = ow();
@@ -9487,6 +9547,8 @@ fn t1b_r50_the_life_of_a_statement_a_right_answer_from_anyone_a_late_dispute_dis
 ///  - The count is copied, and not held to the legs by the script: a position of one leg that says five is
 ///    stated on all the same, and a leg leaving it alone writes four (the model's `c_check` states on no such
 ///    position; only a test makes one today).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r50_the_count_of_legs_and_the_time_of_a_reserve_backed_position() {
     let w = ow();
@@ -9581,6 +9643,8 @@ fn t1b_r50_the_count_of_legs_and_the_time_of_a_reserve_backed_position() {
 /// note of two, refuses; `KpfResApplyLeftMany` shown one leg of the two (the reserve without that leg written) refuses; a
 /// note of one leg shown to `KpfResApplyLeftMany` refuses (it asks for two to six); and two notes applied in either order
 /// leave the same reserve.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f76_a_note_of_two_to_six_legs_is_applied_whole_and_no_part_of_it() {
     let w = ow();
@@ -9634,6 +9698,8 @@ fn t1b_fixed_f76_a_note_of_two_to_six_legs_is_applied_whole_and_no_part_of_it() 
 /// landed before, ends it as it stands again (`KpfResVoidWithdrawByNote` is shown the statement's max delay as it is: the
 /// mark and the max delay). A dispute of the withdrawal that landed after the last time is dismissed, and lapses
 /// nothing; standing again after the last time the withdrawal is applied at once.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r50_a_withdrawal_under_the_new_life_and_its_guard_on_a_withdrawal_that_stands_again() {
     let w = ow();
@@ -9817,6 +9883,8 @@ fn refused51(b: kpf_protocol::Result<OBuilt>, keys: &KeySet) -> bool {
 /// and no other (a day, a kind, a strike, or a number entered written into the row after: refused, whichever
 /// committee is shown); (3) a row of the leg's key with another scale is not the leg's row, and the leg enters no
 /// empty row beside it (one row a key).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f80_a_leg_enters_a_reserve_of_its_own_committee_and_no_other() {
     let w = ow();
@@ -9914,6 +9982,8 @@ fn t1b_fixed_f80_a_leg_enters_a_reserve_of_its_own_committee_and_no_other() {
 /// keys are one (both signatures are that key's); a sixth leg (the count at five); a leg into the row its market
 /// has. The reserve's time (the place of the expiry) is written as the entry's own (6,700 on a reserve that said
 /// 6,600; round 58: it was the later of the two, and an entry is now a max delay after the last).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r51_what_the_stating_of_an_entry_takes_and_refuses() {
     let w = ow();
@@ -9995,6 +10065,8 @@ fn t1b_r51_what_the_stating_of_an_entry_takes_and_refuses() {
 /// nothing, the row before of another chain, the last row at a price that is not the leg's entry, the leg said
 /// another than the last row's, a chain or a leg that does not open it, a point beyond the trace. The engine takes
 /// the model's verdict, and neither where the model gives none.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r51_the_end_and_the_rows_of_an_entry_are_the_models_on_random_positions() {
     let w = ow();
@@ -10155,6 +10227,8 @@ fn entered51(w: &OW, coins: i64, leg: XLeg) -> (OLive<Statement>, Marked, OLive<
 /// above, a sompi. The note: applied by `KpfResApplyLeft` with its kind (the books as they were); refused with the kind
 /// of a note that legs left, with something asked, and as a note of that kind shown to `KpfResVoidWithdrawByNote`'s place is
 /// another object (its kind is in its hash).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r51_an_entry_that_ended_is_undone_once_and_its_note_is_of_its_own_kind() {
     let w = ow();
@@ -10239,6 +10313,8 @@ fn t1b_r51_an_entry_that_ended_is_undone_once_and_its_note_is_of_its_own_kind() 
 /// one script whose source reads those bytes of a moving part; the stating of an entry and the applying of a note
 /// copy them (run in the tests of each). A withdrawal is not stated before the reserve's time by a false time: one whose
 /// time is after its landing is neither disputed nor applied.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r51_the_time_of_a_reserve_a_withdrawal_is_held_to_and_writes() {
     let w = ow();
@@ -10286,6 +10362,8 @@ fn t1b_r51_the_time_of_a_reserve_a_withdrawal_is_held_to_and_writes() {
 /// copy the rest, as before. With the bond at 1 %: on positions of 5, 10 and 16 KAS the right answer of a disputed
 /// end is written and taken again, from a third key and from the stater (the stater has half; whoever answered,
 /// nothing); from 20 KAS up a quarter each.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f77_a_right_answer_is_written_on_a_small_position_again() {
     let w = ow();
@@ -10317,6 +10395,8 @@ fn t1b_fixed_f77_a_right_answer_is_written_on_a_small_position_again() {
 /// Round 50, F79 (Medium), fixed in round 51: `KpfStmtState.state` refuses an object whose max delay is the mark of a
 /// statement that stands again, or more, or below nothing; so does `KpfBackedOpenLeg` (in the test of what it refuses).
 /// The opening still takes such a position; nothing is stated on it.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f79_nothing_is_stated_on_an_object_whose_lateness_is_the_mark_or_more() {
     let w = ow();
@@ -10365,6 +10445,8 @@ fn draw_end_at52(w: &OW, reserve: &OLive<Reserve>, amount: i64, prices: [i64; 4]
 /// entry itself stands as it stood: it is applied after its period and disputed. And the transaction that ends a
 /// withdraw takes a marked position or the note and no statement (a statement of kind 10, standing or disputed, in the
 /// place of either is another hash; forms 1 and 2 are refused).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f82_an_entry_writes_the_reserves_time_and_no_statement_is_shown_to_end_a_withdrawal() {
     let w = ow();
@@ -10447,6 +10529,8 @@ fn t1b_fixed_f82_an_entry_writes_the_reserves_time_and_no_statement_is_shown_to_
 ///    ended as late into the marked position (not run here for an entry: no builder writes it).
 /// So after the reserve's time an entry that is not final ends a withdraw in two transactions where it was one; each is
 /// anyone's, and the second pays half the withdrawal's bond. Passes while the lapse and the marked position end the withdrawal.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r52_after_the_reserves_time_an_entry_that_is_not_final_ends_a_withdrawal_in_two_transactions() {
     let w = ow();
@@ -10478,6 +10562,8 @@ fn t1b_r52_after_the_reserves_time_an_entry_that_is_not_final_ends_a_withdrawal_
 /// never was; it ends a withdrawal (as a marked position does, until it is undone); anyone undoes it; the note that the
 /// leg did not enter is applied by nothing (the leg is in no row), ends the next withdraw while it stands, and is
 /// spent: the reserve as it is, to the sompi, and no other output under its id.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f81_a_note_of_a_leg_that_never_was_is_spent_and_ends_no_draw_after() {
     let w = ow();
@@ -10552,6 +10638,8 @@ fn gone_leg52(s: &Reserve, n: &Left, k: usize) -> Option<bool> {
 /// is no leg of the books, and `gone_at` is the first such leg. And the one thing it must never do: **no note
 /// that `Reserve::left` applies (to the books as they are, called or not) is spent, whichever leg is named**; each
 /// such note is applied at the engine by `KpfResApplyLeft` or `KpfResApplyLeftMany`.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r52_a_note_is_spent_only_where_a_leg_of_it_is_no_leg_of_the_books_and_never_one_that_is_applied() {
     let w = ow();
@@ -10658,6 +10746,8 @@ fn t1b_r52_a_note_is_spent_only_where_a_leg_of_it_is_no_leg_of_the_books_and_nev
 /// holding what was paid, two legs. Two legs one of which is not in the books: spent naming that one, and not
 /// naming the other. The same leg three times against a row of twice its units: spent, whichever is named. An
 /// object of kind 8 that asks something (no script writes one, and none applies it): spent.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r52_what_the_spending_of_a_note_takes_and_refuses() {
     let w = ow();
@@ -10766,6 +10856,8 @@ fn shown53(w: &OW, b: &OBuilt, made: Option<(usize, [u8; 32])>, old: &[u8], new:
 ///    itself, it refuses;
 ///  - `KpfBackedOpenLeg`: an entry on a position that has a sompi of side B's (made by hand: none exists) is refused.
 /// The statements of kinds 7 to 9 are wrong on such a position still (`KpfBackedAnswerWithdrawClose`), and no such position is made.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f74_a_reserve_backed_position_has_nothing_of_a_second_partys_and_nothing_writes_it_any() {
     let w = ow();
@@ -10848,6 +10940,8 @@ fn t1b_fixed_f74_a_reserve_backed_position_has_nothing_of_a_second_partys_and_no
 /// a reserve-backed position (`KpfStmtState`: the test of round 47 above). Here: the seven scripts are not in the library,
 /// which has 57; a position of 2 KAS that stated at a time of 300,000,400 is added to by its user and, with no
 /// leg, ended; and the scripts whose source reads those two places of a position's moving part are named.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f78_no_script_reads_a_reserve_backed_positions_time_as_coins() {
     let w = ow();
@@ -10893,6 +10987,8 @@ fn t1b_fixed_f78_no_script_reads_a_reserve_backed_positions_time_as_coins() {
 /// was, or the basis and the row as it was, is refused. The entry is applied; the leg leaves at its entry (the
 /// position's time 6,900); the note is applied: no row, a basis of nothing, and an equity of what the reserve holds
 /// (it was 100 KAS more for good). The note applied with the basis left as the entry wrote it is refused.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f68_a_leg_is_in_the_rows_and_in_the_basis_by_one_transaction_and_out_of_both_by_one() {
     let w = ow();
@@ -10937,6 +11033,8 @@ fn t1b_fixed_f68_a_leg_is_in_the_rows_and_in_the_basis_by_one_transaction_and_ou
 /// value, and without); the coins in the state and not in the value; a sompi more in the state. A note of such a
 /// leg that asks something, or nothing, leaves the reserve as it is, and written as if it held what is asked it is
 /// refused.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f84_what_a_spent_note_held_for_the_reserve_is_the_reserves() {
     let w = ow();
@@ -11002,6 +11100,8 @@ fn t1b_fixed_f84_what_a_spent_note_held_for_the_reserve_is_the_reserves() {
 /// has its end answered right by `KpfStmtAnswerClose`: the branches for 171 bytes are still in the scripts (F85). Nothing
 /// writes such an object: `KpfStmtState` and `KpfBackedOpenLeg` are the scripts that write a statement, and neither
 /// writes one of these.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r53_the_kinds_of_the_old_form_are_stated_on_no_reserve_backed_position_and_kind_6_is_disputed_nowhere() {
     let w = ow();
@@ -11085,6 +11185,8 @@ fn t1b_r53_the_kinds_of_the_old_form_are_stated_on_no_reserve_backed_position_an
 ///  - `KpfResApplyLeft.rest` and `KpfResVoidLeft` shown the old form's object in the place of their note: refused.
 ///  - `KpfBackedDeposit`, `KpfBackedAnswerWithdrawClose` and `KpfBackedOpenLeg` (typed for 171 bytes) are shown the same position without its reserve,
 ///    its object and its 138 bytes: refused (each control, the 171 bytes pushed again, passes).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r53_no_script_takes_a_note_of_the_old_form_and_none_of_a_reserve_backed_position_takes_138_bytes() {
     let w = ow();
@@ -11161,6 +11263,8 @@ fn t1b_r53_no_script_takes_a_note_of_the_old_form_and_none_of_a_reserve_backed_p
 }
 
 /// Round 53, item d: the seven scripts that changed, in bytes, as the library holds them.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r53_the_sizes_of_the_seven_scripts_that_changed() {
     let sizes: Vec<(&str, usize)> = ["KpfStmtState", "KpfStmtDisputePoint", "KpfBackedOpen", "KpfBackedDeposit", "KpfBackedCloseEmpty", "KpfResVoidWithdrawByNote", "KpfResVoidLeft"].iter().map(|n| (*n, kpf_protocol::thin_artifacts::kit().script(n).unwrap().len())).collect();
@@ -11200,6 +11304,8 @@ fn t1b_r53_the_sizes_of_the_seven_scripts_that_changed() {
 /// exactly `min(what it says, what it holds)` more, in state and in value. Refused: the reserve written with what
 /// the note says where it holds less, and with a sompi less than the note holds for it. Also a note of two legs
 /// (`KpfResApplyLeftMany`) and a called reserve. Such a note still ends a withdrawal while it stands, and now anyone clears it.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f86_a_note_gives_its_reserve_what_it_holds_and_is_cleared_by_anyone_for_nothing() {
     let w = ow();
@@ -11376,6 +11482,8 @@ fn call_points_taken_t5(w: &OW, reserve: &OLive<Reserve>, st: &Statement, t: &kp
 /// carrier beside what the reserve holds; rows of the largest numbers (no verdict). Then 150 random reserves, each
 /// with the call as the rule would write it and with one thing changed. The engine takes the verdict of the
 /// arithmetic written out, and neither where it has none; the model says the same.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_the_end_of_a_call_is_the_models_at_the_edges_and_on_random_reserves() {
     let w = ow();
@@ -11529,6 +11637,8 @@ fn short54(w: &OW, held: i64, bond_bps: i64) -> OLive<Reserve> {
 /// reserve's carrier. Disputed at its end and answered right: the call stands again, and the disputer's bond is
 /// lost (a quarter to the caller, a quarter to whoever answered). A call that is not the rule's, disputed and
 /// answered wrong: the reserve again, the disputer's bond back, half the caller's to whoever answered.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_the_bond_of_a_call_and_who_has_what_where_it_ends() {
     let w = ow();
@@ -11760,6 +11870,8 @@ fn young_as_the_script_t7(a: &Position, call: &Called) -> Option<i64> {
 /// least and what the position pays; the user, the other stater and the disputer have exactly what the arithmetic
 /// says; and what is left is whoever steps's (the fee, and every payment under 0.2 KAS). Then one thing changed:
 /// the user a sompi less, the note a sompi less, the note asking a sompi more: refused.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_a_liquidation_under_a_call_is_the_models_on_random_positions() {
     let w = ow();
@@ -11917,6 +12029,8 @@ fn t1b_r54_a_liquidation_under_a_call_is_the_models_on_random_positions() {
 /// before the call's time (taken at the call's time itself); the position marked (its 180 bytes).
 /// Taken, and to be known: a statement that landed BEFORE the call's time and is disputed after it is liquidated
 /// over as one that landed after (the script reads the time of the object it spends: F90).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_what_a_liquidation_under_a_call_takes_and_refuses() {
     let w = ow();
@@ -12088,6 +12202,8 @@ fn owing54(w: &OW, held: i64, owed: i64) -> OLive<Reserve> {
 /// what is held, each claim is paid no more than it asks, and (review T6, docs 17.8c) each is paid its part of
 /// what the reserve held at first whatever was paid before it (it was: a claim paid later is paid at no lower a
 /// share), a part below a note's least waiting; what is owed stands.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_a_claims_share_is_the_models_at_the_edges_of_the_units_and_the_claims_together_take_no_more_than_is_held() {
     let w = ow();
@@ -12260,6 +12376,8 @@ fn t1b_r54_a_claims_share_is_the_models_at_the_edges_of_the_units_and_the_claims
 ///  - A's claim of 50 is paid 50 * 44.9 / 70 = 32.07 KAS, the other its 12.83; nothing is owed; the call ends:
 ///    the reserve is not called and its output has the call's coins again.
 /// (Round 54 found that the order of showing decided who was paid, F94; the note is counted when written now.)
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_the_whole_way_of_a_call_and_what_the_order_of_claims_does() {
     let w = ow();
@@ -12376,6 +12494,8 @@ fn t1b_r54_the_whole_way_of_a_call_and_what_the_order_of_claims_does() {
 /// Then the marked position is undone by `KpfBackedCancelLeg` (the keeper's fee to whoever undoes it), and the note that
 /// the leg did not enter is applied by `KpfResApplyLeft` to the CALLED reserve: the leg is out of its books, what it owes
 /// and its call as they were.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_an_entry_under_a_call_is_ended_undone_and_its_leg_taken_out_of_the_called_reserves_books() {
     let w = ow();
@@ -12471,6 +12591,8 @@ fn t1b_r54_an_entry_under_a_call_is_ended_undone_and_its_leg_taken_out_of_the_ca
 /// (`KpfResAnswerWithdraw`); a second call of it has a wrong end (`KpfResAnswerCall`). A withdrawal stated on it is ended by a note
 /// (`KpfResVoidWithdrawByNote`) into the reserve as it was. A statement on it has a bond of its rate of what it holds AND what it
 /// owes (the place of a position's second margin): the model's, and `KpfStmtState`'s.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_a_called_reserve_keeps_what_it_owes_and_its_call_under_every_script_that_takes_it() {
     let w = ow();
@@ -12530,6 +12652,8 @@ fn t1b_r54_a_called_reserve_keeps_what_it_owes_and_its_call_under_every_script_t
 /// of a call at the smallest that is: a position of a note's least and one leg, and of six legs; a claim of a
 /// sompi, of 1,000 sompi, of 0.01 KAS, paid in full. Each is written by its builder and taken; its size, and the
 /// storage mass of its outputs against a block's 500,000.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transactions() {
     let w = ow();
@@ -12600,6 +12724,8 @@ fn t1b_r54_the_sizes_of_the_calls_scripts_and_what_a_block_takes_of_its_transact
 /// another: the step ends it, and neither has its bond; whoever liquidated has 0.3 KAS of them. (The user's own
 /// bond is paid with its coins, in one output: the user has it where the two together are 0.2 KAS.) Passes while
 /// the two bonds are not paid.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r55_f92_a_bond_under_the_least_payment_is_whoever_liquidates_as_the_paper_now_says() {
     let w = ow();
@@ -12631,6 +12757,8 @@ fn t1b_r55_f92_a_bond_under_the_least_payment_is_whoever_liquidates_as_the_paper
 /// period), and F93 says who is paid to make it: nobody. Here: long 10 units from 10; the call at 12 (a gain of
 /// 20 KAS); the price 15 a hundred blocks later; the user's leaving at 15, applied: a note asking 48.5 KAS, and a
 /// claim of 48.5 KAS on the called reserve. Passes while the leaving is applied and counted.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_finding_f95_under_a_call_a_user_leaves_at_a_later_price_by_its_own_statement_unless_it_is_liquidated_within_a_period() {
     let w = ow();
@@ -12694,6 +12822,8 @@ fn second_at55(b: &OBuilt) -> usize {
 /// legs. A marked position ends it, and the note that its leg did not enter (the controls); refused: an object of
 /// 180 bytes with the mark whose fixed part is 32 bytes nobody opens, the marked position shown with another
 /// leg, another chain before it, other terms; the note shown with another leg.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f87_what_ends_a_withdrawal_is_opened_and_an_object_nobody_opens_ends_none() {
     let w = ow();
@@ -12773,6 +12903,8 @@ fn t1b_fixed_f87_what_ends_a_withdrawal_is_opened_and_an_object_nobody_opens_end
 /// note's least, which whoever steps adds; the user has nothing. The note is applied to the called reserve, which
 /// holds 30 KAS more and has no row; a claim on it is then paid. And at the edges of what the output holds: a
 /// sompi, the loss less a sompi, the loss, the loss and a note's least, and that and the fee.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f89_a_position_that_holds_less_than_it_must_pay_is_liquidated_for_what_it_holds() {
     let w = ow();
@@ -12831,6 +12963,8 @@ fn stated55(w: &OW, x: &Position, kind: i64, t0: i64, again: bool) -> Statement 
 /// or ends it, exactly where the rule says; where the rule says no, the transaction of the nearest case that is
 /// taken, with the statement's own time and its object put in, is refused. Round 54's case is one of them: a
 /// statement of before the call, disputed after it, stands.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f90_a_statement_is_of_the_calls_time_by_its_own_time_or_by_its_landing_while_it_stands_as_stated() {
     let w = ow();
@@ -12921,6 +13055,8 @@ fn t1b_fixed_f90_a_statement_is_of_the_calls_time_by_its_own_time_or_by_its_land
 /// says the largest number less five: no overflow (the note is applied, the reserve as its output's coins say). And
 /// a reserve whose terms say a keeper's fee above a hundredth of the largest number: its call has the reserve's own
 /// bond (no cap, the floor), by the model and by `KpfStmtState` (stated at the engine; a sompi less is not).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f91_the_models_sums_saturate_and_a_reserve_of_any_fee_is_called() {
     let w = ow();
@@ -12961,6 +13097,8 @@ fn t1b_fixed_f91_the_models_sums_saturate_and_a_reserve_of_any_fee_is_called() {
 /// transaction costs (0.087 KAS here) where the position has it; where the position has a note's least and no more
 /// it is the poorer by its transaction's fee and the copy's alone. The user has its coins less the note's least
 /// and the fee: the note's least is whoever applies the note's, or whoever pays the rest of it.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f93_whoever_liquidates_adds_nothing_and_has_the_fee_where_the_position_has_it() {
     let w = ow();
@@ -13016,6 +13154,8 @@ fn t1b_fixed_f93_whoever_liquidates_adds_nothing_and_has_the_fee_where_the_posit
 /// than the note is paid) is paid by nothing: `KpfResApplyLeft.rest` refuses where it would pay more than is owed, and
 /// `KpfResCallPay.pay` where the note is of more than is owed (engine, both). And the count where a note is
 /// applied: what is asked and not paid is owed, called or not; paid in part, what is owed falls by what is paid.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f94_a_note_of_the_rest_is_counted_when_it_is_written_and_the_order_of_payment_decides_nothing() {
     let w = ow();
@@ -13104,6 +13244,8 @@ fn t1b_fixed_f94_a_note_of_the_rest_is_counted_when_it_is_written_and_the_order_
 /// counted and the fee less in coins and in value; the note holds a note's least; the storage mass of the two
 /// outputs is within a block's. Refused: the position a sompi poorer than the fee, in value and in state. What it
 /// leaves whoever undoes it is printed: the fee, less the note's least it adds and its transaction's cost.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f83_the_undoing_of_an_entry_is_written_and_taken_at_the_smallest_position() {
     let w = ow();
@@ -13149,6 +13291,8 @@ fn t1b_fixed_f83_the_undoing_of_an_entry_is_written_and_taken_at_the_smallest_po
 /// committee's price of its own time), it stands again, and it is applied; its note is a claim at that price and
 /// not at the call's. Standing, the same statement is liquidated over (the control). Passes while the disputed and
 /// the standing-again forms are not liquidated.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_finding_f97_a_statement_of_the_block_before_the_call_that_its_own_key_disputes_is_not_liquidated() {
     let w = ow();
@@ -13187,6 +13331,8 @@ fn t1b_finding_f97_a_statement_of_the_block_before_the_call_that_its_own_key_dis
 /// (1.3 KAS at 1 %), and is ended by the IOU. A call of it, where it is due, is right, and the
 /// reserve called owes what it owed. The note is paid by `KpfResApplyLeft.rest`: 30 KAS to its key, nothing owed. The same
 /// transaction with what is owed written a sompi more, or as it was, is refused.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r55_a_reserve_that_owes_and_is_not_called_takes_an_entry_a_top_up_a_withdrawal_and_a_call_and_pays_its_note() {
     let w = ow();
@@ -13233,6 +13379,8 @@ fn t1b_r55_a_reserve_that_owes_and_is_not_called_takes_an_entry_a_top_up_a_withd
 }
 
 /// Round 55, item 8: the scripts that changed this round, in bytes.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r55_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -13274,6 +13422,8 @@ fn age_told56(b: &OBuilt) -> i64 {
 ///    reserve called it is paid by the call's script alone;
 ///  - and where a made-up note of 30 KAS is paid first (it takes the count: the theft of the premise), the real
 ///    one is then of more than is owed, and anyone spends it for nothing: its holder has nothing.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f96_a_note_of_the_rest_its_reserve_does_not_owe_ends_no_draw_and_is_spent_for_nothing() {
     let w = ow();
@@ -13347,6 +13497,8 @@ fn t1b_fixed_f96_a_note_of_the_rest_its_reserve_does_not_owe_ends_no_draw_and_is
 /// kind 6, by their sources; `KpfStmtAnswerWithdraw` and `KpfStmtAnswerClose` take a moving part of 138 bytes alone (the test of
 /// round 53 above runs the objects made by hand on a reserve-backed position: their ends are answered by neither
 /// verdict now); `KpfBackedCloseEmpty` writes no output under the id. The five, in bytes, and what they were.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f85_nothing_of_the_old_form_is_left_in_the_five_scripts() {
     let (mut notes, mut sixes, mut backed): (Vec<(String, String)>, Vec<&str>, Vec<&str>) = (vec![], vec![], vec![]);
@@ -13394,6 +13546,8 @@ fn t1b_fixed_f85_nothing_of_the_old_form_is_left_in_the_five_scripts() {
 /// as by the leaver's (the model, and the end of a withdrawal at the engine); a step of it is anyone's; and under a
 /// call (the hand-over is not shown the reserve, and is taken whether the reserve is called or not) the call's step
 /// pays the key that now holds it, and the note is that key's.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r56_a_hand_over_takes_two_signatures_and_a_lateness_and_changes_one_key() {
     let w = ow();
@@ -13500,6 +13654,8 @@ fn t1b_r56_a_hand_over_takes_two_signatures_and_a_lateness_and_changes_one_key()
 /// order, holding a sompi less; the reserve written holding more, or a sompi less in value; a called reserve in the
 /// reserve's place, a reserve of another id, a position, a statement; the user's signature missing; told a block
 /// below the max delay, or any of the three objects a block younger than told.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r56_a_join_takes_two_positions_equal_but_for_legs_coins_and_time_and_the_reserve_as_it_is() {
     let w = ow();
@@ -13608,6 +13764,8 @@ fn t1b_r56_a_join_takes_two_positions_equal_but_for_legs_coins_and_time_and_the_
 ///    it for any two positions, a max delay ahead of a call that everybody sees coming.
 ///  - N4: the note of the joined position asks the net with no band, where apart the gain alone would have been
 ///    paid its gain less the band by a leaving (not under a call: under a call there is no band either way).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r56_a_join_before_a_call_sets_a_loss_off_against_a_gain_and_what_the_others_are_paid() {
     let w = ow();
@@ -13662,6 +13820,8 @@ fn t1b_r56_a_join_before_a_call_sets_a_loss_off_against_a_gain_and_what_the_othe
 
 /// Round 56, items 6 and 7: what a block takes of a hand-over and of the largest join, and the scripts that are
 /// new or changed, in bytes.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r56_what_a_block_takes_of_a_hand_over_and_a_join_and_the_sizes_of_the_scripts() {
     let w = ow();
@@ -13736,6 +13896,8 @@ fn spent57(sgs: &[&OSigned], ks: &[[u8; 32]]) -> i64 {
 ///    another reserve of that owner put in the same way it is taken (the control of the writing).
 ///  - After a join by a user's key alone (its positions have the owner's second key) the owner adds at no age.
 ///  - A position whose second key is the reserve's holder is opened with that key's signature and not without.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f101_a_reserve_is_added_to_and_drawn_at_no_age_and_a_join_asks_the_reserves_owner() {
     let w = ow();
@@ -13828,6 +13990,8 @@ fn t1b_fixed_f101_a_reserve_is_added_to_and_drawn_at_no_age_and_a_join_asks_the_
 /// is its price, which this test prints and holds to half a KAS and more a round.
 /// An honest withdraw of 0.5 KAS on a reserve of 3 KAS with no leg: stated with a bond of 1 KAS (twice the withdrawal),
 /// applied after its dispute period; the owner has the withdrawal and its bond, less two fees.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r57_what_the_owners_round_of_a_withdrawal_costs_at_no_age_and_a_honest_small_draw() {
     let w = ow();
@@ -13893,6 +14057,8 @@ fn t1b_r57_what_the_owners_round_of_a_withdrawal_costs_at_no_age_and_a_honest_sm
 ///    a transaction (F102: half of 0.2 KAS is an output).
 ///  - Round 58: an entry asks no age any more (round 57's was the root of F103); its time is held to the
 ///    reserve's, which the tests of round 58 run.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f100_a_reserve_backed_positions_statements_and_an_entry_have_a_floor() {
     let w = ow();
@@ -13990,6 +14156,8 @@ fn t1b_fixed_f100_a_reserve_backed_positions_statements_and_an_entry_have_a_floo
 ///    (form 2): the step is taken, and the stater's and the disputer's bonds of 0.2 KAS each are paid back in
 ///    full (a bond is never under the least payment now: the case of F92, a bond that whoever steps keeps, is
 ///    not made by `KpfStmtState` or `KpfBackedOpenLeg` any more; the script's arithmetic written out says the same).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r57_a_bond_above_a_positions_coins_is_posted_and_comes_back_at_the_end_and_under_a_call() {
     let w = ow();
@@ -14043,6 +14211,8 @@ fn t1b_r57_a_bond_above_a_positions_coins_is_posted_and_comes_back_at_the_end_an
 }
 
 /// Round 57, item 7: the scripts that changed, in bytes, and what they were (the manifest of the commit before).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r57_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -14106,6 +14276,8 @@ fn stated_late58(w: &OW, obj: &OLive<Statement>, ender: &Keypair, n: u8) -> OBui
 /// leaver adds nothing for 99 blocks. A position that landed a block ago, handed over: the taker adds nothing
 /// to it for 99 blocks (F106 below). A join of positions that say 6,200 and 6,450: the one says 6,450, and
 /// written with the earlier it is refused.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f104_an_addition_and_a_hand_over_show_an_input_that_landed_at_the_positions_time() {
     let w = ow();
@@ -14253,6 +14425,8 @@ fn t1b_fixed_f104_an_addition_and_a_hand_over_show_an_input_that_landed_at_the_p
 ///  - The count of round 57 again, one entry or one join always waiting, notes applied at random at 0 to 5 a
 ///    max delay over 2,000 max delays: entries taken a max delay (a note takes the reserve's output of its block,
 ///    and the entry the next), and joins (the age, as it was).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f103_an_entry_is_a_lateness_after_the_last_by_its_time_and_a_join_still_waits() {
     let w = ow();
@@ -14343,6 +14517,8 @@ fn t1b_fixed_f103_an_entry_is_a_lateness_after_the_last_by_its_time_and_a_join_s
 }
 
 /// Round 58, item 6: the scripts that changed, in bytes, and what they were (the manifest of the commit before).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -14375,6 +14551,8 @@ fn t1b_r58_the_sizes_of_the_scripts_that_changed() {
 ///    no transaction a block takes (review T31-5; no script asks a bond below 0.2 KAS).
 ///  - A statement in its time is not ended: of a time 6,500, landed at 6,500, 6,550, 6,600: refused; landed at
 ///    6,499 or 6,601 (a block beyond the max delay): ended, and its stater has lost the bond.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f105_a_statement_out_of_its_time_costs_half_its_bond_whoever_ends_it() {
     let w = ow();
@@ -14495,6 +14673,8 @@ fn t1b_fixed_f105_a_statement_out_of_its_time_costs_half_its_bond_whoever_ends_i
 ///  - **An entry sent late** (docs 14.3: the user signs last and lands it; review 49, R5). A user's entry of
 ///    6,500, signed by both, sent by the owner so that it lands at 6,601: out of its time. The owner ends it and
 ///    has half the user's bond; undoes it and has the keeper's fee out of the user's coins.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r59_an_entry_shows_an_input_that_landed_at_its_time_and_what_an_owner_still_does() {
     let w = ow();
@@ -14606,6 +14786,8 @@ fn split_end_taken59(w: &OW, pos: &OLive<Position>, st: &Statement, s: &CSaid) -
 /// stated (`KpfStmtState`, kind 12), disputed at its end, and answered: the engine takes the model's verdict and
 /// not the other, every case. Then, on a case that is right: the same statement with either output a sompi more
 /// or less, the two outputs the other way round, the new position without its flag: each has a wrong end.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r59_the_end_of_a_split_is_the_models_on_random_positions() {
     let w = ow();
@@ -14718,6 +14900,8 @@ fn t1b_r59_the_end_of_a_split_is_the_models_on_random_positions() {
 ///    one stated before it is not (the builder), and is applied as any.
 ///  - **What a split before a call does** (the model's steps at the call's prices, 12 and 14 for both markets):
 ///    what the user has back and asks, the one position against the two.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r59_what_a_split_writes_and_the_life_of_the_two_positions() {
     let w = ow();
@@ -14813,6 +14997,8 @@ fn t1b_r59_what_a_split_writes_and_the_life_of_the_two_positions() {
 }
 
 /// Round 59, item 7: the scripts that changed, in bytes, and what they were (the manifest of the commit before).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -14869,6 +15055,8 @@ fn end_taken60(w: &OW, pos: &OLive<Position>, st: &Statement, s: &CSaid, name: &
 /// at its end and answered both ways: the engine takes the model's verdict and not the other. The row of the leg
 /// marked, disputed, is answered as `c_row_judged_of` says, with the rows as they are and with the new entry said
 /// a tick off. On a right case: the same statement with the position or the note written otherwise has a wrong end.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r60_the_end_and_the_row_of_a_mark_are_the_models_on_random_positions() {
     let w = ow();
@@ -14994,6 +15182,8 @@ fn t1b_r60_the_end_and_the_row_of_a_mark_are_the_models_on_random_positions() {
 ///    is then no step's at the tolerance against it.
 ///  - **Under a call** (the model's step at the call's price): what the user is asked and has back with the leg
 ///    marked before the call, the note of the mark counted as a claim, against the leg not marked.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r60_what_a_user_has_by_marks_against_the_leaving_alone() {
     let w = ow();
@@ -15107,6 +15297,8 @@ fn t1b_r60_what_a_user_has_by_marks_against_the_leaving_alone() {
 ///    both orders: the same reserve and the same coins paid (the model).
 ///  - By the sources: no script but `KpfBackedAnswerMark` and `KpfResApplyMark` writes or opens a note of kind 13.
 ///  - Under a call: a mark stated at the call's time is ended by the call's step; one stated before it is not.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r60_the_note_of_a_mark_is_applied_whatever_the_books_hold_and_moves_no_equity() {
     let w = ow();
@@ -15221,6 +15413,8 @@ fn t1b_r60_the_note_of_a_mark_is_applied_whatever_the_books_hold_and_moves_no_eq
 }
 
 /// Round 60, item 9: the scripts that changed, in bytes, and what they were (the manifest of the commit before).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -15246,6 +15440,8 @@ fn t1b_r60_the_sizes_of_the_scripts_that_changed() {
 ///  - a note to another reserve: refused;
 ///  - a disputed withdraw is ended the same way;
 ///  - a note of a leg that is in no position (the reserve would apply it: round 60) ends a withdrawal too.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f108_a_note_of_a_mark_that_is_not_applied_ends_a_withdrawal() {
     let w = ow();
@@ -15288,6 +15484,8 @@ fn t1b_fixed_f108_a_note_of_a_mark_that_is_not_applied_ends_a_withdrawal() {
 }
 
 /// Round 61: `KpfResVoidWithdrawByNote`, in bytes, and what it was.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r61_the_size_of_the_script_that_changed() {
     assert_eq!((kpf_protocol::thin_artifacts::kit().script("KpfResVoidWithdrawByNote").unwrap().len(), kpf_protocol::thin_artifacts::SCRIPTS.len()), (1_742, if cfg!(feature = "legacy") { 101 } else { 75 }), "(it was 1,406; 1,700 before the claim of four numbers: review T6)");
@@ -15351,6 +15549,8 @@ fn trace62(x: &Position, kind: i64, prices: &[i64], skip: i64, amount: i64) -> O
 /// ways: the engine takes the model's verdict and not the other. So: a token leg that stays is a right row; a
 /// token leg named by kinds 8, 9, 12, 13 a wrong one; a futures leg named by 14 or 15 a wrong one; a discount
 /// outside 0 to 10,000 a wrong one.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r62_the_rows_of_a_position_with_token_legs_are_the_models() {
     let w = ow();
@@ -15408,6 +15608,8 @@ fn t1b_r62_the_rows_of_a_position_with_token_legs_are_the_models() {
 ///    with a token leg of a discount of 100 %, which counts one sompi;
 ///  - tokens sold (15): at the least the rule allows (the leg's worth less the liquidation fee's rate) it is
 ///    the rule's, a sompi under it is not.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r62_the_ends_with_token_legs_take_what_the_models_rule_allows() {
     let w = ow();
@@ -15515,6 +15717,8 @@ fn t1b_r62_the_ends_with_token_legs_take_what_the_models_rule_allows() {
 ///    stater's, its bond back. At the least a sale pays and not a sompi under; not of a position that owes
 ///    nothing; not before the position's time. The note applied to the reserve, called or not. The ticket written
 ///    to another key: answered wrong. Not applied: ended after a max delay and a dispute period.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r62_tokens_leave_and_are_sold_and_where_what_is_paid_goes() {
     let w = ow();
@@ -15584,6 +15788,8 @@ fn t1b_r62_tokens_leave_and_are_sold_and_where_what_is_paid_goes() {
 }
 
 /// Round 62, item 8: the scripts that changed, in bytes, and what they were (the manifest of the commit before).
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -15611,6 +15817,8 @@ fn t1b_r62_the_sizes_of_the_scripts_that_changed() {
 ///  - **The call's step on a position that holds a token leg**, with a note's least of coins and with 5 KAS:
 ///    three outputs under the id; the position that goes on (its token leg, what it owes); the bytes and the
 ///    masses of the transaction.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r64_a_liquidation_makes_a_position_owe_and_what_a_position_that_owes_does() {
     let w = ow();
@@ -15720,6 +15928,8 @@ fn t1b_r64_a_liquidation_makes_a_position_owe_and_what_a_position_that_owes_does
 }
 
 /// Round 64: the scripts that changed, in bytes.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
     let kit = kpf_protocol::thin_artifacts::kit();
@@ -15745,6 +15955,8 @@ fn t1b_r64_the_sizes_of_the_scripts_that_changed() {
 ///    1.2 and 5 KAS of coins, and with 5 KAS owing 2 already: what is paid, what the position that goes on has and
 ///    owes, what its output holds (a KAS or more), what whoever steps has after it (below nothing: what it put
 ///    in), and the storage mass.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_fixed_f112_f113_a_gain_is_set_against_what_is_owed_and_the_position_that_goes_on_holds_a_kas() {
     let w = ow();
@@ -15815,6 +16027,8 @@ use kpf_protocol::kob::TokenState;
 ///    another id than the vault says (an object of the same state under an id of an attacker's own); a ticket of
 ///    another key than the one paid; a ticket of another leg.
 ///  - What each transaction is in bytes and in storage mass, and what whoever pays the ticket has after it.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r66_a_deposit_and_a_vaults_payment_written_otherwise_are_refused() {
     let w = ow();
@@ -15925,6 +16139,8 @@ fn t1b_r66_a_deposit_and_a_vaults_payment_written_otherwise_are_refused() {
 /// (`slotOf`) holds its state to nothing.
 /// **At the engine**: a real vault (a deposit's, with its id) put in the place of the position in an addition of
 /// coins, a hand-over and a payment of what is owed, each otherwise the builder's own transaction: refused.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn t1b_r67_no_script_but_the_vaults_payment_takes_an_input_whose_state_is_a_vaults() {
     let mut table: Vec<(String, Vec<String>)> = vec![];
@@ -16011,6 +16227,8 @@ fn t1b_r67_no_script_but_the_vaults_payment_takes_an_input_whose_state_is_a_vaul
 /// The last phase (docs 15.22, 17.8e): `KpfResCallCloseOneLeg` is `KpfResCallClose` for a position of one leg, the loop of six
 /// written once. Where a reserve is called every position under it is liquidated; a step's transaction is so many
 /// bytes less.
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn last_phase_the_script_that_steps_one_leg_under_a_call_is_two_fifths_of_the_other() {
     let k = kpf_protocol::thin_artifacts::kit();

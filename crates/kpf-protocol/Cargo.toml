@@ -85,42 +85,62 @@ path = "tests/auditT1_solvency.rs"
 [[test]]
 name = "auditT13_rows"
 path = "tests/auditT13_rows.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT15_options"
 path = "tests/auditT15_options.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT17_dated_rows"
 path = "tests/auditT17_dated_rows.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT18_option_entry"
 path = "tests/auditT18_option_entry.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT2_vault"
 path = "tests/auditT2_vault.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT3_legtime"
 path = "tests/auditT3_legtime.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT5_trace"
 path = "tests/auditT5_trace.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT6_claims"
 path = "tests/auditT6_claims.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT7_second"
 path = "tests/auditT7_second.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT9_keys"
 path = "tests/auditT9_keys.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "bond_model"
@@ -169,22 +189,32 @@ required-features = ["legacy"]
 [[test]]
 name = "crow_model"
 path = "tests/crow_model.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "fee_model"
 path = "tests/fee_model.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "holding_model"
 path = "tests/holding_model.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "holding_engine"
 path = "tests/holding_engine.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT38_resfee"
 path = "tests/auditT38_resfee.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "research_position_rows"
@@ -238,10 +268,14 @@ path = "tests/thin_expiry.rs"
 [[test]]
 name = "thin_rows"
 path = "tests/thin_rows.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "thin_withdraw"
 path = "tests/thin_withdraw.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "thin_fees"
@@ -262,6 +296,8 @@ path = "tests/thin_notes.rs"
 [[test]]
 name = "thin_option"
 path = "tests/thin_option.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "thin_proof"
@@ -271,14 +307,20 @@ required-features = ["legacy"]
 [[test]]
 name = "auditT19_options_call_day"
 path = "tests/auditT19_options_call_day.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT20_offer"
 path = "tests/auditT20_offer.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT21_book"
 path = "tests/auditT21_book.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT23_rate"
@@ -287,26 +329,39 @@ path = "tests/auditT23_rate.rs"
 [[test]]
 name = "auditT23_step1"
 path = "tests/auditT23_step1.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT23_notes"
 path = "tests/auditT23_notes.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT24_match"
 path = "tests/auditT24_match.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT25_matchpart"
 path = "tests/auditT25_matchpart.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT27_open"
 path = "tests/auditT27_open.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026; its three tests of `sign_apart` are on the
+# form of both margins in auditT29_bilateral.rs.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT30_statements"
 path = "tests/auditT30_statements.rs"
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+required-features = ["legacy"]
 
 [[test]]
 name = "auditT31_step1"

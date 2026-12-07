@@ -1,5 +1,8 @@
 # One bond behind many positions: a claim that matures, sold to whoever fronts it (on paper; a model)
 
+> The 171-byte family this page describes as live (side A always in the position, side B always behind a reserve) moved
+> to `contracts/legacy/` on 7 December 2026 by the founder's decision; nothing of it is live (`docs/PRINCIPLES.md`).
+
 > The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 Status: written after the decisions of 3 December 2026 (`DESIGN-WHOLE.md`, "Decided"), to answer the founder's

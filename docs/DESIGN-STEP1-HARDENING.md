@@ -1,5 +1,8 @@
 # Step 1 of the whole design, as built
 
+> The library of 75 and the reserve-backed positions this page builds on are the 171-byte family's, which moved to
+> `contracts/legacy/` on 7 December 2026 by the founder's decision; the statement scripts it changed stay live.
+
 > The review sections of this document are records: their names are of their day. See `docs/NAMING-AUDIT.md` section 2 (and `docs/GLOSSARY.md`) for today's.
 
 `docs/DESIGN-WHOLE.md`, Part 5 and its last two sections (the last reading's corrected first step; the founder's

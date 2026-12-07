@@ -644,6 +644,11 @@ pub(crate) fn sync_read(a: &Args) -> R<std::collections::BTreeSet<String>> {
     if crate::bsync::is_bilateral(a)? {
         return crate::bsync::sync_read(a);
     }
+    // (The registry of the default library is the 171-byte family's, moved to contracts/legacy/ on 7 December 2026: no
+    // reader follows it. The feature `legacy` keeps its reading for that family's tests.)
+    if !cfg!(feature = "legacy") {
+        return Err(crate::entrance::legacy_171("`registry sync` of a registry of the default library"));
+    }
     if a.has("market") {
         return Err("--market is of a bilateral registry's folder (the terms of its orders): a reserve-backed registry's folder takes --market1".into());
     }

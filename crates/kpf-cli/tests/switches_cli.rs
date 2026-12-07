@@ -10,6 +10,10 @@
 //! on the reserve-backed commands: the least this side is paid. A reserve-backed `buy` with no `--fee-bps` shows the
 //! row that charges and takes none
 //! (review SW-14). The one `book` lists both forms, each line with its two switches.
+//!
+//! The reserve-backed form is the 171-byte family's, moved to contracts/legacy/ on 7 December 2026: its tests, and its
+//! part of the world, are of the feature `legacy`; the bilateral ones run in every build.
+#![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -126,6 +130,8 @@ fn a_bilateral_buy_takes_an_offered_side_first_where_it_is_better() {
     assert!(out.contains("an offered side is taken only where its maintenance is judged at the feed's reading (--feed-log FILE)") && out.contains("bought 5 unit(s) at 8.5 KAS a unit") && !out.contains("the offered long for 3 KAS (the gift 1 KAS) is taken"), "{out}");
 }
 
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn a_reserve_backed_buy_with_no_fee_and_a_negative_fee_refused() {
     let mut h = H::new("nofee");
@@ -161,6 +167,8 @@ fn a_reserve_backed_buy_with_no_fee_and_a_negative_fee_refused() {
     assert!(err.contains("above 50 basis points a day"), "{err}");
 }
 
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn a_reserve_backed_buy_takes_a_leg_that_charges_only_when_told_the_most_it_pays() {
     let mut h = H::new("fee");
@@ -188,6 +196,8 @@ fn a_reserve_backed_buy_takes_a_leg_that_charges_only_when_told_the_most_it_pays
     assert!(err.contains("an order that closes (--position) hands its leg over"), "{err}");
 }
 
+// (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
+#[cfg(feature = "legacy")]
 #[test]
 fn the_one_book_lists_both_forms_with_their_switches() {
     let mut h = H::new("book");
@@ -281,36 +291,42 @@ impl World {
                 order_at_10 = to;
             }
         }
-        // The reserve-backed form: a library of 75, a registry, a reserve of 50 KAS and a position of 20.
-        let (lib, _) = h.build(&funder, &["library", "create", "--copies", "1"]);
-        let lib_genesis = tx_file(&lib);
-        let (rd, _) = h.build(&funder, &["registry", "create", "--lib", &lib_genesis, "--copies", "3"]);
-        let (registry, anchors) = (tx_file(&rd), h.objs(&rd, "anchor", 33_060));
-        let script = |h: &H, name: &str| h.obj(&lib, &format!("script-{name}"), 33_050);
-        let (dd, out) = h.build(&exec, &["reserve", "open", "--lib", &lib_genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfResOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
-        let reserve0 = h.obj(&dd, "reserve", 33_100);
-        let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the reserve's seed").to_string();
-        let (dd, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfBackedOpen"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
-        let position0 = h.obj(&dd, "reserve-backed position", 33_110);
-        // Ten units long from 10, with a fee or none; applied; offered at 13 a unit (what the leg owes counted to NOW).
-        let mut open = vec!["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--key", &exec];
-        let open_script = script(h, "KpfBackedOpenLeg");
-        open.extend(["--script", &open_script]);
-        if let Some(f) = fee {
-            open.extend(["--fee-bps", f]);
-        }
-        let (dd, out) = h.build_at(&me, 33_155, &open);
-        assert!(out.contains(if fee.is_some() { "THE CELL: a reserve, a holding fee" } else { "THE CELL: a reserve, no fee" }), "{out}");
-        let (entry, reserve) = (h.obj(&dd, "statement", 33_160), h.obj(&dd, "reserve", 33_160));
-        let (dd, _) = h.build(&exec, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfStmtApply"), "--daa", "33300"]);
-        let position1 = h.obj(&dd, "reserve-backed position", 33_310);
-        let (dd, _) = h.build_at(&me, 50_000, &["offer", "place", "--position", &position1, "--unit-price", "13", "--now", NOW, "--script", &script(h, "KpfOfferPlace")]);
-        let (offered, note) = (h.obj(&dd, "reserve-backed position", 50_010), h.obj(&dd, "offer", 50_010));
-        let book = h.p("board");
-        std::fs::create_dir_all(&book).unwrap();
-        std::fs::copy(&offered, format!("{book}/offered.json")).unwrap();
-        std::fs::copy(&note, format!("{book}/note.json")).unwrap();
-        World { market, bi_lib, bi_registry, bi_anchor: bi_anchors[3].clone(), orders, order_at_10, lib, registry, anchor: anchors[2].clone(), me, exec, seed, reserve0, position0, reserve, offered, book }
+        // The reserve-backed form (a library of 75, a registry, a reserve of 50 KAS and a position of 20): of the 171-byte
+        // family, moved to contracts/legacy/ on 7 December 2026, and built with the feature `legacy` alone, as its tests are.
+        let (lib, registry, anchor, seed, reserve0, position0, reserve, offered, book) = if !cfg!(feature = "legacy") {
+            Default::default()
+        } else {
+            let (lib, _) = h.build(&funder, &["library", "create", "--copies", "1"]);
+            let lib_genesis = tx_file(&lib);
+            let (rd, _) = h.build(&funder, &["registry", "create", "--lib", &lib_genesis, "--copies", "3"]);
+            let (registry, anchors) = (tx_file(&rd), h.objs(&rd, "anchor", 33_060));
+            let script = |h: &H, name: &str| h.obj(&lib, &format!("script-{name}"), 33_050);
+            let (dd, out) = h.build(&exec, &["reserve", "open", "--lib", &lib_genesis, "--anchor", &anchors[0], "--script", &script(h, "KpfResOpen"), "--registry", &registry, "--market1", &market, "--held", "50", "--dispute-period", "600"]);
+            let reserve0 = h.obj(&dd, "reserve", 33_100);
+            let seed = out.split("seed ").nth(1).and_then(|s| s.get(..64)).expect("the reserve's seed").to_string();
+            let (dd, _) = h.build(&me, &["position", "open", "--reserve", &reserve0, "--anchor", &anchors[1], "--script", &script(h, "KpfBackedOpen"), "--registry", &registry, "--seed", &seed, "--market1", &market, "--key", &exec, "--a", &me, "--b", &exec, "--a-margin", "20", "--dispute-period", "600"]);
+            let position0 = h.obj(&dd, "reserve-backed position", 33_110);
+            // Ten units long from 10, with a fee or none; applied; offered at 13 a unit (what the leg owes counted to NOW).
+            let mut open = vec!["leg", "open", "--position", &position0, "--reserve", &reserve0, "--seed", &seed, "--market", &market, "--direction", "long", "--units", "10", "--price", "10", "--more", "5", "--t0", "33150", "--key", &exec];
+            let open_script = script(h, "KpfBackedOpenLeg");
+            open.extend(["--script", &open_script]);
+            if let Some(f) = fee {
+                open.extend(["--fee-bps", f]);
+            }
+            let (dd, out) = h.build_at(&me, 33_155, &open);
+            assert!(out.contains(if fee.is_some() { "THE CELL: a reserve, a holding fee" } else { "THE CELL: a reserve, no fee" }), "{out}");
+            let (entry, reserve) = (h.obj(&dd, "statement", 33_160), h.obj(&dd, "reserve", 33_160));
+            let (dd, _) = h.build(&exec, &["statement", "apply", "--statement", &entry, "--script", &script(h, "KpfStmtApply"), "--daa", "33300"]);
+            let position1 = h.obj(&dd, "reserve-backed position", 33_310);
+            let (dd, _) = h.build_at(&me, 50_000, &["offer", "place", "--position", &position1, "--unit-price", "13", "--now", NOW, "--script", &script(h, "KpfOfferPlace")]);
+            let (offered, note) = (h.obj(&dd, "reserve-backed position", 50_010), h.obj(&dd, "offer", 50_010));
+            let book = h.p("board");
+            std::fs::create_dir_all(&book).unwrap();
+            std::fs::copy(&offered, format!("{book}/offered.json")).unwrap();
+            std::fs::copy(&note, format!("{book}/note.json")).unwrap();
+            (lib, registry, anchors[2].clone(), seed, reserve0, position0, reserve, offered, book)
+        };
+        World { market, bi_lib, bi_registry, bi_anchor: bi_anchors[3].clone(), orders, order_at_10, lib, registry, anchor, me, exec, seed, reserve0, position0, reserve, offered, book }
     }
 }
 

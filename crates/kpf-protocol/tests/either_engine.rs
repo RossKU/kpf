@@ -922,20 +922,66 @@ fn sizes_and_masses() {
 }
 
 /// No built script changes: the default library's and the bilateral family's pinned manifests are the main line's
-/// these ten were merged with (their digests), and none of their scripts is among the ten.
+/// these ten were merged with (their digests), and none of their scripts is among the ten. (The default library's
+/// manifest lost the 171 family's fifty-seven on 7 December 2026: they are pinned in contracts/legacy/artifacts/backed/,
+/// whose manifest is pinned here too, each artifact as it was.)
 #[test]
 fn built_scripts_unchanged() {
     use sha2::{Digest, Sha256};
     let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
     assert_eq!(hex(kpf_protocol::thin_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), DEFAULT_MANIFEST);
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
+    assert_eq!(hex(kpf_protocol::backed_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BACKED_MANIFEST);
     for n in kpf_protocol::either_artifacts::EITHER {
         assert!(!kpf_protocol::thin_artifacts::SCRIPTS.contains(&n) && !kpf_protocol::bilateral_artifacts::BILATERAL.contains(&n));
     }
 }
 
-// (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.)
-const DEFAULT_MANIFEST: &str = "16e2d87a5ca404b96cd95dfcd597ebcadaf4483ffa18446bf7f786cb0e645b90";
+/// The library of the live forms (`library create --form bilateral`) and its registry, byte for byte as they were
+/// before the 171 family moved to `contracts/legacy/` (7 December 2026; docs/DESIGN-RESERVE-SOUND.md, "As built, the
+/// 171 family to legacy"): the two manifests of the 183 and 249 forms, the scripts its genesis writes in their order
+/// (the 75 written before the bilateral family's, the 171 family's among them, and the nineteen), the genesis of one
+/// copy each at 11 KAS (its id and its mass) and a registry of four anchors of it.
+#[test]
+fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
+    use sha2::{Digest, Sha256};
+    let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
+    assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
+    let names = tb::bilateral_lib_names();
+    assert_eq!(names.len(), 122);
+    let first: Vec<u8> = names[..94].iter().flat_map(|n| code_of(n).expect("a script of the library").to_vec()).collect();
+    let all: Vec<u8> = names.iter().flat_map(|n| code_of(n).expect("a script of the library").to_vec()).collect();
+    let (f, keys) = (kp(9), {
+        let mut k = KeySet::new();
+        k.add_keypair(kp(9));
+        k
+    });
+    let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
+    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let gs = ok("the library's genesis", &g, &keys);
+    let rfunds = vec![fund_at(xk(&f), 2, 6_000)];
+    let (r, _) = tb::bilateral_registry_genesis(&lib, 4, 5 * KAS as u64, Payer { funds: &rfunds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a registry");
+    let rs = ok("the registry's genesis", &r, &keys);
+    let said = (hex(&first), hex(&all), gs.tx.id().to_string(), gs.mass.size, gs.mass.storage, rs.tx.id().to_string());
+    println!("the library of the live forms: {said:?}");
+    assert_eq!(said, (LIB_94.to_string(), LIB_122.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
+}
+
+// (Taken at 68559d9, before the 171 family moved; the move changes none of them.)
+const EITHER_MANIFEST: &str = "80ded36f751b2aa98b928f742cacc52771fbe5127b28ab7ab32595573a27f1da";
+const LIB_94: &str = "f85c4f86f9ebb9e05a8689eee7c7b0268be66108aee958edaa3a06c336f4a7ea";
+const LIB_122: &str = "d03f12dbccc7ca070c4caab8ae513974f083b07ceb24711074e4a7c7464617b8";
+const LIB_GENESIS: &str = "ce1ec76d0ac6a77f6887ddb4a8ba412d489712ee618ee1220b8c4d1f67bd7298";
+const LIB_GENESIS_SIZE: u64 = 11_663;
+const LIB_GENESIS_STORAGE: u64 = 476_328;
+const REGISTRY_GENESIS: &str = "15d017f8275febf79605d0cbc8a957e093c057d1ef151009651a304be06008e2";
+
+// (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
+// The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
+// manifest is the second line here.)
+const DEFAULT_MANIFEST: &str = "40f188d601ac7a689c838248bff8f264a8400844b1e0ef83ca5b92fce25755eb";
+const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e8d16fc3f5e95488";
 const BILATERAL_MANIFEST: &str = "261e59ce8cd3e2cedbc925a999c121303bd1995c51e05d5a3e678f4637bc3857";
 
 // ---------------------------------------------------------------- an addition, and a close by both
