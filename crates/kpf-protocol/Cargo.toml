@@ -578,3 +578,7 @@ path = "tests/auditIR14_exit.rs"
 [[test]]
 name = "auditM2_fee_mark"
 path = "tests/auditM2_fee_mark.rs"
+
+[[test]]
+name = "auditIR15_fee_mark"
+path = "tests/auditIR15_fee_mark.rs"
