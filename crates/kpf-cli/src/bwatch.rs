@@ -1930,6 +1930,24 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             state.parts.push((h, tk.side, tk.cut(), until));
         }
     }
+    // (The same on the 249 form, docs/DESIGN-PORTS-LIVE.md "As built, parts on the 249 form (P2)": a part of a side
+    // behind its reserve, where the other side is in the position and watched; the position it writes is the one the
+    // part names, read once applied.)
+    for en in &watched {
+        let BilateralObj::Either(EitherObj::Statement { on, st, said, .. }) = &en.l.obj else { continue };
+        let Some(tk) = PosWithdraw::read(said).filter(|tk| tk.cut() != 0 && st.kind == KIND_POSITION_WITHDRAW) else { continue };
+        let other = 3 - tk.side;
+        if on.behind(other) || w.me.contains(&st.stater_key) || !on.x.key_of(other).is_some_and(|k| w.me.contains(&k)) {
+            continue;
+        }
+        let Some(m) = on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held) else { continue };
+        let h = to_hex(&m.next.hash());
+        if !state.parts.iter().any(|(a, _, _, _)| *a == h) {
+            let x = &m.next.x;
+            let until = x.time_of(tk.side).unwrap_or(st.t0).max(st.t0) + 2 * (x.t.late_daa + 2 * x.dispute_period);
+            state.parts.push((h, tk.side, tk.cut(), until));
+        }
+    }
     let watch = w.jobs.contains(&"watch");
     let keep = w.jobs.contains(&"keep");
     // (Review T35-9: what the round judged WRONG, by the statement's hash, and what was done of it. Duty 5 applies none
@@ -2228,10 +2246,18 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     if !state.parts.is_empty() {
         let mut done: Vec<String> = vec![];
         for en in &watched {
-            let BilateralObj::Position(x) = &en.l.obj else { continue };
-            let h = to_hex(&x.hash());
+            let (h, either_pos) = match &en.l.obj {
+                BilateralObj::Position(x) => (to_hex(&x.hash()), None),
+                BilateralObj::Either(EitherObj::Position(p)) => (to_hex(&p.hash()), Some(p)),
+                _ => continue,
+            };
             let Some(rec) = state.parts.iter().find(|(a, _, _, _)| *a == h).cloned() else { continue };
-            match part_surplus(w, en, x, rec.1, rec.2, now) {
+            let done_now = match (either_pos, &en.l.obj) {
+                (Some(p), _) => either::part_surplus(w, en, p, &all, rec.1, rec.2, now),
+                (None, BilateralObj::Position(x)) => part_surplus(w, en, x, rec.1, rec.2, now),
+                _ => continue,
+            };
+            match done_now {
                 Ok(Some(said)) => {
                     if !said.is_empty() {
                         println!("{said}");

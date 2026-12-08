@@ -5,8 +5,9 @@
 //! - `a_part_by_position_withdraw_and_position_exit`: `position withdraw --cut N` and `position exit --units N` state
 //!   the same part, told before it is signed what is taken out, the floor on what stays, the counter margins scaled and
 //!   which tickets end; `--amount 0` takes nothing out; `statement apply` writes the position with the leg cut.
-//! - `the_refusals`: a cut of all the units, of none, beyond what is above the floor, of a position with a side behind a
-//!   reserve (P2 not built), `--cut` of a close, and `--units` beside another way out.
+//! - `the_refusals`: a cut of all the units, of none, beyond what is above the floor, `--cut` of a close, `--units`
+//!   beside another way out, and a flag of this form's given for a position with a side behind a reserve (whose parts,
+//!   P2, `parts_behind_cli.rs` tests).
 //! - `the_loop_applies_a_part_and_disputes_a_lied_one`: A's own loop applies its part once it stood; B's loop judges a
 //!   part at a lied price (10.5 where the feed reads 10) WRONG at its price and sends its dispute (review IR16-6).
 //! - `a_part_of_side_b_and_what_it_freed_of_a`: a part of side B's (review IR16-6), whose tool and apply say what a
@@ -141,8 +142,8 @@ fn a_part_by_position_withdraw_and_position_exit() {
 }
 
 /// What is refused before anything is signed: a cut of all 10 units (a close), of none, an amount above what is above the
-/// floor on what stays, `--cut` of a close, `--units` beside another way out, a part of a position with a side behind a
-/// reserve (P2), by either command.
+/// floor on what stays, `--cut` of a close, `--units` beside another way out; of a position with a side behind a reserve
+/// (P2, built: `parts_behind_cli.rs`), a flag of the 183 form.
 #[test]
 fn the_refusals() {
     let mut h = H::new("p1-refused");
@@ -170,10 +171,10 @@ fn the_refusals() {
     let err = h.refused(&a, &["position", "exit", "--position", &pos, "--side", "a", "--units", "4", "--stop", "9"]);
     assert!(err.contains("one way out at a time") && err.contains("--units (a part)"), "{err}");
     let (p249, r2) = facing(&mut h, &lib, &market, &b, &a, &funder, "300");
-    let err = h.refused(&a, &["position", "exit", "--position", &p249, "--side", "a", "--units", "4", "--price", "10.2", "--t0", "31000", "--reserve", &r2]);
-    assert!(err.contains("not built: a part of a position of one side in the position and one behind its own reserve") && err.contains("P2"), "{err}");
-    let err = h.refused(&a, &["position", "withdraw", "--position", &p249, "--side", "a", "--cut", "4", "--price", "10.2", "--t0", "31000", "--reserve", &r2]);
-    assert!(err.contains("a part (`--cut`) of a position with a side behind a reserve") && err.contains("P2"), "{err}");
+    let err = h.refused(&a, &["position", "exit", "--position", &p249, "--side", "a", "--units", "4", "--price", "10.2", "--t0", "31000", "--force", "--reserve", &r2]);
+    assert!(err.contains("--force is of a position with both margins in it"), "{err}");
+    let err = h.refused(&a, &["position", "exit", "--position", &pos, "--side", "a", "--units", "4", "--price", "10.2", "--t0", "31000", "--force", "--reserve", &r2, "--script", &st]);
+    assert!(err.contains("--reserve is of a position with a side behind a reserve"), "{err}");
 }
 
 /// The loop (`executor run`): A's own loop applies A's part once it stood; B's loop judges a part of A's at a lied price
