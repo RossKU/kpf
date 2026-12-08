@@ -445,6 +445,14 @@ take-profit of half) is not in this step: the note's `xn` would need the units.
   reserve is called the part is given back and the side closes whole (anyone's close of a called reserve's side, as
   built).
 - **Rounding.** The counter margins scale up (in the asker's favour); units stay whole.
+- **A part's least, and a side behind's parts at will** (review IR19-3; "As built, the corrections of review IR19").
+  Every part ends the other side's exit ticket once applied and holds the position for its statement's life (about 600
+  DAA of every 2,601 of the stater's time, 23 %), the class EXIT-ONE 2.2 (D) accepts. A side behind takes nothing out
+  and is never liquidated, so as built it could part one base unit at the entry with nothing moved, at will, for 0.0359
+  KAS a round. Now a part cuts at least the least, as a mark settles at least the least gain: the tolerance's share of
+  the leg (u at least n g / 10,000) and a piece worth 0.2 KAS at the price stated. A side that ends the other's ticket
+  by parts cuts its own leg by 0.5 % (at a tolerance of 50 basis points) or more each time: after a day of rounds at
+  most 19 % of it is left. The other side's loop places its ticket again each time.
 
 ### 3.5 Economics
 
@@ -717,7 +725,12 @@ ticket). A ticket binds its side's `hu`, the position's fixed part and the side'
 Each side's loop places its own ticket again at the levels it keeps (`DIR/exits.json`) once it reads the position after
 the part: a new fixed part is a new side in the loop's count, so this is a placement, not one of the three renewals in a
 row. As with any withdrawal of the counterparty's (2.2 (D)), the other side ends a user's ticket by a part at the cost
-of a statement and its bond, once per 2,601 DAA of its own time.
+of a statement and its bond, once per 2,601 DAA of its own time, and (since review IR19-3) of cutting its own leg by at
+least the least each time: the tolerance's share of the leg and a piece worth 0.2 KAS. A side behind its reserve, which
+takes nothing out and is never liquidated, can do the same on the 249 form, at the same cost and the same least ("As
+built, the corrections of review IR19", IR19-3). The part pays the other side its margin on the cut units at the apply
+(IR19-2), so the other side states nothing for it and its own close and ticket are never held back beyond the part's
+statement's life.
 
 **Safety, as built (3.4), on the 183 form** (c, the model in `auditP1_part.rs`, and again with BigInt from the rules in
 `node`): A long 10 at 10 against B, 10 KAS each, the truth 10, the bond 2 KAS. The highest price at which B is not below
@@ -1148,7 +1161,9 @@ stater's lied close: a close frees the whole leg, a part u/n of it. Disputed as 
 counterparty's loop disputes it, `the_loop_applies_disputes_and_withdraws_what_a_part_freed`).
 
 **Telescoping** (m, every cell): a part of u at x then a close at x' against a close alone at x', on two positions alike;
-every reserve ends with no row, basis or floor, and holds what the close alone leaves it, less (or more) exactly what its
+every reserve ends with no row or floor and, in round numbers, no basis (with numbers that round a short's reserve
+keeps a sompi of basis a piece and a sompi a close, high and never low, which its owner's withdrawal takes once no row
+keeps a unit: review IR19-4), and holds what the close alone leaves it, less (or more) exactly what its
 side would have gained on the u cut units from x to x' (the leg's arithmetic, rounded down each); at the part's price the
 same to the sompi; a fee leg by exactly the cut units' fee from the part to the close, each statement rounding up.
 
@@ -1281,3 +1296,258 @@ least copy, which stays **7 KAS**; the library written before, 12,011 bytes and 
 6. **Bytes**: +2,058 over the four scripts, every statement of the form 452 bytes longer (about 0.0009 KAS at the relay
    floor). Recommended: keep; the alternative, the piece leaving by a note of kind 33 applied later by the built payer,
    costs a second transaction a part and a payer's spend of every reserve behind, and the stack did not ask for it.
+
+## As built, the corrections of review IR19
+
+Branch `par/ir19`, over `cd56b8e` (review IR19 on `293b0cf`, parts on the 249 form). The review
+(docs/audit/REVIEW-IR19-parts-249.md) found two medium and three low; each is closed below. Six scripts changed
+(`KpfBiStateBehind`, `KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawBehind`, `KpfResWithdrawBilateral` on the 249 form;
+`KpfBiState`, `KpfBiAnswerWithdraw` on the 183 form), the model (`bilateral.rs`, `either.rs`, `thin.rs`'s outputs), the
+builders, the tool (`position withdraw`, `position exit --units`, `position mark --cut`, `statement apply`), the loop
+(`bwatch.rs`, `bwatch_either.rs`: IR16-2's withdrawal removed) and the tests. No node was used. Where this section and
+the sections above differ, this section is the fact. Marks on numbers as at the top of this page.
+
+### IR19-1 (medium): only a part shows the leg
+
+**The rule.** `KpfBiStateBehind` takes the form of the terms and the leg (201 bytes, 219 with a holding fee) of a part
+alone, a statement of kind 2 whose `said` cuts (108..116 not nothing); every other statement, a plain mark, a close, a
+liquidation, an exit, is shown the terms and the root (122 bytes), as before P2. So the note of an end is never written
+with a leg's first 32 bytes for its root. `KpfBiState` (183) needed nothing: its ends write payments, not notes.
+
+**Numbers** (m, `auditIR19_part_behind.rs`, `ir19_1_a_close_with_its_leg_for_a_form_is_refused`; the review's book: A
+long 10 at 10 with 10 KAS, B short behind R of 100 KAS, the truth 12). B's close as the builder writes it: taken. The
+same close shown the leg, with its honest note or with the note whose root is the leg's first 32 bytes: refused (as
+built the second was taken and its note no payer took: A's 20 KAS never paid, R's keep 9,999,900 KAS for good). A's own
+close and A's plain mark shown the leg: refused. A's part shown the leg: taken; shown the root: refused. 25 bytes (m:
+the script compiled without the two `require`s in the form's branch, which are read where the length is not 122, is 25
+bytes shorter).
+
+### IR19-2 (medium): the part pays the other side its margin on the cut units
+
+**What was wrong.** IR16-2 restored the break-even of the stater's next false close after a part (the part scales the
+counter margins, the floor of every bond, and not the other side's margin) by the other side's own loop withdrawing what
+the part freed. That withdrawal is a statement of the side's own key: it writes the side's own time `t0 + 2,601`, before
+which neither its close nor its exit ticket is taken, and the counterparty, parting again first each time, kept the side
+locked out (the review: about 22 hours for about 11 KAS).
+
+**The options weighed** (c; two books: the 183 book of IR16, A long 10 at 10 against B with 10 KAS each, the asks 5 KAS;
+the review's 249 book, A long 10 at 10 in the position with 30 KAS against B behind W, A's ask of B 5 KAS; the part A's
+of 9 of 10 units on the 183 form, taking out all above its floor, and B's of 9 of 10 on the 249 form; the break-even of
+the stater's next false close, taking the other side's margin, against its bond at 10 %):
+
+| Option | 183 book | 249 book | The side's own exit | Built? |
+|---|---|---|---|---|
+| before the part | 0.833 | 0.968 | | |
+| as built by P2, no withdrawal | 0.980 | 0.993 | | |
+| IR16-2's withdrawal (as built) | 0.833 | 0.938 | held 2,601 DAA after each withdrawal; a counterparty parting in steps keeps it held | removed |
+| (a) no withdrawal while the side holds a ticket | 0.980 with a ticket | 0.993 with a ticket | free; a side that withdraws by hand is held as before | no |
+| (b) withdraw only where what it frees is worth more than the lock | 0.833 or 0.980 by the threshold | 0.938 or 0.993 | held where the threshold is passed; the counterparty chooses when to part, and what a stop misses in 2,601 DAA (260 s) is the price's move, which no threshold of the freed margin bounds | no |
+| (c) the stater's bond floored at the counter margin before the cut, written into the position | 0.833 | 0.968 | free | no: see below |
+| **(d) the part pays the other side its margin on the cut units** | **0.833** | **0.938** | **free: the side states nothing** | **yes** |
+
+(c) needs a number the other side cannot raise by adding margin, kept from before the cut. On the 249 form, where the
+stater is behind, the counter margin asked of it is its bond's floor alone, so its own part could leave it unscaled with
+no new number; but on the 183 form it is also the stater's floor, which a part must scale for the stater to take its
+margin out, and the 183 moving part has no free byte (the prices promised at 139 and 148 are written by the matches and
+bound by an offer's note): a new number there moves the layout of every script of the form. It would also be two rules,
+one a form. (d) is one rule on both forms and moves no layout; and a part is a close of u units: a close pays each side
+its whole margin, a part pays the side that did not part its margin on the units that leave, the stater choosing its own
+amount as before. The side's margin a unit is what it was; nothing of the side's is stated, so its time is only raised
+by 2 at the apply (D, as any mark of the other side's raises it) and its close and its ticket's next placement are free
+from the apply on.
+
+**The rule, as built.** Where the side that did not state keeps its margin in the position, a part scales that margin as
+it scales the counter margins: the side keeps `cut_scaled(m, n, u)`, `ceil(m (n - u) / n)` (P1's split above 2^31
+units), m its margin after the part's gain at the stated price; the rest, `f = m - cut_scaled(m, n, u)`, leaves the
+position and is paid to that side's key when the part is applied, where it is 0.1 KAS or more; below that it stays in
+its margin. On the 183 form (`KpfBiState` writes it, `KpfBiAnswerWithdraw` answers it, `KpfStmtApply` pays it as any
+entry) `f` is the statement's last entry, after the stater's amount, and no more than keeps the position at a note's
+least (0.2 KAS, which `KpfBiState` asks of the position as it goes on); the position holds the amount and `f` less. On
+the 249 form it is a payment only where the stater is behind and the other side in the position (cell b): a second entry
+of the mark's outputs after flag 3 (flag 1, the side's key, `f`), which `KpfBiApplyWithdrawBehind` pays at the output
+before the stater's when it applies the part, and not where it gives the part back; the reserves are not touched by it.
+In cell (a) the other side is behind (its reserve's floor fell by the piece's), in cell (c) both are. The model:
+`part_paid`, `part_paid_within` and `Bilateral::part_pays` (`bilateral.rs`), `Marked::paid` and `Outs::mark_paying`
+(`either.rs`, `thin.rs`); every reader of a part's position after (`after_of`, `mark_next_cut`: `statement apply`, the
+loop, the Indexer) writes the side's margin less `f`.
+
+**The loop.** IR16-2's job (the `parts` record of the loop's state and `part_surplus` on both forms) is removed: the
+part does it. A state file that holds `parts` is read as before; the record is not kept again. The tool tells before a
+part is signed what stays of the other side's margin and what is paid to its key (`THE OTHER SIDE'S MARGIN (review
+IR19-2)`), and `statement apply` what was paid.
+
+**Numbers** (m; `ir19_2_a_part_pays_the_other_side_and_spends_none_of_its_time`, and on the 183 form
+`auditIR16_part.rs`, `ir16_2_the_part_pays_the_other_side_what_it_freed`):
+
+| 249 book, at the engine | A's margin | B's false close stakes | Break-even | A's own close |
+|---|---|---|---|---|
+| before | 30 | 1 KAS | 0.968 | |
+| B parts 1 unit at 6,500; applied from 7,110, A's key paid 3 KAS | 27 | 0.9 KAS | 0.968 | taken at 7,200 (as built: refused until 9,900, then held again to 12,501) |
+| B parts again at 9,200 (its own time come); A's key paid 3 KAS | 24 | 0.8 KAS | 0.968 | taken at the next grid time after the apply |
+
+| 183 book, at the engine | B's margin | A's false close stakes | Break-even | B's own close |
+|---|---|---|---|---|
+| before | 10 | 2 KAS | 0.833 | |
+| A parts 9 units at 10 taking out 9.45 KAS; applied, B's key paid 9 KAS (the statement's third entry; the position keeps 1.55 KAS) | 1 | 0.2 KAS | 0.833 | taken at its first grid time after the apply, 7,200, before A's own time (9,101); as built B's loop withdrew there, its own time then 9,801 |
+
+On the 183 form the lied-part table of IR16-3 is unchanged (A's nets 2.37 to 5.26 KAS, break-even 0.542 to 0.725): what
+B is paid comes out of B's own margin. B is paid 2.37, 3.79, 4.26 and 4.54 KAS in its four rows; in the last, with one
+base unit left, the position's least caps it (its share alone 4.74 KAS).
+
+**What is left.** (1) Each part of the counterparty's still ends the side's ticket once applied and holds the position
+for its statement's life (about 600 DAA of every 2,601 of the stater's time): EXIT-ONE 2.2 (D)'s class, now at the cost
+of cutting at least the least each time (IR19-3). (2) A part that frees less than 0.1 KAS of the side's margin pays
+nothing and leaves it in the margin: with the least each part frees at least the tolerance's share of the margin, so
+this is a margin below 20 KAS at a tolerance of 50 basis points; a counterparty parting the least every 2,601 DAA leaves
+the leg at 61 % after 100 parts (7.2 hours, 3.7 KAS of its statements, applies and copies) with the side's margin whole:
+its next false close then stakes 0.61 of the bond before the parts against the same margin. The side withdraws by hand
+when it chooses (its own statement, its own time). (3) On the 183 form, where the position as it goes on would hold less
+than 0.2 KAS, the side keeps up to 0.2 KAS more than its share.
+
+### IR19-3 (low): a part's least
+
+**The rule.** A part cuts at least the least, as a mark settles at least the least gain: `u` at least `n g / 10,000`
+(the tolerance's share of the leg) and the piece worth 0.2 KAS at the price stated, rounded down. `KpfBiState` and
+`KpfBiStateBehind` refuse a part below it (a part's price is the row's, which its row answer holds); the model
+(`part_least_refusal`) and the tool refuse it before anything is signed and tell the least (`THE LEAST A PART CUTS`).
+
+**Numbers** (m, `ir19_3_a_part_below_the_least_is_refused`; the review's book, the tolerance 50 basis points): the least
+of 10 units at 10 is 0.05 of a unit (5,000,000 base units, 0.5 KAS); B's part of one base unit and of the least less one
+refused by the model and at the engine; of the least at the entry, nothing moved, stated, RIGHT and applied, A's key
+paid 0.15 KAS (its margin on the cut). A side behind that ends the other side's ticket by parts at will now cuts its own
+leg by 0.5 % or more each time: after a day of its times (332 parts at 10 DAA a second) at most 19 % of it is left. At 1
+KAS a unit the 0.2 KAS is the larger: 0.2 of a unit. A round costs its stater its statement, 0.01278 KAS (0.012132 as
+built: every statement of the form is 282 bytes longer), the apply, 0.018012 KAS (0.017728: the payment's output), and
+three copies' 0.006: 0.0368 KAS (0.0359), and the least of its leg.
+
+### IR19-4 (low): the owner takes the sompi of basis no row keeps
+
+**The rule.** `KpfResWithdrawBilateral` keeps nothing of a reserve's basis where no row keeps a unit (the ledger's sum
+of gross units nothing). The withdrawal is taken only while the reserve owes nothing and is not called, so what claims
+ask is not in the basis then, and with no leg no fee's bound is either: the basis is only the sompi a short leg's
+notional, rounded up as it leaves (by a part's piece and by the payers alike), left there, which nobody is owed. The
+model's `withdrawn` the same. With a leg open the basis is kept as before: high by a sompi a short piece, never low.
+
+**Numbers** (m, `ir19_4_the_owner_takes_the_sompi_of_basis_no_row_keeps`; 10 units and 7 base units at 10.00000003, 4
+units and 3 base units cut at 12.00000007, closed at 13.00000011, in cell (a) either way round and in cell (c) with a
+fee the short pays, 49.97 basis points a day, ten days and five ticks on): the reserves short in the leg (R in cell (a),
+RB in cell (c)) end with 2 sompi of basis, the long ones with none; every row is empty and every floor nothing; each
+owner withdraws all its reserve holds at the engine (R 74.79999918 KAS, RB 269.79960122 KAS), the withdrawal's stack 50
+of 244 as before. As built R's owner could take all but the 2 sompi, for good. The page's "every reserve ends with no
+row, basis or floor" (P2's telescoping) is so of round numbers, and is corrected there; with numbers that round, a
+short's reserve ends with a sompi a piece and a sompi a close of basis, which its owner now takes. +4 bytes.
+
+### IR19-5 (low): the tests
+
+| Asked | Done |
+|---|---|
+| the random books at the engine | `ir19_5_random_books_at_the_engine`: 48 books, each cell, a holding fee either side pays or none, units and base units, entries and prices that round, a cut from the least to n - 1, half with a second position in the leg's row: 46 stated and applied at the engine (2 refused by the model before they were stated, none given back), 14 of them paying the side in the position, 46 cutting a piece whose notional rounds; each the model's outputs, every reserve holding its floors, its row less exactly the cut, the side in the position paid exactly `part_paid` of its margin |
+| a piece whose notional rounds, at the engine | `ir19_4_the_owner_takes_the_sompi_of_basis_no_row_keeps`, and 46 of the 48 random books |
+| the loop sending the dispute of a lied part | `parts_behind_cli.rs`, `the_loop_applies_and_disputes_a_part_and_the_part_pays_the_other_side`: the disputed statement B's loop sends is written, point 2 of the lied part |
+| decision 4's numbers at the engine | `ir19_checked_a_lied_part_takes_the_lie_on_the_cut_units_and_no_more` (the review's, kept) |
+| the AS BUILT tests | turned into tests of the corrected behaviour (`ir19_1` to `ir19_4` above) |
+
+### Bytes and stacks
+
+| Script | Bytes before → after | Why | Deepest stack before → after (of 244; budget 230) |
+|---|---|---|---|
+| `KpfBiStateBehind` | 3,994 → 4,276 (+282) | IR19-1 25, IR19-2 about 120, IR19-3 137 (m: compiled without each) | 118 → 120 |
+| `KpfBiAnswerWithdrawBehind` | 3,139 → 3,281 (+142) | IR19-2 | 113 → 114 |
+| `KpfBiApplyWithdrawBehind` | 6,115 → 6,163 (+48) | IR19-2: the payment's output | 185 → 185 |
+| `KpfResWithdrawBilateral` | 2,020 → 2,024 (+4) | IR19-4 | 50 → 50 |
+| `KpfResSettleBilateral` | 2,672 (unchanged) | | 153 |
+| `KpfBiState` | 3,147 → 3,418 (+271) | IR19-2 with the position's least, IR19-3 | 122 → 134 |
+| `KpfBiAnswerWithdraw` | 2,894 → 3,094 (+200) | IR19-2 with the position's least | 121 → 122 |
+| `KpfStmtApply` | 1,579 (unchanged) | applies a part's third entry as any payment | 71 |
+
+The stacks are measured over every path the tests run (`auditIR19_part_behind.rs`,
+`ir19_checked_stacks_on_every_path_of_a_part`, 30 paths with the side behind's end answered now among them;
+`auditP1_part.rs`, `auditIR16_part.rs`, `auditP2_part_behind.rs`) and pinned exactly. Every statement of the 249 form is
+282 bytes longer (a part's statement of a side behind 0.01278 KAS at the relay floor, 0.012132 before), every statement
+of the 183 form 271 bytes (0.000542 KAS more: `bilateral_step2.rs`'s late rounds, 2.020256 and 0.995254 KAS, the least
+bond's 0.045252); a part's apply that pays the side in the position 0.018012 KAS (0.017728). The first writing of the
+183 statement, with a variable for each entry's length and `f` reassigned in two branches, was 3,469 bytes and the 249
+one 4,513: the lengths are now computed (`41 * ((f + f) / (f + 1))`, 41 where `f` is something and 0 where nothing) and
+`f` set once, scaled by `(side - o)` squared, which is 1 where the stater is not the side `o` and 0 where it is; the
+least is held in units (`u` at least `n g / 10,000`) rather than as two notionals (209 bytes).
+
+### The pins
+
+`either_engine.rs`, from the fresh compile (`cargo run -p kpf-artifacts -- check`: pinned artifacts match a fresh
+compile):
+
+| Pin | Old | New |
+|---|---|---|
+| the 183 manifest | d159e22c | 322db3ea |
+| the 249 manifest | 8aa0108b | 7c58355b |
+| the live library's first 29 | 3bc45c9c | eaf984b8 |
+| all 60 | bfe23f9d | 3d91427b |
+| its genesis's id | c0fcfbd9 | bb536a44 |
+| its registry's id | 6dd6160c | f4b5c310 |
+| the library written before: its first 94 | a73f26a5 | 9175b4ca |
+| all 124 | dbd024ef | cd003bc1 |
+| its genesis's id | 7bbabae2 | 6e3a979f |
+| its registry's id | 56619350 | 73fe6171 |
+| the sizes (`either_engine.rs`, `auditM1_mark.rs`, `auditM2_fee_mark.rs`, `auditM3_both_behind.rs`, `auditP2_part_behind.rs`, `auditIR19_part_behind.rs`; `bilateral_fee.rs`, `bilateral_legs.rs`, `bilateral_step2.rs`, `auditIR16_part.rs`) | 3,994, 3,139, 6,115, 2,020; 3,147, 2,894 | 4,276, 3,281, 6,163, 2,024; 3,418, 3,094 |
+| the deepest stacks (`auditP2_part_behind.rs`, `auditIR19_part_behind.rs`; `auditP1_part.rs`, `auditIR16_part.rs`) | 118, 113; 122, 121 | 120, 114; 134, 122 |
+| a late round of a 183 statement at the relay floor (`bilateral_step2.rs`: a time ahead's, a late one's, the least bond's, and the own rounds) | 201,971,400; 99,471,200; 4,471,000 sompi | 54,200 more each |
+
+Unchanged: the default manifest (`a240b3ef`), the 171 family's (`c13cce4d`). **The genesis** does not move in size or
+mass (an output holds a script's hash): 72 outputs, 6,443 bytes, 258,159 grams of a block's 500,000 at the fixtures' 11
+KAS a copy, 405,695 at the tool's least copy, which stays **7 KAS**; the library written before, 12,011 bytes and
+490,874 grams.
+
+### Tests
+
+- `crates/kpf-protocol/tests/auditIR19_part_behind.rs`, 9 tests (it had 8, four AS BUILT and four Checked): the four AS
+  BUILT turned into tests of the corrected behaviour (`ir19_1_a_close_with_its_leg_for_a_form_is_refused`,
+  `ir19_2_a_part_pays_the_other_side_and_spends_none_of_its_time`, `ir19_3_a_part_below_the_least_is_refused`,
+  `ir19_4_the_owner_takes_the_sompi_of_basis_no_row_keeps`), `ir19_5_random_books_at_the_engine` new, the four Checked
+  kept (the stacks pinned exactly, the side behind's end answered among the paths, the four sizes and the reserve
+  withdrawal's pinned). 9 passed:
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR19_part_behind`.
+- `crates/kpf-protocol/tests/auditP2_part_behind.rs`, 12 tests, to the corrected behaviour: cell (b)'s part pays A 4 KAS
+  (A goes on with 6 of its 10; at 12, 20 of its 50), the fee leg's 6 KAS; the cut's edges are the least (5,000,000 base
+  units) and n - 1, a base unit and the least less one refused by the model and by `KpfBiStateBehind`; the helpers check
+  that the side in the position is paid exactly what the model says at every apply, and the telescoping counts it in
+  every cell. 12 passed: `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditP2_part_behind`.
+- `crates/kpf-protocol/tests/auditP1_part.rs`, 9 tests: the part pays B 3.2 KAS in the telescoping (B's side of it
+  counts it); four lines more refused by `KpfBiState` (B paid a sompi more, a sompi less, nothing, or to A's key); the
+  edges the least and n - 1. 9 passed: `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditP1_part`.
+- `crates/kpf-protocol/tests/auditIR16_part.rs`, 8 tests: `ir16_2_the_other_side_withdraws_what_the_part_freed` is
+  `ir16_2_the_part_pays_the_other_side_what_it_freed` (the table above); IR16-3's nets unchanged and what B is paid
+  asserted; IR16-5's part pays B 1.53 KAS; the many parts keep the pot less what each part paid, their least cuts found
+  by each rule of the least. 8 passed: `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR16_part`.
+- `crates/kpf-cli/tests/parts_behind_cli.rs`, 5 tests: the told lines (what stays of A's margin and what is paid it, the
+  least); `the_loop_applies_disputes_and_withdraws_what_a_part_freed` is
+  `the_loop_applies_and_disputes_a_part_and_the_part_pays_the_other_side` (the dispute B's loop sends written, point 2
+  of the lied part; B's part's two outputs and the apply paying A's key 4 KAS; A's loop, with job settle or without,
+  sending nothing). 5 passed: `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test parts_behind_cli`.
+- `crates/kpf-cli/tests/parts_cli.rs`, 5 tests: the told lines and `statement apply`'s on the 183 form (B paid 7.2 KAS,
+  its margin 10.8), the part with nothing out two entries (the position and B's);
+  `a_part_of_side_b_and_what_it_freed_of_a` is `a_part_of_side_b_pays_a_what_it_freed` (the statement's three entries,
+  A's 10.8 and B's next false close's 0.6468 KAS; A's loop sends nothing). 5 passed: `CARGO_BUILD_JOBS=2 cargo test
+  --jobs 2 -p kpf-cli --test parts_cli`.
+- Pins moved in `either_engine.rs`, `auditM1_mark.rs`, `auditM2_fee_mark.rs`, `auditM3_both_behind.rs`,
+  `bilateral_fee.rs`, `bilateral_legs.rs` and `bilateral_step2.rs`.
+- Every default test binary of the two crates, one at a time, each crate's library and each of its tests as
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p <crate> --test <name>`: `kpf-protocol` 88 binaries, 804 tests; `kpf-cli`
+  42 binaries, 252 tests; all passed (1,056 tests). The pinned artifacts match a fresh compile.
+
+### What the founder decides (each with the recommendation taken here)
+
+1. **A part pays the side that did not part its margin on the cut units** (IR19-2, option d), in place of that side's
+   own withdrawal. Recommended: keep; it is IR16-2's protection with nothing stated by the side, on both forms by one
+   rule, and it is what a close of the u units would pay. The alternatives: (a) leaves a side with a ticket at a
+   break-even of 0.98 after a part; (c) asks a new number in both moving parts.
+2. **What frees less than 0.1 KAS stays in the side's margin** (no output below a payment). Recommended: keep, said; the
+   side withdraws by hand. The alternative, the rest carried in the position until it reaches a payment, needs a number
+   in the position.
+3. **On the 183 form the payment leaves the position a note's least** (0.2 KAS). Recommended: keep (`KpfBiState` asks
+   it of every position as it goes on).
+4. **A part's least** (IR19-3): the tolerance's share of the leg and 0.2 KAS of notional, on both forms. Recommended:
+   keep; it costs a part of a small leg nothing it would do (a close does it whole), and it turns a side behind's parts
+   at will into parts that spend its own leg. The alternative, no least, leaves EXIT-ONE 2.2 (D)'s class open to a side
+   behind at 0.0359 KAS a round with nothing moved.
+5. **The basis no row keeps is the owner's** (IR19-4). Recommended: keep; with no leg and nothing owed it is rounding.
+6. **Only a part shows the leg** (IR19-1). Recommended: keep.

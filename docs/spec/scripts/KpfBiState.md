@@ -94,3 +94,18 @@ rest as a withdrawal writes it. The amount is nothing, the position then the one
 least, 0.1 KAS); a withdrawal with no cut still takes out a payment.
 
 **Sizes.** 3,147 bytes compiled (2,804 before). The most stack a run asked: 122 of 244 (`auditP1_part.rs`).
+
+## The corrections of review IR19 (docs/DESIGN-PORTS-LIVE.md, "As built, the corrections of review IR19")
+
+**The other side's margin on the cut units is paid to it** (review IR19-2). A part scales the other side's margin as it
+scales the counter margins: of its margin after the row's gain, `m`, it keeps `ceil(m (n - u) / n)` (the same split
+above 2^31 units) and the rest, `f`, is the last entry, a payment to its key, where it is 0.1 KAS or more and the position
+as it goes on keeps a note's least (0.2 KAS); else `f` is nothing and stays in its margin. The position holds the amount
+and `f` less. So the stater's next false close stakes against the other side's margin as it did before the part (review
+IR16-2's protection) and that side states nothing for it: its own time is only raised.
+
+**A part's least** (review IR19-3): `u` at least `n g / 10,000` (`g` the terms' tolerance) and `u`'s worth at the last
+row's price, rounded down, 0.2 KAS or more.
+
+**Sizes.** 3,418 bytes compiled (3,147 before). The most stack a run asked: 134 (122 before) of 244 (`auditP1_part.rs`,
+`auditIR16_part.rs`).

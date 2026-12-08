@@ -54,3 +54,11 @@ from 32 zero bytes is the root; 0 < u < n, n the leg's size; the position after 
 the row's price, a fee leg's clock moved by the whole ticks to `t0`, as the row's second chain moves it) and both counter
 margins scaled to (n - u) / n rounded up (above 2^31 units n and n - u first divided by k). 3,542 to 3,994 bytes; its
 deepest stack 116 to 118 of 244 (`auditP2_part_behind.rs`).
+
+**The corrections of review IR19** (docs/DESIGN-PORTS-LIVE.md, "As built, the corrections of review IR19"). The form of
+the terms and the leg is a part's alone: every other statement, an end above all, is shown the root, so that no note is
+written with a leg's first 32 bytes for its root (IR19-1). A part cuts at least the least: `u` at least `n g / 10,000`
+and `u`'s worth at the row's price 0.2 KAS or more (IR19-3). Where the stater is behind and the other side in the
+position, that side's margin is scaled as the counter margins are and the rest, `f`, where it is 0.1 KAS or more, is a
+second entry after the flag 3, a payment to its key, which `KpfBiApplyWithdrawBehind` pays (IR19-2). 3,994 to 4,276
+bytes; its deepest stack 118 to 120 of 244 (`auditIR19_part_behind.rs`).
