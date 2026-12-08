@@ -950,8 +950,8 @@ fn sizes_and_masses() {
     // (One book a market, docs/DESIGN-ONE-BOOK.md: the placement and the cancel are the 183 family's, KpfOrderPlace
     // and KpfOrderCancel; KpfResTakeLeg 3,612 and its fee twin 3,765 to 3,771; KpfOrderMatchBehind 4,173 and its fee
     // twin 4,312 to 4,371. Marks with both sides behind: KpfResSettleBilateral, and KpfBiStateBehind,
-    // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind as that change left them.)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_371), ("KpfBiStateBehind", 3_542), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_617), ("KpfResSettleBilateral", 2_149), ("KpfBiApplyWithdrawBehind", 5_554)];
+    // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind as that change and parts on the 249 form left them.)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_371), ("KpfBiStateBehind", 3_994), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_139), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_115)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1118,8 +1118,10 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // One book a market (docs/DESIGN-ONE-BOOK.md: KpfOrderMatchBehind and KpfResTakeLeg merged with their fee twins, which
 // leave with KpfOrderPlaceBehind and KpfOrderCancelBehind), merged with marks, step 3, both sides behind
 // (docs/DESIGN-MARK-LIVE.md: KpfResSettleBilateral, KpfBiStateBehind, KpfBiAnswerWithdrawBehind, KpfBiApplyWithdrawBehind):
-// the 249 manifest (it was e8e6fec5; 9bcdae96 of marks alone, ef87f683 of one book alone).)
-const EITHER_MANIFEST: &str = "dc1f0c981c6359b9228ed1019b2defcdf8cb43b5058e858c32d918ae518c38bb";
+// the 249 manifest (it was e8e6fec5; 9bcdae96 of marks alone, ef87f683 of one book alone, dc1f0c98 of the two). Merged
+// with parts on the 249 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)": KpfBiStateBehind,
+// KpfBiAnswerWithdrawBehind, KpfResSettleBilateral and KpfBiApplyWithdrawBehind; 8aa0108b of parts alone).)
+const EITHER_MANIFEST: &str = "824d3b19726657a850e36a1e6f82fe6ded6ee55f0b848ba841e13245981da615";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1129,13 +1131,14 @@ const EITHER_MANIFEST: &str = "dc1f0c981c6359b9228ed1019b2defcdf8cb43b5058e858c3
 // One book a market (docs/DESIGN-ONE-BOOK.md): the list written before is made of this build's lists, so it is 119
 // names (the five order scripts retired leave it; the companion of a mark is not of it) and its first 93; all of it
 // moves: the first 94 (a73f26a5) to the first 93, all 124 (ca5b1cd5, after marks step 3) to all 119, the genesis
-// (3751e40b, 12,011 bytes and 490,874 grams) and the registry (e5ef43cf).)
+// (3751e40b, 12,011 bytes and 490,874 grams) and the registry (e5ef43cf). Merged with parts on the 249 form, all 119
+// (189fe861), the genesis (fae77526) and the registry (b9dfb9af) move again; the first 93, size and storage mass do not.)
 const LIB_94: &str = "edc6e9cb813c9f62da07c7bd1caa07a9de68b8fd4e8ee601a00c91586f899ad8";
-const LIB_124: &str = "189fe8612666460adc9fb8f11aff808877b8e29df18bff92bf8248e5ab8fc5bd";
-const LIB_GENESIS_BEFORE: &str = "fae77526dcdff9107b4f8539936c12eb59cf3294a8f72f961dbc206a855489e5";
+const LIB_124: &str = "9ccf6e55a17cf4e6697f74ff588b1bb0a7c319837560040365d46f586f46cb47";
+const LIB_GENESIS_BEFORE: &str = "69d404f7b19b3dfde13e689e1597acfb27ef70c6f8fc610622619ff55979c8db";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "b9dfb9afcb976e74a1185e4a19485ee51efe47289620e8a411f892a5ef243bc7";
+const REGISTRY_GENESIS_BEFORE: &str = "e900d5b54ab8c1b855b27b935de60f5f47917b96146ed94586c96692d3b6811a";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1146,13 +1149,15 @@ const REGISTRY_GENESIS_BEFORE: &str = "b9dfb9afcb976e74a1185e4a19485ee51efe47289
 // One book a market (docs/DESIGN-ONE-BOOK.md), merged with marks step 3: 55 names, the first 28 (the ten shared and the
 // eighteen) before the 249 form's twenty-seven, the companion of a mark among them. The first 29 (3bc45c9c) to the first
 // 28, all 60 (fc326812) to all 55, the genesis (0aba21b9: 72 outputs, 6,443 bytes, 258,159 grams at 11 KAS; 405,695 at
-// the least copy of 7 KAS) to 65 outputs at the least copy of 6 KAS, and the registry (1d1559c8).)
+// the least copy of 7 KAS) to 65 outputs at the least copy of 6 KAS, and the registry (1d1559c8). Merged with parts on
+// the 249 form, all 55 (25ce1025), the genesis (0020e131) and the registry (c5de453d) move again; the first 28, size and
+// storage mass do not.)
 const LIB_29: &str = "1134cca588f91c69bbfa7d1b4bad9e62d3eac2210ed77079b401d2e768f188ba";
-const LIB_60: &str = "25ce1025739c0652ce543215dbaa445ebc9616bd7ae005da0f4103d4569fde1a";
-const LIB_GENESIS: &str = "0020e1311f7ee6c9446f27697428db9cf9ad84c06ee70b0ecc4c43b97f08a059";
+const LIB_60: &str = "ce2ab17e0e7ed56ceff2d010a90ac9a7409569a142b1ee4c82929d94ba74e907";
+const LIB_GENESIS: &str = "ed9f7462c845c001b0c3dfabd40dba062b32897624c59d6b624d25b8de70beb7";
 const LIB_GENESIS_SIZE: u64 = 5_834;
 const LIB_GENESIS_STORAGE: u64 = 232_706;
-const REGISTRY_GENESIS: &str = "c5de453dba31749d7f898009e1154ad25ed7039f35fd571907097d2f3c7a9261";
+const REGISTRY_GENESIS: &str = "f0a7c3fd732b4c77f961a23c656caa7f4a82935ee2264c00b4c42be11db15180";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
 

@@ -1947,6 +1947,9 @@ pub struct Marked {
     pub behind: i64,
     pub gain: i64,
     pub amount: i64,
+    /// The units a part cuts the one leg by (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"): 0 for
+    /// a mark that cuts nothing.
+    pub cut: i64,
 }
 
 /// What `KpfBiApplyWithdrawBehind.apply` writes of a mark that stood: applied (`whole`), or the position given back.
@@ -2008,7 +2011,27 @@ impl Either {
     /// row's second chain; the time is the one the stater's time written tells). `None` where it is no mark of one leg
     /// with one side behind or a margin would fall below nothing.
     pub fn mark_next(&self, side: i64, amount: i64, rows: &[Row], held: i64) -> Option<Marked> {
-        if !self.markable() || rows.len() != 1 {
+        self.mark_next_cut(side, amount, 0, rows, held)
+    }
+
+    /// Why a part of `u` units is no part of this position (`None`: it is one), as `KpfBiStateBehind` refuses it
+    /// (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 249 form (P2)"): a mark that cuts the position's one
+    /// leg, with a holding fee or without, by 1 to n - 1 of its n units, the leg shown whole.
+    pub fn part_refusal(&self, u: i64) -> Option<&'static str> {
+        if !self.markable() {
+            return Some("a part cuts the one leg of a position of one leg with a side behind (docs/DESIGN-PORTS-LIVE.md, 3.3)");
+        }
+        if u <= 0 || u >= self.x.legs[0].size {
+            return Some("a part cuts 1 to n - 1 units of the leg's n: all of them is a close");
+        }
+        None
+    }
+
+    /// `mark_next` of a part of `u` units (0: none; docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"):
+    /// the leg goes on with `n - u` units at the row's price (a fee leg's clock moved), both counter margins scaled to
+    /// `(n - u) / n` rounded up (`Bilateral::cut_asks`), the rest as the mark writes it.
+    pub fn mark_next_cut(&self, side: i64, amount: i64, u: i64, rows: &[Row], held: i64) -> Option<Marked> {
+        if !self.markable() || rows.len() != 1 || (u != 0 && self.part_refusal(u).is_some()) {
             return None;
         }
         let (p, q) = self.mark_parties(side)?;
@@ -2040,14 +2063,21 @@ impl Either {
         } else {
             next.x.b_margin = mp;
         }
+        if u != 0 {
+            next.x.legs[0].size -= u;
+            (next.x.a_counter_margin, next.x.b_counter_margin) = self.x.cut_asks(u);
+        }
         let value = held.checked_add(moved)?.checked_sub(amount)?;
-        Some(Marked { next, value, behind: q, gain: gp, amount })
+        Some(Marked { next, value, behind: q, gain: gp, amount, cut: u })
     }
 
     /// A mark's one output (flag 3), as `KpfBiStateBehind` and `KpfBiAnswerWithdrawBehind` hash it: the position `m`
     /// writes with its leg's chain the row's second chain `h`.
     pub fn mark_outs(&self, m: &Marked, h: &[u8; 32]) -> Outs {
-        let to = blake2b(&[p33(&blake2b(&[self.x.terms(), p33(h)].concat())), m.next.moving()].concat());
+        // (A part: the cut leg's chain, its n - u units at the row's price and a fee leg's clock moved, which the
+        // scripts build from the leg shown, not the row's second chain.)
+        let cut = chain_fee(&m.next.x.legs, &m.next.x.fees);
+        let to = blake2b(&[p33(&blake2b(&[self.x.terms(), p33(if m.cut != 0 { &cut } else { h })].concat())), m.next.moving()].concat());
         Outs::mark_of(to, m.value)
     }
 
@@ -2074,8 +2104,13 @@ impl Either {
                 return Some("a side's own statement shows no reserve but the one its note asks, of a bilateral registry");
             }
         }
-        if self.x.legs.len() != 1 || tk.rows.len() != 1 || tk.skip != 0 || tk.leave.is_some() {
+        if self.x.legs.len() != 1 || tk.rows.len() != 1 || tk.skip != 0 || (tk.leave.is_some() && tk.cut() == 0) {
             return Some("a mark of several legs is not built (docs/DESIGN-MARK-LIVE.md, 3.8): a mark of one leg shows one row and names no leg");
+        }
+        if tk.cut() != 0 {
+            if let Some(why) = self.part_refusal(tk.cut()) {
+                return Some(why);
+            }
         }
         if self.x.count % MARK != 1 {
             return Some("a mark is of a position of one leg, as its count says");
@@ -2091,7 +2126,7 @@ impl Either {
             return Some("a side behind takes nothing out of the position: it marks to bank its gain in its reserve");
         }
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
-        let Some(m) = b.mark_next(side, tk.amount, &tk.rows, held) else { return Some("no margin of a side in the position falls below nothing") };
+        let Some(m) = b.mark_next_cut(side, tk.amount, tk.cut(), &tk.rows, held) else { return Some("no margin of a side in the position falls below nothing") };
         if asked != m.gain.max(0) {
             return Some("what a mark asks of the reserve behind is the gain of the side in the position where it won, and nothing otherwise (review IR11-5)");
         }
@@ -2109,19 +2144,32 @@ impl Either {
     /// holding `held`; `shown` the reserve behind the other side, where its ask is beyond what the position holds (review
     /// IR5-3). Refused where `KpfBiStateBehind` or the end refuses it (`mark_end_right`).
     pub fn marked_by(&self, side: i64, amount: i64, a: i64, t0: i64, held: i64, shown: Option<&Reserve>) -> Result<(Statement, PosWithdraw, Marked)> {
+        self.parted_by(side, amount, 0, a, t0, held, shown)
+    }
+
+    /// `marked_by` of a part of `u` units (0: none; docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"):
+    /// the mark that also cuts the one leg by `u`, the amount nothing or a payment (nothing for a side behind), the leg
+    /// shown whole to the statement and its end.
+    #[allow(clippy::too_many_arguments)]
+    pub fn parted_by(&self, side: i64, amount: i64, u: i64, a: i64, t0: i64, held: i64, shown: Option<&Reserve>) -> Result<(Statement, PosWithdraw, Marked)> {
         self.check()?;
         let stater_key = self.x.key_of(side).ok_or_else(|| Error::Invalid("a mark is of side a (1) or b (2)".into()))?;
+        if u != 0 {
+            if let Some(why) = self.part_refusal(u) {
+                return no(why);
+            }
+        }
         let rows = self.x.trace_without_at(&[a], 0, t0);
-        let tk = PosWithdraw { side, amount, rows, skip: 0, leave: None };
+        let tk = PosWithdraw::of_cut(side, amount, rows, u);
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
-        let m = b.mark_next(side, amount, &tk.rows, held).ok_or_else(|| Error::Invalid(if self.markable() { "no margin of a side in the position falls below nothing".into() } else { "a mark is of one leg, with one side behind (docs/DESIGN-MARK-LIVE.md, \"As built, step 1\" and \"As built, step 2: fee legs\")".into() }))?;
+        let m = b.mark_next_cut(side, amount, u, &tk.rows, held).ok_or_else(|| Error::Invalid(if self.markable() { "no margin of a side in the position falls below nothing".into() } else { "a mark is of one leg, with one side behind (docs/DESIGN-MARK-LIVE.md, \"As built, step 1\" and \"As built, step 2: fee legs\")".into() }))?;
         let outs = b.mark_outs(&m, &tk.rows[0].h);
         let asked = m.gain.max(0);
         if let Some(why) = self.state_refusal(KIND_POSITION_WITHDRAW, t0, &tk, &outs, m.behind, asked, &stater_key, held, shown) {
             return no(format!("KpfBiStateBehind refuses it: {why}"));
         }
         if !b.mark_end_right(&tk, &stater_key, &outs, held) {
-            return no("its end is wrong (KpfBiAnswerWithdrawBehind): a stater in the position keeps its floor, a side behind leaves the side in the position above its line, a mark that takes nothing out settles a gain of at least the larger of 0.2 KAS and the tolerance of the notional");
+            return no("its end is wrong (KpfBiAnswerWithdrawBehind): a stater in the position is not below its own line and keeps its floor (of a part, on what stays), a side behind leaves the side in the position above its line, a mark that takes nothing out and cuts nothing settles a gain of at least the larger of 0.2 KAS and the tolerance of the notional");
         }
         let rh = shown.filter(|r| r.sid == self.sid_of(m.behind)).map(|r| r.held);
         let bond = self.bond_of_end_shown(KIND_POSITION_WITHDRAW, side, m.behind, asked, &stater_key, rh);
@@ -2150,18 +2198,50 @@ impl Either {
     /// The most `side` takes out by a mark at the price `a` of `t0` (a side in the position; nothing for a side behind):
     /// what it is due after its gain less its floor, as `KpfBiAnswerWithdrawBehind` counts it.
     pub fn mark_max(&self, side: i64, a: i64, t0: i64) -> i64 {
+        self.mark_max_cut(side, a, t0, 0)
+    }
+
+    /// `mark_max` of a part of `u` units (0: none): what the side is due after its gain less its floor on what stays
+    /// (`mark_floor`); nothing where it stands below its own line (review IR16-1).
+    pub fn mark_max_cut(&self, side: i64, a: i64, t0: i64, u: i64) -> i64 {
         // (Both behind: nothing is taken out.)
         let Some((p, _)) = self.mark_sides() else { return 0 };
-        if side != p {
+        if side != p || (u != 0 && self.part_refusal(u).is_some()) {
             return 0;
         }
         let rows = self.x.trace_without_at(&[a], 0, t0);
         let Some(row) = rows.first() else { return 0 };
         let gp = if p == SIDE_A { row.gain } else { -row.gain };
         let due = self.margin_of(p) + gp;
+        if due < self.mark_line(p, row) {
+            return 0;
+        }
+        (due - self.mark_floor(p, row, u).min(due)).max(0)
+    }
+
+    /// The line of `p`, a side in the position, by a mark's row (`KpfBiAnswerWithdrawBehind`, as `KpfBiAnswerCloseBehind`
+    /// counts a liquidation of it): the maintenance less the tolerance of its notional on the whole leg at the price
+    /// stated, rounded up, with what it keeps whole. Below it the side is the other side's to liquidate, and its own
+    /// mark or part is answered wrong (review IR16-1).
+    pub fn mark_line(&self, p: i64, row: &Row) -> i64 {
         let (ws, es) = row.asked(p);
-        let floor = (rate_up(ws, self.x.t.mmr_bps + self.x.t.g_bps) + es).max(self.x.counter_margin_of(p)).min(due);
-        (due - floor).max(0)
+        rate_up(ws, (self.x.t.mmr_bps - self.x.t.g_bps).max(0)) + es
+    }
+
+    /// The floor of `p`, a side in the position, on what stays after a part of `u` units (0: the whole leg) by a mark's
+    /// row (`KpfBiAnswerWithdrawBehind`): the maintenance and the tolerance of the notional, rounded up, with what it
+    /// keeps whole, or the counter margin the other side asked of it (of a part, scaled) where that is more. Of a part
+    /// the notional is of the `n - u` units at the row's price, at the leg's limit where it is above it.
+    pub fn mark_floor(&self, p: i64, row: &Row, u: i64) -> i64 {
+        let (ws, es) = row.asked(p);
+        let t = &self.x.t;
+        if u == 0 {
+            return (rate_up(ws, t.mmr_bps + t.g_bps) + es).max(self.x.counter_margin_of(p));
+        }
+        let l = &self.x.legs[0];
+        let w = worth(l.size - u, row.a.min(l.price_max), l.scale);
+        let (ca, cb) = self.x.cut_asks(u);
+        (rate_up(w, t.mmr_bps + t.g_bps) + es).max(if p == SIDE_A { cb } else { ca })
     }
 
     /// The loop's settle of the fee of this position's one leg where the reserve behind its other side pays it (job
@@ -2241,20 +2321,26 @@ impl Either {
         if mp < 0 || (tk.amount != 0 && tk.amount < PAY_MIN) || (side == q && tk.amount != 0) {
             return false;
         }
-        let mine = if side == q { -gp } else { gp };
-        if tk.amount == 0 && mine < rate_up(row.wa.max(row.wb), t.g_bps).max(SETTLE_LEAST) {
+        // (A part, docs/DESIGN-PORTS-LIVE.md 3.3: the one leg shown, cut by 1 to n - 1 units; it may take nothing out
+        // whatever the gain. KpfBiStateBehind states no other.)
+        let u = tk.cut();
+        if u != 0 && self.part_refusal(u).is_some() {
             return false;
         }
-        let (ws, es) = row.asked(p);
+        let mine = if side == q { -gp } else { gp };
+        if tk.amount == 0 && u == 0 && mine < rate_up(row.wa.max(row.wb), t.g_bps).max(SETTLE_LEAST) {
+            return false;
+        }
         if side == p {
-            let floor = (rate_up(ws, t.mmr_bps + t.g_bps) + es).max(self.x.counter_margin_of(p)).min(due);
-            if due - tk.amount < floor {
+            // (Review IR16-1: a stater in the position below its own line on the whole leg is the other side's to
+            // liquidate: its mark, a part above all, is wrong.)
+            if due < self.mark_line(p, &row) || due - tk.amount < self.mark_floor(p, &row, u).min(due) {
                 return false;
             }
-        } else if !both && mp < rate_up(ws, (t.mmr_bps - t.g_bps).max(0)) + es {
+        } else if !both && mp < self.mark_line(p, &row) {
             return false;
         }
-        let Some(m) = self.mark_next(side, tk.amount, &tk.rows, held) else { return false };
+        let Some(m) = self.mark_next_cut(side, tk.amount, u, &tk.rows, held) else { return false };
         *outs == self.mark_outs(&m, &row.h)
     }
 }
@@ -2327,6 +2413,37 @@ pub fn mark_move(gp: i64, gq: i64, c5: i64, bd: i64) -> i64 {
 /// reserve after and its side's whole gain.
 #[allow(clippy::too_many_arguments)]
 pub fn mark_test_fee(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, ga: i64, h: &[u8; 32]) -> std::result::Result<(Reserve, i64), &'static str> {
+    mark_test_cut(rs, q, l, f, t0, r, e2, ga, h, 0)
+}
+
+/// The piece of a part of `u` units of the leg `l` (its holding fee `f`) marked at `e2`: `u` units entered at `e2`, as
+/// it leaves every reserve behind (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)").
+pub fn part_piece(l: &XLeg, e2: i64, u: i64) -> XLeg {
+    XLeg { size: u, entry: e2, ..*l }
+}
+
+/// A reserve behind side `s` after the piece of a part leaves it (`KpfBiApplyWithdrawBehind` and
+/// `KpfResSettleBilateral`): `leave_fee` of the piece at the new entry (the row's units and gross less it, its entries
+/// less its notional rounded down, the basis less its notional, a long's rounded down and a short's up, and its fee's
+/// bound where `s` pays the fee), and its floor (`floor_out`, rounded down) off the floors `fl`, not below nothing.
+/// The reserve with `fl` as it is where `u` is nothing.
+fn piece_out(rs: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, e2: i64, u: i64, fl: i64) -> std::result::Result<(Reserve, i64), &'static str> {
+    if u == 0 {
+        return Ok((*rs, fl));
+    }
+    let piece = part_piece(l, e2, u);
+    let out = floor_out(&rs.t, s, &piece, f).ok_or("the piece's floor is beyond what is counted")?;
+    let (after, _) = leave_fee(rs, s, &piece, f).map_err(|_| "the piece is not in the reserve's row")?;
+    Ok((after, (fl - out).max(0)))
+}
+
+/// `mark_test_fee` of a part of `u` units (0: none; docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"):
+/// the mark's test with the leg's floor at `n - u` units (the piece's floor out of the floors before the free coins
+/// are counted), and the piece out of the reserve after it (`piece_out`). A cut of the leg's size or more is none, as
+/// `KpfBiApplyWithdrawBehind` reads it (`KpfBiStateBehind` states 1 to n - 1).
+#[allow(clippy::too_many_arguments)]
+pub fn mark_test_cut(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, ga: i64, h: &[u8; 32], u: i64) -> std::result::Result<(Reserve, i64), &'static str> {
+    let u = if u >= l.size || u < 0 { 0 } else { u };
     if r >= RESERVE_ROWS || rs.rows[r].head() != RowHead::of(l) {
         return Err("the leg is not in the reserve's row shown");
     }
@@ -2350,6 +2467,8 @@ pub fn mark_test_fee(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0:
     let down = (we / BPS) * fb + ((we % BPS) * fb) / BPS;
     let up = (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
     let fl = (rs.floors() - down).max(0) + up;
+    // (A part: the piece's floor leaves the floors before the free coins are counted; the test asks the rest as a mark.)
+    let fl = if u != 0 { (fl - floor_out(&rs.t, q, &part_piece(l, e2, u), f).ok_or("the piece's floor is beyond what is counted")?).max(0) } else { fl };
     let free = rs.held + gq - rs.owed - fl;
     if free < 0 {
         return Err("the reserve would not hold what it owes and its floors, the leg's at its new entry: a mark never takes a floor");
@@ -2386,6 +2505,8 @@ pub fn mark_test_fee(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0:
     s.rows[r].entered = ent.max(0);
     s.held += gq;
     s.basis += gp;
+    // (The floors already hold the piece's out: `piece_out` writes the rest.)
+    let (s, _) = piece_out(&s, q, l, f, e2, u, 0)?;
     Ok((s.with_floors(fl), gq))
 }
 
@@ -2402,9 +2523,9 @@ pub fn mark_applied(bound: &Either, tk: &PosWithdraw, st: &Statement, rs: &Reser
     let l = bound.x.legs[0];
     let r = rs.rows.iter().take(RESERVE_ROWS).position(|x| x.head() == RowHead::of(&l)).ok_or_else(|| Error::Invalid("the leg is in no row of the reserve".into()))?;
     let row = tk.rows[0];
-    match mark_test_fee(rs, q, &l, bound.x.fee_of(0).as_ref(), st.t0, r, row.a, row.gain, &row.h) {
+    match mark_test_cut(rs, q, &l, bound.x.fee_of(0).as_ref(), st.t0, r, row.a, row.gain, &row.h, tk.cut()) {
         Ok((after, gq)) => {
-            let m = bound.mark_next(tk.side, tk.amount, &tk.rows, st.held).ok_or_else(|| Error::Invalid("the mark's margins".into()))?;
+            let m = bound.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held).ok_or_else(|| Error::Invalid("the mark's margins".into()))?;
             Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: r, moved: gq, to_stater: tk.amount + st.bond })
         }
         Err(why) => Ok(MarkApplied { whole: false, why: Some(why), position: mark_given_back(bound, tk.side, st.t0), value: st.held, reserve: *rs, row: r, moved: 0, to_stater: st.bond }),
@@ -2429,6 +2550,13 @@ pub fn mark_gain(l: &XLeg, f: Option<&HoldingFee>, t0: i64, e2: i64) -> (i64, i6
 /// hold what it owes and its floors after it.
 #[allow(clippy::too_many_arguments)]
 pub fn mark_settle_fee(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64) -> std::result::Result<(Reserve, i64), &'static str> {
+    mark_settle_cut(ws, s, l, f, t0, r, e2, 0)
+}
+
+/// `mark_settle_fee` of a part of `u` units (0: none): the piece's floor out of the floors before the receiving
+/// reserve's floors are asked, and the piece out of it after (`piece_out`), as the paying reserve's.
+#[allow(clippy::too_many_arguments)]
+pub fn mark_settle_cut(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, u: i64) -> std::result::Result<(Reserve, i64), &'static str> {
     if r >= RESERVE_ROWS || ws.rows[r].head() != RowHead::of(l) {
         return Err("the leg is not in the receiving reserve's row shown");
     }
@@ -2445,6 +2573,7 @@ pub fn mark_settle_fee(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t
     let down = (we / BPS) * fb + ((we % BPS) * fb) / BPS;
     let up = (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
     let fl = (ws.floors() - down).max(0) + up;
+    let fl = if u != 0 { (fl - floor_out(&ws.t, s, &part_piece(l, e2, u), f).ok_or("the piece's floor is beyond what is counted")?).max(0) } else { fl };
     if ws.held + gq - ws.owed - fl < 0 {
         return Err("the receiving reserve would not hold what it owes and its floors after it, the leg's at its new entry");
     }
@@ -2452,6 +2581,7 @@ pub fn mark_settle_fee(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t
     w.rows[r].entered = (w.rows[r].entered + wp - we).max(0);
     w.held += gq;
     w.basis += gp;
+    let (w, _) = piece_out(&w, s, l, f, e2, u, 0)?;
     Ok((w.with_floors(fl), gq))
 }
 
@@ -2505,10 +2635,10 @@ pub fn mark_applied_both(bound: &Either, tk: &PosWithdraw, st: &Statement, ra: &
     let row_in = |x: &Reserve| x.rows.iter().take(RESERVE_ROWS).position(|y| y.head() == RowHead::of(&l)).ok_or_else(|| Error::Invalid("the leg is in no row of a reserve shown".into()));
     let (rr, rw) = (row_in(r)?, row_in(w)?);
     let row = tk.rows[0];
-    match mark_test_fee(r, qr, &l, f.as_ref(), st.t0, rr, row.a, row.gain, &row.h) {
+    match mark_test_cut(r, qr, &l, f.as_ref(), st.t0, rr, row.a, row.gain, &row.h, tk.cut()) {
         Ok((after, gq)) => {
-            let (wafter, gw) = mark_settle_fee(w, qw, &l, f.as_ref(), st.t0, rw, row.a).map_err(|why| Error::Invalid(format!("{why}: KpfResSettleBilateral refuses the apply; one grid step after the mark could first be applied anyone gives it back (`back`, no reserve shown)")))?;
-            let m = bound.mark_next(tk.side, tk.amount, &tk.rows, st.held).ok_or_else(|| Error::Invalid("the mark's position".into()))?;
+            let (wafter, gw) = mark_settle_cut(w, qw, &l, f.as_ref(), st.t0, rw, row.a, tk.cut()).map_err(|why| Error::Invalid(format!("{why}: KpfResSettleBilateral refuses the apply; one grid step after the mark could first be applied anyone gives it back (`back`, no reserve shown)")))?;
+            let m = bound.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held).ok_or_else(|| Error::Invalid("the mark's position".into()))?;
             let ma = MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: rr, moved: gq, to_stater: tk.amount + st.bond };
             Ok(MarkBoth { ma, settled: wafter, settled_row: rw, settled_moved: gw })
         }

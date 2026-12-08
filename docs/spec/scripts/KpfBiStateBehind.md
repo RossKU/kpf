@@ -44,3 +44,13 @@ leg, each its market's at `t0`; each row is answered against its leg's market.
 **Sizes and stack.** `KpfBiStateBehind` 2,157 bytes (2,139 before review IR5's corrections; 2,025 before the reserve a
 side's own statement shows; 1,964 before E2; 1,688 before anyone's close), 126 of 244 (126); `KpfBiStateLegsBehind`
 2,169 (2,151; 2,040; 1,979; 1,701), 128 as before (not run again apart).
+
+**Kind 2: a mark, and a part** (docs/DESIGN-MARK-LIVE.md, its "As built" sections; docs/DESIGN-PORTS-LIVE.md, "As built,
+parts on the 249 form (P2)"). Since the marks, `KpfBiStateBehind` takes kind 2 too: a withdrawal of the whole of one leg
+(with a holding fee or without), one side behind or both, its one output flag 3, the position after computed from the
+last row; `KpfBiApplyWithdrawBehind` applies it with the reserves. A part is a mark whose `said` says a cut u at
+108..116: the form is then the terms and the one leg (201 bytes, 219 with its holding fee and its clock), whose chain
+from 32 zero bytes is the root; 0 < u < n, n the leg's size; the position after has the cut leg's chain (n - u units at
+the row's price, a fee leg's clock moved by the whole ticks to `t0`, as the row's second chain moves it) and both counter
+margins scaled to (n - u) / n rounded up (above 2^31 units n and n - u first divided by k). 3,542 to 3,994 bytes; its
+deepest stack 116 to 118 of 244 (`auditP2_part_behind.rs`).

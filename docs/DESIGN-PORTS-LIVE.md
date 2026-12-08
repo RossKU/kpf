@@ -587,10 +587,12 @@ goal's first row): deferred, not dropped.
    of them is built.
 3. **Is a part your own withdrawal or mark that also cuts your leg, from the one exit (`position exit --units N`)?**
    Recommended: yes; one rule on both forms and no new script. **Decided as recommended and built on the 183 form**
-   (8 December 2026): "As built, parts on the 183 form (P1)" below; the 249 form waits (P2).
+   (8 December 2026): "As built, parts on the 183 form (P1)" below; on the 249 form since: "As built, parts on the 249 form
+   (P2)".
 4. **On the 249 form, where the reserve that pays cannot pay the mark from its free coins, is your part given back so
    that you close whole instead?** Recommended: yes in the first step; a part whose note may write a claim is a later
-   choice.
+   choice. **Built as recommended** (8 December 2026, the founder's standing instruction to take the recommendation):
+   "As built, parts on the 249 form (P2)" below.
 5. **Are options first built with both margins in the position, one option leg a position, closed only at its day's
    price or by the writer's liquidation, the day's rule kept by dispute?** Recommended: yes; refusing a close before the
    day at the state script instead costs about +9,600 bytes and three names.
@@ -792,7 +794,8 @@ part read from the chain. Pins moved in `either_engine.rs`, `bilateral_fee.rs`, 
 
 - **P2, a part on the 249 form** (the marks' three scripts with a cut: `KpfBiStateBehind`, `KpfBiAnswerWithdrawBehind`,
   `KpfBiApplyWithdrawBehind`). It waits for the corrections of review IR15 to the fee marks, which change those three
-  scripts and the loop's job `settle` elsewhere now; both commands refuse a part of a 249 position, "not built".
+  scripts and the loop's job `settle` elsewhere now; both commands refuse a part of a 249 position, "not built". (Built
+  since, with the companion and fee legs: "As built, parts on the 249 form (P2)".)
 - **Fee legs.** A leg with a holding fee is 129 bytes and its clock moves with the row; the form and the answer show 111.
   Not free: refused by the model, the tool and `KpfBiState` (no form of 201 bytes has that root).
 - **Several legs.** A part cuts the one leg; a position of several is closed whole or netted first.
@@ -1044,3 +1047,237 @@ what the part freed where that side is in the position, carry over the same way.
    lasting answer for nets and parts alike.
 4. **The withdrawal rides on the job settle**, on by default for the participant's own loop and never a delegate's (it
    is a statement of the side's own key). Recommended: keep; a delegate alarms with the amount and the time.
+
+## As built, parts on the 249 form (P2)
+
+Branch `par/parts2`, over `b44f181` (marks with both sides behind and the corrections of review IR17 merged). Section 6,
+item 4: a part on the 249 form, one leg, with a holding fee or without, in all three cells, as the founder decided
+(section 8, questions 2, 3 and 4, taken as recommended). Where this section and the design above differ, this section is
+the fact. No node was used. Marks on numbers as at the top of this page; the book is section 3.4's unless said.
+
+**What a part is, as built.** A mark (kind 2) by a side of its own side, by its key, that also cuts the position's one
+leg by u of its n units, 1 to n - 1 (`said`'s 108..116, as on the 183 form): the whole leg's gain to the statement's time
+is settled where each side keeps its margin, exactly as a mark settles it; the leg goes on with n - u units at the row's
+price (a fee leg's clock moved by the whole ticks to `t0`, as the row's second chain moves it); both counter margins scale
+to (n - u) / n rounded up (`cut_scaled`, P1's rule); a side in the position takes out nothing or a payment up to what is
+above its floor on what stays, a side behind nothing. **Every reserve behind takes the piece out at the new entry, as a
+payer takes a leg out**: its row's units and gross less u, its entries less the piece's notional (rounded down), the
+ledger's gross less u, its basis less the piece's notional (a long's rounded down, a short's up) and less the piece's
+fee's bound where that reserve pays the fee, and `F` less the piece's floor (rounded down, with that bound). The paying
+reserve's test is the mark's (IR11-2's other rows, IR15-1's move) with `F` so: the leg's floor at n - u units. Where it
+fails, the part is given back as a mark is (the stater's time `t0 + 701`, the reserves as they were, the bond back) and
+the side closes whole from the next grid time. A side behind that lost may part too: its own reserve pays the other side
+the whole leg's move first.
+
+**Each cell, built** (m, `auditP2_part_behind.rs`):
+
+| Cell | Who parts | Built | Shown at the engine |
+|---|---|---|---|
+| (a) a side in the position, the other behind | the side in the position (A long, or B short: either way round) | yes, with a holding fee or without | A parts 4 of 10 at 12 taking out 26.04 of its 30 (its floor on 6 units at 12, 3.96): R pays 20; B parts 5 at 8 against RA |
+| (b) the same | the side behind (its gain into its reserve, or its loss from it) | yes, with a holding fee or without | B parts 4 at 8 (20 into W); B parts 4 at 12, having lost (W pays A 20) |
+| (c) both behind | either side behind (a gain or a loss) | yes, with a holding fee or without | A parts 4 at 12 (RB pays RA 20, both lose the piece); B at 7; a fee the long pays, its bound on the piece (6 KAS) out of RA |
+
+**The stack did not ask for a note of kind 33** (3.3's fallback past about 210): the piece is written in a block of its
+own in the apply, whose items leave the stack at its end, so the apply's deepest stack stayed at 185 (the first writing,
+the piece's numbers at the function's scope and written with the reserve, asked 208; measured with the compiler's own
+analysis, the entry padded until refused, and then at the engine). **Fee legs fit**: the piece's bound is a few items in
+the same block.
+
+**The scripts** (four changed, none new; compiled bytes, version 1; the deepest stack each asked at the engine, of the
+engine's 244 and the project's budget of 230; m, `auditP2_part_behind.rs`, `sizes_and_stacks`):
+
+| Script | Bytes before → after | 3.3's estimate, mine / four times | Stack before → after |
+|---|---|---|---|
+| `KpfBiStateBehind` | 3,542 → 3,994 (+452) | +250 / +1,000 | 116 → 118 |
+| `KpfBiAnswerWithdrawBehind` | 2,617 → 3,139 (+522) | +350 / +1,400 | 109 → 113 |
+| `KpfBiApplyWithdrawBehind` | 5,554 → 6,115 (+561) | +300 / +1,200 | 185 → 185 |
+| `KpfResSettleBilateral` | 2,149 → 2,672 (+523) | (not counted in 3.3) | 151 → 153 |
+| **all four** | **+2,058** | +900 / +3,600 for the first three | every one within 230 |
+
+- `KpfBiStateBehind`, kind 2 with a cut: `form` is the terms and the one leg (201 bytes, 219 with its holding fee and its
+  clock), whose chain from 32 zero bytes is the root; 0 < u < n; the position after has the cut leg's chain, built here
+  from the leg and the row's price (a fee leg's clock moved by the whole ticks counted from its clock to `t0`, 1,000,000
+  at the most), and the asks at 121 and 130 scaled. The bond is the mark's (E2), unchanged.
+- `KpfBiAnswerWithdrawBehind`: `root` is the root (32 bytes) or, of a part, the one leg. A stater in the position is not
+  below its own line on the whole leg at the price (review IR16-1, below), and keeps its floor on what stays: the
+  maintenance and the tolerance of the n - u units at the row's price (at the leg's limit where above), rounded up, or
+  the counter margin asked of it scaled, where that is more, no more than its due. A part has no least gain (it may take
+  nothing out whatever the gain); the other side's line, where the side behind states, stays on the whole leg. The
+  outputs are the cut leg's chain and both asks scaled.
+- `KpfBiApplyWithdrawBehind.apply`: the cut read from `said` (none where it is the leg's size or more: no statement says
+  so, and a row that does not say the leg's move gives the part back anyway); the piece's floor out of `F` before the
+  free coins are counted; the piece out of the reserve shown (a block). `back` is unchanged.
+- `KpfResSettleBilateral.settle` (cell c): in its applied branch, the same piece out of the receiving reserve. It decides
+  by the position the apply writes, as before (a part's position after differs from the given-back one as a mark's does).
+
+**The stater's line (review IR16-1) on this form.** "For P2" above foresaw it: the answer held the floor to the due
+(`if (floor > due)`), so a part with nothing out by a side in the position below its line was right. **The same hole
+exists for a plain mark, in one corner**: a mark that takes nothing out must settle a gain of at least the least, and a
+side in the position with a gain is above its line, unless a holding fee it pays nets a large gain by the price (a long
+paying a fee, the price far up). Measured (m, `a_stater_below_its_line_is_answered_wrong`): A long 10 at 10 with 5 KAS
+paying 50 bp a day, 195 days on at 20: its gain 100 by the price less 97.5 of fee, 2.5 KAS; its due 7.5 below its line of
+9; its settle was RIGHT, now WRONG. The check is now in the answer for both (the liquidation's own test of that side,
+`KpfBiAnswerCloseBehind`'s `mine < lo`), the model the same (`Either::mark_line`, `mark_floor`, `mark_end_right`,
+`mark_max_cut`), and `position withdraw`, `position exit --units` and `position mark --cut` refuse it before anything is
+signed. A part by A long 10 at 10 with 5 KAS at 9.5 (its due 0, its line 4.275) is answered WRONG (RIGHT refused); at
+A's line to the sompi (9.94764398) RIGHT, a sompi of price past it WRONG.
+
+**Safety, as built** (3.4; c with BigInt in `node` from the rules, and m at the engine,
+`a_lied_part_is_answered_wrong_and_nets_no_more_than_a_lied_close`: each part stated at the lie, applied undisputed, what
+stays liquidated by B at the truth, what A is paid read from the transactions). A long 10 at 10 with 10 KAS against B
+behind R (100 KAS), the truth 10, the lie 13, the bond 6 KAS:
+
+| Units left | A's floor at 13 | A takes out | Back | Net to the liar | Break-even |
+|---|---|---|---|---|---|
+| 10 (a mark, no cut) | 7.15 | 32.85 | 0 | 22.85 | 0.792 |
+| 5 | 3.575 | 36.425 | 0 | 26.425 | 0.815 |
+| 2 | 1.43 | 38.57 | 0 | 28.57 | 0.826 |
+| 1 | 0.715 | 39.285 | 0 | 29.285 | 0.830 |
+| 1 base unit | 0.00000001 | 39.99999999 | 0 | 29.99999999 | 0.833 less a hair |
+| a lied close | | | | 30 | 0.833 |
+
+Section 3.4's numbers hold to the sompi. **A lied part nets toward a lied close, never past it.** Said here first: **a
+side behind's lied part frees from its reserve's keep the lied gain on the cut units**, which a mark of its leaves
+locked (4.1 of docs/DESIGN-MARK-LIVE.md: "a side behind cannot withdraw a gain it banked while the leg is open"): the piece
+leaves its row and its basis at the lied price, so its owner may withdraw the lie's move on the u cut units, u/n of the
+whole (c): in cell (c), B behind lying at 7 against RA (the bond 6 KAS), 15 KAS with 5 of 10 cut (0.714), 27 with 9
+(0.818), 29.99999997 with one base unit left (0.833 less a hair), against B's lied close at 7, 30 (0.833); in cell (b), B
+behind W lying as far as A's line allows (9.42408377, A with 10 KAS: 5.759 KAS, the bond 1 KAS), 5.18 with 9 cut
+(0.838), against B's own lied close of the same position, A's whole 10 KAS at the bond of 1 (0.909). Never past the same
+stater's lied close: a close frees the whole leg, a part u/n of it. Disputed as any mark (its price one-sided; the
+counterparty's loop disputes it, `the_loop_applies_disputes_and_withdraws_what_a_part_freed`).
+
+**Telescoping** (m, every cell): a part of u at x then a close at x' against a close alone at x', on two positions alike;
+every reserve ends with no row, basis or floor, and holds what the close alone leaves it, less (or more) exactly what its
+side would have gained on the u cut units from x to x' (the leg's arithmetic, rounded down each); at the part's price the
+same to the sompi; a fee leg by exactly the cut units' fee from the part to the close, each statement rounding up.
+
+**Costs** (m): a part's statement of one side behind 6,070 bytes, its fee 0.01214 KAS at the relay floor (the tool's
+dry run); its apply with one reserve 8,883 bytes (compute mass 12,313, transient mass 35,532, storage mass 6,499), with
+both reserves 13,651 bytes (compute 18,221, transient 54,604, storage 30,141); every statement of this form is 452 bytes
+longer, whatever it states.
+
+**The model** (`either.rs`): `Marked::cut`; `Either::part_refusal`, `mark_next_cut` (`mark_next` is it with no cut),
+`parted_by` (`marked_by` is it with no cut), `mark_max_cut`, `mark_line`, `mark_floor`; `mark_outs` writes the cut leg's
+chain; `mark_refusal` and `mark_end_right` read the cut; `part_piece`, `piece_out`, `mark_test_cut` (`mark_test_fee` is it
+with no cut) and `mark_settle_cut` (`mark_settle_fee` likewise); `mark_applied` and `mark_applied_both` pass the cut. **The
+builders** (`either_build.rs`): `part_behind` (`mark_behind` is it with no cut); `state_behind_note` shows the leg in the
+form where `said` cuts; `answer_withdraw_behind` shows the leg at `root` of a part.
+
+**The tool.** `position exit --units N` of a position of this form is the side's own part: `position withdraw --cut N` of
+a side in the position (`--amount KAS`, which may be 0, or `--leave KAS`; else all above its floor on what stays, nothing
+where that is below 0.1 KAS: IR16-5) and `position mark --cut N` of a side behind (nothing out); with both sides behind
+`position mark --side a|b --cut N` with both reserves and the companion's copy. Told before it is signed: the units cut
+and kept and their price, A's gain on the whole leg, what is taken out and the most, the floor on what stays, the counter
+margins before and after, **each reserve behind before and after** (its floors, its row's units and entries, what it
+holds, as the apply would write it now), which tickets end (P1's table), and, where the side that does not part is in the
+position, what the part frees of its margin and what a false close of the stater's then stakes against it (IR16-2).
+Refused before anything is signed: a cut of all or none, more than what is above the floor, a side below its own line
+(IR16-1: a part and a plain mark), an amount by a side behind, a part the reserve that pays would not pay now (or the
+receiving one would not take), `--force` and `--no-wait` (of the 183 form). `statement apply` of a part says the leg and
+counter margins it goes on with, each reserve's floors and gross before and after, and what the other side may withdraw
+and by when.
+
+**The loop and the Indexer.** A part is judged, disputed, applied or given back as any mark (its end by
+`mark_end_right`, its price one-sided, its apply by `mark_applied` / `mark_applied_both`, the reader of an apply by
+`mark_next_cut`, `mark_test_cut` and `mark_settle_cut`). **The other side's withdrawal of what a part freed (IR16-2) on
+this form**: where a side behind parts and the other side is in the position and watched, the loop keeps the part (its
+state's `parts`) and, once the position it writes is in the folder, the side's own loop (job settle) withdraws what the
+part freed of its margin (`part_freed`, its margin a unit kept, no more than what is above its floor) by a mark of its
+own (`position withdraw --amount`, the reserve behind read from the folder), at its feed's newest grid reading moved
+against it by the spread, held to `--bond-max`; without the job or the key, an alarm with the amount and the time. Where
+the stater is the side in the position, its counterparty is behind: its reserve's floor fell by the piece's, and a
+statement's bond does not read a margin it does not have. The Indexer (`registry sync`) rebuilds the part's statement
+(the cut read from the chain), the position after it and the reserve after it.
+
+**Which tickets end, and why**: P1's table holds as it is (a part is a mark, and an applied mark ends both sides'
+tickets: docs/DESIGN-MARK-LIVE.md, IR15-4).
+
+**The pins** (`either_engine.rs`, from the fresh compile; `cargo run -p kpf-artifacts -- check`: pinned artifacts match a
+fresh compile):
+
+| Pin | Old | New |
+|---|---|---|
+| the 249 manifest | 9bcdae96 | 8aa0108b |
+| the live library: all 60 | fc326812 | bfe23f9d |
+| its genesis's id | 0aba21b9 | c0fcfbd9 |
+| its registry's id | 1d1559c8 | 6dd6160c |
+| the library written before: all 124 | ca5b1cd5 | dbd024ef |
+| its genesis's id | 3751e40b | 7bbabae2 |
+| its registry's id | e5ef43cf | 56619350 |
+| the four scripts' sizes (`either_engine.rs`, `auditM1_mark.rs`, `auditM2_fee_mark.rs`, `auditM3_both_behind.rs`) | 3,542, 2,617, 5,554, 2,149 | 3,994, 3,139, 6,115, 2,672 |
+| the companion's deepest stack (`auditM3_both_behind.rs`, `auditIR17_both_behind.rs`) | 151 | 153 |
+
+Unchanged: the first 29 (`3bc45c9c`), the first 94 (`a73f26a5`), the 183 manifest (`d159e22c`), the default manifest,
+the 171 family's, the apply's stack pins (185). **The genesis** does not move in size or mass (an output holds a script's
+hash): 72 outputs, 6,443 bytes, 258,159 grams of a block's 500,000 at the fixtures' 11 KAS a copy, 405,695 at the tool's
+least copy, which stays **7 KAS**; the library written before, 12,011 bytes and 490,874 grams.
+
+**Tests.**
+
+- `crates/kpf-protocol/tests/auditP2_part_behind.rs`, 12 tests at the engine: each cell either way round, a part then a
+  close telescoping against a close alone (`cell_a_a_part_by_the_side_in_the_position_telescopes`,
+  `cell_a_the_other_way_round_a_short_in_the_position_parts`, `cell_b_a_part_by_the_side_behind`,
+  `cell_c_both_behind_parts`, with a fee leg); `fee_legs_with_one_side_behind`; `every_line_a_sompi_off_is_refused` (the
+  apply's and the companion's outputs, each reserve's held, basis, floors, the row's units, gross and entries, a sompi or
+  a unit each way, and the piece left in the row); `the_cuts_edges` (1 and n - 1 applied; n, n + 1 and -1 refused by
+  `KpfBiStateBehind`; the root shown in place of the leg refused; a part's outputs under a mark's `said` refused);
+  `a_lied_part_is_answered_wrong_and_nets_no_more_than_a_lied_close` (the committee's citation; the table above at the
+  engine); `a_stater_below_its_line_is_answered_wrong` (a part, the line to the sompi, and the plain mark's corner);
+  `the_paying_reserve_failing_gives_the_part_back` (R of 22: given back, the side closes whole; R of 24: the mark given
+  back, the part applied); `random_books_keep_their_floors` (6,000 random books of every cell: `held - owed >= F` in every
+  reserve, the row less exactly the cut, the floors above those of what stays); `sizes_and_stacks`. Run with
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditP2_part_behind`.
+- `crates/kpf-cli/tests/parts_behind_cli.rs`, 5 tests at the command line: `a_part_by_either_side_with_one_behind`,
+  `the_refusals`, `a_part_of_both_behind`, `the_loop_applies_disputes_and_withdraws_what_a_part_freed` (A's own loop
+  applies its part; B's loop disputes a lied one at its price; A's own loop withdraws what B's part freed, 4 KAS, by a
+  mark at 8.9892, before B may state again at DAA 33601; an alarm without the job),
+  `the_indexer_rebuilds_the_position_and_the_reserve_after_a_part`. Run with
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test parts_behind_cli`.
+- `crates/kpf-cli/tests/parts_cli.rs`: `the_refusals` no longer finds the 249 form's part not built; it refuses a flag of
+  the other form on each.
+- Pins moved in `either_engine.rs`, `auditM1_mark.rs`, `auditM2_fee_mark.rs`, `auditM3_both_behind.rs` and
+  `auditIR17_both_behind.rs`.
+- Every default test binary of the two crates, one at a time, each crate's library and each of its tests as
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p <crate> --test <name>`: `kpf-protocol` 87 binaries, 795 tests; `kpf-cli` 42
+  binaries, 252 tests; all passed (1,047 tests). The first run found one: `help_cli` (the help named `--settle-script` of
+  `position exit`, which the exit's flags did not take: added); run again, it and the binaries before it passed. The
+  pinned artifacts match a fresh compile.
+
+**Not built:**
+
+- **Several legs**: a part cuts the one leg; a position of several is closed whole or netted first (as on 183).
+- **A ticket that fires a part** (a take-profit of half): the note's `xn` would need the units (3.3).
+- **A default in steps** (a liquidation with a cut, the goal's fifth row): its own paper.
+- **A part's piece by a note of kind 33**: not needed (the stack did not ask for it).
+- **A part signed by both sides**: as a mark (DESIGN-MARK-LIVE, question 7: not now).
+- **No run on a node**: section 6's run W3 takes marks and parts on the 249 form together.
+
+**What the founder decides** (each built as recommended; the others are alternatives):
+
+1. **A side behind that lost may part**, its own reserve paying the other side the whole leg's move first (3.3's "a side
+   behind that lost included"). Its bond is the position's own bound (its own reserve's ask is not staked: review
+   IR17-1's class, as its lied close is). Recommended: keep; a side behind must be able to reduce its leg at a loss as
+   it closes at one, and its loop's counterparty disputes a lie as it disputes a lied close. The alternative refuses it
+   (a side behind cuts only a gain) and leaves it only the whole close.
+2. **The paying reserve's test with the leg at n - u**: the piece's floor leaves `F` before the free coins are counted,
+   so a part may apply where a mark of the same move is given back (R of 24 KAS: the mark of 20 at 12 given back, the
+   part of 4 applied, 0.4 KAS free after it). Recommended: keep; after the part the reserve backs n - u units, and what
+   it keeps is the floor of what stays and the same move for its other rows, the mark's rule. The alternative tests at n
+   (stricter, the part given back with the mark).
+3. **The stater's own line for a plain mark too** (review IR16-1's corner on this form: a fee the side in the position
+   pays netting a large gain by the price). Recommended: keep; it is the liquidation's own test of that side, and an
+   honest settle meets it everywhere but in that corner, where the side is the other's to liquidate. The alternative
+   checks it for a part alone (+0 bytes saved: the test is shared).
+4. **A side behind's lied part frees the lie's move on the cut units from its reserve's keep** (u/n of a lied mark's;
+   never past the same stater's lied close: 0.818 with 9 of 10 cut in cell c against 0.833; 0.838 in cell b against
+   0.909). Recommended: keep, said; it is P1's "a cut moves a lied withdrawal toward a lied close, never past it". The
+   alternative (the piece's freed keep held back until the leg's close) would need the reserve to remember the cut
+   units' lied part, a new number in its state.
+5. **The other side's withdrawal of what a part freed is a mark of its own** (on this form a side in the position
+   withdraws by a mark: it settles its gain at the reading too, and asks the reserve's test where it won). Recommended:
+   keep; job settle on by default, a delegate alarms. Where the stater is the side in the position, the side behind has
+   nothing to withdraw (its reserve's floor fell by the piece's).
+6. **Bytes**: +2,058 over the four scripts, every statement of the form 452 bytes longer (about 0.0009 KAS at the relay
+   floor). Recommended: keep; the alternative, the piece leaving by a note of kind 33 applied later by the built payer,
+   costs a second transaction a part and a payer's spend of every reserve behind, and the stack did not ask for it.

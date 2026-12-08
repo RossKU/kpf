@@ -690,6 +690,35 @@ after run W3 (principle 7: the skeleton before features). S4 and S5 each wait fo
     built script and no 249 byte, and the review asked that the run count splits below a least, outs lost to a copy and
     the stayers' ticket fees.
 
+*Added on 8 December 2026 with section 13 (S2, the founder's question whether an Executor can sort a participant who is
+away). Each stands beside question 9, which it would reopen for a participant that left a leave.*
+
+13. **May an Executor take an away participant out of the middle without its signature, by a statement on that
+    participant's standing leave that at the committee's price of a grid time both its lines stood above their lines,
+    the out (S1's) following once the statement stood its dispute period?** Recommended: yes on paper (13.0, 13.1), built
+    only after S1's run, run W3 and S3, and only where S1's run shows away middles holding back a tenth or more of the
+    outs that pass the pot rule.
+14. **Is that participant's consent a leave of its own, one a terms, written and withdrawn at once by its key, with its
+    own buffer, its most tip, the stater it allows and an expiry (a day unless it says more), rather than the mark?**
+    Recommended: yes; the mark is set by both orders at the match and neither side can withdraw it alone.
+15. **Is the buffer the middle's line itself (4.5 % of the notional at the reference terms), with the citation's spread
+    added by the protocol and the participant's own number where its terms are thin, rather than the tolerance g at the
+    stated price?** Recommended: yes; the answer judges the middle's lines at the committee's price, so g guards nothing
+    the line does not, and spent it refuses 12 to 21 points more of a lean middle's pairs (13.2).
+16. **Does the out's statement stake the slack, the most an out can move past the middle's limit (a tenth of the
+    notional at the median), rather than twice the middle's lesser margin at the bond rate?** Recommended: yes, as E2
+    staked what a note asks; a lie then pays only where it is disputed less than half the time, and catching one pays
+    its answerer half the stake (13.3).
+17. **Does a dispute of the out that the committee leaves unanswered void it at `P_PRICE` with both bonds back, as a
+    close's price, so that an away middle is kept as it was whenever the committee is silent?** Recommended: yes.
+18. **Do the stayers' positions stay live while the statement stands (read from their bytes and bound by hash), rather
+    than frozen until it is applied?** Recommended: yes; frozen, the stayers lose their closes and their liquidation of
+    the middle for up to 270 s, and S1's arithmetic is written twice (13.1).
+19. **Is it accepted that an away middle rests on a watch running for it, and that what still leaks is its limit on a
+    jump past its line before the out lands, or within the ten seconds an Executor sees past its grid time (0.003 to
+    0.022 KAS a day on 100 KAS of notional at the reference terms, to a stayer)?** Recommended: yes, told when the leave
+    is written; the leave's expiry bounds it, and a leave naming one stater, a delegate's key, closes lies by strangers.
+
 ## 11. Not known
 
 - Every byte and stack here: nothing was compiled. The first doubt is `KpfBiOut` (195 to 230 of the 230), then
@@ -1053,3 +1082,370 @@ Indexer rebuilding R and Q'.
 
 Run with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine` and
 `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_cli`.
+
+## 13. S2: an optimistic out with a buffer (the founder's question of 8 December 2026)
+
+After 12.4 dropped every out without the middle's signature, the founder asked whether the out could not be designed
+with a margin of safety, so that an Executor sorts a participant who is away. This section answers on paper, at
+`0fb2650`. Nothing compiled, run or sent to a node; no script or source changed. Numbers marked (c) are from `node`
+scripts outside the repository, each described where it is used. **It changes nothing above it until the founder
+answers questions 13 to 19 of section 10**; where they are taken as recommended, 0.3, 3.1, 8, 9 and 12.4 are corrected
+in place.
+
+**The first idea**, given with the question: the out without K's signature becomes an optimistic statement, as closes
+are; an Executor states it at a price of one grid time with a bond, the script holds K above its line in both positions
+by a buffer (the tolerance g, or more) at that price, anyone disputes a lie within the dispute period and the
+committee's posts answer it, and after the period the out applies. It is checked here and kept, changed in two places:
+P and Q are read, not frozen (13.1), and the buffer is judged at the committee's price, not at the stated one (13.2).
+
+Words, besides those of the page: **S2** here is the optimistic out; 12.4's proposals, which K's loop signs at sending,
+are "the proposals" and stay as written. **E** the Executor that states; **t0** a grid time; **p** the price E states;
+**c** the committee's price of t0; **K's line** in a position the maintenance less the tolerance of its notional (4.5 %
+at the reference terms), **K's bust** its margin there gone; **K's cushion** the move from c that takes K's weaker line
+to its bust; **the slack** the larger of what the pot rule's two comparisons leave over,
+`max(floor(m_Y u / n_Q) - diff - m_KP, m_X - diff - ceil(m_KQ u / n_Q))`, which is the most an out can move past K's
+limit (by 2.2's parallel lines: past K's bust in P, X's extra is at most the first; in Q, Y's at most the second).
+
+### 13.0 The answer first
+
+1. **Yes, with a statement, a leave and a watch.** K writes beforehand a **leave**, an object of its own (one a terms:
+   its own buffer, its most tip, the stater it allows, an expiry), and withdraws it with its key at once. Any E then
+   **states on K's leave**, with a bond, that at the committee's price of a grid time both of K's lines in P and Q stand
+   above their lines; the statement reads P and Q from their bytes and moves nothing. Anyone disputes it within the
+   dispute period; the members' posts answer it (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 9) by K's lines at c; unanswered,
+   it lapses and K's leave comes back as it was. Undisputed, or answered right, the built `KpfStmtApply` arms K's leave
+   for P and Q, and the out is S1's `KpfBiOut` with the armed leave in place of K's signature (13.1). P and Q stay live
+   throughout: a stayer may close, add, or liquidate K, and any change of either kills the armed leave.
+2. **IR18-3 is closed for a right price, but for jumps.** The sender can no longer choose K's bust, only a grid time at
+   which K stood above its line at c. K's limit is then lost only to a move past its cushion, at the least the line's
+   4.5 % of the notional at the reference terms, before the out lands: 66 to 80 s, 270 s at the latest where disputed
+   (13.6). The 51-hour feed's largest moves are 1.04 % in 70 s and 1.43 % in ten minutes (`RESEARCH-COVER.md` 3.4);
+   under the cover research's jump laws an out costs K, in expectation, 2.8 x 10^-6 to 1.9 x 10^-5 KAS on 100 KAS (c). In
+   IR18-3's own book the out is now refused above 10.51, where it was sent at 11.5: a jump of 9.4 % within the minute.
+   **A lie is closed only by a dispute**: with a watch for K (its own loop or a delegate's, holding no key) a lie never
+   applies (answered wrong, or void on a lapse); with nobody watching K, IR18-3 is open again by a lie.
+3. **The buffer is the line; the protocol adds the citation's spread, and K's leave its own number.** The spread (at most
+   a quarter of g, 12.5 bp) makes "above its line" mean that no liquidation of K stated at t0 would be right; K's own
+   number serves thin terms (the tool writes `max(0, 150 bp - (mmr - g))`: nothing at the reference terms, 75 bp at a
+   maintenance of 100 and a tolerance of 25). **Not g at the stated price, as first put**: the answer judges K's lines at
+   c, not the distance of p from c, so g is not spent; spent, it refuses 12 to 21 points more of a lean middle's pairs
+   (c) and guards nothing the line does not. E5's one-sided band does not enter: nothing paid reads p (13.2).
+4. **What still leaks, and to whom.** (a) The ten seconds E sees beyond t0 (the max delay): after a jump larger than
+   K's cushion, E states the grid time before it. On a standing leave that is worth 0.003 to 0.022 KAS a day on 100 KAS
+   of K's notional at the reference terms (c, jump laws L1 to L3), and it goes to the stayer facing K's broken line, to
+   E only where they are one or agree. (b) An armed leave its E does not send: an option on the same jumps until anyone
+   sends the out (K's watch does at once), disarms it (anyone, from `t0 + 1,300` DAA) or changes P or Q. (c) A
+   liquidation fee a stayer did not claim, as in S1 (IR18-8). The stayers lose nothing more: the pot rule holds as in
+   S1, and they keep every right while the statement stands.
+5. **The bond is the slack**, the most the out can move past K's limit (as E2 staked what a note asks): in the model a
+   median of 26 KAS, a tenth of R's notional, against a median of 3.41 for twice K's lesser margin at the bond rate. A
+   lie then pays only where it is disputed less than 50 to 58 % of the time, against 80 to 91 % (c). A dispute nobody
+   answers lapses at `P_PRICE` with both bonds back, as a close's price does.
+6. **Races** (13.4): whatever changes P, Q or K's leave first wins over an armed leave by killing it; a statement that
+   has landed on K's leave goes on to its end (270 s at the most); two Executors on one leave, the first to land.
+7. **Scripts** (13.5): two names, `KpfBiOutState` (the leave, the statement, the disarm: about 2,300 bytes by my
+   reading, 5,600 to plan, stack 150 to 185) and `KpfBiOutAnswer` (dispute, answer, lapse, dismiss of a kind 16 of its
+   own: about 4,250, 5,600 to plan, stack 125 to 160); `KpfBiOut` takes the armed leave (+250 bytes, +1,000 to plan,
+   +2 to +4 on its 195 to 230, or +1 with the check moved out). `KpfStmtApply`, `KpfStmtVoid` and `KpfPriceCite` serve
+   as built. The genesis: 63 names and 75 outputs after S1 (64 and 76 with `KpfBiOutPart`), the least copy 7 KAS; with
+   S3 and S4 after it, 79 outputs and 8 KAS, where without S2 it stays 7 (c).
+8. **Cost and time** (e, 13.6): three transactions, about 0.061 KAS (the statement 0.020, the apply 0.009, the out
+   0.033), 2.3 times S1's 0.027, and K's tip to E (at most 0.1 KAS by the tool's default); 66 to 80 s against S1's 3 to
+   5. A dispute adds 0.07 to 0.11 KAS, paid out of the losing bond, and one to three minutes. The leave: 0.018 KAS to
+   write or to withdraw, 1 KAS held while it stands.
+9. **How much it sorts** (c, 13.7). An away middle cannot withdraw first, so the pot rule takes 96 % of its pairs where
+   it posts lean margins (5.5 to 6 % of the notional) and a quarter where it holds 6 to 20 % as its stayers do. Of the
+   lean middle's pairs, K above its line at c moved by the spread passes 91, 80 and 37 % where the price is within 0.5,
+   1 and 3 % of its entries.
+10. **Build it? Not now.** After S1's run on testnet-10, after run W3 (which measures whether members answer a disputed
+    price in time, q, on which S2's every dispute rests) and after S3 (principle 7: the cells of the skeleton before a
+    feature); and only if S1's run shows away middles holding back a share of the outs worth two scripts, or the founder
+    wants a participant sorted while its key stays cold. Seven questions for the founder: section 10, 13 to 19.
+
+### 13.1 The design, step by step
+
+| Step | Who | Script | What it checks, and what it writes |
+|---|---|---|---|
+| The leave | K's key | `KpfBiOutState.leave`, beside a copy, as an order is placed | a new object of K's: its key, the terms' hash, K's own buffer `B_K`, the most tip, the stater (any key, or one key K names), its expiry; 1 KAS |
+| 1. The statement (kind 16) | any key E allowed by the leave, with a bond | `KpfBiOutState.state` | below; K's leave goes on under the statement's hash, holding the bond more |
+| A dispute | anyone, a bond as large as E's, until `t0` + the max delay + a dispute period | `KpfBiOutAnswer.dispute` | one point, the claim; the object holds the disputer's key and bond |
+| The answer | anyone, with the committee's price note of t0 | `KpfBiOutAnswer.answer`, `KpfPriceCite` spent beside it | right: the statement stands again; wrong: K's leave again (bonds below) |
+| The lapse | anyone, `P_PRICE` (1,800 DAA) after the dispute | `KpfBiOutAnswer.lapse` | K's leave again; both bonds back |
+| 2. The apply | anyone, a dispute period after the statement landed, or at once where it stands again | `KpfStmtApply` (built) | entry 0: K's leave armed, at its own place; E's bond back |
+| 3. The out | anyone; nobody signs | `KpfBiOut` (S1's, one change) | 12.2, with the armed leave in place of K's signature; the leave written again unarmed; the tip to E |
+| The disarm | anyone, from `t0 + 1,300` DAA | `KpfBiOutState.disarm` | an armed leave written again unarmed |
+| The withdrawal | K's key at once; anyone from the expiry | `KpfBiOutState.unleave` | the leave, unarmed or armed (not under a statement), ended; its coins to K's key |
+| A late statement | anyone | `KpfStmtVoid` (built) | K's leave again; E's bond lost, half to whoever ends it and half burned |
+
+**The statement.** It spends K's leave (unarmed; E the stater it names, or any key where it names none; its terms those
+of P and Q) and E's coin. **P and Q are not spent**: E shows their bytes (the terms, the root of the legs, the moving
+parts and the legs), and the script hashes them as an answer hashes a position (`KpfBiAnswerPrice.sil` 142) and reads
+K's two lines from them. A statement shown other bytes than P's and Q's arms a leave that no position matches: E's
+loss alone. It requires one terms (the leave's) and one leg head, one leg of 111 bytes each, K a side of each by one
+key, long in one and short in the other; `t0` on the grid and `tx.daa >= t0`; the tip no more than the leave's; the
+bond at least the slack and 0.2 KAS; E's signature; and **the claim at p**: each of K's lines, at p moved against it by
+a quarter of g and `B_K`, holds K's equity at or above its line there. `said` (about 268 bytes, e): p, P's and Q's
+hashes, the leg head (the members read the market there), K's two lines (direction, units, entry, margin), `B_K`, the
+tip and E's key. The change binds the leave's state as its position, kind 16, and the terms' max delay and dispute
+period.
+
+**The answer judges the claim, not the price.** Right where, at c moved against K by the citation's spread and `B_K`,
+both of K's lines, computed from `said`, stand at or above their lines; wrong otherwise. Right: the statement stands
+again and the disputer's bond is lost (a quarter to E, a quarter to the answerer, half to the copy, as the built answers
+share it). Wrong: K's leave again, unarmed; half of E's bond to the answerer and half to the copy; the disputer's bond
+back. **One point only**, the claim, an even point as a price is: any other is refused at the dispute, so no point that
+nobody can answer holds K's leave. **The lapse** gives K's leave back and both bonds, at `P_PRICE`, the rule of a
+close's price (`KpfStmtDisputePoint.sil` 172-178, 222): an away K is kept as it was whenever the committee is silent,
+and E pays for the silence its fees alone.
+
+**Kind 16, with dispute entries of its own.** The built `KpfStmtDisputePoint` disputes kinds 2 to 15 alone
+(`KpfStmtDisputePoint.sil` 132-134), so no built dispute takes the out's statement, and no built answer ever sees one;
+`KpfStmtApply` and `KpfStmtVoid` read no kind but 2 to 4, 8 and 13 (`KpfStmtApply.sil` 158, `KpfStmtVoid.sil` 178), so
+they apply and void it as built. Its disputes carry a tag of their own, which nothing built reads. *Rejected*: kind 4's
+number on the built dispute script, whose lapse rule fits, because its safety would rest on every built answer of kinds
+2 to 4 refusing a `said` it was not written for, and `KpfStmtAnswerRow` reads `said` alone and holds no position to
+bytes (`KpfStmtAnswerRow.sil` 151-199). The leave's states carry tags no other object uses, so no answer of a position
+can show bytes that hash to them.
+
+**The apply and the out.** The built apply writes entry 0 at the object's own place (`KpfStmtApply.sil` 134-138): K's
+leave **armed**, its state the leave's with P's and Q's hashes, t0, the tip and E's key. The out is 12.2 with one
+change to rule 10: K's signature, **or** an armed leave of K's whose P's and Q's hashes are this out's, spent and
+written again unarmed; then the tip to E's key out of K's pay (refused where K's pay is below the tip and `PAY_MIN`).
+Every other rule of 12.2 holds as in S1; anyone sends it, and K's watch does at once. P and Q have rested by then: the
+out lands at least a dispute period after the statement, which moved neither. **The disarm** from `t0 + 1,300` DAA (50 s
+after an honest out lands) bounds how long an armed leave stands where nobody sends it; no script can hold a
+transaction to no later than (`KpfStmtDisputePoint.sil` 250-253), so nothing shorter can be had on chain.
+
+**Why P and Q are not frozen (the first idea's reading).** A statement that spends P and Q into itself until applied
+(a) takes from both stayers, for 66 to 270 s, every close and the liquidation of a K that crosses its line, and on a
+void hands the stayer facing K's weaker line back a K that may be past its bust; (b) must write R and Q' itself for the
+built apply, so S1's arithmetic twice, about 12,000 bytes to plan and a stack past 230; (c) still has no deadline for its
+apply. Reading P and Q from bytes that the armed leave binds by hash keeps every right of the stayers and S1's arithmetic
+in one script.
+
+**K's leave, not the mark.** The mark is a bit of the position that both orders set at the match, already the stayers'
+leave to be re-paired and the leave to merge across markets (question 3); one side cannot withdraw it, and it is set
+before K knows it will be away. The leave is K's alone: written by its key, withdrawn by its key at once (unarmed or
+armed; a statement that has landed on it goes on to its end, at most 270 s), and ended by anyone from its expiry (a day
+unless K says more, thirty days at the most: a tool rule), its 1 KAS back to K's key. It names the stater it allows:
+any key, or one key, a delegate's, so that only that Executor can lie. One leave carries one out at a time (about 75 s);
+a K with many pairs writes several.
+
+### 13.2 The buffer
+
+| Source | Size | What it asks of the buffer |
+|---|---|---|
+| The answer's band (the tolerance g) | 50 bp | nothing: the answer computes K's lines at c; how far p is from c is E's own risk (two readers of one grid time differ by up to 15.5 bp: `docs/DESIGN-BILATERAL-STEP2.md` 2.8), so E states only where K passes with that to spare |
+| E5's one-sided check | the spread, at most g / 4 | the spread against K, as a liquidator stating at t0 may state it in its own favour: then "above its line" is "no liquidation at t0 would be right". Nothing else: no payout reads p |
+| The max delay | 100 DAA, 10 s past t0 | a jump past K's cushion within it is E's to choose: 13.3 |
+| The dispute period and the answer | the out lands 66 to 80 s after t0; 270 s at the latest | P and Q are live: K's lines move, the stayers keep their rights; only a move past K's cushion harms K |
+
+**Moves** (c). At 5 % a day one standard deviation is 0.054 % in 10 s, 0.147 % in 75 s and 0.272 % in 255 s (0.045 %,
+0.123 % and 0.227 % at 80 % a year). The feed's 1.04 % in 70 s is seven of those deviations, so the tail is jumps, not
+the bell: the cover research's laws (`RESEARCH-COVER.md` 3.5: jumps of 1 % and more, L1 one a week thinning as the cube,
+L2 one a week as the square, L3 one a day as the cube; here either way harms K, which is long in one line and short in
+the other). The expected loss past K's limit is `lambda T E[min((J - k)+, slack)]` at a cushion k and the slack a tenth
+of the notional:
+
+| K's cushion at c | jumps past it (L1; L2; L3) | an out, 75 s | the latest, 255 s | the look-ahead alone, 10 s | a leave standing a day |
+|---|---|---|---|---|---|
+| 4.5 % (the line, the reference terms) | 1.1 %; 4.9 %; 1.1 % of jumps | 2.8 x 10^-6 to 1.9 x 10^-5 KAS | 9.4 x 10^-6 to 6.6 x 10^-5 | 3.7 x 10^-7 to 2.6 x 10^-6 | 0.0032 to 0.0223 |
+| 5.0 % | 0.8 %; 4.0 %; 0.8 % | 2.2 x 10^-6 to 1.7 x 10^-5 | 7.5 x 10^-6 to 5.6 x 10^-5 | | 0.0025 to 0.0190 |
+| 1.5 % (thin terms with the tool's `B_K`) | 30 %; 44 %; 30 % | 2.7 x 10^-5 to 1.9 x 10^-4 | 9.2 x 10^-5 to 6.4 x 10^-4 | | 0.031 to 0.22 |
+| 0.75 % (a maintenance of 100 bp, a tolerance of 25, `B_K` nothing) | all | 9.2 x 10^-5 to 6.5 x 10^-4 | 3.1 x 10^-4 to 2.2 x 10^-3 | | 0.11 to 0.75 |
+
+KAS on 100 KAS of K's notional; "a leave standing a day" counts every jump of the day, each of which E can meet with the
+grid time before it. **K crossing its line between t0 and the out** harms nobody: K is paid exactly its lines' worth
+(2.2), and the stayer facing that line may liquidate K first (the armed leave dies) or, not doing so, loses only a fee
+it did not claim, as in S1. **K crossing its bust** moves the excess past it, up to the slack, from K to the stayer
+facing the broken line, who, were it honest, would have liquidated K at its line first; with P and Q frozen (13.1) the
+same move would also have taken that stayer's liquidation away and, on a void, handed it back a K past its bust.
+
+**So the buffer needed.** At the reference terms the line, 4.5 % of the notional, is three times the log's largest
+ten-minute move: the protocol asks the citation's spread and K's leave nothing more. Where the terms are thin, K's leave
+brings the cushion to 1.5 %: `B_K = max(0, 150 bp - (mmr - g))`, which the tool writes by default. What each buffer
+costs a lean away middle (c; 13.7's model, the share of its pairs the pot rule passes that also stand above their lines
+at c moved by the buffer):
+
+| The price within, of K's entries | nothing (S1's own rule at its reading) | 12.5 bp (the spread) | 25 bp | 50 bp (g, the first idea) | 100 bp | 150 bp |
+|---|---|---|---|---|---|---|
+| 0.5 % | 95.4 % | 91.4 % | 85.8 % | 70.5 % | 34.9 % | 10.4 % |
+| 1 % | 84.8 % | 79.6 % | 73.5 % | 59.6 % | 28.5 % | 6.4 % |
+| 3 % | 41.0 % | 36.8 % | 32.6 % | 24.3 % | 10.1 % | 2.2 % |
+
+**IR18-3's book** (3.2: K long 10 at 10 against X with 30 KAS, K 10; short 10 at 10 against Y with 10, K 10). The claim
+holds only up to 10.526 at nothing, 10.513 at the spread, 10.474 at g (c); the out sent at 11.5, where Y gains 5 KAS
+against 0.53 for a liquidation, now needs a jump of 9.3 to 9.8 % between t0 and the out.
+
+### 13.3 Who can still take value, and the bond
+
+| Who | How | Bound |
+|---|---|---|
+| E | the grid time, chosen after seeing ten seconds past it | 13.2's last column but one; the gain is the stayer's facing the broken line, E's only where they are one or agree |
+| E | which out: pairs, splits, order | none from the stayers (the pot rule, 2.2) nor from K (paid its lines' worth at c); tickets ended as in S1, at most once a minute a position (7.3) |
+| E | a lie | the bond; disputed and answered, E loses it; disputed and unanswered, the lie is void |
+| E | an armed leave it holds back | an option on 13.2's jumps until anyone sends the out, disarms it from `t0 + 1,300` or changes P or Q: about 1.3 x 10^-4 to 9.3 x 10^-4 KAS an hour on 100 KAS at the line (c) |
+| E | K's leave kept busy by statements that lapse | its fees, about 0.02 KAS a statement, and, where the committee answers, its bond; K's sort waits: the state without S2 |
+| A stayer | the one facing K's weaker line gains from a jump past K's cushion | as E's first row; waiting for K's bust in place of liquidating pays only while a leave is armed and nobody sends the out |
+| A stayer | blocks an out by changing its position (an addition, a close) | the state without S2; not a harm |
+| K, or its watch | disputes a right claim after an adverse jump, to void the out | only where the committee is silent; answered, it loses its bond, the slack |
+| A committee member | posts a false price | as for every price answer: members holding the quorum are needed, and two prices of one time are forfeited (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 5); one member's silence lapses the dispute, which keeps K as it was |
+
+**The bond.** A lie applied moves at most the slack from K to a stayer, and the statement can count the slack from the
+bytes it is shown. The slack staked, as E2 staked what a note asks of a reserve, against the rule of a statement on a
+position (twice the lesser margin, here K's, at the bond rate), in 13.7's pairs of a lean K against stayers at 6 to
+20 % (c; the break-even `p* = G / (G + q S + f)` of `docs/ECONOMICS-AS-BUILT.md`, with fees of 0.06 KAS):
+
+| | The bond, median | Of R's notional | A lie of the slack pays unless disputed with a chance above (q 0.73; q 0.999) |
+|---|---|---|---|
+| the slack | 26.04 KAS | 10.2 % (90th percentile 13.7 %) | 0.58; 0.50 |
+| twice K's lesser margin at 10 % | 3.41 KAS | about 1.1 % | 0.91; 0.88 |
+| P183's numbers with K at 5.5 KAS: the slack; the rule | 4.5; 1.1 KAS | | 0.57 and 0.50; 0.84 and 0.80 |
+
+E locks the slack for about a minute an out. A wrong answer pays its writer half of it (5 % of R's notional at the
+median), so a lie on any leave pays a stranger to dispute and answer it. **Who disputes a lie**: K's watch, which
+holds no key (12.4), and anyone for half the bond. **With nobody watching K and nobody hunting, no bond deters**: a lie
+stated at K's bust applies, and IR18-3's 5 KAS is taken. That is the exposure an away K without a watch already has to
+its two counterparties' lies on each position (a lied close or liquidation applies undisputed); S2 widens it from them
+to any key the leave allows, which is why the leave can name one.
+
+### 13.4 Races
+
+| Operation | Against the statement | Against the armed leave |
+|---|---|---|
+| K's own statements on P or Q (a withdrawal, a part, a close); K's S1 out | first to land; a later change of P or Q leaves the claim of old bytes | dies: P's or Q's hash differs |
+| K's withdrawal of its leave | first to land; on a leave under a statement it waits for the statement's end | ends it |
+| A stayer's close, a close by both, a hand-over, an exit ticket executed, an addition | as K's | dies |
+| A liquidation of K | as K's; where K crossed its line, the right end | dies |
+| A merge or a net by nobody of P or Q with another position of the same pair | as K's | dies; the next statement takes the merged position |
+| A stayer's statement on P or Q | the position is under a statement and not a position: the out cannot take it | dies when the position comes back changed |
+| Marks | none: S2 is of the 183 form alone, as S1 | |
+| Parts (P1) | a part is a withdrawal: as K's | dies |
+| Exit tickets | untouched by the statement (P and Q are not spent); at the out as in S1 (5.1) | |
+| The one-minute rest | none asked: the statement moves nothing | P and Q have rested by the out, which lands a dispute period after the statement |
+| Two Executors on one leave | the first to land; the other is built again on another leave | |
+| Two leaves armed for one P | | the first out stands; the other dies and is disarmed from `t0 + 1,300` |
+| Copies | four of `KpfBiOutState` (12.7's way); `KpfStmtApply` one, so 12.7's bound, the applies, grows by one an out | four of `KpfBiOut` |
+
+### 13.5 Scripts, bytes, stacks and the genesis
+
+| Script | What | Mine | To plan (copied + 4 x new) | Stack (e) |
+|---|---|---|---|---|
+| `KpfBiOutState` (new) | `state`: P and Q shown and hashed, K's lines read (about 900 bytes, from `KpfBiMerge`'s reading and `KpfBiAnswerPrice.sil` 142), the claim at p (300), the slack (200), the leave read and the statement written (400, from `KpfBiState`); `leave`, `unleave`, `disarm`, `release` (500) | about 2,300 | about 5,600 (1,200 + 4 x 1,100) | 150 to 185: `KpfBiState` asks 122 with one position and twelve arguments; two positions' parts and ten more |
+| `KpfBiOutAnswer` (new) | `dispute`, `lapse`, `dismiss` (from `KpfStmtDisputePoint`, 2,803 compiled), `answer` (the citation and the ends, about 1,000 of `KpfBiAnswerPrice`'s 1,703); new: kind 16 and its tag, one point, the claim at c from `said`, the market from the leg head | about 4,250 | about 5,600 (3,800 + 4 x 450) | 125 to 160: `KpfBiAnswerWithdraw` asks 121 (m), and K's two lines add about ten |
+| `KpfBiOut` (S1's, one change) | an armed leave in place of K's signature: its state from P's and Q's hashes, which it has, and three arguments (the leave's state, the tip, E's key); the leave written again; the tip | +250 | +1,000 (8,500 to 9,500; with `KpfBiOutPart`, each) | +2 to +4 on 195 to 230: **the doubt grows**. Fallback: the check moves to an entry `use` of `KpfBiOutState` spent beside the out, and `KpfBiOut` reads only its head, as `KpfBiAnswerPrice` reads `KpfPriceCite`'s: +80 bytes, +1 |
+| `KpfStmtApply`, `KpfStmtVoid`, `KpfPriceCite`, `KpfObject` | as built | | | |
+
+Both new scripts sit well under the budget of 230. Their transactions are about 6,950 bytes (the statement) and about
+10,500 (an answer with its citation; LIVE-26's was 8,900), and the out about 12,060, under the heaviest match relayed
+(15,514, m). A change to `KpfBiOut` costs nothing beyond S2's names, which make a new library in any case
+(`KpfObject.sil` 8-10).
+
+**The genesis** (c, as 6's table: about 3,636 grams an output at 11 KAS a copy and 5,714 at the least copy):
+
+| After | Names | Outputs | Grams at 11 KAS | At the least copy | Least copy |
+|---|---|---|---|---|---|
+| S1 and S2 | 63 | 75 | about 269,068 | about 422,838 | 7 KAS (6.67) |
+| S1 with `KpfBiOutPart`, and S2 | 64 | 76 | about 272,705 | about 428,553 | 7 KAS (6.76) |
+| and S3 and S4 | 67 (68) | 79 (80) | about 283,614 (287,251) | about 445,696 (451,411) | **8 KAS** (7.02, 7.11); without S2, 7 |
+
+`library copy` writes three more copies of `KpfBiOutState` (21 KAS put away at 7 KAS a copy); `KpfBiOutAnswer` keeps
+one, disputes being rare. **Node load, stated**: a member's loop listens to one address more a library
+(`KpfBiOutAnswer`'s, beside the two dispute scripts' of `docs/RESEARCH-COMMITTEE-ONCHAIN.md` 9.1) and reads the market
+of a kind 16 dispute from `said`'s leg head, held to the statement as it holds a statement's legs (that page's 9.2, c);
+a watch for K follows each of K's leaves as it follows a position; the Indexer reads leaves, statements on them and
+armed leaves beside S1's out. No subscription per position.
+
+### 13.6 Cost and time
+
+| | Bytes (e) | Fee at the floor (e: 2.54 grams a byte, 0.002 a copy) | Who pays |
+|---|---|---|---|
+| 1. the statement | about 6,950 | 0.0197 KAS | E |
+| 2. the apply | about 2,680 | 0.0088 | E (or anyone) |
+| 3. the out | about 12,060 | 0.0326 | E, or K's watch where it sends first |
+| **an out, undisputed** | | **about 0.061 KAS: 2.3 times S1's 0.027**, and K's tip to E | K pays the tip out of its pay; E the fees |
+| a dispute, the posts, the note, the answer | | 0.072 to 0.077 KAS more where 3 members make the quorum, 0.094 to 0.114 where 11 do | out of the losing bond (the answerer's half) |
+| the leave written; withdrawn or disarmed | about 6,100 each | 0.0175 each; 1 KAS held | K; anyone |
+
+E's costs (0.061 KAS, the slack locked a minute, the lapses' fees) set K's tip near 0.1 KAS, the tool's default most:
+about four times what K's own loop pays in S1, and under 0.2 % of the margin an out frees (61 to 102 KAS, 12.6).
+
+| Time from t0 (e) | Undisputed | Disputed, answered right | Disputed, unanswered |
+|---|---|---|---|
+| the out lands | 66 to 80 s (the statement 3 to 10 s, the period 60, the apply 3 to 5, the out 0.1 to 5) | about 2 to 2.5 minutes where the members listen (38 s an answer, LIVE-26's 40 s); 270 s at the latest | no out: K's leave back at about 4.5 minutes |
+| S1, for the same out | 3 to 5 s | | |
+
+A leave carries one out at a time, so an away K's sort goes about 75 s an out a leave: a K of ten outs, about 13
+minutes on one leave, or rounds of a minute or two on several.
+
+### 13.7 How much it sorts (the pair model)
+
+**The model** (c; a `node` script outside the repository). Sompi; a unit at 10 KAS; the reference terms. Each draw is
+one pair of positions of K: units drawn whole from 1 to 100 for each, entries 10 KAS times one plus a draw within 1 %,
+K long in one and short in the other by a coin; each margin a rate of its notional at entry, rounded down, the rate
+drawn once a margin (K's and the stayers' ranges below); every ask the maintenance, rounded up. P is the smaller, `u`
+its units. The rules of 12.2 with no signature: (i), (ii), the asks against `M`, the piece's least, no margin below
+nothing. Then c drawn within 0.5, 1 or 3 % of 10, and K's two lines checked at c moved against each by the buffer, each
+whole position's line at 450 bp of its notional there. 100,000 draws a row, mulberry32 seeded 21 to 23.
+
+| K's margins; the stayers' | The pot rule passes | K above its line at c moved by 12.5 bp, of those, at 0.5; 1; 3 % | All draws, at 1 % | The slack, median of R's notional |
+|---|---|---|---|---|
+| 5.5 to 6 %; 6 to 20 % | 95.7 % | 91.4; 79.6; 36.8 % | 76.2 % | 10.2 % |
+| 6 to 8 %; 6 to 20 % | 84.5 % | 100.0; 98.8; 73.9 % | 83.5 % | 9.2 % |
+| 6 to 20 %; 6 to 20 % | 25.1 % | 100.0; 99.6; 92.7 % | 25.0 % | 6.6 % |
+
+The two rules pull apart: the pot rule passes a K that holds no more margin than its stayers, and the line passes a K
+that holds well above 4.5 %. A K at 6 to 8 % meets both best. An active K withdraws first (S1, 2.2), which an away K
+cannot, so the market model of 12.6 bounds S2 from above by its row "no withdrawals first": were every middle away, 271
+to 397 positions a market would stay against the sort's 244 to 333, and 21 to 30 of 40 participants both ways against
+0.6 to 3.8, before any buffer.
+
+### 13.8 Whether to build it, and when
+
+**Recommended: keep this design, build it only after S1's run on testnet-10, run W3 and S3, and only where S1's run
+shows it is worth two scripts.**
+
+- **For it**: it answers the founder's model for a participant who is away, with no party clearing for others: E is
+  any key, paid by the act at a sum K wrote (principle 5); the stayers lose nothing (the pot rule) and keep every right
+  while it stands; K loses its limit only past a cushion of at least its line, about 10^-5 KAS an out on 100 KAS. It lets
+  a participant keep its key cold while a keyless watch serves it.
+- **Against it now**: (a) every dispute rests on the committee answering in time, and q is not known on a node (run W3:
+  today nobody has posted, q = 0 on testnet-10), though a silent committee voids the out and harms nobody; (b) it rests
+  on a watch for K, without which a lie applies; (c) it reads a price, which the sort's other steps never do (9); (d)
+  it sorts less than S1 (no withdrawals first: lean middles, near their entries) at 2.3 times the fee, about 0.1 KAS of
+  tip, and about twenty times the time; (e) it adds two names, moves the least copy to 8 KAS at S4, and adds to
+  `KpfBiOut`'s stack, S1's one doubt.
+- **When**: S1 first (S2 extends its script); then S1's run, counting the outs that wait on a middle whose loop is
+  away (the measure of S2's worth); run W3 (q and the members' answer times, against `P_PRICE`); S3 (the 249 cells, the
+  skeleton before a feature); then S2 where S1's run shows away middles holding back, say, a tenth or more of the outs
+  that pass the pot rule. Until then an away participant is sorted on its return, or by its loop kept running anywhere
+  (12.4), and the proposals stay its tool.
+- **Not taken**: a cited committee price in the out (12.4): an out cannot hold its own landing to its price's time, so a
+  note of an old time where K stood well would serve at any later time, K's bust among them; S2's statement holds its
+  landing within the max delay of t0 (`KpfStmtApply.sil` 99-103), which is why it is a statement. A shorter max delay for
+  the out's statement (half the look-ahead, at the cost of honest statements voided on a busy node: LIVE-35's 802 DAA
+  late at the floor). Freezing P and Q (13.1).
+
+### 13.9 Tests, if it is built; what is not known
+
+`sort_away_engine` (the engine): the claim a sompi short refused and exact passed, at p when stated and at c when
+answered, each of K's lines, with the spread and `B_K`; a statement shown bytes other than P's arming a leave no out
+can use; the slack as the bond, a sompi short refused; kind 16 refused by the built `KpfStmtDisputePoint`, and every
+built answer of kinds 2 to 4 refusing the out's statement; a dispute of any point but the claim refused; the lapse at
+`P_PRICE` with both bonds back and K's leave unarmed; wrong and right as the built answers share the bonds; the built
+`KpfStmtApply` arming the leave and the built `KpfStmtVoid` ending a late statement; `KpfBiOut` with an armed leave in
+place of K's signature, every rule of 12.2 again, the tip below K's pay and `PAY_MIN` refused; any change of P or Q
+between the apply and the out killing it; the disarm a DAA before `t0 + 1,300` refused; K's withdrawal at once, armed
+or not, and refused under a statement; the leave's stater named and another key refused; sizes and stacks pinned; the
+genesis of 63 (64) names. `sort_away_cli`: `position leave` told (the watch it rests on said, `B_K` written for thin
+terms), `position unleave`; an Executor's job stating, applying and sending; a watch disputing a lie, sending an armed
+out at once where K stands above its line at its reading, disarming otherwise; a member posting for a kind 16 dispute.
+
+Run with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_away_engine` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_away_cli`.
+
+**Not known**: q on a node, and whether members answer a kind 16 dispute within `P_PRICE` (run W3); whether away
+participants keep watches, and whether strangers hunt lies for half a bond; every byte and stack here, `KpfBiOut`'s
+first; how many middles real books hold whose loops are away (S1's run); whether Executors lock a tenth of the notional
+for a minute for a tip of about 0.1 KAS; the jump laws, which are the cover research's choices, not measurements (the
+51-hour log has no move near 4.5 %).

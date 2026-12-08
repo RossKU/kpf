@@ -372,6 +372,20 @@ naming the id's third input. The companion decides by the position's output: the
 receiving reserve's held by its whole gain, its basis by its gain by the price, its row's entries and `F` to the new
 entry; not called and its floors kept, else the apply is refused); any other, given back (written again as it was).
 
+**A part on the 249 form** (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 249 form (P2)"): a mark whose
+`said` has units u at 108..116, not nothing, in every cell, with a holding fee or without. `KpfBiStateBehind` is shown the
+terms and the one leg (`form`, 201 bytes, or 219 with the leg's holding fee and clock), its chain the root, and holds
+0 < u < n; the position after has the chain of the leg cut to n - u units at the last row's price (a fee leg's clock
+moved by the whole ticks to `t0`) and both counter margins scaled to (n - u) / n rounded up; the amount nothing or a
+payment (nothing for a side behind; a side behind that lost may part). `KpfBiAnswerWithdrawBehind` is shown the leg at
+`root` (111 or 129 bytes): the stater in the position not below its own line on the whole leg (a plain mark too: review
+IR16-1), its floor on the n - u units at the row's price (at the leg's limit where above), its ask scaled; no least gain.
+`KpfBiApplyWithdrawBehind` and `KpfResSettleBilateral` take the piece out of every reserve behind as a payer takes a leg
+out at the new entry: the row's units and gross less u, its entries less the piece's notional (rounded down), the
+ledger's gross less u, the basis less the piece's notional (a long's rounded down, a short's up) and its fee's bound
+where that reserve pays the fee, `F` less the piece's floor (rounded down, with that bound); the paying reserve's test
+counts `F` so, the leg's floor at n - u units.
+
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
 coins brought to a reserve, and for a claim (rebuild D) its floor (the floors of the legs whose note wrote it), 1 where

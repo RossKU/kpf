@@ -62,10 +62,12 @@ kept is a party whose role is to clear for others.
   the side in the position and side B as the side behind) moved to `contracts/legacy/` on 7 December 2026 by the
   founder's decision, ahead of porting its features to the 249 form: every command and flag of it is refused, and no
   loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs
-  and bids are not built on the live forms until rebuilt on the 249 form. Parts are built with both margins in the
-  position alone (a part is the side's own withdrawal that cuts its one leg, from the one exit, `position exit --units
-  N`; one leg, no holding fee: docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)"); with a side behind a
-  reserve they are not (P2), and parts sold to a newcomer are dropped for good; marks are built in their first three steps
+  and bids are not built on the live forms until rebuilt on the 249 form. Parts are built on both forms (a part is
+  the side's own withdrawal (183) or mark (249) that cuts its one leg, from the one exit, `position exit --units N`):
+  with both margins in the position, one leg, no holding fee (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form
+  (P1)"); with a side behind a reserve, one leg, with a holding fee or without, in all three cells, every reserve behind
+  taking the piece out at the new entry ("As built, parts on the 249 form (P2)"); of several legs not, and parts sold to a
+  newcomer are dropped for good; marks are built in their first three steps
   (one leg, with a holding fee or without, one side behind or both: docs/DESIGN-MARK-LIVE.md, "As built, step 1", "As
   built, step 2: fee legs" and "As built, step 3: both sides behind"; with both behind, only in a library that holds
   `KpfResSettleBilateral`, so not in one written before it); several legs are not. A library of the live forms written before 8 December
@@ -108,7 +110,7 @@ kept is a party whose role is to clear for others.
   the note is applied may pay the note more than its bond counted, and anyone's close of a called reserve's side whose
   note asks the other side's reserve stakes the whole ask. Not built on it: a
   withdrawal from the position other than a mark of one leg (a withdrawal of the whole, `position withdraw` and
-  `position mark`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
+  `position mark`) or a part of one leg (the same with `--cut`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed
   by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions (a claimant's

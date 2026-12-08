@@ -350,20 +350,21 @@ clock its takes show, and writes each trade's fee (`"fee"`, the unit's fee a day
 
 ### Pins, old to new (m)
 
-These numbers are after the merge with the integration head (`push/clean` at `0fb2650`: marks with both sides behind
-and their companion `KpfResSettleBilateral`, the corrections of reviews IR16 and IR17); "Before" is that head's.
+These numbers are after the merges with the integration head (`push/clean` at `0fb2650`: marks with both sides behind
+and their companion `KpfResSettleBilateral`, the corrections of reviews IR16 and IR17; then at `293b0cf`: parts on the
+249 form); "Before" is that head's.
 
 | What | Before | After | Where |
 |---|---|---|---|
 | The 183 manifest | `d159e22c` | `5f1d52f8` | `bilateral_step1`, `bilateral_step2`, `bilateral_legs`, `bilateral_fee`, `bilateral_offer` |
-| The 249 manifest | `9bcdae96` | `dc1f0c98` | `either_engine` |
+| The 249 manifest | `8aa0108b` | `824d3b19` | `either_engine` |
 | The default and 171 manifests | `a240b3ef`, `c13cce4d` | unchanged | |
 | The live library's names | 60 | 55 (the five order scripts out, the companion in) | the tests above, `auditT39_either` |
-| The live library: first scripts, all | first 29 `3bc45c9c`, all 60 `fc326812` | first 28 `1134cca5`, all 55 `25ce1025` | `either_engine` |
-| The genesis at 11 KAS a copy | `0aba21b9`: 72 outputs, 6,443 bytes, 258,159 grams | `0020e131`: 65 outputs, 5,834 bytes, 232,706 grams | `either_engine` |
-| The registry of four anchors | `1d1559c8` | `c5de453d` | `either_engine` |
+| The live library: first scripts, all | first 29 `3bc45c9c`, all 60 `bfe23f9d` | first 28 `1134cca5`, all 55 `ce2ab17e` | `either_engine` |
+| The genesis at 11 KAS a copy | `c0fcfbd9`: 72 outputs, 6,443 bytes, 258,159 grams | `ed9f7462`: 65 outputs, 5,834 bytes, 232,706 grams | `either_engine` |
+| The registry of four anchors | `6dd6160c` | `f0a7c3fd` | `either_engine` |
 | The least copy, and the genesis at it | 7 KAS, 405,695 grams | 6 KAS, 426,625 grams | `either_engine`, `bilateral_fee`, `bilateral_offer`, `bilateral_legs` |
-| A library written before (the list `bilateral_lib_names_before`, without the companion) | 124 names: first 94 `a73f26a5`, all `ca5b1cd5`; genesis `3751e40b` (12,011 bytes, 490,874 grams), registry `e5ef43cf` | 119: first 93 `edc6e9cb`, all `189fe861`; genesis `fae77526` (11,402 bytes, 465,419 grams), registry `b9dfb9af` | `either_engine` |
+| A library written before (the list `bilateral_lib_names_before`, without the companion) | 124 names: first 94 `a73f26a5`, all `dbd024ef`; genesis `7bbabae2` (12,011 bytes, 490,874 grams), registry `56619350` | 119: first 93 `edc6e9cb`, all `9ccf6e55`; genesis `69d404f7` (11,402 bytes, 465,419 grams), registry `e900d5b5` | `either_engine` |
 | A placement of an order of a side in the position | 1,904 bytes | 2,069 (the script 131 bytes more; the reserve and the fee among its arguments) | `bilateral_step1` |
 | A match of two sides in the position | 4,577 bytes | 4,487 | `bilateral_step1` |
 | A match of two sides behind, both resting a part | 16,707 bytes (review IR10) | 17,301 | `auditOB_one_book` |

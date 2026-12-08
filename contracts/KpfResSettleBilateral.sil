@@ -13,7 +13,10 @@ pragma silverscript ^0.1.0;
 // it. Otherwise the position was given back, and the reserve is written again
 // as it was. Where the reserve is called or would not hold its floors, the
 // apply is refused, and the mark is given back by anyone one grid step after
-// it could first be applied (KpfBiApplyWithdrawBehind.back).
+// it could first be applied (KpfBiApplyWithdrawBehind.back). Of a part (a
+// mark that cuts the leg by u units), the piece leaves this reserve as it
+// leaves the paying one (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the
+// 249 form (P2)").
 //
 // Entries:
 //   settle(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
@@ -46,6 +49,9 @@ contract KpfResSettleBilateral(int init_version) {
     // 1,000 days at the most between two payments (KpfBiAnswerRowHoldingFee).
     int constant TICK = 864;
     int constant TICKS_MAX = 1000000;
+    // The days of a fee a reserve that pays it holds in its floors: the fee's
+    // bound (KpfResApplyLeftFeeBilateral).
+    int constant FEE_DAYS = 30;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -195,6 +201,40 @@ contract KpfResSettleBilateral(int init_version) {
             int fl = iAt(gb, 19) - (we / BPS) * fb - ((we % BPS) * fb) / BPS;
             if (fl < 0) { fl = 0; }
             fl = fl + (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
+            {
+                // A part (docs/DESIGN-PORTS-LIVE.md, 3.3): `cut` units of the
+                // leg (said's 108..116, nothing where none; the apply applied,
+                // so the row said the leg's move and the cut is 1 to n - 1)
+                // leave this reserve too, as KpfBiApplyWithdrawBehind takes
+                // them out of the paying one: their floor out of the floors
+                // (rounded down, with their fee's bound where this reserve
+                // pays the fee), the row's units and gross less them, its
+                // entries less their notional at the new entry (rounded
+                // down), the ledger's gross less them, the basis less that
+                // notional (a long's rounded down, a short's up) and the
+                // bound.
+                int cut = iAt(said, 108);
+                int wu = (cut / sc) * e2 + (cut % sc) * (e2 / sc) + ((cut % sc) * (e2 % sc)) / sc;
+                int bu = 0;
+                if (lg.length == 129) {
+                    int f2 = iAt(lg, 112);
+                    int a2 = f2;
+                    if (f2 < 0) { a2 = 0 - f2; }
+                    if (((dir == DIR_LONG) == (f2 > 0)) == (s == 1)) { bu = ((cut / sc) * a2 + (cut % sc) * (a2 / sc) + ((cut % sc) * (a2 % sc)) / sc) * FEE_DAYS; }
+                }
+                fl = fl - (wu / BPS) * fb - ((wu % BPS) * fb) / BPS - bu;
+                if (fl < 0) { fl = 0; }
+                int du = cut;
+                int pb = 0 - wu - bu;
+                if ((s == 1) != (dir == DIR_LONG)) {
+                    du = 0 - cut;
+                    pb = wu - bu;
+                    if (((cut % sc) * (e2 % sc)) % sc != 0) { pb = pb + 1; }
+                }
+                row = row.slice(0, 78) + i9(iAt(row, 79) - du) + i9(iAt(row, 88) - cut) + i9(iAt(row, 97) - wu);
+                gb = i9(iAt(gb, 1) - cut) + gb.slice(9, 69);
+                rm = rm.slice(0, 121) + byte[]((iAt(rm, 121) + pb) as byte[8]) + rm.slice(129, 171);
+            }
             require(iAt(rm, 67) + gq - iAt(rm, 76) - fl >= 0);
 
             // Written: its held by its whole gain, its basis by its gain by
