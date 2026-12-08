@@ -1,12 +1,14 @@
 //! Review IR20 of one book a market at the command line (docs/DESIGN-ONE-BOOK.md), from files, with no node, as
-//! `auditIR9_exposure_cli.rs` runs them. A test that shows a defect passes by asserting the behaviour as built, and says
-//! AS BUILT where it does.
+//! `auditIR9_exposure_cli.rs` runs them, as corrected (docs/DESIGN-ONE-BOOK.md, "As built, the corrections of review
+//! IR20").
 //!
-//! - `ir20_2_*`: the exposure rule's taker (job `take`, on by default) judges a reserve's order by its price alone: an
-//!   order at the market's price that pays 500 bp a day is neither taken nor said, where the same order 10 % off the
-//!   price is taken (AS BUILT).
-//! - `ir20_6_*`: `book` lists a reserve's order on the one book, the best ask; `buy` passes it over and does not say so,
-//!   and buys the next line (AS BUILT).
+//! - `ir20_2_*`: the exposure rule's taker (job `take`, on by default) judges a reserve's order by its price and its fee
+//!   together: one at the market's price that pays 500 bp a day is taken and held a day; one 3 % off that charges 500 bp
+//!   a day, and one at the market with no fee, are passed over and said.
+//! - `ir20_4_*`: `buy` with no `--fee-bps` takes only lines of no fee: one that pays it 0.01 bp is passed over, said, and
+//!   marked so by `book`; `--fee-bps N` takes the lines within N either way.
+//! - `ir20_6_*`: `book` marks a reserve's order `buy` would not take yet; `buy` passes it over before its rest's end,
+//!   said, and takes it after, by the match of a side behind and the reserve's take.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -66,13 +68,15 @@ fn feed_line(tick: u64, p: u64) -> String {
 
 // ---------------------------------------------------------------- IR20-2
 
-/// IR20-2, AS BUILT. A faces B's reserve R (300 KAS; A long 10 at 10, R's side short); the market reads 10. B places,
-/// behind R, an order long 10 at 10, the market's price, paying 500 bp a day (5 KAS a day on 100 KAS of notional, 150 KAS
-/// over the thirty days R holds): whoever takes it is paid 5 KAS a day by R, and A, already long 10 at 10, would hold
-/// nothing at risk. A's loop (job take, its defaults) neither takes it nor says it. The same order at 11 KAS, 10 % off
-/// the market, is taken.
+/// IR20-2, corrected. A faces B's reserve R (300 KAS; A long 10 at 10, R's side short); the market reads 10. A's loop
+/// (job take, its defaults) judges each order behind R by its price and its fee together (a day of the fee):
+/// - B's long 10 at 10, the market's price, paying 500 bp a day (5 KAS a day to its taker): worth 5 % a unit over a day,
+///   beyond the band: A's crossing order short 10 at 10 is placed at its limit; at the rest's end the match is sent, and
+///   the position is held a day for the fee before it is closed;
+/// - B's long 10 at 10.30 charging its taker 500 bp a day: 3 % of price against 5.15 % of fee: passed over, and said;
+/// - B's long 10 at 10, no fee: within the band: passed over, and said.
 #[test]
-fn ir20_2_the_take_job_leaves_a_fee_gift_at_the_markets_price() {
+fn ir20_2_the_take_job_judges_a_reserves_order_by_its_price_and_its_fee() {
     let mut h = H::new("ir20-gift");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
@@ -83,30 +87,82 @@ fn ir20_2_the_take_job_leaves_a_fee_gift_at_the_markets_price() {
     std::fs::write(&feed, feed_line(31_500, 10)).unwrap();
     let feed_arg = format!("{market}={feed}");
     let coins = h.funding_at(1_000, 30_000);
-    // (At the market's price, paying 500 bp a day.)
+    // (At the market's price, paying 500 bp a day: taken, its position held a day.)
     let (d, out) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--fee-bps", "500", "--positions", "2", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("500.00 bp a day"), "{out}");
     let gift = h.obj(&d, "either-order", 31_000);
     let w1 = folder(&h, "w1", &pos, &r2, &[&gift]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w1, "31500");
-    assert!(!out.contains("your crossing order") && !out.contains("took:"), "AS BUILT: not taken: {out}");
-    assert!(!out.contains("order long 10 at 10 KAS"), "AS BUILT: not said: {out}");
-    assert!(h.objs_if(&format!("{w1}/dry-run"), "either-order").is_empty(), "AS BUILT: no crossing order: {out}");
-    // (The same 10 % off the market's price: taken.)
-    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "11", "--fee-bps", "500", "--positions", "2", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
-    let off = h.obj(&d, "either-order", 31_000);
-    let w2 = folder(&h, "w2", &pos, &r2, &[&off]);
+    assert!(out.contains("is 0.0 % off the market's 10 KAS") && out.contains("its side pays its taker 5.00 % a day: worth 5.00 % a unit over 1 day(s)"), "{out}");
+    assert!(out.contains("your crossing order short 10 at 10 KAS is placed at its own limit, to take it"), "{out}");
+    let placed = h.objs(&format!("{w1}/dry-run"), "either-order", 31_510);
+    assert_eq!(placed.len(), 1, "A's crossing order: {out}");
+    into(&w1, &placed[0], 31_510);
+    std::fs::remove_dir_all(format!("{w1}/dry-run")).unwrap();
+    std::fs::write(&feed, feed_line(31_600, 10)).unwrap();
+    let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w1, "31620");
+    assert!(out.contains("took: the reserve ") && out.contains("your side short 10 at 10 KAS against it") && out.contains("held 1 day(s) for the fee the reserve pays you (5 KAS a day"), "{out}");
+    assert_eq!(h.objs_if(&format!("{w1}/dry-run"), "either-position").len(), 1, "the position of the take: {out}");
+    // (3 % off the market, charging its taker 500 bp a day: not worth it.)
+    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10.3", "--fee-bps", "-500", "--positions", "2", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let dear = h.obj(&d, "either-order", 31_000);
+    let w2 = folder(&h, "w2", &pos, &r2, &[&dear]);
+    std::fs::write(&feed, feed_line(31_500, 10)).unwrap();
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w2, "31500");
-    assert!(out.contains("is 10.0 % off the market's 10 KAS") && out.contains("your crossing order short 10 at 11 KAS is placed"), "{out}");
-    println!("IR20-2: at the market's price, 500 bp a day: not taken, not said; at 11 KAS: taken");
+    assert!(out.contains("take: passed over: the reserve ") && out.contains("order long 10 at 10.3 KAS") && out.contains("its taker pays its side 5.15 % a day: worth -2.15 % a unit over 1 day(s), within the band"), "{out}");
+    assert!(h.objs_if(&format!("{w2}/dry-run"), "either-order").is_empty(), "no crossing order: {out}");
+    // (At the market's price, no fee: within the band, said.)
+    let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--positions", "2", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+    let plain = h.obj(&d, "either-order", 31_000);
+    let w3 = folder(&h, "w3", &pos, &r2, &[&plain]);
+    let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w3, "31500");
+    assert!(out.contains("take: passed over: the reserve ") && out.contains("no fee: worth 0.00 % a unit over 1 day(s), within the band"), "{out}");
+    println!("IR20-2: at the market's price paying 500 bp a day: taken and held a day; 3 % off charging 500 bp: passed over and said; at the market with no fee: passed over and said");
+}
+
+// ---------------------------------------------------------------- IR20-4
+
+/// IR20-4, corrected. C's short in the position at 10 pays a hundredth of a basis point a day (its number 1). `buy` with no
+/// `--fee-bps` passes it over and says why (a fee position) and the flag that takes it; `book` marks the line so;
+/// `buy --fee-bps 0.01` takes it; a line that asks 0.02 bp is passed over at `--fee-bps 0.01` (beyond it either way).
+#[test]
+fn ir20_4_a_default_buy_takes_no_line_that_pays_it() {
+    let mut h = H::new("ir20-default");
+    let (funder, c, d2, me) = (h.key("funder"), h.key("c"), h.key("d"), h.key("me"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (d, _) = h.build(&c, &["order", "place", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
+    let pays = h.obj(&d, "bilateral-order", 30_150);
+    let book = h.p("book");
+    std::fs::create_dir_all(&book).unwrap();
+    into(&book, &pays, 30_150);
+    let out = h.ok(&["book", "--dir", &book, "--market", &market]);
+    assert!(out.contains("NOT TAKEN by `buy` or `sell` with no --fee-bps: it pays you 0.01 bp a day, which makes your position a fee position"), "{out}");
+    let out = h.said_at(&me, 30_400, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    assert!(out.contains("passed over: a resting short order at 10 KAS for 4 unit(s): it pays you 0.01 bp a day, which makes your position a fee position") && out.contains("`--fee-bps 0.01` takes it"), "{out}");
+    assert!(!out.contains("bought"), "{out}");
+    let (_, out) = h.build_at(&me, 30_400, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    assert!(out.contains("bought 4 unit(s) at 10 KAS a unit"), "{out}");
+    // (A line that asks 0.02 bp: beyond --fee-bps 0.01 either way.)
+    let (d, _) = h.build(&d2, &["order", "place", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--fee-bps", "-0.02", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
+    let asks = h.obj(&d, "bilateral-order", 30_150);
+    let book2 = h.p("book2");
+    std::fs::create_dir_all(&book2).unwrap();
+    into(&book2, &asks, 30_150);
+    let out = h.said_at(&me, 30_400, &["buy", "--dir", &book2, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--fee-bps", "0.01", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    assert!(out.contains("its fee, you pay 0.02 bp a day, is beyond your --fee-bps 0.01 either way: `--fee-bps 0.02` takes it") && !out.contains("bought"), "{out}");
+    println!("IR20-4: a default buy passes over a line that pays it 0.01 bp, said, and book marks it; --fee-bps 0.01 takes it");
 }
 
 // ---------------------------------------------------------------- IR20-6
 
-/// IR20-6, AS BUILT. On the one book: B's reserve R rests a short 4 at 9.25 (no fee); C's short in the position 4 at 10.
-/// `book` lists R's at 9.25 as the best ask. `buy --units 4 --price 11` buys C's at 10, and says nothing of R's.
+/// IR20-6, corrected. On the one book: B's reserve R rests a short 4 at 9.25 (no fee, landed at 30,200: its rest ends at
+/// 30,800); C's short in the position 4 at 10. `book` at DAA 30,500 marks R's line as taken from DAA 30,800. `buy --units
+/// 4 --price 11` at 30,500 passes it over and says so, and buys C's 4 at 10; at 30,900 it takes R's 4 at 9.25, by the
+/// match of a side behind and R's take.
 #[test]
-fn ir20_6_buy_passes_over_a_reserves_order_unsaid() {
+fn ir20_6_buy_takes_a_reserves_order_from_its_rests_end() {
     let mut h = H::new("ir20-buy");
     let (funder, b, c, me) = (h.key("funder"), h.key("b"), h.key("c"), h.key("me"));
     let market = h.market("market.json", "feed.txt", FEED);
@@ -118,19 +174,24 @@ fn ir20_6_buy_passes_over_a_reserves_order_unsaid() {
     let ro = h.obj(&d, "either-order", 30_200);
     let (d, _) = h.build(&c, &["order", "place", "--direction", "short", "--market", &market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace"), "--expiry", "900000", "--daa", "30000"]);
     let co = h.obj(&d, "bilateral-order", 30_150);
+    s(&h, "KpfOrderMatchBehind");
+    h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let book = h.p("book");
     std::fs::create_dir_all(&book).unwrap();
     into(&book, &r, 30_100);
     into(&book, &ro, 30_200);
     into(&book, &co, 30_150);
-    let out = h.ok(&["book", "--dir", &book, "--market", &market]);
+    let out = h.ok(&["book", "--dir", &book, "--market", &market, "--daa", "30500"]);
     let asks: Vec<&str> = out.lines().skip_while(|l| !l.starts_with("ASKS")).skip(1).take_while(|l| !l.starts_with("BIDS")).collect();
-    assert_eq!(asks.len(), 2, "{out}");
     assert!(asks[0].contains("9.25") && asks[0].contains("behind"), "the reserve's order the best ask: {out}");
+    assert!(asks[1].contains("NOT TAKEN by `buy` or `sell` with no --fee-bps: an order behind a reserve, taken from DAA 30800"), "book marks it: {out}");
     let (_, out) = h.build_at(&me, 30_400, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30500"]);
+    assert!(out.contains("passed over: the order behind the reserve") && out.contains("at 9.25 KAS (4 unit(s) left): taken from DAA 30800 (the exposure rule"), "said: {out}");
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit"), "{out}");
-    assert!(!out.contains("9.25"), "AS BUILT: the reserve's order at 9.25 is passed over unsaid: {out}");
-    println!("IR20-6: book's best ask 9.25 (behind a reserve); buy took 10 and said nothing of 9.25");
+    let (dd, out) = h.build_at(&me, 30_800, &["buy", "--dir", &book, "--market", &market, "--units", "4", "--price", "11", "--margin", "20", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "30900"]);
+    assert!(out.contains("bought 4 unit(s) at 9.25 KAS a unit: a position with a side behind the reserve"), "{out}");
+    assert_eq!(h.objs_if(&dd, "either-position").len(), 1, "a position of 249 bytes: {out}");
+    println!("IR20-6: book marks the reserve's line until its rest's end; buy passes it over before, said, and takes it after, at 9.25");
 }
 
 struct H {
@@ -208,6 +269,15 @@ impl H {
         let stdout = self.ok(&a);
         assert!(stdout.contains("not submitted"), "{stdout}");
         (format!("{out}/dry-run"), stdout)
+    }
+    /// `build_at` where nothing may be built: what it says.
+    fn said_at(&mut self, funder: &str, daa: u64, args: &[&str]) -> String {
+        let fund = self.funding_at(100_000, daa);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        self.ok(&a)
     }
     fn build(&mut self, funder: &str, args: &[&str]) -> (String, String) {
         self.build_at(funder, 0, args)

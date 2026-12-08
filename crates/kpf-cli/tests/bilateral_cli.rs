@@ -49,7 +49,7 @@ fn a_bilateral_position_at_the_command_line() {
     let err = h.refused(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--daa", "45000"]);
     assert!(err.contains("REFUSED: the long order ended at DAA 40000"), "{err}");
     let (d, out) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--past-expiry"]);
-    assert!(out.contains("the long order's limit, 10 KAS (it landed first, at DAA 30100)") && out.contains("the prices promised 10.5 and 9.5"), "{out}");
+    assert!(out.contains("the long order's limit, 10 KAS (the long rests: it landed first, at DAA 30100") && out.contains("the prices promised 10.5 and 9.5"), "{out}");
     let position = h.obj(&d, "bilateral-position", 45_100);
     // C adds 1 KAS to B's side.
     let (d, out) = h.build(&c, &["position", "deposit", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfBiDeposit")]);
@@ -140,7 +140,7 @@ fn ends_folders_and_networks() {
     }
     let m = script(&h, "KpfOrderMatch");
     let (_, out) = h.build(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
-    assert!(out.contains("the long order's limit, 10 KAS (it landed first, at DAA 30300)") && out.contains("a bilateral position: A long 10 units at 10 KAS"), "{out}");
+    assert!(out.contains("the long order's limit, 10 KAS (the long rests: it landed first, at DAA 30300") && out.contains("a bilateral position: A long 10 units at 10 KAS"), "{out}");
     let (d, _) = h.build(&a, &strs(&order("long", 4, "")));
     std::fs::copy(h.obj(&d, "bilateral-order", 30_500), format!("{folder}/long2.json")).unwrap();
     let err = h.refused(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
@@ -151,7 +151,7 @@ fn ends_folders_and_networks() {
     v["daa"] = json!(30_300);
     std::fs::write(format!("{folder}/short.json"), serde_json::to_string_pretty(&v).unwrap()).unwrap();
     let (_, out) = h.build(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
-    assert!(out.contains("the price: the long order's limit, 10 KAS (it landed first, at DAA 30300, the short at the same DAA: the long rests)") && out.contains("THE FEE: none: the long rests"), "{out}");
+    assert!(out.contains("the price: the long order's limit, 10 KAS (the long rests: it landed first, at DAA 30300, the short at the same DAA: a tie goes to the long") && out.contains("THE FEE: none: the long rests"), "{out}");
     let (_, out) = h.build(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000", "--price", "10"]);
     assert!(out.contains("a bilateral position"), "{out}");
 }

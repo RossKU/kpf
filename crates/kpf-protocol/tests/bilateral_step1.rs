@@ -102,7 +102,7 @@ fn tpl() -> BilateralTerms {
 /// An order of `units` whole units at `limit`, bringing `margin` and `tip`; asks the maintenance, keeps the
 /// maintenance, no min fill, no end.
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, units: i64, limit: i64, margin: i64, tip: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
 }
 fn live<T>(w: &W, s: T, value: i64, n: u32) -> OLive<T> {
     OLive { s, value: value as u64, id: Some(w.rid), op: op(n), daa: 6_000 }
@@ -263,9 +263,10 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
         b_cooldown: 0,
         fees: vec![],
     };
+    // (What rests carries its order's first landing: the orders here landed at 6,000. Review IR20-1.)
     let rest = |o: &BilateralOrder, v: i64, m: i64, f: i64| {
         if o.left - n > 0 {
-            BilateralRest::Order(BilateralOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, ..*o }, v - m - f)
+            BilateralRest::Order(BilateralOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, first: if o.first > 0 { o.first } else { 6_000 }, ..*o }, v - m - f)
         } else if v - m - f >= PAY_MIN {
             BilateralRest::Back(v - m - f)
         } else {
@@ -752,7 +753,7 @@ fn bilateral_cancel() {
     let sg = ok("taken off", &b, &w.keys);
     assert_eq!((sg.tx.outputs[0].value, &sg.tx.outputs[0].script_public_key), (l.value, &p2pk_spk(&xk(&w.a))), "all to the owner at the order's index");
     not_of_the_whole("KpfOrderCancel.cancel, the owner's signature", &sg, 1, &w.a);
-    refused_at("signed by another key", &with_arg(&b, 1, 16, Arg::Sig(xk(&w.c))), &w.keys, 1);
+    refused_at("signed by another key", &with_arg(&b, 1, 17, Arg::Sig(xk(&w.c))), &w.keys, 1);
     refused_at("a sompi less", &set_value(&b, 0, l.value - 1), &w.keys, 1);
     refused_at("paid at another place", &push_out(&set_spk(&b, 0, p2pk_spk(&xk(&w.f))), l.value, p2pk_spk(&xk(&w.a)), None), &w.keys, 1);
     refused_at("an output under the id", &push_out(&b, KAS as u64, hash_spk(&w.lib, &l.s.hash()), Some((0, w.rid))), &w.keys, 1);
@@ -913,16 +914,20 @@ fn bilateral_match_price() {
     let t = BilateralTerms { price_max: 11 * KAS, ..tpl() };
     let l = live(&w, order(&t, xk(&w.a), LONG, 10, 11 * KAS, 20 * KAS, 0), 20 * KAS, 140);
     let s = live(&w, order(&t, xk(&w.b), SHORT, 10, 9 * KAS, 20 * KAS, 0), 20 * KAS, 141);
-    for x in [11 * KAS, 9 * KAS, 10 * KAS] {
-        let (b, _) = matched(&w, &t, &l, &s, 10 * SC, x);
-        ok(&format!("x at {x}"), &b, &w.keys);
-    }
+    // (Review IR20-1 and IR20-3: the price is the resting order's limit, the long's at one DAA score; both landed at 6,000
+    // here. The short landed first: its limit.)
+    let (b, _) = matched(&w, &t, &l, &s, 10 * SC, 11 * KAS);
+    ok("x at the resting long's limit", &b, &w.keys);
+    let s_first = OLive { daa: 5_998, ..s.clone() };
+    let (b, _) = matched(&w, &t, &l, &s_first, 10 * SC, 9 * KAS);
+    ok("x at the resting short's limit", &b, &w.keys);
     let wide = BilateralTerms { price_max: 12 * KAS, ..t };
-    let lw = live(&w, BilateralOrder { tpl: wide.hash(), price: 13 * KAS, ..l.s }, 20 * KAS, 142);
+    let lw = live(&w, BilateralOrder { tpl: wide.hash(), price: 12 * KAS, ..l.s }, 20 * KAS, 142);
     let sw = live(&w, BilateralOrder { tpl: wide.hash(), ..s.s }, 20 * KAS, 143);
     let (b, _) = matched(&w, &wide, &lw, &sw, 10 * SC, 12 * KAS);
-    ok("x at the market's limit", &b, &w.keys);
-    for (tt, ll, x, what) in [(t, &l, 11 * KAS + 1, "a unit above the long's limit"), (t, &l, 9 * KAS - 1, "a unit below the short's limit"), (t, &l, 0, "x = 0"), (wide, &lw, 12 * KAS + 1, "a unit above the market's")] {
+    ok("x at the market's limit, the resting long's", &b, &w.keys);
+    let l13 = live(&w, BilateralOrder { price: 13 * KAS, ..lw.s }, 20 * KAS, 142);
+    for (tt, ll, x, what) in [(t, &l, 11 * KAS + 1, "a unit above the long's limit"), (t, &l, 9 * KAS - 1, "a unit below the short's limit"), (t, &l, 0, "x = 0"), (wide, &lw, 12 * KAS + 1, "a unit above the market's"), (t, &l, 9 * KAS, "the crossing short's limit where the long rests"), (t, &l, 10 * KAS, "a price between the limits, the sender's pick"), (wide, &l13, 12 * KAS, "the market's limit where the resting long's is above it")] {
         let ss = if ll.s.tpl == wide.hash() { &sw } else { &s };
         assert!(kpf_protocol::bilateral::bilateral_match(&tt, &ll.s, ll.value as i64, &ss.s, ss.value as i64, 10 * SC, x).is_err(), "the model: {what}");
         let r = raw(&tt, &ll.s, ll.value as i64, &ss.s, ss.value as i64, 10 * SC, x);
@@ -1194,7 +1199,8 @@ impl Xs {
     }
 }
 
-/// 500 random pairs at scales 1, 100 and 10^8: the script takes what the model takes and refuses what it refuses;
+/// 600 random pairs at scales 1, 100 and 10^8, the price the resting long's limit but now and then (review IR20): the
+/// script takes what the model takes and refuses what it refuses;
 /// each match taken, its position a sompi short, is refused. Of each position: the loss from x to each price promised
 /// is at most its counter margin, and a price unit further it is more.
 #[test]
@@ -1202,7 +1208,7 @@ fn bilateral_match_random() {
     let w = world();
     let mut rng = Xs(0x2b7e_1516_28ae_d2a6);
     let (mut taken, mut refused_n, mut unbuilt) = (0, 0, 0);
-    for i in 0..500 {
+    for i in 0..600 {
         let scale = [1, 100, SC][i % 3];
         let pm = [1_000_000, 1_000_000_000, 1_000_000_000_000][rng.below(3) as usize];
         let t = BilateralTerms { scale, price_max: pm, ..tpl() };
@@ -1212,7 +1218,9 @@ fn bilateral_match_random() {
         let left_s = 1 + rng.below(span_s);
         let n = if rng.one_in(25) { left_l.min(left_s) + 1 } else if rng.one_in(3) { left_l.min(left_s) } else { 1 + rng.below(left_l.min(left_s)) };
         let x = 1 + rng.below(pm);
-        let lp = if rng.one_in(20) { x - 1 } else { x + rng.below(pm - x + 1) };
+        // (The price is the resting order's limit, the long's at one DAA score: review IR20-1 and IR20-3. Now and then
+        // another limit, which both refuse.)
+        let lp = if rng.one_in(20) { x - 1 } else if rng.one_in(12) { x + rng.below(pm - x + 1) } else { x };
         let sp = if rng.one_in(20) { x + 1 } else { 1 + rng.below(x) };
         let wn = if t.leg_ok(n) && x <= pm { worth(n, x, scale) } else { 0 };
         let (la, sa) = (if rng.one_in(2) { 0 } else { rng.below(3_000) }, if rng.one_in(2) { 0 } else { rng.below(3_000) });
@@ -1227,11 +1235,11 @@ fn bilateral_match_random() {
         let (lm, sm) = (need(sa, left_l, &mut rng), need(la, left_s, &mut rng));
         let (lt, st) = (rng.below(KAS), rng.below(KAS));
         let least = |r: &mut Xs, left: i64| if r.one_in(2) { 0 } else { r.below(left) + 1 };
-        let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: left_l, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lk, min_fill: least(&mut rng, left_l), expiry: 0, fee: 0 };
-        let so = BilateralOrder { tpl: t.hash(), owner: xk(&w.b), direction: SHORT, left: left_s, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: sk, min_fill: least(&mut rng, left_s), expiry: 0, fee: 0 };
+        let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: left_l, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lk, min_fill: least(&mut rng, left_l), expiry: 0, fee: 0, first: 0 };
+        let so = BilateralOrder { tpl: t.hash(), owner: xk(&w.b), direction: SHORT, left: left_s, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: sk, min_fill: least(&mut rng, left_s), expiry: 0, fee: 0, first: 0 };
         let extra = |r: &mut Xs| [0, PAY_MIN - 1, KAS, 5 * KAS][r.below(4) as usize];
         let (l, s) = (live(&w, lo, lm + lt + extra(&mut rng), 1_000 + 2 * i as u32), live(&w, so, sm + st + extra(&mut rng), 1_001 + 2 * i as u32));
-        let model = kpf_protocol::bilateral::bilateral_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, n, x);
+        let model = kpf_protocol::bilateral::bilateral_match_at(&t, &l.s, l.value as i64, &s.s, s.value as i64, n, x, [l.daa as i64, s.daa as i64]);
         if !t.leg_ok(n) || n > left_l.min(left_s) {
             // (Beyond the leg's bound the worth is not computed here; above a left the shares are not.)
             assert!(model.is_err());
@@ -1291,8 +1299,8 @@ fn bilateral_match_edges() {
     let t = BilateralTerms { scale: sc, price_max: pm, ..tpl() };
     assert!(t.leg_ok(n) && !t.leg_ok(n + sc));
     let wn = worth(n, pm, sc);
-    let l = live(&w, BilateralOrder { counter_margin: 10_000, margin_cap: 10_000, ..BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: n, price: pm, margin: wn, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 } }, wn, 220);
-    let s = live(&w, BilateralOrder { counter_margin: 10_000, margin_cap: 10_000, ..BilateralOrder { tpl: t.hash(), owner: xk(&w.b), direction: SHORT, left: n, price: 1, margin: wn, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 } }, wn, 221);
+    let l = live(&w, BilateralOrder { counter_margin: 10_000, margin_cap: 10_000, ..BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: n, price: pm, margin: wn, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 } }, wn, 220);
+    let s = live(&w, BilateralOrder { counter_margin: 10_000, margin_cap: 10_000, ..BilateralOrder { tpl: t.hash(), owner: xk(&w.b), direction: SHORT, left: n, price: 1, margin: wn, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 } }, wn, 221);
     let (b, m) = matched(&w, &t, &l, &s, n, pm);
     assert_eq!((m.position.a_counter_margin, m.position.b_counter_margin), (wn, wn), "an ask of 100 % is the worth");
     assert_eq!((m.position.a_price, m.position.b_price), (pm, 0), "covered to the end of the market");
@@ -1511,8 +1519,9 @@ fn bilateral_library() {
     // period: docs/DESIGN-STEP2-LEGS.md 3.1.)
     // (`KpfOrderMatch` 3,089 since the exit's rebuild: each side's time stamped, docs/DESIGN-EXIT-ONE.md 2.2 (E).)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: `KpfOrderPlace` 985 (the order of tag 32, its reserve and its fee),
-    // `KpfOrderMatch` 2,887 (two orders of tag 32, the fee of the resting one, held to the limit over 200; 2,864 at 50 bp), `KpfOrderCancel` 1,513.)
-    assert_eq!(sizes, [987, 2_887, 1_513, 549, 420], "the compiled sizes");
+    // `KpfOrderMatch` 2,887 (two orders of tag 32, the fee of the resting one, held to the limit over 200; 2,864 at 50 bp), `KpfOrderCancel` 1,513.
+    // The corrections of review IR20: `KpfOrderPlace` 1,000, `KpfOrderMatch` 3,029, `KpfOrderCancel` 1,603.)
+    assert_eq!(sizes, [1_000, 3_029, 1_603, 549, 420], "the compiled sizes");
     for &n in &BILATERAL[..5] {
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
@@ -1554,7 +1563,7 @@ fn bilateral_paid_beside_a_payer() {
     let code = code_of("KpfOrderCancel").expect("pinned").to_vec();
     let o = &l.s;
     let mut args = vec![who(a as i64, a as i64, a as i64), bv(&sm8(0)), iv(kit.object_len() as i64), bv(&o.tpl), bv(&o.owner), bv(&[0u8; 32])];
-    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
+    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
     args.push(Arg::Sig(o.owner));
     x.tx.inputs.push(kaspa_consensus_core::tx::TransactionInput::new_with_compute_budget(off.op, vec![], 0, 0));
     x.entries.push(UtxoEntry::new(off.value, kaspa_txscript::pay_to_script_hash_script(&code), off.daa, false, off.id));
@@ -1605,8 +1614,10 @@ fn bilateral_sizes() {
     // (A match 4,577 since the exit's rebuild: KpfOrderMatch stamps each side's time, 28 bytes more.)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: a placement 2,069, the order of tag 32 with its reserve and its fee; a
     // match 4,487, two orders of ten numbers in 10 arguments where 25 were. The fee's bound raised to 500 bp a day: a
-    // placement 2,071, a match 4,510, the two scripts 2 and 23 bytes more.)
-    assert_eq!(sizes, [2_071, 4_510, 1_580, 1_593]);
+    // placement 2,071, a match 4,510, the two scripts 2 and 23 bytes more. The corrections of review IR20: a placement
+    // 2,084 (KpfOrderPlace writes the first landing, nothing), a match 4,670 (two orders of eleven numbers, their first
+    // landings read and carried into what rests, the price held to the resting order's limit).)
+    assert_eq!(sizes, [2_084, 4_670, 1_580, 1_593]);
     // At the scripts' least: a position and two rests of a note's least each.
     let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
     let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);

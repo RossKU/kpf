@@ -29,7 +29,9 @@ above zero the long pays the short.
 2. **The resting order is the one whose output landed first** (`OpTxInputDaaScore` of the two order inputs); a tie at
    one DAA score goes to the long. The match writes the leg's `k` from the resting order alone: the resting long's
    `fee`, or minus the resting short's. The two orders match where `fee_long + fee_short >= 0` (the crossing order then
-   pays no more than its number). Nobody picks the fee: not the sender, not the crossing order.
+   pays no more than its number). Nobody picks the fee: not the sender, not the crossing order. As corrected (review
+   IR20): an order's landing is its first (what rests of an order after a part carries the landing of the order it is a
+   part of), and the price is the resting order's limit too.
 3. **A fee of nothing writes a position with no fee.** Where the resting order asks 0, the match writes the leg of 111
    bytes and no flag, as the no-fee scripts do today; where it asks a fee, the leg of 129 bytes and the flag of a
    holding fee, as the fee twins do today. The two switches stay: a position has a fee or has none. Where `k` is not 0
@@ -54,10 +56,10 @@ above zero the long pays the short.
 8. **What it costs, estimated** (section 10): the five scripts about 14,200 bytes against 26,828 for the ten (e), each
    stack below 185 (e); the live library 59 to 54 names; its genesis 71 to 64 outputs, its storage mass about 254,500
    to 229,000 grams at 11 KAS a copy (c), the least copy 7 to 6 KAS (c).
-9. **What is not given**: section 11. A crossing order's number is also its ask if it comes to rest: a part filled of
-   the resting order writes what rests as a new output, which lands later (as the exposure rule's rest restarts,
-   IR10-3), so a crossing order placed by hand with a number looser than the level's may pay its own number. The tool
-   places every crossing order at the level's price and fee, where that changes nothing.
+9. **What is not given**: section 11. A crossing order's number is also its ask if it comes to rest. (The first build
+   let a part filled of the resting order, or a match split in two, write what rests as a younger output, so that a
+   crossing order placed by hand could pay its own number and limit: closed by the corrections of review IR20, each rest
+   carrying its order's first landing.)
 
 ## 1. What is built today (read at `ba21853`)
 
@@ -110,7 +112,9 @@ before the match was built.
   rests, the short pays `-k = -fee_long <= fee_short`; the other way the same), and the resting order pays exactly its
   own.
 - **The fee's clock** stays the later landing, which is the crossing order's.
-- **What rests of an order** after a part is written again as a new output, which lands with the match. It is the
+- **What rests of an order** after a part is written again as a new output, which lands with the match. (As corrected
+  by review IR20 it carries the first landing of the order it is a part of, an eleventh number, and the matches read
+  that: the rest of this bullet is the first build's.) It is the
   younger of the two against an order that landed before that match: the rule reads outputs, not first placements, as
   the exposure rule's rest does (IR10-3). Section 11 says what this lets a crossing order placed by hand pay; carrying
   the first landing in the order's state would close it for 9 bytes more and is a question for the founder (13, 1).
@@ -125,7 +129,8 @@ before the match was built.
 - **The two switches stay.** A position has a fee or has none, and which is decided by the resting order's number, the
   one number the two orders agreed (the crossing order accepted it by its own).
 - **A fee that rounds to nothing a unit** at the match's price (`x |k| < 10^6`) is refused, as today (SW-10: never
-  raised to 1, never written as a no-fee leg the resting order did not ask). The sender may choose another price within
+  raised to 1, never written as a no-fee leg the resting order did not ask). (As corrected by review IR20 the price is the
+  resting order's limit: the pair is not matched. The first build:) The sender may choose another price within
   both limits, as it may today; the tool says the line cannot be matched at its limit.
 - **A leg with a fee is an eighth of a leg's bound**, as today; a no-fee leg keeps the whole bound.
 - **The prices promised** (183) and each side's time are as today.
@@ -179,7 +184,9 @@ A default order (no `--fee-bps`) carries 0, and **pays nothing** (the coordinato
 it is this design). Resting, it asks nothing and the position is a no-fee position. Crossing, its bound is 0: it may
 take a resting order that pays it, never one that charges it, so no participant pays a fee it did not ask for; one
 it is paid comes only from a resting order that offered it. One number cannot say "no fee at all", and being paid is
-never worse for its owner. So `buy` and `sell` with no flag take the lines of no fee and the lines that pay the
+never worse for its owner. (As corrected by review IR20-4, `buy` and `sell` with no flag take the lines of no fee
+alone, and with `--fee-bps N` those within N either way: a line that pays the user makes a fee position. The first
+build:) So `buy` and `sell` with no flag take the lines of no fee and the lines that pay the
 user; a line that asks the user to pay is passed over and said, with the flag that takes it. A position where the user is paid is a fee position: parts
 (183, P1) are not built for one, and a merge of it asks both signatures, as for every fee position (section 13, 2).
 
@@ -189,13 +196,15 @@ user; a line that asks the user to pay is passed over and said, with the flag th
   alone, by default an order may face either): one placement, `KpfOrderPlace`; the market file's books are not asked.
   An order with a fee number not 0 gets a day's expiry unless `--expiry` says otherwise (the clock, as built).
 - **`order match`**: two orders that name no reserve by `KpfOrderMatch`; else `KpfOrderMatchBehind` with each
-  reserve's take. The price is the resting order's limit unless `--price` (as built); the fee is the resting order's,
+  reserve's take. The price is the resting order's limit (as corrected by review IR20, `--price` other than it is refused:
+  no script writes another); the fee is the resting order's,
   said before it is sent, with which order rests and why.
 - **`order cancel`, `order refund`**: `KpfOrderCancel`; an order that names a reserve ends in its match's firm end, as
   built.
 - **`buy` and `sell`**: every crossing line of the market on one book, best first; at each, an order of the user's at
   that line's price **and fee** (its number exactly what the user pays there), its least fill all of it, and at once
-  the match; with `--fee-bps N`, lines whose fee for the user is N or less, else (no flag) 0 or less.
+  the match; with `--fee-bps N`, lines whose fee for the user is N or less either way, else (no flag) of no fee alone
+  (review IR20-4); an order behind a reserve too, from its rest's end (review IR20-6).
 - **`book`**: one book a market, ranked by price alone; `--fee-bps N` (0 by default) shows the lines whose fee the taker
   would pay is N or less; the market file's `fee_book_bps` is read no more, and `book` says
   once that it is not.
@@ -234,11 +243,13 @@ books apart. Every match of a side behind now queues on the same two copies of e
 
 ## 11. Safety
 
-1. **Who could pick the fee in its favour.** Nobody at the match: the sender picks which two orders (and, as built,
+1. **Who could pick the fee in its favour.** Nobody at the match (as corrected by review IR20, nor the price: the
+   resting order's limit, by first landings): the sender picks which two orders (and, in the first build,
    the price within both limits: SW-4, unchanged), and the script reads the fee from the resting order alone, by
    landings nobody in the transaction moves. SB-11's "the band is sold to the sender" does not arise: there is no band
    to sell, one end of it is written.
-2. **The crossing order's number is a quote too.** An order that fails to match at once becomes a resting order at its
+2. **The crossing order's number is a quote too.** (The part of this point after its first sentence is of the first
+   build, closed by review IR20: a rest carries its order's first landing.) An order that fails to match at once becomes a resting order at its
    own number. And a part filled of the resting order, between a crossing order's landing and its match, writes what
    rests as a new, younger output: against it the crossing order rests, and its own number is written. A crossing
    order whose number equals the level's pays the same either way; one placed by hand with a looser number may pay
@@ -276,12 +287,12 @@ books apart. Every match of a side behind now queues on the same two copies of e
 
 ## 13. For the founder
 
-1. **Carry the first landing** in the order's state (9 bytes more: placement writes nothing, a match writes the first
+1. **Carry the first landing** (built: As built, the corrections of review IR20) in the order's state (9 bytes more: placement writes nothing, a match writes the first
    landing into what rests), so that a part never changes which order rests. Recommended: yes, at the next rebuild of
    the order scripts; not in this one, where the tool's crossing orders make it moot.
 2. **A default order may be paid.** Recommended: keep (section 7); the alternative, a default that refuses being paid,
    needs a second number.
-3. **The price at the resting order's limit**, as the fee is (closes SW-4 on chain). Recommended: yes, in the same
+3. **The price at the resting order's limit** (built with 1), as the fee is (closes SW-4 on chain). Recommended: yes, in the same
    rebuild as 1.
 4. **Two race copies** of each of the match behind and its take. Recommended: keep two, measure on testnet-10.
 
@@ -296,9 +307,14 @@ A thin market may have to pay for liquidity: the most an order's number says goe
 - **No position script moves.** Every script that reads a fee leg (`KpfBiAnswerRowHoldingFee`, `KpfBiNetHoldingFee` and
   their twins, the marks' apply and its companion, the closes, the liquidations, the settle job's) holds the unit's
   fee to the market's limit over 200 and the leg's size to an eighth of a leg's bound, `(MARGIN_MAX / limit - 1) / 8`
-  units of the scale. Together they bound a leg's fee a day to `MARGIN_MAX / 1,600`, 1,000 days of it to 5/8 of
-  `MARGIN_MAX` (`2^60 - 1`), and every sum it enters (six legs, a fee beside a margin, thirty days beside a basis) below
-  `8 MARGIN_MAX`, `i64::MAX`. A unit's fee up to the limit over 20 would take each bound tenfold: the size bound would
+  units of the scale. A leg of `n / scale <= B` units, `B = (MARGIN_MAX / limit - 1) / 8`, has up to `(B + 1) scale - 1`
+  base units (review IR20-5), so its fee a day is at most `(B + 1) limit / 200 <= (MARGIN_MAX + 7 limit) / 1,600`. Both
+  matches write a fee leg only on a market whose limit is `PRICE_CAP` (10^14 sompi, a million KAS a unit, the most the
+  tool writes) or below, so every leg with a fee, merged or netted later, is of such a market: its fee a day is within
+  0.061 % of `MARGIN_MAX / 1,600` (1.00061 times it at `PRICE_CAP`), 1,000 days of it at most 0.6254 `MARGIN_MAX`
+  (`2^60 - 1`), and every sum it enters (six legs, 3.753 `MARGIN_MAX`; a fee beside a margin; thirty days beside a basis)
+  stays below `8 MARGIN_MAX`, `i64::MAX`. (Above a ninth of `MARGIN_MAX` the size bound alone allowed up to eight times
+  `MARGIN_MAX / 1,600` a day, and two such legs passed `i64::MAX` after 800 days unpaid: refused now.) A unit's fee up to the limit over 20 would take each bound tenfold: the size bound would
   have to be an eightieth in some ten scripts and every sum proved again. Not done.
 - **So each match holds the unit's fee to the limit over 200** (one `require`; in the model `unit_fee_held`): 500 bp a
   day is written at a price at most a tenth of the market's limit; above it, the most a match writes is the limit over
@@ -473,10 +489,8 @@ check` says "pinned artifacts match a fresh compile".
 
 ### What is not built
 
-- The first landing carried in what rests of an order (13, 1): a part writes what rests as a new output, the younger
-  against an order that landed before it, so a crossing order placed by hand with a looser number than the level's may
-  pay its own; the tool's crossing orders carry the level's number exactly.
-- The price fixed at the resting order's limit on chain (13, 3): the sender still picks it within both limits (SW-4).
+- (Built since, by the corrections of review IR20 below: the first landing carried in what rests of an order (13, 1),
+  and the price fixed at the resting order's limit on chain (13, 3).)
 - Orders of a library written before 8 December 2026 (tag 26, or tag 32 of nine numbers): their files are refused with
   a sentence; they are cancelled with the tool of their build. A fee book's 210-byte terms are refused likewise.
 - `order refund` at the command line of an order of the 249 form's file (the loop's crossing orders): `KpfOrderCancel`
@@ -486,11 +500,8 @@ check` says "pinned artifacts match a fresh compile".
 
 ### For the founder (each with a recommendation)
 
-1. **Carry the first landing in what rests of an order** (9 bytes more in the state; a match writes the first landing
-   into a rest), so that a part never changes which order rests. Recommended: yes, at the next rebuild of the order
-   scripts, with 2.
-2. **The price at the resting order's limit on chain**, as the fee is (closes SW-4). Recommended: yes, with 1: one
-   rebuild of the two matches.
+1. **Carry the first landing in what rests of an order**: built (As built, the corrections of review IR20).
+2. **The price at the resting order's limit on chain**: built with 1 (the same).
 3. **Two race copies** of the match of a side behind and of its take, where before two of each of four served two books
    apart: every match of a side behind now queues on the same two of each. Recommended: keep two at the genesis on
    testnet-10 and measure there (`library copy` writes more).
@@ -500,3 +511,147 @@ check` says "pinned artifacts match a fresh compile".
    leg's notional beyond its floor. Recommended: keep thirty days now; at the loop's settle job's next rebuild, hold the
    lesser of thirty days and the days that make 15 % of the notional (three days at 500 bp, thirty at 50 bp or less),
    with the job paying the fee out at least that often. A new rule: not built.
+
+## As built, the corrections of review IR20 (9 December 2026)
+
+Built at branch `par/ir20` from `0459273` (review IR20, `docs/audit/REVIEW-IR20-one-book.md`), with no node. The
+founder's direction stands: one book a market, any fee number up to 500 bp a day either way, the resting order sets the
+fee, `book --fee-bps` filters. Decisions 1 and 2 of "For the founder" are built together; decision 5 (the thirty days
+held) is weighed and not built. `docs/PRINCIPLES.md` holds over this section. Marks: **(m)** measured by the tests
+named; **(c)** computed here.
+
+### Each finding and how it was closed
+
+| Finding | Closed by | Numbers |
+|---|---|---|
+| IR20-1 (medium): a match in parts, or a self-fill of a resting order from a second key, moved which order rests, so the crossing order's number and limit were written | Decision 1 on chain: an order carries an eleventh number, `first`, its first landing. `KpfOrderPlace` writes 0 (the order's own output lands first); a match writes into what rests of each order the landing of the order it is a part of (its `first` where above zero, else its input's `OpTxInputDaaScore`). Both matches compare first landings (the long at one DAA score), so the two rests of a match, which land at one DAA score, keep the order of their orders. The fee's clock and each side's time stay the later of the two outputs' own landings; the exposure rule's rest of 600 DAA stays the output's own (IR10-3: a part waits again). The tool's `order match` takes its default price and its fee by first landings and refuses another `--price` | (m) ten units, a short resting at 10 asking 1 bp, a long crossing at 10.10 paying at most 3: split (one unit, then nine), the nine are written at 10 KAS and 1 bp, 0.009 KAS a day, as one match of the ten (before: 10.10 and 0.02727 KAS a day); the long's number and limit refused on the nine by the model and, forged, by `KpfOrderMatch`. A self-fill of a resting long from a second key: what rests of it carries its first landing, it still rests, and the crossing short pays the long's 1 bp, not its own 3 |
+| IR20-3 (low), with SW-4: the sender picked the price within both limits, and the unit's fee followed it | Decision 2 on chain: both matches hold `x` to the resting order's limit (`require(x == rp)`); the crossing order's limit is only the worst it takes. The model refuses any other (`match_price`) | (m) a short resting at 10 asking 500 bp, a long crossing at 10.10: 10 KAS written (0.5 KAS a unit a day); 10.10 refused by the model and, forged, by `KpfOrderMatch`. The sender picks the units alone |
+| IR20-2 (medium): the exposure rule's taker judged a reserve's order by its price alone, and `buy` and `sell` took none | The loop's take job judges an order behind a reserve by its price and its fee together (`off_market`, `worth_of`): what a unit is worth to its taker is the price's gain at the market and one day of the fee (`TAKE_FEE_DAYS`), what the reserve's side pays the taker a day or less what the taker pays it, against the tolerance and `--margin-bps`. It takes one worth more, at its limit (the price every match of it writes), sized to `--take-budget`; it says every round each order of a reserve it faces that it passes over, and why. A take whose fee the taker is paid is held a day (`TAKE_HOLD_DAA`, the day its worth counted, collected) before the loop closes it at the next time of the grid; any other is closed at the next time of the grid as before. No trade at the market's price and no take short of the limit is placed any more (decision 2 writes no such price). `buy` and `sell` take an order behind a reserve as any line within the user's price and fee bounds, from its rest's end (600 DAA after it landed), its reserve's file in `--dir` and the copies of `KpfOrderMatchBehind` and `KpfResTakeLeg` in `--scripts`: an order of the user's at its price and fee, its least fill all of it, then the match of a side behind with the reserve's take; before its rest's end, or where the take asks coins brought into the reserve, it is passed over and said | (m) A faces B's reserve R (300 KAS); the market at 10. B's long 10 at 10 paying 500 bp a day: worth 5.00 % a unit over a day, beyond the band (the tolerance and 16 bp): A's crossing order short 10 at 10 placed, matched at the rest's end, and held a day (5 KAS a day). B's long 10 at 10.30 charging its taker 500 bp: 3 % of price against 5.15 % of fee, worth -2.15 %: passed over, said. B's long 10 at 10, no fee: worth 0.00 %, passed over, said |
+| IR20-4 (low): a default `buy` or `sell` became a fee position by taking a line that paid it a hundredth of a basis point | `trade_takes`: with no `--fee-bps`, only lines of no fee; with `--fee-bps N` (N not below zero), lines whose fee is N or less either way; below zero, as an order's number, lines that pay at least that much. Passed lines are said with the flag that takes them (`trade_fee_passed`); the help says it. The chain is unchanged (one number cannot say "no fee at all"): an order placed by hand may still be crossed into a fee position | (m) a short at 10 paying 0.01 bp: a default `buy` passes it over ("it pays you 0.01 bp a day, which makes your position a fee position ... `--fee-bps 0.01` takes it"); `buy --fee-bps 0.01` takes it; a line asking 0.02 bp is beyond `--fee-bps 0.01` either way |
+| IR20-5 (low): section 14's proof ignored that a leg reaches a scale less one above the size bound, so at limits above a ninth of `MARGIN_MAX` a leg's fee a day reached eight times the proof's | Both matches write a fee leg only where the market's limit is `PRICE_CAP` (10^14 sompi, the most the tool writes) or below (`require(pm <= PRICE_CAP)` beside the size bound, where `k` is not 0); the model refuses it (`fee_cap_refused`). Every fee leg is then of such a market, merged and netted later too. Section 14's proof corrected in place | (c, m) at a limit of `PRICE_CAP` a leg's fee a day is at most `(MARGIN_MAX + 7 PRICE_CAP) / 1,600`, 1.00061 times `MARGIN_MAX / 1,600`; 1,000 days of it 0.6254 `MARGIN_MAX`, six legs 3.753; a fee leg at a limit of `MARGIN_MAX` refused by the model and, forged, by `KpfOrderMatch`, the same market's leg of no fee matched |
+| IR20-6 (low): `buy` passed over a reserve's order without a word, which `book` ranked first | `buy` and `sell` take it (IR20-2) or say why not; `book` marks every line `buy` or `sell` at the same `--fee-bps` would not take, `NOT TAKEN`, with why: its fee (`trade_takes`), or an order behind a reserve before its rest's end (from `--daa` or `--now`) or whose reserve's file is not in the folder | (m) R's short 4 at 9.25 (landed 30,200) and C's short 4 at 10: `book --daa 30500` marks R's line "taken from DAA 30800"; `buy` at 30,500 passes it over, said, and buys C's at 10; at 30,900 it buys R's 4 at 9.25, a position of 249 bytes |
+| IR20-7 (low): what the tests did not show | The tie made by real matches (two orders landed at one DAA score, then their rests, which carry one first landing: the long rests both times); a split and a self-fill; the take job with fee orders; `buy` and `book` with a reserve's order; the take's stack pinned on every path run | (m) the take's deepest stack: 166 reading no other row, 169 reading one, two or three other rows (with a fee the reserve pays, both orders resting a part), 166 with both sides behind |
+
+The model (`bilateral.rs`, `either.rs`): `BilateralOrder` and `EitherOrder` carry `first`, the eleventh number;
+`first_landing`, `match_price` and `fee_cap_refused` are new; `bilateral_match_at` and `either_match_at` take the two
+outputs' landings and decide by first landings, refuse any price but the resting order's limit and any fee leg above
+`PRICE_CAP`, and write each rest's first landing. An order's file of ten numbers (a library written before) is refused
+with a sentence. The builders show `KpfOrderCancel` the first landing; a placement with one is refused. The watch and the
+Indexer rebuild a match of two sides in the position at its two orders' landings (`match_found`: both known; one known,
+the other at it, before it or searched a day after it; both known and fitting nothing, from a day before the later,
+each order in turn), and a match of a side behind at the landings known, else by the limit the price is and the fee
+the takes show; of what they make, only what fits an output of the transaction is kept.
+
+### Bytes and stacks (m)
+
+| Script | Before (bytes, deepest stack of 244) | After (m) | What changed |
+|---|---|---|---|
+| `KpfOrderPlace` | 987, 74 | 1,000, 76 | writes the first landing, nothing (`i9(0)` at the state's end) |
+| `KpfOrderCancel` | 1,513, 83 | 1,603, 87 | is shown the first landing (an argument more) and hashes it |
+| `KpfOrderMatch` | 2,887, 91 | 3,029, 93 | the orders of eleven numbers (99 bytes); each one's first landing read (not below zero) and carried into its rest; the resting order by first landings, its fee and its limit written (`x` held to that limit; `x > 0` follows from the limits); a fee leg only where the market's limit is `PRICE_CAP` or below |
+| `KpfOrderMatchBehind` | 4,394, 115 | 4,530, 117; its firm end 47 | the same on the 249 form; the firm end opens the order of eleven numbers |
+| `KpfResTakeLeg` | 3,771, 166 (169 reading other rows) | 3,771; 166 reading no other row or with both sides behind, 169 reading one to three other rows | the order shown in 99 bytes; the rest of 600 DAA stays its output's own |
+| In all | 13,552 | 13,933 | |
+
+The deepest stack over every path run is the take's 169, 61 below the budget of 230. A placement of an order of a side in
+the position is 2,084 bytes (2,071), a match of two sides in the position 4,670 (4,510), a match of two sides behind,
+both resting a part, 17,496 (17,301). `cargo run -p kpf-artifacts -- check` says "pinned artifacts match a fresh
+compile".
+
+### Pins, old to new (m)
+
+| What | Before | After | Where |
+|---|---|---|---|
+| The 183 manifest | `e787a2b8` | `2c48d6f2` | `either_engine` |
+| The 249 manifest | `6a654763` | `bed9728c` | `either_engine` |
+| The default and 171 manifests | `a240b3ef`, `c13cce4d` | unchanged | |
+| The live library (55 names): first 28, all 55 | `69e6ba0b`, `4ef22869` | `efdc5d42`, `3c8a6bd6` | `either_engine` |
+| Its genesis at 11 KAS a copy | `28e299f3`: 65 outputs, 5,834 bytes, 232,706 grams | `593e36de`: 65 outputs, 5,834 bytes, 232,706 grams | `either_engine` |
+| Its registry of four anchors | `f8e6ee79` | `122e67e6` | `either_engine` |
+| The least copy, and the genesis at it | 6 KAS, 426,625 grams | unchanged: 6 KAS, 426,625 grams | `either_engine` |
+| A library written before (the list of 119) | first 93 `a1d71d78`, all `51c8bf9d`; genesis `c181b0ba` (11,402 bytes, 465,419 grams), registry `5eefe808` | first 93 `8d3d0bfb`, all `576a1a32`; genesis `cdf2207c` (11,402 bytes, 465,419 grams), registry `b0b6c086` | `either_engine` |
+| The five scripts' bytes | 987, 1,513, 2,887, 4,394, 3,771 | 1,000, 1,603, 3,029, 4,530, 3,771 | `auditOB_one_book`, `bilateral_step1`, `bilateral_fee`, `bilateral_legs`, `either_engine`, `exposure` |
+| Their deepest stacks | 74, 83, 91, 115, 166 | 76, 87, 93, 117, 166 (169 on deeper paths, pinned) | `auditOB_one_book`, `auditIR20_one_book` |
+| A placement, a match of two sides in the position | 2,071, 4,510 bytes | 2,084, 4,670 | `bilateral_step1` |
+
+The genesis's size and storage mass do not move (its outputs hold the scripts' hashes), so the least copy stays 6 KAS
+(65 outputs by its rule: 5.78, up to a KAS), 64 x 6 = 384 KAS locked by the genesis at it.
+
+### Tests
+
+- `crates/kpf-protocol/tests/auditIR20_one_book.rs`, its AS BUILT tests turned to the corrected behaviour, 8 tests:
+  `ir20_1_a_split_match_keeps_the_resting_shorts_number_and_limit` (a split: the rests carry 6,000 and 6,100, their
+  outputs tie at 6,200, the short still rests; the long's number and limit refused by the model and, forged, by
+  `KpfOrderMatch`), `ir20_1b_a_self_fill_from_a_second_key_changes_nothing`, `ir20_7_a_tie_through_real_matches` (two
+  placements landed at one DAA score, then their rests carrying one first landing: the long rests both times, the
+  short's number and limit refused), `ir20_3_the_price_is_the_resting_orders_limit`,
+  `ir20_4_on_chain_an_order_of_no_fee_may_still_be_crossed_into_a_fee_position` (by design; the tool's correction is
+  `auditIR20_cli`'s), `ir20_5_a_fee_leg_is_written_only_within_price_cap` (the bound at four limits up to `PRICE_CAP`,
+  within 0.061 %; above it refused by the model and, forged, by `KpfOrderMatch`, a leg of no fee there matched),
+  `ir20_checked_the_fee_at_its_extremes_through_both_matches_and_the_take` and `ir20_checked_stacks_on_deeper_paths`
+  (the take's stack pinned on each path: 166, 169, 169, 169, 166; the match behind 117).
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR20_one_book`.
+- `crates/kpf-cli/tests/auditIR20_cli.rs`, turned, 3 tests: `ir20_2_the_take_job_judges_a_reserves_order_by_its_price_and_its_fee`
+  (at the market's price paying 500 bp: taken, matched at the rest's end, held a day; 3 % off charging 500 bp: passed
+  over and said; at the market, no fee: passed over and said), `ir20_4_a_default_buy_takes_no_line_that_pays_it` (and
+  `book` marks it; `--fee-bps 0.01` takes it; 0.02 bp is beyond `--fee-bps 0.01` either way) and
+  `ir20_6_buy_takes_a_reserves_order_from_its_rests_end` (`book` marks it until DAA 30,800; `buy` before passes it over,
+  said; after, a position of 249 bytes at 9.25).
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR20_cli`.
+- Turned (kpf-protocol): `auditOB_one_book` (the sizes and stacks pinned), `auditT28_bilateral` (the random matches at
+  the resting long's limit, now and then another refused by both; what rests carries its first landing; the cancel
+  shown eleven numbers), `bilateral_fee` and `bilateral_fee_model` (a fee leg above `PRICE_CAP` refused; the eighth at
+  `PRICE_CAP`, 1,441 units at a scale of 10^6; an order's 99 bytes, the first landing at 91; the random matches at both
+  orders' landings), `bilateral_legs` (the period's match at the orders' landings; the sizes), `bilateral_step1` (the
+  cancel's signature at 17; the price at the resting order's limit, the sender's pick and a limit above the market's
+  refused; 600 random pairs; the sizes of a placement and a match), `either_engine` (the pins, the match behind's size),
+  `exposure` (no trade at the market's price: refused at 10, written at B's 20; the sizes). kpf-cli: `exposure_cli` (a
+  budget that covers no take at its limit places nothing; a day of the fee in the take's gain), `auditIR9_exposure_cli`
+  (no take short of the limit: the whole-only order at 200 and P4 at 1,900 not taken within the default budget, said; a
+  crossing order cancelled where the order is no longer worth taking), `bilateral_cli` (the price said with which order
+  rests), `fee_cli` (beyond `--fee-bps` either way), `one_book_cli` (`book` marks the line that pays; `buy` with no
+  `--fee-bps` takes neither the line that pays nor the one that asks, `--fee-bps 1` the one that pays 1 bp).
+- Counts (m), each binary run alone: of the merge with the integration head, in its line below.
+
+### Decision 5: the thirty days held, weighed after IR20-2 (not built)
+
+A reserve that backs a side paying a fee holds thirty days of it beyond the leg's floor (`KpfResTakeLeg`, `FEE_DAYS`).
+DESIGN-ONE-BOOK's recommendation was the lesser of thirty days and the days that make 15 % of the notional (three at 500
+bp a day, fifteen at 100, thirty at 50 or less); the reviewer's, only after IR20-2. Weighed now (c; F a reserve's free
+coins, a leg's floor 5 % of its notional and the gate's requirement about 8.6 % of it, a fee of 500 bp a day):
+
+| | Thirty days held | The lesser of thirty days and 15 % (three days at 500 bp) |
+|---|---|---|
+| Notional a reserve backs on a side paying 500 bp | F / (0.086 + 1.5) = 0.63 F | F / (0.086 + 0.15) = 4.2 F |
+| What it can pay out through such fees a day | 3.2 % of F | 21 % of F |
+| Half its free coins paid out to a friend through a fee it set (review IR20, with the reserve's own test holding some back) | about 31 days | about 4 days |
+| How often the side paid must be marked to stay within what is held | within thirty days (the settle job marks at a clock of 25 days now) | within three days: about every two days, each a transaction of that side's |
+
+After IR20-2 the participants a reserve faces take a fee order at the market's price at its rest's end, so its owner's
+friend no longer has it by default; but it can still win that race, and the thirty days are also what bounds how fast a
+reserve's free coins, which its owner may not withdraw, leave through a fee its owner set. **Recommended: keep thirty
+days.** Take the shorter hold only together with a settle job that marks a fee the reserve pays at least every two days
+at 500 bp (the job of review IR19, corrected beside this build, is not touched here), and with the drain bound then
+said; until then the shorter hold would leave a paid side's fee beyond three days unheld.
+
+### What is not built
+
+- The thirty days held stay thirty (decision 5, above).
+- No node run: nothing of this was sent to testnet-10.
+- `buy` and `sell` do not bring coins into a reserve for its take (`order match --add-max` does); such an order is
+  passed over and said. A reserve's order whose rest ends later is not waited for: `buy` again then.
+- The loop's take job counts one day of a fee; a take held for its fee is closed after that day (close it by hand
+  sooner, or take again).
+- Orders of a library written before this correction (ten numbers, no first landing): their files are refused with a
+  sentence; they are cancelled with the tool of their build.
+
+### For the founder (each with a recommendation)
+
+1. **The thirty days held at 500 bp** (decision 5): recommended, keep thirty days now (above).
+2. **The day a take job counts and holds a fee** (`TAKE_FEE_DAYS`, one): a longer count would take fee orders that pay
+   less a day and hold them longer at the market's risk. Recommended: one day, measured on testnet-10 first.
+3. **`buy` and `sell --fee-bps N` take within N either way**: a user who wants every line that pays, however much,
+   gives `--fee-bps` its size. Recommended: keep (review IR20-4: being paid makes a fee position, which has no part on
+   the 183 form and merges by both keys).
+4. **The fee leg's market limit held to `PRICE_CAP` on chain** (IR20-5), where the tool already refused more.
+   Recommended: keep; markets above a million KAS a unit trade with no fee.

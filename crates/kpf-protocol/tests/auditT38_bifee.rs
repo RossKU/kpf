@@ -107,7 +107,7 @@ impl W {
     /// Two orders of the book `h` (A long, B short), `units` each at `x`, landed at `ld` and `sd`.
     #[allow(clippy::too_many_arguments)]
     fn orders(&self, h: [u8; 32], units: i64, x: i64, lm: i64, sm: i64, ld: u64, sd: u64, n: u32) -> (OLive<BilateralOrder>, OLive<BilateralOrder>) {
-        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
+        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
         let so = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: sm, ..lo };
         (OLive { s: lo, value: lo.value() as u64, id: Some(self.oid), op: op(n), daa: ld }, OLive { s: so, value: so.value() as u64, id: Some(self.oid), op: op(n + 1), daa: sd })
     }

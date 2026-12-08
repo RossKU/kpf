@@ -175,6 +175,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         min_fill: 0,
         expiry: 0,
         fee,
+        first: 0,
     }
 }
 
@@ -575,7 +576,7 @@ fn ob_9_the_fee_bound_of_500_bp_a_day_and_one_past_it() {
 fn ob_8_sizes_and_stacks() {
     let w = world();
     let len = |n: &str| tb::code_of(n).map(|c| c.len()).unwrap_or(0);
-    let sizes = [("KpfOrderPlace", 987), ("KpfOrderCancel", 1_513), ("KpfOrderMatch", 2_887), ("KpfOrderMatchBehind", 4_394), ("KpfResTakeLeg", 3_771)];
+    let sizes = [("KpfOrderPlace", 1_000), ("KpfOrderCancel", 1_603), ("KpfOrderMatch", 3_029), ("KpfOrderMatchBehind", 4_530), ("KpfResTakeLeg", 3_771)];
     for (n, b) in sizes {
         assert_eq!(len(n), b, "{n}'s bytes");
     }
@@ -622,8 +623,10 @@ fn ob_8_sizes_and_stacks() {
     }
     assert!(end < 230, "the firm end's stack {end}");
     // (Pinned as measured: the ten of three books asked 71 (KpfOrderPlaceBehind), 119 (KpfOrderMatch, 25 arguments),
-    // 129 (KpfOrderMatchBehind) and 167 and 174 (the two takes).)
-    let pinned = [("KpfOrderCancel", 83), ("KpfOrderMatch", 91), ("KpfOrderMatchBehind", 115), ("KpfOrderPlace", 74), ("KpfResTakeLeg", 166)];
+    // 129 (KpfOrderMatchBehind) and 167 and 174 (the two takes). The corrections of review IR20 (the first landing, the
+    // price at the resting order's limit): KpfOrderCancel 83 to 87, KpfOrderMatch 91 to 93, KpfOrderMatchBehind 115 to
+    // 117, KpfOrderPlace 74 to 76; the take 166 on these paths, 169 where it reads other rows: auditIR20_one_book.)
+    let pinned = [("KpfOrderCancel", 87), ("KpfOrderMatch", 93), ("KpfOrderMatchBehind", 117), ("KpfOrderPlace", 76), ("KpfResTakeLeg", 166)];
     for (n, d) in pinned {
         assert_eq!(most.get(n).copied(), Some(d), "{n}'s deepest stack");
     }

@@ -90,7 +90,8 @@ fn the_book_is_one_book_and_reads_no_fee_books() {
     put(&mut h, &b, "short", "11", "1", &w.anchors[2], 30_150, "s11");
     // A bid at 10.5 that pays at most 0.5 bp: it crosses the shorts at 10 in price; with the one asking 1 bp it is apart.
     put(&mut h, &a, "long", "10.5", "0.5", &w.anchors[3], 30_300, "l105");
-    let asks_of = |out: &str| -> Vec<String> { out.lines().skip_while(|l| !l.starts_with("ASKS")).skip(1).take_while(|l| !l.starts_with("BIDS")).map(String::from).collect() };
+    // (The lines of the asks, the mark under a line `buy` would not take aside: review IR20-6.)
+    let asks_of = |out: &str| -> Vec<String> { out.lines().skip_while(|l| !l.starts_with("ASKS")).skip(1).take_while(|l| !l.starts_with("BIDS")).filter(|l| !l.trim_start().starts_with("NOT TAKEN")).map(String::from).collect() };
     // (The default filter, 0: the line that asks its taker 1 bp is not shown; the one that pays its taker is.)
     let out = h.ok(&["book", "--dir", &book, "--market", &w.market]);
     assert!(out.contains("ONE BOOK A MARKET"), "{out}");
@@ -99,6 +100,8 @@ fn the_book_is_one_book_and_reads_no_fee_books() {
     assert!(asks[0].contains("no fee") && asks[1].contains("you are paid 1.00 bp a day"), "{out}");
     assert!(out.contains("NOT SHOWN: 1 line(s) whose fee their taker would pay is above --fee-bps 0.00 bp a day"), "{out}");
     assert!(out.contains("you are paid 0.50 bp a day"), "the bid that pays 0.5 bp shows: its taker is paid: {out}");
+    // (Review IR20-4 and IR20-6: `buy` and `sell` with no --fee-bps take only a line of no fee: the one that pays is marked.)
+    assert!(out.contains("NOT TAKEN by `buy` or `sell` with no --fee-bps: it pays you 1.00 bp a day, which makes your position a fee position"), "{out}");
     // (--fee-bps 1: every line, ranked by price alone, at 10 the one that landed first (30,100), asking 1 bp.)
     let out = h.ok(&["book", "--dir", &book, "--market", &w.market, "--fee-bps", "1"]);
     let asks = asks_of(&out);
@@ -106,7 +109,7 @@ fn the_book_is_one_book_and_reads_no_fee_books() {
     assert!(asks[0].contains("you pay 1.00 bp a day"), "at 10 the one that landed first (30,100), asking 1 bp: {out}");
     assert!(asks[1].contains("no fee"), "then the later one at 10: {out}");
     assert!(asks[2].contains("you are paid 1.00 bp a day"), "the short at 11 pays its taker: {out}");
-    assert!(!out.contains("NOT SHOWN"), "{out}");
+    assert!(!out.contains("NOT SHOWN") && !out.contains("NOT TAKEN by `buy` or `sell` at this --fee-bps: its fee, you are paid 1.00"), "every line within 1 bp either way is taken: {out}");
     assert!(out.contains("CROSSED, FEES APART: the ask at 10 KAS and the bid at 10.5 KAS cross in price and do not match: the long pays at most 0.50 bp a day and the short at most -1.00"), "{out}");
     assert!(out.contains("names fee books (`fee_book_bps`): it is read no more"), "{out}");
     // (--fee-bps -1: only the lines that pay their taker at least 1 bp: the short at 11; the bid paying 0.5 is not.)
@@ -118,10 +121,11 @@ fn the_book_is_one_book_and_reads_no_fee_books() {
     assert!(h.fail(&["book", "--dir", &book, "--market", &w.market, "--fee-max", "1"]).contains("fee-max"));
 }
 
-/// `buy` with no `--fee-bps` takes a line of no fee and a line that pays it, passes over one that asks it to pay (saying
-/// the flag that takes it), and places its crossing order at the level's price and fee, matched at once.
+/// `buy` with no `--fee-bps` takes only a line of no fee (review IR20-4): it passes over one that pays it and one that
+/// asks it to pay, saying each and the flag that takes it; with `--fee-bps 1` it takes the line that pays it 1 bp (within
+/// 1 either way) and not the one asking 2, and places its crossing order at the level's price and fee, matched at once.
 #[test]
-fn a_buy_takes_lines_of_no_fee_and_lines_that_pay_it() {
+fn a_buy_takes_lines_of_no_fee_alone_and_within_its_fee_bps() {
     let mut h = H::new("buy");
     let w = World::new(&mut h, None);
     let (b, c, me) = (h.key("b"), h.key("c"), h.key("me"));
@@ -138,9 +142,12 @@ fn a_buy_takes_lines_of_no_fee_and_lines_that_pay_it() {
         v.extend(more.iter().map(|s| s.to_string()));
         v
     };
-    let (_, out) = h.build_at(&me, 30_400, &strs(&buy(&[])));
+    let out = h.said_at(&me, 30_400, &strs(&buy(&[])));
     assert!(out.contains("passed over") && out.contains("it asks a holding fee, you pay 2.00 bp a day") && out.contains("`--fee-bps 2` takes it"), "{out}");
-    assert!(out.contains("your fee number is 0 (no fee)"), "{out}");
+    assert!(out.contains("it pays you 1.00 bp a day, which makes your position a fee position") && out.contains("`--fee-bps 1` takes it"), "{out}");
+    assert!(out.contains("your fee number is 0 (no fee)") && !out.contains("bought"), "{out}");
+    let (_, out) = h.build_at(&me, 30_400, &strs(&buy(&["--fee-bps", "1"])));
+    assert!(out.contains("its fee, you pay 2.00 bp a day, is beyond your --fee-bps 1.00 either way"), "{out}");
     assert!(out.contains("the level asks a holding fee: you are paid 1.00 bp a day (your order's number is exactly that"), "{out}");
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit") && out.contains("THE FEE: the short rests") && out.contains("the short pays 1.00 bp"), "{out}");
 }

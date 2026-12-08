@@ -109,7 +109,7 @@ impl W {
     /// A long 10 units at 10 KAS against B, 20 KAS of margin a side, live under the registry's id.
     fn base(&self) -> OLive<Bilateral> {
         let t = self.tpl();
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
         let s = BilateralOrder { owner: xk(&self.b), direction: SHORT, ..l };
         let x = bilateral_match(&t, &l, 20 * KAS, &s, 20 * KAS, 10 * SC, P10).expect("the model's match").position;
         assert_eq!((x.dispute_period, x.t.late_daa), (PERIOD, LATE), "the position of the tool's terms");
@@ -472,7 +472,7 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 }
 
 fn order(w: &W, owner: &Keypair, r: Option<&OLive<Reserve>>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
-    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: limit, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
+    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: limit, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
 }
 
 fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {

@@ -31,7 +31,7 @@ pragma silverscript ^0.1.0;
 //        of, n, x, fee, from)
 //       Anyone, and nobody signs. `who` names the reserve. `s` is the side it
 //       backs and `r` its row. `moving` is the position written. `jo` is the
-//       input of the side's order and `of` its ten numbers after its
+//       input of the side's order and `of` its eleven numbers after its
 //       reserve. Units n are taken at the price x, with the fee a unit a day
 //       and its clock the match writes: a fee of nothing writes a leg of no
 //       fee, and its clock is not read.
@@ -115,7 +115,7 @@ contract KpfResTakeLeg(int init_version) {
         return c;
     }
 
-    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[420] rows, byte[69] gbook, byte[171] smoving, byte[32] seed, byte[249] moving, int s, int r, int jo, byte[90] of, int n, int x, int fee, int from) {
+    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[420] rows, byte[69] gbook, byte[171] smoving, byte[32] seed, byte[249] moving, int s, int r, int jo, byte[99] of, int n, int x, int fee, int from) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -191,7 +191,9 @@ contract KpfResTakeLeg(int init_version) {
             // The exposure. The order stood REST unspent since it landed, in
             // the clear (KpfOrderPlace shows its terms), where anyone
             // could take it first: an order spent and written again, a part
-            // filled or a new price, is a new output and waits again. Its
+            // filled or a new price, is a new output and waits again (the
+            // first landing a part carries decides which order rests in the
+            // match, not this wait). Its
             // expiry, where it has one, leaves it takeable OPEN after that. It
             // asks the other side the maintenance and no more, which every
             // order accepts unless it says otherwise, so that the orders

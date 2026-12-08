@@ -85,7 +85,7 @@ impl W {
     /// The position of `long` long `units` at `x` against `short`, 20 KAS a side, as a match writes it.
     fn two_of(&self, long: &Keypair, short: &Keypair) -> Bilateral {
         let t = self.tpl();
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
         let s = BilateralOrder { owner: xk(short), direction: SHORT, ..l };
         bilateral_match(&t, &l, 20 * KAS, &s, 20 * KAS, 10 * SC, P10).expect("the model's match").position
     }

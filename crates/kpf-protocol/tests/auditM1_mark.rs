@@ -291,6 +291,7 @@ fn order(tpl: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64, un
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 

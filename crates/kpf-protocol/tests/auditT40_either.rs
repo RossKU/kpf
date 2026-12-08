@@ -220,6 +220,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 
@@ -495,6 +496,7 @@ fn morder(owner: u8, r: Option<&Reserve>, way: i64, units: i64, limit: i64, marg
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 /// What a leg of a note not yet applied will take off its reserve's basis: `basis_of`, a leg the reserve is short of rounded

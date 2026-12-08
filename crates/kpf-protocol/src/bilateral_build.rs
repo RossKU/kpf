@@ -394,10 +394,10 @@ pub(crate) fn landed_at_or_after(time: i64, object_daa: u64, funds: &[KeyUtxo], 
 }
 
 /// The fields `KpfOrderCancel` is shown of an order of a side in the position: the terms' hash, the owner, its reserve
-/// (nothing), the direction, then the rest, the fee the last.
+/// (nothing), the direction, then the rest, the fee and the first landing the last.
 fn order_fields(o: &BilateralOrder) -> Vec<Arg> {
     let mut v = vec![bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(vec![0; 32])];
-    v.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
+    v.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
     v
 }
 
@@ -406,6 +406,9 @@ fn order_fields(o: &BilateralOrder) -> Vec<Arg> {
 /// and its tip (a note's least at the least), output 1 the script, output 2 the anchor again.
 pub fn bilateral_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &BilateralOrder, p: Payer) -> Result<OBuilt> {
     o.check()?;
+    if o.first != 0 {
+        return invalid("an order is placed with no first landing (KpfOrderPlace writes nothing there): a match writes it into what rests of an order");
+    }
     if p.funds.is_empty() {
         return invalid("an order needs a funding input");
     }

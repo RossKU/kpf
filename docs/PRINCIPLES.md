@@ -131,10 +131,12 @@ kept is a party whose role is to clear for others.
   the reserve behind pays where the side's gain nears the leg's floor in that reserve or the fee's clock nears the 1,000
   days a statement counts; with both sides behind, the loop of the side paid the fee marks it from the other side's
   reserve on the same trigger). With both margins in the position, a merge of positions with a fee asks both signatures,
-  and a position keeps the flag of a fee once it had one. Not built: a part of an order keeps no first landing (what
-  rests is a new output, the younger against an order that landed before it), and the price is not fixed at the resting
-  order's limit (the sender picks it within both limits, SW-4); the tool places every crossing order at the level's
-  price and fee.
+  and a position keeps the flag of a fee once it had one. What rests of an order after a part carries the first
+  landing of the order it is a part of, and the price is the resting order's limit, as its fee is (review IR20: no
+  split, self-fill or sender moves either); a fee leg is written only on a market whose limit is a million KAS a unit
+  or below. `buy` and `sell` take, with no `--fee-bps`, only lines of no fee (with `--fee-bps N` those within N either
+  way), and an order behind a reserve from its rest's end; the loop's taker judges a reserve's order by its price and a
+  day of its fee together, and holds a day a take whose fee it is paid.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.
 - Not built for the library of the live forms at the command line: `fees sweep`, `fees pay` (they took the default

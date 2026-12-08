@@ -234,6 +234,7 @@ fn order_of(tpl: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64,
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {

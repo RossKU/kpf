@@ -90,7 +90,7 @@ impl W {
     #[allow(clippy::too_many_arguments)]
     fn matched(&self, m: &CMarket, long: &Keypair, short: &Keypair, units: i64, x: i64, lm: i64, sm: i64) -> Bilateral {
         let t = self.tpl(m);
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: LONG, left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: LONG, left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
         let s = BilateralOrder { owner: xk(short), direction: SHORT, margin: sm, ..l };
         bilateral_match(&t, &l, lm.max(NOTE_MIN), &s, sm.max(NOTE_MIN), units * SC, x).expect("the model's match").position
     }

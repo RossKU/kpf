@@ -217,6 +217,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 

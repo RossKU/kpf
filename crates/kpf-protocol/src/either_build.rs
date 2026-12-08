@@ -138,7 +138,7 @@ pub fn cancel_behind_as(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", 0)?;
     let mut args = head(0);
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
-    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
+    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
     args.push(Arg::Sig(o.owner));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancel", "cancel", args)?;
     d.payout(order.value as i64, &o.owner, "the order, back to its owner");
@@ -212,7 +212,7 @@ pub fn refund_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&F
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", if idle { crate::bilateral::IDLE_DAA as u64 } else { 0 })?;
     let mut args = head(if idle { crate::bilateral::IDLE_DAA } else { 0 });
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
-    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
+    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
     // (The payer's first coin is input 2: the coin that landed at or after the expiry.)
     args.push(iv(2));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancel", "refund", args)?;

@@ -347,7 +347,7 @@ fn order_placed(p: &[Vec<u8>]) -> Option<BilateralOrder> {
         return None;
     }
     let n = |j: usize| num(&p[j]);
-    Some(BilateralOrder { tpl: <[u8; 32]>::try_from(&p[3][..]).ok()?, owner: <[u8; 32]>::try_from(&p[4][..]).ok()?, direction: n(6)?, left: n(7)?, price: n(8)?, margin: n(9)?, tip: n(10)?, counter_margin: n(11)?, margin_cap: n(12)?, min_fill: n(13)?, expiry: n(14)?, fee: n(15)? })
+    Some(BilateralOrder { tpl: <[u8; 32]>::try_from(&p[3][..]).ok()?, owner: <[u8; 32]>::try_from(&p[4][..]).ok()?, direction: n(6)?, left: n(7)?, price: n(8)?, margin: n(9)?, tip: n(10)?, counter_margin: n(11)?, margin_cap: n(12)?, min_fill: n(13)?, expiry: n(14)?, fee: n(15)?, first: 0 })
 }
 
 /// The fee a unit a day a match wrote (its position the first of `v`): nothing where its leg has none.
@@ -428,7 +428,9 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             }
             // (Its fee and clock are the ones its takes show.)
             "KpfOrderMatchBehind" => {
-                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx)).filter(|(_, v)| !cands.contains(&v[0])) {
+                let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
+                let known = order_landings(tx, &p, &held, walked);
+                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known).filter(|(_, v)| !cands.contains(&v[0])) {
                     matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0), fee_written_of(&v)));
                     cands.extend(v);
                 }

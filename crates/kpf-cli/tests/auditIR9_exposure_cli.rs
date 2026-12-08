@@ -133,15 +133,16 @@ fn ir9_1_the_order_is_firm_at_the_command_line() {
 // ---------------------------------------------------------------- IR9-2: the four kinds taken
 
 /// A faces B's reserve R (300 KAS; A long 10 at 10, R's side short). A's loop runs with its defaults (job `take`, a budget
-/// of 100 KAS). Four orders of B behind R, each off the market, each in a folder of its own, are each taken:
+/// of 100 KAS). Four orders of B behind R, each off the market, each in a folder of its own, are each judged:
 ///
 /// 1. long 10 at 20 paying 1 bp a day: a crossing order carrying that fee turned (the reserve's order rests, its fee
 ///    written), and at the rest's end the match (`KpfOrderMatchBehind`, `KpfResTakeLeg`).
 /// 2. long 10 at 20 on a second market of the same committee and terms: the loop names the reserve's market it holds no
 ///    feed of, and the order is not judged; given a feed of that market too, it is taken.
 /// 3. on a book at 100 KAS a unit, long 12 at 200 taken whole only: its take at its limit asks 144 KAS of counter margin
-///    and 240 of bond; the loop takes it whole at 112.5, short of its limit, for 97.5 KAS of the budget.
-/// 4. `ir2_3`'s P4, long 1 at 1,900: taken at 305.3125, where its gain is all the reserve holds free, for 74.3 KAS.
+///    and 240 of bond, beyond the budget; every match of it writes its limit (review IR20), so it is not taken, and said.
+/// 4. `ir2_3`'s P4, long 1 at 1,900: at its limit beyond the budget too: not taken, and said (taken at 305.3125, short
+///    of its limit, before review IR20).
 #[test]
 fn ir9_2_the_loop_takes_the_four_kinds() {
     let mut h = H::new("ir9-four");
@@ -184,7 +185,8 @@ fn ir9_2_the_loop_takes_the_four_kinds() {
     assert!(out.contains("your crossing order short 10 at 20 KAS is placed at its own limit, to take it") && !out.contains("of which your loop holds no feed"), "{out}");
     println!("2. a market of the reserve's with no feed: named; with a feed, taken");
 
-    // 3. Whole only, above the budget at its limit, on a book at 100 KAS a unit.
+    // 3. Whole only, above the budget at its limit, on a book at 100 KAS a unit: not taken (review IR20-1 and IR20-3: every
+    // match of it writes its limit, so no take short of it is placed), said.
     let (_, pos3, r3) = facing_at(&mut h, &lib, &market, &b, &a, &funder, "2", "100", "300", [7, 8, 9]);
     let (d, _) = h.build(&b, &["order", "place", "--reserve", &r3, "--direction", "long", "--market", &market, "--units", "12", "--price", "200", "--min-fill", "12", "--anchor", &lib.anchors[10], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let whole = h.obj(&d, "either-order", 31_000);
@@ -193,24 +195,25 @@ fn ir9_2_the_loop_takes_the_four_kinds() {
     let feed100_arg = format!("{market}={feed100}");
     let w3 = folder(&h, "w3", &pos3, &r3, &[&whole]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed100_arg, &w3, "31500", &[]);
-    assert!(out.contains("is 100.0 % off the market's 100 KAS") && out.contains("your crossing order short 12 at 112.5 KAS is placed short of its limit, as far as --take-budget covers, to take it there (its limit 200 KAS), with 67.5 KAS of margin") && out.contains("it asks 97.5 KAS of --take-budget in all"), "{out}");
-    println!("3. whole only above the budget at its limit: taken whole at 112.5");
+    assert!(out.contains("is 100.0 % off the market's 100 KAS") && out.contains("not taken: what is left of --take-budget, 100 KAS") && out.contains("covers no take of it at its limit, the price every match of it writes") && !out.contains("your crossing order"), "{out}");
+    println!("3. whole only above the budget at its limit: not taken, said");
 
-    // 4. P4 at the default budget.
+    // 4. P4 at the default budget: at its limit, 1,900 KAS, its counter margin alone is 95 KAS and the bond of the close
+    // beside it passes the budget: not taken, said (it was taken short of its limit, at 305.3125, before review IR20).
     let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "1", "--price", "1900", "--anchor", &lib.anchors[4], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let p4 = h.obj(&d, "either-order", 31_000);
     let w4 = folder(&h, "w4", &pos, &r2, &[&p4]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w4, "31500", &[]);
-    assert!(out.contains("your crossing order short 1 at 305.3125 KAS is placed short of its limit") && !out.contains("only trades it there"), "{out}");
-    println!("4. P4 at the default budget: taken at 305.3125, its gain all the reserve holds free");
+    assert!(out.contains("not taken: what is left of --take-budget, 100 KAS") && !out.contains("your crossing order"), "{out}");
+    println!("4. P4 at the default budget: not taken at its limit, said");
 }
 
 // ---------------------------------------------------------------- IR9-3: the shortfall brought
 
 /// R holds 100 KAS and A's floor of 5: 95 free. B's order long 1 at 1,900.0000002 KAS: its floor is a sompi more than R
 /// holds free. `order match` of it with C's crossing order is refused, saying the sompi and `--add-max`; with
-/// `--add-max 0.00000001` it is built, the sompi brought into R. A's loop takes the same order at a price whose floor R
-/// holds, so that nothing is brought, and its gain is still all R holds free.
+/// `--add-max 0.00000001` it is built, the sompi brought into R. A's loop takes no take short of its limit (review IR20:
+/// every match of it writes its limit), and at its limit its default budget covers no take of it: said.
 #[test]
 fn ir9_3_the_shortfall_is_brought_or_needed_not() {
     let mut h = H::new("ir9-short");
@@ -245,8 +248,8 @@ fn ir9_3_the_shortfall_is_brought_or_needed_not() {
     let coins = h.funding_at(1_000, 30_000);
     let w = folder(&h, "w", &pos, &r2, &[&bo]);
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w, "31500", &[]);
-    assert!(out.contains("your crossing order short 1 at") && out.contains("is placed short of its limit"), "{out}");
-    println!("an order a sompi short: `order match` brings the sompi with --add-max; the loop takes it where nothing is brought");
+    assert!(out.contains("not taken: what is left of --take-budget") && out.contains("covers no take of it at its limit") && !out.contains("your crossing order"), "{out}");
+    println!("an order a sompi short: `order match` brings the sompi with --add-max; the loop, at its limit, takes it not within its budget, and says so");
 }
 
 // ---------------------------------------------------------------- IR9-4: the crossing order taken off
@@ -280,7 +283,7 @@ fn ir9_4_the_crossing_order_is_cancelled_when_the_market_moves_through_it() {
     // The market moves through the reserve's limit.
     std::fs::write(&feed, feed_line(31_500, 10) + &feed_line(31_550, 25)).unwrap();
     let out = round(&h, &lib, &a, &funder, &coins, &feed_arg, &w, "31560", &[]);
-    assert!(out.contains("take: your crossing order") && out.contains("is cancelled, all it holds back to its key: the reserve's order it aimed at is no longer off the market's 25 KAS (your feed at DAA 31550)"), "{out}");
+    assert!(out.contains("take: your crossing order") && out.contains("is cancelled, all it holds back to its key: the reserve's order it aimed at is no longer worth taking at the market's 25 KAS (your feed at DAA 31550)"), "{out}");
     assert!(!out.contains("took:"), "no match: {out}");
     assert!(h.objs_if(&format!("{w}/dry-run"), "either-position").is_empty() && std::path::Path::new(&format!("{w}/dry-run")).exists(), "the cancel sent, no position: {out}");
     // (The cancel landed: A's crossing order is gone.)

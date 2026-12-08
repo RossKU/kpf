@@ -17,6 +17,9 @@ pragma silverscript ^0.1.0;
 //   - its fee: what its side pays the other a day, in hundredths of a basis
 //     point of the match's price a unit, below zero what it is paid. Resting,
 //     it is the fee the order asks; crossing, the most it pays
+//   - its first landing: nothing here, where the order's own output lands
+//     first; a match writes into what rests of an order the landing of the
+//     order it is a part of (KpfOrderMatch)
 // A side behind brings no margin. Its margin holds a least for each position
 // it may still enter.
 //
@@ -184,7 +187,7 @@ contract KpfOrderPlace(int init_version) {
         // the least. What it holds beyond is its owner's.
         int v = margin + tip;
         if (v < NOTE_MIN) { v = NOTE_MIN; }
-        enters(j, rs, slotLen, blake2b(i9(ORDER_TAG) + p33(byte[32](th)) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry) + i9(fee)), v);
+        enters(j, rs, slotLen, blake2b(i9(ORDER_TAG) + p33(byte[32](th)) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry) + i9(fee) + i9(0)), v);
 
         // The copy goes on.
         goesOn();

@@ -155,11 +155,12 @@ holding fee or without. `KpfOrderPlace` writes it; `KpfOrderMatch` (two sides in
 (a side behind, and the firm end of an order that names a reserve), `KpfResTakeLeg` and `KpfOrderCancel` open it. Its
 state is
 
-`blake2b(push8(32) + push(tpl) + push(owner) + push(sid) + push8(direction) + push8(left) + push8(price) + push8(margin) + push8(tip) + push8(counterMargin) + push8(marginCap) + push8(minFill) + push8(expiry) + push8(fee))`,
+`blake2b(push8(32) + push(tpl) + push(owner) + push(sid) + push8(direction) + push8(left) + push8(price) + push8(margin) + push8(tip) + push8(counterMargin) + push8(marginCap) + push8(minFill) + push8(expiry) + push8(fee) + push8(first))`,
 
-where `push8(x)` is `0x08` and the 8 bytes of `x`. The ten numbers after `sid` are what the matches and the take are
-shown of it (90 bytes; the fee at 82). The bilateral order of tag 26 (nine numbers, no `sid`, no fee) of a library
-written before 8 December 2026 is retired: no script of this build writes or opens it.
+where `push8(x)` is `0x08` and the 8 bytes of `x`. The eleven numbers after `sid` are what the matches and the take
+are shown of it (99 bytes; the fee at 82, the first landing at 91). The bilateral order of tag 26 (nine numbers, no
+`sid`, no fee) of a library written before 8 December 2026 is retired, and so is the order of ten numbers (no first
+landing) of a library written before 9 December 2026: no script of this build writes or opens them.
 
 | Field | What |
 |---|---|
@@ -175,7 +176,8 @@ written before 8 December 2026 is retired: no script of this build writes or ope
 | `marginCap` | the most counter margin its owner is held to, in basis points; below the maintenance, the maintenance |
 | `minFill` | the least a match takes of it, unless all that is left |
 | `expiry` | the DAA from which anyone refunds it; 0: none, and it can be refunded once it stood 90 days unchanged |
-| `fee` | what its side pays the other a day, hundredths of a basis point of the match's price a unit, signed (below zero what it is paid), at most 50,000 in size (500 bp a day; a match writes a unit's fee of the market's limit over 200 at the most): resting (its output landed first, the long at one DAA score), the fee the match writes; crossing, the most it pays. The two orders' numbers sum to nothing or more. 0 resting writes a position of no fee |
+| `fee` | what its side pays the other a day, hundredths of a basis point of the match's price a unit, signed (below zero what it is paid), at most 50,000 in size (500 bp a day; a match writes a unit's fee of the market's limit over 200 at the most, and a fee only on a market whose limit is 10^14 sompi or below): resting (it landed first by its first landing, the long at one DAA score), the fee the match writes, and its `price` the price; crossing, the most it pays. The two orders' numbers sum to nothing or more. 0 resting writes a position of no fee |
+| `first` | its first landing: 0 where `KpfOrderPlace` wrote it (the order's own output lands first, and the matches read its landing); what rests of an order after a match carries the landing of the order it is a part of (its own `first` where above zero, else its output's landing), so a part never changes which order rests (review IR20-1). Not below zero |
 
 The terms, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(committee)` (123..156),
 the scale (at 157) and the price limit (at 166); the max delay (at 175, the terms' at 73), the
@@ -340,7 +342,7 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
   limit, the side's own legs still among them. What the newcomer pays the leaver beside the transaction is then the
   reserve's free coins.
 
-**An order of tag 32**: the one form of "An order of a market's one book" above (`... + i9(expiry) + i9(fee)`). `sid`
+**An order of tag 32**: the one form of "An order of a market's one book" above (`... + i9(expiry) + i9(fee) + i9(first)`). `sid`
 the reserve behind its side or 32 zero bytes; the direction 1 or 2 (the other side in the position), 21 or 22 (the
 other side may be behind), 10 more with the mark; a side behind's margin holds a least for each position it may enter.
 Through a bilateral anchor. `tpl` is the hash of the terms (201 bytes); an order whose `sid` names a reserve shows the terms

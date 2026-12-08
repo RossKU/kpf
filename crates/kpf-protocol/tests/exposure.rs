@@ -270,6 +270,7 @@ fn order_of(tpl: &[u8], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -561,9 +562,9 @@ fn drain(w: &W, k: u32, n: i64, x: i64, margin: i64) -> (i64, i64, i64) {
 
 /// The same book, where the side facing R takes the prize itself (the founder's word: the tool's own loop takes an
 /// off-market order of a reserve it faces): A's second order, short 10 at 20, takes B's order at the rest's end. A is
-/// paid 30 on its first position at 13 and 71.6 on its second at 10, 101.6 in all. And where A's loop only trades it at
-/// the market (A's order short 10 at 10, the match's sender picking 10 within both limits): R enters at the market and
-/// keeps its free coins; A is paid its 30 at 13 at once.
+/// paid 30 on its first position at 13 and 71.6 on its second at 10, 101.6 in all. A trade at the market is no more
+/// (review IR20-1 and IR20-3): A's order short 10 at 10 crosses B's long at 20, which rests, and every match of the two
+/// writes B's limit, 20; at 10 the model refuses it (the script too: auditIR20_one_book's ir20_3).
 #[test]
 fn x_ir2_3_taken_by_the_facing_side_or_traded_at_the_market() {
     let w = world();
@@ -581,19 +582,15 @@ fn x_ir2_3_taken_by_the_facing_side_or_traded_at_the_market() {
     let a_total = a1.paid + a2.paid + got.get(&xk(&w.a)).copied().unwrap_or(0);
     println!("A takes the prize itself: A paid {} on its two positions", kas(a_total));
     assert_eq!(a_total, 30 * KAS + 7_160_000_000, "A 30 and 71.6");
-    // A trades it at the market.
+    // No trade at the market: A's order at 10 meets B's at 20, B's limit written.
     let r0 = open(&w, &w.b, 100 * KAS, 300);
-    let (pa, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, n, P10, 301, 6_100);
-    let free_before = r1.r.s.free();
+    let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, n, P10, 301, 6_100);
     let bo = place_at(&w, &order(&w, &w.b, Some(&r1), 1, n, P20, 0), 310, 7_000);
     let ao = place_at(&w, &order(&w, &w.a, None, 2, n, P10, 10 * KAS), 311, 7_200);
-    let e = enter(&w, &bo, &ao, Some(&r1), None, n, P10, 312);
-    let r2 = e.ra.clone().unwrap();
-    assert_eq!((r2.s.rows[0].net, r2.s.rows[0].gross), (0, 2 * n), "R's row set off at the market: 10 short at 10, 10 long at 10");
-    assert!(r2.s.free() >= free_before - 5 * KAS, "R keeps its free coins but the new leg's floor: {} of {}", kas(r2.s.free()), kas(free_before));
-    let mut run = Run { w: &w, r: r2, claims: vec![], k: 350 };
-    let a1 = run.close(&pa, P13, T1);
-    assert!(a1.claim.is_none() && a1.paid == 30 * KAS, "A is paid its 30 at once: {}", kas(a1.paid));
+    let why = match_of(&w, &bo, &ao, Some(&r1), None, n, P10, 312).err().expect("at the market: refused").to_string();
+    assert!(why.contains("the resting order's limit"), "{why}");
+    let e = enter(&w, &bo, &ao, Some(&r1), None, n, P20, 312);
+    assert_eq!(e.pos.s.x.legs[0].entry, P20, "B's limit written, A's crossing order at 10 notwithstanding");
 }
 
 // ---------------------------------------------------------------- 3. the reverse hole
@@ -872,8 +869,8 @@ fn x_sizes_and_stacks() {
     for name in ["KpfOrderPlace", "KpfResTakeLeg", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
-    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (987, 3_771, 4_394), "the pinned sizes (one book a market: one take, one match)");
-    assert_eq!(eb_len("KpfOrderCancel"), 1_513, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
+    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (1_000, 3_771, 4_530), "the pinned sizes (one book a market: one take, one match; the corrections of review IR20)");
+    assert_eq!(eb_len("KpfOrderCancel"), 1_603, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
     for (name, d) in w.most.borrow().iter() {

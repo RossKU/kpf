@@ -276,6 +276,7 @@ fn order(tpl: [u8; 32], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 

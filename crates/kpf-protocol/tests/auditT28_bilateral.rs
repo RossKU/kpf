@@ -74,7 +74,7 @@ fn tpl() -> BilateralTerms {
     BilateralTerms { t: terms(500, 100), market: [0xd1; 32], committee: [0xd2; 32], scale: SC, price_max: 100_000_000_000_000, dispute_period: 600, bond_bps: 1_000 }
 }
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, left: i64, limit: i64, margin: i64, tip: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, direction: way, left, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
 }
 fn live<T>(w: &W, s: T, value: i64, n: u32) -> OLive<T> {
     OLive { s, value: value as u64, id: Some(w.rid), op: op(n), daa: 6_000 }
@@ -165,7 +165,8 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
     let position = Bilateral { t: t.t, legs: vec![t.leg(n, x)], a_key: l.owner, b_key: s.owner, a_margin: am, b_margin: bm, cooldown: 0, dispute_period: t.dispute_period, bond_bps: t.bond_bps, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, count: 1, a_cooldown: 0, b_cooldown: 0, fees: vec![] };
     let rest = |o: &BilateralOrder, v: i64, m: i64, f: i64| {
         if o.left - n > 0 {
-            BilateralRest::Order(BilateralOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, ..*o }, v - m - f)
+            // (What rests carries its order's first landing: both landed at 6,000. Review IR20-1.)
+            BilateralRest::Order(BilateralOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, first: if o.first > 0 { o.first } else { 6_000 }, ..*o }, v - m - f)
         } else if v - m - f >= PAY_MIN {
             BilateralRest::Back(v - m - f)
         } else {
@@ -223,7 +224,9 @@ fn t28_match_random() {
         let over = r.one_in(10);
         let n = if over { ll.min(sl) + r.range(1, 3) } else if r.one_in(3) { ll.min(sl) } else { r.range(1, ll.min(sl)) };
         let x = if r.one_in(25) { pm + 1 } else { r.range(1, pm) };
-        let lp = if r.one_in(15) { (x - 1).max(1) } else { r.range(x, pm.max(x) + 5) };
+        // (The price is the resting order's limit, the long's at one DAA score: review IR20-1 and IR20-3. Now and then
+        // another limit, which both refuse.)
+        let lp = if r.one_in(15) { (x - 1).max(1) } else if r.one_in(8) { r.range(x, pm.max(x) + 5) } else { x };
         let sp = if r.one_in(15) { x + 1 } else { r.range(1, x) };
         let wn = if t.leg_ok(n) { worth(n, x, scale) } else { 0 };
         let la = if r.one_in(2) { 0 } else { r.range(0, 10_000) };
@@ -241,8 +244,8 @@ fn t28_match_random() {
         let lleast = if r.one_in(2) { 0 } else { r.range(1, ll) };
         let sleast = if r.one_in(2) { 0 } else { r.range(1, sl) };
         let lend = if r.one_in(3) { r.range(1, 499_999_999_999) } else { 0 };
-        let mut lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: ll, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lkeep, min_fill: lleast, expiry: lend, fee: 0 };
-        let mut so = BilateralOrder { tpl: t.hash(), owner: if r.one_in(40) { xk(&w.a) } else { xk(&w.b) }, direction: SHORT, left: sl, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: skeep, min_fill: sleast, expiry: 0, fee: 0 };
+        let mut lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: ll, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lkeep, min_fill: lleast, expiry: lend, fee: 0, first: 0 };
+        let mut so = BilateralOrder { tpl: t.hash(), owner: if r.one_in(40) { xk(&w.a) } else { xk(&w.b) }, direction: SHORT, left: sl, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: skeep, min_fill: sleast, expiry: 0, fee: 0, first: 0 };
         if r.one_in(10) {
             lo = forge(&lo, &mut r);
         }
@@ -261,7 +264,7 @@ fn t28_match_random() {
         };
         let (lv, sv) = (hold(&lo, extra(&mut r)), hold(&so, extra(&mut r)));
         let (l, s) = (live(&w, lo, lv, 2_000 + 2 * i), live(&w, so, sv, 2_001 + 2 * i));
-        let model = kpf_protocol::bilateral::bilateral_match(&t, &l.s, lv, &s.s, sv, n, x);
+        let model = kpf_protocol::bilateral::bilateral_match_at(&t, &l.s, lv, &s.s, sv, n, x, [l.daa as i64, s.daa as i64]);
         // What cannot be written as a transaction (an amount below nothing, a worth not computed): the model refuses.
         let computable = t.leg_ok(n) && n > 0 && l.s.left > 0 && s.s.left > 0 && x <= pm + 1;
         if !computable {
@@ -485,8 +488,8 @@ fn swap_order(w: &W, b: &OBuilt, o: &BilateralOrder, value: u64) -> OBuilt {
     }
     let mut c = with_arg(&c, 1, 3, bv(&o.tpl));
     c = with_arg(&c, 1, 4, bv(&o.owner));
-    // (One book a market: the order's reserve, nothing, at 5; its ten numbers from 6, the fee the last.)
-    for (k, v) in [o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].into_iter().enumerate() {
+    // (One book a market: the order's reserve, nothing, at 5; its eleven numbers from 6, the fee and the first landing the last.)
+    for (k, v) in [o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].into_iter().enumerate() {
         c = with_arg(&c, 1, 6 + k, iv(v));
     }
     c

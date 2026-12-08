@@ -52,7 +52,7 @@ fn fee_order(f: &LegFee, owner: u8, way: i64, units: i64, limit: i64, margin: i6
     BilateralOrder { fee: fee_k_of(way % 10 == LONG, f.k), ..order(f.terms.hash(), owner, way, units, limit, margin) }
 }
 fn order(h: [u8; 32], owner: u8, way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
-    BilateralOrder { tpl: h, owner: [owner; 32], direction: way, left: units * SC, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
+    BilateralOrder { tpl: h, owner: [owner; 32], direction: way, left: units * SC, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
 }
 /// A long by key 1 against a short by key 2 of the book of `k`: `units` at `x`, A bringing `am` and B `bm`, `from` the
 /// later landing.
@@ -78,7 +78,7 @@ impl Rng {
 // ============================================================================ the template, the unit, the leg
 
 /// One book a market (docs/DESIGN-ONE-BOOK.md): every order hashes the 201 bytes of the terms and says its fee as its
-/// tenth number, at 82 of its 90 (`numbers`), read back by `EitherOrder::from_parts`; two orders that differ only in
+/// tenth number, at 82 of its 99 (`numbers`; the first landing the eleventh, at 91), read back by `EitherOrder::from_parts`; two orders that differ only in
 /// their fee are two states; a fee above 50,000 in size refused (500 bp a day; docs/DESIGN-ONE-BOOK.md, 14); `--fee-bps N` (two decimals) to the leg's k = 100 N: a
 /// long's +, a short's -.
 #[test]
@@ -86,8 +86,9 @@ fn fee_order_number() {
     for k in [0, 1, 100, -100, 5_000, -5_000, 50_000, -50_000] {
         let o = fee_order(&ft(k), 1, LONG, 4, P10, 20 * KAS);
         let b = o.numbers();
-        assert_eq!(b.len(), 90);
+        assert_eq!(b.len(), 99);
         assert_eq!((b[81], int8(&b[82..90])), (0x08, k));
+        assert_eq!((b[90], int8(&b[91..99])), (0x08, 0), "its first landing, the eleventh number: nothing at its placement");
         assert_eq!(o.tpl, tpl().hash(), "the terms are the 201 bytes whatever the fee");
         o.check().expect("a fee within its bounds");
         let e = kpf_protocol::either::EitherOrder::from_parts(o.tpl, o.owner, [0; 32], &b).expect("read back");
@@ -187,14 +188,18 @@ fn fee_match_of_two_orders() {
     let (l, s) = (order(tpl().hash(), 1, LONG, 4, P10, 20 * KAS), order(tpl().hash(), 2, SHORT, 4, P10, 20 * KAS));
     assert!(bilateral_match_at(&tpl(), &l, 20 * KAS, &s, 20 * KAS, 4 * SC, P10, [5, 3]).unwrap().position.fees.is_empty());
     assert!(bilateral_match_at(&tpl(), &BilateralOrder { fee: -1, ..l }, 20 * KAS, &s, 20 * KAS, 4 * SC, P10, [3, 5]).is_err(), "the long asks to be paid, the short pays nothing");
-    // The eighth: (MARGIN_MAX / limit - 1) / 8 whole units, and not one more (of a limit where an order holds that many:
-    // 17 units at 8 x 10^15, an order holding 20 at the most).
-    let pm = 8_000_000_000_000_000;
+    // A fee leg on a market whose limit is above PRICE_CAP: refused whatever its size (review IR20-5).
+    let f = LegFee { terms: BilateralTerms { price_max: 8_000_000_000_000_000, ..tpl() }, k: 1 };
+    let (l, s) = (fee_order(&f, 1, LONG, 1, P10, 1_000 * KAS), fee_order(&f, 2, SHORT, 1, P10, 1_000 * KAS));
+    assert!(bilateral_match_fee(&f, &l, 1_000 * KAS, &s, 1_000 * KAS, SC, P10, 0).unwrap_err().to_string().contains("a million KAS"));
+    // The eighth: (MARGIN_MAX / limit - 1) / 8 whole units, and not one more, at PRICE_CAP (1,441 units, at a scale of
+    // 10^6 so that an order holds that many).
+    let pm = kpf_protocol::state::PRICE_CAP;
     let most = (MARGIN_MAX / pm - 1) / 8;
-    assert_eq!(most, 17);
+    assert_eq!(most, 1_441);
     let big = |units: i64| {
-        let f = LegFee { terms: BilateralTerms { price_max: pm, ..tpl() }, k: 1 };
-        let n = units * SC + SC - 1;
+        let f = LegFee { terms: BilateralTerms { price_max: pm, scale: 1_000_000, ..tpl() }, k: 1 };
+        let n = units * 1_000_000 + 999_999;
         let (l, s) = (BilateralOrder { left: n, ..fee_order(&f, 1, LONG, 1, P10, 1_000 * KAS) }, BilateralOrder { left: n, ..fee_order(&f, 2, SHORT, 1, P10, 1_000 * KAS) });
         bilateral_match_fee(&f, &l, 1_000 * KAS, &s, 1_000 * KAS, n, P10, 0)
     };

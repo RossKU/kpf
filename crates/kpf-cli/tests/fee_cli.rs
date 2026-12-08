@@ -99,7 +99,7 @@ fn a_buy_meets_a_fee_line_only_within_its_fee_bps() {
     assert!(out.contains("passed over") && out.contains("you pay 1.00 bp a day") && out.contains("--fee-bps 1"), "{out}");
     // --fee-bps 0.5: still passed over. --fee-bps 1: met by a crossing order of that book, and matched by the twin.
     let out = h.said_at(&me, 30_400, &strs(&buy(&["--fee-bps", "0.5"])));
-    assert!(out.contains("passed over") && out.contains("above your --fee-bps"), "{out}");
+    assert!(out.contains("passed over") && out.contains("is beyond your --fee-bps 0.50 either way"), "{out}");
     let (_, out) = h.build_at(&me, 30_400, &strs(&buy(&["--fee-bps", "1"])));
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit") && out.contains("a holding fee of"), "{out}");
 }

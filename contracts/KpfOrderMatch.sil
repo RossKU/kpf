@@ -10,21 +10,27 @@ pragma silverscript ^0.1.0;
 // with others of the two across markets. The orders' terms are 201 bytes:
 //   - the ten terms, then the leg's market, committee, scale and price limit
 //   - the max delay, the dispute period and the bond rate of the position
-// The fee. Each order says what its side pays a day. The order whose output
-// landed first rests, the long at one DAA score: its number is the fee it
-// asks, and the leg's fee is that. The other's is the most it pays: the two
-// sum to nothing or more. A fee of nothing writes a leg of no fee; another, a
+// The fee and the price. Each order says what its side pays a day. The order
+// that landed first rests, the long at one DAA score: its number is the fee it
+// asks, and the leg's fee is that, and its limit is the price. The other's
+// number is the most it pays (the two sum to nothing or more), and its limit
+// the worst price it takes. An order's landing is its first: what rests of an
+// order after a match carries the landing of the order it is a part of, so a
+// match in parts, or a part filled by anyone, changes neither which order rests
+// nor its fee nor its price. A fee of nothing writes a leg of no fee; another, a
 // leg of 129 bytes, the 111 of a leg, its fee a unit a day and the time it is
-// counted from, the later of the two landings, and the count carries the flag
-// 2 MARK.
+// counted from, the later of the two orders' own landings, and the count
+// carries the flag 2 MARK. A leg with a fee is written only on a market whose
+// limit is PRICE_CAP or below, so that every sum its fee enters stays within
+// 64 bits (docs/DESIGN-ONE-BOOK.md, 14).
 //
 // Entries:
 //   match(who, ageb, slotLen, tpl, lk, lf, sk, sf, n, x)
 //       Anyone sends it. The long order is at who[0] and the short one at
-//       who[1]. `lk` is the long's owner and `lf` its ten numbers after its
-//       reserve of nothing, pushes of 8 bytes; `sk` and `sf` the short's.
-//       Units n are matched at the price x. The tips' shares are the
-//       sender's.
+//       who[1]. `lk` is the long's owner and `lf` its eleven numbers after
+//       its reserve of nothing, pushes of 8 bytes; `sk` and `sf` the short's.
+//       Units n are matched at the price x, the resting order's limit. The
+//       tips' shares are the sender's.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -69,6 +75,9 @@ contract KpfOrderMatch(int init_version) {
     int constant FEE_MAX = 50000;
     int constant FEE_PM = 200;
     int constant FEE_SCALE = 1000000;
+    // The most a market's limit is where a leg has a fee: a million KAS a
+    // unit, the most the tool writes.
+    int constant PRICE_CAP = 100000000000000;
     // Where the terms have the maintenance rate, the terms' max delay, the
     // leg's scale and price limit, and the position's three periods.
     int constant MMR_AT = 10;
@@ -120,15 +129,15 @@ contract KpfOrderMatch(int init_version) {
     }
 
     // An order's state, as KpfOrderPlace writes it, of a side in the position:
-    // its reserve is nothing. `f` is its ten numbers after the reserve.
+    // its reserve is nothing. `f` is its eleven numbers after the reserve.
     function orderHash(byte[32] th, byte[32] owner, byte[] f) : byte[32] {
         byte[] z8 = byte[](0 as byte[8]);
         return blake2b(i9(ORDER_TAG) + p33(th) + p33(owner) + byte[](0x20) + z8 + z8 + z8 + z8 + f);
     }
 
     // Every range a placement asks of an order of a side in the position, but
-    // its direction: the numbers at 10 to 82 of `f`. Read inline, so that no
-    // helper leaves its arguments on the stack.
+    // its direction and its first landing: the numbers at 10 to 82 of `f`.
+    // Read inline, so that no helper leaves its arguments on the stack.
     function ranges(byte[] f) {
         require(int(byte[8](f.slice(10, 18))) > 0);
         require(int(byte[8](f.slice(10, 18))) <= SIZE_MAX);
@@ -149,7 +158,7 @@ contract KpfOrderMatch(int init_version) {
         require(int(byte[8](f.slice(82, 90))) <= FEE_MAX);
     }
 
-    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, byte[90] lf, byte[32] sk, byte[90] sf, int n, int x) {
+    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, byte[99] lf, byte[32] sk, byte[99] sf, int n, int x) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -217,33 +226,54 @@ contract KpfOrderMatch(int init_version) {
         require(n >= int(byte[8](l.slice(64, 72))) || n == ll);
         require(n >= int(byte[8](s.slice(64, 72))) || n == sl);
 
-        // The fee. The order whose output landed first rests, the long at one
-        // DAA score, and the leg's fee is the one it asks: the long's number,
-        // or the short's turned. The other order's number is the most it pays,
-        // so the two sum to nothing or more.
+        // Each order's first landing: the one its state carries, where it is a
+        // part of an order that landed before (above zero), else its output's.
+        int e1 = OpTxInputDaaScore(j1);
+        int e2 = OpTxInputDaaScore(j2);
+
+        // The fee and the price. The order that landed first rests, the long
+        // at one DAA score: the leg's fee is the one it asks (the long's
+        // number, or the short's turned), and the price is its limit. The other
+        // order's number is the most it pays, so the two sum to nothing or
+        // more.
         int k = int(byte[8](l.slice(82, 90)));
         {
+            int g1 = int(byte[8](l.slice(91, 99)));
+            require(g1 >= 0);
+            if (g1 > 0) { e1 = g1; }
+            int g2 = int(byte[8](s.slice(91, 99)));
+            require(g2 >= 0);
+            if (g2 > 0) { e2 = g2; }
             int fs = int(byte[8](s.slice(82, 90)));
             require(k + fs >= 0);
-            if (OpTxInputDaaScore(j2) < OpTxInputDaaScore(j1)) { k = 0 - fs; }
+            int rp = int(byte[8](l.slice(19, 27)));
+            if (e2 < e1) {
+                k = 0 - fs;
+                rp = int(byte[8](s.slice(19, 27)));
+            }
+            require(x == rp);
         }
 
-        // The price. It is within both limits and the market's.
+        // The price within both limits and the market's: the crossing order's
+        // limit is no worse than the resting order's.
         int pm = int(byte[8](t.slice(PMAX_AT, PMAX_AT + 8)));
-        require(x > 0);
         require(x <= int(byte[8](l.slice(19, 27))));
         require(x >= int(byte[8](s.slice(19, 27))));
         require(x <= pm);
 
         // The leg. Its notional at any price within the market's limit is
         // computed without overflow; with a fee it is an eighth of that bound
-        // at the most, so that a row's sums with the fee stay within 64 bits.
+        // at the most, on a market whose limit is PRICE_CAP or below, so that a
+        // row's sums with the fee stay within 64 bits.
         int sc = int(byte[8](t.slice(SCALE_AT, SCALE_AT + 8)));
         require(sc > 0);
         require(sc <= SCALE_MAX);
         require(pm > 0);
         require(n / sc <= MARGIN_MAX / pm - 1);
-        if (k != 0) { require(n / sc <= (MARGIN_MAX / pm - 1) / 8); }
+        if (k != 0) {
+            require(pm <= PRICE_CAP);
+            require(n / sc <= (MARGIN_MAX / pm - 1) / 8);
+        }
 
         // The terms and the periods. The maintenance rate is above zero and at
         // most BPS. The max delay is the terms', not below zero and below
@@ -322,7 +352,8 @@ contract KpfOrderMatch(int init_version) {
             // a statement dated before it, and even, as a side that never stated
             // has it, so that merges take it. A side's exit note binds its time, so
             // that a position of the same terms born later never fits an old one.
-            // The fee is counted from the later landing itself.
+            // The fee is counted from the later landing itself. Both are of the
+            // two orders' own outputs, not their first landings.
             int from = OpTxInputDaaScore(j1);
             if (OpTxInputDaaScore(j2) > from) { from = OpTxInputDaaScore(j2); }
             int ts = from + from % 2;
@@ -351,8 +382,9 @@ contract KpfOrderMatch(int init_version) {
 
         // The long order. It brings its share of margin and of its tip. What
         // rests of it is the next output of the id, of its own direction,
-        // holding a note's least or more. Used up, what it held beyond its
-        // shares is paid to its owner at its index from PAY_MIN.
+        // carrying its first landing, holding a note's least or more. Used up,
+        // what it held beyond its shares is paid to its owner at its index from
+        // PAY_MIN.
         {
             int lt0 = int(byte[8](l.slice(37, 45)));
             int lt = (lt0 / ll) * n + ((lt0 % ll) * n) / ll;
@@ -361,7 +393,7 @@ contract KpfOrderMatch(int init_version) {
             if (lr == 1) {
                 int lo = OpCovOutputIdx(id, 1);
                 require(lv >= NOTE_MIN);
-                require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, i9(ld) + i9(ll - n) + l.slice(18, 27) + i9(lm - am) + i9(lt0 - lt) + l.slice(45, 90)), slotLen));
+                require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, i9(ld) + i9(ll - n) + l.slice(18, 27) + i9(lm - am) + i9(lt0 - lt) + l.slice(45, 90) + i9(e1)), slotLen));
                 require(tx.outputs[lo].value >= lv);
             } else {
                 if (lv >= PAY_MIN) {
@@ -380,7 +412,7 @@ contract KpfOrderMatch(int init_version) {
             if (sr == 1) {
                 int so = OpCovOutputIdx(id, 1 + lr);
                 require(sv >= NOTE_MIN);
-                require(tx.outputs[so].scriptPubKey == spkOf(r1, orderHash(th, sk, i9(sd) + i9(sl - n) + s.slice(18, 27) + i9(sm - bm) + i9(st0 - st) + s.slice(45, 90)), slotLen));
+                require(tx.outputs[so].scriptPubKey == spkOf(r1, orderHash(th, sk, i9(sd) + i9(sl - n) + s.slice(18, 27) + i9(sm - bm) + i9(st0 - st) + s.slice(45, 90) + i9(e2)), slotLen));
                 require(tx.outputs[so].value >= sv);
             } else {
                 if (sv >= PAY_MIN) {

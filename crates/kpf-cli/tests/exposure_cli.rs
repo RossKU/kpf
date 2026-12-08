@@ -3,8 +3,8 @@
 //! no more (review IR9-1); `show` says when it is takeable; `order match` before then is refused; `buy` with a reserve
 //! rests an order and says so, never crossing at once. And the participant's own loop, facing a reserve, takes that
 //! reserve's off-market order: its crossing order placed 100 DAA before the rest's end at the reserve's limit, the match
-//! sent at the rest's end, and what it took said; within a budget, else at the market's price; a delegate never takes.
-//! From files, with no node.
+//! sent at the rest's end, and what it took said; within a budget, at its limit alone (review IR20); a delegate never
+//! takes. From files, with no node.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -96,7 +96,8 @@ fn the_wait_is_told_and_a_buy_with_a_reserve_rests() {
 /// round it places a crossing order of A's short 10 at 20, sized to its budget, and says why; at a round before the
 /// rest's end it waits; at the rest's end it sends the match at the reserve's limit and says what it took. Each round
 /// reads a fresh feed (review IR9-5).
-/// With a budget that covers no take it trades the order at the market's price instead. A delegate never takes.
+/// With a budget that covers no take of it at its limit (the price every match of it writes) nothing is placed. A delegate
+/// never takes.
 #[test]
 fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     let mut h = H::new("take");
@@ -149,7 +150,7 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     assert!(!std::path::Path::new(&format!("{w}/dry-run")).exists(), "nothing sent, no second crossing order: {out}");
     fresh(31_700);
     let out = round(&h, &w, "31700", &[]);
-    assert!(out.contains("took: the reserve ") && out.contains("your side short 10 at 20 KAS against it, from DAA 31600; at the market your gain is 100 KAS"), "{out}");
+    assert!(out.contains("took: the reserve ") && out.contains("your side short 10 at 20 KAS against it, from DAA 31600; at the market and with 1 day(s) of its fee your gain is 100 KAS"), "{out}");
     let taken = h.objs(&format!("{w}/dry-run"), "either-position", 31_710);
     assert_eq!(taken.len(), 1, "the position of the take: {out}");
     // A budget of 5 KAS: the whole take asks 10 of counter margin and 20 of bond, so a part is taken (B's order has no
@@ -161,9 +162,9 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     }
     fresh(31_500);
     let out = round(&h, &w2, "31500", &["--take-budget", "5"]);
-    assert!(out.contains("your crossing order short 1.66666666 at 20 KAS is placed at its own limit, to take it, with 1.66666666 KAS of margin"), "{out}");
-    // B's order taken whole or not at all (its min fill all of it): the same budget covers no take, and the loop trades it
-    // at the market's price instead (10 units at 10: 5 KAS of counter margin, no bond).
+    assert!(out.contains("your crossing order short 1.66666666 at 20 KAS is placed at its own limit, to take as much of it as --take-budget covers, with 1.66666666 KAS of margin"), "{out}");
+    // B's order taken whole or not at all (its min fill all of it): the same budget covers no take at its limit, the price
+    // every match of it writes (review IR20-1: no trade at the market's price is written), and nothing is placed; said.
     let (d, _) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--min-fill", "10", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     let whole = h.obj(&d, "either-order", 31_000);
     let w4 = h.p("w4");
@@ -173,7 +174,7 @@ fn the_loop_takes_an_off_market_order_of_a_reserve_it_faces() {
     }
     fresh(31_500);
     let out = round(&h, &w4, "31500", &["--take-budget", "5"]);
-    assert!(out.contains("your crossing order short 10 at 10 KAS is placed at the market's price, which only trades it there (the budget covers no take), with 5 KAS of margin"), "{out}");
+    assert!(out.contains("covers no take of it at its limit, the price every match of it writes") && !std::path::Path::new(&format!("{w4}/dry-run")).exists(), "{out}");
     // A budget of 0: nothing is placed.
     let w3 = h.p("w3");
     std::fs::create_dir_all(&w3).unwrap();

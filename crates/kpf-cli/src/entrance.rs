@@ -23,7 +23,32 @@ pub(crate) const FEE_NO_NET: &str = "a bilateral position with a holding fee is 
 /// `h` the number, in hundredths of a basis point (what this side pays a day; below zero, what it is paid).
 pub(crate) fn one_book_told(h: i64) -> String {
     let n = if h == 0 { "0 (no fee)".to_string() } else { format!("{} bp a day ({}{})", bp2(h), fee_words(h), yearly_said(h)) };
-    format!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): your fee number is {n}. The order whose output landed first rests (the long at one DAA score) and its number is the fee written: RESTING, yours is exactly what you pay (0: a position of no fee); CROSSING an older order, you pay its number, never more than yours (0: no fee, or a line that pays you). A crossing order that does not match at once rests at its own number")
+    format!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): your fee number is {n}. The order that landed first rests (the long at one DAA score; what rests of an order after a part is matched keeps the landing of the order it is a part of) and its number is the fee written and its limit the price: RESTING, yours is exactly what you pay (0: a position of no fee), at your limit; CROSSING an older order, you pay its number, never more than yours (0: no fee, or a line that pays you), at its limit, never worse than yours, on every part. A crossing order that does not match at once rests at its own number and limit")
+}
+
+/// Whether a `buy` or `sell` takes a line whose fee its taker pays a day is `mine` hundredths of a basis point (below
+/// zero: what it is paid), at `--fee-bps` `bound` (review IR20-4): with no flag, only a line of no fee, so that a default
+/// order never becomes a fee position by taking a line that pays it (no part on the 183 form, its merges by both keys);
+/// with `--fee-bps N`, N not below zero, a line whose fee is N or less either way (it pays N at the most, or is paid N at
+/// the most); below zero, as an order's number, only a line that pays it at least that much.
+pub(crate) fn trade_takes(bound: Option<i64>, mine: i64) -> bool {
+    match bound {
+        None => mine == 0,
+        Some(n) if n >= 0 => mine.abs() <= n,
+        Some(n) => mine <= n,
+    }
+}
+
+/// Why a `buy` or `sell` at `--fee-bps` `bound` passes over a line whose fee its taker pays a day is `mine` (one that
+/// `trade_takes` refuses), with the flag that takes it.
+pub(crate) fn trade_fee_passed(bound: Option<i64>, mine: i64) -> String {
+    let flag = format!("`--fee-bps {}` takes it", fmt_units(mine.abs() as i128, 100));
+    match bound {
+        None if mine < 0 => format!("it pays you {} bp a day, which makes your position a fee position (on the 183 form no part, and its merges by both keys): with no --fee-bps only a line of no fee is taken; {flag}", bp2(-mine)),
+        None => format!("it asks a holding fee, {}, and no --fee-bps (only a line of no fee is taken): {flag}", fee_words(mine)),
+        Some(n) if n >= 0 => format!("its fee, {}, is beyond your --fee-bps {} either way: {flag}", fee_words(mine), bp2(n)),
+        Some(n) => format!("its fee, {}, does not pay you the {} bp a day your --fee-bps {} asks", fee_words(mine), bp2(-n), bp2(n)),
+    }
 }
 
 /// Hundredths of a basis point as basis points with two decimals, its sign kept.
@@ -229,6 +254,9 @@ pub(crate) struct BookRow {
     /// What whoever takes the line pays a day, in hundredths of a basis point of its price (below zero: what it is
     /// paid; of an offered side, of its leg's entry): `book --fee-bps` filters by it.
     pub(crate) taker_fee: Option<i64>,
+    /// Why `buy` and `sell` pass it over beside its fee, where they do (review IR20-6): an order behind a reserve before
+    /// its rest's end, or whose reserve's file is not in the folder.
+    pub(crate) passed: Option<String>,
 }
 
 /// Two orders of the book that cross in price and do not match, their numbers summing below nothing (docs/DESIGN-ONE-
@@ -273,6 +301,17 @@ pub fn book_cmd(a: &Args) -> R<()> {
     let all = rows.len();
     let crossed = crossed_apart(&rows);
     rows.retain(|r| r.taker_fee.unwrap_or(0) <= fee_max);
+    // (Review IR20-6: `book` and `buy` agree. A line `buy` or `sell` at the same --fee-bps would not take is marked, and
+    // why: by its fee (`trade_takes`), or as an order behind a reserve before its rest's end.)
+    let flag = fee_bps(a)?;
+    let unbought = |r: &BookRow| -> Option<String> {
+        let fee = r.taker_fee.filter(|m| !trade_takes(flag, *m)).map(|m| trade_fee_passed(flag, m));
+        match (fee, &r.passed) {
+            (Some(f), Some(p)) => Some(format!("{f}; {p}")),
+            (Some(f), None) => Some(f),
+            (None, p) => p.clone(),
+        }
+    };
     let hidden = all - rows.len();
     let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
     // (How deep each line's object is: settled from `follow::SETTLE_DAA`, at `--daa` or the node's present.)
@@ -299,6 +338,9 @@ pub fn book_cmd(a: &Args) -> R<()> {
             };
             let second = r.fee.clone().unwrap_or_else(|| "no fee".into());
             println!("  {:>14} KAS{}  {:>10} unit(s)  {first:<20} {second:<22} {}; {}", fmt_kas(r.unit), over(r.unit), fmt_units(r.units as i128, scale as i128), r.what, crate::follow::depth_said(r.landed, now));
+            if let Some(why) = unbought(r) {
+                println!("  {:>14}     NOT TAKEN by `buy` or `sell`{}: {why}", "", if flag.is_some() { " at this --fee-bps" } else { " with no --fee-bps" });
+            }
         }
     };
     println!("ASKS (to buy: to have a long, or to be out of a short)");
@@ -307,7 +349,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
     side(false);
     println!("each line says its two switches: isolated (no reserve, a bilateral position) or the reserve that backs it; no fee, or the fee its taker pays a day");
     println!("each line says how deep its object is: settled at {} DAA deep (a reorganization can still undo what is not; the folder that `registry sync` keeps follows it)", crate::follow::SETTLE_DAA);
-    println!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): every order crosses every other, a side in the position or behind a reserve, with a fee or without. Ranked by the price a unit alone, at one price the line that landed first (which rests); the fee a day is beside the price and never in the rank, so prices may invert between fee levels; said as the line's taker pays it: of a resting order, the fee it asks and the fee written; an order's tip and the counter margin it asks are beside it too; an order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over");
+    println!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): every order crosses every other, a side in the position or behind a reserve, with a fee or without. Ranked by the price a unit alone, at one price the line that landed first (which rests: its limit is the price and its number the fee written); the fee a day is beside the price and never in the rank, so prices may invert between fee levels; said as the line's taker pays it: of a resting order, the fee it asks and the fee written; an order's tip and the counter margin it asks are beside it too; an order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over. A line `buy` or `sell` would not take is marked NOT TAKEN, with why: with no --fee-bps they take only lines of no fee, with --fee-bps N the lines within N either way; an order behind a reserve from its rest's end, its reserve's file in the folder");
     if hidden > 0 {
         println!("NOT SHOWN: {hidden} line(s) whose fee their taker would pay is above --fee-bps {} bp a day (--fee-bps N, as an order's: the most you would pay a day; a line that pays you shows at 0 or more; below zero only the lines that pay you at least that much)", bp2(fee_max));
     }

@@ -61,6 +61,7 @@ fn order(t: &BilateralTerms, owner: u8, r: Option<&Reserve>, way: i64, units: i6
         min_fill: 0,
         expiry: 0,
         fee: 0,
+        first: 0,
     }
 }
 

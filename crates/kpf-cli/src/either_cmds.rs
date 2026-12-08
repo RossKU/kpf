@@ -64,7 +64,8 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    the one book, a copy of KpfResTakeLeg (--take) and the reserve's file (--reserve) for each side behind
                    (two sides in the position: KpfOrderMatch); the fee the resting order's;
                    takeable from 600 DAA after each order behind a reserve landed and 20 after its reserve did (its
-                   lock time): --daa N before that is refused. Anyone sends it, at any price within both limits
+                   lock time): --daa N before that is refused. Anyone sends it, at the resting order's limit (the one
+                   that landed first; a part of an order counts from the landing of the order it is a part of)
   order place ... [--market-only]   an order of tag 32 carries the mark (its direction 10 more) unless --market-only:
                    its position is merged across markets with positions of the same two keys and reserves whose orders
                    all carried it; a position of several markets is stated at a price a leg (--prices)
@@ -563,7 +564,7 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
             }
         }
     };
-    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 } + if marked { ORDER_MARK } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry, fee: fee_h };
+    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 } + if marked { ORDER_MARK } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry, fee: fee_h, first: 0 };
     o.check().map_err(e)?;
     if marked {
         println!("MARKED: its position may be merged with others of the same two keys and reserves in every market whose orders were marked too (--market-only keeps it to this market)");
@@ -754,8 +755,18 @@ fn cancel(a: &Args) -> R<()> {
 fn match_cmd(a: &Args) -> R<()> {
     let net = net_of(a, &["long", "short", "reserve", "take", "units", "price", "script", "daa", "add-max"])?;
     let mut node = connect(a)?;
-    let (gl, long, bl) = order_at(a.need("long")?, &mut node, net)?;
-    let (gs, short, ts) = order_at(a.need("short")?, &mut node, net)?;
+    let (mut gl, long, bl) = order_at(a.need("long")?, &mut node, net)?;
+    let (mut gs, short, ts) = order_at(a.need("short")?, &mut node, net)?;
+    // (With no node nothing is sent: an order whose file says no DAA is taken to land at --daa, the present said, so
+    // that the dry run shows the match, as `order match` of two sides in the position does.)
+    if node.is_none() && a.has("daa") {
+        let dry = int_or(a, "daa", 0)? as u64;
+        for g in [&mut gl, &mut gs] {
+            if g.f.daa.is_none() {
+                g.f.daa = Some(dry);
+            }
+        }
+    }
     if bl != ts {
         return Err("REFUSED: the two orders are of other terms".into());
     }
@@ -771,8 +782,15 @@ fn match_cmd(a: &Args) -> R<()> {
     let (mname, tname) = eb::MATCH_BEHIND;
     let lib = gl.lib;
     let n = if a.has("units") { parse_amount(a.need("units")?, tl.scale)? } else { long.left.min(short.left) };
-    // (The price: the limit of the order that landed first, as a bilateral match takes it.)
-    let x = if a.has("price") { price(a, "price")? } else if gl.f.daa.unwrap_or(0) <= gs.f.daa.unwrap_or(0) { long.price } else { short.price };
+    // (The price: the limit of the order that landed first by its first landing, as the script holds it: docs/DESIGN-ONE-
+    // BOOK.md, 3, and the corrections of review IR20.)
+    let landed = [gl.f.daa.unwrap_or(0) as i64, gs.f.daa.unwrap_or(0) as i64];
+    let first = [kpf_protocol::bilateral::first_landing(long.first, landed[0]), kpf_protocol::bilateral::first_landing(short.first, landed[1])];
+    let at = kpf_protocol::bilateral::match_price(long.price, short.price, first);
+    let x = if a.has("price") { price(a, "price")? } else { at };
+    if x != at {
+        return Err(format!("REFUSED: the price is the resting order's limit, {} KAS ({}): the script writes no other, and --price {} is not it. Nothing is sent", fmt_kas(at as i128), bc::rests_said(first), fmt_kas(x as i128)));
+    }
     let mut reserves = vec![];
     for p in a.all("reserve") {
         reserves.push(reserve_at(p, &mut node, net)?);
@@ -807,9 +825,9 @@ fn match_cmd(a: &Args) -> R<()> {
     // the reserve holds, it comes back with the new leg's floor when that leg ends, up to that floor; beyond it (the
     // gate binding) it is the reserve's free coins (review IR10-4); and all of it is shared where the reserve is called
     // first.)
-    // (The fee is the resting order's, the one that landed first, the long at one DAA score: docs/DESIGN-ONE-BOOK.md, 3.)
-    let landed = [gl.f.daa.unwrap_or(0) as i64, gs.f.daa.unwrap_or(0) as i64];
-    println!("{}", bc::fee_said(long.fee, short.fee, landed));
+    // (The fee is the resting order's, the one that landed first by its first landing, the long at one DAA score:
+    // docs/DESIGN-ONE-BOOK.md, 3.)
+    println!("{}", bc::fee_said(long.fee, short.fee, first));
     let held_fee = either_match_at(&tl, &long, gl.f.amount as i64, &short, gs.f.amount as i64, n, x, landed).ok().and_then(|m| m.position.x.fee_of(0));
     let short_of = |b: &Option<Behind>, side: i64| b.as_ref().map(|b| take_shortfall(&b.reserve.s, side, &leg, held_fee.as_ref(), b.row)).unwrap_or(Some(0));
     let (add_a, add_b) = match (short_of(&ba, SIDE_A), short_of(&bb, SIDE_B)) {
@@ -856,7 +874,7 @@ fn match_cmd(a: &Args) -> R<()> {
                 return Err(format!("REFUSED: an order behind a reserve is takeable from DAA {lock}, {REST_DAA} DAA after it landed (and its reserve, and the copies of the scripts the match runs, {QUIET_DAA} DAA after their own landing): now is {now}. Nothing is sent"));
             }
         }
-        println!("takeable from DAA {lock}: each order behind a reserve stood {REST_DAA} DAA since it landed, and each reserve and each copy of a script the match runs {QUIET_DAA} (the exposure rule; review IR10-1: a copy spent just before the rest ends holds back the match built on it as long as every other); anyone may send this match from then, at any price within both limits");
+        println!("takeable from DAA {lock}: each order behind a reserve stood {REST_DAA} DAA since it landed, and each reserve and each copy of a script the match runs {QUIET_DAA} (the exposure rule; review IR10-1: a copy spent just before the rest ends holds back the match built on it as long as every other); anyone may send this match from then, at the resting order's limit and fee, as every match is");
     }
     let sg = b.sign(&keys).map_err(e)?;
     let p = &mb.m.position;
@@ -1679,6 +1697,9 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
             // Review T39-6.)
             Ok((_, o, _)) if o.behind() && reserve_owner(dir, &o.sid, &mut node).is_some_and(|k| k != o.owner) => aside.push(format!("{p}: an order of tag 32 behind a reserve of another key: not takeable (KpfResTakeLeg refuses it)")),
             Ok((g, o, t)) => rows.push(crate::entrance::BookRow {
+                // (Review IR20-6: `buy` and `sell` take an order behind a reserve from its rest's end, its reserve's file
+                // in the folder: said where the present is known and before it, or where the file is not there.)
+                passed: o.behind().then(|| behind_passed(dir, &o, g.f.daa, a.get("now").or_else(|| a.get("daa")).and_then(|d| d.parse::<i64>().ok()))).flatten(),
                 ask: o.side_way() == SHORT,
                 unit: o.price as i128,
                 units: o.left,
@@ -1757,9 +1778,10 @@ fn trade(a: &Args, buy: bool) -> R<()> {
     let mut node = connect(a)?;
     let (t, market, committee, scale, price_max) = crate::ccmds::market_parts(a.need("market")?)?;
     let tpl = bc::Book::of(BilateralTerms { t, market, committee, scale, price_max, dispute_period: int_or(a, "dispute-period", 600)?, bond_bps: int_or(a, "bond-bps", 1_000)? });
-    // (One book a market: --fee-bps the most this side pays a day; none, 0: no fee, or a line that pays you.
+    // (One book a market: --fee-bps N the lines within N either way; none, the lines of no fee alone (review IR20-4).
     // docs/DESIGN-ONE-BOOK.md, 7.)
-    let bound = crate::entrance::fee_bps_signed(a, true)?.unwrap_or(0);
+    let fee_most = crate::entrance::fee_bps_signed(a, true)?;
+    let bound = fee_most.unwrap_or(0);
     println!("{}", crate::entrance::one_book_told(bound));
     if let Some(w) = crate::entrance::epoch_told(tpl.terms.t.late_daa, tpl.terms.dispute_period, crate::ccmds::committee_epoch_of(a.need("market")?)) {
         println!("{w}");
@@ -1785,8 +1807,8 @@ fn trade(a: &Args, buy: bool) -> R<()> {
         let at = format!("a resting {} order of tag 32 at {} KAS for {} unit(s)", if other == LONG { "long" } else { "short" }, fmt_kas(o.price as i128), fmt_units(o.left as i128, scale as i128));
         if ot != tpl {
             passed.push(format!("{at}: of other terms"));
-        } else if bc::taker_pays(o.fee) > bound {
-            passed.push(format!("{at}: it asks a holding fee, {}: `--fee-bps {}` takes it", crate::entrance::fee_words(bc::taker_pays(o.fee)), fmt_units(bc::taker_pays(o.fee) as i128, 100)));
+        } else if !crate::entrance::trade_takes(fee_most, bc::taker_pays(o.fee)) {
+            passed.push(format!("{at}: {}", crate::entrance::trade_fee_passed(fee_most, bc::taker_pays(o.fee))));
         } else if !o.takes_behind() {
             passed.push(format!("{at}: it takes no side behind (coins only)"));
         } else if o.owner == mine.owner || o.sid == mine.sid {
@@ -1909,6 +1931,54 @@ fn trade(a: &Args, buy: bool) -> R<()> {
         }
     }
     Ok(())
+}
+
+/// Why `buy` or `sell` passes over `o`, an order behind a reserve that landed at `landed`, of the folder `dir`, at `now`
+/// where it is known (review IR20-6): its reserve's file not there, of another key, or its rest not ended.
+fn behind_passed(dir: &str, o: &EitherOrder, landed: Option<u64>, now: Option<i64>) -> Option<String> {
+    let Some(f) = reserve_file(dir, &o.sid, &mut None, Network::Testnet10) else { return Some("an order behind a reserve whose file is not in the folder: its take is not built".into()) };
+    let (g, r, _) = reserve_at(&f, &mut None, Network::Testnet10).ok()?;
+    if r.owner != o.owner {
+        return Some("an order behind a reserve of another key (KpfResTakeLeg refuses it)".into());
+    }
+    let from = takeable_from(landed? as i64, g.f.daa.unwrap_or(0) as i64);
+    match now {
+        Some(t) if t >= from => None,
+        Some(t) => Some(format!("an order behind a reserve, taken from DAA {from} (its rest of {REST_DAA} DAA since it landed and its reserve's quiet of {QUIET_DAA}): now is {t}")),
+        None => Some(format!("an order behind a reserve, taken from DAA {from} (its rest's end), with the copies of {} and {} in --scripts each {QUIET_DAA} DAA unspent", eb::MATCH_BEHIND.0, eb::MATCH_BEHIND.1)),
+    }
+}
+
+/// What `buy` or `sell` of a side in the position needs to take `o`, an order behind a reserve that holds `ov` and
+/// landed at `landed`, of the terms `book`, at `now` (reviews IR20-2 and IR20-6): its reserve's file in `dir`, of the
+/// order's owner; a copy of the match of a side behind and one of its take among `--scripts`; the order's rest ended
+/// and the reserve's and the copies' quiet (the exposure rule); and the match of `mine` (holding `mv`, landing at `now`:
+/// the reserve's order rests, its limit and its number written) for `n` units, its take passing with nothing brought
+/// into the reserve. Ok: the reserve's file, the take's copy and the match's copy. Err: why it is passed over.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn behind_taken(a: &Args, dir: &str, o: &EitherOrder, landed: Option<u64>, book: &bc::Book, mine: &EitherOrder, mv: i64, ov: i64, n: i64, now: i64) -> Result<(String, String, String), String> {
+    let (mname, tname) = eb::MATCH_BEHIND;
+    let rf = reserve_file(dir, &o.sid, &mut None, Network::Testnet10).ok_or("its reserve's file is not in --dir: the take is not built without it")?;
+    let (g, r, _) = reserve_at(&rf, &mut None, Network::Testnet10)?;
+    if r.owner != o.owner {
+        return Err("behind a reserve of another key (KpfResTakeLeg refuses it)".into());
+    }
+    let (Some(mf), Some(tf)) = (script_from(a, mname), script_from(a, tname)) else { return Err(format!("a copy of {mname} and one of {tname} are not in --scripts: the match of a side behind runs them")) };
+    let daa_of = |f: &str| read_json(f).ok().and_then(|v| v.get("daa").and_then(Value::as_i64)).unwrap_or(0);
+    let landed = landed.ok_or("its file says no DAA: its rest's end is not known (--node URL reads it)")? as i64;
+    let from = takeable_from(landed, g.f.daa.unwrap_or(0) as i64).max(copies_quiet_from(&[daa_of(&mf), daa_of(&tf)]));
+    if now < from {
+        return Err(format!("taken from DAA {from} (the exposure rule: its rest of {REST_DAA} DAA since it landed at DAA {landed}, its reserve's and the copies' quiet of {QUIET_DAA}): now is {now}; `buy` or `sell` again then, or `order match` with its reserve's take"));
+    }
+    let (long, lv, short, sv, side, landings) = if mine.side_way() == LONG { (mine, mv, o, ov, SIDE_B, [now, landed]) } else { (o, ov, mine, mv, SIDE_A, [landed, now]) };
+    let m = either_match_at(&book.terms, long, lv, short, sv, n, o.price, landings).map_err(|x| format!("your order of {} unit(s) at its limit would not match it: {x}", fmt_units(n as i128, book.terms.scale as i128)))?;
+    let leg = book.terms.leg(n, o.price);
+    let row = r.row_for(&kpf_protocol::reserve::RowHead::of(&leg)).ok_or("its reserve has no row for this market: its four are other markets'")?;
+    match take_shortfall(&r, side, &leg, m.position.x.fee_of(0).as_ref(), row) {
+        None => Err("its reserve's take refuses it whatever the match brings (it is called, or its rows are other markets')".into()),
+        Some(0) => Ok((rf, tf, mf)),
+        Some(x) => Err(format!("its reserve holds {} KAS too little free for this take (the new leg's floor, or its gate over every row): `order match --add-max KAS` brings them into it", fmt_kas(x as i128))),
+    }
 }
 
 /// The copy of `name` among `--scripts DIR`'s files, the newest by name.
