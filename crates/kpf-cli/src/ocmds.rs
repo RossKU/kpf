@@ -1617,10 +1617,10 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     }
                     (PENDING, None) => format!("a pending {what}: its DAA is unknown (run kpf node status --update)"),
                     (CONTESTED, Some(c)) if c >= w.clock + w.m.p.challenge_daa => format!(
-                        "a contested {what}, but the contest landed at DAA {c}, after the window (it ended at DAA {}): the verdict will be ignored and the claim settles as if uncontested once its dispute resolves (kpf resolve)",
+                        "a contested {what}, but the contest landed at DAA {c}, after the window (it ended at DAA {}): the verdict will be ignored and the claim settles as if uncontested once its dispute resolves (kpf legacy resolve)",
                         w.clock + w.m.p.challenge_daa - 1
                     ),
-                    (CONTESTED, _) => format!("a contested {what}: resolves when its dispute's round closes (kpf resolve)"),
+                    (CONTESTED, _) => format!("a contested {what}: resolves when its dispute's round closes (kpf legacy resolve)"),
                     (UPHELD, _) => format!("an upheld {what}: finalize at once (kpf legacy oracle-finalize --pending {f})"),
                     _ => format!("a refuted {what}: finalize at once to restore the part and pay the bond (kpf legacy oracle-finalize --pending {f})"),
                 };
@@ -1649,12 +1649,12 @@ pub fn watch_cmd(a: &Args) -> R<()> {
                     };
                     format!("THE COVER HAS EXPIRED (DAA {x}): no claim is valid; {renew}; the cover lapses at DAA {lapse}; lapse settle at the entry price from DAA {settle_from}")
                 } else if (t as u64) < settle_from {
-                    format!("THE COVER HAS LAPSED (DAA {lapse}): anyone may settle the pair at its entry price from DAA {settle_from} (kpf lapse-settle --pair {f}), whatever its parties do meanwhile; a price-free exit (transfer, mutual or cooperative close) is open meanwhile")
+                    format!("THE COVER HAS LAPSED (DAA {lapse}): anyone may settle the pair at its entry price from DAA {settle_from} (kpf legacy lapse-settle --pair {f}), whatever its parties do meanwhile; a price-free exit (transfer, mutual or cooperative close) is open meanwhile")
                 } else {
-                    format!("THE COVER HAS LAPSED: anyone may settle the pair at its entry price now (kpf lapse-settle --pair {f}); a price-free exit (transfer, mutual or cooperative close) is open meanwhile")
+                    format!("THE COVER HAS LAPSED: anyone may settle the pair at its entry price now (kpf legacy lapse-settle --pair {f}); a price-free exit (transfer, mutual or cooperative close) is open meanwhile")
                 };
                 // Review 11 (R11-F1): a party always has its own exit at the feed, whatever the underwriter does.
-                let own = if p.long_key == me || p.short_key == me { format!("; you can close your own side at the feed at any time, with your own bond and no other signature (kpf oracle-close --pair {f} --side long|short --price <the feed>), settled {} DAA after it lands; a lapse at the entry pays the side the feed favours less than the feed", p.m.p.challenge_daa) } else { String::new() };
+                let own = if p.long_key == me || p.short_key == me { format!("; you can close your own side at the feed at any time, with your own bond and no other signature (kpf legacy oracle-close --pair {f} --side long|short --price <the feed>), settled {} DAA after it lands; a lapse at the entry pays the side the feed favours less than the feed", p.m.p.challenge_daa) } else { String::new() };
                 rows.push((f.clone(), msg + &own));
             }
             OObj::Stake(s) if s.owner == me || s.status == kpf_protocol::judge::STATUS_DISPUTE => {
