@@ -62,8 +62,9 @@ kept is a party whose role is to clear for others.
   the side in the position and side B as the side behind) moved to `contracts/legacy/` on 7 December 2026 by the
   founder's decision, ahead of porting its features to the 249 form: every command and flag of it is refused, and no
   loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs,
-  bids and parts are not built on the live forms until rebuilt on the 249 form; marks are built in their first step
-  (one leg, no holding fee, one side behind: docs/DESIGN-MARK-LIVE.md, "As built, step 1"). The library of the live forms
+  bids and parts are not built on the live forms until rebuilt on the 249 form; marks are built in their first two steps
+  (one leg, with a holding fee or without, one side behind: docs/DESIGN-MARK-LIVE.md, "As built, step 1" and "As built,
+  step 2: fee legs"); several legs and both sides behind are not. The library of the live forms
   still writes the family's fifty-seven scripts at its genesis, as they were: a library is its genesis, and one without
   them would be another library; no command spends them.
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
@@ -102,8 +103,8 @@ kept is a party whose role is to clear for others.
   output and writing it again: no script reads an output it does not spend); coins that come into that reserve before
   the note is applied may pay the note more than its bond counted, and anyone's close of a called reserve's side whose
   note asks the other side's reserve stakes the whole ask. Not built on it: a
-  withdrawal from the position other than a mark of step 1 (a withdrawal of the whole, `position withdraw` and
-  `position mark`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
+  withdrawal from the position other than a mark of one leg with one side behind (a withdrawal of the whole,
+  `position withdraw` and `position mark`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed
   by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions (a claimant's
@@ -114,7 +115,8 @@ kept is a party whose role is to clear for others.
   holding the quorum do not post, by nobody. Not run on testnet-10 yet (run W3).
 - A holding fee is built with both margins in the position, paid by either side (`--fee-bps N`: what this side pays a
   day, below zero what it is paid), and merged and netted, and on the 249 form (`--fee-bps` of an order of tag 32),
-  with no end (thirty days of it are held where a reserve pays it). With both margins in the position, a merge of
+  with no end (thirty days of it are held where a reserve pays it; a mark settles it to its time, and the loop of the
+  side in the position marks a fee the reserve behind pays every 25 days). With both margins in the position, a merge of
   positions with a fee asks both signatures, and a position keeps the flag of a fee once it had one.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.

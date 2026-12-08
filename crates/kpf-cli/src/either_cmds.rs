@@ -1002,23 +1002,25 @@ pub(crate) fn mark_told() -> Vec<String> {
         "  a side behind banks room for new trades in its reserve, not coins it can withdraw while the leg is open; a side in the position banks coins it can withdraw".into(),
         "  after a mark your side's cooldown is odd for good: the position is merged or netted by the other side's key alone or by both, never by yours alone or by nobody (review IR11-9)".into(),
         "  each apply spends the reserve's output: its takes wait 20 DAA after it, and marks of others are a jam of it open to anyone, bounded by each side's cooldown (review IR11-6)".into(),
-        "  not built (step 1): a mark of several legs, of a leg with a holding fee, or of a position with both sides behind (refused)".into(),
+        "  a leg with a holding fee: the mark also settles the fee to its time (the reserve's coins alone move by it, the thirty days of a fee it pays stay held), and the leg's clock moves by the whole ticks counted; where the reserve pays the fee, a mark within thirty days of the clock keeps the fee owed within what the reserve holds for it (the loop marks every 25 days: docs/DESIGN-MARK-LIVE.md, 3.8)".into(),
+        "  not built: a mark of several legs, or of a position with both sides behind (refused)".into(),
     ]
 }
 
 /// `position mark` (a side behind its reserve, which takes nothing out) and `position withdraw` of this form (a side in
 /// the position; `--amount 0` settles only, a gain of at least the larger of 0.2 KAS and the tolerance of the notional):
-/// a mark, a withdrawal of the whole (kind 2), of one leg, no holding fee, one side behind (docs/DESIGN-MARK-LIVE.md,
-/// "As built, step 1"). The reserve behind is read (`--reserve FILE`, or its file beside the position's): the tool
-/// states a mark only where that reserve passes the mark's test now (review IR11-3), and shows it where the gain it
-/// asks is beyond what the position holds (review IR5-3).
+/// a mark, a withdrawal of the whole (kind 2), of one leg, with a holding fee or without, one side behind
+/// (docs/DESIGN-MARK-LIVE.md, "As built, step 1" and "As built, step 2: fee legs"). The reserve behind is read
+/// (`--reserve FILE`, or its file beside the position's): the tool states a mark only where that reserve passes the
+/// mark's test now (review IR11-3), and shows it where the gain it asks is beyond what the position holds (review
+/// IR5-3). A leg with a holding fee has its fee to `t0` in the gain, said apart.
 fn mark_cmd(a: &Args, behind: bool) -> R<()> {
     let net = net_of(a, &["position", "side", "amount", "price", "t0", "script", "reserve", "shade"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let Some((pin, back)) = p.mark_sides() else { return Err(not_built("a mark of a position with both sides behind their reserves (cell c, docs/DESIGN-MARK-LIVE.md, 7)")) };
     if !p.markable() {
-        return Err(not_built("a mark of a position of several legs, or under the flag of a holding fee (docs/DESIGN-MARK-LIVE.md, 3.8)"));
+        return Err(not_built("a mark of a position of several legs (docs/DESIGN-MARK-LIVE.md, 3.8)"));
     }
     let side = if behind {
         if a.has("side") && side_of(a)? != back {
@@ -1067,7 +1069,7 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
     let rows = p.x.trace_without_at(&[x], 0, t0);
     let row = rows.first().ok_or("a row")?;
     let ri = r.rows.iter().take(kpf_protocol::reserve::RESERVE_ROWS).position(|w| w.head() == kpf_protocol::reserve::RowHead::of(&p.x.legs[0])).ok_or("the reserve has no row of the leg's market: it is not the reserve that took it")?;
-    if let Err(why) = mark_test(&r, back, &p.x.legs[0], ri, x, row.gain, &row.h) {
+    if let Err(why) = mark_test_fee(&r, back, &p.x.legs[0], p.x.fee_of(0).as_ref(), t0, ri, x, row.gain, &row.h) {
         return Err(format!("REFUSED: the reserve behind does not pay this mark now: {why}. A mark it would give back costs you a statement and a dispute period; close instead (`position close`), or mark a smaller move. Nothing is sent"));
     }
     let shown = p.mark_shows(side, x, t0, held).is_some();
@@ -1079,6 +1081,13 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
     }
     let gq = -m.gain;
     println!("the mark at {} KAS: side {} {}; the reserve {} {} {} KAS; the position goes on holding {} KAS, its leg from {} KAS; its bond {} KAS (twice what it asks of another's reserve at the bond rate: review IR11-5)", fmt_kas(x as i128), if side == SIDE_A { "A" } else { "B" }, if amount > 0 { format!("takes out {} KAS", fmt_kas(amount as i128)) } else { "takes nothing out".into() }, &to_hex(&r.sid)[..16], if gq < 0 { "pays" } else { "is paid" }, fmt_kas(gq.abs() as i128), fmt_kas(m.value as i128), fmt_kas(x as i128), fmt_kas(st.bond as i128));
+    if let Some(f) = p.x.fee_of(0) {
+        // (Step 2, docs/DESIGN-MARK-LIVE.md 3.8: the fee to the mark's time is in the gain, its clock moved.)
+        let l = &p.x.legs[0];
+        let (owed, next) = f.paid_to(l, t0);
+        let payer = if f.a_pays(l) { SIDE_A } else { SIDE_B };
+        println!("the holding fee to DAA {t0}: side {} pays {} KAS ({} whole ticks of a thousandth of a day from its clock at DAA {}), counted in the gain above; the leg's clock moves to DAA {}{}", if payer == SIDE_A { "A" } else { "B" }, fmt_kas(owed as i128), f.ticks(t0), f.from, next.from, if p.behind(payer) { "; the thirty days of it the reserve holds stay held" } else { "" });
+    }
     let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
     let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
     let mut made = vec![Made::Statement(0, st, tk.said(), on, NO_NOTE)];

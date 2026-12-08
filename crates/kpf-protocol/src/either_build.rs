@@ -602,8 +602,11 @@ pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either,
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let leg = on.x.legs.first().ok_or_else(|| Error::Invalid("a mark is of one leg".into()))?;
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(leg_bytes(leg)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64)];
+    if on.x.legs.len() != 1 {
+        return invalid("a mark is of one leg");
+    }
+    // (Its leg of 111 bytes, or of 129 with its holding fee and its clock: step 2, docs/DESIGN-MARK-LIVE.md 3.8.)
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64)];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "apply", args)?;
     slot_in(&mut d, lib, reserve, &rs.hash(), 1, 1, "reserve", 0)?;
     d.lock(mark_first(c, obj.daa as i64).max(0) as u64);

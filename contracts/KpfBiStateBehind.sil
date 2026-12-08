@@ -297,19 +297,19 @@ contract KpfBiStateBehind(int init_version) {
         int o = 3 - ns;
         int held = tx.inputs[j].value;
         if (kind == 2) {
-            // A mark. It is of one leg, under no flag of a holding fee, with
+            // A mark. It is of one leg, with a holding fee or without, with
             // the other side in the position, and names no leg: its apply
-            // takes no other (docs/DESIGN-MARK-LIVE.md, 3.3).
+            // takes no other (docs/DESIGN-MARK-LIVE.md, 3.3 and 3.8).
             // The amount is nothing or a payment, and nothing for a side
             // behind. The side in the position, `o`, has its gain at the
             // last row's price in its margin, less the amount where it
-            // states, not below nothing. What the note of a close would ask
-            // is that gain where it won, which the reserve behind pays, and
-            // nothing otherwise: the bond counts it.
+            // states, not below nothing (a fee to t0 is in the row's gain).
+            // What the note of a close would ask is that gain where it won,
+            // which the reserve behind pays, and nothing otherwise: the bond
+            // counts it.
             require(said.length == 228);
             require(int(byte[8](said.slice(16, 24))) == 0);
-            int count = iAt(mv, 157) % 10000;
-            require(count == 1 || count == 1001);
+            require(iAt(mv, 157) % 1000 == 1);
             require(mv.slice(151 + 33 * o, 183 + 33 * o) == z32);
             int amount = iAt(said, 8);
             require(amount == 0 || amount >= PAY_MIN);
@@ -326,7 +326,8 @@ contract KpfBiStateBehind(int init_version) {
             }
 
             // The position as it goes on, flag 3: its leg at the price of the
-            // last row (its second chain), that margin, the stater's time
+            // last row, and its fee's clock moved (its second chain), that
+            // margin, the stater's time
             // written and the other side's raised, to the later of it and t0,
             // its parity kept, and 2 more, so that a side's time only rises
             // and an exit note of the other side that this ends never fits

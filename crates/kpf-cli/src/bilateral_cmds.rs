@@ -217,7 +217,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    over the funder's positions in DIR: two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
-  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits]
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle]
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
                    [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json] [--exit-bonds KAS]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
@@ -254,10 +254,15 @@ of both forms read the form from the file; these are the bilateral form's flags
                    that fits, else at the market's price; cancelled once the order is no longer off the market; the match
                    sent at the rest's end and again 20 DAA on, what it took said, and the position closed at the next
                    time of the grid; each reserve's market it holds no feed of named; docs/RESEARCH-RESERVE-EXPOSURE.md);
+                   the settle (job settle, on by default where the loop holds the keys: a key's side in a position of
+                   one leg whose holding fee the reserve behind the other side pays marks it once the fee's clock is 25
+                   days old, at its feed's newest grid reading moved against it by the spread, settling only, or taking
+                   its gain out, 0.1 KAS at the least, where its gain is below the least a settle takes; an alarm, with
+                   the day the thirty days that reserve holds run out, where it cannot; docs/DESIGN-MARK-LIVE.md 3.8);
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
-                   liquidates, offers, sets off or takes. With --node it reads the chain each round, from
+                   liquidates, offers, sets off, takes or marks. With --node it reads the chain each round, from
                    DIR/watch-cursor.json as `registry sync` follows it (what a reorganization takes out undone to
                    DIR/undone and read again from the new chain; a lie is disputed as soon as it is read, settled or
                    not; --from-now begins its reading at the present); without, the folder alone, one round unless

@@ -923,7 +923,7 @@ fn sizes_and_masses() {
     // (the exit's note, a key's own time alone written, the mark's raise D); KpfBiAnswerCloseBehind 2,871 to 2,958 and
     // KpfBiAnswerCloseLegsBehind 2,961 to 3,047 (a close by any key, the outputs shown, the line for another key);
     // KpfBiAnswerWithdrawBehind 2,504 to 2,589 (the raise).)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_457), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 4_173), ("KpfBiStateBehind", 3_531), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 4_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_589), ("KpfBiApplyWithdrawBehind", 4_937)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_457), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 4_173), ("KpfBiStateBehind", 3_523), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 4_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_538), ("KpfBiApplyWithdrawBehind", 5_221)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1016,14 +1016,16 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
 // The corrections of review IR14 (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review IR14": KpfBiState,
 // KpfBiStateBehind, KpfBiStateLegsBehind and the three close answers): the 249 manifest (it was 1d925fb9), the first 94
 // (00d03db6), all 124 (3c44ff19), the genesis's id (4219ca3c) and the registry's (15ef5c08) move; the genesis's size and
-// storage mass do not.)
-const EITHER_MANIFEST: &str = "910d967aa58f03962fff9e116cf7d33e42423333459fac5f52d21295eca95055";
+// storage mass do not. Marks, step 2, fee legs (docs/DESIGN-MARK-LIVE.md, "As built, step 2: fee legs": KpfBiStateBehind,
+// KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind): the 249 manifest (it was 910d967a), all 124 (bf492e5c), the
+// genesis's id (7d801bcf) and the registry's (1b613621) move; the first 94, the genesis's size and storage mass do not.)
+const EITHER_MANIFEST: &str = "7dcc212febea8fc8224e1b0532a1c0b162254cb4713098343c9eb5438c971c35";
 const LIB_94: &str = "08bb50a4c9cc25bab46bceb47d0cb2e99d97f71d88f0b0c32c402d8cdbcccac1";
-const LIB_124: &str = "bf492e5cbd7a9b65313bde5487e057c92047aedb8c94478c198ebf46bb3bca22";
-const LIB_GENESIS: &str = "7d801bcf4363cd71f54bd65ec6843e86aa3fe5c6951b8ab77fd21557c6b3c94f";
+const LIB_124: &str = "5a39b195c790c68bd997362a117d0825282c6779d7fe53b9bbaa3300487ec7f5";
+const LIB_GENESIS: &str = "f316101a8c0688ab45c48897dd2e9d2296c79d6b0e9ece629d122e20051f4f19";
 const LIB_GENESIS_SIZE: u64 = 12_011;
 const LIB_GENESIS_STORAGE: u64 = 490_874;
-const REGISTRY_GENESIS: &str = "1b6136212665c845bb1b9a59c037967a3209ca07d52664b5cd0c74299dc3b7f0";
+const REGISTRY_GENESIS: &str = "189f5931e313350aa77fe0234e57b29b18d61ea999de3f6cc3e7009fb8c57e30";
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

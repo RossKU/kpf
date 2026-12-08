@@ -13,7 +13,9 @@
 //! docs/DESIGN-MARK-LIVE.md, step 1): judged and disputed as any statement, its end answered by
 //! `KpfBiAnswerWithdrawBehind`; once it stood, applied with the reserve behind (`KpfBiApplyWithdrawBehind`) or given
 //! back where that reserve does not pay it, and one grid step after it could first be applied given back by anyone,
-//! the funder paid from the stater's bond (review IR11-1).
+//! the funder paid from the stater's bond (review IR11-1). The settle (job settle, step 2, docs/DESIGN-MARK-LIVE.md
+//! 3.8): a watched side in the position whose leg's holding fee the reserve behind the other side pays marks it every
+//! 25 days of the fee's clock, so that the fee owed never passes the thirty days that reserve holds for it.
 
 use kpf_protocol::bilateral::{BilateralTerms, FeeTerms, HoldingFee};
 use kpf_protocol::either::{self as ei, Either, EitherNote, EitherObj, EitherOrder, EitherRest};
@@ -463,7 +465,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
 }
 
 /// What `KpfBiApplyWithdrawBehind.apply` may have written, from its arguments `p` (the position as the mark binds it:
-/// its terms, leg and moving part; what is said; what it held; the reserve's parts and the leg's row): the position
+/// its terms, leg (with its holding fee and clock, where it has one) and moving part; what is said; what it held; the reserve's parts and the leg's row): the position
 /// marked and given back, and the reserve after the mark (`either::mark_test`) and as it was, its seed the folder's.
 fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let mut v = vec![];
@@ -477,7 +479,7 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     if let Some(l) = on.x.legs.first() {
-        if let Ok((after, _)) = ei::mark_test(&rs, q, l, r.max(0) as usize, row.a, row.gain, &row.h) {
+        if let Ok((after, _)) = ei::mark_test_fee(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h) {
             v.push(either(EitherObj::Reserve { r: after, seed }));
         }
     }
@@ -1032,9 +1034,16 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     unfinished.push(format!("the note {}", en.path));
                 }
             }
-            EitherObj::Position(p) if w.jobs.contains(&"liquidate") && ours(w, &p.x) => {
-                if let Err(x) = liquidate(w, en, p, now) {
-                    alarms.push(format!("the liquidation of {} was not sent: {x}", en.path));
+            EitherObj::Position(p) if ours(w, &p.x) => {
+                if w.jobs.contains(&"liquidate") {
+                    if let Err(x) = liquidate(w, en, p, now) {
+                        alarms.push(format!("the liquidation of {} was not sent: {x}", en.path));
+                    }
+                }
+                if w.jobs.contains(&"settle") {
+                    if let Err(x) = settle(w, en, p, all, now) {
+                        alarms.push(format!("the holding fee of {} is not settled: {x}", en.path));
+                    }
                 }
             }
             _ => {}
@@ -1358,6 +1367,82 @@ fn liquidate(w: &Watch, en: &Entry, p: &Either, now: i64) -> R<()> {
         }
     }
     crate::either_cmds::route("position liquidate", &b).unwrap_or_else(|| Err("not a position of this form".into()))
+}
+
+// ---------------------------------------------------------------- the settle of a fee a reserve pays (step 2)
+
+/// The days of its clock after which the loop marks a leg whose holding fee the reserve behind the other side pays
+/// (docs/DESIGN-MARK-LIVE.md 3.8, "As built, step 2: fee legs"): 25 of the thirty that reserve holds for it
+/// (`either::FEE_HELD_DAYS`), five to spare for a mark given back, a dispute or a loop that was down.
+pub(super) const SETTLE_DAYS: i64 = 25;
+/// A day of DAA: a thousand ticks of a fee.
+pub(super) const DAY_DAA: i64 = 1_000 * kpf_protocol::bilateral::FEE_TICK;
+
+/// What the settle of `p` states at the price `x` of `t0` (the side in the position `pin`): the amount it takes out.
+/// Nothing (a settle only) where its gain, the fee among it, is at least the least a settle-only mark takes (the larger
+/// of 0.2 KAS and the tolerance of the notional at the price); else that gain, 0.1 KAS at the least, where the end lets
+/// it take that out (`Either::mark_max`): a mark that takes something out has no least. `None` where neither is
+/// right.
+pub(crate) fn settle_amount(p: &Either, pin: i64, x: i64, t0: i64) -> Option<i64> {
+    let row = *p.x.trace_without_at(&[x], 0, t0).first()?;
+    let gp = if pin == SIDE_A { row.gain } else { -row.gain };
+    if gp >= kpf_protocol::bilateral::rate_up(row.wa.max(row.wb), p.x.t.g_bps).max(ei::SETTLE_LEAST) {
+        return Some(0);
+    }
+    let out = gp.max(kpf_protocol::bilateral::PAY_MIN);
+    (p.mark_max(pin, x, t0) >= out).then_some(out)
+}
+
+/// Job settle on a watched position of this form (step 2, docs/DESIGN-MARK-LIVE.md 3.8): where a watched key holds the
+/// side in the position and the reserve behind the other side pays the leg's holding fee, once the fee's clock is
+/// `SETTLE_DAYS` old, that side marks it (`position withdraw`) at the newest grid reading of its market, moved against
+/// it by the spread a stater is held to (E5), from its own time on: the fee to then paid from the reserve's free coins
+/// and the clock moved, so that the fee owed never passes the thirty days the reserve holds for it. Settle only where
+/// the gain is at least the least; else it takes that gain out, 0.1 KAS at the least. Where the reserve would not pay
+/// it, or the feed has no reading, an alarm says by when to close.
+fn settle(w: &Watch, en: &Entry, p: &Either, all: &[Entry], now: i64) -> R<()> {
+    let (Some((pin, back)), Some(f)) = (p.mark_sides(), p.x.fee_of(0)) else { return Ok(()) };
+    if !p.markable() {
+        return Ok(());
+    }
+    let l = p.x.legs[0];
+    let Some(key) = p.x.key_of(pin).filter(|k| w.me.contains(k) && w.keys.has(k)) else { return Ok(()) };
+    // (The reserve behind pays the fee: side A where A pays it, side B where B does.)
+    if f.a_pays(&l) != (back == SIDE_A) || now - f.from < SETTLE_DAYS * DAY_DAA {
+        return Ok(());
+    }
+    let held_until = f.from + ei::FEE_HELD_DAYS * DAY_DAA;
+    let close_by = format!("the fee owed passes the thirty days the reserve holds for it at DAA {held_until}: close before then (`position close`), where a close is paid its floor, those thirty days among it, at once");
+    let Some((t0, x0, _)) = newest(w, &l.market) else { return Err(format!("its market has no grid reading in the loop's feed (--feed-log MARKET=FILE); {close_by}")) };
+    if now - t0 > p.x.t.late_daa {
+        return Err(format!("the newest grid reading of its market is of DAA {t0}, older than the max delay at DAA {now}; {close_by}"));
+    }
+    if t0 < p.x.time_of(pin).unwrap_or(0) {
+        return Ok(());
+    }
+    let x = crate::bwatch::shade_up(x0, kpf_protocol::thin::stater_favours_up(&key, &p.x.a_key, &p.x.b_key, &l), &l, p.x.t.g_bps);
+    let Some(amount) = settle_amount(p, pin, x, t0) else { return Err(format!("at {} KAS its gain is below the least a settle-only mark takes and its margin above its floor below 0.1 KAS; {close_by}", fmt_kas(x as i128))) };
+    let Some((ren, r, _)) = reserve_in(all, &p.sid_of(back)) else { return Err(format!("the reserve behind ({}) is not in the folder: the settle reads whether it pays; {close_by}", &to_hex(&p.sid_of(back))[..16])) };
+    let row = *p.x.trace_without_at(&[x], 0, t0).first().ok_or("a row")?;
+    let ri = r.rows.iter().take(kpf_protocol::reserve::RESERVE_ROWS).position(|z| z.head() == kpf_protocol::reserve::RowHead::of(&l)).ok_or("the reserve has no row of the leg's market")?;
+    if let Err(why) = ei::mark_test_fee(&r, back, &l, Some(&f), t0, ri, x, row.gain, &row.h) {
+        return Err(format!("the reserve behind does not pay it now ({why}); {close_by}"));
+    }
+    println!("settle: the holding fee of {}'s leg, which the reserve {} behind side {} pays, is {} days old (its clock DAA {}): side {} marks it at {} KAS (grid time {t0}), the fee to then paid and the clock moved{}", en.path, &to_hex(&r.sid)[..16], side_word(back), (now - f.from) / DAY_DAA, f.from, side_word(pin), fmt_kas(x as i128), if amount > 0 { format!(", taking out {} KAS (its gain is below the least a settle-only mark takes: a mark that takes something out has no least)", fmt_kas(amount as i128)) } else { String::new() });
+    let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
+    b.command = "position withdraw".into();
+    b.set("position", &en.path);
+    b.set("side", if pin == SIDE_A { "a" } else { "b" });
+    b.set("amount", &fmt_kas(amount as i128));
+    b.set("price", &fmt_kas(x as i128));
+    b.set("t0", &t0.to_string());
+    b.set("reserve", &ren.path);
+    if let Some(d) = w.a.get("scripts") {
+        if let Ok(Some(s)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with("script-KpfBiStateBehind.json")).max()) {
+            b.set("script", &s);
+        }
+    }
+    crate::either_cmds::route("position withdraw", &b).unwrap_or_else(|| Err("not a position of this form".into()))
 }
 
 // ---------------------------------------------------------------- the exposure rule's taker
