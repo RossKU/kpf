@@ -27,6 +27,9 @@ tungstenite = { version = "0.24", default-features = false, features = ["handsha
 [features]
 # The tests of the forms before the thin one (they are not in the default run).
 legacy = ["kpf-protocol/legacy"]
+# The tests that build a library of the 171 family with `library create` and no `--form`, which the tool refuses by
+# design since 7 December 2026 (docs/DESIGN-RESERVE-SOUND.md): kept, not run by any build today.
+legacy-cli = ["legacy"]
 
 # Every test file is listed here (autotests is off): one that is not listed is not run.
 
@@ -104,7 +107,8 @@ required-features = ["legacy"]
 [[test]]
 name = "auditT1_cli"
 path = "tests/auditT1_cli.rs"
-required-features = ["legacy"]
+# (Every test of it makes a library of the 171 family: `library create` with no --form is refused.)
+required-features = ["legacy-cli"]
 
 [[test]]
 name = "help_cli"
@@ -113,8 +117,9 @@ path = "tests/help_cli.rs"
 [[test]]
 name = "clearing_cli"
 path = "tests/clearing_cli.rs"
-# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
-required-features = ["legacy"]
+# (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026; every test of it makes a library of the family:
+# `library create` with no --form is refused.)
+required-features = ["legacy-cli"]
 
 [[test]]
 name = "committee_cli"

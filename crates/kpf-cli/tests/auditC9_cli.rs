@@ -128,14 +128,15 @@ fn setup(h: &mut H) -> (String, Vec<String>, String, String, String) {
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
-    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
-    assert!(out.contains("market id") && out.contains("no party states a price"), "{out}");
+    // (Its index when listed, 100,000 KAS: its limit ten times it, the default limit, decision 8: no warning.)
+    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market, "--index", "100000"]);
+    assert!(out.contains("market id") && out.contains("its members sign a price where a statement is disputed"), "{out}");
     let out = h.ok(&["market", "check", "--market", &market, "--feed", &feed]);
     assert!(out.contains("OK: the feed definition is the market's") && out.contains("OK: the committee id is that of one empty committee"), "{out}");
     assert!(!out.contains("WARNING"), "{out}");
     // Review C2 (C2-F1): a market whose g leaves the committee's spread no margin is refused (the committee's spread is
     // 0.1 %, so g must be at least 0.4 %).
-    assert!(h.fail(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "39", "--out", &h.p("tight.json")]).contains("g must be at least 4 times the spread"));
+    assert!(h.fail(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "39", "--out", &h.p("tight.json")]).contains("the tolerance must be at least 4 times the spread"));
     let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "40", "--mmr-bps", "30", "--out", &h.p("edge.json")]);
     assert!(out.contains("WARNING: the maintenance margin"), "{out}");
     (funder, members, committee, epoch_table, market)
@@ -210,7 +211,7 @@ fn c9_bounded_the_masses_of_the_swap_the_claims_and_their_settlements() {
     // What the owner gives up is what it is owed: two sides worth 20 and 15 KAS at the agreed prices, 35 KAS of margin,
     // the legs entered at those prices; the counterparty posts bounds no nearer than the owner's were (8.55 for 9,
     // 12.6 for 12), so the pairs' other parties hold wider ranges than before.
-    assert!(h.last.contains("the owner gives up position(s) worth 35 KAS at the agreed prices and is owed 35 KAS in the account"), "{}", h.last);
+    assert!(h.last.contains("the owner gives up position(s) worth 35 KAS at the agreed prices and is owed 35 KAS in the position"), "{}", h.last);
     assert!(h.last.contains("pair [8.55 .. 12] KAS") && h.last.contains("pair [9 .. 12.6] KAS"), "{}", h.last);
     assert!(h.last.contains("leg 1: long 10 units") && h.last.contains("from 11 KAS") && h.last.contains("from 10.5 KAS"), "{}", h.last);
     let out = h.ok(&["legacy", "x-show", "--account", &x, "--price1", "11", "--price2", "13"]);
@@ -219,7 +220,7 @@ fn c9_bounded_the_masses_of_the_swap_the_claims_and_their_settlements() {
     let fund = h.funding(1_000);
     let odd = sign(&h, 33_600, "11", "13", 33_590);
     let err = h.fail(&with(&["legacy", "x-liquidate", "--account", &x, "--side", "a", "--funder", &exec, "--funding", &fund], &odd));
-    assert!(err.contains("REFUSED: leg 1 is attested for the time 33600 and leg 2 for 33590: an account is priced for one time"), "{err}");
+    assert!(err.contains("REFUSED: leg 1 is attested for the time 33600 and leg 2 for 33590: a position is priced for one time"), "{err}");
     let t1 = sign(&h, 33_600, "11", "13", 33_600);
     let w = h.step(&exec, &with(&["legacy", "x-liquidate", "--account", &x, "--side", "a"], &t1), "cross pending claim", 33_610);
     report.push(("legacy x-liquidate", masses(&h.last)));

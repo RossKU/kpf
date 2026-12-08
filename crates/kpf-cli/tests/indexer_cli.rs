@@ -7,7 +7,7 @@
 //! The chain, accepted in one block: A's and B's orders placed and matched (P1), again (P2); A offers its side of P1 by a
 //! note, and C takes it (P1 becomes C's and B's). The Indexer reads all eight from the copies' walk and rebuilds every
 //! object; the delegate of A, begun with no file at all, learns P2 and not P1 after the taking.
-#![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
+#![cfg_attr(not(feature = "legacy-cli"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
@@ -535,7 +535,8 @@ fn tx_path(dir: &str) -> String {
 /// the position's file goes to `undone/`, what it spent comes back; (b) `c2` and the block before it, `c1`, are set
 /// aside and both transactions accepted again in `x1`, 40 DAA later: the position's file ends with `x1`'s landing.
 // (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
-#[cfg(feature = "legacy")]
+// (Its library is of the 171 family: `library create` with no --form is refused, so it runs with the feature `legacy-cli` alone.)
+#[cfg(feature = "legacy-cli")]
 #[test]
 fn the_reserve_backed_reader_follows_a_reorganization_of_the_newest_block_and_of_the_one_before() {
     let mut h = H::new("idx-backed");

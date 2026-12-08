@@ -12,8 +12,9 @@
 //! (review SW-14). The one `book` lists both forms, each line with its two switches.
 //!
 //! The reserve-backed form is the 171-byte family's, moved to contracts/legacy/ on 7 December 2026: its tests, and its
-//! part of the world, are of the feature `legacy`; the bilateral ones run in every build.
-#![cfg_attr(not(feature = "legacy"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
+//! part of the world, are of the feature `legacy-cli` (its library is made by `library create` with no --form, which the
+//! tool refuses); the bilateral ones run in every build.
+#![cfg_attr(not(feature = "legacy-cli"), allow(dead_code, unused_imports, unused_variables, unused_macros))]
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -131,7 +132,8 @@ fn a_bilateral_buy_takes_an_offered_side_first_where_it_is_better() {
 }
 
 // (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
-#[cfg(feature = "legacy")]
+// (Its library is of the 171 family: `library create` with no --form is refused, so it runs with the feature `legacy-cli` alone.)
+#[cfg(feature = "legacy-cli")]
 #[test]
 fn a_reserve_backed_buy_with_no_fee_and_a_negative_fee_refused() {
     let mut h = H::new("nofee");
@@ -168,7 +170,8 @@ fn a_reserve_backed_buy_with_no_fee_and_a_negative_fee_refused() {
 }
 
 // (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
-#[cfg(feature = "legacy")]
+// (Its library is of the 171 family: `library create` with no --form is refused, so it runs with the feature `legacy-cli` alone.)
+#[cfg(feature = "legacy-cli")]
 #[test]
 fn a_reserve_backed_buy_takes_a_leg_that_charges_only_when_told_the_most_it_pays() {
     let mut h = H::new("fee");
@@ -197,7 +200,8 @@ fn a_reserve_backed_buy_takes_a_leg_that_charges_only_when_told_the_most_it_pays
 }
 
 // (Of the 171-byte family, moved to contracts/legacy/ on 7 December 2026.)
-#[cfg(feature = "legacy")]
+// (Its library is of the 171 family: `library create` with no --form is refused, so it runs with the feature `legacy-cli` alone.)
+#[cfg(feature = "legacy-cli")]
 #[test]
 fn the_one_book_lists_both_forms_with_their_switches() {
     let mut h = H::new("book");
@@ -292,8 +296,8 @@ impl World {
             }
         }
         // The reserve-backed form (a library of 75, a registry, a reserve of 50 KAS and a position of 20): of the 171-byte
-        // family, moved to contracts/legacy/ on 7 December 2026, and built with the feature `legacy` alone, as its tests are.
-        let (lib, registry, anchor, seed, reserve0, position0, reserve, offered, book) = if !cfg!(feature = "legacy") {
+        // family, moved to contracts/legacy/ on 7 December 2026, and built with the feature `legacy-cli` alone, as its tests are.
+        let (lib, registry, anchor, seed, reserve0, position0, reserve, offered, book) = if !cfg!(feature = "legacy-cli") {
             Default::default()
         } else {
             let (lib, _) = h.build(&funder, &["library", "create", "--copies", "1"]);

@@ -217,6 +217,10 @@ fn the_171_family_is_refused_in_one_line() {
         &["reserve", "withdraw", "--reserve", "no-such-file.json", "--prices", "p.json", "--t0", "6500"],
         &["executor", "run", "--reserve", "no-such-file.json", "--jobs", "all", "--take-max", "5"],
     ] {
+        // (The feature `legacy` keeps `price write --statement` for the 171 family's tests: it is not refused there.)
+        if cfg!(feature = "legacy") && w.starts_with(&["price", "write", "--statement"]) {
+            continue;
+        }
         said(run(w), &w.join(" "));
     }
     // (The live kinds are not refused: a bilateral library is made, an order of tag 32 is placed; here each stops at a
