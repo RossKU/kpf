@@ -38,17 +38,17 @@
     },
     "KpfBiAnswerWithdrawBehind": {
       "artifact": "KpfBiAnswerWithdrawBehind.json",
-      "artifact_sha256": "db2b4f676f56d7395d8ae5297d67da7c020692cb82cc76d6a30b26bf915d634b",
-      "script_len": 2538,
+      "artifact_sha256": "bbae349ad63a36f2fe0741bbedcbe2f5781262b8fffaec1e70f73f4a82ccc32d",
+      "script_len": 2617,
       "source": "contracts/KpfBiAnswerWithdrawBehind.sil",
-      "source_sha256": "077285bd4d4316e78ef515b95350cbb694573ec8fb2d948a7f7dfe238c0427d9"
+      "source_sha256": "7dae97a6fcc36c0df244f773ccd3748b5d2a5ed1a61d87e7591b03f3696d5407"
     },
     "KpfBiApplyWithdrawBehind": {
       "artifact": "KpfBiApplyWithdrawBehind.json",
-      "artifact_sha256": "806148f87856e05eccd9e68a2f33cf9e090cf1625cfc6c1bf764f0f3fccc401a",
-      "script_len": 5354,
+      "artifact_sha256": "7ffbef669b3d1c3fc8a39d58fdd985ffa8c5a6cc7cc00aa57d79e63e460c1514",
+      "script_len": 5554,
       "source": "contracts/KpfBiApplyWithdrawBehind.sil",
-      "source_sha256": "90a0a496886674864508a99fc63f25d72bb1df0e1b435568de0409b876fc2e5c"
+      "source_sha256": "382ff91e7d373cbdffee5bd5dcf90123204a473e28c059cc9c526f65efbd1261"
     },
     "KpfBiCloseBothBehind": {
       "artifact": "KpfBiCloseBothBehind.json",
@@ -108,10 +108,10 @@
     },
     "KpfBiStateBehind": {
       "artifact": "KpfBiStateBehind.json",
-      "artifact_sha256": "006c3a56c054ab87ecb27c93e0b615eeee126fe4f22b6e2bab7283c8b9b7c454",
-      "script_len": 3523,
+      "artifact_sha256": "63b8667818f5d651b386766b2f743deb1c805b8ab92a1405de70164a1a2f1b30",
+      "script_len": 3542,
       "source": "contracts/KpfBiStateBehind.sil",
-      "source_sha256": "535bd3988eecf03b87b5b7e05d9a22586ebb537f1ede6537e508c7d5314d8a49"
+      "source_sha256": "e49725b7b26452e52a8518678b14899b82b7f0c2e70afcee02527b9918b5b46f"
     },
     "KpfBiStateLegsBehind": {
       "artifact": "KpfBiStateLegsBehind.json",
@@ -168,6 +168,13 @@
       "script_len": 771,
       "source": "contracts/KpfResOpenBilateral.sil",
       "source_sha256": "aa52176eff499f2ebca64572531fe7020d1d929dc73341f522631d27a623a079"
+    },
+    "KpfResSettleBilateral": {
+      "artifact": "KpfResSettleBilateral.json",
+      "artifact_sha256": "b7e8935d1b90d5b3ca42bb34dccbc9e5051472cb83e822be227c2fd8c12aac85",
+      "script_len": 2149,
+      "source": "contracts/KpfResSettleBilateral.sil",
+      "source_sha256": "e9ca813c9080f8b7c71d989b83d25eb04c51f3b144a3dfb0972fd19729a1b7ef"
     },
     "KpfResTakeLeg": {
       "artifact": "KpfResTakeLeg.json",

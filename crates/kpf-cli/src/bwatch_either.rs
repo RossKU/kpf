@@ -354,8 +354,8 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
                     v.extend(on.mark_next(tk.side, tk.amount, &tk.rows, st.held).map(|m| either(EitherObj::Position(m.next))));
                     v.push(either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))));
                 }
-                if let Some(p) = args.filter(|_| name == "KpfBiApplyWithdrawBehind") {
-                    v.extend(mark_applied_of(p, &[&[l][..], others].concat()));
+                if name == "KpfBiApplyWithdrawBehind" {
+                    v.extend(mark_both_of(tx, &[&[l][..], others].concat()));
                 }
             }
             // (Applied: its note, with the leg; a late void writes the position again as `Bilateral::voided` does.)
@@ -405,9 +405,10 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfBiStateBehind") {
                 v.extend(closed_by_anyone_of(p, &[&[l][..], others].concat()));
             }
-            // (A mark's apply: the position marked or given back, the reserve after it or as it was.)
-            if let Some(p) = args.filter(|_| name == "KpfBiApplyWithdrawBehind") {
-                v.extend(mark_applied_of(p, &[&[l][..], others].concat()));
+            // (A mark's apply: the position marked or given back, the reserve after it or as it was; with both sides
+            // behind, the receiving reserve written by the companion beside it.)
+            if name == "KpfBiApplyWithdrawBehind" || name == "KpfResSettleBilateral" {
+                v.extend(mark_both_of(tx, &[&[l][..], others].concat()));
             }
             // (A firm order's end, in a copy of the match, shows the reserve it names and writes it again as it was: reviews
             // IR9-1 and IR10-1.)
@@ -455,13 +456,65 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[7]), num(&p[6]), num(&p[12])) else { return v };
     v.extend(on.mark_next(tk.side, tk.amount, &tk.rows, held).map(|m| either(EitherObj::Position(m.next))));
     v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
-    let (Some((_, q)), Some(rs), Some(row), Some(r)) = (on.mark_sides(), ei::reserve_of_parts(&p[13], &p[14], &p[15], &p[16]), tk.rows.first(), num(&p[17])) else { return v };
+    let (Some(rs), Some(row), Some(r)) = (ei::reserve_of_parts(&p[13], &p[14], &p[15], &p[16]), tk.rows.first(), num(&p[17])) else { return v };
+    // (One side behind: that side's reserve; both behind: the side of the reserve shown, the one that pays.)
+    let Some(q) = (match on.mark_sides() {
+        Some((_, q)) => Some(q),
+        None if on.mark_both() => [SIDE_A, SIDE_B].into_iter().find(|s| on.sid_of(*s) == rs.sid),
+        None => None,
+    }) else { return v };
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     if let Some(l) = on.x.legs.first() {
         if let Ok((after, _)) = ei::mark_test_fee(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h) {
             v.push(either(EitherObj::Reserve { r: after, seed }));
         }
+    }
+    v
+}
+
+/// The arguments the copy of the script `want` among the inputs of `tx` showed (its entry's, without the entry's tag
+/// and its redeem script).
+fn args_of_script(tx: &Transaction, want: &str) -> Option<Vec<Vec<u8>>> {
+    tx.inputs.iter().find_map(|i| {
+        let mut p = kpf_protocol::thin_read::pushes(&i.signature_script)?;
+        if tb::code_of(want).ok()? != p.last()?.as_slice() {
+            return None;
+        }
+        p.truncate(p.len().saturating_sub(2));
+        Some(p)
+    })
+}
+
+/// What the apply of a mark may have written under its id, from every copy of it the transaction spent: the apply's
+/// (the position marked or given back, the paying reserve after or as it was) and, with both sides behind, its
+/// companion's (the receiving reserve after or as it was), so that the reading of any one of the objects it spent
+/// rebuilds every object it wrote.
+fn mark_both_of(tx: &Transaction, items: &[&Loaded]) -> Vec<BilateralObj> {
+    let mut v = vec![];
+    if let Some(p) = args_of_script(tx, "KpfBiApplyWithdrawBehind") {
+        v.extend(mark_applied_of(&p, items));
+    }
+    if let Some(p) = args_of_script(tx, "KpfResSettleBilateral") {
+        v.extend(mark_settled_of(&p, items));
+    }
+    v
+}
+
+/// What `KpfResSettleBilateral.settle` may have written beside the apply of a mark of both sides behind, from its
+/// arguments `p` (as the apply's, then the statement's input and the receiving reserve's parts and the leg's row): the
+/// receiving reserve after the mark (`either::mark_settle_fee`) and as it was, its seed the folder's.
+fn mark_settled_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
+    let mut v = vec![];
+    if p.len() < 19 || p[5].len() != 249 || p[7].len() != 228 {
+        return v;
+    }
+    let (Ok(on), Some(tk), Some(t0), Some(rs), Some(r)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[7]), num(&p[6]), ei::reserve_of_parts(&p[14], &p[15], &p[16], &p[17]), num(&p[18])) else { return v };
+    let seed = seed_of(&rs.sid, items);
+    v.push(either(EitherObj::Reserve { r: rs, seed }));
+    let (Some(s), Some(l), Some(row)) = ([SIDE_A, SIDE_B].into_iter().find(|s| on.sid_of(*s) == rs.sid), on.x.legs.first(), tk.rows.first()) else { return v };
+    if let Ok((after, _)) = ei::mark_settle_fee(&rs, s, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a) {
+        v.push(either(EitherObj::Reserve { r: after, seed }));
     }
     v
 }
@@ -675,6 +728,9 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
     let first = ei::mark_first(st, landed as i64);
     let obj = OLive { daa: landed, ..live(&en.l, *st) };
     let s = script(w, &lib, "KpfBiApplyWithdrawBehind", node)?;
+    if on.mark_both() {
+        return apply_mark_both(w, node, pool, all, en, on, st, tk, &obj, &s, first, now, mine);
+    }
     let (_, q) = on.mark_sides().ok_or("a mark of step 1 has one side behind")?;
     let reserve = reserve_in(all, &on.sid_of(q));
     let late = now >= first + ei::MARK_STANDS_DAA;
@@ -696,6 +752,44 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
         println!("apply: the mark {} stood; given back: {}", en.path, ma.why.unwrap_or("the reserve does not pay it"));
     }
     send(w, node, "statement apply (a mark)", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ma.position.clone())), None), Made2::Obj(2, either(EitherObj::Reserve { r: ma.reserve, seed }), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ())
+}
+
+/// A mark of both sides behind that stood (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"): applied with
+/// both reserves as the folder holds them (`KpfBiApplyWithdrawBehind` with the paying one beside `KpfResSettleBilateral`
+/// with the receiving one: whole, or everything given back where the paying one does not pay). One grid step after it
+/// could first be applied, a loop that is not its stater's gives it back for pay, and so does its stater's loop where
+/// the apply is refused (the receiving reserve called or short of its floors) or a reserve is not in the folder, paying
+/// its own funder.
+#[allow(clippy::too_many_arguments)]
+fn apply_mark_both(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], en: &Entry, on: &Either, st: &Statement, tk: &PosWithdraw, obj: &OLive<Statement>, s: &LibScript, first: i64, now: i64, mine: bool) -> R<()> {
+    let lib = en.l.lib;
+    let late = now >= first + ei::MARK_STANDS_DAA;
+    let (ra, rb) = (reserve_in(all, &on.sid_of(SIDE_A)), reserve_in(all, &on.sid_of(SIDE_B)));
+    let refused = match (&ra, &rb) {
+        (Some((_, a, _)), Some((_, b, _))) => ei::mark_applied_both(on, tk, st, a, b).err().map(|y| y.to_string()),
+        _ => Some(format!("both reserves behind ({} and {}) are not in the folder", &to_hex(&on.sid_of(SIDE_A))[..16], &to_hex(&on.sid_of(SIDE_B))[..16])),
+    };
+    if late && (!mine || refused.is_some()) {
+        let c = coin_of(w, pool)?;
+        let b = eb::give_back_mark(&lib, obj, on, tk, s, w.funder, payer(w, &c)).map_err(e)?;
+        println!("give back: {} stood at its price past its grid step (DAA {}){}: the position again, the funder paid {} KAS of the stater's bond (review IR11-1)", en.path, first + ei::MARK_STANDS_DAA, refused.as_ref().map(|y| format!(", its apply refused ({y})")).unwrap_or_default(), fmt_kas(ei::MARK_ENDER_PAY as i128));
+        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
+    }
+    if let Some(y) = refused {
+        return Err(format!("the mark {} of both sides behind is not applied ({y}): it is given back by anyone from DAA {}", en.path, first + ei::MARK_STANDS_DAA));
+    }
+    let ((ea, a, sa), (eb_, b, sb)) = (ra.ok_or("A's reserve")?, rb.ok_or("B's reserve")?);
+    let settle = script(w, &lib, "KpfResSettleBilateral", node)?;
+    let c = coin_of(w, pool)?;
+    let (bt, mb) = eb::apply_mark_both(&lib, obj, on, tk, &live(&ea.l, a), &live(&eb_.l, b), s, &settle, payer(w, &c)).map_err(e)?;
+    let ma = &mb.ma;
+    if ma.whole {
+        println!("apply: the mark {} of both sides behind stood; applied: reserve {} pays {} KAS into reserve {}", en.path, &to_hex(&ma.reserve.sid)[..16], fmt_kas(ma.moved.abs() as i128), &to_hex(&mb.settled.sid)[..16]);
+    } else {
+        println!("apply: the mark {} of both sides behind stood; given back: {}", en.path, ma.why.unwrap_or("the paying reserve does not pay it"));
+    }
+    let seed = |sid: &[u8; 32]| if a.sid == *sid { sa } else { sb };
+    send(w, node, "statement apply (a mark of both sides behind)", bt, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ma.position.clone())), None), Made2::Obj(2, either(EitherObj::Reserve { r: ma.reserve, seed: seed(&ma.reserve.sid) }), None), Made2::Obj(4, either(EitherObj::Reserve { r: mb.settled, seed: seed(&mb.settled.sid) }), None), Made2::Script(1, "KpfBiApplyWithdrawBehind"), Made2::Script(3, "KpfResSettleBilateral")]).map(|_| ())
 }
 
 /// When the loop applies the statement `st` that stood, its object landed at `landed`, from the first time it may: its
@@ -1379,8 +1473,14 @@ fn close_by(s: &ei::SettleAt, x: i64) -> String {
 /// takes (IR15-2); its bond is held to `--bond-max` as the loop's close and liquidation are (IR15-3); its lines tell that
 /// the mark, applied, ends both sides' exit tickets (IR15-4). Where it cannot be made, an alarm says by when to close.
 fn settle(w: &Watch, en: &Entry, p: &Either, all: &[Entry], now: i64) -> R<()> {
-    let Some((pin, back)) = p.mark_sides() else { return Ok(()) };
     let Some(l) = p.x.legs.first().copied() else { return Ok(()) };
+    // (Both sides behind, step 3: the side paid the fee marks it from the reserve of the side that pays it.)
+    let both = p.mark_both();
+    let Some((pin, back)) = (match p.mark_sides() {
+        Some(pq) => Some(pq),
+        None if both => p.x.fee_of(0).map(|f| if f.a_pays(&l) { (SIDE_B, SIDE_A) } else { (SIDE_A, SIDE_B) }),
+        None => None,
+    }) else { return Ok(()) };
     let Some(key) = p.x.key_of(pin).filter(|k| w.me.contains(k) && w.keys.has(k)) else { return Ok(()) };
     // (No reading of the time, or one older than the max delay: what is at risk is read at that reading's price, or at
     // the leg's entry where there is none, the fee counted to now; nothing is stated.)
@@ -1413,12 +1513,25 @@ fn settle(w: &Watch, en: &Entry, p: &Either, all: &[Entry], now: i64) -> R<()> {
     if let Err(why) = ei::mark_test_fee(&r, back, &l, Some(&f), t0, ri, x, row.gain, &row.h) {
         return Err(format!("the reserve behind does not pay it now ({why}); {close_by}"));
     }
+    // (Both behind: the side's own reserve takes it.)
+    let own = if both {
+        let Some((oen, o, _)) = reserve_in(all, &p.sid_of(pin)) else { return Err(format!("its own reserve ({}) is not in the folder: the settle reads whether it takes the mark; {close_by}", &to_hex(&p.sid_of(pin))[..16])) };
+        let oi = o.rows.iter().take(kpf_protocol::reserve::RESERVE_ROWS).position(|z| z.head() == kpf_protocol::reserve::RowHead::of(&l)).ok_or("its own reserve has no row of the leg's market")?;
+        if let Err(why) = ei::mark_settle_fee(&o, pin, &l, Some(&f), t0, oi, x) {
+            return Err(format!("its own reserve does not take the mark now ({why}); {close_by}"));
+        }
+        Some(oen.path.clone())
+    } else {
+        None
+    };
     // (Review IR15-3: the bond it posts, built first and held to --bond-max, as the loop's close and liquidation.)
     let held = en.l.f.amount as i64;
     let shown = p.mark_shows(pin, x, t0, held).is_some().then_some(&r);
     let (st, _, _) = p.marked_by(pin, 0, x, t0, held, shown).map_err(|y| format!("its mark at the reading is refused by the model: {y}; {close_by}"))?;
     if w.bond_said && st.bond > w.bond_max.get() {
-        return Err(format!("not stated: the settle's bond is {} KAS, above --bond-max {} KAS (E2: a fifth of what its mark asks of the reserve behind); settle it by hand (`position withdraw --amount 0`), or raise --bond-max; {close_by}", fmt_kas(st.bond as i128), fmt_kas(w.bond_max.get() as i128)));
+        // (Both sides behind, a side marks by `position mark --side`; `position withdraw` is refused there: review IR17-3.)
+        let by_hand = if both { format!("position mark --side {}", if pin == SIDE_A { "a" } else { "b" }) } else { "position withdraw --amount 0".to_string() };
+        return Err(format!("not stated: the settle's bond is {} KAS, above --bond-max {} KAS (E2: a fifth of what its mark asks of the reserve behind); settle it by hand (`{by_hand}`), or raise --bond-max; {close_by}", fmt_kas(st.bond as i128), fmt_kas(w.bond_max.get() as i128)));
     }
     let why = if s.gain > s.floor {
         format!("past the leg's floor in the reserve ({} KAS)", fmt_kas(s.floor as i128))
@@ -1430,19 +1543,29 @@ fn settle(w: &Watch, en: &Entry, p: &Either, all: &[Entry], now: i64) -> R<()> {
     println!("settle: the holding fee of {}'s leg, which the reserve {} behind side {} pays, counted from DAA {}: side {}'s gain at {} KAS (grid time {t0}), {} KAS with the fee, is {why}: side {} marks it there, settling only (the fee to then paid, the clock moved), its bond {} KAS", en.path, &to_hex(&r.sid)[..16], side_word(back), f.from, side_word(pin), fmt_kas(x as i128), fmt_kas(s.gain as i128), side_word(pin), fmt_kas(st.bond as i128));
     println!("settle: once applied, the mark moves the leg's entry and the fee's clock: it ends both sides' exit tickets on {} and any offer or bid bound to its legs (docs/DESIGN-EXIT-ONE.md 2.2); this loop's job exits renews your ticket with your key, and the other side renews its own with its key (a delegate never renews: review IR15-4)", en.path);
     let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
-    b.command = "position withdraw".into();
+    b.command = if both { "position mark" } else { "position withdraw" }.into();
     b.set("position", &en.path);
     b.set("side", if pin == SIDE_A { "a" } else { "b" });
-    b.set("amount", "0");
+    if !both {
+        b.set("amount", "0");
+    }
     b.set("price", &fmt_kas(x as i128));
     b.set("t0", &t0.to_string());
     b.set("reserve", &ren.path);
+    if let Some(o) = own {
+        b.add("reserve", &o);
+    }
     if let Some(d) = w.a.get("scripts") {
         if let Ok(Some(s)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with("script-KpfBiStateBehind.json")).max()) {
             b.set("script", &s);
         }
+        if both {
+            if let Ok(Some(s)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with("script-KpfResSettleBilateral.json")).max()) {
+                b.set("settle-script", &s);
+            }
+        }
     }
-    crate::either_cmds::route("position withdraw", &b).unwrap_or_else(|| Err("not a position of this form".into()))
+    crate::either_cmds::route(if both { "position mark" } else { "position withdraw" }, &b).unwrap_or_else(|| Err("not a position of this form".into()))
 }
 
 // ---------------------------------------------------------------- the exposure rule's taker
@@ -2191,6 +2314,145 @@ mod tests {
         let back = ei::mark_given_back(&on, SIDE_B, T0);
         assert_eq!(back.x.b_cooldown, T0 + 701);
         assert!(matches!(&made[..], [(0, BilateralObj::Either(EitherObj::Position(p)))] if *p == back), "{made:?}");
+    }
+
+    /// A mark of both sides behind and its apply, read (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides
+    /// behind"): A behind RA long 10 at 10, B behind RB short. A marks at 12 (RB shown and written again: 20 is beyond
+    /// what the position holds); the statement is read from the position. Its apply beside the companion, taken by the
+    /// engine, is read from each of the three objects it spent (the statement, RB the paying reserve, RA the receiving
+    /// one): each rebuilds every output under the id, the position marked at 0, RB after at 2 and RA after at 4.
+    #[test]
+    fn a_mark_of_both_behind_and_its_apply_are_read() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let ra0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
+        let rb0 = ei::reserve_opened(terms, xk(&b), 300 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
+        let n = 10 * 100_000_000;
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let short = EitherOrder { owner: xk(&b), sid: rb0.sid, direction: 22, ..long };
+        let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, n, P10).expect("a match").position;
+        assert!(x.mark_both());
+        let ra = ei::take(&ra0, SIDE_A, &tpl.leg(n, P10), 0).expect("A's reserve takes the leg");
+        let rb = ei::take(&rb0, SIDE_B, &tpl.leg(n, P10), 0).expect("B's reserve takes the leg");
+        let id = Hash::from_bytes([0x85; 32]);
+        let p_on = OLive { value: x.pot() as u64, s: x.clone(), id: Some(id), op: op(810), daa: 6_000 };
+        let ra_on = OLive { value: (ra.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: ra, id: Some(id), op: op(811), daa: 6_000 };
+        let rb_on = OLive { value: (rb.held + kpf_protocol::reserve::RESERVE_CARRIER) as u64, s: rb, id: Some(id), op: op(812), daa: 6_000 };
+        let x12 = 12 * P10 / 10;
+        assert_eq!(x.mark_shows(SIDE_A, x12, T0, p_on.value as i64), Some(SIDE_B));
+        let (sb, st, tk, m) = eb::mark_behind(&lib, &p_on, &script("KpfBiStateBehind"), SIDE_A, 0, x12, T0, Some(&rb_on), payer(xk(&a), &[coin(xk(&a), 2)])).expect("A's mark");
+        assert_eq!((m.gain, m.behind), (20 * KAS, SIDE_B));
+        let ss = sb.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ss.tx, &ss.entries).is_ok(), "the mark is stated");
+        let lp = Loaded { f: crate::files::ObjFile { op: p_on.op, amount: p_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &x.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Position(x.clone())), v: serde_json::json!({}) };
+        let made = made_of(&ss.tx, &lp, &[], &[]).expect("the mark is read");
+        let on = made.iter().find_map(|(i, o)| match o {
+            BilateralObj::Either(EitherObj::Statement { on, st: read, .. }) if *i == 0 && *read == st => Some(on.clone()),
+            _ => None,
+        }).expect("the mark at output 0");
+        // RB as the statement wrote it again.
+        let at = ss.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&lib, &rb.hash())).expect("RB written again");
+        let rb_on = OLive { op: TransactionOutpoint { transaction_id: ss.tx.id(), index: at as u32 }, value: ss.tx.outputs[at].value, daa: (T0 + 10) as u64, ..rb_on };
+        let o = &ss.tx.outputs[0];
+        let stmt = OLive { s: st, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ss.tx.id(), index: 0 }, daa: (T0 + 10) as u64 };
+        let (ab, mb) = eb::apply_mark_both(&lib, &stmt, &on, &tk, &ra_on, &rb_on, &script("KpfBiApplyWithdrawBehind"), &script("KpfResSettleBilateral"), payer(xk(&f), &[coin(xk(&f), 3)])).expect("its apply");
+        assert!(mb.ma.whole, "{:?}", mb.ma.why);
+        let asg = ab.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "the apply is taken");
+        let loaded = |o: &OLive<Reserve>, seed: [u8; 32]| Loaded { f: crate::files::ObjFile { op: o.op, amount: o.value, daa: Some(o.daa), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &o.s.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Reserve { r: o.s, seed }), v: serde_json::json!({}) };
+        let ls = Loaded { f: crate::files::ObjFile { op: stmt.op, amount: stmt.value, daa: Some(stmt.daa), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &st.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Statement { on: on.clone(), st, said: tk.said(), note: ei::NO_NOTE }), v: serde_json::json!({}) };
+        let (la, lb) = (loaded(&ra_on, [0x31; 32]), loaded(&rb_on, [0x32; 32]));
+        for (what, l, others) in [("the statement", &ls, [&la, &lb]), ("RB, the paying reserve", &lb, [&ls, &la]), ("RA, the receiving reserve", &la, [&ls, &lb])] {
+            let made = made_of(&asg.tx, l, &others, &[]).unwrap_or_else(|e| panic!("the apply read from {what}: {e}"));
+            assert!(made.iter().any(|(i, o)| *i == 0 && *o == BilateralObj::Either(EitherObj::Position(mb.ma.position.clone()))), "{what}: the position marked: {made:?}");
+            assert!(made.iter().any(|(i, o)| *i == 2 && *o == BilateralObj::Either(EitherObj::Reserve { r: mb.ma.reserve, seed: [0x32; 32] })), "{what}: RB after: {made:?}");
+            assert!(made.iter().any(|(i, o)| *i == 4 && *o == BilateralObj::Either(EitherObj::Reserve { r: mb.settled, seed: [0x31; 32] })), "{what}: RA after: {made:?}");
+        }
+    }
+
+    /// A mark of both sides behind that lost (review IR17-1): B states a mark at 20 where the market is at 10, so B's own
+    /// reserve would pay A's 100 KAS. `KpfBiStateBehind` takes it (a mark asks nothing where the stater lost, and its bond is
+    /// the position's own bound alone: 1 KAS), and undisputed its apply would move the coins (the class of
+    /// docs/DESIGN-RESERVE-EITHER-SIDE.md 5.4, said in docs/DESIGN-MARK-LIVE.md 4.1 and M2). The loop of the other side
+    /// disputes it: the position is its key's and the statement is not its own, the statement is read from the
+    /// transaction, its end (point 0) is judged WRONG whatever its price, an end is not held to `--bond-max`, and the dispute
+    /// with the answer chained on it are taken by the engine: the position again.
+    #[test]
+    fn a_lost_mark_of_both_behind_is_judged_wrong_and_its_dispute_answered_wrong() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let ra0 = ei::reserve_opened(terms, xk(&a), 200 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
+        let rb0 = ei::reserve_opened(terms, xk(&b), 200 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
+        let n = 10 * 100_000_000;
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let short = EitherOrder { owner: xk(&b), sid: rb0.sid, direction: 22, ..long };
+        let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, n, P10).expect("a match").position;
+        assert!(x.mark_both());
+        let id = Hash::from_bytes([0x86; 32]);
+        let p_on = OLive { value: x.pot() as u64, s: x.clone(), id: Some(id), op: op(820), daa: 6_000 };
+        // B's mark at 20, stated by hand: the model states none (a side behind marks only a gain).
+        let lie = 2 * P10;
+        assert!(x.marked_by(SIDE_B, 0, lie, T0, p_on.value as i64, None).is_err(), "the model states no mark of a side that lost");
+        let row = x.x.trace_without_at(&[lie], 0, T0)[0];
+        assert_eq!(row.gain, 100 * KAS, "A's gain at 20: B lost 100");
+        let tk = PosWithdraw { side: SIDE_B, amount: 0, rows: vec![row], skip: 0, leave: None };
+        let held = p_on.value as i64;
+        let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0);
+        let m = bound.mark_next(SIDE_B, 0, &tk.rows, held).expect("a mark's position");
+        let (asked, stater_key) = (m.gain.max(0), xk(&b));
+        let bond = x.bond_of_end_shown(KIND_POSITION_WITHDRAW, SIDE_B, m.behind, asked, &stater_key, None);
+        assert_eq!((asked, bond), (0, KAS), "it asks nothing, and its bond is the position's own bound: 1 KAS against 100 moved");
+        let st = Statement { position: bound.hash(), dispute_period: x.x.dispute_period, max_delay: x.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0: T0, arg: tk.arg(), outs: bound.mark_outs(&m, &tk.rows[0].h), bond, stater_key, held };
+        let sb = eb::state_behind_shown(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), m.behind, asked, None, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
+        let ss = sb.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ss.tx, &ss.entries).is_ok(), "KpfBiStateBehind takes B's mark of its own loss");
+        // The reader: the statement, from the position.
+        let lp = Loaded { f: crate::files::ObjFile { op: p_on.op, amount: p_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &x.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Position(x.clone())), v: serde_json::json!({}) };
+        let made = made_of(&ss.tx, &lp, &[], &[]).expect("the mark is read");
+        let on = made.iter().find_map(|(i, o)| match o {
+            BilateralObj::Either(EitherObj::Statement { on, st: read, .. }) if *i == 0 && *read == st => Some(on.clone()),
+            _ => None,
+        }).expect("the mark at output 0");
+        // A's loop (its key watched, the funder another key's): the position is its own, the statement is not, so the loop
+        // judges it; its end is WRONG (point 0), which no `--bond-max` holds back.
+        let w = Watch { me: vec![xk(&a)], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, Path::new("."), true) };
+        assert!(ours(&w, &on.x) && !(w.me.contains(&st.stater_key) || st.stater_key == w.funder), "A's loop judges B's statement");
+        let (pt, why) = judged(&w, &on, &st, &tk).expect("judged").expect("WRONG");
+        assert_eq!(pt, 0, "{why}");
+        assert!(over_bond_max(&w, pt, st.bond).is_none(), "an end is not held to --bond-max");
+        // Its dispute and the answer chained on it, at the engine: WRONG, the position again.
+        let o = &ss.tx.outputs[0];
+        let stmt = OLive { s: st, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ss.tx.id(), index: 0 }, daa: (T0 + 10) as u64 };
+        let (db, q) = tb::bilateral_point(&lib, &stmt, &script("KpfStmtDisputePoint"), xk(&f), pt, payer(xk(&f), &[coin(xk(&f), 3)])).expect("a dispute");
+        let ds = db.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute is taken");
+        let o = &ds.tx.outputs[0];
+        let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ds.tx.id(), index: 0 }, daa: (T0 + 20) as u64 };
+        let (ab, verdict) = eb::answer_withdraw_behind(&lib, &obj, &on, &tk, &script("KpfBiAnswerWithdrawBehind"), xk(&f), payer(xk(&f), &[coin(xk(&f), 4)]), None).expect("an answer");
+        assert!(!verdict, "the end is answered WRONG");
+        let asg = ab.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "the answer is taken");
+        assert!(asg.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&lib, &on.hash())), "the position again");
     }
 
     /// When the loop applies a statement that stood (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE"): a mark

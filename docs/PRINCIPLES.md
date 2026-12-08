@@ -65,9 +65,10 @@ kept is a party whose role is to clear for others.
   and bids are not built on the live forms until rebuilt on the 249 form. Parts are built with both margins in the
   position alone (a part is the side's own withdrawal that cuts its one leg, from the one exit, `position exit --units
   N`; one leg, no holding fee: docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)"); with a side behind a
-  reserve they are not (P2), and parts sold to a newcomer are dropped for good; marks are built in their first two steps
-  (one leg, with a holding fee or without, one side behind: docs/DESIGN-MARK-LIVE.md, "As built, step 1" and "As built,
-  step 2: fee legs"); several legs and both sides behind are not. A library of the live forms written before 8 December
+  reserve they are not (P2), and parts sold to a newcomer are dropped for good; marks are built in their first three steps
+  (one leg, with a holding fee or without, one side behind or both: docs/DESIGN-MARK-LIVE.md, "As built, step 1", "As
+  built, step 2: fee legs" and "As built, step 3: both sides behind"; with both behind, only in a library that holds
+  `KpfResSettleBilateral`, so not in one written before it); several legs are not. A library of the live forms written before 8 December
   2026 holds the family's fifty-seven scripts, which no command spends; it is still read (docs/DESIGN-RESERVE-SOUND.md,
   "As built, the live library without the 171 family").
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
@@ -106,8 +107,8 @@ kept is a party whose role is to clear for others.
   output and writing it again: no script reads an output it does not spend); coins that come into that reserve before
   the note is applied may pay the note more than its bond counted, and anyone's close of a called reserve's side whose
   note asks the other side's reserve stakes the whole ask. Not built on it: a
-  withdrawal from the position other than a mark of one leg with one side behind (a withdrawal of the whole,
-  `position withdraw` and `position mark`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
+  withdrawal from the position other than a mark of one leg (a withdrawal of the whole, `position withdraw` and
+  `position mark`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed
   by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions (a claimant's
@@ -124,7 +125,8 @@ kept is a party whose role is to clear for others.
   nothing. `book` ranks by price alone and its taker filters by fee (`--fee-max`, 0 by default). It is built in all four
   cells, paid by either side, merged and netted, with no end (thirty days of it are held where a reserve pays it; a
   mark settles it to its time, and the loop of the side in the position marks a fee the reserve behind pays where the
-  side's gain nears the leg's floor in that reserve or the fee's clock nears the 1,000 days a statement counts).
+  side's gain nears the leg's floor in that reserve or the fee's clock nears the 1,000 days a statement counts; with
+  both sides behind, the loop of the side paid the fee marks it from the other side's reserve on the same trigger).
   With both margins in the position, a merge of positions with a fee asks both signatures, and a position keeps the
   flag of a fee once it had one. Not built: a part of an order keeps no first landing (what rests is a new output, the
   younger against an order that landed before it), and the price is not fixed at the resting order's limit (the

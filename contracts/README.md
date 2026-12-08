@@ -160,7 +160,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiMergeHoldingFee.sil` | 2,599 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
 | `KpfBiNetHoldingFee.sil` | 6,902 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
 
-### A switch a side (30)
+### A switch a side (31)
 
 | Script | Bytes | What it is |
 |---|---|---|
@@ -188,8 +188,9 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiHandOverBehind.sil` | 2,705 | KpfBiHandOverBehind hands a side of a position of 249 bytes to a newcomer in the position, the leaver in the position or behind a reserve of its own. |
 | `KpfOfferTakeBehind.sil` | 3,069 | KpfOfferTakeBehind takes a side of a position of 249 bytes that stands offered, the leaver in the position or behind a reserve of its own, the newcomer in the position; the side that stays signs where the side's backing changes. |
 | `KpfResCallPayBilateral.sil` | 3,148 | KpfResCallPayBilateral pays a claim of a called reserve of a bilateral registry its part as due: what it asks where it is counted whole, else the same multiple of its floor as every other claim not counted whole, never more than it asks, never first come; the last claim paid or ended ends the call. |
-| `KpfBiAnswerWithdrawBehind.sil` | 2,504 | KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2) on a position of 249 bytes, one side in the position and the other behind its reserve: the stater's floor, the other side's line, the least gain of a settle, the position after (docs/DESIGN-MARK-LIVE.md). |
-| `KpfBiApplyWithdrawBehind.sil` | 4,937 | KpfBiApplyWithdrawBehind applies a mark that stood with the reserve behind in one transaction (the leg's new entry in the position and in the reserve's row together, the reserve paying only from free coins, the same move kept free for every other row), or gives the position back; one grid step after the mark could first be applied, anyone gives it back, paid from the stater's bond. |
+| `KpfBiAnswerWithdrawBehind.sil` | 2,617 | KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2) on a position of 249 bytes, one side in the position and the other behind its reserve, or both behind their own reserves: the stater's floor, the other side's line, the least gain of a settle, the position after (docs/DESIGN-MARK-LIVE.md). |
+| `KpfResSettleBilateral.sil` | 2,149 | KpfResSettleBilateral writes the receiving reserve of a mark (kind 2) on a position of 249 bytes whose both sides are behind their own reserves, beside KpfBiApplyWithdrawBehind, deciding by the state that script writes, never by an output's value (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"). |
+| `KpfBiApplyWithdrawBehind.sil` | 5,554 | KpfBiApplyWithdrawBehind applies a mark that stood with the reserve behind in one transaction (the leg's new entry in the position and in the reserve's row together, the reserve paying only from free coins, the same move kept free for every other row), or gives the position back; one grid step after the mark could first be applied, anyone gives it back, paid from the stater's bond. Where both sides are behind it is shown the paying reserve, and KpfResSettleBilateral, whose address it holds, writes the receiving one beside it. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

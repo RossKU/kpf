@@ -360,6 +360,18 @@ basis by its side's gain, its row's entries by the leg's, `F` to the leg's new e
 stater's time `t0 + max delay + dispute period + 1`, made odd; one grid step after it could first be applied, anyone gives
 it back for 0.1 KAS of the bond. Its end is answered by `KpfBiAnswerWithdrawBehind`.
 
+**A mark with both sides behind** (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"; a leg with a holding
+fee or without since step 2): stated by a side behind (its key), the amount nothing; `ns` the stater's other side and
+`asked` the stater's gain where it won, nothing otherwise; nothing moves in the position (its margins nothing, `held`
+as it was in the flag-3 entry). Applied in one transaction by `KpfBiApplyWithdrawBehind` (inputs: 0 the statement, 1 its
+copy, 2 the paying reserve, the one whose side's whole gain is below nothing or nothing) beside
+`KpfResSettleBilateral` (3 its copy, 4 the receiving reserve, the only object it names; it reads the statement at input
+0 and does not name it): outputs 0 the position, 2 the paying reserve, 4 the receiving reserve, the id's three. The
+apply holds the companion's address and asks it at the input its argument `t` says, its `who` (byte 0 a push of 24)
+naming the id's third input. The companion decides by the position's output: the state the mark names, applied (the
+receiving reserve's held by its whole gain, its basis by its gain by the price, its row's entries and `F` to the new
+entry; not called and its floors kept, else the apply is refused); any other, given back (written again as it was).
+
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
 coins brought to a reserve, and for a claim (rebuild D) its floor (the floors of the legs whose note wrote it), 1 where

@@ -260,8 +260,16 @@ name = "auditM2_fee_mark_cli"
 path = "tests/auditM2_fee_mark_cli.rs"
 
 [[test]]
+name = "auditM3_both_behind_cli"
+path = "tests/auditM3_both_behind_cli.rs"
+
+[[test]]
 name = "auditIR15_cli"
 path = "tests/auditIR15_cli.rs"
+
+[[test]]
+name = "auditIR17_cli"
+path = "tests/auditIR17_cli.rs"
 
 [[test]]
 name = "one_book_cli"

@@ -16,17 +16,22 @@ pragma silverscript ^0.1.0;
 // Otherwise the position is given back with the stater's time at the first
 // time it could surely have been applied, made odd, and the reserve as it
 // was. One grid step after it could first be applied, anyone gives it back,
-// paid from the stater's bond.
+// paid from the stater's bond. Where both sides are behind their own
+// reserves, the reserve shown here is the one that pays, and the one paid is
+// written by KpfResSettleBilateral beside this script, whose address it
+// holds; that script decides by the position this one writes.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
-//         stater, maxDelay, held, rterms, rows, gbook, rmoving, r)
+//         stater, maxDelay, held, rterms, rows, gbook, rmoving, r, t)
 //       Anyone, and nobody signs. `who` names the statement and the reserve.
 //       `terms`, `leg` and `moving` are the position as the statement binds
 //       it, its leg of 111 bytes, or of 129 with its holding fee and its
 //       clock; the reserve is shown by its terms, rows, ledger and moving
 //       part, and `r` is the leg's row. Applied, or given back where the reserve
-//       does not pay or the row does not say the leg's move.
+//       does not pay or the row does not say the leg's move. Where both sides
+//       are behind, `t` is the input of KpfResSettleBilateral, which names
+//       the receiving reserve; it is not read otherwise.
 //   back(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
 //        stater, maxDelay, held, ender)
 //       Anyone, and nobody signs, one grid step after the statement could
@@ -38,7 +43,7 @@ pragma silverscript ^0.1.0;
 // State: a statement of kind 2 (KpfBiStateBehind), whose one output is flag 3.
 // Reads: a reserve of a bilateral registry. Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.6 and 3.8.
-contract KpfBiApplyWithdrawBehind(int init_version) {
+contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
     int version = init_version;
 
     // What every operation leaves in the copy it used. KpfFeeSweep and
@@ -138,7 +143,7 @@ contract KpfBiApplyWithdrawBehind(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] leg, byte[249] moving, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[90] rterms, byte[420] rows, byte[69] gbook, byte[171] rmoving, int r) {
+    entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] leg, byte[249] moving, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[90] rterms, byte[420] rows, byte[69] gbook, byte[171] rmoving, int r, int t) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -164,30 +169,45 @@ contract KpfBiApplyWithdrawBehind(int init_version) {
         stood(j, rs, blake2b(p33(blake2b(tb + p33(root))) + mv), t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
 
         // What is stated: the side, the amount, one row (the price and A's
-        // gain). One side is behind (`q`) and the other in the position.
+        // gain). One side is behind (`q`) and the other in the position; or
+        // both are behind (`both`), and `q` is the side of the reserve shown.
         require(said.length == 228);
         int side = iAt(said, 0);
         int amount = iAt(said, 8);
         int e2 = iAt(said, 116);
         int q = 1;
         if (mv.slice(184, 216) == z32) { q = 2; }
-        require(mv.slice(151 + 33 * (3 - q), 183 + 33 * (3 - q)) == z32);
+        int both = 0;
+        if (mv.slice(151 + 33 * (3 - q), 183 + 33 * (3 - q)) != z32) { both = 1; }
 
         // The reserve. Its state is the one the object carries; it is of the
         // position's id and the side q's, of a bilateral registry. The stray
-        // guard: the id has these two inputs and two outputs.
+        // guard: the id has these two inputs and two outputs, and, where both
+        // sides are behind, the receiving reserve as the third of each, which
+        // KpfResSettleBilateral at input t names and writes.
         byte[] rm = byte[](rmoving);
         byte[] rt = byte[](rterms);
         byte[] rw = byte[](rows);
         byte[] gb = byte[](gbook);
         require(blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm) == byte[32](ks.slice(STATE_AT, STATE_AT + 32)));
+        if (both == 1) {
+            if (rm.slice(138, 171) != mv.slice(183, 216)) { q = 2; }
+        }
         require(rm.slice(138, 171) == mv.slice(150 + 33 * q, 183 + 33 * q));
         require(rm.slice(34, 66) == z32);
         require(rm.slice(103, 111) == z8);
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(k) == id);
-        require(OpCovInputCount(id) == 2);
-        require(OpCovOutputCount(id) == 2);
+        require(OpCovInputCount(id) == 2 + both);
+        require(OpCovOutputCount(id) == 2 + both);
+        if (both == 1) {
+            require(tx.inputs[t].scriptPubKey == byte[](SETTLE_SPK));
+            require(OpTxInputScriptSigSubstr(t, 0, 1) == byte[](0x18));
+            int w = int(byte[8](OpTxInputScriptSigSubstr(t, 1, 9)));
+            require(w != j);
+            require(w != k);
+            require(OpInputCovenantId(w) == id);
+        }
 
         // The leg. A futures leg, in the reserve's row r, its market's.
         int sc = iAt(lg, 67);
@@ -256,6 +276,12 @@ contract KpfBiApplyWithdrawBehind(int init_version) {
             // bound kept).
             if (e2 <= 0 || iAt(said, 124) != ga + gf) { whole = 0; }
             if (byte[32](said.slice(196, 228)) != blake2b(z32 + lg.slice(0, 103) + said.slice(116, 124) + tail)) { whole = 0; }
+
+            // Both behind: the reserve shown is the one that pays (or the gain
+            // is nothing), where the row states the leg's move.
+            if (both == 1) {
+                if (whole == 1) { require(gq <= 0); }
+            }
         }
         if (iAt(rm, 130) != 0) { whole = 0; }
         int fb = iAt(rt, 10);

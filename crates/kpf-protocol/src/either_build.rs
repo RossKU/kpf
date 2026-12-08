@@ -551,7 +551,8 @@ pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either,
         return invalid("a mark is of one leg");
     }
     // (Its leg of 111 bytes, or of 129 with its holding fee and its clock: step 2, docs/DESIGN-MARK-LIVE.md 3.8.)
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64)];
+    // (`t`, the input of the companion of a mark with both sides behind, is not read here: one side is behind.)
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64), iv(0)];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "apply", args)?;
     slot_in(&mut d, lib, reserve, &rs.hash(), 1, 1, "reserve", 0)?;
     d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
@@ -560,6 +561,60 @@ pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either,
     keep_out(&mut d, script, 1, lid)?;
     let rv = (reserve.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "reserve", None);
+    d.fund(p.funds, &p.change_to);
+    d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+    d.finish()
+}
+
+/// `KpfBiApplyWithdrawBehind.apply` beside `KpfResSettleBilateral.settle` (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both
+/// sides behind"): the mark `obj` (its trace `tk`) that stood on `on`, both sides behind, with the reserves `ra` and `rb`
+/// behind sides A and B (`either::mark_applied_both` sorts them into the paying one and the receiving one): applied, or
+/// the position and both reserves given back where the paying reserve does not pay. Inputs: 0 the statement, 1 the
+/// apply's copy, 2 the paying reserve, 3 the companion's copy, 4 the receiving reserve. Outputs: 0 the position, 1 the
+/// apply's copy, 2 the paying reserve, 3 the companion's copy, 4 the receiving reserve; the stater's amount and bond the
+/// last. Refused where the receiving reserve does not take the mark (`back` gives it back one grid step after it could
+/// first be applied).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_mark_both(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, ra: &OLive<Reserve>, rb: &OLive<Reserve>, script: &LibScript, settle: &LibScript, p: Payer) -> Result<(OBuilt, MarkBoth)> {
+    let mb = mark_applied_both(on, tk, &obj.s, &ra.s, &rb.s)?;
+    let (r, w) = if mb.ma.reserve.sid == ra.s.sid { (ra, rb) } else { (rb, ra) };
+    Ok((apply_mark_both_as(lib, obj, on, tk, r, w, script, settle, &mb, p)?, mb))
+}
+
+/// The same with the paying reserve `r` and the receiving one `w` given, and what is written as given (a test's
+/// forgeries).
+#[allow(clippy::too_many_arguments)]
+pub fn apply_mark_both_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, r: &OLive<Reserve>, w: &OLive<Reserve>, script: &LibScript, settle: &LibScript, mb: &MarkBoth, p: Payer) -> Result<OBuilt> {
+    let c = &obj.s;
+    let ma = &mb.ma;
+    let (rs, ws) = (&r.s, &w.s);
+    if on.x.legs.len() != 1 {
+        return invalid("a mark is of one leg");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    let pos = |at: &mut Vec<Arg>| at.extend([bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held)]);
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64)];
+    pos(&mut args);
+    args.extend([bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64), iv(3)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "apply", args)?;
+    slot_in(&mut d, lib, r, &rs.hash(), 1, 1, "the paying reserve", 0)?;
+    let wwho: Vec<u8> = [4i64, 4, 4].iter().flat_map(|w| sm8(*w)).collect();
+    let mut sargs = vec![bv(wwho), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64)];
+    pos(&mut sargs);
+    sargs.extend([iv(0), bv(ws.terms()), bv(ws.rows_bytes()), bv(ws.books_head()), bv(ws.moving()), iv(mb.settled_row as i64)]);
+    let (_, sid) = copy_in(&mut d, lib, settle, "KpfResSettleBilateral", "settle", sargs)?;
+    slot_in(&mut d, lib, w, &ws.hash(), 3, 0, "the receiving reserve", 0)?;
+    d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
+    let to = if ma.whole { c.outs.list()[0].to } else { ma.position.hash() };
+    d.out(ma.value as u64, hash_spk(lib, &to), Some((0, id)), if ma.whole { "the position, marked" } else { "the position, given back" }, None);
+    keep_out(&mut d, script, 1, lid)?;
+    let rv = (r.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the paying reserve would hold is beyond what is counted".into()))?;
+    d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "the paying reserve", None);
+    keep_out(&mut d, settle, 3, sid)?;
+    let wv = (w.value as i64).checked_add(mb.settled_moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the receiving reserve would hold is beyond what is counted".into()))?;
+    d.out(wv as u64, hash_spk(lib, &mb.settled.hash()), Some((0, id)), "the receiving reserve", None);
     d.fund(p.funds, &p.change_to);
     d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
     d.finish()
