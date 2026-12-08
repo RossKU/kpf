@@ -14,7 +14,9 @@
 //! (docs/DESIGN-MARK-LIVE.md, "As built, step 1", which changed `KpfBiStateBehind` too: it takes kind 2); of a mark with
 //! both sides behind the companion `KpfResSettleBilateral` 2,149 (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides
 //! behind": `KpfBiStateBehind` 3,542, `KpfBiAnswerWithdrawBehind` 2,617 and `KpfBiApplyWithdrawBehind` 5,554, which holds
-//! the companion's address, after it).
+//! the companion's address, after it); parts on this form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form
+//! (P2)") changed all four: `KpfBiStateBehind` 3,994, `KpfBiAnswerWithdrawBehind` 3,139, `KpfResSettleBilateral` 2,672 and
+//! `KpfBiApplyWithdrawBehind` 6,115.
 //! Rebuild B (docs/DESIGN-IR-CORRECTIONS.md, "As built") changed seven of them, rebuild C ("As built, rebuild C")
 //! twelve, the corrections of review IR5 ("As built, the corrections of review IR5") five: the three payers and the two
 //! statements; branch par/script ("As built, the script's open items") two; and rebuild D (docs/DESIGN-RESERVE-SOUND.md,

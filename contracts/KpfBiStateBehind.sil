@@ -11,7 +11,9 @@ pragma silverscript ^0.1.0;
 // (KpfBiAnswerCloseBehind). A mark writes no note: its one output is the
 // position as it goes on, flag 3, computed here from the last row, which only
 // KpfBiApplyWithdrawBehind applies, with the reserve, in one transaction. Its
-// end is answered by KpfBiAnswerWithdrawBehind.
+// end is answered by KpfBiAnswerWithdrawBehind. A mark may cut the position's
+// one leg by u of its n units, 1 to n - 1: a part (docs/DESIGN-PORTS-LIVE.md,
+// 3.3 and "As built, parts on the 249 form (P2)"), the one leg shown.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
@@ -36,12 +38,15 @@ pragma silverscript ^0.1.0;
 //       Of a mark, `ns` is the side behind and `asked` the gain of the side
 //       in the position where that side won, nothing otherwise; where both
 //       sides are behind, `ns` is the stater's other side and `asked` the
-//       stater's gain where it won, nothing otherwise.
+//       stater's gain where it won, nothing otherwise. A part is a mark
+//       whose `said` says the cut u at 108..116.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a position of 249 bytes. `form` is its terms and the root of its
-// legs, 122 bytes. Layouts: docs/spec/forms.md.
+// legs, 122 bytes; or its terms and its one leg, 201 bytes (219 with its
+// holding fee and its clock), whose chain is the root (a part shows its leg
+// so). Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6 and 9; of a mark,
 // docs/DESIGN-MARK-LIVE.md, 3.3.
@@ -69,6 +74,10 @@ contract KpfBiStateBehind(int init_version) {
     // The price grid. Members sign the price of every time that is a multiple
     // of it, so a price stated at such a time can be cited.
     int constant GRID = 100;
+    // A tick of a fee is a thousandth of a day, and a fee is counted for
+    // 1,000 days at the most between two payments (KpfBiAnswerRowHoldingFee).
+    int constant TICK = 864;
+    int constant TICKS_MAX = 1000000;
     // Where the moving part has each number. Layouts: docs/spec/forms.md.
     int constant AMARGIN_AT = 67;
     int constant BMARGIN_AT = 76;
@@ -153,9 +162,14 @@ contract KpfBiStateBehind(int init_version) {
         require(kind == 2 || kind == 3 || kind == 4);
 
         // The form. The position is shown by its terms and the root of its
-        // legs, which close its fixed part.
-        require(form.length == 122);
-        require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, 122)) == fixed);
+        // legs, which close its fixed part; or, of a part, by its terms and
+        // its one leg, whose chain from 32 zero bytes is the root.
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        int fl = form.length;
+        byte[] root = form.slice(90, fl);
+        if (fl != 122) { root = byte[](blake2b(z32 + root)); }
+        require(blake2b(form.slice(0, 90) + byte[](0x20) + root) == fixed);
 
         // The time. The statement's time t0 is not below zero, and it is below
         // LOCK_TIME_THRESHOLD. It is a time of the price grid. It has come:
@@ -194,8 +208,6 @@ contract KpfBiStateBehind(int init_version) {
         // liquidated in the position. The stater's key signs, and the time of
         // the side it states for has come.
         int who2 = side;
-        byte[] z8 = byte[](0 as byte[8]);
-        byte[] z32 = z8 + z8 + z8 + z8;
         if (kind == 3) {
             who2 = 3 - side;
             require(mv.slice(151 + 33 * side, 183 + 33 * side) == z32);
@@ -348,7 +360,41 @@ contract KpfBiStateBehind(int init_version) {
             if (ot > rt) { rt = ot; }
             if ((rt - ot) % 2 != 0) { rt = rt + 1; }
             byte[] after = bound.slice(0, oAt) + byte[]((rt + 2) as byte[8]) + bound.slice(oAt + 8, 249);
-            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + after.slice(0, 58 + 9 * o) + byte[](mo as byte[8]) + after.slice(66 + 9 * o, 249))) + byte[]((held + moved - amount) as byte[8]));
+
+            // A part (docs/DESIGN-PORTS-LIVE.md, 3.3). Where B's units of
+            // `said` (108..116) are u, not nothing, the mark cuts the one leg
+            // the form shows by u of its n units, 1 to n - 1: the leg goes on
+            // with n - u units at the price of the last row (a fee leg with
+            // its clock moved by the whole ticks to t0, as the row's second
+            // chain moves it), and each counter margin is scaled to (n - u) /
+            // n rounded up (above 2^31 units, n and n - u first divided by k,
+            // n down and n - u up, no more than n). Every reserve behind takes
+            // the piece out at the apply.
+            int u = iAt(said, 108);
+            byte[] h = said.slice(196, 228);
+            int ca = iAt(mv, 121);
+            int cb = iAt(mv, 130);
+            if (u != 0) {
+                require(fl != 122);
+                int n = iAt(form, 175);
+                require(u > 0);
+                require(u < n);
+                int ck = 0;
+                if (fl > 201) {
+                    int from = iAt(form, 211);
+                    if (t0 > from) { ck = (t0 - from) / TICK; }
+                    if (ck > TICKS_MAX) { ck = TICKS_MAX; }
+                    ck = from + TICK * ck;
+                }
+                h = byte[](blake2b(z32 + form.slice(90, 175) + byte[]((n - u) as byte[8]) + form.slice(183, 193) + said.slice(116, 124) + ((form + z8 + z8).slice(201, 210) + i9(ck)).slice(0, fl - 201)));
+                int k = n / 2147483648 + 1;
+                int nk = n / k;
+                int mk = (n - u + k - 1) / k;
+                if (mk > nk) { mk = nk; }
+                ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
+                cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
+            }
+            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + h)) + after.slice(0, 58 + 9 * o) + byte[](mo as byte[8]) + after.slice(66 + 9 * o, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 249))) + byte[]((held + moved - amount) as byte[8]));
         } else {
             // The note. It is the first output, the object going on (flag 0)
             // as the note of the side `ns`. Its reserve, its root, its side,
