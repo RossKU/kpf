@@ -604,5 +604,9 @@ name = "auditOB_one_book"
 path = "tests/auditOB_one_book.rs"
 
 [[test]]
+name = "auditIR20_one_book"
+path = "tests/auditIR20_one_book.rs"
+
+[[test]]
 name = "auditP2_part_behind"
 path = "tests/auditP2_part_behind.rs"

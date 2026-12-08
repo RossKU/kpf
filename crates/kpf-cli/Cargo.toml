@@ -276,5 +276,9 @@ name = "one_book_cli"
 path = "tests/one_book_cli.rs"
 
 [[test]]
+name = "auditIR20_cli"
+path = "tests/auditIR20_cli.rs"
+
+[[test]]
 name = "parts_behind_cli"
 path = "tests/parts_behind_cli.rs"
