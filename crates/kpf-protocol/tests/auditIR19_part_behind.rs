@@ -1,18 +1,21 @@
 //! Review IR19 (docs/audit/REVIEW-IR19-parts-249.md): parts on the 249 form (P2), as built, at the engine and in the
 //! model. The world and the steps are `auditP2_part_behind.rs`'s, copied; IR19's own helpers and tests follow them.
 //!
-//! - `ir19_1_*` (AS BUILT): `KpfBiStateBehind` no longer asks a close or a liquidation for the form of 122 bytes: shown
-//!   the terms and the leg, it writes the note with the leg's first 32 bytes for a root, which no payer takes.
-//! - `ir19_2_*` (AS BUILT): the loop's withdrawal of what a part freed is a statement of the side's own and writes its
-//!   own time: the side's close and exit ticket wait 2,601 DAA after it, and the counterparty, parting in steps, states
-//!   again first each time.
-//! - `ir19_3_*` (AS BUILT): a side behind may now state a part of one base unit at the entry with no gain, at will (its
-//!   plain mark there is refused), holding the position for the statement's life and ending the other side's ticket.
-//! - `ir19_4_*` (AS BUILT): the telescoping's "every reserve ends with no row, basis or floor" holds of round numbers;
-//!   with numbers that round, a short's reserve ends with two sompi of basis kept for good.
+//! The four AS BUILT tests of the review are tests of the corrected behaviour (docs/DESIGN-PORTS-LIVE.md, "As built,
+//! the corrections of review IR19"):
+//!
+//! - `ir19_1_*`: `KpfBiStateBehind` takes the form of the terms and the leg of a part alone; a close, A's own close and a
+//!   plain mark shown the leg are refused, so no note is written with a leg's bytes for its root.
+//! - `ir19_2_*`: a part of the side behind pays the side in the position its margin on the cut units at the apply; that
+//!   side states nothing, so its own close is taken at once after the apply, each time.
+//! - `ir19_3_*`: a part below the least (the tolerance's share of the leg, and 0.2 KAS of notional) is refused by the
+//!   model and at the engine; the least part is stated, RIGHT and applied.
+//! - `ir19_4_*`: with numbers that round, a short's reserve keeps a sompi or two of basis after the close; its owner's
+//!   withdrawal, no row keeping a unit, takes all of it at the engine.
+//! - `ir19_5_*`: random books at the engine, each cell, fees, rounding pieces, a second position in the leg's row.
 //! - `ir19_checked_*`: what holds: the companion and the apply never disagree with a cut, either way round; the four
-//!   scripts' deepest stacks over every path of a part; a lied part's take at the engine (decision 4) in cells (b) and
-//!   (c); a part paid only where a close of the leg is paid whole (decision 2), in the model.
+//!   scripts' deepest stacks over every path of a part, pinned; a lied part's take at the engine (decision 4) in cells (b)
+//!   and (c); a part paid only where a close of the leg is paid whole (decision 2), in the model.
 
 #![allow(dead_code)]
 
@@ -50,15 +53,18 @@ const CLOCK: i64 = 500;
 const DAY: i64 = 1_000 * FEE_TICK;
 /// The project's budget of the engine's 244 stack items.
 const BUDGET: usize = 230;
-/// The four scripts' bytes after parts on this form (P2), and the deepest stack each asked over this file's runs.
-const STATE_LEN: usize = 3_994;
-const ANSWER_LEN: usize = 3_139;
-const APPLY_LEN: usize = 6_115;
+/// The four scripts' bytes after the corrections of review IR19, and the deepest stack each asked over this file's runs
+/// (P2's: 3,994, 3,139, 6,115 and 2,672 bytes; 118, 113, 185 and 153 items).
+const STATE_LEN: usize = 4_276;
+const ANSWER_LEN: usize = 3_281;
+const APPLY_LEN: usize = 6_163;
 const SETTLE_LEN: usize = 2_672;
-const STATE_STACK: usize = 118;
-const ANSWER_STACK: usize = 113;
+const STATE_STACK: usize = 120;
+const ANSWER_STACK: usize = 114;
 const APPLY_STACK: usize = 185;
 const SETTLE_STACK: usize = 153;
+/// `KpfResWithdrawBilateral`'s deepest stack where no row keeps a unit (review IR19-4).
+const RW_STACK: usize = 50;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -501,7 +507,7 @@ fn forged(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, amount: 
     let tk = PosWithdraw::of_cut(side, amount, rows, u);
     let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
     let (_, q) = p.mark_parties(side).expect("a mark's parties");
-    let m = on.mark_next_cut(side, amount, u, &tk.rows, held).unwrap_or(Marked { next: on.clone(), value: held, behind: q, gain: 0, amount, cut: u });
+    let m = on.mark_next_cut(side, amount, u, &tk.rows, held).unwrap_or(Marked { next: on.clone(), value: held, behind: q, gain: 0, amount, cut: u, paid: 0 });
     let outs = on.mark_outs(&m, &tk.rows[0].h);
     let asked = m.gain.max(0);
     let stater_key = p.x.key_of(side).unwrap();
@@ -590,20 +596,14 @@ fn both_at(w: &W, ra: &Opened, rowa: usize, rb: &Opened, lb: &Keypair, rowb: usi
 
 // ---------------------------------------------------------------- IR19-1
 
-/// IR19-1 (AS BUILT). P2 replaced `KpfBiStateBehind`'s `require(form.length == 122)` by "122 bytes, or the terms and
-/// the one leg" for every kind, and the note of a close or a liquidation is still written with `form.slice(90, 122)`
-/// for its root. Shown the leg (201 bytes), that slice is the leg's first 32 bytes (its market's push), not the root.
-///
-/// The book: A long 10 at 10 in the position with 10 KAS, B short behind R (100 KAS); at the true 12 B lost 20. B's own
-/// close (kind 4) asks R, its own reserve, A's 20 for A's key. Its note written with the leg's bytes for a root: refused
-/// with the form of 122 bytes, TAKEN with the terms and the leg. Its end is wrong (the model's judge says point 0, as the
-/// loop's would; `KpfBiAnswerCloseBehind` answers it WRONG, RIGHT refused). Undisputed, `KpfStmtApply` applies it: the
-/// position ends, A is paid its margin at once, and the note asking R the 20 is written with a root no leg chains to:
-/// the model's payer refuses it and `KpfResApplyLeftBilateral` refuses it at the engine (its leg is shown and chained,
-/// or, shown as 32 bytes, it must be a claim of side 0). A is never paid its 20, and R keeps the leg's row, its floor
-/// and its keep for good.
+/// IR19-1 (corrected). `KpfBiStateBehind` takes the form of the terms and the leg (201 bytes, 219 with a fee) of a part
+/// alone: every other statement shows the terms and the root (122 bytes), so no end writes a note whose root is a leg's
+/// bytes. The book: A long 10 at 10 in the position with 10 KAS, B short behind R (100 KAS); at the true 12 B lost 20.
+/// B's own close (kind 4) as the builder writes it is taken; the same close shown the leg, with its honest note or with
+/// the note the review found (the leg's first 32 bytes for its root), is refused; so are A's own close and A's plain mark
+/// shown the leg; A's part shown the leg is taken, and shown the root refused (`auditP2_part_behind.rs`).
 #[test]
-fn ir19_1_a_close_with_its_leg_for_a_form_writes_a_note_no_payer_takes() {
+fn ir19_1_a_close_with_its_leg_for_a_form_is_refused() {
     let w = world();
     let n = 10 * SC;
     let x = 12 * P10 / 10;
@@ -612,12 +612,15 @@ fn ir19_1_a_close_with_its_leg_for_a_form_writes_a_note_no_payer_takes() {
     let script = w.script("KpfBiStateBehind");
     let held = pos.value as i64;
     assert_eq!(pos.s.end_shows(KIND_POSITION_CLOSE, SIDE_B, &[x], T0, held), None, "B's note asks its own reserve: nothing shown");
+    let leg = pos.s.x.leg_bytes_at(0);
+    let form = [pos.s.x.terms(), leg.clone()].concat();
+    assert_eq!(form.len(), 201);
     let f = coin(&w.b, w.k());
     let (b0, st, tk, e) = eb::end_behind_at(&w.lib, &pos, &script, KIND_POSITION_CLOSE, SIDE_B, &[x], T0, w.payer(&w.b, &f)).expect("B's close");
-    ok("B's close as the builder writes it", &b0, &w.keys);
+    ok("B's close as the builder writes it (the terms and the root)", &b0, &w.keys);
     assert_eq!((e.note.side, e.note.asked, e.note.root), (SIDE_B, 20 * KAS, pos.s.x.legs_root()), "B's note asks R 20 for A");
-    // The note with the leg's first 32 bytes for its root, as KpfBiStateBehind writes it of a form that shows the leg.
-    let leg = pos.s.x.leg_bytes_at(0);
+    refused("B's close, its honest note, shown the leg", &with_arg(&b0, 1, 10, bv(&form)), &w.keys);
+    // The note with the leg's first 32 bytes for its root, as the form of 201 bytes wrote it before: refused either way.
     let mut bad = [0u8; 32];
     bad.copy_from_slice(&leg[..32]);
     let dead = EitherNote { root: bad, ..e.note };
@@ -627,102 +630,95 @@ fn ir19_1_a_close_with_its_leg_for_a_form_writes_a_note_no_payer_takes() {
     let f = coin(&w.b, w.k());
     let b1 = eb::state_behind_note(&w.lib, &pos, &script, &st2, &tk.said(), e.note.side, e.note.asked, None, None, w.payer(&w.b, &f)).expect("built");
     refused("that note with the form of 122 bytes (the terms and the root)", &b1, &w.keys);
-    let form = [pos.s.x.terms(), leg.clone()].concat();
-    assert_eq!(form.len(), 201);
-    let b2 = with_arg(&b1, 1, 10, bv(&form));
-    let sg = ok("AS BUILT: that note with the form of 201 bytes (the terms and the leg)", &b2, &w.keys);
-    w.stack_of("KpfBiStateBehind", &sg);
-    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &st2.hash()), "the close stated, its note the dead one");
-    // The judge: point 0 (the loop's `wrong_point_at`), and the end answered WRONG at the engine.
-    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
-    assert!(on.end_right(KIND_POSITION_CLOSE, &tk, &st.stater_key, &st.outs, held), "the honest close is RIGHT");
-    assert!(!on.end_right(KIND_POSITION_CLOSE, &tk, &st2.stater_key, &st2.outs, held), "the dead note's close is WRONG");
-    assert_eq!(on.wrong_point_at(KIND_POSITION_CLOSE, &tk, &st2.stater_key, &st2.outs, held, &[x], T0), Some(0), "the loop's judge disputes its end");
-    let live = nth(&sg, 0, st2, T0 as u64 + 10);
+    refused("that note with the form of 201 bytes (the terms and the leg): review IR19-1", &with_arg(&b1, 1, 10, bv(&form)), &w.keys);
+    // A's own close at 12 (A won; its note asks R): shown the leg, refused.
+    let shows = pos.s.end_shows(KIND_POSITION_CLOSE, SIDE_A, &[x], T0, held);
     let f = coin(&w.a, w.k());
-    let (bd, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 0, w.payer(&w.a, &f)).expect("a dispute");
-    let sd = ok("A disputes its end", &bd, &w.keys);
-    let ql = nth(&sd, 0, q, T0 as u64 + 20);
-    let f = coin(&w.d, w.k());
-    let (ba, right) = eb::answer_close_behind(&w.lib, &ql, &on, &tk, &w.script("KpfBiAnswerCloseBehind"), xk(&w.d), w.payer(&w.d, &f), None).expect("an answer");
-    assert!(!right);
-    ok("its end answered WRONG", &ba, &w.keys);
-    let f = coin(&w.d, w.k());
-    let (ba, _) = eb::answer_close_behind(&w.lib, &ql, &on, &tk, &w.script("KpfBiAnswerCloseBehind"), xk(&w.d), w.payer(&w.d, &f), Some(true)).expect("an answer");
-    refused("its end answered RIGHT", &ba, &w.keys);
-    // Undisputed: applied, the note written with the dead root.
-    let f = coin(&w.f, w.k());
-    let sa = ok("AS BUILT: the close applied undisputed", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
-    let note = find(&w, &sa, &dead.hash(), dead, T0 as u64 + 700);
-    assert!(!sa.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&w.lib, &e.note.hash())), "no note R can apply");
-    let to_a = paid_to(&sa, &xk(&w.a));
-    println!("B's close at 12 with its leg for a form, applied undisputed: A paid {to_a} sompi at once (its margin); the note asking R {} sompi for A holds {} sompi, its root the leg's first 32 bytes", dead.asked, note.value);
-    assert_eq!(to_a, 10 * KAS, "A is paid its margin at once; its gain was the note's");
-    // No payer takes the note.
-    let fees = pos.s.x.fees.clone();
-    let legs = pos.s.x.legs.clone();
-    let name = eb::payer_of_fees(1, &fees);
-    let f = coin(&w.f, w.k());
-    assert!(eb::apply_behind_fees(&w.lib, &r.r, &note, &legs, &fees, &w.script(name), w.payer(&w.f, &f)).is_err(), "the model's payer refuses it");
-    let honest = apply_fees(&r.r.s, &e.note, &legs, &fees, note.value as i64).expect("the honest note's apply, in the model");
-    assert!(honest.claim.is_none(), "R would pay the honest note whole");
-    let f = coin(&w.f, w.k());
-    let bp = eb::apply_behind_fees_as(&w.lib, &r.r, &note, &legs, &fees, &honest, &w.script(name), w.payer(&w.f, &f)).expect("built");
-    refused("AS BUILT: the dead note applied to R with the leg (KpfResApplyLeftBilateral)", &bp, &w.keys);
-    let keep = kept(&r.r.s).expect("R's keep");
-    println!("R keeps for good its row of the leg ({} units), its floor {} sompi and its keep {} sompi (a short at the market's limit)", r.r.s.rows[0].gross, r.r.s.floors(), keep);
-    assert_eq!((r.r.s.rows[0].gross, r.r.s.floors()), (n, 5 * KAS), "R's row and floor of a leg that no position holds");
+    let (ba, ..) = match shows {
+        Some(_) => eb::end_behind_shown(&w.lib, &pos, &r.r, &script, KIND_POSITION_CLOSE, SIDE_A, &[x], T0, w.payer(&w.a, &f)),
+        None => eb::end_behind_at(&w.lib, &pos, &script, KIND_POSITION_CLOSE, SIDE_A, &[x], T0, w.payer(&w.a, &f)),
+    }
+    .expect("A's close");
+    ok("A's close as the builder writes it", &ba, &w.keys);
+    refused("A's close shown the leg", &with_arg(&ba, 1, 10, bv(&form)), &w.keys);
+    // A's plain mark at 12 (no cut): shown the leg, refused; A's part: shown the leg, taken.
+    let shown = pos.s.mark_shows(SIDE_A, x, T0, held).map(|_| &r.r);
+    let f = coin(&w.a, w.k());
+    let (bm, ..) = eb::part_behind(&w.lib, &pos, &script, SIDE_A, 0, 0, x, T0, shown, w.payer(&w.a, &f)).expect("A's plain mark");
+    ok("A's plain mark as the builder writes it (the root)", &bm, &w.keys);
+    refused("A's plain mark shown the leg", &with_arg(&bm, 1, 10, bv(&form)), &w.keys);
+    let f = coin(&w.a, w.k());
+    let (bp, ..) = eb::part_behind(&w.lib, &pos, &script, SIDE_A, 0, 4 * SC, x, T0, shown, w.payer(&w.a, &f)).expect("A's part");
+    ok("A's part as the builder writes it (the leg)", &bp, &w.keys);
+    let root_form = [pos.s.x.terms(), pos.s.x.legs_root().to_vec()].concat();
+    refused("A's part shown the root", &with_arg(&bp, 1, 10, bv(&root_form)), &w.keys);
 }
 
 // ---------------------------------------------------------------- IR19-3
 
-/// IR19-3 (AS BUILT). A part asks no least gain, so a side behind may state one of a base unit at the entry's price,
-/// with nothing moved, whenever its time has come; its plain mark there is refused (a side behind marks only a gain of
-/// at least the least). The book: A long 10 at 10 in the position with 30 KAS against B short behind W (100 KAS), the
-/// market at 10. B's part of one base unit at 10: RIGHT at its end, applied; the position goes on with the leg
-/// less a base unit, A's time raised and the fixed part changed, so A's exit note (which binds both) fits no more. B
-/// may do it again from its own time, `t0 + 2,601`; each one holds the position from its landing until it is applied
-/// (a dispute period and the grid step), during which A's ticket cannot fire nor A close.
+/// IR19-3 (corrected). A part cuts at least the least, as a mark settles at least the least gain: the tolerance's share
+/// of the leg (u at least n g / 10,000) and a piece worth 0.2 KAS at the price stated (`bilateral::part_least_refusal`),
+/// refused by `KpfBiStateBehind` (and `KpfBiState`). The book: A long 10 at 10 in the position with 30 KAS against B short
+/// behind W (100 KAS), the market at 10, the tolerance 50 basis points: the least is 0.05 of a unit (5,000,000 base
+/// units, worth 0.5 KAS). B's part of one base unit, and of the least less one, are refused by the model and at the
+/// engine; of the least, at the entry with no gain, stated, RIGHT and applied (A paid its margin on it, 0.15 KAS). So a
+/// side behind that ends the other side's ticket by parts cuts its own leg by at least 0.5 % each time: after 332 rounds
+/// (a day of its own times at 10 DAA a second) at most 19 % of it is left. At a price of 1 KAS the 0.2 KAS is the larger:
+/// 0.2 of a unit.
 #[test]
-fn ir19_3_a_side_behind_parts_a_base_unit_with_no_gain_at_will() {
+fn ir19_3_a_part_below_the_least_is_refused() {
     let w = world();
     let n = 10 * SC;
     let r0 = open(&w, &w.b, 100 * KAS);
     let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 30 * KAS, n, P10);
     let held = pos.value as i64;
-    assert!(pos.s.marked_by(SIDE_B, 0, P10, T0, held, None).is_err(), "B's plain mark with no gain is refused");
-    assert!(pos.s.parted_by(SIDE_B, 0, 1, P10, T0, held, None).is_ok(), "AS BUILT: B's part of a base unit with no gain is stated");
-    let s = part(&w, &pos, &[&r.r], SIDE_B, 0, 1, P10, T0);
-    assert_eq!(s.m.gain, 0, "nothing moves");
+    let g = pos.s.x.t.g_bps;
+    assert_eq!(g, 50, "the tolerance of the book");
+    let least = (n * g + 9_999) / 10_000;
+    assert_eq!(least, 5_000_000, "0.05 of a unit");
+    assert!(pos.s.marked_by(SIDE_B, 0, P10, T0, held, None).is_err(), "B's plain mark with no gain is refused (the least gain)");
+    for u in [1, least - 1] {
+        assert!(pos.s.parted_by(SIDE_B, 0, u, P10, T0, held, None).is_err(), "B's part of {u} base units is refused by the model");
+        let rows = pos.s.x.trace_without_at(&[P10], 0, T0);
+        let (b, _) = forged(&w, &pos, &[&r.r], SIDE_B, 0, u, rows, T0, false);
+        refused(&format!("KpfBiStateBehind of B's part of {u} base units"), &b, &w.keys);
+    }
+    let s = part(&w, &pos, &[&r.r], SIDE_B, 0, least, P10, T0);
+    assert_eq!((s.m.gain, s.m.paid), (0, 15_000_000), "nothing moves; A's margin on the cut, 30 x 0.005");
     assert!(s.on.mark_end_right(&s.tk, &s.st.s.stater_key, &s.st.s.outs, s.st.s.held), "its end is RIGHT");
     let q = disputed(&w, &s, &w.a, 0);
     let (b, right) = answer_end(&w, &q, &s, None);
     assert!(right);
     ok("its end answered RIGHT", &b, &w.keys);
-    let st_fee = fee_of(&ok("stated again, for its fee", &eb::part_behind(&w.lib, &pos, &w.script("KpfBiStateBehind"), SIDE_B, 0, 1, P10, T0, None, w.payer(&w.b, &coin(&w.b, w.k()))).expect("a part").0, &w.keys));
     let af = applied(&w, &s);
     assert!(af.ma.whole);
-    let ap_fee = fee_of(&af.sg);
-    assert_eq!((af.pos.s.x.legs[0].size, af.r(SIDE_B).s.held), (n - 1, s.r(SIDE_B).s.held), "the leg less a base unit; no coin moved");
-    assert_ne!(af.pos.s.fixed(), pos.s.fixed(), "the fixed part changed");
-    assert!(af.pos.s.x.time_of(SIDE_A).unwrap() > pos.s.x.time_of(SIDE_A).unwrap(), "A's time raised: its exit note fits no more");
-    let again = af.pos.s.x.time_of(SIDE_B).unwrap();
-    let first = mark_first(&s.st.s, s.st.daa as i64);
-    assert_eq!(again, T0 + 2_601, "B may state again from t0 + 2,601");
-    println!("B's part of a base unit at the entry: stated at {T0}, applied from {first} ({} DAA held), B again from {again}; network fees {} + {} sompi, and each statement's copy and the apply's copies {} sompi more; its bond {} sompi back", first - T0, st_fee, ap_fee, 3 * 200_000, s.st.s.bond);
+    assert_eq!((af.pos.s.x.legs[0].size, af.pos.s.x.a_margin), (n - least, 30 * KAS - 15_000_000));
+    assert_eq!(paid_to(&af.sg, &xk(&w.a)), 15_000_000, "the apply pays A its margin on the cut");
+    let st_fee = fee_of(&ok("the least part stated again, for its fee", &eb::part_behind(&w.lib, &pos, &w.script("KpfBiStateBehind"), SIDE_B, 0, least, P10, T0, None, w.payer(&w.b, &coin(&w.b, w.k()))).expect("a part").0, &w.keys));
+    println!("a part of a side behind: its statement {st_fee} sompi, its apply with one reserve, paying the side in the position, {} sompi, at the relay floor", fee_of(&af.sg));
+    // The rounds: at most (1 - g) of the leg left after each.
+    let left = (0..332).fold(1.0f64, |l, _| l * (1.0 - g as f64 / 10_000.0));
+    assert!(left < 0.19, "{left}");
+    // The 0.2 KAS: at 1 KAS a unit, the tolerance's share (0.05 of a unit) is worth 0.05 KAS: the least is 0.2 of a unit.
+    let l = pos.s.x.legs[0];
+    let x1 = P10 / 10;
+    assert!(part_least_refusal(&l, 20_000_000 - 1, x1, g).is_some() && part_least_refusal(&l, 20_000_000, x1, g).is_none());
+    assert!(part_least_refusal(&l, least - 1, P10, g).is_some() && part_least_refusal(&l, least, P10, g).is_none());
+    println!("the least part of 10 units at 10: {least} base units; a day of least parts leaves at most {:.1} % of the leg", left * 100.0);
 }
 
 // ---------------------------------------------------------------- IR19-4
 
-/// IR19-4 (AS BUILT). The telescoping tests (`auditP2_part_behind.rs`) cut and price in round numbers, so that every
-/// piece's notional is whole sompi and "every reserve ends with no row, basis or floor" holds there. Here the same in
-/// numbers that round (10 units and 7 base units at 10.00000003, 4 units and 3 base units cut at 12.00000007, closed
-/// at 13.00000011; and the other way round, and both behind with a fee the short pays (49.97 basis points a day), ten days and five ticks on): the
-/// engine takes each reserve as the model writes it (the short's piece rounded up into its basis), and after the close
-/// every row is empty and every floor nothing, but a reserve may keep a sompi or two of basis, which its owner then never
-/// withdraws: high, never low.
+/// IR19-4 (corrected), and IR19-5's piece whose notional rounds, at the engine. 10 units and 7 base units entered at
+/// 10.00000003, 4 units and 3 base units cut at 12.00000007, closed at 13.00000011; in cell (a) either way round and in
+/// cell (c) with a fee the short pays (49.97 basis points a day), ten days and five ticks on. The engine takes each
+/// reserve as the model writes it (the short's piece rounded up into its basis); after the close every row is empty and
+/// every floor nothing, and a short's reserve keeps a sompi or two of basis (high, never low). Its owner's withdrawal
+/// (`KpfResWithdrawBilateral`), where no row keeps a unit and it owes nothing, keeps nothing of that basis: the owner
+/// takes all the reserve holds, at the engine. As built it kept the basis: all of it was refused, every sompi of it
+/// stranded.
 #[test]
-fn ir19_4_numbers_that_round_leave_a_sompi_of_basis() {
+fn ir19_4_the_owner_takes_the_sompi_of_basis_no_row_keeps() {
     let w = world();
     let n = 10 * SC + 7;
     let e = P10 + 3;
@@ -741,7 +737,7 @@ fn ir19_4_numbers_that_round_leave_a_sompi_of_basis() {
     assert_eq!(up, 1, "the piece's notional rounds");
     assert_eq!(af.r(SIDE_B).s.basis, s.r(SIDE_B).s.basis - af.ma.moved.abs() + wu + up, "R short: the piece's notional out of its basis rounded up");
     let (rs, _) = closed(&w, &af.pos, &[af.r(SIDE_B)], SIDE_A, xc, T0 + 2_700);
-    left.push(("cell a, R short", rs[1].as_ref().unwrap().s));
+    left.push(("cell a, R short", rs[1].clone().unwrap()));
     // Cell a the other way round: B short in the position, RA long behind A.
     let r0 = open(&w, &w.a, 100 * KAS);
     let (pos, r) = facing(&w, None, &r0, &w.a, 0, &w.b, 2, 20 * KAS, n, e);
@@ -749,7 +745,7 @@ fn ir19_4_numbers_that_round_leave_a_sompi_of_basis() {
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
     let (rs, _) = closed(&w, &af.pos, &[af.r(SIDE_A)], SIDE_B, 7 * P10 / 10 + 11, T0 + 2_700);
-    left.push(("cell a, RA long", rs[0].as_ref().unwrap().s));
+    left.push(("cell a, RA long", rs[0].clone().unwrap()));
     // Cell c, a fee the short pays, ten days and five ticks on.
     let (pos, ra, rb) = both(&w, Some(-4_997), 300 * KAS, 300 * KAS, n, e);
     let t = CLOCK + 10 * DAY + 4_400;
@@ -757,17 +753,25 @@ fn ir19_4_numbers_that_round_leave_a_sompi_of_basis() {
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
     let (rs, _) = closed(&w, &af.pos, &[af.r(SIDE_A), af.r(SIDE_B)], SIDE_B, xc, t + 2_700);
-    left.push(("cell c, RA long", rs[0].as_ref().unwrap().s));
-    left.push(("cell c, RB short paying the fee", rs[1].as_ref().unwrap().s));
+    left.push(("cell c, RA long", rs[0].clone().unwrap()));
+    left.push(("cell c, RB short paying the fee", rs[1].clone().unwrap()));
     let mut kept_any = 0;
     for (what, r) in &left {
-        println!("{what}: after the part and the close, rows {:?}, basis {} sompi, floors {} sompi, held {} sompi", r.rows.iter().take(4).map(|x| (x.net, x.gross, x.entered)).collect::<Vec<_>>(), r.basis, r.floors(), r.held);
-        assert!(r.rows.iter().all(|x| x.gross == 0 && x.net == 0), "{what}: every row empty");
-        assert_eq!(r.floors(), 0, "{what}: no floor");
-        assert!((0..=40).contains(&r.basis), "{what}: the basis high by a few sompi at the most, never low: {}", r.basis);
-        kept_any += (r.basis > 0) as i32;
+        let s = &r.s;
+        println!("{what}: after the part and the close, basis {} sompi, floors {} sompi, held {} sompi", s.basis, s.floors(), s.held);
+        assert!(s.rows.iter().all(|x| x.gross == 0 && x.net == 0), "{what}: every row empty");
+        assert_eq!(s.floors(), 0, "{what}: no floor");
+        assert!((0..=40).contains(&s.basis), "{what}: the basis high by a few sompi at the most, never low: {}", s.basis);
+        kept_any += (s.basis > 0) as i32;
+        // As built the owner's withdrawal kept the basis; now, no row keeping a unit, it keeps nothing.
+        assert_eq!(kept(s), Some(s.basis.max(0)), "{what}: what a reserve with legs keeps counts the basis");
+        let f = coin(&w.f, w.k());
+        let (b, next) = eb::withdraw_behind(&w.lib, r, &w.script("KpfResWithdrawBilateral"), s.held, w.payer(&w.f, &f)).expect("all it holds withdrawn");
+        let sg = ok(&format!("{what}: the owner withdraws all the reserve holds, its basis {} sompi", s.basis), &b, &w.keys);
+        assert_eq!(w.stack_of("KpfResWithdrawBilateral", &sg), RW_STACK, "the withdrawal's deepest stack");
+        assert_eq!(next.held, 0);
     }
-    assert!(kept_any > 0, "AS BUILT: some reserve keeps a sompi or more of basis with no leg");
+    assert!(kept_any > 0, "some reserve kept a sompi or more of basis with no leg: its owner now takes it");
 }
 
 // ---------------------------------------------------------------- the companion with a cut
@@ -916,10 +920,13 @@ fn ir19_checked_the_companion_and_the_apply_never_disagree_with_a_cut() {
 /// a gain and a loss, a fee each side pays, given back), cell (c) (each stater, no fee and each side paying the fee,
 /// applied and given back, a side that lost, IR15's fee beyond the leg's floor with another row of the paying reserve
 /// counted, so the companion of side 2 with a fee), the grid step's give-back, and the ends answered RIGHT and WRONG
-/// (with a fee, the other way round, below the line). Within the pins of `auditP2_part_behind.rs` (118, 113, 185 and
-/// 153 of 244) and the budget of 230.
+/// (with a fee, the other way round, below the line, and of the side behind, whose part pays the side in the position:
+/// review IR19-2). The deepest stacks are pinned, within the budget of 230.
 #[test]
 fn ir19_checked_stacks_on_every_path_of_a_part() {
+    for (name, len) in [("KpfBiStateBehind", STATE_LEN), ("KpfBiAnswerWithdrawBehind", ANSWER_LEN), ("KpfBiApplyWithdrawBehind", APPLY_LEN), ("KpfResSettleBilateral", SETTLE_LEN), ("KpfResWithdrawBilateral", 2_024)] {
+        assert_eq!(tb::code_of(name).expect("pinned").len(), len, "{name}'s size as pinned");
+    }
     let w = world();
     let n = 10 * SC;
     let t10 = CLOCK + 10 * DAY;
@@ -959,7 +966,13 @@ fn ir19_checked_stacks_on_every_path_of_a_part() {
         let r0 = open(&w, &w.b, h * KAS);
         let (pos, r) = facing(&w, k, &r0, &w.b, 0, &w.a, 1, 40 * KAS, n, P10);
         let s = part(&w, &pos, &[&r.r], SIDE_B, 0, 4 * SC, x, t);
-        tally(&applied(&w, &s));
+        // (Review IR19-2: the end of a part that pays the side in the position its margin on the cut units.)
+        let q = disputed(&w, &s, &w.a, 0);
+        let (b, _) = answer_end(&w, &q, &s, None);
+        w.stack_of("KpfBiAnswerWithdrawBehind", &ok("an end of the side behind answered", &b, &w.keys));
+        let af = applied(&w, &s);
+        assert!(!af.ma.whole || af.sg.tx.outputs.len() > 4, "applied, the side in the position is paid");
+        tally(&af);
     }
     // Cell c: (fee book, stater, price, time, RA, RB).
     for (k, stater, x, t, ha, hb) in [
@@ -1004,10 +1017,10 @@ fn ir19_checked_stacks_on_every_path_of_a_part() {
     let most = w.most.borrow().clone();
     println!("{applied_n} applied, {back_n} given back; the deepest stacks, of 244 (budget {BUDGET}): {most:?}");
     assert!(applied_n >= 20 && back_n >= 5, "{applied_n} {back_n}");
-    assert!(most["KpfBiStateBehind"] <= STATE_STACK, "the statement: {}", most["KpfBiStateBehind"]);
-    assert!(most["KpfBiAnswerWithdrawBehind"] <= ANSWER_STACK, "the end: {}", most["KpfBiAnswerWithdrawBehind"]);
-    assert!(most["KpfBiApplyWithdrawBehind"] <= APPLY_STACK, "the apply: {}", most["KpfBiApplyWithdrawBehind"]);
-    assert!(most["KpfResSettleBilateral"] <= SETTLE_STACK, "the companion: {}", most["KpfResSettleBilateral"]);
+    assert_eq!(most["KpfBiStateBehind"], STATE_STACK, "the statement");
+    assert_eq!(most["KpfBiAnswerWithdrawBehind"], ANSWER_STACK, "the end");
+    assert_eq!(most["KpfBiApplyWithdrawBehind"], APPLY_STACK, "the apply");
+    assert_eq!(most["KpfResSettleBilateral"], SETTLE_STACK, "the companion");
 }
 
 // ---------------------------------------------------------------- decision 4: a lied part at the engine
@@ -1173,54 +1186,165 @@ fn ir19_checked_a_part_is_paid_only_where_a_close_of_the_leg_is_paid_whole() {
 
 // ---------------------------------------------------------------- IR19-2
 
-/// IR19-2 (AS BUILT). The loop's withdrawal of what a part freed (review IR16-2, on this form by P2) is a mark of the
-/// side's own, and a side's own statement writes its own time `t0 + 2,601`: until then neither its own close nor its
-/// exit ticket (an exit is stated for the side, and the side's time must have come) is taken. The book: A long 10 at 10
-/// in the position with 30 KAS, B short behind W (100 KAS), the market at 10. B parts one unit at 6,500 (B's time
-/// 9,101; A's raised to 6,502), applied from 7,110. A's own loop withdraws what it freed, 3 KAS, by a mark at the next
-/// grid time, 7,200: A's time 9,801, B's raised to 9,103. B parts again at 9,200, ahead of A; A's close at 9,200 is
-/// refused, and at 9,800; at 9,900 it is taken. After B's second part A's time is 9,803 and its loop withdraws again at
-/// the first reading at or after it, 9,900 (A's time 12,501), while B may state again from 11,801: so long as B parts in
-/// steps that free at least 0.1 KAS of A's margin (here up to 300 steps of 1/300 of the leg), A's own loop takes the grid
-/// time at which A's close or ticket could first be stated again.
+/// Whether `side`'s own close of `pos` at `x` and `t` is taken at the engine (the builder's, as the side's loop or an
+/// exit would state it).
+fn closes(w: &W, pos: &OLive<Either>, side: i64, x: i64, t: i64) -> bool {
+    let who = w.who_of(&pos.s.x.key_of(side).unwrap());
+    let f = coin(who, w.k());
+    let got = eb::end_behind_at(&w.lib, pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, side, &[x], t, w.payer(who, &f));
+    got.as_ref().is_ok_and(|(b, ..)| passes(b, &w.keys))
+}
+
+/// IR19-2 (corrected: the part pays). A part by a side behind pays the side in the position its margin on the cut units
+/// at the apply (`bilateral::part_paid`: its margin a unit kept, rounded up toward it; below 0.1 KAS it stays), so the
+/// stater's next false close stakes against that side's margin as it did before the part (IR16-2's protection) and that
+/// side states nothing: its own time is only raised (D), never written for 2,601 DAA. The book (the review's): A long 10
+/// at 10 in the position with 30 KAS, B short behind W (100 KAS), the market at 10, A's ask of B the maintenance (5 KAS).
+///
+/// | | A's margin | B's false close stakes | Break-even |
+/// |---|---|---|---|
+/// | before any part | 30 | 1 KAS (twice 5 at 10 %) | 30/31 = 0.968 |
+/// | after B's part of 1 unit, as built (nothing paid) | 30 | 0.9 | 30/30.9 = 0.971 |
+/// | after B's part of 1 unit, the part paying A 3 KAS | 27 | 0.9 | 27/27.9 = 0.968 |
+///
+/// B parts one unit at 6,500 (B's time 9,101; A's raised to 6,502); applied from 7,110, paying A's key 3 KAS. A's own
+/// close at the first grid time after the apply, 7,200, is taken (as built A's loop withdrew there and A's close was
+/// refused until 9,900). B parts again at 9,200, its time come; applied, A's close at the next grid time after it is
+/// taken again: B's parts hold the position for each statement's life (as any statement of a side's, at the cost of its
+/// statement and its bond once per 2,601 DAA of its time), and no longer lock A out for its own 2,601.
 #[test]
-fn ir19_2_the_loops_withdrawal_after_a_part_spends_the_sides_own_time() {
+fn ir19_2_a_part_pays_the_other_side_and_spends_none_of_its_time() {
     let w = world();
     let n = 10 * SC;
     let r0 = open(&w, &w.b, 100 * KAS);
     let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 30 * KAS, n, P10);
+    let held = pos.value as i64;
+    let kb = xk(&w.b);
+    let bond0 = pos.s.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, SIDE_B, 0, &kb);
+    assert_eq!((pos.s.x.a_margin, bond0), (30 * KAS, KAS), "before: B's false close stakes 1 KAS against A's 30");
     let s1 = part(&w, &pos, &[&r.r], SIDE_B, 0, SC, P10, T0);
+    assert_eq!(s1.m.paid, 3 * KAS, "A's margin on the cut unit: 30 less ceil(30 x 9/10)");
+    let l = s1.st.s.outs.list();
+    assert_eq!((l.len(), l[1].to, l[1].value, l[0].value), (2, xk(&w.a), 3 * KAS, held - 3 * KAS), "the position, then A's 3 KAS");
     let af1 = applied(&w, &s1);
     assert!(af1.ma.whole);
+    assert_eq!(paid_to(&af1.sg, &xk(&w.a)), 3 * KAS, "the apply pays A's key 3 KAS");
     let x1 = &af1.pos.s.x;
-    assert_eq!((x1.time_of(SIDE_B), x1.time_of(SIDE_A)), (Some(T0 + 2_601), Some(T0 + 2)), "B's own time written, A's raised");
-    let freed = x1.part_freed(SIDE_A, SC);
-    assert_eq!(freed, 3 * KAS, "what B's part freed of A's margin: 30 less 27 kept");
+    assert_eq!((x1.a_margin, af1.pos.value as i64), (27 * KAS, held - 3 * KAS), "A goes on with 27 on 9 units");
+    assert_eq!((x1.time_of(SIDE_B), x1.time_of(SIDE_A)), (Some(T0 + 2_601), Some(T0 + 2)), "B's own time written, A's only raised");
+    let bond1 = af1.pos.s.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, SIDE_B, 0, &kb);
+    assert_eq!(bond1, 9 * KAS / 10, "B's next false close stakes 0.9 KAS");
+    assert_eq!(bond1 * 30 * KAS, bond0 * x1.a_margin, "against A's margin as before the part: 0.9 of 27 as 1 of 30");
     let first = mark_first(&s1.st.s, s1.st.daa as i64);
-    let tw = (first / 100 + 1) * 100;
-    assert_eq!(tw, 7_200, "A's loop withdraws at the next grid time after the apply");
-    let s2 = part(&w, &af1.pos, &[af1.r(SIDE_B)], SIDE_A, freed, 0, P10, tw);
+    let tc = (first / 100 + 1) * 100;
+    assert_eq!(tc, 7_200);
+    assert!(closes(&w, &af1.pos, SIDE_A, P10, tc), "A's own close at the first grid time after the apply is taken");
+    // B parts again at 9,200, its own time come; applied; A's close at the next grid time after it, taken.
+    let tb2 = 9_200;
+    assert!(!closes(&w, &af1.pos, SIDE_B, P10, 9_100), "B states nothing before its own time");
+    let s2 = part(&w, &af1.pos, &[af1.r(SIDE_B)], SIDE_B, 0, SC, P10, tb2);
     let af2 = applied(&w, &s2);
     assert!(af2.ma.whole);
+    assert_eq!(paid_to(&af2.sg, &xk(&w.a)), 3 * KAS, "27 less ceil(27 x 8/9)");
     let x2 = &af2.pos.s.x;
-    assert_eq!((x2.time_of(SIDE_A), x2.time_of(SIDE_B)), (Some(tw + 2_601), Some(T0 + 2_603)), "A's own time written by its withdrawal, B's raised by 2");
-    // B states again first; A's close waits for A's time.
-    let tb2 = 9_200;
-    assert!(af2.pos.s.parted_by(SIDE_B, 0, SC, P10, tb2, af2.pos.value as i64, None).is_ok(), "B's next part at {tb2}");
-    let s3 = part(&w, &af2.pos, &[af2.r(SIDE_B)], SIDE_B, 0, SC, P10, tb2);
-    let script = w.script("KpfBiStateBehind");
-    for (t, taken) in [(tb2, false), (9_800, false), (9_900, true)] {
-        let f = coin(&w.a, w.k());
-        let got = eb::end_behind_at(&w.lib, &af2.pos, &script, KIND_POSITION_CLOSE, SIDE_A, &[P10], t, w.payer(&w.a, &f));
-        let ok_now = got.as_ref().is_ok_and(|(b, ..)| passes(b, &w.keys));
-        println!("A's own close at {t}: {}", if ok_now { "taken" } else { "refused" });
-        assert_eq!(ok_now, taken, "A's close at {t}");
+    assert_eq!((x2.a_margin, x2.time_of(SIDE_A), x2.time_of(SIDE_B)), (24 * KAS, Some(tb2 + 2), Some(tb2 + 2_601)));
+    let tc2 = (mark_first(&s2.st.s, s2.st.daa as i64) / 100 + 1) * 100;
+    assert!(closes(&w, &af2.pos, SIDE_A, P10, tc2), "A's own close right after B's second part, at {tc2}");
+    println!("B parts at {T0} and {tb2}, each paying A 3 KAS; A may close from {tc} and again from {tc2} (as built: from 9,900, and its loop then locked it again until 12,501); B's false close stakes {bond0} then {bond1} sompi against A's 30 then 27 KAS");
+}
+
+// ---------------------------------------------------------------- IR19-5: random books at the engine
+
+/// IR19-5. The random books of `auditP2_part_behind.rs` ran the model against itself; here 48 run at the engine, each
+/// cell alike, with a holding fee either side pays or none, the leg of random units and base units, entry and price
+/// (the piece's notional rounding where it does), a random cut from the least to n - 1, and in half of them a second
+/// position of the same market against the same reserve, so that the test counts the rest of the leg's own row. Each
+/// part the model states is stated and applied at the engine with the reserves behind (`applied` checks the outputs
+/// against the model's: the position, each reserve, the stater's and, where the stater is behind and the other side in
+/// the position, that side's margin on the cut units paid to its key). After each: every reserve `held - owed >= F`, its
+/// row less exactly the cut, the side in the position paid exactly `part_paid` of its margin.
+#[test]
+fn ir19_5_random_books_at_the_engine() {
+    let w = world();
+    let mut seed: u64 = 0x1915_2026_1208;
+    let mut rnd = |m: i64| -> i64 {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        ((seed >> 33) as i64).rem_euclid(m.max(1))
+    };
+    let (mut whole, mut back, mut paid_n, mut skipped, mut rounded) = (0, 0, 0, 0, 0);
+    for i in 0..48 {
+        let cell = i % 3;
+        let k = match rnd(3) {
+            0 => None,
+            1 => Some(1 + rnd(3_000)),
+            _ => Some(-1 - rnd(3_000)),
+        };
+        let t = if k.is_some() { CLOCK + (1 + rnd(20)) * DAY + 100 * rnd(800) } else { T0 };
+        let n = (1 + rnd(12)) * SC + rnd(SC);
+        let e = P10 - P10 / 10 + rnd(P10 / 5);
+        let x = e * (75 + rnd(50)) / 100;
+        let wn = worth(n, e, SC);
+        let least = (n * 50 + 9_999) / 10_000;
+        let u = least + rnd(n - least);
+        let second = rnd(2) == 1;
+        let big = wn + 100 * KAS;
+        let (pos, rs) = match cell {
+            0 | 1 => {
+                // A long in the position (a margin of 10 % to 40 % of the notional), B short behind W.
+                let r0 = open(&w, &w.b, big + if second { big } else { 0 });
+                let (pos, mut rr) = facing(&w, k, &r0, &w.b, 0, &w.a, 1, wn * (10 + rnd(30)) / 100, n, e);
+                if second {
+                    let (_, r2) = facing(&w, k, &rr, &w.b, 0, &w.c, 1, wn / 5, n, e);
+                    rr = r2;
+                }
+                (pos, [None, Some(rr.r)])
+            }
+            _ => {
+                let (pos, ra, rb) = both(&w, k, big, big, n, e);
+                (pos, [Some(ra.r), Some(rb.r)])
+            }
+        };
+        let stater = match cell {
+            0 => SIDE_A,
+            1 => SIDE_B,
+            _ => 1 + rnd(2),
+        };
+        let held = pos.value as i64;
+        let refs: Vec<&OLive<Reserve>> = rs.iter().flatten().collect();
+        let sh = sides(&pos.s, &refs);
+        let shown = pos.s.mark_shows(stater, x, t, held).and_then(|s| sh[(s - 1) as usize].clone());
+        let b = pos.s.bound(KIND_POSITION_WITHDRAW, stater, t);
+        let Ok((_, tk, m)) = pos.s.parted_by(stater, 0, u, x, t, held, shown.as_ref().map(|r| &r.s)) else {
+            skipped += 1;
+            continue;
+        };
+        assert_eq!(b.mark_next_cut(stater, 0, u, &tk.rows, held).map(|m| m.paid), Some(m.paid));
+        rounded += ((u % SC) * (x % SC) % SC != 0) as i32;
+        let s = part(&w, &pos, &refs, stater, 0, u, x, t);
+        let af = applied(&w, &s);
+        if !af.ma.whole {
+            back += 1;
+            continue;
+        }
+        whole += 1;
+        for (side, r) in [SIDE_A, SIDE_B].into_iter().zip(af.r.iter()) {
+            let Some(r) = r else { continue };
+            floors_kept(&r.s);
+            let before = s.r(side).s;
+            let row = before.rows.iter().position(|z| z.gross > 0).unwrap();
+            assert_eq!(r.s.rows[row].gross, before.rows[row].gross - u, "book {i}: the row less exactly the cut");
+        }
+        let other = 3 - stater;
+        if !pos.s.behind(other) && pos.s.behind(stater) {
+            let mp = pos.s.x.margin_of(other) + if other == SIDE_A { tk.rows[0].gain } else { -tk.rows[0].gain };
+            assert_eq!(m.paid, part_paid(mp, n, u), "book {i}: the side in the position paid its margin on the cut");
+            assert_eq!(paid_to(&af.sg, &pos.s.x.key_of(other).unwrap()), m.paid, "book {i}: paid at the apply");
+            assert_eq!(af.pos.s.x.margin_of(other), mp - m.paid, "book {i}: its margin on what stays");
+            paid_n += (m.paid > 0) as i32;
+        } else {
+            assert_eq!(m.paid, 0, "book {i}: only a side in the position facing a stater behind is paid");
+        }
     }
-    let af3 = applied(&w, &s3);
-    let x3 = &af3.pos.s.x;
-    let ta = x3.time_of(SIDE_A).unwrap();
-    assert_eq!((ta, x3.time_of(SIDE_B)), (tw + 2_601 + 2, Some(tb2 + 2_601)), "A's time raised past its own; B's written");
-    let tw2 = (ta + 99) / 100 * 100;
-    println!("B parts at {T0} and {tb2}; A's loop withdraws at {tw} and again at {tw2} (A's time {ta}); A's time after it {}, B's {}", tw2 + 2_601, tb2 + 2_601);
-    assert!(tw2 + 2_601 > tb2 + 2_601, "B states again before A each time");
+    println!("48 random books at the engine: {whole} applied, {back} given back, {skipped} refused by the model before they were stated; {paid_n} paid the side in the position; {rounded} cut a piece whose notional rounds");
+    assert!(whole >= 24 && paid_n >= 6 && rounded >= 12, "{whole} {paid_n} {rounded}");
 }

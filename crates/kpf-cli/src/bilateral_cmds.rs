@@ -277,10 +277,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    days old, at its feed's newest grid reading moved against it by the spread, settling only, or taking
                    its gain out, 0.1 KAS at the least, where its gain is below the least a settle takes; an alarm, with
                    the day the thirty days that reserve holds run out, where it cannot; docs/DESIGN-MARK-LIVE.md 3.8;
-                   and, once a part of the counterparty's is applied, what it freed of the key's side's margin, its
-                   margin a unit kept, withdrawn at its feed's newest grid reading moved against it by the spread,
-                   before the counterparty may state again: until then the counterparty's false close stakes the bond
-                   the part scaled against the whole margin, review IR16-2; an alarm without the job or the key);
+                   a part of the counterparty's pays the key's side its margin on the cut units itself, review IR19-2);
                    the counterparty's close by both (job close-both, off unless named: the latest partial close by
                    both the other side's `position exit --ask-counterparty` carried on chain, read from its key's
                    coins with --node, and from DIR's files, signed last and landed where it pays your side at least
@@ -1877,15 +1874,16 @@ fn part_told(x: &Bilateral, side: i64, u: i64, amount: i64, max: i64, prices: &[
     let rows = x.trace_at(prices, t0);
     let floor = rows.last().map(|r| x.floor_cut(side, r, u)).unwrap_or(0);
     let (ca, cb) = x.cut_asks(u);
+    let paid = x.bound(KIND_POSITION_WITHDRAW, side, t0).part_pays(side, amount, u, &rows);
     println!("A PART (docs/DESIGN-PORTS-LIVE.md 3.3): side {} cuts the leg by {} of its {} units at {} KAS; {} units stay, entered again at that price, and each side's gain to it is settled in its margin. The cut units leave at the new entry: they move no coin of their own", side_word(side), units(u), units(l.size), fmt_kas(prices[0] as i128), units(l.size - u));
-    println!("side {} takes out {} (the most with this cut: {} KAS); its floor on what stays: {} KAS (the maintenance and the tolerance of what stays at the price, or the counter margin side {} asked of it scaled to what stays, where that is more)", side_word(side), if amount == 0 { "nothing: the position is the statement's one entry".to_string() } else { format!("{} KAS", fmt_kas(amount as i128)) }, fmt_kas(max as i128), fmt_kas(floor as i128), side_word(3 - side));
+    println!("side {} takes out {} (the most with this cut: {} KAS); its floor on what stays: {} KAS (the maintenance and the tolerance of what stays at the price, or the counter margin side {} asked of it scaled to what stays, where that is more)", side_word(side), if amount == 0 && paid == 0 { "nothing: the position is the statement's one entry".to_string() } else if amount == 0 { "nothing".to_string() } else { format!("{} KAS", fmt_kas(amount as i128)) }, fmt_kas(max as i128), fmt_kas(floor as i128), side_word(3 - side));
     println!("the counter margins scale to what stays, rounded up: A's ask (B keeps) {} to {} KAS, B's ask (A keeps) {} to {} KAS", fmt_kas(x.a_counter_margin as i128), fmt_kas(ca as i128), fmt_kas(x.b_counter_margin as i128), fmt_kas(cb as i128));
     println!("{}", tickets_ended(side, true));
     if let Some(y) = after {
         let other = 3 - side;
-        let freed = y.part_freed(other, u);
-        println!("THE OTHER SIDE'S MARGIN (review IR16-2): a part scales both counter margins, the floor of each side's bond, and not side {}'s margin ({} KAS stays): until side {} withdraws what the part freed of it ({} KAS: its margin a unit kept), a false close of side {}'s stakes as little as {} KAS against it (as after a netting, review T32-5). Side {}'s own loop (job settle) withdraws it once the part is applied, before side {} may state again", side_word(other), fmt_kas(y.margin_of(other) as i128), side_word(other), fmt_kas(freed as i128), side_word(side), fmt_kas(y.bond_of(side) as i128), side_word(other), side_word(side));
+        println!("THE OTHER SIDE'S MARGIN (review IR19-2): side {}'s margin scales with the leg as the counter margins do: {} KAS stay{} (its margin a unit kept; below 0.1 KAS it stays), so a false close of side {}'s stakes {} KAS against what stays, as before the part; side {} states nothing for it", side_word(other), fmt_kas(y.margin_of(other) as i128), if paid > 0 { format!(" and {} KAS are paid to its key when the part is applied", fmt_kas(paid as i128)) } else { String::new() }, side_word(side), fmt_kas(y.bond_of(side) as i128), side_word(other));
     }
+    println!("THE LEAST A PART CUTS (review IR19-3): the tolerance's share of the leg ({} units) and a piece worth 0.2 KAS at the price", units((l.size as i128 * x.t.g_bps as i128 + 9_999).div_euclid(10_000) as i64));
 }
 
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
@@ -2171,10 +2169,11 @@ pub fn apply_cmd(a: &Args) -> R<()> {
                 println!("applied as stated: the position goes on (A {} KAS, B {} KAS), {} KAS to the stater; its bond of {} KAS back", fmt_kas(after.a_margin as i128), fmt_kas(after.b_margin as i128), fmt_kas(tk.amount as i128), fmt_kas(st.bond as i128));
                 if tk.cut() != 0 {
                     println!("a part: the leg goes on with {} units from {} KAS; the counter margins {} and {} KAS; both sides' tickets on it are ended (each loop places its own again)", fmt_units(after.legs[0].size as i128, after.legs[0].scale as i128), fmt_kas(after.legs[0].entry as i128), fmt_kas(after.a_counter_margin as i128), fmt_kas(after.b_counter_margin as i128));
-                    // (Review IR16-2: the part scaled the floor of each side's bond, and not the margin of the side that did
-                    // not part.)
+                    // (Review IR19-2: the part scaled the other side's margin with the leg, as the counter margins, the
+                    // floor of each bond; what it freed was paid to that side's key, the statement's last entry.)
                     let (me, other) = (tk.side, 3 - tk.side);
-                    println!("NOTE (review IR16-2): a false close now stakes as little as {} KAS by side {} against side {}'s whole {} KAS, and {} KAS by side {} against side {}'s {} KAS (the counter margins, the floor of each bond, were scaled with the leg; the margins were not). Side {} withdraws what the part freed of its margin ({} KAS: its margin a unit kept) before side {} may state again, at DAA {}: its own loop does (job settle), or `position withdraw --side {} --amount {}`", fmt_kas(after.bond_of(me) as i128), side_word(me), side_word(other), fmt_kas(after.margin_of(other) as i128), fmt_kas(after.bond_of(other) as i128), side_word(other), side_word(me), fmt_kas(after.margin_of(me) as i128), side_word(other), fmt_kas(after.part_freed(other, tk.cut()) as i128), side_word(me), after.time_of(me).unwrap_or(0), if other == SIDE_A { "a" } else { "b" }, fmt_kas(after.part_freed(other, tk.cut()) as i128));
+                    let paid = on.part_pays(me, tk.amount, tk.cut(), &tk.rows);
+                    println!("NOTE (review IR19-2): side {} keeps {} KAS on what stays{} (its margin a unit kept); a false close now stakes {} KAS by side {} against it, and {} KAS by side {} against side {}'s {} KAS", side_word(other), fmt_kas(after.margin_of(other) as i128), if paid > 0 { format!(", and {} KAS were paid to its key at the apply", fmt_kas(paid as i128)) } else { String::new() }, fmt_kas(after.bond_of(me) as i128), side_word(me), fmt_kas(after.bond_of(other) as i128), side_word(other), side_word(me), fmt_kas(after.margin_of(me) as i128));
                 }
                 made.insert(0, Made2::Obj(0, BilateralObj::Position(after), None));
             }

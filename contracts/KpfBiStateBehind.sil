@@ -8,12 +8,16 @@ pragma silverscript ^0.1.0;
 // position: its reserve, its leg, the side, who it pays and to which key. The
 // stater says only which side's note it is and what it asks. A second output
 // pays the side in the position. The amounts are answered at a dispute
-// (KpfBiAnswerCloseBehind). A mark writes no note: its one output is the
+// (KpfBiAnswerCloseBehind). A mark writes no note: its first output is the
 // position as it goes on, flag 3, computed here from the last row, which only
-// KpfBiApplyWithdrawBehind applies, with the reserve, in one transaction. Its
+// KpfBiApplyWithdrawBehind applies, with the reserve, in one transaction (of a
+// part by a side behind, a payment to the side in the position after it). Its
 // end is answered by KpfBiAnswerWithdrawBehind. A mark may cut the position's
 // one leg by u of its n units, 1 to n - 1: a part (docs/DESIGN-PORTS-LIVE.md,
-// 3.3 and "As built, parts on the 249 form (P2)"), the one leg shown.
+// 3.3 and "As built, parts on the 249 form (P2)"), the one leg shown, a piece
+// of at least the least a mark settles; where the stater is behind, the
+// side in the position is paid its margin on the cut units at the apply
+// ("As built, the corrections of review IR19").
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
@@ -39,7 +43,8 @@ pragma silverscript ^0.1.0;
 //       in the position where that side won, nothing otherwise; where both
 //       sides are behind, `ns` is the stater's other side and `asked` the
 //       stater's gain where it won, nothing otherwise. A part is a mark
-//       whose `said` says the cut u at 108..116.
+//       whose `said` says the cut u at 108..116, and the one statement shown
+//       the terms and the leg: every other shows the root (review IR19-1).
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -71,6 +76,9 @@ contract KpfBiStateBehind(int init_version) {
     int constant PAY_MIN = 10000000;
     // The least bond.
     int constant NOTE_MIN = 20000000;
+    // The least a mark that takes nothing out settles, and the least a part's
+    // piece is worth (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
+    int constant SETTLE_LEAST = 20000000;
     // The price grid. Members sign the price of every time that is a multiple
     // of it, so a price stated at such a time can be cited.
     int constant GRID = 100;
@@ -162,13 +170,18 @@ contract KpfBiStateBehind(int init_version) {
         require(kind == 2 || kind == 3 || kind == 4);
 
         // The form. The position is shown by its terms and the root of its
-        // legs, which close its fixed part; or, of a part, by its terms and
-        // its one leg, whose chain from 32 zero bytes is the root.
+        // legs, which close its fixed part; or, of a part alone, by its terms
+        // and its one leg, whose chain from 32 zero bytes is the root (an end
+        // writes its note with the root it is shown: review IR19-1).
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         int fl = form.length;
         byte[] root = form.slice(90, fl);
-        if (fl != 122) { root = byte[](blake2b(z32 + root)); }
+        if (fl != 122) {
+            root = byte[](blake2b(z32 + root));
+            require(kind == 2);
+            require(iAt(said, 108) != 0);
+        }
         require(blake2b(form.slice(0, 90) + byte[](0x20) + root) == fixed);
 
         // The time. The statement's time t0 is not below zero, and it is below
@@ -369,16 +382,27 @@ contract KpfBiStateBehind(int init_version) {
             // chain moves it), and each counter margin is scaled to (n - u) /
             // n rounded up (above 2^31 units, n and n - u first divided by k,
             // n down and n - u up, no more than n). Every reserve behind takes
-            // the piece out at the apply.
+            // the piece out at the apply. The piece is at least the least a
+            // mark settles, of the piece: the tolerance's share of the leg (u
+            // at least n g / 10,000) and worth 0.2 KAS at the price stated,
+            // rounded down (review IR19-3). Where the stater is behind and the side in
+            // the position is the other, that side's margin is scaled the
+            // same: the rest, `f`, is paid to its key at the apply where it is
+            // a payment, else it stays (review IR19-2).
             int u = iAt(said, 108);
             byte[] h = said.slice(196, 228);
             int ca = iAt(mv, 121);
             int cb = iAt(mv, 130);
+            int f = 0;
             if (u != 0) {
                 require(fl != 122);
                 int n = iAt(form, 175);
                 require(u > 0);
                 require(u < n);
+                int sc = iAt(form, 157);
+                int x = iAt(said, 116);
+                require(u * BPS >= n * iAt(form, G_AT));
+                require((u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc >= SETTLE_LEAST);
                 int ck = 0;
                 if (fl > 201) {
                     int from = iAt(form, 211);
@@ -393,8 +417,10 @@ contract KpfBiStateBehind(int init_version) {
                 if (mk > nk) { mk = nk; }
                 ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
                 cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
+                f = (mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk) * (side - o) * (side - o);
+                if (f < PAY_MIN) { f = 0; }
             }
-            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + h)) + after.slice(0, 58 + 9 * o) + byte[](mo as byte[8]) + after.slice(66 + 9 * o, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 249))) + byte[]((held + moved - amount) as byte[8]));
+            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + h)) + after.slice(0, 58 + 9 * o) + byte[]((mo - f) as byte[8]) + after.slice(66 + 9 * o, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 249))) + byte[]((held + moved - amount - f) as byte[8]) + (byte[](0x01) + mv.slice(33 * o - 32, 33 * o) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
         } else {
             // The note. It is the first output, the object going on (flag 0)
             // as the note of the side `ns`. Its reserve, its root, its side,

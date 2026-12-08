@@ -22,7 +22,9 @@ pragma silverscript ^0.1.0;
 // holds; that script decides by the position this one writes. A part (a mark
 // that cuts the leg by u units, docs/DESIGN-PORTS-LIVE.md, 3.3) takes the
 // piece out of the reserve as a payer takes a leg out at the new entry, its
-// floor among it, and the test counts the leg's floor at n - u units.
+// floor among it, and the test counts the leg's floor at n - u units; where
+// its stater is behind, the side in the position is paid what the statement's
+// second entry says, its margin on the cut units (review IR19-2).
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
@@ -43,7 +45,8 @@ pragma silverscript ^0.1.0;
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// State: a statement of kind 2 (KpfBiStateBehind), whose one output is flag 3.
+// State: a statement of kind 2 (KpfBiStateBehind), whose first output is flag
+// 3, and of a part by a side behind a payment after it where it has one.
 // Reads: a reserve of a bilateral registry. Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.6 and 3.8; of a part,
 // docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)".
@@ -394,7 +397,8 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
 
         // The outputs. The position is the first output of the id and the
         // reserve the second; the stater is paid at the last output, four for
-        // each place of the statement.
+        // each place of the statement, and a payment the statement states
+        // after the position at the one before.
         int c0 = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
         int pm = tx.outputs.length - 1 - 4 * j;
@@ -405,9 +409,13 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
             // with its held moved by its whole gain and its basis by its gain
             // by the price, the leg's row's entries by the leg's, not below
             // nothing, and its floors. The stater is paid its amount and its
-            // bond.
-            require(outs.length == 41);
+            // bond; the side in the position, where a part of the side behind
+            // states it, the second entry (KpfBiStateBehind writes it).
             require(outs.slice(0, 1) == byte[](0x03));
+            if (outs.length > 41) {
+                require(tx.outputs[pm - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](outs.slice(42, 74))))));
+                require(tx.outputs[pm - 1].value >= iAt(outs, 74));
+            }
             require(tx.outputs[c0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + outs.slice(1, 33) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c0].value >= iAt(outs, 33));
             int ent = iAt(row, 97) + wp - we;

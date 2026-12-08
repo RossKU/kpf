@@ -732,8 +732,10 @@ pub struct Outs {
     e: [Out; OUTS_MAX],
     /// Which of them are ledger notes to a reserve: objects under the object's own id, of the state hash `to`.
     note: [bool; OUTS_MAX],
-    /// Whether the one output is a mark's position as it goes on (flag 3: docs/DESIGN-MARK-LIVE.md, 3.3), which
-    /// `KpfStmtApply` refuses and `KpfBiApplyWithdrawBehind` alone applies, with the reserve.
+    /// Whether the first output is a mark's position as it goes on (flag 3: docs/DESIGN-MARK-LIVE.md, 3.3), which
+    /// `KpfStmtApply` refuses and `KpfBiApplyWithdrawBehind` alone applies, with the reserve; a part of a side behind
+    /// may state a payment to the side in the position after it (docs/DESIGN-PORTS-LIVE.md, "As built, the corrections
+    /// of review IR19", IR19-2).
     mark: bool,
 }
 
@@ -760,9 +762,20 @@ impl Outs {
     /// The one output of a mark on a position of 249 bytes (flag 3): the position as it goes on, of the state hash
     /// `to`, holding `value`.
     pub fn mark_of(to: [u8; 32], value: i64) -> Outs {
+        Outs::mark_paying(to, value, None)
+    }
+
+    /// A mark's outputs (flag 3) with, of a part by a side behind, the payment `pay` (a key and what it is paid) to the
+    /// side in the position after it: its margin on the cut units (review IR19-2).
+    pub fn mark_paying(to: [u8; 32], value: i64, pay: Option<([u8; 32], i64)>) -> Outs {
         let mut e = [Out { key: true, to: [0; 32], value: 0 }; OUTS_MAX];
         e[0] = Out { key: false, to, value };
-        Outs { n: 1, e, note: [false; OUTS_MAX], mark: true }
+        let mut n = 1;
+        if let Some((key, v)) = pay {
+            e[1] = Out { key: true, to: key, value: v };
+            n = 2;
+        }
+        Outs { n, e, note: [false; OUTS_MAX], mark: true }
     }
 
     /// Whether these are a mark's one output (flag 3).
@@ -785,6 +798,9 @@ impl Outs {
         if b.len() == 41 && b[0] == 3 {
             return Some(Outs::mark_of(b[1..33].try_into().expect("32 bytes"), crate::state::int8(&b[33..41])));
         }
+        if b.len() == 82 && b[0] == 3 && b[41] == 1 {
+            return Some(Outs::mark_paying(b[1..33].try_into().expect("32 bytes"), crate::state::int8(&b[33..41]), Some((b[42..74].try_into().expect("32 bytes"), crate::state::int8(&b[74..82])))));
+        }
         Outs::read(b)
     }
 
@@ -799,7 +815,7 @@ impl Outs {
 
     /// 41 bytes an output: a flag (0 the object, 1 a key, 2 a note), the 32 bytes, the value.
     pub fn bytes(&self) -> Vec<u8> {
-        self.list().iter().enumerate().flat_map(|(i, o)| [&[if self.mark { 3 } else if self.note[i] { 2 } else { o.key as u8 }][..], &o.to, &sm8(o.value)].concat()).collect()
+        self.list().iter().enumerate().flat_map(|(i, o)| [&[if self.mark && i == 0 { 3 } else if self.note[i] { 2 } else { o.key as u8 }][..], &o.to, &sm8(o.value)].concat()).collect()
     }
 
     pub fn hash(&self) -> [u8; 32] {

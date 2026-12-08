@@ -631,7 +631,17 @@ pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either,
     let rv = (reserve.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
     d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "reserve", None);
     d.fund(p.funds, &p.change_to);
-    d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+    // (Review IR19-2: a part of the side behind pays the side in the position its margin on the cut units, the
+    // statement's second entry, at the one before the last.)
+    match c.outs.list().get(1).filter(|_| ma.whole) {
+        Some(o) => {
+            d.last(o.value, &o.to, "the side in the position's margin on the cut units", &p.change_to);
+            d.payout(ma.to_stater, &c.stater_key, "the stater's amount and bond");
+        }
+        None => {
+            d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+        }
+    }
     d.finish()
 }
 

@@ -6,14 +6,23 @@
 //! receiving one where both are behind): every reserve behind takes the piece out at the new entry, as a payer takes a
 //! leg out, and the mark's test counts the leg's floor at n - u units.
 //!
+//! Where the stater is behind and the other side in the position (cell b), the part pays that side its margin on the
+//! cut units at the apply (review IR19-2): of its margin after the part's gain, m, it keeps `cut_scaled(m, n, u)` and
+//! the rest, where 0.1 KAS or more, is the mark's second entry (flag 1, to its key; the position, flag 3, holding that
+//! much less), paid at the output before the stater's; the reserves are not touched by it. Cells (a) and (c) pay nobody
+//! else. A part's piece has a least (review IR19-3): `u * 10,000 >= n g` and worth 0.2 KAS at the price stated;
+//! `KpfBiStateBehind` refuses a part below it.
+//!
 //! - `cell_a_*`, `cell_b_*`, `cell_c_*`: each cell, either way round, applied, the reserves' numbers to the sompi, and a
 //!   part then a close telescoping against a close alone (at the part's price the same; at another price by exactly
-//!   what the cut units would have moved between the two prices; every row, basis and floor empty after).
+//!   what the cut units would have moved between the two prices; every row, basis and floor empty after), the side in
+//!   the position counted with what the part paid it.
 //! - `fee_legs_*`: the piece's fee's bound out of the floors and the basis of the reserve that pays the fee.
 //! - `every_line_a_sompi_off_is_refused`: the apply's and the companion's outputs and every number of the reserves they
 //!   write (held, basis, floors, the row's units, gross and entries) a sompi or a unit off.
-//! - `the_cuts_edges`: 0 (a mark), 1, n - 1 taken; n, more and below nothing refused by `KpfBiStateBehind`; a cut with
-//!   the root shown in place of the leg refused; the counter margins scaled up.
+//! - `the_cuts_edges`: 0 (a mark), the least cut (5,000,000 base units of a 10-unit leg) and n - 1 taken; a base unit
+//!   below the least, one base unit, n, more and below nothing refused by `KpfBiStateBehind`; a cut with the root shown in
+//!   place of the leg refused; the counter margins scaled up.
 //! - `a_lied_part_*`: a lied price answered WRONG with the committee's citation; the lied-part table of 3.4 run at the
 //!   engine (the part applied undisputed, what stays liquidated at the truth), never past a lied close.
 //! - `a_stater_below_its_line_*`: review IR16-1 on this form: a side in the position below its own line parts (or, the
@@ -58,13 +67,15 @@ const CLOCK: i64 = 500;
 const DAY: i64 = 1_000 * FEE_TICK;
 /// The project's budget of the engine's 244 stack items.
 const BUDGET: usize = 230;
-/// The four scripts' bytes after parts on this form (P2), and the deepest stack each asked over this file's runs.
-const STATE_LEN: usize = 3_994;
-const ANSWER_LEN: usize = 3_139;
-const APPLY_LEN: usize = 6_115;
+/// The four scripts' bytes after parts on this form (P2) and the part's payment and least (review IR19-2, IR19-3: the
+/// first three 3,994, 3,139 and 6,115 before them), and the deepest stack each asked over this file's runs (the
+/// statement's 118 and the end's 113 before them; the apply's and the companion's unchanged).
+const STATE_LEN: usize = 4_276;
+const ANSWER_LEN: usize = 3_281;
+const APPLY_LEN: usize = 6_163;
 const SETTLE_LEN: usize = 2_672;
-const STATE_STACK: usize = 118;
-const ANSWER_STACK: usize = 113;
+const STATE_STACK: usize = 120;
+const ANSWER_STACK: usize = 114;
 const APPLY_STACK: usize = 185;
 const SETTLE_STACK: usize = 153;
 
@@ -428,6 +439,10 @@ fn applied(w: &W, s: &Stated) -> After {
     assert_eq!(sg.tx.outputs[0].value as i64, ma.value, "the position holds what the model says");
     assert_eq!(sg.tx.outputs[2].value as i64, r.value as i64 + ma.moved, "the reserve's output moves by its side's gain");
     assert_eq!(paid_to(&sg, &s.st.s.stater_key), ma.to_stater, "the stater is paid its amount and its bond");
+    let kp = s.on.x.key_of(3 - q).unwrap();
+    if kp != s.st.s.stater_key {
+        assert_eq!(paid_to(&sg, &kp), if ma.whole { s.m.paid } else { 0 }, "the side in the position paid its margin on the cut units where the part applies (review IR19-2)");
+    }
     if ma.whole {
         assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &ma.position.hash()), "the position written is the model's");
         assert_eq!(ma.position.hash(), s.st.s.outs.list()[0].to, "the position the part names");
@@ -441,7 +456,8 @@ fn applied(w: &W, s: &Stated) -> After {
 
 /// `side` closes `pos` at `x` at `t0` by its own statement, applied; its note applied to the reserve it asks, and,
 /// where both are behind, the note of what that paid applied to the other: the reserves after, and what the side in the
-/// position was paid where one is.
+/// position was paid where one is (its due at the apply and what the note pays it; its bond back, where it closed, not
+/// counted).
 fn closed(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, x: i64, t0: i64) -> ([Option<OLive<Reserve>>; 2], i64) {
     let rs = sides(&pos.s, r);
     let who = w.who_of(&pos.s.x.key_of(side).unwrap());
@@ -461,6 +477,12 @@ fn closed(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, x: i64, 
     let f = coin(&w.f, w.k());
     let sa = ok("a close applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &f)).expect("applied"), &w.keys);
     let due = e.due.map(|d| d.1).unwrap_or(0);
+    let kp = pos.s.mark_sides().map(|(p, _)| (p, pos.s.x.key_of(p).unwrap()));
+    let mut got = 0;
+    if let Some((p, k)) = kp {
+        got = paid_to(&sa, &k) - if p == side { live.s.bond } else { 0 };
+        assert_eq!(got, due, "the side in the position paid its due at the apply");
+    }
     let note = find(w, &sa, &e.note.hash(), e.note, t0 as u64 + 700);
     let fees = pos.s.x.fees.clone();
     let name = eb::payer_of_fees(1, &fees);
@@ -468,6 +490,9 @@ fn closed(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, x: i64, 
     let f = coin(&w.f, w.k());
     let (b, a) = eb::apply_behind_fees(&w.lib, rs[i].as_ref().unwrap(), &note, &pos.s.x.legs, &fees, &w.script(name), w.payer(&w.f, &f)).expect("a note applied");
     let sg = ok("the note applied", &b, &w.keys);
+    if let Some((_, k)) = kp {
+        got += paid_to(&sg, &k);
+    }
     rs[i] = Some(find(w, &sg, &a.reserve.hash(), a.reserve, t0 as u64 + 710));
     if let Some((pn, _)) = a.payee_note {
         let live = find(w, &sg, &pn.hash(), pn, t0 as u64 + 710);
@@ -477,7 +502,7 @@ fn closed(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, x: i64, 
         let sg = ok("the payee's note applied", &b, &w.keys);
         rs[o] = Some(find(w, &sg, &a2.reserve.hash(), a2.reserve, t0 as u64 + 720));
     }
-    (rs, due)
+    (rs, got)
 }
 
 /// `held - owed >= F` (rebuild D, 4.1).
@@ -509,7 +534,7 @@ fn forged(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, amount: 
     let tk = PosWithdraw::of_cut(side, amount, rows, u);
     let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
     let (_, q) = p.mark_parties(side).expect("a mark's parties");
-    let m = on.mark_next_cut(side, amount, u, &tk.rows, held).unwrap_or(Marked { next: on.clone(), value: held, behind: q, gain: 0, amount, cut: u });
+    let m = on.mark_next_cut(side, amount, u, &tk.rows, held).unwrap_or(Marked { next: on.clone(), value: held, behind: q, gain: 0, amount, cut: u, paid: 0 });
     let outs = on.mark_outs(&m, &tk.rows[0].h);
     let asked = m.gain.max(0);
     let stater_key = p.x.key_of(side).unwrap();
@@ -541,7 +566,10 @@ type Made = (OLive<Either>, [Option<OLive<Reserve>>; 2]);
 /// that `make` builds; `closer`'s close alone at `xc` on another alike. Each reserve behind ends with no row, basis or
 /// floor in both, and holds in the first what the close alone leaves it, less what its side would have gained on the
 /// `u` cut units from `x` to `xc` (the leg's arithmetic, rounded down each): at the part's price the same, to the
-/// sompi. The part's apply, for the caller's checks.
+/// sompi. The side in the position, where one is, is paid over the part (its amount where it stated, its margin on the
+/// cut units where the side behind stated: review IR19-2) and the close what the close alone pays it, less what its side
+/// would have gained on the cut units from `x` to `xc` (the mirror of the reserve's). The part's apply, for the caller's
+/// checks.
 #[allow(clippy::too_many_arguments)]
 fn telescope(w: &W, make: &dyn Fn() -> Made, stater: i64, amount: i64, u: i64, x: i64, t0: i64, closer: i64, xc: i64) -> (Stated, After) {
     let (p1, r1) = make();
@@ -555,9 +583,9 @@ fn telescope(w: &W, make: &dyn Fn() -> Made, stater: i64, amount: i64, u: i64, x
         floors_kept(&x.s);
     }
     let after = refs(&af.r);
-    let (end1, _) = closed(w, &af.pos, &after.iter().collect::<Vec<_>>(), closer, xc, t0 + 2_700);
+    let (end1, got1) = closed(w, &af.pos, &after.iter().collect::<Vec<_>>(), closer, xc, t0 + 2_700);
     let v2 = refs(&r2);
-    let (end2, _) = closed(w, &p2, &v2.iter().collect::<Vec<_>>(), closer, xc, t0 + 2_700);
+    let (end2, got2) = closed(w, &p2, &v2.iter().collect::<Vec<_>>(), closer, xc, t0 + 2_700);
     // (A's whole gain over the two statements against the close alone's: by the price, the cut units' move from x to xc
     // as the leg's arithmetic rounds it; by the fee, the cut units' fee from t0 to the close, each statement rounding
     // up. The leg's own arithmetic, `mark_gain`, as the rows count it.)
@@ -577,6 +605,15 @@ fn telescope(w: &W, make: &dyn Fn() -> Made, stater: i64, amount: i64, u: i64, x
         emptied(&b.s);
         floors_kept(&a.s);
         assert_eq!(a.s.held - b.s.held, if side == SIDE_A { d } else { -d }, "side {side}'s reserve: a part then a close against a close alone ({u} units cut at {x}, closed at {xc})");
+    }
+    // The side in the position, where one is: what the part paid it (its amount where it stated; its margin on the cut
+    // units where the side behind stated, review IR19-2) and what the close paid it, against what the close alone paid.
+    if let Some((p, _)) = p1.s.mark_sides() {
+        let kp = p1.s.x.key_of(p).unwrap();
+        let at_part = paid_to(&af.sg, &kp) - if p == stater { s.st.s.bond } else { 0 };
+        assert_eq!(at_part, if p == stater { s.m.amount } else { s.m.paid }, "what the part paid the side in the position");
+        assert_eq!(at_part + got1 - got2, if p == SIDE_A { d } else { -d }, "side {p} in the position: the part and the close against a close alone");
+        println!("the side in the position: {at_part} at the part and {got1} at the close, against {got2} by a close alone");
     }
     println!("a part of {u} at {x} then a close at {xc} against a close alone: A's gain {d} sompi apart");
     (s, af)
@@ -645,9 +682,12 @@ fn cell_a_the_other_way_round_a_short_in_the_position_parts() {
 
 /// Cell (b): A long 10 at 10 in the position with 30 KAS, B short behind W (100 KAS). At 8 B parts 4 units: the position
 /// pays 20 out of A's margin into W; W takes the piece out at 8 (its row 10 to 6 units short, entries 80 to 48, basis -80
-/// + 20 + 32, floors 4 to 2.4). Then A closes at 7: W ends 4 poorer than after a close alone at 7 (the cut units' move
-/// from 8 to 7, which W, short, would have gained). And a side behind that lost parts too (B at 12: W pays A 20, then
-/// the cut), its own reserve's ask not staked (review IR17-1's class).
+/// + 20 + 32, floors 4 to 2.4); and the part pays A its margin on the cut units (review IR19-2): of A's 10 KAS after the
+/// 20 it lost, A keeps cut_scaled(10, 10, 4) = 6 and is paid 4 KAS at the apply (the mark's second entry, a flag-1
+/// payment to A's key; W not touched by it), the position holding 24 KAS less. Then A closes at 7: W ends 4 poorer than
+/// after a close alone at 7 (the cut units' move from 8 to 7, which W, short, would have gained), and A, over the part's
+/// 4 and its close, 4 richer. And a side behind that lost parts too (B at 12: W pays A 20, then the cut: of A's 50, 30
+/// kept and 20 paid to A), its own reserve's ask not staked (review IR17-1's class).
 #[test]
 fn cell_b_a_part_by_the_side_behind() {
     let w = world();
@@ -662,16 +702,22 @@ fn cell_b_a_part_by_the_side_behind() {
     assert!(pos.s.parted_by(SIDE_B, PAY_MIN, 4 * SC, x, T0, pos.value as i64, None).is_err(), "a side behind takes nothing out");
     let (s, af) = telescope(&w, &make, SIDE_B, 0, 4 * SC, x, T0, SIDE_A, 7 * P10 / 10);
     let before = s.r(SIDE_B).s;
-    assert_eq!((af.pos.s.x.a_margin, af.pos.s.x.legs[0].size, af.pos.value as i64), (10 * KAS, 6 * SC, pos.value as i64 - 20 * KAS), "A's margin paid 20 into W");
+    assert_eq!((s.m.paid, part_paid(10 * KAS, n, 4 * SC)), (4 * KAS, 4 * KAS), "A's margin on the cut units");
+    assert_eq!(s.st.s.outs.list().len(), 2, "the position (flag 3) and A's payment");
+    assert_eq!(s.st.s.outs.list()[1], Out { key: true, to: xk(&w.a), value: 4 * KAS }, "a flag-1 payment to A's key");
+    assert_eq!(paid_to(&af.sg, &xk(&w.a)), 4 * KAS, "A paid at the part's apply");
+    assert_eq!((af.pos.s.x.a_margin, af.pos.s.x.legs[0].size, af.pos.value as i64), (6 * KAS, 6 * SC, pos.value as i64 - 24 * KAS), "A's margin paid 20 into W and 4 to A");
     let r2 = &af.r(SIDE_B).s;
-    assert_eq!((r2.held, r2.basis, r2.rows[0].net, r2.rows[0].gross, r2.rows[0].entered, r2.floors()), (before.held + 20 * KAS, before.basis + 20 * KAS + 32 * KAS, -6 * SC, 6 * SC, 48 * KAS, 24 * KAS / 10));
-    // A side behind that lost: B at 12 cuts 4; its own reserve pays A 20; A's margin 50.
+    assert_eq!((r2.held, r2.basis, r2.rows[0].net, r2.rows[0].gross, r2.rows[0].entered, r2.floors()), (before.held + 20 * KAS, before.basis + 20 * KAS + 32 * KAS, -6 * SC, 6 * SC, 48 * KAS, 24 * KAS / 10), "W: not touched by A's payment");
+    // A side behind that lost: B at 12 cuts 4; its own reserve pays A 20; of A's 50, 30 kept and 20 paid to A.
     let (pos, rs) = make();
     let s = part(&w, &pos, &[rs[1].as_ref().unwrap()], SIDE_B, 0, 4 * SC, 12 * P10 / 10, T0);
     assert_eq!(s.st.s.bond, pos.s.bond_of_end(KIND_POSITION_WITHDRAW, SIDE_B, SIDE_B, 20 * KAS, &xk(&w.b)), "its own reserve's ask is not staked (review IR17-1's class)");
+    assert_eq!(s.m.paid, 20 * KAS, "50 less cut_scaled(50, 10, 4) = 30");
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
-    assert_eq!((af.pos.s.x.a_margin, af.pos.s.x.legs[0].size), (50 * KAS, 6 * SC));
+    assert_eq!((af.pos.s.x.a_margin, af.pos.s.x.legs[0].size, af.pos.value as i64), (30 * KAS, 6 * SC, pos.value as i64), "W's 20 in, A's 20 out");
+    assert_eq!(paid_to(&af.sg, &xk(&w.a)), 20 * KAS);
     floors_kept(&af.r(SIDE_B).s);
 }
 
@@ -720,7 +766,8 @@ fn cell_c_both_behind_parts() {
 /// Fee legs with one side behind (cells a and b): R behind B pays the fee the short pays (k -5,000), A long in the
 /// position parts 4 at 12 ten days on (A's gain 20 and 5 of fee: R pays 25); R's floors lose the piece's 5 % and its
 /// bound (6 KAS), its basis the piece's notional and its bound. B behind W paid the fee the long pays (k 5,000): B parts
-/// at 8 (its gain 20 and 5 of fee from A's margin); W pays no fee, no bound moves.
+/// at 8 (its gain 20 and 5 of fee from A's margin); W pays no fee, no bound moves; A, in the position, is paid its margin
+/// on the cut units at the apply (review IR19-2): of its 40 less 25, 15, it keeps cut_scaled(15, 10, 4) = 9 and is paid 6.
 #[test]
 fn fee_legs_with_one_side_behind() {
     let w = world();
@@ -745,8 +792,10 @@ fn fee_legs_with_one_side_behind() {
     let (pos, r) = facing(&w, Some(5_000), &r0, &w.b, 0, &w.a, 1, 40 * KAS, n, P10);
     let s = part(&w, &pos, &[&r.r], SIDE_B, 0, 4 * SC, 8 * P10 / 10, t10);
     let before = s.r(SIDE_B).s;
+    assert_eq!(s.m.paid, 6 * KAS, "A's margin on the cut units");
     let af = applied(&w, &s);
     assert!(af.ma.whole, "{:?}", af.ma.why);
+    assert_eq!((af.pos.s.x.a_margin, paid_to(&af.sg, &xk(&w.a)), af.pos.value as i64), (9 * KAS, 6 * KAS, pos.value as i64 - 25 * KAS - 6 * KAS), "A keeps 9, paid 6");
     let r2 = &af.r(SIDE_B).s;
     assert_eq!((r2.held, r2.floors()), (before.held + 25 * KAS, 24 * KAS / 10), "W paid the fee: no bound");
     floors_kept(r2);
@@ -822,18 +871,26 @@ fn every_line_a_sompi_off_is_refused() {
 
 // ---------------------------------------------------------------- the cut's edges
 
-/// The cut's edges: 1 and n - 1 stated and applied; n (a close), n + 1 and -1 refused by `KpfBiStateBehind`; a cut
-/// whose form shows the root in place of the leg refused; the counter margins scaled up (A's 7 KAS of 10 units cut by 3
-/// of them: 4.9 exactly; cut by 1 base unit: a sompi less only where the product rounds).
+/// The cut's edges: the least cut and n - 1 stated and applied; a base unit below the least, one base unit, n (a close),
+/// n + 1 and -1 refused by `KpfBiStateBehind`; a cut whose form shows the root in place of the leg refused; the counter
+/// margins scaled up (A's 7 KAS of 10 units cut by 3 of them: 4.9 exactly; cut by 1 base unit: a sompi less only where
+/// the product rounds).
+///
+/// The least (review IR19-3), as a mark has a least gain: `u * 10,000 >= n g`, of a 10-unit leg at the tolerance of
+/// 50 bp 5,000,000 base units (0.05 of a unit), worth 0.6 KAS at 12, above the least worth of a piece, 0.2 KAS.
+/// A parts here, in the position (cell a): nothing is paid to B, behind.
 #[test]
 fn the_cuts_edges() {
     let w = world();
     let n = 10 * SC;
     let x = 12 * P10 / 10;
-    for u in [1, n - 1] {
+    let least = n * terms().g_bps / 10_000;
+    assert_eq!((least, worth(least, x, SC)), (5_000_000, 60_000_000), "the least cut, and its piece's worth at 12");
+    for u in [least, n - 1] {
         let r0 = open(&w, &w.b, 100 * KAS);
         let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
         let s = part(&w, &pos, &[&r.r], SIDE_A, 0, u, x, T0);
+        assert_eq!((s.m.paid, s.st.s.outs.list().len()), (0, 1), "{u}: a part by the side in the position pays nobody else: the one output");
         let af = applied(&w, &s);
         assert!(af.ma.whole, "{u}: {:?}", af.ma.why);
         assert_eq!(af.pos.s.x.legs[0].size, n - u);
@@ -843,6 +900,17 @@ fn the_cuts_edges() {
     }
     let r0 = open(&w, &w.b, 100 * KAS);
     let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    // Below the least: refused by the model; stated as the builder writes a part (R shown: it asks R 20, beyond what the
+    // position holds), refused by `KpfBiStateBehind` for the least alone, the least itself taken.
+    for u in [least - 1, 1] {
+        let e = pos.s.parted_by(SIDE_A, 0, u, x, T0, pos.value as i64, Some(&r.r.s)).expect_err("below the least");
+        assert!(e.to_string().contains("IR19-3"), "{u}: {e}");
+        let rows = pos.s.x.trace_without_at(&[x], 0, T0);
+        let (b, _) = forged(&w, &pos, &[&r.r], SIDE_A, 0, u, rows, T0, true);
+        refused(&format!("KpfBiStateBehind of a cut of {u} of {n}, below the least"), &b, &w.keys);
+    }
+    let rows = pos.s.x.trace_without_at(&[x], 0, T0);
+    ok("the least, forged alike", &forged(&w, &pos, &[&r.r], SIDE_A, 0, least, rows, T0, true).0, &w.keys);
     for u in [n, n + 1, -1] {
         assert!(pos.s.parted_by(SIDE_A, 0, u, x, T0, pos.value as i64, None).is_err(), "the model states no part of {u}");
         let rows = pos.s.x.trace_without_at(&[x], 0, T0);

@@ -105,7 +105,10 @@ contract KpfResWithdrawBilateral(int init_version) {
         // leg's above nothing and a short's below, and the bounds of the fees
         // it pays. To it each row adds its short units worth at the market's
         // limit, half of its gross less its net. The ledger's sum of gross
-        // units is the rows', so no unit is counted elsewhere.
+        // units is the rows', so no unit is counted elsewhere. Where no row
+        // keeps a unit, it keeps nothing of its basis: owing nothing, it is
+        // then the sompi a short leg's notional rounded up left there, which
+        // nobody is owed (review IR19-4).
         byte[] rw = byte[](rows);
         int keep = int(byte[8](mv.slice(121, 129)));
         int gs = 0;
@@ -124,7 +127,7 @@ contract KpfResWithdrawBilateral(int init_version) {
             }
         }
         require(int(byte[8](gb.slice(1, 9))) == gs);
-        if (keep < 0) { keep = 0; }
+        if (keep < 0 || gs == 0) { keep = 0; }
 
         // The amount. It is above nothing, and the reserve holds what it keeps
         // and its floors after it.
