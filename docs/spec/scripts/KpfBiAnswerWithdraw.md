@@ -62,3 +62,19 @@ what stays: a lied part is so held to the gain at the other side's line, docs/DE
 where it is something (a part may take nothing out).
 
 **Sizes.** 2,820 bytes compiled (2,273 before). The most stack a run asked: 120 of 244 (`auditP1_part.rs`).
+
+## The stater not below its own line (review IR16-1; docs/DESIGN-PORTS-LIVE.md, "As built, the corrections of review IR16")
+
+**A withdrawal whose stater stands below its own line is wrong**: the stater's due at the prices stated below its
+maintenance of the whole leg's notional at the rate less the tolerance, rounded up, with what it keeps whole less what
+the pot (where it is A) or A's margin (where it is B) could not pay it: the liquidation's own test of that side
+(`KpfBiAnswerClose`), the mirror of the other side's. Such a side is the other side's to liquidate. A plain withdrawal
+of it was wrong already (its floor, held to its due, asks a payment it does not have); a part, which may take nothing
+out, was not: with nothing out, `due - 0 < floor` is never true once the floor is held to the due, so a side below its
+line cut itself out of its liquidation and held the position from it with a right statement. What could not be paid it
+is `0 - pot - cut`, `cut` the other side's; the two tests share one `if` (a variable reassigned inside an `if` costs
+the bindings above it: two `if`s were 59 bytes more). `position withdraw` and `position exit --units` refuse it before
+anything is signed.
+
+**Sizes.** 2,894 bytes compiled (2,820 before; +74, of which the clamp of what it keeps whole is 35). The most stack a
+run asked: 121 of 244 (`auditP1_part.rs`, `auditIR16_part.rs`; 120 before).

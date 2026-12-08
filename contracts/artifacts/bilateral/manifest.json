@@ -31,10 +31,10 @@
     },
     "KpfBiAnswerWithdraw": {
       "artifact": "KpfBiAnswerWithdraw.json",
-      "artifact_sha256": "1b519a0c2c5c1c157ab881b67be00e0cb8dfe536cd040639e9599afca3441e61",
-      "script_len": 2820,
+      "artifact_sha256": "289daca17aa4d6af3a52e62c7de7388cc8122ac3cdd526d4aef787b168b0df20",
+      "script_len": 2894,
       "source": "contracts/KpfBiAnswerWithdraw.sil",
-      "source_sha256": "57745a791577c97bb51af06137ca2dbabf7a631f55d8be25a56460117b01425e"
+      "source_sha256": "377aa9594c40d6958f95069cb146b56d58d73a1163b3380bb730f37a6b2ffe3e"
     },
     "KpfBiCloseBoth": {
       "artifact": "KpfBiCloseBoth.json",

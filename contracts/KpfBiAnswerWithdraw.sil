@@ -4,8 +4,10 @@ pragma silverscript ^0.1.0;
 // bilateral position, the end of the trace. The end is right when the position
 // has a leg a row and holds its pot, the last row's chain is its legs', the
 // stater is the side's key, the amount is a payment, no margin falls below
-// zero, the side keeps its floor, the other side is not left to be liquidated,
-// and `outs` is exactly the position after the withdrawal and the amount to the
+// zero, the side keeps its floor, neither side is below its maintenance less
+// the tolerance (not the other side, which the stater liquidates instead, nor
+// the stater, which is the other side's to liquidate: review IR16-1), and
+// `outs` is exactly the position after the withdrawal and the amount to the
 // stater. A part (docs/DESIGN-PORTS-LIVE.md, 3.3) cuts the one leg by u of its
 // n units: the side's floor is of the n - u units at the price stated, each
 // counter margin is scaled to (n - u) / n rounded up, the leg goes on with
@@ -340,7 +342,19 @@ contract KpfBiAnswerWithdraw(int init_version) {
         if (ox < 0) { ox = 0; }
         int lo = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) - int(byte[8](tb.slice(G_AT, G_AT + 8)));
         if (lo < 0) { lo = 0; }
-        if (pot - due < (ow / BPS) * lo + ((ow % BPS) * lo + BPS - 1) / BPS + ox) { ok = 0; }
+
+        // The stater (review IR16-1). A side below its own maintenance less
+        // the tolerance on the whole leg at the prices stated is the other
+        // side's to liquidate, and its withdrawal is wrong: a part, which may
+        // take nothing out, too. What it keeps whole is less what the pot
+        // (where it is A) or A's margin (where it is B) could not pay it, as a
+        // liquidation counts it: what could not be paid it is 0 - pot - cut
+        // (the other side's `cut` above), taken off `extra` where it is
+        // something.
+        int sx = extra + pot + cut;
+        if (sx > extra) { sx = extra; }
+        if (sx < 0) { sx = 0; }
+        if (pot - due < (ow / BPS) * lo + ((ow % BPS) * lo + BPS - 1) / BPS + ox || due < (worth / BPS) * lo + ((worth % BPS) * lo + BPS - 1) / BPS + sx) { ok = 0; }
 
         // The outputs. `outs` is exactly the position with the entry at the
         // price stated and those margins, the rest of it as it is bound, the

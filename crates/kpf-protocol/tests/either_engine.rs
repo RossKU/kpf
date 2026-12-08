@@ -1096,24 +1096,27 @@ const EITHER_MANIFEST: &str = "e8e6fec512bcf593d845df51d0abf6dccfbe29a8ec9acca04
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
 // registry's (189f5931); the genesis's size and storage mass do not. Merged with the corrections of review IR15, all
-// 124, the genesis's id and the registry's move again.)
-const LIB_94: &str = "345d8b6eeb7b9adfbf1c7a6cdc2206d3bbd83c54dc0cd1f93eb5a8c79c083cb7";
-const LIB_124: &str = "fc4e643ec407aa9c43345c848398f504878b14a80b167ef802bb146396baa579";
-const LIB_GENESIS_BEFORE: &str = "7f9088bc27c8034db3f985397e384d6de70c8db2d98cd6c1f495337781ef9f48";
+// 124, the genesis's id and the registry's move again. The corrections of review IR16 (KpfBiAnswerWithdraw) move the
+// first 94 (they were 345d8b6e), all 124 (fc4e643e), the genesis's id (7f9088bc) and the registry's (40d6f3d3).)
+const LIB_94: &str = "a73f26a56f213020531cca64d55c06a809d591bec0b7909691654ce7fb6921f7";
+const LIB_124: &str = "dcbabd08cd220324ce1fafc1ff49b2d30d26d357dc1bf88e7f77b4130bfe8bf9";
+const LIB_GENESIS_BEFORE: &str = "a061aee8bd36a6060c75293a430cde6db5caf1aeb41a4ec7d99adcac5866aec3";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 12_011;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 490_874;
-const REGISTRY_GENESIS_BEFORE: &str = "40d6f3d305fb015f39660ff5a1eb0100781584358c8743f2cf8cdf141bd6c4c4";
+const REGISTRY_GENESIS_BEFORE: &str = "b308a912ced567f93bded14241fecd5d8cb8f795b9190e3e02ecd379f8ecc956";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
 // registry's (d1696894); the genesis's size and storage mass, at 11 KAS and at the least copy of 7 KAS, do not.
-// Merged with the corrections of review IR15, all 59, the genesis's id and the registry's move again.)
-const LIB_29: &str = "6cc2d2f45576e93f4af83ebc3106ffcf41734d007833724f48cfcfd44fa830fe";
-const LIB_59: &str = "f64dab83bed4b6e59608c0229a5e5eb3bee6ac5b55968646a1eb50c712ddbde3";
-const LIB_GENESIS: &str = "0ae77c5f78bfa34b175a8dbe29fa2e03b826a70a5fc7cdbf0c07f04f760104b1";
+// Merged with the corrections of review IR15, all 59, the genesis's id and the registry's move again. The corrections of
+// review IR16 (KpfBiAnswerWithdraw) move the first 29 (they were 6cc2d2f4), all 59 (f64dab83), the genesis's id
+// (0ae77c5f) and the registry's (69bd4b49); the genesis's size and storage mass, at 11 KAS and at 7 KAS, do not.)
+const LIB_29: &str = "3bc45c9c8b7e99000550be9915605608417c1996ff35382bcbd186a10e8cce05";
+const LIB_59: &str = "b1a45cb224144879971f1210c02a635e7e50927e6c2337bd253ab570fb5b0109";
+const LIB_GENESIS: &str = "dbae7d208690d6b4412f9c40cb62f14f22ef438524b429c2fb37e1ec4795f891";
 const LIB_GENESIS_SIZE: u64 = 6_356;
 const LIB_GENESIS_STORAGE: u64 = 254_523;
-const REGISTRY_GENESIS: &str = "69bd4b49e7cb25f9ed0a98a2559821536c78dbe91d91bb278b2c4abcc4d25718";
+const REGISTRY_GENESIS: &str = "b15f41dcd65796e389087ec0a417d4b8cdfca78695cff73f632ca5a1f8dd06ca";
 /// The genesis at the tool's least copy, 7 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_356, 399_981);
 
@@ -1129,8 +1132,8 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
 // KpfBiAnswerPriceHoldingFee and KpfOfferPlaceBilateral. It was ab923f5b. With the corrections of review IR14,
 // KpfBiState and KpfBiAnswerClose: it was 8d182135. With parts on the 183 form, KpfBiState and KpfBiAnswerWithdraw:
-// it was 19ca2d98.)
-const BILATERAL_MANIFEST: &str = "89f8928bce0760b268ec0fe3b581be5c2adb1078b1e9f365075b2de5640e185d";
+// it was 19ca2d98. With the corrections of review IR16, KpfBiAnswerWithdraw: it was 89f8928b.)
+const BILATERAL_MANIFEST: &str = "d159e22c4b07fca96f25ee5402021361ea39fe0213a7b775fbeec2e29735a354";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
