@@ -138,6 +138,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    [--now] (--t0 DAA --price KAS | --prices X,Y | --feed-log FILE) [--reserve R] [--shade] [--force]
                    [--no-wait]   the default: your own close at the last grid time (`position close` of the form);
                    coins about 75 s after its time, its bond held meanwhile
+                   --units N [--amount KAS | --leave KAS] (--t0 DAA --price KAS | --feed-log FILE) [--force]
+                   [--no-wait]   a PART of your side (docs/DESIGN-PORTS-LIVE.md 3.3): your own withdrawal that also
+                   cuts the one leg by N units (`position withdraw --cut N`), both margins in the position (183)
+                   alone; told before it is signed what is taken out (all above your floor on what stays unless
+                   --amount, which may be 0), that floor, and that it ends both sides' tickets (your own operation
+                   takes priority; each loop places its own again). A side behind a reserve: not built (P2)
                    [--stop X] [--take Y] [--after DAA | --anyone] [--fee KAS] [--ticket-coins KAS] [--dir DIR]
                    [--replace] [--ticket FILE]
                    [--anchor FILE --registry R-tx.json | --registry-unchecked] [--script FILE] [--force]   a TICKET
@@ -180,9 +186,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    --at PRICE [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS] [--small]
                    [--committee FILE] [--judge-stake FILE]   a sale at a limit: the side offered (`offer place`);
                    refused for a side behind a reserve (an exit is a close)
-  position withdraw --position FILE --side a|b [--amount KAS | --leave KAS] (--t0 DAA --price KAS | --feed-log FILE)
-                   [--force]   the side's key states that it withdraws a gain above its withdrawal floor (0.1 KAS
-                   at the least); refused before the side cooldown
+  position withdraw --position FILE --side a|b [--amount KAS | --leave KAS] [--cut UNITS] (--t0 DAA --price KAS |
+                   --feed-log FILE) [--force]   the side's key states that it withdraws a gain above its withdrawal
+                   floor (0.1 KAS at the least); refused before the side cooldown. With --cut, a part
+                   (docs/DESIGN-PORTS-LIVE.md 3.3): the one leg cut by UNITS (1 to all less one), entered again at
+                   the price, both counter margins scaled to what stays; the amount nothing (--amount 0) or up to
+                   what is above the side's floor on what stays; it ends both sides' exit tickets
   position close   --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--force]   the side's key
                    closes the position alone at the price stated; each side is paid its due once it is applied
   position liquidate --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--force]   the OTHER
@@ -1794,6 +1803,11 @@ fn show_stated(on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: Option<
     let stater = stater_of(st.kind, tk.side);
     println!("{} on side {}, stated by side {} at the price {} KAS of DAA {}; bond {} KAS", kind_word(st.kind), side_word(tk.side), side_word(stater), tk.rows.last().map(|r| fmt_kas(r.a as i128)).unwrap_or_default(), st.t0, fmt_kas(st.bond as i128));
     println!("side {}'s cooldown is written into the position it binds: it states nothing of a time before DAA {}, whatever becomes of this statement (docs/DESIGN-BILATERAL-STEP2.md 10, U2)", side_word(stater), on.time_of(stater).unwrap_or(0));
+    if st.kind == KIND_POSITION_WITHDRAW && tk.cut() != 0 {
+        if let Some(l) = on.legs.first() {
+            println!("a part: the leg is cut by {} of its {} units, {} stay (docs/DESIGN-PORTS-LIVE.md 3.3)", fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_units((l.size - tk.cut()) as i128, l.scale as i128));
+        }
+    }
     for (i, o) in st.outs.list().iter().enumerate() {
         if o.key {
             println!("  entry {i}: {} KAS to {}", fmt_kas(o.value as i128), if o.to == on.a_key { "A" } else if o.to == on.b_key { "B" } else { "another key" });
@@ -1806,14 +1820,65 @@ fn show_stated(on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: Option<
     }
 }
 
+/// The units `--cut` says of a part (docs/DESIGN-PORTS-LIVE.md, 3.3), 0 where it is not said: of `position withdraw` alone,
+/// of the position's one leg (with no holding fee), 1 to n - 1 of its n units, read as `--units` of an order (decimal units
+/// of the market's scale, or base units with the suffix `s`).
+pub(crate) fn part_units(a: &Args, kind: i64, x: &Bilateral) -> R<i64> {
+    if !a.has("cut") {
+        return Ok(0);
+    }
+    if kind != KIND_POSITION_WITHDRAW {
+        return Err("--cut is of `position withdraw` (a part: `position exit --units N`)".into());
+    }
+    let Some(l) = x.legs.first() else { return Err("the position has no leg".into()) };
+    let u = parse_amount(a.need("cut")?, l.scale).map_err(|m| format!("--cut: {m}"))?;
+    if x.legs.len() != 1 || x.has_fee() {
+        return Err(format!("REFUSED: a part cuts the one leg of a position of one leg with no holding fee (docs/DESIGN-PORTS-LIVE.md, 3.3); this one has {} leg(s){}: close it whole (`position exit --now`), or net its legs first. Nothing is sent", x.legs.len(), if x.has_fee() { " with a holding fee" } else { "" }));
+    }
+    if u >= l.size {
+        return Err(format!("REFUSED: a cut of all the leg's {} units is a close: `position exit --now`. Nothing is sent", fmt_units(l.size as i128, l.scale as i128)));
+    }
+    if u <= 0 {
+        return Err("REFUSED: --cut is 1 unit (in base units) to all the leg's units less one. Nothing is sent".into());
+    }
+    if l.dir != LONG && l.dir != SHORT {
+        return Err("REFUSED: a part cuts a futures leg. Nothing is sent".into());
+    }
+    Ok(u)
+}
+
+/// Which exit tickets a withdrawal of `side` (a part where `part`) ends, and why (docs/DESIGN-EXIT-ONE.md 2.2; the founder's
+/// decision: the user's own operations take priority over its tickets): told before it is signed.
+pub(crate) fn tickets_ended(side: i64, part: bool) -> String {
+    let (me, other) = (side_word(side), side_word(3 - side));
+    let what = if part { "a part" } else { "a withdrawal" };
+    format!("TICKETS: {what} ends both sides' exit tickets on this position once it is stated and applied: side {me}'s own (its time is written and the position's fixed part changes{}, so a ticket's binding, the fixed part and the side's time, no longer fits: your own operation takes priority over your ticket) and side {other}'s (its time is raised and the fixed part changes: docs/DESIGN-EXIT-ONE.md 2.2 (D)); a standing offer of either side ends with them (its note binds the legs). Each side's loop places its own ticket again at the levels it keeps (`exits.json`) once the position after it is read; without a loop, place it again (`position exit --stop ... --take ...`)", if part { ": the leg is cut and entered again" } else { ": the legs are entered again" })
+}
+
+/// What a part tells before it is signed (docs/DESIGN-PORTS-LIVE.md, 3.3): the units cut and kept, what is taken out and
+/// the most, the floor on what stays, the counter margins scaled, the tickets it ends.
+fn part_told(x: &Bilateral, side: i64, u: i64, amount: i64, max: i64, prices: &[i64], t0: i64) {
+    let l = &x.legs[0];
+    let units = |v: i64| fmt_units(v as i128, l.scale as i128);
+    let rows = x.trace_at(prices, t0);
+    let floor = rows.last().map(|r| x.floor_cut(side, r, u)).unwrap_or(0);
+    let (ca, cb) = x.cut_asks(u);
+    println!("A PART (docs/DESIGN-PORTS-LIVE.md 3.3): side {} cuts the leg by {} of its {} units at {} KAS; {} units stay, entered again at that price, and each side's gain to it is settled in its margin. The cut units leave at the new entry: they move no coin of their own", side_word(side), units(u), units(l.size), fmt_kas(prices[0] as i128), units(l.size - u));
+    println!("side {} takes out {} (the most with this cut: {} KAS); its floor on what stays: {} KAS (the maintenance and the tolerance of what stays at the price, or the counter margin side {} asked of it scaled to what stays, where that is more)", side_word(side), if amount == 0 { "nothing: the position is the statement's one entry".to_string() } else { format!("{} KAS", fmt_kas(amount as i128)) }, fmt_kas(max as i128), fmt_kas(floor as i128), side_word(3 - side));
+    println!("the counter margins scale to what stays, rounded up: A's ask (B keeps) {} to {} KAS, B's ask (A keeps) {} to {} KAS", fmt_kas(x.a_counter_margin as i128), fmt_kas(ca as i128), fmt_kas(x.b_counter_margin as i128), fmt_kas(cb as i128));
+    println!("{}", tickets_ended(side, true));
+}
+
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
 /// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "leave", "price", "t0", "script", "force", "no-wait"])?;
+    let net = opts(a, &["position", "side", "amount", "leave", "cut", "price", "t0", "script", "force", "no-wait"])?;
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     one_market_log(a, &x)?;
     let side = side_of(a.need("side")?)?;
+    // (A part, docs/DESIGN-PORTS-LIVE.md 3.3: `--cut UNITS` of the position's one leg, 1 to n - 1, as `--units` of an order.)
+    let cut = part_units(a, kind, &x)?;
     let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
     // (The feed's reading a typed price is held to: of the statement's grid time, where its time is the feed's; of
     // the last reading, where `--t0` is said.)
@@ -1843,10 +1908,20 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let pos = live(&l, x.clone());
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, st, tk) = match kind {
+        KIND_POSITION_WITHDRAW if cut != 0 => {
+            let max = x.take_max_cut_at(side, &prices, t0, cut);
+            let amount = if a.has("amount") { price(a, "amount")? } else { (max - if a.has("leave") { price(a, "leave")? } else { 0 }).max(0) };
+            part_told(&x, side, cut, amount, max, &prices, t0);
+            if amount > max {
+                return Err(format!("REFUSED: side {} takes out at most {} KAS with this cut at {} KAS (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), fmt_kas(amount as i128)));
+            }
+            tb::bilateral_part(&l.lib, &pos, &script, side, amount, cut, &prices, t0, pay).map_err(e)?
+        }
         KIND_POSITION_WITHDRAW => {
             let max = x.take_max_at(side, &prices, t0);
             let amount = if a.has("amount") { price(a, "amount")? } else { (max - if a.has("leave") { price(a, "leave")? } else { 0 }).max(0) };
             println!("side {} withdraws {} KAS (the most it withdraws at {} KAS: {} KAS)", side_word(side), fmt_kas(amount as i128), fmt_kas(p as i128), fmt_kas(max as i128));
+            println!("{}", tickets_ended(side, false));
             tb::bilateral_withdraw(&l.lib, &pos, &script, side, amount, &prices, t0, pay).map_err(e)?
         }
         _ => {
@@ -2056,9 +2131,12 @@ pub fn apply_cmd(a: &Args) -> R<()> {
     let mut made = vec![Made2::Script(1, "KpfStmtApply")];
     let first = st.outs.list()[0];
     if !first.key {
-        match on.took_at(tk.side, tk.amount, &tk.rows, st.t0).filter(|x| x.hash() == first.to) {
+        match on.after_of(&tk, st.t0).filter(|x| x.hash() == first.to) {
             Some(after) => {
                 println!("applied as stated: the position goes on (A {} KAS, B {} KAS), {} KAS to the stater; its bond of {} KAS back", fmt_kas(after.a_margin as i128), fmt_kas(after.b_margin as i128), fmt_kas(tk.amount as i128), fmt_kas(st.bond as i128));
+                if tk.cut() != 0 {
+                    println!("a part: the leg goes on with {} units from {} KAS; the counter margins {} and {} KAS; both sides' tickets on it are ended (each loop places its own again)", fmt_units(after.legs[0].size as i128, after.legs[0].scale as i128), fmt_kas(after.legs[0].entry as i128), fmt_kas(after.a_counter_margin as i128), fmt_kas(after.b_counter_margin as i128));
+                }
                 made.insert(0, Made2::Obj(0, BilateralObj::Position(after), None));
             }
             None => println!("WARNING: the statement writes a state that is no withdrawal of this position the tool reads: applied as stated, and no file is written of it"),

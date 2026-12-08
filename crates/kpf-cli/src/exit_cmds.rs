@@ -8,7 +8,9 @@
 //!   user's own coins (1 KAS by default: review IR14-5); `--cancel` and `--replace` of it;
 //! - `--ask-counterparty`: a close by both written partly signed for the counterparty, each rebuild first spending the
 //!   previous partial's coin (review IR12-7);
-//! - `--at PRICE`: the side offered at a limit (`offer place`), for a side in the position alone.
+//! - `--at PRICE`: the side offered at a limit (`offer place`), for a side in the position alone;
+//! - `--units N`: a part (docs/DESIGN-PORTS-LIVE.md 3.3), the side's own withdrawal that also cuts its one leg by N units
+//!   (`position withdraw --cut N`), on the 183 form alone.
 //!
 //! - `--execute --ticket T`: a ticket executed by whoever sends it (an Executor, the counterparty, the user's own loop):
 //!   the side's close through the note, at a price past a level by half the tolerance or at or after its time.
@@ -47,10 +49,14 @@ use crate::tcmds::N;
 pub(crate) const FLAGS: &[&str] = &[
     "position", "side", "now", "stop", "take", "after", "anyone", "fee", "ticket-coins", "ask-counterparty", "pay-bps", "previous", "at", "cancel", "replace", "ticket", "dir", "price", "prices", "t0", "script", "force", "no-wait",
     "reserve", "shade", "anchor", "registry", "registry-unchecked", "gift", "to", "expiry", "days", "offer-coins", "small", "committee", "judge-stake", "execute",
+    "units", "amount", "leave",
 ];
 
 /// The flags of a ticket executed.
 const EXECUTE: &[&str] = &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve"];
+
+/// The flags of a part (`position withdraw --cut` of the 183 form).
+const PART: &[&str] = &["position", "side", "units", "amount", "leave", "price", "t0", "script", "force", "no-wait", "reserve"];
 
 /// The flags of the user's own close (`position close` of the form).
 const NOW: &[&str] = &["position", "side", "now", "price", "prices", "t0", "script", "force", "no-wait", "reserve", "shade"];
@@ -197,9 +203,13 @@ pub(crate) fn above_band(pos: &Pos, side: i64, p: i64) -> bool {
 pub(crate) fn exit_cmd(a: &Args) -> R<()> {
     let net = net_of(a)?;
     let ticket = ["stop", "take", "after", "anyone"].iter().any(|f| a.has(f));
-    let ways = [a.has("now"), a.has("ask-counterparty"), a.has("at"), ticket || a.has("replace"), a.has("cancel"), a.has("execute")];
+    let ways = [a.has("now"), a.has("ask-counterparty"), a.has("at"), ticket || a.has("replace"), a.has("cancel"), a.has("execute"), a.has("units")];
     if ways.iter().filter(|w| **w).count() > 1 {
-        return Err("one way out at a time: --now (your own close), a ticket (--stop, --take, --after, --anyone; --replace), --cancel, --ask-counterparty, --at or --execute".into());
+        return Err("one way out at a time: --now (your own close), a ticket (--stop, --take, --after, --anyone; --replace), --cancel, --ask-counterparty, --at, --execute or --units (a part)".into());
+    }
+    if a.has("units") {
+        way_only(a, "--units (a part)", PART)?;
+        return part_cmd(a, net);
     }
     if a.has("execute") {
         way_only(a, "--execute", EXECUTE)?;
@@ -256,6 +266,26 @@ fn now_cmd(a: &Args, net: Network) -> R<()> {
             crate::either_cmds::own_close(&b)
         }
     }
+}
+
+// ---------------------------------------------------------------- a part
+
+/// `position exit --units N`: a part (docs/DESIGN-PORTS-LIVE.md 3.3; the founder's decision of 8 December 2026, section 8,
+/// questions 2 and 3): the side's own withdrawal that also cuts its one leg by N units, `position withdraw --cut N` of the
+/// 183 form. A part of a position with a side behind a reserve (249 bytes) waits for P2.
+fn part_cmd(a: &Args, net: Network) -> R<()> {
+    let path = a.need("position")?;
+    let (_, pos) = position_at(path, &mut None, net)?;
+    if let Pos::Either(_) = pos {
+        return Err(format!("not built: a part of a position of {} (P2, on the 249 form, waits for the corrections of review IR15 to the marks' scripts: docs/DESIGN-PORTS-LIVE.md, \"As built, parts on the 183 form (P1)\"); close the side whole (`position exit --now`)", pos.word()));
+    }
+    println!("position exit: a part of side {} ({}): your own withdrawal that cuts your leg by {} units", a.get("side").unwrap_or("?"), pos.word(), a.get("units").unwrap_or("?"));
+    let mut b = a.clone();
+    let units = a.need("units")?.to_string();
+    b.unset("units");
+    b.set("cut", &units);
+    b.command = "position withdraw".into();
+    bc::state_cmd(&b, kpf_protocol::bilateral::KIND_POSITION_WITHDRAW)
 }
 
 // ---------------------------------------------------------------- a sale at a limit

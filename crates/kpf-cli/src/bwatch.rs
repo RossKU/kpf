@@ -3644,7 +3644,7 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
                 cands.push(BilateralObj::Position(on.voided(st, d)));
             }
             if let Some(tk) = PosWithdraw::read(said) {
-                if let Some(y) = on.took_at(tk.side, tk.amount, &tk.rows, st.t0) {
+                if let Some(y) = on.after_of(&tk, st.t0) {
                     cands.push(BilateralObj::Position(y));
                 }
             }
