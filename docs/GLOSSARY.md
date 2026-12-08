@@ -15,9 +15,10 @@ and one entrance serve them (`buy`, `sell`, `book` and `show`; `--reserve MY-RES
 own reserve, none is my side in the position; no `--fee-bps` is no fee: `DESIGN-SWITCHES.md`, Part A). They stand in
 one library and its registry: `library create --form bilateral` writes the 122 scripts (the 75 every library wrote
 first, the 19 of both margins in the position and the 28 of a switch a side) and a bilateral registry, which has no
-fee pool. A holding fee is built on both: on a bilateral position as `DESIGN-SWITCHES.md` B.9 (the orders of a fee
-book, matched by their twin; such a position is merged and netted), and on a position of 249 bytes (an order of a fee
-book; a reserve that pays a fee holds thirty days of it).
+fee pool. A holding fee is built on both, on **one book a market** (`DESIGN-ONE-BOOK.md`, 8 December 2026): every order
+carries its own fee number, what its side pays a day; the order that landed first rests and its number is the fee
+written (0: a position of no fee); a position with a fee is merged and netted, and a reserve that pays a fee holds
+thirty days of it. The fee books of `DESIGN-SWITCHES.md` B.2 (b) are no more.
 
 **The 171-byte family is legacy.** A position of 171 bytes (side A always in the position, side B always behind a
 reserve: the reserve-backed position), its reserve, ledger notes, IOUs, vault notes, bids and offers, calls,
@@ -127,14 +128,14 @@ position, as `KpfOfferPlaceBilateral`), `HoldingFee` and `Fee` (a holding fee), 
 (two to six legs), `OneLeg` and `Option`. The Map of `contracts/README.md` names every script once, with its size. The
 28 of the 249 form, by what they do:
 
-- **A reserve:** `KpfResOpenBilateral` (opens it through an anchor); `KpfResTakeLeg` and `KpfResTakeLegFee` (put a leg
-  and its floor into its ledger after its owner's order's rest and the reserve's quiet: an entry, an entry with a
-  holding fee; `KpfResTakeHandOver`, a hand-over into a newcomer's reserve, is retired by rebuild D);
+- **A reserve:** `KpfResOpenBilateral` (opens it through an anchor); `KpfResTakeLeg` (puts a leg, with a holding fee
+  or without, and its floor into its ledger after its owner's order's rest and the reserve's quiet; `KpfResTakeHandOver`, a hand-over into a newcomer's reserve, is retired by rebuild D);
   `KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral` and `KpfResApplyLeftFeeBilateral` (apply the ledger note of
   one leg, of several legs, of a leg with a holding fee; a note the reserve cannot pay calls it); `KpfResWithdrawBilateral`
   (its owner withdraws; `back`); `KpfResCallPayBilateral` (a claim of a called reserve is paid as due: its ask, or the level times its floor).
-- **Orders:** `KpfOrderPlaceBehind` (an order behind a reserve shows its terms whole), `KpfOrderCancelBehind`,
-  `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee` (the match of a fee book).
+- **Orders** (one book a market, `DESIGN-ONE-BOOK.md`): `KpfOrderPlace` (every order; one behind a reserve shows its
+  terms whole), `KpfOrderCancel`, `KpfOrderMatch` (two sides in the position) and `KpfOrderMatchBehind` (a side
+  behind, and the firm end of an order that names a reserve); each match writes the resting order's fee.
 - **Ends:** `KpfBiStateBehind` and `KpfBiStateLegsBehind` (state a liquidation or a close); `KpfBiAnswerCloseBehind` and
   `KpfBiAnswerCloseLegsBehind` (answer its end); `KpfBiAnswerPriceBehind`, `KpfBiAnswerPriceLegsBehind` and
   `KpfBiAnswerPriceHoldingFeeBehind` (answer a price); `KpfBiCloseBothBehind` and `KpfBiCloseBothLegsBehind` (close by
@@ -221,7 +222,8 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
 - **The one entrance** (`DESIGN-SWITCHES.md`, Part A, 3 December 2026): `--reserve FILE` on `buy` and `sell` is the
   first switch (none: a bilateral position); `--fee-bps N` the second, with one meaning wherever it is taken ("this
   side pays its counterparty N basis points of the entry's notional a day", two decimals, turned to a unit's fee and
-  rounded down once): on `buy`, `sell` and `order place`, with a reserve or without (an order of a fee book); on `leg
+  rounded down once): on `buy`, `sell` and `order place`, with a reserve or without (the order's fee number on the
+  market's one book: `DESIGN-ONE-BOOK.md`); on `leg
   open` and on `bid place` (in place of `--fee-max-a-unit`, turned at the bid's price; `--fee-a-unit KAS` the exact form
   there as on `leg open`) (legacy: both are of the 171-byte family, refused). `--rest` of a bilateral `buy` places what is left as the user's order at the limit.
   `book --form any`, the default, lists the live kinds (`--form reserve-backed` is legacy, refused); `--reserve FILE` may be given more than once. `executor run`

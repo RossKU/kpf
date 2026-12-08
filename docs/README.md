@@ -11,6 +11,9 @@ What the project is, in one page: [`../README.md`](../README.md). Where it is me
   lines say so), and its statements, price notes and fees stay live. The three kinds of position that stand are in
   [`../contracts/README.md`](../contracts/README.md), `DESIGN-BILATERAL*.md`, `DESIGN-RESERVE-EITHER-SIDE.md`
   (section 9), `DESIGN-RESERVE-SOUND.md` and `RESEARCH-RESERVE-EXPOSURE.md`.
+- [`DESIGN-ONE-BOOK.md`](DESIGN-ONE-BOOK.md): one book a market (8 December 2026): every order of a market, a side in
+  the position or behind a reserve, with a holding fee or without, of one form and crossing every other; the resting
+  order's fee is written. It replaces the fee books of `DESIGN-SWITCHES.md` B.2 (b).
 - [`../contracts/README.md`](../contracts/README.md): the scripts, what to audit, a map of every one.
 - [`DESIGN-COMMITTEE.md`](DESIGN-COMMITTEE.md): the committee that signs prices, and its known limits (7).
 - [`THREAT_MODEL.md`](THREAT_MODEL.md), [`TESTNET.md`](TESTNET.md) (a runbook), `LIVE-1.md` to `LIVE-31.md`
