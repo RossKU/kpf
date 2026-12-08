@@ -1,8 +1,9 @@
 # Design: marks on the live forms (7 December 2026)
 
 Status: a design by one protocol designer, at branch `par/mark` from `944c2ef`, written a second time after review
-IR11 (`docs/audit/REVIEW-IR11-mark-design.md`). The first writing was on paper; step 1 of the build order is built
-since, and where it and this page differ the code is the fact ("As built, step 1", at the end). `docs/PRINCIPLES.md`
+IR11 (`docs/audit/REVIEW-IR11-mark-design.md`). The first writing was on paper; steps 1 and 2 of the build order are
+built since, and where they and this page differ the code is the fact ("As built, step 1" and "As built, step 2: fee
+legs", at the end). `docs/PRINCIPLES.md`
 holds over this page. It answers the founder's decision of 7 December 2026 (three kinds of position; the 171-byte
 family's features ported to the live forms, marks first). The founder accepts the eight recommendations of section 9
 and the reviewer's agreement with them, with the reviewer's changes.
@@ -771,3 +772,162 @@ copies (`either_cli`, `indexer_cli`), and the least copy to 13 KAS (`bilateral_f
 `bilateral4_cli`, `auditIR10_cli`). The default run at the merge: 1,067 tests in 134 binaries, 1,066 passed and one
 failed, `auditIR10_cli`'s copy value of 12 KAS; moved to 13 KAS, that binary run again passes. The pinned artifacts
 match a fresh compile.
+
+## As built, step 2: fee legs
+
+Branch `par/mark2`, over `c58e041` (the corrections of review IR14). Step 2 of section 7: a mark of a leg with a holding
+fee (3.8), one side in the position and the other behind its own reserve, one leg; both signs of the fee (the side behind
+pays it, or is paid it), stated by the side in the position or by the side behind. Not built in it, refused at the
+statement and at the command line as before: several legs, both sides behind (cell c). Where this section and the
+design above differ, this section is the fact. No node was used.
+
+**Scripts** (compiled bytes, version 1; the deepest stack each asked at the engine, of the engine's 244 and the project's
+budget of 230; m, `auditM2_fee_mark.rs` and `auditM1_mark.rs`):
+
+| Script | Bytes before → after | 3.8's estimate, mine / four times | Stack before → after |
+|---|---|---|---|
+| `KpfBiStateBehind` | 3,531 → 3,523 (-8) | | 116 → 116 |
+| `KpfBiAnswerWithdrawBehind` | 2,589 → 2,538 (-51) | | 108 → 107 |
+| `KpfBiApplyWithdrawBehind` | 4,937 → 5,221 (+284) | +700 / +2,800 for the fee's statement and the apply's fee branch | 185 → 182 |
+
+In all +225 bytes, a third of the "mine" column. The apply's deepest stack fell by three though the script grew (the
+fee's arithmetic and the split of the move are in a block whose items leave the stack at its end; measured, not
+reasoned). The "before" stacks are those step 1 and review IR14 measured. **No split was needed** (3.9): the
+one-reserve apply with the fee branch asks 182 of the budget of 230.
+
+**The statement and the end.** Neither reads the fee: the row's gain holds the fee to `t0` and its second chain the
+leg at its new entry with its clock moved (`KpfBiAnswerRowHoldingFee`, 262-283), and both write the position after from
+that chain. Each now takes a position of one leg as its count says, with the flag of a holding fee or without
+(`count % 1000 == 1`, as `KpfBiAnswerCloseBehind` asks of a close), where it took the counts 1 and 1,001 alone. That
+test is shorter than the one it replaces: both scripts lost bytes.
+
+**The apply** (`KpfBiApplyWithdrawBehind.apply`). Its leg is shown whole, 111 bytes or 129 with its fee and its clock,
+and hashes to the position's root as before. It computes A's gain in two parts, as the row answer does: by the price
+(`quoteAt` at the entry and at the row's price) and by the fee (whole ticks of 864 DAA from the leg's clock to `t0`,
+1,000,000 at the most, the day's fee times the ticks over 1,000 rounded up, paid by A where A is long and the fee above
+nothing or short and the fee below). It is **whole** only where the row states their sum and its chain holds the leg at
+its new entry with its clock moved by the ticks counted. Then the reserve's side has its whole gain `gq` (the price's
+and the fee's) and its gain by the price `gp`:
+
+| Number of the reserve | Moves by | So |
+|---|---|---|
+| held, and its output's value | `gq` | the fee is coins alone |
+| basis | `gp` | the bound of thirty days stays in it; the equity (held less basis) moves by the fee alone |
+| the row's entries, `F` | the leg's new entry, as step 1 | the fee's bound stays in `F` |
+| free coins after (`free'`) | `held + gq - owed - F'` | the fee is counted |
+
+**The test of the other rows asks the price's move, not the fee** (said here first). Where the reserve pays coins
+(`gq` below nothing), it still holds free, after the mark, what every other row it keeps would ask at the same move of
+the price (`x × G / n` of 3.5, with `G` the reserve's loss by the price, nothing where it gains by the price). A fee
+is no move of the other rows: each leg of the reserve that pays a fee holds its own thirty days in `F`, and a fee to
+date under thirty days is what an immediate call would pay that leg from its floor at once. So a mark of the fee
+alone (the price as it entered) is paid wherever the reserve keeps its floors after it (`free' >= 0`); counting the
+fee as a move would refuse the settles of 3.8 on a reserve with other rows, the reserves that most need them.
+
+**The model** (`either.rs`): `mark_test_fee` (the test and the reserve after it of a leg with a fee; `mark_test` is it
+with none), `markable` and the statement's and the end's refusals of one leg whatever the flag, `mark_next` writing the
+leg's new clock (`HoldingFee::paid_to` at the time the stater's time written tells), `mark_applied` with the leg's fee
+and `t0`. The builder sends the leg's 129 bytes; the loop's reader of an apply rebuilds the reserve after it with the
+fee.
+
+**The tool.** `position withdraw` (the side in the position) and `position mark` (the side behind) of a fee leg: the
+reserve's test with the fee counted before anything is signed, the told line of a fee leg, and a line that says the
+fee to `t0`, who pays it, the whole ticks counted, the clock it moves to and, where the reserve pays it, that the
+thirty days it holds stay held. `statement apply` and `--give-back` as step 1's.
+
+**The loop's settle** (job `settle`, on by default in the participant's own loop, refused for a delegate, which holds no
+participant's key). On a watched position of one leg where a watched key holds the side in the position and the
+reserve behind the other side pays the leg's fee, once the fee's clock is 25 days old (`SETTLE_DAYS`; 864,000 DAA a
+day), the loop states that side's mark (`position withdraw`) at its feed's newest grid reading, moved against the stater
+by the spread a stater is held to (E5), from its own time on. Settle only (`--amount 0`) where the gain, the fee among
+it, is at least the least a settle takes; else it takes the gain out, 0.1 KAS at the least, where the end lets it
+(`settle_amount`). Its own loop applies the mark once it stood, as any of its marks. Where it cannot (no reading, a
+reading older than the max delay, the reserve not in the folder or not paying it now, no room above the floor), an
+alarm each round says so and names the DAA at which the fee owed passes the thirty days that reserve holds: close
+before then, where a close is paid its floor, those thirty days among it, at once. Nobody else's loop marks for it: a
+fee the side in the position pays is held by that side's margin and liquidation, not by a reserve.
+
+**Not as the design said, or said here first:**
+
+1. **The least of a settle and 3.8's 0.25 KAS.** 3.8's example, a settle of 0.25 KAS every 25 days of 1 bp a day on 100
+   KAS, is below the least a settle-only mark takes (question 5: the larger of 0.2 KAS and the tolerance of the
+   notional, 0.5 KAS there): `KpfBiAnswerWithdrawBehind` answers it WRONG. Built: the loop's settle takes such a gain
+   out to the side's key (a mark that takes something out has no least, 4.4); where the gain is below 0.1 KAS it takes
+   0.1 KAS out of the margin above the floor. No script changed for it (question 1 below). The loop states its price
+   moved against itself by the spread a stater is held to (E5), as its other statements: at a reading of 10 a long's
+   settle is at 9.988, its gain 0.25 of fee less 0.12, and it takes out 0.13 (the command-line test). That shade comes
+   back at the next mark or close, which starts from the price stated (4.4: at most one spread over any number of
+   marks).
+2. **The other rows' test** asks the price's move alone (above).
+3. **Bytes and stack** came in at a third of the "mine" column and below step 1's stack (above).
+4. **The give-back's shorter time** (step 1's note 2) serves the settle too: a settle the reserve gives back is stated
+   again from `t0 + 701` only where the tool's test then passes; otherwise the alarm.
+5. **Within a sompi a mark, measured**: three marks and a close of a fee leg at 1.37168 KAS a day paid 1 sompi of fee
+   more than a close alone (35,665,053 against 35,665,052), the price's part to the sompi.
+
+**Cell (c), measured for the next step.** A probe, not committed: the step-2 apply with the receiving reserve W shown
+beside R as cell (c) needs it (its terms, rows, ledger and moving part and its row; its object at the third place of
+`who`, its state checked, of a bilateral registry), held not called and to `free' >= 0` with the leg's floor at its
+new entry, and written again with its side's gain (its held, basis, row's entries and floors, its output built). Its
+deepest stack was counted by the compiler's own analysis, which walks every path: the entry padded with unused
+arguments until the compiler refuses it, the deepest being 245 less the padding. That count is the engine's: 185 for
+step 1's apply and 182 for step 2's, as the tests measure them.
+
+| The apply | Deepest stack (of 244; budget 230) | Over step 2's |
+|---|---|---|
+| step 2, one reserve | 182 | |
+| W shown and its state checked | 206 | +24 |
+| and W held not called and to `free' >= 0` | 224 | +42 |
+| and W written again (cell c whole) | refused by the compiler: 245 of 244 | +63 at the least |
+
+So **cell (c) does not fit one script**, even beyond the budget. The probe is a plain copy (W's parts copied into
+locals, its floor's numbers at the function's scope); blocks and fewer copies would save some items, but a one-script
+cell (c) would have to save fifteen at the least to come within the budget, with nothing left for the fee's branch.
+Step 3 builds the companion of 3.9 instead (`KpfResSettleBilateral`, the receiving reserve beside the apply, deciding
+by the state the main script writes: IR11-4), which leaves the apply near its 182.
+
+**The library and its pins** (`either_engine.rs`, from the fresh compile): the 249 manifest `910d967a…5055` to
+`7dcc212f…1c35`; all 124 `bf492e5c…ca22` to `5a39b195…c7f5`; the genesis of one copy each at 11 KAS `7d801bcf…c94f` to
+`f316101a…4f19`; the registry of four anchors `1b613621…b7f0` to `189f5931…7e30`. Unchanged: the first 94
+(`08bb50a4…cac1`: no script of it changed), the 183 manifest (`19ca2d98`), the default manifest (`a240b3ef`). The size
+pins of the three scripts move in `either_engine.rs` and `auditM1_mark.rs`. `kpf-artifacts check`: the pinned
+artifacts match a fresh compile.
+
+**The genesis** is 12,011 bytes and 490,874 grams of storage mass at 11 KAS a copy, as before (9,126 to spare): its
+outputs hold each script's hash, not its bytes, and no script was added. The tool's least copy stays 13 KAS
+(`bilateral_lib_copy_least`, 136 outputs). Nothing of the legacy scripts was touched.
+
+**Tests.** `crates/kpf-protocol/tests/auditM2_fee_mark.rs` (engine, 9): each direction of the fee applied (the reserve
+paying it or paid it, the side in the position or the side behind stating: the reserve's held by the whole gain, its
+basis by the price's, its floors by the entry with the bound kept, its equity by the fee alone, the leg's clock moved);
+fee marks telescoping within a sompi a mark and futures marks to the sompi, three marks and a close against a close
+alone; every line of the apply a sompi off refused (the three outputs, held, basis, floors, entries; the fee in the
+basis; the bound off the floors), and a row with the clock not moved or the fee left out given back, its whole path
+refused; a lied price answered WRONG with the committee's citation (`KpfBiAnswerPriceHoldingFeeBehind`), a row without
+its fee answered WRONG (`KpfBiAnswerRowHoldingFee`), a right end RIGHT; the reserve's free coins with the fee counted,
+exactly and a sompi short, and the other rows' test of the fee alone and of the same coins as a price's move; the
+settle every 25 days on 1 bp a day (each mark 0.25 KAS owed of the 0.3 held, 0.9 paid at 90 days, what a close alone
+owes, three times the bound without the settles); 4,000 random books of fee legs; sizes.
+`crates/kpf-cli/tests/auditM2_fee_mark_cli.rs` (command line, 4): `position withdraw` and `position mark` of a fee leg and `statement apply`;
+a fee mark given back after its grid step; the loop's settle (nothing at 24 days or without the job, an alarm without
+the reserve, the mark at 25 days taking the fee out, applied by its own loop); a delegate refused the job. Run with
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditM2_fee_mark` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditM2_fee_mark_cli`. The default run: 1,129 passed, 0
+failed (142 binaries; 1,116 in 140 at `c58e041`); the pinned artifacts match a fresh compile.
+
+**What the founder decides** (each built as recommended; the others are alternatives):
+
+1. **The loop's settle of a small fee takes the gain out** where it is below the least a settle-only mark takes (0.25
+   KAS a 25 days at 1 bp a day on 100 KAS, against a least of 0.5). Recommended: yes, as built: no script changes, the
+   coins go to the side's own key, and a mark that takes something out was never bound by the least. The alternative
+   waives the least for a leg whose fee's clock is 25 days old: the end would be shown the leg (about +60 bytes, a few
+   items of stack), and the side's coins would stay in its margin.
+2. **A fee is paid from free coins alone, and asks no "same move" of the reserve's other rows.** Recommended: yes, as
+   built: each other leg holds its own fee's thirty days in the floors. Counting the fee as a move would refuse the
+   settles on any reserve with other rows.
+3. **Job settle on by default** in the participant's own loop, at 25 of the thirty days. Recommended: yes; five days
+   to spare for a give-back, a dispute or a loop that was down.
+4. **Where the reserve cannot pay the settle, the side closes.** The loop alarms each round with the DAA the thirty days
+   run out; a close is paid its floor, those thirty days among it, at once. Recommended: yes; a mark never takes a floor.
+5. **Cell (c) next, with the companion of 3.9** (`KpfResSettleBilateral`). Recommended: yes; by the measure above one
+   script does not compile, and the companion leaves the apply's stack where it is.
