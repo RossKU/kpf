@@ -1,30 +1,37 @@
 pragma silverscript ^0.1.0;
 
-// KpfOrderPlace places an order for a bilateral position. The order enters a
-// bilateral registry through an anchor of its own tag, in its owner's name, and
-// holds its margin and a tip for whoever moves it. No price is read. The
-// order's state is blake2b of the tag 26 and:
-//   - the hash of its terms, its owner's key and its direction, 1 long, 2
-//     short, and 11 and 12 the same with the mark: the position it makes may be
-//     merged with others of the two keys across markets
-//   - left, the units it still takes, and its limit price
-//   - the margin and the tip for what is left
-//   - counterMargin, the counter margin it asks of the other side, and
-//     marginCap, the most counter margin its owner is held to, in basis points
-//     of the notional
-//   - minFill, the least a match takes of it, and expiry, the time from which
-//     anyone refunds it, zero for none
+// KpfOrderPlace places an order of a market's one book: a side in the
+// position, or a side behind a reserve of its owner, with a holding fee or
+// without. The order enters a bilateral registry through an anchor, in its
+// owner's name. No price is read. An order that names a reserve shows its
+// terms whole (201 bytes), so that anyone reads at once what it may be matched
+// at; another may show their hash alone (docs/RESEARCH-RESERVE-EXPOSURE.md).
+// The order's state is blake2b of the tag 32 and:
+//   - the hash of its terms, its owner's key and the reserve behind its side,
+//     32 zero bytes for a side in the position
+//   - its direction: 1 long and 2 short where the other side is in the
+//     position, 21 and 22 the same where the other side may be behind; 10
+//     more with the mark, which lets its position be merged across markets
+//   - left, its limit price, its margin and its tip
+//   - its counter margin, its margin cap, its min fill and its expiry
+//   - its fee: what its side pays the other a day, in hundredths of a basis
+//     point of the match's price a unit, below zero what it is paid. Resting,
+//     it is the fee the order asks; crossing, the most it pays
+// A side behind brings no margin. Its margin holds a least for each position
+// it may still enter.
 //
 // Entries:
-//   place(who, ageb, slotLen, tpl, owner, direction, left, price, margin, tip,
-//         counterMargin, marginCap, minFill, expiry, s)
+//   place(who, ageb, slotLen, tpl, owner, sid, direction, left, price, margin,
+//         tip, counterMargin, marginCap, minFill, expiry, fee, s)
 //       The owner signs (s). The anchor is written again, and the order.
+//       `tpl` is the terms whole, or their hash (32 bytes) where `sid` is
+//       nothing.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: an anchor of a bilateral registry. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-BILATERAL-STEP1.md, 2 and 10, and
-// docs/DESIGN-BILATERAL-STEP2.md, 1.
+// Design: docs/DESIGN-ONE-BOOK.md, 2 and 5; docs/DESIGN-RESERVE-EITHER-SIDE.md,
+// 3.3 and 9.
 contract KpfOrderPlace(int init_version) {
     int version = init_version;
 
@@ -32,15 +39,19 @@ contract KpfOrderPlace(int init_version) {
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
-    // The first tag of a bilateral order.
-    int constant ORDER_TAG = 26;
+    // The tag of an order of this form.
+    int constant ORDER_TAG = 32;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
+    // What a position holds for a side behind, one a match.
+    int constant BEHIND_LEAST = 100000000;
     // The most units an order has, so that a share is computed without
     // overflow.
     int constant SIZE_MAX = 2000000000;
     int constant MARGIN_MAX = 1152921504606846975;
     int constant BPS = 10000;
+    // The most fee an order says in size, 500 basis points a day.
+    int constant FEE_MAX = 50000;
     // A time is below this.
     int constant LOCK_TIME_THRESHOLD = 500000000000;
     byte constant SIGHASH_ALL = 0x01;
@@ -89,9 +100,8 @@ contract KpfOrderPlace(int init_version) {
     }
 
     // The anchor takes the order. A bilateral anchor is an object whose state
-    // is the hash of the number 28, which no other script spends. It goes on as
-    // it is, and one object more stands under its id. That object holds at
-    // least v.
+    // is the hash of the number 28. It goes on as it is, and one object more
+    // stands under its id. That object holds at least v.
     function enters(int j, byte[] rs, int slotLen, byte[32] h, int v) {
         require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(28)));
         byte[32] id = OpInputCovenantId(j);
@@ -106,7 +116,7 @@ contract KpfOrderPlace(int init_version) {
         require(tx.outputs[o1].value >= tx.inputs[j].value);
     }
 
-    entry place(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, sig s) {
+    entry place(byte[24] who, byte[8] ageb, int slotLen, byte[] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, int fee, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -117,20 +127,35 @@ contract KpfOrderPlace(int init_version) {
         byte[] rs = slotOf(j, slotLen);
 
         // Who signs. The owner signs the whole transaction (s). An order is a
-        // promise in its key's name.
+        // promise in its key's name. Where it names a reserve, that reserve
+        // takes a leg only where its owner is this key (KpfResTakeLeg).
         signedBy(s, byte[](owner));
 
         // The direction and the units. The order is long or short, 1 or 2, or
-        // 11 or 12 with the mark. It is of 1 to SIZE_MAX units, and its limit
-        // is above zero.
-        require(direction == 1 || direction == 2 || direction == 11 || direction == 12);
+        // 21 or 22 where it may face a side behind; 10 more with the mark. It
+        // is of 1 to SIZE_MAX units, and its limit is above zero.
+        require(direction % 10 >= 1);
+        require(direction % 10 <= 2);
+        require(direction <= 32);
         require(left > 0);
         require(left <= SIZE_MAX);
         require(price > 0);
 
-        // The coins. The margin is above zero and the tip not below it. Each
-        // is at most MARGIN_MAX.
-        require(margin > 0);
+        // The switch. A side in the position brings a margin. A side behind
+        // brings a least for each position it may enter, and shows its terms
+        // whole: the state holds their hash.
+        byte[] th = tpl;
+        if (th.length != 32) { th = byte[](blake2b(th)); }
+        byte[] z8 = byte[](0 as byte[8]);
+        if (byte[](sid) == z8 + z8 + z8 + z8) {
+            require(margin > 0);
+        } else {
+            require(margin >= BEHIND_LEAST);
+            require(tpl.length != 32);
+        }
+
+        // The coins. The margin and the tip are each at most MARGIN_MAX, and
+        // the tip is not below zero.
         require(margin <= MARGIN_MAX);
         require(tip >= 0);
         require(tip <= MARGIN_MAX);
@@ -150,11 +175,16 @@ contract KpfOrderPlace(int init_version) {
         require(expiry >= 0);
         require(expiry < LOCK_TIME_THRESHOLD);
 
+        // The fee. What the side pays a day, below zero what it is paid,
+        // FEE_MAX at the most in size. Zero asks no fee.
+        require(fee >= 0 - FEE_MAX);
+        require(fee <= FEE_MAX);
+
         // The order. It holds its margin and its tip, and a note's least at
         // the least. What it holds beyond is its owner's.
         int v = margin + tip;
         if (v < NOTE_MIN) { v = NOTE_MIN; }
-        enters(j, rs, slotLen, blake2b(i9(ORDER_TAG) + p33(tpl) + p33(owner) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry)), v);
+        enters(j, rs, slotLen, blake2b(i9(ORDER_TAG) + p33(byte[32](th)) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry) + i9(fee)), v);
 
         // The copy goes on.
         goesOn();

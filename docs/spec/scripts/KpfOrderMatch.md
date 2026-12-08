@@ -1,12 +1,26 @@
 # KpfOrderMatch
 
-Design: `docs/DESIGN-BILATERAL-STEP1.md`, 3, and its sections 10 to 12, which hold over the sections
-above them. Layouts: `docs/spec/forms.md` (a bilateral order, a bilateral position). Of the build with
-the feature `bilateral` alone: in no library of the default build.
+Design: `docs/DESIGN-ONE-BOOK.md` (one book a market, which holds over what follows where they differ), and
+`docs/DESIGN-BILATERAL-STEP1.md`, 3, and its sections 10 to 12. Layouts: `docs/spec/forms.md` (an order of a market's
+one book, a bilateral position).
 
-Two crossing orders of one template, a long and a short of two keys, become a bilateral position of
-one futures leg, A long `n` units at `x`. Nobody signs: whoever sends it pays the fee and has the
-two tips' shares.
+Two crossing orders of one template, a long and a short of two keys, both of a side in the position, become a bilateral
+position of one futures leg, A long `n` units at `x`, with a holding fee or without. Nobody signs: whoever sends it
+pays the fee and has the two tips' shares.
+
+**One book a market** (8 December 2026). The orders are of tag 32 with a reserve of nothing (`KpfOrderPlace`'s),
+each shown as its owner and its ten numbers (90 bytes): `match(who, ageb, slotLen, tpl, lk, lf, sk, sf, n, x)`, ten
+arguments where the bilateral order of tag 26 took 25. The long's direction is 1, 11, 21 or 31 and the short's 2, 12,
+22 or 32; the mark is `(direction / 10) % 2` of each. **The fee**: the order whose output landed first rests
+(`OpTxInputDaaScore` of the two; the long at one DAA score) and the leg's fee `k` is the one it asks, the long's
+number or the short's turned; the two numbers sum to nothing or more. Where `k` is 0 the leg is 111 bytes and the count
+has no flag; else the leg is 129 bytes (its fee a unit a day, the split product `x |k| / 10^6` rounded down, never
+nothing and the market's limit over 200 at the most, and its clock, the later landing), an eighth of a leg's bound, and the count carries the flag `2 MARK`. It is
+`KpfOrderMatchHoldingFee` merged in (that twin is retired). Each number is read inline, never through a helper, and
+each helper's call sits in a block: it asked 241 of the 244 places through `iAt` calls at the entry's top, 91 so.
+**Sizes**: 2,887 bytes (2,864 at the bound of 50 bp; 3,089 before, the fee twin 3,248), 91 of 244.
+
+What follows is of the match of tag 26 as built before, its rules kept but where one book changed them.
 
 **What is held.** Both orders' states are of the template shown (201 bytes), the long of way 1 at
 `who[0]` and the short of way 2 at `who[1]`, which `who[2]` names again. They are of two keys: a

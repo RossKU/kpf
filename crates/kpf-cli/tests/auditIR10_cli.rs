@@ -28,9 +28,9 @@ fn facing_at(h: &mut H, lib: &Lib, market: &str, b: &str, a: &str, funder: &str,
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (d, _) = h.build(b, &["reserve", "open", "--form", "bilateral", "--market", market, "--held", held, "--lib", &lib.genesis, "--anchor", &lib.anchors[k[0]], "--registry", &lib.registry, "--script", &s(h, "KpfResOpenBilateral")]);
     let r = h.obj(&d, "either-reserve", 30_100);
-    let (d, _) = h.build(b, &["order", "place", "--reserve", &r, "--direction", "short", "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[k[1]], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlaceBehind")]);
+    let (d, _) = h.build(b, &["order", "place", "--reserve", &r, "--direction", "short", "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[k[1]], "--registry", &lib.registry, "--script", &s(h, "KpfOrderPlace")]);
     let short = h.obj(&d, "either-order", 30_200);
-    let (d, _) = h.build(a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[k[2]], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlaceBehind")]);
+    let (d, _) = h.build(a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "long", "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[k[2]], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(h, "KpfOrderPlace")]);
     let long = h.obj(&d, "either-order", 30_200);
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let (d, out) = h.build(funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &r, "--take", &takes[0], "--script", &s(h, "KpfOrderMatchBehind")]);
@@ -101,7 +101,7 @@ fn ir10_2_the_loop_keeps_an_expired_order_in_view_and_refunds_it() {
     let lib = h.lib(&funder, 12);
     let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let (_, pos, r2) = facing(&mut h, &lib, &market, &b, &a, &funder);
-    let (d, out) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--expiry", "32200", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let (d, out) = h.build(&b, &["order", "place", "--reserve", &r2, "--direction", "long", "--market", &market, "--units", "10", "--price", "20", "--positions", "2", "--expiry", "32200", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     assert!(out.contains("its expiry, DAA 32200: from then anyone may refund it") && out.contains("is firm again for two minutes from its landing"), "the placement tells the expiry and the part: {out}");
     let off = h.obj(&d, "either-order", 31_000);
     let shown = h.ok(&["show", "--object", &off]);
@@ -146,11 +146,11 @@ fn ir10_7_library_copy_serves_the_live_library() {
     let mut h = H::new("ir10-copy");
     let funder = h.key("funder");
     let lib = h.lib(&funder, 4);
-    for name in ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfOrderMatchBehindFee", "KpfResTakeLegFee"] {
+    for name in ["KpfOrderMatchBehind", "KpfResTakeLeg"] {
         assert_eq!(h.objs(&lib.dir, &format!("script-{name}"), 30_050).len(), 2, "two copies of {name} at the genesis");
     }
     let (d, out) = h.build(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfOrderMatchBehind", "--count", "2", "--scripts", &lib.dir]);
-    assert!(out.contains("2 more copies of KpfOrderMatchBehind, each holding 7 KAS"), "{out}");
+    assert!(out.contains("2 more copies of KpfOrderMatchBehind, each holding 6 KAS"), "{out}");
     assert_eq!(h.objs(&d, "script-KpfOrderMatchBehind", 31_000).len(), 3, "the copy written again and two more: {out}");
     let err = h.refused(&funder, &["library", "copy", "--lib", &lib.genesis, "--copy", "KpfFeeSweep", "--scripts", &lib.dir]);
     assert!(err.contains("not copied"), "{err}");

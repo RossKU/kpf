@@ -1,12 +1,14 @@
 pragma silverscript ^0.1.0;
 
-// KpfResTakeLeg puts the leg of a new position into the ledger of the reserve
-// behind one of its sides. It runs beside KpfOrderMatchBehind, a copy a side
-// behind. It spends the reserve only with its owner's leave: the side's own
-// order is spent in the same transaction, placed by the reserve's owner, and
-// naming this reserve. The leg is within that order's units and limit. An
-// order of tag 32 is spent by KpfOrderMatchBehind or KpfOrderCancelBehind
-// alone, and the cancel spends no other object of the id but the reserve the
+// KpfResTakeLeg puts the leg of a new position, with a holding fee or
+// without, into the ledger of the reserve behind one of its sides. It runs
+// beside KpfOrderMatchBehind, a copy a side behind. It spends the reserve only
+// with its owner's leave: the side's own order is spent in the same
+// transaction, placed by the reserve's owner, and naming this reserve. The leg
+// is within that order's units and limit. An order of tag 32 that names a
+// reserve is spent by KpfOrderMatchBehind alone, its match or its firm end:
+// KpfOrderMatch opens no order that names a reserve, KpfOrderCancel cancels
+// none, and the firm end spends no other object of the id but the reserve the
 // order names, written again as it was. So the match spends it here, and the
 // match holds this script's address. The gate is that of an entry into a
 // reserve, over every row: what the reserve holds covers the leg's row with
@@ -18,21 +20,28 @@ pragma silverscript ^0.1.0;
 // order that stood 600 DAA unspent since it landed, open to anyone to take
 // first, asking the other side the maintenance and no more, and the
 // reserve's output stood 20 DAA unspent (docs/RESEARCH-RESERVE-EXPOSURE.md).
+// Where the leg has a fee and the side this reserve backs pays it, thirty
+// days of it from the leg's clock are held in the reserve's basis with what
+// the leg was entered at, and the gate asks them beside the rows'
+// requirement; the leg's floor holds them too. A fee the reserve is paid is
+// not counted.
 //
 // Entries:
 //   take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo,
-//        of, n, x)
+//        of, n, x, fee, from)
 //       Anyone, and nobody signs. `who` names the reserve. `s` is the side it
 //       backs and `r` its row. `moving` is the position written. `jo` is the
-//       input of the side's order and `of` its nine numbers after its
-//       reserve. Units n are taken at the price x. The lock time is at least
-//       the order's landing and 600, and the reserve's landing and 20.
+//       input of the side's order and `of` its ten numbers after its
+//       reserve. Units n are taken at the price x, with the fee a unit a day
+//       and its clock the match writes: a fee of nothing writes a leg of no
+//       fee, and its clock is not read.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a reserve, an order of tag 32, and the position the match writes.
 // Writes: the reserve with the leg. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.4 and 9.
+// Design: docs/DESIGN-ONE-BOOK.md, 5; docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.4,
+// 3.9, 9 and "The holding fee".
 contract KpfResTakeLeg(int init_version) {
     int version = init_version;
 
@@ -51,6 +60,8 @@ contract KpfResTakeLeg(int init_version) {
     int constant REST = 600;
     int constant OPEN = 600;
     int constant QUIET = 20;
+    // The days of a fee held in the basis of the reserve that pays it.
+    int constant FEE_DAYS = 30;
 
     // A push of 32 bytes.
     function p33(byte[32] h) : byte[] {
@@ -104,7 +115,7 @@ contract KpfResTakeLeg(int init_version) {
         return c;
     }
 
-    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[420] rows, byte[69] gbook, byte[171] smoving, byte[32] seed, byte[249] moving, int s, int r, int jo, byte[81] of, int n, int x) {
+    entry take(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[420] rows, byte[69] gbook, byte[171] smoving, byte[32] seed, byte[249] moving, int s, int r, int jo, byte[90] of, int n, int x, int fee, int from) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -178,7 +189,7 @@ contract KpfResTakeLeg(int init_version) {
             require(x <= iAt(t, 166));
 
             // The exposure. The order stood REST unspent since it landed, in
-            // the clear (KpfOrderPlaceBehind shows its terms), where anyone
+            // the clear (KpfOrderPlace shows its terms), where anyone
             // could take it first: an order spent and written again, a part
             // filled or a new price, is a new output and waits again. Its
             // expiry, where it has one, leaves it takeable OPEN after that. It
@@ -202,9 +213,15 @@ contract KpfResTakeLeg(int init_version) {
         require(OpCovInputCount(id) == 2 + nb);
 
         // The position. It is the output of the id after the reserves, with
-        // the one leg of n at x, A long, and the moving part shown.
+        // the one leg of n at x, A long, its fee and clock where it has a fee,
+        // and the moving part shown. The match holds the same output to the fee
+        // it computes.
         byte[] lg = t.slice(90, 174) + i9(n) + i9(1) + i9(x);
-        require(tx.outputs[OpCovOutputIdx(id, nb)].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(t.slice(0, 90) + p33(blake2b(z32 + lg)))) + mv)) + ss.slice(STATE_AT + 32, slotLen))));
+        {
+            byte[] lf = lg;
+            if (fee != 0) { lf = lg + i9(fee) + i9(from); }
+            require(tx.outputs[OpCovOutputIdx(id, nb)].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ss.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(t.slice(0, 90) + p33(blake2b(z32 + lf)))) + mv)) + ss.slice(STATE_AT + 32, slotLen))));
+        }
 
         // The row. It is the futures row of the leg's market, with the leg's
         // scale and price limit, or one of no market where the market has no
@@ -235,6 +252,17 @@ contract KpfResTakeLeg(int init_version) {
         int rn = iAt(row, 79) + un;
         int rg = iAt(row, 88) + n;
         int basis = iAt(sm, 121) + wl * (3 - 2 * s);
+
+        // The fee's bound. A, long, pays where the fee is above nothing, and
+        // B where it is below. Where the side this reserve backs pays, the
+        // leg's fee of FEE_DAYS is held in the basis.
+        int bound = 0;
+        if ((s == 1) == (fee > 0)) {
+            int af = fee;
+            if (af < 0) { af = 0 - af; }
+            bound = wof(n, af, sc) * FEE_DAYS;
+        }
+        basis = basis + bound;
         require(rg <= MARGIN_MAX);
         require(rn <= MARGIN_MAX);
         require(rn >= 0 - MARGIN_MAX);
@@ -250,12 +278,12 @@ contract KpfResTakeLeg(int init_version) {
         require(held >= iAt(sm, 67));
 
         // The gate, over every row. What the reserve holds, less what it
-        // owes, is at least the upper requirement of all its rows: this row
-        // with the leg, at the leg's entry, and each other row at what its
-        // legs were entered at, its net's part of that rounded up (above
-        // 3,000,000,000 units both counted in a larger unit). Or the row is
-        // asked no more with the leg than without it. See
-        // docs/ARCHITECTURE.md, 17.8c and 17.8f, and
+        // owes, is at least the upper requirement of all its rows and the
+        // fee's bound: this row with the leg, at the leg's entry, and each
+        // other row at what its legs were entered at, its net's part of that
+        // rounded up (above 3,000,000,000 units both counted in a larger
+        // unit). Or the row is asked no more with the leg and its bound than
+        // without them. See docs/ARCHITECTURE.md, 17.8c and 17.8f, and
         // docs/DESIGN-IR-CORRECTIONS.md, E4.
         {
             int gt = iAt(t, 19);
@@ -284,16 +312,17 @@ contract KpfResTakeLeg(int init_version) {
                     esum = esum + e2;
                 }
             }
-            require(held - iAt(sm, 76) >= gneed + up(wsum, gn) + up(esum, gg) || gneed <= gneed0);
+            require(held - iAt(sm, 76) >= gneed + bound + up(wsum, gn) + up(esum, gg) || gneed + bound <= gneed0);
         }
 
         // The floor. Until it leaves, the leg keeps for its other side what it
         // was entered at, at the terms' maintenance and 5 % at the least,
-        // rounded up. What the reserve holds, less what it owes, covers the
-        // floors of all its legs with this one, whatever the rows' gate says:
-        // a hedge too brings coins for its own floor. The floors are at the
-        // ledger's 19 (docs/DESIGN-RESERVE-SOUND.md, 4.1).
-        int fl = iAt(gb, 19) + up(wl, fb);
+        // rounded up, and the fee's bound where this reserve pays it. What the
+        // reserve holds, less what it owes, covers the floors of all its legs
+        // with this one, whatever the rows' gate says: a hedge too brings
+        // coins for its own floor. The floors are at the ledger's 19
+        // (docs/DESIGN-RESERVE-SOUND.md, 4.1).
+        int fl = iAt(gb, 19) + up(wl, fb) + bound;
         require(held - iAt(sm, 76) >= fl);
 
         // The ledger. The row is written with the leg, and what its legs were

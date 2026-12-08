@@ -233,6 +233,8 @@ never passes what its basis holds for it (B.5).
 
 **How two orders reach one number** (SB-11).
 
+> REPLACED on 8 December 2026 by the founder's decision, one book a market: (b) and its three books a market (SW-5) are no more; (c) is built on the live forms, `docs/DESIGN-ONE-BOOK.md`.
+
 | | How | Who fixes the number | Sound | Its cost |
 |---|---|---|---|---|
 | (a) Bounds, the sender picks | each order says the most it pays a day (below zero, the least it is paid); the match takes a number in both | the match's sender, anywhere in the band, for the position's life | no: the band is sold to the sender | the order's state 9 bytes more: `KpfOrderPlace`, `KpfOrderCancel` and `KpfOrderMatch` twinned; the match 27 arguments |
@@ -254,6 +256,8 @@ nothing for the nine in ten who share the no-fee book; a fee user never meets th
 its refund, and the match) twinned, the order's state 9 bytes more (one signed number), the match's twin at 27
 arguments with two landing reads, and the no-fee orders' state decided as above. It is reopened where the fee books
 prove thin (B.11, 6).
+
+> REPLACED on 8 December 2026 by the founder's decision, one book a market: (b) and its three books a market (SW-5) are no more; (c) is built on the live forms, `docs/DESIGN-ONE-BOOK.md`.
 
 **How many books a market needs** (SW-5). The market file names its fee books, outside the body its id hashes
 (`cmarket.rs` 90). CHOSEN HERE: three by default, no fee, +k and -k, k the market file's (1 bp unless it says). A fee
@@ -1081,6 +1085,8 @@ order resting at that price. Or keep a bilateral `buy` to offered sides until `K
 
 #### SW-5 (medium): who pays — (b) is direction-based, the built fee and the glossary are role-based, and a candidate is missing
 
+> REPLACED on 8 December 2026 by the founder's decision, one book a market: (b) and its three books a market (SW-5) are no more; (c) is built on the live forms, `docs/DESIGN-ONE-BOOK.md`.
+
 15.19's "Why" is "the price of being carried", charged because "the owner cannot end it". The glossary's clearing
 party works "for a spread and a holding fee" (GLOSSARY 26). So the fee the founder has seen is paid to whoever
 carries the other side.
@@ -1734,6 +1740,8 @@ changed in place, five twins, and steps 4 and 5. "A reviewer a feature" (B.9 pie
 reserve's flow and monthly marks can be measured only on a node.
 
 #### SB-11 (low): (b), and what "the difference" can mean
+
+> REPLACED on 8 December 2026 by the founder's decision, one book a market: (b) and its three books a market (SW-5) are no more; (c) is built on the live forms, `docs/DESIGN-ONE-BOOK.md`.
 
 **Where B.2 is right.** Rejecting (a') is right where the second order's ask decides.
 

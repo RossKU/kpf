@@ -72,7 +72,7 @@ use crate::tcmds::N;
 // (A reserve on either side: its reading and the loop's duties on it. docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
 #[path = "bwatch_either.rs"]
 mod either;
-pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, match_made_fee as either_match_made_fee, shown_of as either_shown};
+pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, shown_of as either_shown};
 
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
@@ -89,12 +89,13 @@ const CURSOR: &str = "watch-cursor.json";
 /// nineteen of a position of 183 bytes, and (review IR3-1) every script of the 249 form that spends an object the loop
 /// watches: its statements, answers, additions, merges, nets, hand-overs, takings and closes by both, the takes, matches
 /// and cancels of its orders, the payers and the pay of its reserves, a reserve's withdrawal and its owner's addition
-/// (`KpfBackedDeposit`). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Forty-six, one
-/// `getUtxosByAddresses` of fifty at the most.
-const WALKED: [&str; 46] = [
+/// (`KpfBackedDeposit`). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Forty-four (one
+/// book a market: one match of a side behind, one take, one cancel, docs/DESIGN-ONE-BOOK.md), one `getUtxosByAddresses`
+/// of fifty at the most.
+const WALKED: [&str; 44] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
-    "KpfResTakeLeg", "KpfResTakeLegFee", "KpfOrderMatchBehind", "KpfOrderMatchBehindFee", "KpfOrderCancelBehind", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
+    "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
 ];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
@@ -3496,8 +3497,8 @@ pub(crate) fn under_id(tx: &Transaction, id: &kaspa_consensus_core::Hash) -> Vec
 /// input showed (`spender_of`) and the folder's objects `others`, and that copy's script: each is held to an output's
 /// script by whoever takes it (`made_of`, `bsync::apply`). A statement, an addition, a merge, a net, a hand-over and a
 /// taking of a position; a dispute of a statement, or the position again; an answer, a lapse, a dismiss or an
-/// application of a disputed statement; a match of an order (from its arguments alone: `match_made`; of a fee book, at
-/// the later of the orders' landings: `order_landing`, with the transactions the reading walked, `walked`).
+/// application of a disputed statement; a match of an order (from its arguments and its two orders'
+/// landings, which rests and the clock: `match_made`, `order_landings`, with the transactions the reading walked, `walked`).
 pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: &[(TransactionId, u64)]) -> Result<(&'static str, Vec<BilateralObj>), String> {
     let id = l.f.covenant_id;
     let under = under_id(tx, &id);
@@ -3631,15 +3632,13 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
             _ => {}
         },
         BilateralObj::Order(_) => {
-            // (The clock of a fee book and each side's time of either book are the later of the two orders' landings:
-            // docs/DESIGN-SWITCHES.md, B.6; docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
-            for name in ["KpfOrderMatch", "KpfOrderMatchHoldingFee"] {
-                if let Some(p) = args_of(name) {
-                    let mut held: Vec<&Loaded> = vec![l];
-                    held.extend(others.iter().copied());
-                    let known = order_landings(tx, &p, &held, walked);
-                    cands.extend(match_found(tx, &p, &l.lib, known).map(|(_, v)| v).unwrap_or_default());
-                }
+            // (Which order rests, the fee's clock and each side's time are the two orders' landings: docs/DESIGN-ONE-BOOK.md,
+            // 3; docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
+            if let Some(p) = args_of("KpfOrderMatch") {
+                let mut held: Vec<&Loaded> = vec![l];
+                held.extend(others.iter().copied());
+                let known = order_landings(tx, &p, &held, walked);
+                cands.extend(match_found(tx, &p, &l.lib, known).map(|(_, v)| v).unwrap_or_default());
             }
         }
         BilateralObj::Statement { on, st, said } => {
@@ -3671,33 +3670,31 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
 }
 
 /// What `KpfOrderMatch` made, from its arguments (`bilateral_build::bilateral_match_as`: the terms' 201 bytes, each
-/// order's fields, the units, the price and the marks), or `KpfOrderMatchHoldingFee` of a fee book's 210 bytes, and
-/// `from`, the later of the two orders' landings, which the arguments do not show: a fee book's clock, and of either
-/// book each side's time, made even (the stamp of docs/DESIGN-EXIT-ONE.md, 2.2 (E)). `None` where it is not known: nothing
-/// is made of a fee book then, and a position of no fee is written with no time, which fits no output of a match. Each
-/// order is taken as holding plenty: what it held decides only what rests of it holds, an output's value.
-pub(crate) fn match_made(p: &[Vec<u8>], from: Option<i64>) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
-    use kpf_protocol::bilateral::{BilateralOrder, BilateralRest};
-    use kpf_protocol::state::{LONG, SHORT};
-    if p.len() < 25 {
+/// order's owner and ten numbers, the units, the price) and `at`, the later of the two orders' landings and whether the
+/// long rests (it landed first, or at one DAA score), which the arguments do not show: the fee written is the resting
+/// order's, counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3), and each side's time is that landing made even
+/// (the stamp of docs/DESIGN-EXIT-ONE.md, 2.2 (E)). `None` where it is not known: the position is written with no time,
+/// which fits no output of a match. Each order is taken as holding plenty: what it held decides only what rests of it
+/// holds, an output's value.
+pub(crate) fn match_made(p: &[Vec<u8>], at: Option<(i64, bool)>) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+    use kpf_protocol::bilateral::BilateralRest;
+    use kpf_protocol::either::EitherOrder;
+    if p.len() < 10 {
         return None;
     }
     let book = crate::bilateral_cmds::Book::read(&p[3]).ok()?;
-    let order = |k: usize, way: i64| -> Option<BilateralOrder> {
-        let n = |j: usize| num(&p[k + j]);
-        Some(BilateralOrder { tpl: book.hash(), owner: <[u8; 32]>::try_from(&p[k][..]).ok()?, direction: way, left: n(1)?, price: n(2)?, margin: n(3)?, tip: n(4)?, counter_margin: n(5)?, margin_cap: n(6)?, min_fill: n(7)?, expiry: n(8)? })
-    };
-    let g = num(&p[24])?;
-    let long = order(4, BilateralOrder::way_of(LONG, g & 1 != 0))?;
-    let short = order(13, BilateralOrder::way_of(SHORT, g & 2 != 0))?;
+    let order = |k: usize| -> Option<kpf_protocol::bilateral::BilateralOrder> { EitherOrder::from_parts(book.hash(), <[u8; 32]>::try_from(&p[k][..]).ok()?, [0; 32], &p[k + 1]).ok()?.in_position() };
+    let (long, short) = (order(4)?, order(6)?);
     let plenty = i64::MAX / 4;
-    let (n, x) = (num(&p[22])?, num(&p[23])?);
-    let m = match book.fee() {
-        None => kpf_protocol::bilateral::bilateral_match(&book.terms, &long, plenty, &short, plenty, n, x).ok()?,
-        Some(ft) => kpf_protocol::bilateral::bilateral_match_fee(&ft, &long, plenty, &short, plenty, n, x, from?).ok()?,
+    let (n, x) = (num(&p[8])?, num(&p[9])?);
+    let landed = match at {
+        Some((t, true)) => [t, t],
+        Some((t, false)) => [t, t - 1],
+        None => [0, 0],
     };
-    let position = match from {
-        Some(t) => m.position.stamped(kpf_protocol::bilateral::match_stamp(t.max(0) as u64, 0)),
+    let m = kpf_protocol::bilateral::bilateral_match_at(&book.terms, &long, plenty, &short, plenty, n, x, landed).ok()?;
+    let position = match at {
+        Some((t, _)) => m.position.stamped(kpf_protocol::bilateral::match_stamp(t.max(0) as u64, 0)),
         None => m.position,
     };
     let mut v = vec![BilateralObj::Position(position)];
@@ -3726,20 +3723,19 @@ pub(crate) fn order_landings(tx: &Transaction, p: &[Vec<u8>], held: &[&Loaded], 
 /// is searched for: the reading knows every other's landing.
 const FEE_SEARCH_DAA: i64 = 864_000;
 
-/// What `KpfOrderMatchHoldingFee` made in `tx` (its arguments `p`), its clock the later of the two orders' landings
-/// `known` (docs/DESIGN-SWITCHES.md, B.6): where both are known, that; where one is, each DAA score from it a day on is
-/// tried, the position's state held to an output of `tx` under the library `lib`; where none is, nothing.
-///
-/// What a match of either book made in `tx` (`match_made`), at the later of its two orders' landings `known`: where one
-/// is known alone, the later is searched for from it (a day, `FEE_SEARCH_DAA`), the position written at each (a fee
-/// book's clock and each side's time, made even: docs/DESIGN-EXIT-ONE.md, 2.2 (E)) held to the outputs.
+/// What `KpfOrderMatch` made in `tx` (its arguments `p`; `match_made`), at its two orders' landings `known`: where both
+/// are known, the later, the one that landed first resting (docs/DESIGN-ONE-BOOK.md, 3); where one is known alone, the
+/// later is searched for from it (a day, `FEE_SEARCH_DAA`), each order resting in turn, the position written at each (the
+/// fee's clock and each side's time, made even: docs/DESIGN-EXIT-ONE.md, 2.2 (E)) held to the outputs of `tx` under the
+/// library `lib`; where none is, nothing.
 pub(crate) fn match_found(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known: [Option<i64>; 2]) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
     let fits = |v: &[BilateralObj]| v.first().is_some_and(|o| tx.outputs.iter().any(|out| out.script_public_key == hash_spk(lib, &o.hash())));
-    // (Both known: the later. Where that fits no output (the orders' landings read are not those the match was built on),
-    // the later is searched for a day back from it, as from one landing known.)
+    // (Both known: the later, and the long resting where it landed first or at one DAA score. Where that fits no output
+    // (the orders' landings read are not those the match was built on), the later is searched for a day back from it,
+    // as from one landing known, each order resting in turn.)
     let a = match known {
         [Some(a), Some(b)] => {
-            let (book, v) = match_made(p, Some(a.max(b)))?;
+            let (book, v) = match_made(p, Some((a.max(b), a <= b)))?;
             if fits(&v) {
                 return Some((book, v));
             }
@@ -3748,25 +3744,33 @@ pub(crate) fn match_found(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known
         [Some(a), None] | [None, Some(a)] => a,
         _ => return None,
     };
-    let (book, v) = match_made(p, Some(a))?;
-    if fits(&v) {
-        return Some((book, v));
-    }
-    let BilateralObj::Position(x) = &v[0] else { return None };
     let spks: Vec<_> = tx.outputs.iter().map(|o| o.script_public_key.clone()).collect();
-    let mut y = x.clone();
-    let f = y.fee_of(0);
-    for from in a + 1..=a + FEE_SEARCH_DAA {
-        // (Of no fee only the stamp moves, even: an odd landing stamps as the next.)
-        if f.is_none() && from % 2 != 0 {
+    let mut tried: Vec<BilateralObj> = vec![];
+    for long_rests in [true, false] {
+        let Some((book, v)) = match_made(p, Some((a, long_rests))) else { continue };
+        if fits(&v) {
+            return Some((book, v));
+        }
+        // (Where the other order resting writes the same position, it is not searched again.)
+        if tried.contains(&v[0]) {
             continue;
         }
-        if let Some(f) = f {
-            y.fees = vec![Some(kpf_protocol::bilateral::HoldingFee { from, ..f })];
-        }
-        y = y.stamped(kpf_protocol::bilateral::match_stamp(from as u64, 0));
-        if spks.contains(&hash_spk(lib, &y.hash())) {
-            return match_made(p, Some(from));
+        tried.push(v[0].clone());
+        let BilateralObj::Position(x) = &v[0] else { continue };
+        let mut y = x.clone();
+        let f = y.fee_of(0);
+        for from in a + 1..=a + FEE_SEARCH_DAA {
+            // (Of no fee only the stamp moves, even: an odd landing stamps as the next.)
+            if f.is_none() && from % 2 != 0 {
+                continue;
+            }
+            if let Some(f) = f {
+                y.fees = vec![Some(kpf_protocol::bilateral::HoldingFee { from, ..f })];
+            }
+            y = y.stamped(kpf_protocol::bilateral::match_stamp(from as u64, 0));
+            if spks.contains(&hash_spk(lib, &y.hash())) {
+                return match_made(p, Some((from, long_rests)));
+            }
         }
     }
     None
@@ -4324,7 +4328,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let pos = |long: &Keypair, short: &Keypair, units: i64, m: i64| {
-            let l = BilateralOrder { tpl: tpl.hash(), owner: xk(long), direction: LONG, left: units * 100_000_000, price: P10, margin: m, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+            let l = BilateralOrder { tpl: tpl.hash(), owner: xk(long), direction: LONG, left: units * 100_000_000, price: P10, margin: m, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
             let s = BilateralOrder { owner: xk(short), direction: SHORT, ..l };
             bilateral_match(&tpl, &l, m, &s, m, units * 100_000_000, P10).expect("a match").position
         };
@@ -4898,7 +4902,7 @@ mod tests {
         let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
-        let l = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: LONG, left: 10 * 100_000_000, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let l = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: LONG, left: 10 * 100_000_000, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let sh = BilateralOrder { owner: xk(&b), direction: SHORT, ..l };
         let x = bilateral_match(&tpl, &l, 10 * KAS, &sh, 10 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let id = Hash::from_bytes([0x85; 32]);

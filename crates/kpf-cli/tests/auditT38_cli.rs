@@ -163,7 +163,7 @@ struct Merged {
 
 /// Two positions of A (long) and B (short), each of two orders matched, then merged by both keys at the command line;
 /// with `fee`, of the fee book where the short pays 1 bp a day (A's long orders `--fee-bps -1`, B's short `--fee-bps
-/// 1`), matched by `KpfOrderMatchHoldingFee` and merged by `KpfBiMergeHoldingFee`; without, of no fee, by `KpfOrderMatch`
+/// 1`), matched by `KpfOrderMatch` and merged by `KpfBiMergeHoldingFee`; without, of no fee, by `KpfOrderMatch`
 /// and `KpfBiMerge`. The Indexer, given the market's file, then reads the chain: the orders and their match in one
 /// block each, the merge last.
 fn merged_at_the_indexer(h: &mut H, fee: bool) -> Merged {
@@ -182,7 +182,7 @@ fn merged_at_the_indexer_then(h: &mut H, fee: bool, net: bool) -> Merged {
     let lib = h.lib(&funder, 4);
     let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
     let mut place = script(h, "KpfOrderPlace");
-    let mut mat = script(h, if fee { "KpfOrderMatchHoldingFee" } else { "KpfOrderMatch" });
+    let mut mat = script(h, if fee { "KpfOrderMatch" } else { "KpfOrderMatch" });
     let merge = script(h, if fee { "KpfBiMergeHoldingFee" } else { "KpfBiMerge" });
     let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry]
         .iter()
@@ -212,7 +212,7 @@ fn merged_at_the_indexer_then(h: &mut H, fee: bool, net: bool) -> Merged {
         let (dd, _) = h.build(&funder, &["order", "match", "--long", &orders[0], "--short", &orders[1], "--script", &mat, "--price", "10", "--daa", &daa]);
         chain.push((format!("m{k}"), at + 50, vec![tx_in(&dd)]));
         positions.push(h.obj(&dd, "bilateral-position", at + 50));
-        mat = h.obj(&dd, if fee { "script-KpfOrderMatchHoldingFee" } else { "script-KpfOrderMatch" }, at + 50);
+        mat = h.obj(&dd, if fee { "script-KpfOrderMatch" } else { "script-KpfOrderMatch" }, at + 50);
     }
     let shown = h.ok(&["show", "--object", &positions[0], "--daa", "31500"]);
     // A's key alone, the merge written for B to sign last (`--partial`), as two participants each holding one key would.

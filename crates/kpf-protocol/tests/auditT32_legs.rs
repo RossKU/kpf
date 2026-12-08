@@ -90,7 +90,7 @@ impl W {
     #[allow(clippy::too_many_arguments)]
     fn matched_n(&self, m: &CMarket, long: &Keypair, short: &Keypair, n: i64, x: i64, lm: i64, sm: i64, marked: bool) -> Bilateral {
         let t = self.tpl(m);
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: n, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: n, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let s = BilateralOrder { owner: xk(short), direction: BilateralOrder::way_of(SHORT, marked), margin: sm, ..l };
         bilateral_match(&t, &l, lm.max(NOTE_MIN), &s, sm.max(NOTE_MIN), n, x).expect("the model's match").position
     }
@@ -1303,7 +1303,7 @@ fn t32_hold_once_a_lateness() {
 // ============================================================================ 4. the mark
 
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
 }
 
 /// Item 4: the sixteen pairs of ways (1, 2, 11, 12 at the long's place and at the short's) under each of the four `g`:

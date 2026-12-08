@@ -197,7 +197,7 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 /// at 6,000 (both times stamped with it).
 fn pos_m(w: &W, units: i64, margin: i64, n: u32) -> OLive<Bilateral> {
     let t = w.tpl();
-    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let sh = BilateralOrder { owner: xk(&w.b), direction: 2, ..lo };
     let m = bilateral_match(&t, &lo, lo.value(), &sh, sh.value(), units, P10).expect("the model's match");
     let x = m.position.stamped(match_stamp(6_000, 6_000));
@@ -530,16 +530,15 @@ fn ir16_5_below_the_least_the_part_takes_nothing_out() {
 // ---------------------------------------------------------------- IR16-6
 
 /// IR16-6: a part of a fee leg is refused at the engine, not by the model alone. A position of one leg with a holding fee
-/// (`bilateral_match_fee`, its leg 129 bytes with its clock): the model refuses a part of it; the part as its stater would
+/// (`bilateral_match_at` of two orders saying the fee, its leg 129 bytes with its clock): the model refuses a part of it; the part as its stater would
 /// write it, the cut said with a withdrawal's outputs, is refused by `KpfBiState`: it asks the one leg in the form, 201
 /// bytes, whose chain is the root, and no leg of 111 bytes chains to a fee leg's root.
 #[test]
 fn ir16_6_a_part_of_a_fee_leg_is_refused_by_kpf_bi_state() {
     let w = world();
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
-    let lo = BilateralOrder { tpl: ft.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
-    let sh = BilateralOrder { owner: xk(&w.b), direction: 2, ..lo };
-    let m = bilateral_match_fee(&ft, &lo, lo.value(), &sh, sh.value(), 10 * SC, P10, 6_000).expect("a fee match");
+    let lo = BilateralOrder { tpl: w.tpl().hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000 };
+    let sh = BilateralOrder { owner: xk(&w.b), direction: 2, fee: -5_000, ..lo };
+    let m = bilateral_match_at(&w.tpl(), &lo, lo.value(), &sh, sh.value(), 10 * SC, P10, [6_000, 6_000]).expect("a fee match");
     let x = m.position.stamped(match_stamp(6_000, 6_000));
     assert!(x.has_fee() && x.legs.len() == 1, "one fee leg");
     let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(1_600), daa: 6_000 };

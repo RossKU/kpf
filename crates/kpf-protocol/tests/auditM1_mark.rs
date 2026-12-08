@@ -290,6 +290,7 @@ fn order(tpl: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64, un
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 
@@ -298,7 +299,7 @@ fn place(w: &W, o: &EitherOrder) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -1027,7 +1028,7 @@ fn take_of(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, r: &OLi
 /// with `refund` anyone's refund at its expiry (sent by D). Its lock time is the first DAA it may land at.
 fn firm_end_of(w: &W, o: &OLive<EitherOrder>, r: &OLive<Reserve>, refund: bool) -> OBuilt {
     let terms = shown(&o.s.tpl);
-    let (m, t) = eb::book_scripts(&terms);
+    let (m, t) = eb::MATCH_BEHIND;
     let take = w.script(t);
     let firm = eb::Firm { reserve: r, take: &take, terms: &terms };
     if refund {

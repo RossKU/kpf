@@ -30,21 +30,21 @@ fn both(h: &mut H, lib: &Lib, market: &str, a: &str, b: &str, funder: &str, ha: 
     let (d, _) = h.build(b, &["reserve", "open", "--form", "bilateral", "--market", market, "--held", hb, "--lib", &lib.genesis, "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &open2]);
     let rb = h.obj(&d, "either-reserve", 30_100);
     let mut la = vec!["order", "place", "--reserve", &ra, "--direction", "long", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--script"];
-    let place = s(h, "KpfOrderPlaceBehind");
+    let place = s(h, "KpfOrderPlace");
     la.push(&place);
     if let Some((fa, _)) = fee {
         la.extend(["--fee-bps", fa]);
     }
     let (d, _) = h.build(a, &la);
     let long = h.obj(&d, "either-order", CLOCK);
-    let place2 = h.obj(&d, "script-KpfOrderPlaceBehind", 30_050);
+    let place2 = h.obj(&d, "script-KpfOrderPlace", 30_050);
     let mut lb = vec!["order", "place", "--reserve", &rb, "--direction", "short", "--market", market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[3], "--registry", &lib.registry, "--script", &place2];
     if let Some((_, fb)) = fee {
         lb.extend(["--fee-bps", fb]);
     }
     let (d, _) = h.build(b, &lb);
     let short = h.obj(&d, "either-order", CLOCK);
-    let (take, matcher) = if fee.is_some() { ("script-KpfResTakeLegFee", "KpfOrderMatchBehindFee") } else { ("script-KpfResTakeLeg", "KpfOrderMatchBehind") };
+    let (take, matcher) = ("script-KpfResTakeLeg", "KpfOrderMatchBehind");
     let takes = h.objs(&lib.dir, take, 30_050);
     let (d, _) = h.build(funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--reserve", &rb, "--take", &takes[0], "--take", &takes[1], "--script", &s(h, matcher), "--daa", "30900"]);
     let pos = h.obj(&d, "either-position", 30_900);

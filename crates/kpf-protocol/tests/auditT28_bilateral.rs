@@ -74,7 +74,7 @@ fn tpl() -> BilateralTerms {
     BilateralTerms { t: terms(500, 100), market: [0xd1; 32], committee: [0xd2; 32], scale: SC, price_max: 100_000_000_000_000, dispute_period: 600, bond_bps: 1_000 }
 }
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, left: i64, limit: i64, margin: i64, tip: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, direction: way, left, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
 }
 fn live<T>(w: &W, s: T, value: i64, n: u32) -> OLive<T> {
     OLive { s, value: value as u64, id: Some(w.rid), op: op(n), daa: 6_000 }
@@ -241,8 +241,8 @@ fn t28_match_random() {
         let lleast = if r.one_in(2) { 0 } else { r.range(1, ll) };
         let sleast = if r.one_in(2) { 0 } else { r.range(1, sl) };
         let lend = if r.one_in(3) { r.range(1, 499_999_999_999) } else { 0 };
-        let mut lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: ll, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lkeep, min_fill: lleast, expiry: lend };
-        let mut so = BilateralOrder { tpl: t.hash(), owner: if r.one_in(40) { xk(&w.a) } else { xk(&w.b) }, direction: SHORT, left: sl, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: skeep, min_fill: sleast, expiry: 0 };
+        let mut lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: ll, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lkeep, min_fill: lleast, expiry: lend, fee: 0 };
+        let mut so = BilateralOrder { tpl: t.hash(), owner: if r.one_in(40) { xk(&w.a) } else { xk(&w.b) }, direction: SHORT, left: sl, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: skeep, min_fill: sleast, expiry: 0, fee: 0 };
         if r.one_in(10) {
             lo = forge(&lo, &mut r);
         }
@@ -485,8 +485,9 @@ fn swap_order(w: &W, b: &OBuilt, o: &BilateralOrder, value: u64) -> OBuilt {
     }
     let mut c = with_arg(&c, 1, 3, bv(&o.tpl));
     c = with_arg(&c, 1, 4, bv(&o.owner));
-    for (k, v) in [o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].into_iter().enumerate() {
-        c = with_arg(&c, 1, 5 + k, iv(v));
+    // (One book a market: the order's reserve, nothing, at 5; its ten numbers from 6, the fee the last.)
+    for (k, v) in [o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].into_iter().enumerate() {
+        c = with_arg(&c, 1, 6 + k, iv(v));
     }
     c
 }

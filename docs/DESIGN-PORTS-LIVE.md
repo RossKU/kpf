@@ -1497,6 +1497,16 @@ mass (an output holds a script's hash): 72 outputs, 6,443 bytes, 258,159 grams o
 KAS a copy, 405,695 at the tool's least copy, which stays **7 KAS**; the library written before, 12,011 bytes and
 490,874 grams.
 
+**After the merge with one book a market** (docs/DESIGN-ONE-BOOK.md; the integration head at f09c0d6), the pins of the
+merged compile, which are the ones in force: the 183 manifest ce4296bb (e787a2b8 of one book alone), the 249 manifest
+8cc31cdb (6a654763), the live library of 55 names: its first 28 32a85284 (69e6ba0b), all 55 2d6bee11 (4ef22869), its
+genesis 99e42d5b (28e299f3: 65 outputs, 5,834 bytes, 232,706 grams at 11 KAS a copy, 426,625 at the least copy of **6
+KAS**, as one book left them) and its registry bdcfac99 (f8e6ee79); the list written before, of 119: its first 93
+b76a43b6 (a1d71d78), all 119 4b5b0082 (51c8bf9d), its genesis d572072b (c181b0ba: 11,402 bytes, 465,419 grams) and its
+registry 24704b5e (5eefe808). The scripts' sizes and stacks above do not move with the merge (one book changes the order
+scripts alone); the tests of this section run on the one book's orders (`auditIR19_part_behind.rs`: one take, one
+match, each order's fee).
+
 ### Tests
 
 - `crates/kpf-protocol/tests/auditIR19_part_behind.rs`, 9 tests (it had 8, four AS BUILT and four Checked): the four AS
@@ -1532,7 +1542,9 @@ KAS a copy, 405,695 at the tool's least copy, which stays **7 KAS**; the library
   `bilateral_fee.rs`, `bilateral_legs.rs` and `bilateral_step2.rs`.
 - Every default test binary of the two crates, one at a time, each crate's library and each of its tests as
   `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p <crate> --test <name>`: `kpf-protocol` 88 binaries, 804 tests; `kpf-cli`
-  42 binaries, 252 tests; all passed (1,056 tests). The pinned artifacts match a fresh compile.
+  42 binaries, 252 tests; all passed (1,056 tests). The pinned artifacts match a fresh compile. After the merge with one book a
+  market: `kpf-protocol` 89 binaries, 813 tests; `kpf-cli` 43 binaries, 256 tests; all passed (1,069 tests), the pinned
+  artifacts matching a fresh compile of the merge.
 
 ### What the founder decides (each with the recommendation taken here)
 

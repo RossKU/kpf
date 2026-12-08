@@ -16,17 +16,19 @@ Three kinds of position stand, and no more (the founder's decision of 7 December
 one side in the position and one behind its own reserve; both sides behind their own reserves. Their scripts stand in
 two forms, and a third family is legacy, each script once under "Map":
 
-- **Both margins in the position** (a position of 183 bytes): an order and its match (`KpfOrderPlace`,
-  `KpfOrderMatch`, `KpfOrderCancel`), the position's operations (`KpfBi*` but those with `Behind`), a side offered
-  and taken (`KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`), and the twins with a holding fee (`*HoldingFee`).
+- **One book a market** (`docs/DESIGN-ONE-BOOK.md`, 8 December 2026): every order of a market is of one form, placed by
+  `KpfOrderPlace` and cancelled by `KpfOrderCancel`, its fee its own number; two sides in the position are matched by
+  `KpfOrderMatch`, a side behind by `KpfOrderMatchBehind` and `KpfResTakeLeg`; the resting order's fee is written.
+- **Both margins in the position** (a position of 183 bytes): the position's operations (`KpfBi*` but those with
+  `Behind`), a side offered and taken (`KpfOfferPlaceBilateral`, `KpfOfferTakeBilateral`), and the twins with a
+  holding fee (`*HoldingFee`).
 - **A switch a side** (249 bytes): each side in the position or behind its own reserve, in each of three cells
-  (A behind, B behind, both): `Kpf*Behind`, `Kpf*BehindFee`, `KpfRes*Bilateral`, `KpfResTakeLeg`,
-  and `KpfResTakeLegFee`. It holds the shape's entry and end, an addition, a close by both (which asks a
+  (A behind, B behind, both): `Kpf*Behind`, `KpfRes*Bilateral` and `KpfResTakeLeg`. It holds the shape's entry and end, an addition, a close by both (which asks a
   reserve nothing), several legs merged and netted, the holding fee, a side handed over or offered and taken by a
   newcomer in the position, each leg's floor kept in its reserve, a side behind entering only through its own order
   that stood a minute in the clear (the exposure rule: its terms whole at its placement, its take 600 DAA after it
   landed and 20 after its reserve did, asking the maintenance of counter margin and no more, and firm: cancelled no
-  sooner than 1,200 DAA after it landed, its reserve shown, in a copy of its book's match beside a copy of the take,
+  sooner than 1,200 DAA after it landed, its reserve shown, in a copy of the match beside a copy of the take,
   and refunded by anyone at its expiry on the same terms; the match spends a copy of each script it runs only where
   that copy stood 20 DAA unspent, as the reserve), and a reserve that cannot pay in full: called, each note
   paid its floor, its positions closed by anyone, its claims paid the same multiple of their floors
@@ -55,9 +57,10 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   operation's script under one covenant id.
   - The library of a bilateral registry (`library create --form bilateral`) is the 75 operations every library
     wrote first (the 18 of no one family and the 171-byte family's 57), the 19 of both margins in the position and
-    the 30 of a switch a side: 124, with a second copy each of `KpfPriceCite` and of the four scripts a match of a
-    side behind runs, `KpfOrderMatchBehind`, `KpfResTakeLeg`, `KpfOrderMatchBehindFee` and `KpfResTakeLegFee`, and
-    three more of each of `KpfStmtDisputePoint` and `KpfBiState` (135 outputs, 13 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
+    the 30 of a switch a side: 124 (since 8 December 2026 the 10 shared scripts a live object reaches, the 18 and the
+    26 of one book a market: 54), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
+    behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and three more of each of `KpfStmtDisputePoint` and
+    `KpfBiState` (64 outputs, 6 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
     was the 171-byte family's: `library create` with no form is refused.
@@ -138,9 +141,9 @@ each row is the first sentence of the script's own header; the bytes are the man
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfOrderPlace.sil` | 854 | KpfOrderPlace places an order for a bilateral position. |
-| `KpfOrderMatch.sil` | 3,061 | KpfOrderMatch matches two crossing orders into a bilateral position of one futures leg. |
-| `KpfOrderCancel.sil` | 1,370 | KpfOrderCancel cancels an order for a bilateral position. |
+| `KpfOrderPlace.sil` | 987 | KpfOrderPlace places an order of a market's one book: a side in the position, or a side behind a reserve of its owner, with a holding fee or without. |
+| `KpfOrderMatch.sil` | 2,887 | KpfOrderMatch matches two crossing orders of a market's one book, both of a side in the position, into a bilateral position of one futures leg, with a holding fee or without. |
+| `KpfOrderCancel.sil` | 1,513 | KpfOrderCancel cancels an order of a market's one book (tag 32) of a side in the position. |
 | `KpfBiDeposit.sil` | 549 | KpfBiDeposit adds coins to either side's margin of a bilateral position. |
 | `KpfBiCloseBoth.sil` | 420 | KpfBiCloseBoth ends a bilateral position as its two users sign. |
 | `KpfBiState.sil` | 1,932 | KpfBiState states a change of a bilateral position, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
@@ -152,7 +155,6 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiNet.sil` | 3,843 | KpfBiNet nets two legs of one market in a bilateral position. |
 | `KpfOfferPlaceBilateral.sil` | 1,789 | KpfOfferPlaceBilateral offers a side of a bilateral position for a price. |
 | `KpfOfferTakeBilateral.sil` | 1,196 | KpfOfferTakeBilateral takes a side of a bilateral position that stands offered. |
-| `KpfOrderMatchHoldingFee.sil` | 3,220 | KpfOrderMatchHoldingFee matches two crossing orders of a fee book into a bilateral position of one futures leg with a holding fee. |
 | `KpfBiAnswerRowHoldingFee.sil` | 2,978 | KpfBiAnswerRowHoldingFee answers a point 2i - 1 of a statement on a bilateral position: row i of the trace follows from row i - 1 and a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfBiAnswerPriceHoldingFee.sil` | 1,687 | KpfBiAnswerPriceHoldingFee answers a point 2i of a statement on a bilateral position whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfBiMergeHoldingFee.sil` | 2,599 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
@@ -163,10 +165,8 @@ each row is the first sentence of the script's own header; the bytes are the man
 | Script | Bytes | What it is |
 |---|---|---|
 | `KpfResOpenBilateral.sil` | 771 | KpfResOpenBilateral opens a reserve through an anchor of a bilateral registry. |
-| `KpfOrderPlaceBehind.sil` | 948 | KpfOrderPlaceBehind places an order of a side that may be behind a reserve. |
-| `KpfOrderCancelBehind.sil` | 1,457 | KpfOrderCancelBehind cancels an order of tag 32 of a side in the position. |
-| `KpfResTakeLeg.sil` | 3,612 | KpfResTakeLeg puts the leg of a new position into the ledger of the reserve behind one of its sides. |
-| `KpfOrderMatchBehind.sil` | 4,145 | KpfOrderMatchBehind matches two crossing orders of tag 32 into a position of one futures leg in which a side, or both, is behind a reserve. |
+| `KpfResTakeLeg.sil` | 3,771 | KpfResTakeLeg puts the leg of a new position, with a holding fee or without, into the ledger of the reserve behind one of its sides. |
+| `KpfOrderMatchBehind.sil` | 4,394 | KpfOrderMatchBehind matches two crossing orders of a market's one book (tag 32) into a position of one futures leg in which a side, or both, is behind a reserve, with a holding fee or without. |
 | `KpfBiStateBehind.sil` | 3,994 | KpfBiStateBehind states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark (kind 2, one leg, with a holding fee or without, one side behind or both; its one output flag 3, computed from the last row), a part (a mark that cuts the one leg by u of its n units, the leg shown: docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"), a liquidation (kind 3) or a close (kind 4), anyone's where the side said is behind a called reserve, shown and written again. |
 | `KpfBiAnswerCloseBehind.sil` | 2,871 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve; a close of a side behind whoever states it. |
 | `KpfBiAnswerPriceBehind.sil` | 1,703 | KpfBiAnswerPriceBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve. |
@@ -181,8 +181,6 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfResApplyLeftManyBilateral.sil` | 7,136 | KpfResApplyLeftManyBilateral applies a note of several legs of a position of 249 bytes to the reserve behind one of its sides. |
 | `KpfBiMergeBehind.sil` | 2,970 | KpfBiMergeBehind makes one position of two positions of 249 bytes of the same two keys, the same two reserves and the same terms. |
 | `KpfBiNetBehind.sil` | 2,869 | KpfBiNetBehind sets off two legs of opposite directions of one market in a position of 249 bytes of several legs, a side or both behind a reserve. |
-| `KpfResTakeLegFee.sil` | 3,765 | KpfResTakeLegFee is KpfResTakeLeg of a fee book. |
-| `KpfOrderMatchBehindFee.sil` | 4,284 | KpfOrderMatchBehindFee is KpfOrderMatchBehind of a fee book: two crossing orders of tag 32 whose terms are 210 bytes, the 201 and a signed fee k, make a position of one futures leg with a holding fee, a side or both behind a reserve. |
 | `KpfBiAnswerPriceHoldingFeeBehind.sil` | 1,740 | KpfBiAnswerPriceHoldingFeeBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve, whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfResApplyLeftFeeBilateral.sil` | 8,227 | KpfResApplyLeftFeeBilateral applies a note of a position of 249 bytes with a holding fee to the reserve behind one of its sides. |
 | `KpfBiMergeHoldingFeeBehind.sil` | 3,111 | KpfBiMergeHoldingFeeBehind is KpfBiMergeBehind of positions of 249 bytes where either carries the flag of a holding fee: two positions of the same two keys, the same two reserves and the same terms made one, their legs side by side, each leg keeping its fee and its clock. |

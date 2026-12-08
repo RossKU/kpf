@@ -384,12 +384,12 @@ fn item9_on_the_249_form() {
     let (a, b, funder) = (k.a.clone(), k.b.clone(), k.funder.clone());
     let (d, _) = k.h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &k.market, "--held", "300", "--lib", &k.lib.genesis, "--anchor", &k.lib.anchors[0], "--registry", &k.lib.registry, "--script", &s(&k, "KpfResOpenBilateral")]);
     let ra = k.h.obj(&d, "either-reserve", 30_100);
-    let (d, out) = k.h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &s(&k, "KpfOrderPlaceBehind")]);
+    let (d, out) = k.h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[1], "--registry", &k.lib.registry, "--script", &s(&k, "KpfOrderPlace")]);
     // (Item 17: told before the entry of this form is signed, once each, beside the limits.)
     assert!(out.contains("the bond rate is 1000 basis points") && out.contains("0.833 at this rate") && out.contains("the funder holds all their bonds at once") && out.contains("lapses it at a time of its own drawing"), "{out}");
     assert_eq!(out.matches("prices are checked only where the committee signs").count(), 1, "the price line once: {out}");
     let long = k.h.obj(&d, "either-order", 30_200);
-    let (d, _) = k.h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[2], "--registry", &k.lib.registry, "--lib", &k.lib.genesis, "--script", &s(&k, "KpfOrderPlaceBehind")]);
+    let (d, _) = k.h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &k.market, "--units", "10", "--price", "10", "--anchor", &k.lib.anchors[2], "--registry", &k.lib.registry, "--lib", &k.lib.genesis, "--script", &s(&k, "KpfOrderPlace")]);
     let short = k.h.obj(&d, "either-order", 30_200);
     let takes = k.h.objs(&k.lib.dir, "script-KpfResTakeLeg", 30_050);
     let (d, _) = k.h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--reserve", &ra, "--take", &takes[0], "--script", &s(&k, "KpfOrderMatchBehind")]);

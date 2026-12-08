@@ -77,14 +77,18 @@ The book
     --funding FILE, [--submit] and [--out-dir DIR]. A copy of the command's script is found at the node; --script
     FILE names one. The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small writes it.
   book             --dir DIR --market M.json [--committee FILE] [--judge-stake FILE] [--price KAS | --price-file FILE]
-                   [--feed FEED.txt] [--now DAA] [--form any|bilateral]   the book of one market, one price axis,
-                   best first: the orders and offered sides of the folder, of both margins in the position and of a
-                   side behind its own reserve; each line says its two switches (isolated or the reserve that backs
-                   it; no fee or the fee its taker pays a day) and how deep its object is (settled at 100 DAA, at
-                   --now or the node's present). An order read from the chain (`registry sync`) shows its terms' hash
-                   alone: it is held to the market's terms, in each book the market names (no fee, and its fee
-                   books), at the dispute periods and bond rates the folder knows (600 and 1,000 too), and one of
-                   terms not known here is said beside the book
+                   [--feed FEED.txt] [--now DAA] [--form any|bilateral] [--fee-bps 0]   the market's one book
+                   (docs/DESIGN-ONE-BOOK.md), one price axis ranked by price alone (at one price the line that landed
+                   first), best first: the orders and offered sides of the folder, of both margins in the position and
+                   of a side behind its own reserve; each line says its two switches (isolated or the reserve that
+                   backs it; no fee or the fee its taker pays a day) and how deep its object is (settled at 100 DAA,
+                   at --now or the node's present). --fee-bps N (basis points a day, as an order's number: the most
+                   you pay, below zero the least you are paid; 0 by default, a default order's bound): only the lines
+                   whose fee their taker would pay is N or less, and how many lines are not shown is said. Prices may invert between fee levels. Two
+                   orders that cross in price and not in fee are said. An order read
+                   from the chain (`registry sync`) shows its terms' hash alone: it is held to the market's terms, at
+                   the dispute periods and bond rates the folder knows (600 and 1,000 too), and one of terms not known
+                   here is said beside the book
   show             --object FILE [--prices FILE] [--position FILE] [--daa NOW]   what a position, a reserve, an order,
                    an offered side, a note, a ticket of the exit or a statement says, of every kind (read from the
                    file); of a ticket with --position, whether it is live on that position; of a position with --daa,
@@ -117,9 +121,9 @@ The registry (the library of the live forms and its registry: `library create --
                    present: the copies of the library's scripts that stand in DIR/scripts, its anchors, and the
                    objects rebuilt from the chain (orders, positions of a match, a taking or a hand-over, statements,
                    disputes, offered sides, reserves and their notes), each held to its output's script; a match a
-                   trade (DIR/trades.jsonl); a match of a fee book at its clock, the later of its orders' landings as
-                   the chain read shows them; an order's file gets its terms where a match taught them or a market
-                   given, in one of its books, at a dispute period and bond rate known, hashes to them, else it is
+                   trade (DIR/trades.jsonl); a match at its orders' landings as the chain read shows them (which
+                   rests, its fee and clock: one book a market); an order's file gets its terms where a match taught
+                   them or a market given, at a dispute period and bond rate known, hashes to them, else it is
                    said as of terms not known here. The chain is followed from DIR/cursor.json as the reference's
                    Indexer follows it: a block a reorganization takes out is undone first (what it wrote to
                    DIR/undone, what it spent back from DIR/spent, its trade's line out) and read again where the new

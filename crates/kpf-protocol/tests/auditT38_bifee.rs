@@ -23,6 +23,26 @@ const LATE: i64 = 100;
 const DAY: i64 = 864_000;
 const TICK: i64 = 864;
 
+/// A leg's fee `k` on the terms `terms` (one book a market, docs/DESIGN-ONE-BOOK.md: the orders hash the 201 bytes of
+/// the terms and each says its fee, the long `k` and the short `-k`, so that whoever rests `k` is written).
+#[derive(Clone, Copy, Debug)]
+struct LegFee {
+    terms: BilateralTerms,
+    k: i64,
+}
+
+impl LegFee {
+    fn hash(&self) -> [u8; 32] {
+        self.terms.hash()
+    }
+}
+
+/// The model's match of two orders with the fee of `ft`, both landed at `from`.
+#[allow(clippy::too_many_arguments)]
+fn bilateral_match_fee(ft: &LegFee, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i64, n: i64, x: i64, from: i64) -> kpf_protocol::error::Result<BilateralMatched> {
+    bilateral_match_at(&ft.terms, l, lv, s, sv, n, x, [from, from])
+}
+
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
 }
@@ -81,20 +101,21 @@ impl W {
     fn tpl(&self) -> BilateralTerms {
         BilateralTerms { t: terms(), market: self.m1.id(), committee: self.m1.committee_id, scale: SC, price_max: self.m1.p.price_max, dispute_period: 600, bond_bps: 1_000 }
     }
-    fn ft(&self, k: i64) -> FeeTerms {
-        FeeTerms { terms: self.tpl(), k }
+    fn ft(&self, k: i64) -> LegFee {
+        LegFee { terms: self.tpl(), k }
     }
     /// Two orders of the book `h` (A long, B short), `units` each at `x`, landed at `ld` and `sd`.
     #[allow(clippy::too_many_arguments)]
     fn orders(&self, h: [u8; 32], units: i64, x: i64, lm: i64, sm: i64, ld: u64, sd: u64, n: u32) -> (OLive<BilateralOrder>, OLive<BilateralOrder>) {
-        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let so = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: sm, ..lo };
         (OLive { s: lo, value: lo.value() as u64, id: Some(self.oid), op: op(n), daa: ld }, OLive { s: so, value: so.value() as u64, id: Some(self.oid), op: op(n + 1), daa: sd })
     }
-    /// The position a match of the book `k` writes: A long `units` at `x`, 20 KAS a side, counted from `from`.
+    /// The position a match of the fee `k` writes: A long `units` at `x`, 20 KAS a side, counted from `from`.
     fn fee_pos(&self, k: i64, units: i64, x: i64, from: i64) -> Bilateral {
         let f = self.ft(k);
         let (l, s) = self.orders(f.hash(), units, x, 20 * KAS, 20 * KAS, 0, 0, 0);
+        let (l, s) = (OLive { s: BilateralOrder { fee: fee_k_of(true, k), ..l.s }, ..l }, OLive { s: BilateralOrder { fee: fee_k_of(false, k), ..s.s }, ..s });
         bilateral_match_fee(&f, &l.s, l.value as i64, &s.s, s.value as i64, units * SC, x, from).expect("the model's match").position
     }
     fn live(&self, x: &Bilateral, held: i64, daa: u64, n: u32) -> OLive<Bilateral> {
@@ -419,26 +440,32 @@ fn t38a_built_scripts_carry_a_fee_leg_untouched_engine() {
     ok("a fee position closed by both", &cb, &w.keys);
 }
 
-// ============================================================================ 4. a 201-byte order and a 210-byte order
+// ============================================================================ 4. an order of no fee and one of a fee
 
-/// T38a, brief point 2: an order of the book of no fee (its terms 201 bytes) and one of a fee book of the same terms
-/// never meet: `KpfOrderMatch` shown the 201 bytes refuses the fee order, and `KpfOrderMatchHoldingFee` shown the 210
-/// refuses the no-fee order, each by the order's state (its terms' hash), whichever template the sender shows.
+/// T38a, brief point 2, turned by one book a market (docs/DESIGN-ONE-BOOK.md): an order of no fee and one of a fee of the
+/// same terms meet on one book, the resting order's fee written. The long of no fee rests and the short, willing to pay 1
+/// bp, crosses: a position of no fee. The short rests paying 1 bp and the long of no fee crosses (it pays nothing and may
+/// be paid): the short pays 1 bp. A sender's position of no fee where the resting order pays one is refused.
 #[test]
-fn t38a_orders_of_201_and_210_bytes_never_meet_in_either_match_engine() {
+fn t38a_an_order_of_no_fee_and_one_of_a_fee_meet_on_one_book_engine() {
     let w = world();
-    let (t, ft) = (w.tpl(), w.ft(100));
-    let (l201, _) = w.orders(t.hash(), 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_000, 400);
-    let (_, s210) = w.orders(ft.hash(), 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_000, 402);
-    let m0 = bilateral_match(&t, &l201.s, l201.value as i64, &BilateralOrder { tpl: t.hash(), ..s210.s }, s210.value as i64, 4 * SC, P10).expect("the model of no fee");
-    let b = tb::bilateral_match_as(&w.lib, &t.bytes(), &l201, &s210, &w.script("KpfOrderMatch"), 4 * SC, P10, &m0, w.payer(&w.f, &[fund_at(xk(&w.f), 404, 6_000)])).expect("built");
-    refused_at("KpfOrderMatch: a no-fee long and a fee short", &b, &w.keys, 2);
-    let m1 = bilateral_match_fee(&ft, &BilateralOrder { tpl: ft.hash(), ..l201.s }, l201.value as i64, &s210.s, s210.value as i64, 4 * SC, P10, 6_000).expect("the model of the fee book");
-    let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l201, &s210, &w.script("KpfOrderMatchHoldingFee"), 4 * SC, P10, &m1, w.payer(&w.f, &[fund_at(xk(&w.f), 405, 6_000)])).expect("built");
-    refused_at("KpfOrderMatchHoldingFee: a no-fee long and a fee short", &b, &w.keys, 2);
-    // The same orders of one book each are matched (the control).
-    let (l, s) = w.orders(ft.hash(), 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_000, 406);
-    ok("two orders of the fee book", &tb::bilateral_match_fee(&w.lib, &ft, &l, &s, &w.script("KpfOrderMatchHoldingFee"), 4 * SC, P10, w.payer(&w.f, &[fund_at(xk(&w.f), 408, 6_000)])).expect("built").0, &w.keys);
+    let t = w.tpl();
+    let (l, s) = w.orders(t.hash(), 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_100, 400);
+    let s = OLive { s: BilateralOrder { fee: 100, ..s.s }, ..s };
+    let (b, m) = tb::bilateral_match(&w.lib, &t, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &[fund_at(xk(&w.f), 404, 6_000)])).expect("built");
+    ok("the long of no fee resting, the short willing to pay crossing", &b, &w.keys);
+    assert!(!m.position.has_fee() && !m.position.flagged(), "the resting long asked no fee");
+    let (l, s) = (OLive { daa: 6_100, ..l }, OLive { daa: 6_000, ..s });
+    let (b, m) = tb::bilateral_match(&w.lib, &t, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &[fund_at(xk(&w.f), 405, 6_000)])).expect("built");
+    ok("the short paying 1 bp resting, the long of no fee crossing", &b, &w.keys);
+    assert_eq!(m.position.fee_of(0).map(|f| f.fee), Some(unit_fee(P10, -100).unwrap()), "the short pays the 1 bp it said");
+    let mut none = bilateral_match(&t, &BilateralOrder { fee: 0, ..l.s }, l.value as i64, &BilateralOrder { fee: 0, ..s.s }, s.value as i64, 4 * SC, P10).expect("the model of no fee");
+    none.position = none.position.stamped(match_stamp(l.daa, s.daa));
+    if let BilateralRest::Order(o, _) = &mut none.short {
+        o.fee = 100;
+    }
+    let b = tb::bilateral_match_as(&w.lib, &t.bytes(), &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, &none, w.payer(&w.f, &[fund_at(xk(&w.f), 406, 6_000)])).expect("built");
+    refused_at("a position of no fee where the resting short pays 1 bp", &b, &w.keys, 2);
 }
 
 // ============================================================================ 5. the row's twin at its bounds

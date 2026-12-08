@@ -95,7 +95,7 @@ impl W {
     /// maintenance), as a match writes it.
     fn two(&self, units: i64, x: i64, am: i64, bm: i64) -> Bilateral {
         let t = self.tpl();
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let s = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: bm, ..l };
         // (docs/DESIGN-STEP2-LEGS.md: a template's dispute period is 600 at the least. The statements here keep the
         // period of 50 they were written of: a position written by hand, which no match writes now.)
@@ -590,7 +590,7 @@ fn two2_registry() {
     more.tx.outputs.push(kaspa_consensus_core::tx::TransactionOutput { value: KAS as u64, script_public_key: hash_spk(&w.lib, &[0x11; 32]), covenant: more.tx.outputs[1].covenant });
     assert!(tb::bilateral_registry_check(&more.tx, &w.lib).is_err(), "a genesis with another output under the id");
     // An order through an anchor of 28.
-    let o = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let o = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let pb = tb::bilateral_place(&w.lib, &anchors[0], &w.script("KpfOrderPlace"), &o, w.payer(&w.a, &coin(&w.a, 3))).expect("placed");
     let sg = ok("an order through a bilateral anchor", &pb, &w.keys);
     assert_eq!(sg.tx.outputs[2].script_public_key, tb::anchor_bilateral_spk(&w.lib), "the bilateral anchor goes on");
@@ -754,7 +754,7 @@ fn two2_take_floor() {
     let t = w.tpl();
     for (side, ask) in [(SIDE_A, 0i64), (SIDE_A, 1_000), (SIDE_B, 0), (SIDE_B, 1_000)] {
         // The other side asked `ask` basis points of the side (and the side keeps all).
-        let mk = |owner: [u8; 32], way: i64, ask: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0 };
+        let mk = |owner: [u8; 32], way: i64, ask: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: 10 * SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0, fee: 0 };
         let (la, sa) = if side == SIDE_A { (0, ask) } else { (ask, 0) };
         let m = bilateral_match(&t, &mk(xk(&w.a), LONG, la), 20 * KAS, &mk(xk(&w.b), SHORT, sa), 20 * KAS, 10 * SC, P10).expect("matched");
         let pos = w.live(m.position, 0, 310);
@@ -1558,7 +1558,7 @@ fn random_bilateral(w: &W, r: &mut Rng, more: i64) -> Option<Bilateral> {
     let (la, sa) = (r.pick(&[0, 0, 700, 2_000]), r.pick(&[0, 0, 900, 2_000]));
     let am = counter_margin(wth, sa, 500) + r.range(0, more * KAS);
     let bm = counter_margin(wth, la, 500) + r.range(0, more * KAS);
-    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * SC, price: x, margin, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0 };
+    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * SC, price: x, margin, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0, fee: 0 };
     bilateral_match(&t, &mk(xk(&w.a), LONG, la, am), am.max(NOTE_MIN), &mk(xk(&w.b), SHORT, sa, bm), bm.max(NOTE_MIN), units * SC, x).ok().map(|m| Bilateral { dispute_period: STATED_DAA, ..m.position })
 }
 
@@ -1952,7 +1952,7 @@ fn two2_story() {
     book(&rgs, 0, &rc);
     let anchors = tb::bilateral_registry_anchors(&rgs.tx, &w.lib, 6_100);
     let anchored: u64 = anchors.iter().map(|a| a.value).sum();
-    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: 10 * SC, price: P10, margin: 20 * KAS, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let so = BilateralOrder { owner: xk(&w.b), direction: SHORT, ..lo };
     let mut placed = vec![];
     let mut place = w.script("KpfOrderPlace");
@@ -2016,7 +2016,7 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 60, "the ten shared, the nineteen and the thirty-one of a reserve on either side (59 before marks with both sides behind, 124 before 8 December 2026)");
+    assert_eq!(bilateral_lib_names().len(), 55, "the ten shared, the eighteen and the twenty-seven of a reserve on either side, one book a market (60 before it, 59 before marks with both sides behind, 124 before 8 December 2026)");
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);

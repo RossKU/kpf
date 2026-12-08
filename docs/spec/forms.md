@@ -148,20 +148,25 @@ T32-4); one that leaves several carries them. No script reads them in this step.
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer
 the leg's.
 
-## A bilateral order
+## An order of a market's one book
 
-Of the build with the feature `bilateral` alone. `KpfOrderPlace` writes it, `KpfOrderMatch` and `KpfOrderCancel` open
-it. Its state is
+One form for every order of a market (`docs/DESIGN-ONE-BOOK.md`), a side in the position or behind a reserve, with a
+holding fee or without. `KpfOrderPlace` writes it; `KpfOrderMatch` (two sides in the position), `KpfOrderMatchBehind`
+(a side behind, and the firm end of an order that names a reserve), `KpfResTakeLeg` and `KpfOrderCancel` open it. Its
+state is
 
-`blake2b(push8(26) + push(tpl) + push(owner) + push8(direction) + push8(left) + push8(price) + push8(margin) + push8(tip) + push8(counterMargin) + push8(marginCap) + push8(minFill) + push8(expiry))`,
+`blake2b(push8(32) + push(tpl) + push(owner) + push(sid) + push8(direction) + push8(left) + push8(price) + push8(margin) + push8(tip) + push8(counterMargin) + push8(marginCap) + push8(minFill) + push8(expiry) + push8(fee))`,
 
-where `push8(x)` is `0x08` and the 8 bytes of `x`. No other object's state begins with `push8(26)`.
+where `push8(x)` is `0x08` and the 8 bytes of `x`. The ten numbers after `sid` are what the matches and the take are
+shown of it (90 bytes; the fee at 82). The bilateral order of tag 26 (nine numbers, no `sid`, no fee) of a library
+written before 8 December 2026 is retired: no script of this build writes or opens it.
 
 | Field | What |
 |---|---|
 | `tpl` | the hash of the terms, below |
 | `owner` | the key that placed it and signed |
-| `direction` | 1 long, 2 short; 11 a long and 12 a short with the mark: its position may be merged across markets (the leg's direction stays 1 or 2: 3 and 4 are a leg's option codes) |
+| `sid` | the reserve behind its side, or 32 zero bytes for a side in the position |
+| `direction` | 1 long, 2 short, facing a side in the position alone; 21, 22 where the other side may be behind; 10 more with the mark: its position may be merged across markets (the leg's direction stays 1 or 2: 3 and 4 are a leg's option codes) |
 | `left` | the units left, 1 to 2,000,000,000 |
 | `price` | a long fills at it or below, a short at it or above |
 | `margin` | what it brings for the units left, in all |
@@ -170,12 +175,14 @@ where `push8(x)` is `0x08` and the 8 bytes of `x`. No other object's state begin
 | `marginCap` | the most counter margin its owner is held to, in basis points; below the maintenance, the maintenance |
 | `minFill` | the least a match takes of it, unless all that is left |
 | `expiry` | the DAA from which anyone refunds it; 0: none, and it can be refunded once it stood 90 days unchanged |
+| `fee` | what its side pays the other a day, hundredths of a basis point of the match's price a unit, signed (below zero what it is paid), at most 50,000 in size (500 bp a day; a match writes a unit's fee of the market's limit over 200 at the most): resting (its output landed first, the long at one DAA score), the fee the match writes; crossing, the most it pays. The two orders' numbers sum to nothing or more. 0 resting writes a position of no fee |
 
 The terms, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(committee)` (123..156),
 the scale (at 157) and the price limit (at 166); the max delay (at 175, the terms' at 73), the
 dispute period (at 184, 600 DAA at the least since several legs) and the bond rate (at 193). Two orders match only
-where both hashed the same 201 bytes; a marked and an unmarked order of the same terms match, and the position is
-unmarked. The leg a match writes is the terms' 90..174, then the units, 1 (long) and the price.
+where both hashed the same 201 bytes, whatever their fees (one book a market: the 210 bytes of a fee book are retired);
+a marked and an unmarked order of the same terms match, and the position is unmarked. The leg a match writes is the
+terms' 90..174, then the units, 1 (long) and the price; with a fee, its fee a unit a day and its clock (129 bytes).
 
 ## A bilateral anchor
 
@@ -338,11 +345,10 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
   limit, the side's own legs still among them. What the newcomer pays the leaver beside the transaction is then the
   reserve's free coins.
 
-**An order of tag 32**: `blake2b(i9(32) + push(tpl) + push(owner) + push(sid) + i9(direction) + i9(left) + i9(price) +
-i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry))`. `sid` the reserve behind its side
-or 32 zero bytes; the direction 1 or 2 (the other side in the position), 21 or 22 (the other side may be behind), 10
-more with the mark; a side behind's margin holds a least for each position it may enter. Through a bilateral anchor.
-`tpl` is the hash of the terms (201 bytes, 210 of a fee book); an order whose `sid` names a reserve shows the terms
+**An order of tag 32**: the one form of "An order of a market's one book" above (`... + i9(expiry) + i9(fee)`). `sid`
+the reserve behind its side or 32 zero bytes; the direction 1 or 2 (the other side in the position), 21 or 22 (the
+other side may be behind), 10 more with the mark; a side behind's margin holds a least for each position it may enter.
+Through a bilateral anchor. `tpl` is the hash of the terms (201 bytes); an order whose `sid` names a reserve shows the terms
 whole at its placement, which the place hashes (the exposure rule, `docs/RESEARCH-RESERVE-EXPOSURE.md`). A take of such
 an order lands no sooner than its landing and 600 DAA (its rest; an output written again rests again) and its reserve's
 landing and 20 (the quiet); its expiry is nothing or at least its landing and 1,200; its counter margin at most twice
