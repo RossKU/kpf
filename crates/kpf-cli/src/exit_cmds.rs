@@ -589,9 +589,10 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
 
 // ---------------------------------------------------------------- the counterparty's close by both
 
-/// The previous partial's funding coin (`--previous FILE`, or the one kept in `DIR` for this position, or the one this
-/// command wrote in its out folder for it: review IR14-4, so that a rebuild without the flags still spends it).
-fn previous_coin(a: &Args, kept: Option<&PathBuf>, written: &Path) -> R<Option<(KeyUtxo, String)>> {
+/// The previous partial's funding coin and the coin its carrier wrote (`--previous FILE`, or the one kept in `DIR` for
+/// this position, or the one this command wrote in its out folder for it: review IR14-4, so that a rebuild without the
+/// flags still spends it). A file written before the carrier has no `next`.
+fn previous_ask(a: &Args, kept: Option<&PathBuf>, written: &Path) -> R<Option<(KeyUtxo, Option<KeyUtxo>, String)>> {
     let path = match (a.get("previous"), kept) {
         (Some(p), _) => p.to_string(),
         (None, Some(k)) if k.exists() => k.display().to_string(),
@@ -600,14 +601,38 @@ fn previous_coin(a: &Args, kept: Option<&PathBuf>, written: &Path) -> R<Option<(
     };
     let v = read_json(&path)?;
     let c = v.get("coin").ok_or_else(|| format!("{path}: no `coin`: not a partial `position exit --ask-counterparty` wrote"))?;
-    let txid = c.get("txid").and_then(Value::as_str).ok_or_else(|| format!("{path}: the coin's txid"))?;
-    let coin = KeyUtxo {
-        outpoint: TransactionOutpoint { transaction_id: kaspa_consensus_core::Hash::from_bytes(hex32(txid).map_err(e)?), index: c.get("index").and_then(Value::as_u64).unwrap_or(0) as u32 },
-        amount: c.get("amount").and_then(Value::as_u64).ok_or_else(|| format!("{path}: the coin's amount"))?,
-        daa: c.get("daa").and_then(Value::as_u64).unwrap_or(0),
-        key: hex32(c.get("key").and_then(Value::as_str).ok_or_else(|| format!("{path}: the coin's key"))?).map_err(e)?,
+    let coin = coin_of(c).map_err(|x| format!("{path}: the coin's {x}"))?;
+    let next = match v.get("next").filter(|n| !n.is_null()) {
+        Some(n) => Some(coin_of(n).map_err(|x| format!("{path}: the next coin's {x}"))?),
+        None => None,
     };
-    Ok(Some((coin, path)))
+    Ok(Some((coin, next, path)))
+}
+
+/// A coin as a partial's file writes it.
+pub(crate) fn coin_json(c: &KeyUtxo) -> Value {
+    json!({"txid": c.outpoint.transaction_id.to_string(), "index": c.outpoint.index, "amount": c.amount, "daa": c.daa, "key": to_hex(&c.key)})
+}
+
+/// A coin of a partial's file.
+pub(crate) fn coin_of(c: &Value) -> R<KeyUtxo> {
+    let txid = c.get("txid").and_then(Value::as_str).ok_or("txid")?;
+    Ok(KeyUtxo {
+        outpoint: TransactionOutpoint { transaction_id: kaspa_consensus_core::Hash::from_bytes(hex32(txid).map_err(e)?), index: c.get("index").and_then(Value::as_u64).unwrap_or(0) as u32 },
+        amount: c.get("amount").and_then(Value::as_u64).ok_or("amount")?,
+        daa: c.get("daa").and_then(Value::as_u64).unwrap_or(0),
+        key: hex32(c.get("key").and_then(Value::as_str).ok_or("key")?).map_err(e)?,
+    })
+}
+
+/// What the coin split for a first partial holds: 1 KAS (it pays the close's fee, its change back to the user).
+const ASK_COIN: u64 = 100_000_000;
+/// The least a carrier's coins hold before the funder's coin is added (the next partial is funded by what it writes).
+const ASK_COIN_LEAST: u64 = 50_000_000;
+
+/// A carrier's file name: the partial read from the chain, of the position `pid`, carried by `txid`.
+pub(crate) fn ask_file_name(pid: &str, txid: &str) -> String {
+    format!("exit-ask-{pid}-{}.json", &txid[..16.min(txid.len())])
 }
 
 /// The prices of the reading: `--prices X,Y,...` one a leg, `--price X` every leg, or the feed's last reading.
@@ -664,21 +689,46 @@ fn ask_cmd(a: &Args, net: Network) -> R<()> {
     let kept = a.get("dir").map(|d| Path::new(d).join(format!("exit-ask-{pid}.json")));
     let r = rate(a)?;
     let lib = l.lib;
-    // (IR12-7: the previous partial stays valid until its coin is spent; it is spent first, paid to the user's own key,
-    // and what that pays funds the new partial.)
-    let mut coin = fu[0].clone();
+    // (IR12-7, carried on chain: the previous partial stays valid until its coin is spent. The carrier, the transaction
+    // that brings the new partial to the counterparty in its payload, spends that coin, so the counterparty can land
+    // the latest alone. The new partial is funded by the coin the carrier before wrote: no transaction carries a
+    // partial that spends its own output. A first partial is funded by a coin split from the funder's.)
     let written = out_dir(a, false).join(format!("exit-ask-{pid}.json"));
-    if let Some((prev, from)) = previous_coin(a, kept.as_ref(), &written)? {
-        if prev.key != fk {
+    let prev = previous_ask(a, kept.as_ref(), &written)?;
+    if let Some((c, n, from)) = &prev {
+        if c.key != fk || n.as_ref().is_some_and(|n| n.key != fk) {
             return Err(format!("REFUSED: the previous partial ({from}) is funded by another key's coin: its own key spends it"));
         }
-        println!("the previous partial ({from}) stays valid until its coin is spent: that coin is spent first, to your own key (review IR12-7), and funds the new one");
-        let b = thb::send(&fk, 20_000_000, vec![], Payer { funds: std::slice::from_ref(&prev), change_to: fk, rate: r }).map_err(e)?;
-        let sg = b.sign(&keys).map_err(e)?;
-        bc::sent(a, "position exit --ask-counterparty: the previous partial's coin spent", &sg, net, &mut node, &lib, &[])?;
-        let spk = kpf_protocol::tx::p2pk_spk(&fk);
-        let (i, o) = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk).max_by_key(|(_, o)| o.value).ok_or("the payment left no coin")?;
-        coin = KeyUtxo { outpoint: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, amount: o.value, daa: 0, key: fk };
+    }
+    let taken: Vec<TransactionOutpoint> = prev.iter().flat_map(|(c, n, _)| std::iter::once(c.outpoint).chain(n.iter().map(|n| n.outpoint))).collect();
+    let mut free: Vec<KeyUtxo> = fu.iter().filter(|c| !taken.contains(&c.outpoint)).cloned().collect();
+    let mut carried: Vec<KeyUtxo> = prev.iter().map(|(c, _, _)| c.clone()).collect();
+    let coin = match &prev {
+        Some((_, Some(next), from)) if next.amount >= ASK_COIN_LEAST => {
+            println!("the previous partial ({from}) stays valid until its coin is spent: the carrier of this one spends it, to your own key (review IR12-7), and this one is funded by the coin the previous carrier wrote");
+            next.clone()
+        }
+        _ => {
+            if let Some((_, _, from)) = &prev {
+                println!("the previous partial ({from}) stays valid until its coin is spent: the carrier of this one spends it, to your own key (review IR12-7)");
+            }
+            let f = free.first().cloned().ok_or("no coin of the funder beside the previous partial's: give --funding with another coin")?;
+            free.remove(0);
+            let b = thb::send(&fk, ASK_COIN, vec![], Payer { funds: std::slice::from_ref(&f), change_to: fk, rate: r }).map_err(e)?;
+            let sg = b.sign(&keys).map_err(e)?;
+            println!("a coin of {} KAS for the partial: the carrier that brings it to the counterparty cannot hold it (its signature covers the coin, whose id covers the carrier's payload)", fmt_kas(ASK_COIN as i128));
+            bc::sent(a, "position exit --ask-counterparty: a coin for the partial", &sg, net, &mut node, &lib, &[])?;
+            let spk = kpf_protocol::tx::p2pk_spk(&fk);
+            let mine: Vec<(usize, u64)> = sg.tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk).map(|(i, o)| (i, o.value)).collect();
+            let at = |i: usize, v: u64| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, amount: v, daa: 0, key: fk };
+            let (ci, cv) = *mine.iter().find(|(_, v)| *v == ASK_COIN).ok_or("the split wrote no coin for the partial")?;
+            carried.extend(mine.iter().filter(|(i, _)| *i != ci).map(|(i, v)| at(*i, *v)));
+            at(ci, cv)
+        }
+    };
+    if carried.iter().map(|c| c.amount).sum::<u64>() < ASK_COIN_LEAST {
+        let f = free.first().cloned().ok_or("the carrier's coins are below 0.5 KAS and the funder has no other coin: give --funding with another coin")?;
+        carried.push(f);
     }
     let funds = vec![coin.clone()];
     let title = "position exit --ask-counterparty";
@@ -744,7 +794,17 @@ fn ask_cmd(a: &Args, net: Network) -> R<()> {
     println!("== {title} (partly signed: the counterparty signs last)");
     println!("a close by both of {path} ({}): {said}", pos.word());
     println!("txid {}  bytes {size} when whole; funded by one coin of yours ({}:{}, {} KAS)", part.tx.id(), coin.outpoint.transaction_id, coin.outpoint.index, fmt_kas(coin.amount as i128));
-    println!("OPEN UNTIL: this partial stays valid until the position, the copy of the script it names or its funding coin is spent. A rebuild (`position exit --ask-counterparty` again: with --previous FILE, the same --dir, or the same --out-dir, where this file is read back) spends that coin first, so the counterparty can send the latest alone (review IR12-7: one grid's move, 5.38 basis points at one standard deviation, against 13.2 for a partial a minute old). Your own close spends the position and ends every partial");
+    // (The carrier: the partial in its payload, on chain, where the counterparty's loop reads it; no relay.)
+    let note = exit::AskNote { lib, position: pos.hash(), counterparty: okey, states: states.iter().map(|o| o.encode()).collect(), part: part.clone() };
+    let payload = note.payload().map_err(e)?;
+    let cb = exit::ask_carrier(&carried, &fk, payload.clone(), r).map_err(e)?;
+    let cs = cb.sign(&keys).map_err(e)?;
+    let spends = prev.as_ref().map(|(c, _, _)| c.clone());
+    let ctitle = if spends.is_some() { "position exit --ask-counterparty: the previous partial's coin spent, the new partial carried in the payload" } else { "position exit --ask-counterparty: the partial carried in the payload" };
+    println!("THE CARRIER: the partial goes on chain in the payload ({} bytes) of a transaction of yours{}, paid to your own key: the counterparty's loop (`executor run --jobs ...,close-both`) reads it from the chain, among your key's coins, and signs it within its own terms. No relay carries it", payload.len(), if spends.is_some() { " that spends the previous partial's coin" } else { "" });
+    bc::sent(a, ctitle, &cs, net, &mut node, &lib, &[])?;
+    let next = cs.tx.outputs.iter().enumerate().find(|(_, o)| o.script_public_key == kpf_protocol::tx::p2pk_spk(&fk) && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: cs.tx.id(), index: i as u32 }, amount: o.value, daa: 0, key: fk }).ok_or("the carrier wrote no coin")?;
+    println!("OPEN UNTIL: this partial stays valid until the position, the copy of the script it names or its funding coin is spent. A rebuild (`position exit --ask-counterparty` again: with --previous FILE, the same --dir, or the same --out-dir, where this file is read back) spends that coin in its carrier, so the counterparty can send the latest alone (review IR12-7: one grid's move, 5.38 basis points at one standard deviation, against 13.2 for a partial a minute old); the coin the carrier wrote ({}:{}, {} KAS) funds the next partial. Your own close spends the position and ends every partial", next.outpoint.transaction_id, next.outpoint.index, fmt_kas(next.amount as i128));
     let v = json!({
         "format": bc::BILATERAL_PARTIAL,
         "title": title,
@@ -752,8 +812,11 @@ fn ask_cmd(a: &Args, net: Network) -> R<()> {
         "library": to_hex(&lib),
         "partial": serde_json::to_value(&part).map_err(e)?,
         "states": states.iter().map(|o| to_hex(&o.encode())).collect::<Vec<_>>(),
-        "coin": {"txid": coin.outpoint.transaction_id.to_string(), "index": coin.outpoint.index, "amount": coin.amount, "daa": coin.daa, "key": to_hex(&coin.key)},
-        "position": to_hex(&x.hash()),
+        "coin": coin_json(&coin),
+        "next": coin_json(&next),
+        "carrier_spends": carried.iter().map(|c| json!({"txid": c.outpoint.transaction_id.to_string(), "index": c.outpoint.index})).collect::<Vec<_>>(),
+        "carrier": cs.tx.id().to_string(),
+        "position": to_hex(&pos.hash()),
         "counterparty": to_hex(&okey),
     });
     let file = out_dir(a, false).join(format!("exit-ask-{pid}.json"));
@@ -764,8 +827,38 @@ fn ask_cmd(a: &Args, net: Network) -> R<()> {
         write_json(&k, &v)?;
         println!("kept for the next rebuild: {}", k.display());
     }
-    println!("the counterparty signs last and lands it: `kpf key sign --tx {} --lib GENESIS-tx.json --key KEY --node URL --submit`", file.display());
+    println!("the counterparty's loop signs it within its terms (job close-both); by hand it signs last and lands it: `kpf key sign --tx {} --lib GENESIS-tx.json --key KEY --node URL --submit`", file.display());
     Ok(())
+}
+
+/// The file of a partial read from a carrier (`exit::AskNote`), as `--ask-counterparty` writes its own: the format of a
+/// partly signed bilateral transaction, and the coins (the partial's own, the one its carrier spent and the one it
+/// wrote) read from the two transactions.
+pub(crate) fn ask_file_of(n: &exit::AskNote, carrier: &kaspa_consensus_core::tx::Transaction, net: Network) -> R<Value> {
+    let user_coin = |i: usize| -> Option<KeyUtxo> {
+        let en = n.part.entries.get(i)?;
+        let k = kpf_protocol::tx::p2pk_key(&en.script_public_key)?;
+        (k != n.counterparty).then(|| KeyUtxo { outpoint: n.part.tx.inputs[i].previous_outpoint, amount: en.amount, daa: en.block_daa_score, key: k })
+    };
+    let coin = (0..n.part.tx.inputs.len()).find_map(user_coin).ok_or("the partial spends no coin of the user's")?;
+    let spk = kpf_protocol::tx::p2pk_spk(&coin.key);
+    let next = carrier.outputs.iter().enumerate().find(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: carrier.id(), index: i as u32 }, amount: o.value, daa: 0, key: coin.key });
+    let spends: Vec<Value> = carrier.inputs.iter().map(|i| json!({"txid": i.previous_outpoint.transaction_id.to_string(), "index": i.previous_outpoint.index})).collect();
+    Ok(json!({
+        "format": bc::BILATERAL_PARTIAL,
+        "title": "position exit --ask-counterparty",
+        "network": net.name(),
+        "library": to_hex(&n.lib),
+        "partial": serde_json::to_value(&n.part).map_err(e)?,
+        "states": n.states.iter().map(|b| to_hex(b)).collect::<Vec<_>>(),
+        "coin": coin_json(&coin),
+        "next": next.as_ref().map(coin_json),
+        "carrier": carrier.id().to_string(),
+        "carrier_spends": spends,
+        "position": to_hex(&n.position),
+        "counterparty": to_hex(&n.counterparty),
+        "read": "from the chain",
+    }))
 }
 
 /// A position's identity for the partial's file: its two keys and its fixed part.
@@ -1004,6 +1097,33 @@ fn chained(sg: &kpf_protocol::oracle_build::OSigned, fk: [u8; 32]) -> R<(Vec<Key
 /// level: the user states its own close at the feed's price), or `after` has come.
 pub(crate) fn own_crossed(n: &ExitNote, p: i64, t0: i64) -> bool {
     (n.after > 0 && t0 >= n.after) || (n.lo > 0 && p <= n.lo) || (n.hi > 0 && p >= n.hi)
+}
+
+// ---------------------------------------------------------------- a side's time as a lock (IR12-1, point 3)
+
+/// The sides of `x` whose time is a lock at the present `now` (docs/DESIGN-EXIT-ONE.md 4.1, review IR12-1 point 3):
+/// more than a statement of the present writes (`Bilateral::next_time(now)`, t0 + 2,601 at the reference terms of a
+/// dispute period of 600 DAA and a max delay of 100), or at or past the lock time's threshold whatever the present. Only
+/// a statement dated ahead of the present writes such a time, and a library written before the live t0 fix
+/// (docs/DESIGN-RESERVE-SOUND.md, "As built, the live t0 fix") still takes one. Each with its line; none where no side
+/// is locked. Without a present (`None`), a time past the threshold alone.
+pub(crate) fn locks_of(x: &Bilateral, now: Option<i64>) -> Vec<(i64, String)> {
+    let mut v = vec![];
+    for side in [SIDE_A, SIDE_B] {
+        let Some(t) = x.time_of(side) else { continue };
+        let bound = now.and_then(|n| x.next_time(n).map(|b| (n, b)));
+        let good = t >= kpf_protocol::state::LOCK_TIME_THRESHOLD;
+        if !good && !bound.is_some_and(|(_, b)| t > b) {
+            continue;
+        }
+        let past = match bound {
+            Some((n, b)) => format!("{} DAA past the present (DAA {n}), more than the {} a statement of the present writes", t - n, b - n),
+            None => "at or past the lock time's threshold".to_string(),
+        };
+        let until = if good { "for good: no transaction is dated at or past the lock time's threshold (500,000,000,000), so the side never states again".to_string() } else { format!("until DAA {t} (about {:.1} days)", bound.map(|(n, _)| (t - n) as f64 / 864_000.0).unwrap_or(0.0)) };
+        v.push((side, format!("LOCK: side {}'s time is DAA {t}, {past}: only a statement dated ahead of the present writes it, and a library written before the live t0 fix takes one (docs/DESIGN-EXIT-ONE.md 4.1, review IR12-1). The side states nothing {until}: not its own close, a withdrawal or a mark, and no ticket of it is executed; a close by both still ends the position", side_word(side))));
+    }
+    v
 }
 
 // ---------------------------------------------------------------- show

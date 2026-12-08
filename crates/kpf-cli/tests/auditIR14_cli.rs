@@ -14,8 +14,9 @@
 //!   loop keeps A's ticket (it fits the position that statement binds) and places none beside it.
 //! - `ir14_4_a_rebuild_reads_the_previous_partial_back` (IR14-4): a second `--ask-counterparty` with neither `--previous`
 //!   nor `--dir` spends the previous partial's coin, read back from the out folder.
-//! - `ir14_6_the_creator_is_told_and_the_loop_alarms` (IR14-6): `library create` names the three `library copy`
-//!   transactions; the loop's job exits alarms while the library holds fewer than four copies of each.
+//! - `ir14_6_the_creator_is_told_and_the_loop_alarms` (IR14-6): `library create --no-copies` names the three `library
+//!   copy` transactions (without the flag it runs them itself: `exit_rest_cli.rs`); the loop's job exits alarms while
+//!   the library holds fewer than four copies of each.
 //! - `ir14_7_the_defaults` (IR14-7): a delegate's loop runs `exits` by default; without `--epoch-table` the loop disputes
 //!   the counterparty's exit 27 basis points in its own favour (the committee's spread and the margin, 26); the job's
 //!   budget of bonds counts the funder's exits not yet applied.
@@ -228,11 +229,13 @@ fn ir14_6_the_creator_is_told_and_the_loop_alarms() {
     let mut h = H::new("ir14-copies");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
-    let (_, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "2"]);
+    // (`library create` runs the three copies itself since the exit's leftovers: --no-copies leaves them to the
+    // creator's hand, as IR14-6 corrected it, and the loop alarms while fewer than four stand.)
+    let (_, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "2", "--no-copies"]);
     for name in ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral"] {
         assert!(out.contains(&format!("kpf library copy --lib GENESIS-tx.json --copy {name} --count 3")), "{name}: {out}");
     }
-    let lib = h.lib(&funder, 12);
+    let lib = h.lib_with(&funder, 12, &["--no-copies"]);
     let p = one_183(&mut h, &lib, &market, &a, &b, &funder, "10", "20");
     let w = h.p("loop-a");
     std::fs::create_dir_all(&w).unwrap();
@@ -370,8 +373,13 @@ impl H {
         market
     }
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
+        self.lib_with(funder, anchors, &[])
+    }
+    fn lib_with(&mut self, funder: &str, anchors: usize, more: &[&str]) -> Lib {
         let n = anchors.to_string();
-        let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
+        let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
+        args.extend_from_slice(more);
+        let (dir, out) = self.build(funder, &args);
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

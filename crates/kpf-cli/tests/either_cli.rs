@@ -293,7 +293,9 @@ impl H {
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
         assert!(out.contains("124 scripts, a second copy of KpfOrderMatchBehind, KpfResTakeLeg, KpfOrderMatchBehindFee and KpfResTakeLegFee") && out.contains("bilateral anchors (tag 28)"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
-        assert_eq!(txs.len(), 2, "the genesis and the registry: {out}");
+        // (Then the three `library copy` transactions of the exit's scripts, which `library create` runs itself:
+        // docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers".)
+        assert_eq!(txs.len(), 5, "the genesis, the registry and the three copies: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

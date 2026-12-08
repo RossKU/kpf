@@ -184,8 +184,9 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
 }
 
 /// `--ask-counterparty`: a close by both partly signed by the user, the counterparty signing last (`key sign`, run here
-/// to the engine); a rebuild first spends the previous partial's coin, to the user's own key, and funds the new one with
-/// what that pays (review IR12-7). On 249, where no reserve owes a gain.
+/// to the engine); a rebuild's carrier spends the previous partial's coin, to the user's own key, and the new one is
+/// funded by the coin the previous carrier wrote (review IR12-7; docs/DESIGN-EXIT-ONE.md, "As built, the exit's
+/// leftovers"). On 249, where no reserve owes a gain.
 #[test]
 fn a_close_by_both_asked_of_the_counterparty_and_rebuilt() {
     let mut h = H::new("exit-ask");
@@ -210,7 +211,11 @@ fn a_close_by_both_asked_of_the_counterparty_and_rebuilt() {
     let pay = out.lines().skip_while(|l| !l.contains("the previous partial's coin spent")).nth(1).and_then(|l| l.strip_prefix("txid ")).and_then(|l| l.split_whitespace().next()).expect("the payment's txid").to_string();
     let second = std::fs::read_dir(&out_dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.file_name().unwrap().to_string_lossy().starts_with("exit-ask-")).expect("the partial").display().to_string();
     let v2 = read(&second);
-    assert_eq!(v2["coin"]["txid"].as_str(), Some(pay.as_str()), "the new partial is funded by what the payment paid");
+    // (Since the exit's leftovers the payment is the carrier, which brings the new partial on chain in its payload: no
+    // transaction carries a partial that spends its own output, so the new partial is funded by the coin the previous
+    // carrier wrote, and this payment's coin funds the next.)
+    assert_eq!(v2["coin"], v1["next"], "the new partial is funded by the coin the previous carrier wrote");
+    assert_eq!(v2["next"]["txid"].as_str(), Some(pay.as_str()), "the payment that spends the previous partial's coin writes the next one's");
     assert_ne!(v2["coin"]["txid"], v1["coin"]["txid"]);
     let cosigned = h.ok(&["key", "sign", "--tx", &second, "--lib", &lib.genesis, "--key", &b, "--inputs-unchecked", "--out-dir", &h.p("signed2")]);
     assert!(cosigned.contains("not submitted"), "{cosigned}");

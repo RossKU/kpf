@@ -29,7 +29,11 @@ use crate::committee::blake2b;
 use crate::cross::{SIDE_A, SIDE_B};
 use crate::either::Either;
 use crate::error::{Error, Result};
+use crate::oracle_build::{OBuilt, ODraft, OPartial};
 use crate::state::{sm8, BPS, LONG};
+use crate::tx::{FeeMode, KeyUtxo};
+use kaspa_consensus_core::tx::{Transaction, UtxoEntry};
+use kaspa_consensus_core::Hash;
 
 /// What the mark is the hash of: `EXIT_MARK` is its first 24 bytes (2.1).
 pub const EXIT_MARK_PREIMAGE: &[u8] = b"kpf exit note 1";
@@ -267,6 +271,82 @@ pub fn late_cost(bond: i64, counterparty: bool) -> i64 {
     } else {
         fee_cap(bond)
     }
+}
+
+// ---------------------------------------------------------------- the close by both, carried on chain
+
+/// What a carrier's payload begins with (docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers"): a close by both
+/// written partly signed by the user for the counterparty, on chain, so that no relay carries it.
+pub const ASK_MAGIC: &[u8] = b"kpf exit ask 1";
+
+/// A close by both written partly signed, as a carrier's payload holds it: the library and the position it closes
+/// (its state's hash), the counterparty's key that signs last, the objects' states it spends and writes (as
+/// `BilateralObj::encode` writes them), and the partly signed transaction.
+#[derive(Clone, Debug)]
+pub struct AskNote {
+    pub lib: [u8; 32],
+    pub position: [u8; 32],
+    pub counterparty: [u8; 32],
+    pub states: Vec<Vec<u8>>,
+    pub part: OPartial,
+}
+
+type AskWire = ([u8; 32], [u8; 32], [u8; 32], Vec<Vec<u8>>, Transaction, Vec<UtxoEntry>, Vec<(u32, [u8; 32])>, Vec<(u32, u32, [u8; 32])>, Vec<(u32, Vec<u8>, [u8; 32])>);
+
+impl AskNote {
+    /// The payload: `ASK_MAGIC`, then the note in borsh. The labels are not carried: nothing a signer checks is in them.
+    pub fn payload(&self) -> Result<Vec<u8>> {
+        let p = &self.part;
+        let w: AskWire = (
+            self.lib,
+            self.position,
+            self.counterparty,
+            self.states.clone(),
+            p.tx.clone(),
+            p.entries.clone(),
+            p.open.iter().map(|(i, k)| (*i as u32, *k)).collect(),
+            p.open_sigs.iter().map(|(i, at, k)| (*i as u32, *at as u32, *k)).collect(),
+            p.created.iter().map(|(i, r, h)| (*i as u32, r.clone(), h.as_bytes())).collect(),
+        );
+        let body = borsh::to_vec(&w).map_err(|x| Error::Invalid(format!("the note's encoding: {x}")))?;
+        Ok([ASK_MAGIC, &body[..]].concat())
+    }
+
+    /// The note a payload holds, if it begins with `ASK_MAGIC` and reads whole.
+    pub fn of_payload(b: &[u8]) -> Option<AskNote> {
+        let body = b.strip_prefix(ASK_MAGIC)?;
+        let (lib, position, counterparty, states, mut tx, entries, open, open_sigs, created): AskWire = borsh::from_slice(body).ok()?;
+        tx.finalize();
+        if tx.inputs.len() != entries.len() {
+            return None;
+        }
+        let (ni, no) = (tx.inputs.len(), tx.outputs.len());
+        let part = OPartial {
+            tx,
+            entries,
+            open: open.into_iter().map(|(i, k)| (i as usize, k)).collect(),
+            input_labels: vec![String::new(); ni],
+            output_labels: vec![String::new(); no],
+            created: created.into_iter().map(|(i, r, h)| (i as usize, r, Hash::from_bytes(h))).collect(),
+            open_sigs: open_sigs.into_iter().map(|(i, at, k)| (i as usize, at as usize, k)).collect(),
+        };
+        Some(AskNote { lib, position, counterparty, states, part })
+    }
+}
+
+/// The carrier (docs/DESIGN-EXIT-ONE.md 2.8, review IR12-7, as built in "the exit's leftovers"): the coins `funds` of
+/// the user's key (the previous partial's coin first, which this spends, so that the previous partial is dead) paid
+/// whole to the user's own key `to`, less the fee, the payload the new partial. That output funds the partial after
+/// the next: no transaction can carry a partial that spends its own output, since the partial's signature covers the
+/// coin's outpoint, whose id covers the payload.
+pub fn ask_carrier(funds: &[KeyUtxo], to: &[u8; 32], payload: Vec<u8>, rate: u64) -> Result<OBuilt> {
+    if funds.is_empty() {
+        return Err(Error::Invalid("a carrier spends a coin".into()));
+    }
+    let mut d = ODraft::new(rate, FeeMode::Relay);
+    d.fund(funds, to);
+    d.payload = payload;
+    d.finish()
 }
 
 #[cfg(test)]
