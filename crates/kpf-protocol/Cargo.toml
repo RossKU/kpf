@@ -594,3 +594,7 @@ path = "tests/auditIR16_part.rs"
 [[test]]
 name = "auditM3_both_behind"
 path = "tests/auditM3_both_behind.rs"
+
+[[test]]
+name = "auditIR17_both_behind"
+path = "tests/auditIR17_both_behind.rs"

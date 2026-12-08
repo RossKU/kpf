@@ -540,7 +540,7 @@ pub(crate) fn script_in_as(a: &Args, lib: &[u8; 32], name: &'static str, flag: &
     };
     let f = with_node_facts(ObjFile::from_json(&read_json(path)?).map_err(|x| format!("{path}: {x}"))?, node, net)?;
     if f.redeem != code {
-        return Err(format!("--{flag} is not a copy of {name} (this command's script)"));
+        return Err(format!("--{flag} is not a copy of {name} (this command's script) as this tool compiles it: a copy of another version's bytes is not taken, a library is operated only by the tool of its own scripts' bytes (review IR17-2)"));
     }
     if f.covenant_id.as_bytes() != *lib {
         return Err(format!("--{flag} is a copy in another library than the object's"));

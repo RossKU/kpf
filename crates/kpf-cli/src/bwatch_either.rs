@@ -1550,7 +1550,9 @@ fn settle(w: &Watch, en: &Entry, p: &Either, all: &[Entry], now: i64) -> R<()> {
     let shown = p.mark_shows(pin, x, t0, held).is_some().then_some(&r);
     let (st, _, _) = p.marked_by(pin, 0, x, t0, held, shown).map_err(|y| format!("its mark at the reading is refused by the model: {y}; {close_by}"))?;
     if w.bond_said && st.bond > w.bond_max.get() {
-        return Err(format!("not stated: the settle's bond is {} KAS, above --bond-max {} KAS (E2: a fifth of what its mark asks of the reserve behind); settle it by hand (`position withdraw --amount 0`), or raise --bond-max; {close_by}", fmt_kas(st.bond as i128), fmt_kas(w.bond_max.get() as i128)));
+        // (Both sides behind, a side marks by `position mark --side`; `position withdraw` is refused there: review IR17-3.)
+        let by_hand = if both { format!("position mark --side {}", if pin == SIDE_A { "a" } else { "b" }) } else { "position withdraw --amount 0".to_string() };
+        return Err(format!("not stated: the settle's bond is {} KAS, above --bond-max {} KAS (E2: a fifth of what its mark asks of the reserve behind); settle it by hand (`{by_hand}`), or raise --bond-max; {close_by}", fmt_kas(st.bond as i128), fmt_kas(w.bond_max.get() as i128)));
     }
     let why = if s.gain > s.floor {
         format!("past the leg's floor in the reserve ({} KAS)", fmt_kas(s.floor as i128))
@@ -2398,6 +2400,81 @@ mod tests {
             assert!(made.iter().any(|(i, o)| *i == 2 && *o == BilateralObj::Either(EitherObj::Reserve { r: mb.ma.reserve, seed: [0x32; 32] })), "{what}: RB after: {made:?}");
             assert!(made.iter().any(|(i, o)| *i == 4 && *o == BilateralObj::Either(EitherObj::Reserve { r: mb.settled, seed: [0x31; 32] })), "{what}: RA after: {made:?}");
         }
+    }
+
+    /// A mark of both sides behind that lost (review IR17-1): B states a mark at 20 where the market is at 10, so B's own
+    /// reserve would pay A's 100 KAS. `KpfBiStateBehind` takes it (a mark asks nothing where the stater lost, and its bond is
+    /// the position's own bound alone: 1 KAS), and undisputed its apply would move the coins (the class of
+    /// docs/DESIGN-RESERVE-EITHER-SIDE.md 5.4, said in docs/DESIGN-MARK-LIVE.md 4.1 and M2). The loop of the other side
+    /// disputes it: the position is its key's and the statement is not its own, the statement is read from the
+    /// transaction, its end (point 0) is judged WRONG whatever its price, an end is not held to `--bond-max`, and the dispute
+    /// with the answer chained on it are taken by the engine: the position again.
+    #[test]
+    fn a_lost_mark_of_both_behind_is_judged_wrong_and_its_dispute_answered_wrong() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let market = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, payer(xk(&f), &[coin(xk(&f), 1)])).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script");
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let ra0 = ei::reserve_opened(terms, xk(&a), 200 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
+        let rb0 = ei::reserve_opened(terms, xk(&b), 200 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
+        let n = 10 * 100_000_000;
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let short = EitherOrder { owner: xk(&b), sid: rb0.sid, direction: 22, ..long };
+        let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, n, P10).expect("a match").position;
+        assert!(x.mark_both());
+        let id = Hash::from_bytes([0x86; 32]);
+        let p_on = OLive { value: x.pot() as u64, s: x.clone(), id: Some(id), op: op(820), daa: 6_000 };
+        // B's mark at 20, stated by hand: the model states none (a side behind marks only a gain).
+        let lie = 2 * P10;
+        assert!(x.marked_by(SIDE_B, 0, lie, T0, p_on.value as i64, None).is_err(), "the model states no mark of a side that lost");
+        let row = x.x.trace_without_at(&[lie], 0, T0)[0];
+        assert_eq!(row.gain, 100 * KAS, "A's gain at 20: B lost 100");
+        let tk = PosWithdraw { side: SIDE_B, amount: 0, rows: vec![row], skip: 0, leave: None };
+        let held = p_on.value as i64;
+        let bound = x.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0);
+        let m = bound.mark_next(SIDE_B, 0, &tk.rows, held).expect("a mark's position");
+        let (asked, stater_key) = (m.gain.max(0), xk(&b));
+        let bond = x.bond_of_end_shown(KIND_POSITION_WITHDRAW, SIDE_B, m.behind, asked, &stater_key, None);
+        assert_eq!((asked, bond), (0, KAS), "it asks nothing, and its bond is the position's own bound: 1 KAS against 100 moved");
+        let st = Statement { position: bound.hash(), dispute_period: x.x.dispute_period, max_delay: x.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0: T0, arg: tk.arg(), outs: bound.mark_outs(&m, &tk.rows[0].h), bond, stater_key, held };
+        let sb = eb::state_behind_shown(&lib, &p_on, &script("KpfBiStateBehind"), &st, &tk.said(), m.behind, asked, None, payer(xk(&b), &[coin(xk(&b), 2)])).expect("built");
+        let ss = sb.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ss.tx, &ss.entries).is_ok(), "KpfBiStateBehind takes B's mark of its own loss");
+        // The reader: the statement, from the position.
+        let lp = Loaded { f: crate::files::ObjFile { op: p_on.op, amount: p_on.value, daa: Some(6_000), covenant_id: id, redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &x.hash()) }, lib, obj: BilateralObj::Either(EitherObj::Position(x.clone())), v: serde_json::json!({}) };
+        let made = made_of(&ss.tx, &lp, &[], &[]).expect("the mark is read");
+        let on = made.iter().find_map(|(i, o)| match o {
+            BilateralObj::Either(EitherObj::Statement { on, st: read, .. }) if *i == 0 && *read == st => Some(on.clone()),
+            _ => None,
+        }).expect("the mark at output 0");
+        // A's loop (its key watched, the funder another key's): the position is its own, the statement is not, so the loop
+        // judges it; its end is WRONG (point 0), which no `--bond-max` holds back.
+        let w = Watch { me: vec![xk(&a)], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, Path::new("."), true) };
+        assert!(ours(&w, &on.x) && !(w.me.contains(&st.stater_key) || st.stater_key == w.funder), "A's loop judges B's statement");
+        let (pt, why) = judged(&w, &on, &st, &tk).expect("judged").expect("WRONG");
+        assert_eq!(pt, 0, "{why}");
+        assert!(over_bond_max(&w, pt, st.bond).is_none(), "an end is not held to --bond-max");
+        // Its dispute and the answer chained on it, at the engine: WRONG, the position again.
+        let o = &ss.tx.outputs[0];
+        let stmt = OLive { s: st, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ss.tx.id(), index: 0 }, daa: (T0 + 10) as u64 };
+        let (db, q) = tb::bilateral_point(&lib, &stmt, &script("KpfStmtDisputePoint"), xk(&f), pt, payer(xk(&f), &[coin(xk(&f), 3)])).expect("a dispute");
+        let ds = db.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute is taken");
+        let o = &ds.tx.outputs[0];
+        let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ds.tx.id(), index: 0 }, daa: (T0 + 20) as u64 };
+        let (ab, verdict) = eb::answer_withdraw_behind(&lib, &obj, &on, &tk, &script("KpfBiAnswerWithdrawBehind"), xk(&f), payer(xk(&f), &[coin(xk(&f), 4)]), None).expect("an answer");
+        assert!(!verdict, "the end is answered WRONG");
+        let asg = ab.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "the answer is taken");
+        assert!(asg.tx.outputs.iter().any(|o| o.script_public_key == hash_spk(&lib, &on.hash())), "the position again");
     }
 
     /// When the loop applies a statement that stood (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE"): a mark

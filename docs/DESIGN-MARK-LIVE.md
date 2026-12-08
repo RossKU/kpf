@@ -326,6 +326,7 @@ a feed. What differs from a lied close is that the liar stays in the position.
 | The same by a short in the position (short 10 at 10, lie 7, truth 10): its floor is the counter margin R's order asked, 5 (IR11-7) | 35 out | its margin 5 | **25** | 6 | **0.806** / 0.99962 |
 | A mark by a side behind W, the loser in the position (cell b): its lowest price leaves A at its line (9.4241) | 5.76 into W | A's close at 10 asks W 5.76: 4.71 of floor at once, 1.05 from free coins | about 0 where W keeps its free coins | 1 | (row 8: 0.851 / 0.9983 where W gave them away) |
 | A mark by a side behind W, the loser behind R (cell c) | 30 into W, locked by W's keep | R's side's close asks W 30: 6.5 of floor at once, 23.5 from free coins | about 0 where W keeps its free coins | 6 | as 0.833 where W gave them away |
+| A mark by a side behind of its own loss, in its colluder's favour (cell c, IR17-1: A long 10 at 10 behind RA, B short behind RB, 200 KAS each, B marks at 20 where the market is at 10) | 100 from B's own reserve RB into A's reserve RA, bounded by RB's mark test (its floors kept, the same move free for its other rows) | RB's other counterparties hold IOUs: RB keeps their floors and that move, not the coins its owner could not withdraw | 100 into the colluder's reserve (the same holder's, or its second key) | 1: the position's own bound, the ask of the stater's own reserve is not staked | **0.990** (100 / 101); the other side's own mark of the same move stakes 20 KAS: 0.833 |
 
 M1's 22.85 and 0.792 are the long liar's: a long's floor rises with the lied price (5.5 % of 130), a short's falls with
 it to the counter margin. As the lie grows the floor is the counter margin and the break-even tends to a close's,
@@ -336,6 +337,25 @@ So a mark adds no lie a close does not have, and the lie is worth less: the liar
 behind, and a liar behind a reserve leaves the coins where its own reserve's keep holds them and its victim's close
 reaches them. What can still empty W in between is the owner's gift of free coins through takes others may race (N9
 under the exposure rule) and more legs taken on the lied coins (each with a floor of its own): said.
+
+**A mark of a side's own loss (cell c; review IR17-1).** `KpfBiStateBehind` asks the stater to be a side behind and
+`asked` to be its gain where it won and nothing otherwise; no line asks that gain to be above nothing (the same holds of
+a side behind's mark in cells (a) and (b)). A side behind may therefore state a mark it lost: `asked` is nothing, the
+other side's reserve is not asked, the bond is the position's own bound (twice 5 KAS at 10 %: 1 KAS), the end is WRONG
+(`KpfBiAnswerWithdrawBehind`: `mine < least`), and, undisputed, the apply is shown the stater's own reserve, which pays
+the other side: B's mark at 20 above moves 100 KAS from RB into RA at a bond of 1 KAS, break-even 100 / 101 = 0.990
+where A's own mark of the same move stakes 20 KAS (0.833; m, `ir17_1_a_loss_mark_moves_the_staters_own_reserve_at_the_base_bond`).
+It is the class of `docs/DESIGN-RESERVE-EITHER-SIDE.md` 5.4 (a false close between two reserves of one holder: B's close
+at the same lie stakes the same 1 KAS, m in the same test), **not a larger hole**: the same two reserves, the same bond,
+the same victims (the reserve's other counterparties, who see neither), and the mark re-enters the leg at 20, so a true
+close of it later takes the 100 back from RA; to keep it the pair closes at a lie too, at another 1 KAS. A mark adds a
+path to 5.4's class and no more. **Said, not refused**: a lost mark stays possible at the statement, as a lied close of
+the same two reserves is (refusing it, with `require(gain > 0)` beside `asked`, would cost about 20 bytes (e) and leave the
+close; a side that lost must be able to close). The loop disputes it where the position is its key's and the other
+side's key states it: the statement is read from the position, its end (point 0) is judged WRONG whatever its price
+(`wrong_point_at`), an end is not held to `--bond-max`, and the dispute with the answer chained on it are taken by the
+engine (m, `a_lost_mark_of_both_behind_is_judged_wrong_and_its_dispute_answered_wrong`, `bwatch_either.rs`); where the
+other side is the stater's colluder or its own second key, nobody disputes it, as with a lied close.
 
 ### 4.2 A reserve drained below its floor
 
@@ -444,7 +464,7 @@ holds the position 2,500 of every 2,601 DAA where no member posts. Said; for tha
 | # | Who, and the act | Gains | Stakes | Break-even | Now |
 |---|---|---|---|---|---|
 | M1 | A side in the position marks at a lie the other side's reserve pays | the lie less the floor it leaves: 22.85 of 30 a long, 25 of 30 a short (c) | 2r x G: 6 KAS (`asked` held to the row, IR11-5) | 0.792 a long, 0.806 a short (q = 1), toward 0.833 as the lie grows; 0.99958 (q = 0) | as row 8, smaller |
-| M2 | A side behind marks at a lie | coins into its own reserve, reached by the victim's close | 1 KAS (b), 2r x G (c) | about 0 where that reserve keeps its free coins | bounded by N9 |
+| M2 | A side behind marks at a lie; in cell (c) also a loss of its own (IR17-1) | coins into its own reserve, reached by the victim's close; or its own reserve's coins into its colluder's, up to what the reserve's mark test lets leave | 1 KAS (b), 2r x G (c); 1 KAS for a mark of its own loss, whatever it moves (c) | about 0 where that reserve keeps its free coins; **0.990** for a mark of its own loss, where the other side's own mark of the same move is 0.833 | bounded by N9; the lost mark is 5.4's class (a false close between two reserves of one holder), said, and the loop disputes it |
 | M3 | A mark's hold | the position held 26.9 % of a side's time, one grid step more once it stood | fees | | as rows 4 and 5 |
 | M4 | Marks as a jam of R | 20 DAA of quiet an apply; open to others, bounded by the cooldown alone (130 positions: always, about 1,250 KAS a day) | fees | | the first jam open to others (IR11-6) |
 | M5 | Marks banked before a call | the marked part whole (120 KAS book: 15 against 10.6 and 12.8) | nothing | | told, as for closes |
@@ -646,11 +666,12 @@ rebuilds a mark's statement (no note), the position after it or given back, and 
 3. Several legs: not built in this step. The one-leg apply already asks 185 of the stack; a twin of several legs (the
    test leg by leg over up to six rows, the legs' moves summed) is its own step.
 4. `lib_has_either` still asks every name of the thirty; the library's line at the command line counts the names its
-   genesis wrote, so a library written before the marks (122) is read and said as such.
+   genesis wrote, so a library of the 122 names (before the marks) is counted as such where its scripts' bytes are
+   today's: a library is read only by the tool of its own scripts' bytes (IR17-2, at the end of this page).
 
 **The library and its pins.** The 249 list is thirty (`MARK_BEHIND`, the two new ones, after `CALL_BEHIND`); the library
-of the live forms is 124 names, 133 copies at one copy each. A library written before the marks (122) is still read
-(`bilateral_lib_check`). Moved, in `either_engine.rs`: the 249 manifest `dbd7d9d7…b574` to `1f82e856…6c38`; all 124
+of the live forms is 124 names, 133 copies at one copy each. A library of the 122 names, before the marks, is counted by
+`bilateral_lib_check` where its scripts' bytes are today's (IR17-2). Moved, in `either_engine.rs`: the 249 manifest `dbd7d9d7…b574` to `1f82e856…6c38`; all 124
 `dd97a574…ba2c` (all 122 was `c067902c…05ba`); the genesis of one copy each at 11 KAS `71293c39…8e13` (11,663 bytes,
 storage mass 476,328) to `529640bd…dd66` (11,837 bytes, 483,601); the registry of four anchors `481e2747…d966` to
 `55189e4f…8cde`. Unchanged: the first 94 (`f85c4f86…a7ea`), the 183 manifest, the default library's and the 171
@@ -1216,8 +1237,9 @@ rounds to the sompi).
    sends one grid step after it could first be applied (no reserve shown, 0.1 KAS of the bond to the sender: the
    stater's own loop sends it to its own key). The paying reserve that fails the test gives back both.
 
-Measured (m, `the_companion_and_the_apply_never_disagree`): for a mark the paying reserve pays (RB of 200 KAS, A's gain
-20 at 12) and one it does not (RB of 25 KAS), every combination of output scripts an applier could write was built: the
+Measured (m, `the_companion_and_the_apply_never_disagree`; 36 chosen combinations, not every one, and in one book: A marking
+on a leg with no fee, the paying reserve always shown to the apply; IR17-5 below extends it): for a mark the paying
+reserve pays (RB of 200 KAS, A's gain 20 at 12) and one it does not (RB of 25 KAS), these output scripts an applier could write were built: the
 position as the mark names it, given back, as the statement bound it (a lapse's) and as it was before the statement;
 each reserve applied, as it was, and a sompi more. Of the 36 in each case, exactly one passes: the position the mark
 names with both reserves applied (200 KAS), the position given back with both as they were (25 KAS). The gain left in
@@ -1227,9 +1249,11 @@ refused; the paying output at its value with the applier's change paying the gai
 **Why the receiving reserve is not read by the apply.** Step 2's probe measured the apply with the receiving reserve
 shown and held not called and to its floors at 224 of 244 (one more since IR15), and written at 245; reading it in the
 apply only to give back at once would leave six items of the budget of 230 and two copies of 750 bytes of the reserve in
-every apply of the cell. Where the receiving reserve does not take the mark, its owner is most often the stater (a side
-behind marks only its own gain), and the cost is one grid step (100 DAA) and the apply's fee: `back` pays the 0.1 KAS
-to whoever sends it.
+every apply of the cell. Where the receiving reserve does not take the mark, its owner is the stater's own wherever the mark's end is right
+(IR17-4: a side behind's key is its reserve's owner, no hand-over leaves another's reserve behind a side, and a mark's
+end is right only where the stater won, its gain going into its own side's reserve; it is another's only for a mark of
+its own loss, 4.1), and the cost is one grid step (100 DAA) and the apply's fee: `back` pays the 0.1 KAS to whoever
+sends it.
 
 ### Bytes and stacks (m: `auditM3_both_behind.rs`, `auditIR15_fee_mark.rs`, `either_engine.rs`)
 
@@ -1276,11 +1300,15 @@ before) of a block's 500,000. **The least copy stays 7 KAS**: (60 + 12) outputs 
 registry `e5ef43cf`.
 
 Unchanged: the first 29 (`6cc2d2f4…30fe`), the first 94 (`345d8b6e…3cb7`), the 183 manifest (`89f8928b`), the default
-manifest (`a240b3ef`), the 171 family's (`c13cce4d`). **Libraries written before are read** (`bilateral_lib_check`): the
-59 of 8 December 2026 (no companion: `lib_has_settle` false, `lib_has_either` true), the 124 written before that and the
-122 before the marks; `bilateral_lib_names_before` stays the 124 (the companion was never in it). In such a library a
-mark with both sides behind is refused by the tool (`position mark` asks a copy of the companion, `--settle-script` or
-found at a node), and a position there closes instead. The size pins of the three changed scripts moved in
+manifest (`a240b3ef`), the 171 family's (`c13cce4d`). **A library is read only by the tool of its own scripts' bytes**
+(`bilateral_lib_check` names a copy by today's address alone, one code a name; corrected in IR17-2, which replaces the
+first writing's "libraries written before are read"). The library counts of 59 (no companion: `lib_has_settle` false,
+`lib_has_either` true), 124 and 122 names are read by the tests as today's bytes under fewer names: no genesis wrote
+one, and this tool's `library create` writes the 60; `bilateral_lib_names_before` stays the 124 (the companion was never
+in it). The real 59 written on 8 December 2026 holds the older bytes of the three scripts this step changed
+(`KpfBiStateBehind`, `KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawBehind`), so this tool refuses that genesis and builds
+no statement, close or apply a copy of it takes: a position there is closed with the tool of that version, and a new
+one is entered in a library this tool wrote. Testnet only; no user has such a position. The size pins of the three changed scripts moved in
 `either_engine.rs`, `auditM1_mark.rs` and `auditM2_fee_mark.rs`; the counts of the library's scripts (59 to 60, 70 to 71
 copies in the Indexer's folder) in the tests of the library and the tool. `kpf-artifacts check`: the pinned artifacts
 match a fresh compile.
@@ -1366,8 +1394,8 @@ artifacts match a fresh compile.
   companion's.
 - A mark signed by both sides (question 7 of section 9: not now).
 - Parts with a side behind (P2, docs/DESIGN-PORTS-LIVE.md).
-- A mark with both sides behind in a library written before the companion (the 59, the 124): refused by the tool; its
-  positions close.
+- A mark with both sides behind in a library written before the companion: not by this tool, which refuses such a
+  library where its scripts' bytes are older (IR17-2); its positions close with the tool of that version.
 - Not run on testnet-10; the relay of a 12,567-byte apply at the floor fee is not measured (section 10).
 
 ### What the founder decides (each built as recommended; the others are alternatives)
@@ -1375,19 +1403,83 @@ artifacts match a fresh compile.
 1. **Where the receiving reserve cannot take a mark** (called, or short of its floors after it), the apply is refused
    and the mark is given back one grid step after it could first be applied (`back`, by anyone, 0.1 KAS of the bond to
    whoever sends it; the stater's loop sends it to itself). Recommended: as built; the side waits 100 DAA more and pays
-   one apply's fee. The alternative reads the receiving reserve in the apply to give back at once: 224 or more of the
+   one apply's fee, and it is the stater's own reserve wherever the end is right (IR17-4). The alternative reads the receiving reserve in the apply to give back at once: 224 or more of the
    budget of 230 (step 2's probe) and the reserve's 750 bytes twice in every apply of the cell.
 2. **The companion decides by the position's output** (the state the mark names: applied; else given back).
    Recommended: as built; its two states always differ (the other side's time raised), where the paying reserve's
    output can read the same applied and given back. The alternative is 3.9's paying reserve's output.
 3. **The bond of a mark with both sides behind** is E2's, as in cell (a): twice what it asks of the other side's reserve
    at the bond rate (4 KAS for a gain of 20), that reserve shown where the gain is above what the position holds (2
-   KAS) and its own bound. Recommended: as built; section 4.1's last row (a lie by a side behind lands in its own reserve, where its keep
-   holds it and the victim's close reaches it) is unchanged.
+   KAS) and its own bound. Recommended: as built; section 4.1's row of a lie by a side behind (it lands in its own reserve, where its keep
+   holds it and the victim's close reaches it) is unchanged, and a mark of the stater's own loss stakes the position's
+   own bound only: 4.1's last row and M2 say it (IR17-1).
 4. **Job settle with both sides behind**: the side paid the fee settles it from the other side's reserve on step 2's
    trigger as corrected after IR15, on by default in the participant's own loop, its own reserve read too. Recommended:
    yes, as built.
-5. **Libraries written before** (the 59 of 8 December 2026 and the 124 before them) are read, and mark one side behind
-   alone; a mark with both sides behind needs a library of the 60 (7 KAS a copy, as before), and a position moves to it
-   only by its two sides' signatures (a close and a new entry). Recommended: as built; no script of the old libraries
-   changes.
+5. **Cell (c) needs a library of the 60 written by this tool** (7 KAS a copy, as before). A library an older tool wrote
+   (the real 59 of 8 December 2026, and any of 124 or 122 names an older tool wrote) is read only by that tool, by the bytes
+   of its own scripts (IR17-2): its positions are closed there, and a new position is entered in the 60; a position moves to it only
+   by its two sides' signatures (a close and a new entry). Recommended: as built; no script of an old library changes.
+
+## As built, the corrections of review IR17
+
+Branch `par/ir17`, over `80ab544` (review IR17 committed; `docs/audit/REVIEW-IR17-marks-both-behind.md`). The review found
+five low findings and no script to change; each is closed below. **No `.sil` script, artifact or pin changed**, so
+`kpf-artifacts check` still prints "pinned artifacts match a fresh compile". Changed: this page, one line of the loop
+(`bwatch_either.rs`), two refusal messages (`bilateral_build.rs`, `bilateral_cmds.rs`) and the tests. No node was used.
+Where this section and the sections above differ, this section is the fact.
+
+- **IR17-1: a lost mark by a side behind is said, not refused.** A side behind may state a mark it lost; its own
+  reserve then pays its colluder's at the position's own bound (B at 20 where the market is at 10: RB pays RA 100 KAS at
+  a bond of 1 KAS, break-even 100 / 101 = 0.990, where A's own mark of the same move stakes 20 KAS, 0.833). It is added
+  to 4.1's table and to row M2 (5), with a paragraph after 4.1's table, and decision 3 of step 3 says it. It is the class
+  of `docs/DESIGN-RESERVE-EITHER-SIDE.md` 5.4 (a false close between two reserves of one holder; B's close at the same
+  lie stakes the same 1 KAS), not a larger hole. The loop's watch does dispute it, so nothing was made at the tool:
+  the position is its key's, the statement is read, its end (point 0) is judged WRONG whatever its price, an end is not
+  held to `--bond-max`, and the dispute and the answer chained on it are taken by the engine. Test (m):
+  `a_lost_mark_of_both_behind_is_judged_wrong_and_its_dispute_answered_wrong` (`bwatch_either.rs`, a unit test: B's mark
+  of its own loss stated by hand and taken by `KpfBiStateBehind`; A's loop judges it, point 0; the dispute and
+  `KpfBiAnswerWithdrawBehind` answer it WRONG, the position again). The engine test of the review
+  (`ir17_1_a_loss_mark_moves_the_staters_own_reserve_at_the_base_bond`) stays AS BUILT: the statement and the apply are
+  as before.
+- **IR17-2: a library is read only by the tool of its own scripts' bytes.** The sentences "libraries written before are
+  read" are replaced in the step 3 section (the library paragraph, "Not built", decision 5) and in step 1's two lines
+  about the 122: the real 59 of 8 December 2026 holds older bytes of `KpfBiStateBehind`, `KpfBiAnswerWithdrawBehind` and
+  `KpfBiApplyWithdrawBehind`, so this tool refuses it and its positions are closed with the tool of that version (testnet
+  only; no user has such a position); the 59 and 124 the tests read are today's bytes under fewer names. The tool's
+  refusal now says so: `bilateral_lib_check` ("not one of the family's scripts as this tool compiles them. Either whoever
+  can spend it ... or the library was written by another version of this tool ... its positions are operated and closed
+  with that version of the tool, and new ones are entered in a library this tool wrote (`library create`)"; the prefix the
+  other tests read is kept), and `script_in_as` says a copy of another version's bytes is not taken. Test (m):
+  `ir17_2_a_library_of_older_bytes_is_refused_and_the_refusal_says_why` (each of the three scripts at another address:
+  refused at that output, the message as above; today's library read).
+- **IR17-3: the settle's alarm names the command of the cell.** Where the settle's bond is above `--bond-max` and both
+  sides are behind, the loop now says "settle it by hand (`position mark --side a`)" (the side that marks), as the
+  job's own mark is made; with one side behind it still says `position withdraw --amount 0`. Test (m):
+  `ir17_3_the_settles_bond_max_line_names_the_command_of_cell_c` (`auditIR17_cli.rs`, it had asserted the old text AS
+  BUILT): the alarm names `position mark --side a`, not `position withdraw --amount 0`; `position withdraw` is still
+  refused there; and the command the alarm names is run and states the mark.
+- **IR17-4: the receiving reserve's owner is the stater's own wherever the end is right.** Said so in "Why the receiving
+  reserve is not read by the apply" and in decision 1 of step 3 in place of "most often": a side behind's key is its
+  reserve's owner, no hand-over leaves another's reserve behind a side, and a mark's end is right only where the stater
+  won, its gain going into its own side's reserve; the receiving reserve is another's only for a mark of the stater's
+  own loss (IR17-1). So a refused apply costs the stater alone (one apply's fee and 0.1 KAS its own loop pays itself),
+  and the other side waits no longer than the grid step IR11-1 allows. No test: a statement of the page.
+- **IR17-5: the disagreement test is extended, and the page says what the 36 are.** The page said "every combination of
+  output scripts an applier could write"; it is 36 chosen ones, in one book, with the paying reserve always shown to the
+  apply (the sentence is corrected in "The companion's rule"). Test (m):
+  `ir17_5_the_companion_and_the_apply_never_disagree_for_either_stater_each_fee_and_either_way_round`
+  (`auditIR17_both_behind.rs`): the same 36 (4 positions times 3 states of each reserve) in six books, no fee with A
+  marking up and B marking down, a fee the short pays and one the long pays with each stater (the fee netting against
+  the price where the stater pays it: A's 20 less 5, B's 20 and 5), each where the paying reserve pays (200 KAS) and where
+  it does not (given back), each shown as the builder shows them and with the receiving reserve shown to the apply as the
+  payer: 24 runs of 36. As built, in every one of the 12 runs the builder's way exactly one of the 36 is taken (the
+  position the mark names with both reserves applied, or the position given back with both as they were); in all 12 the
+  other way round none is. No script changed.
+
+**Tests and counts.** `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR17_both_behind`: 8 passed (it
+had 6; `ir17_5_...` and `ir17_2_...` are new). `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR17_cli`: 1
+passed (renamed and turned from AS BUILT to the corrected text). The library's unit tests of the tool (`bwatch_either.rs`
+among them, one more: the lost mark): 77 passed (76 before). Run again, unchanged: `CARGO_BUILD_JOBS=2 cargo test --jobs 2
+-p kpf-protocol --test auditM3_both_behind`: 8 passed; `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test
+auditM3_both_behind_cli`: 3 passed. The pinned artifacts match a fresh compile.
