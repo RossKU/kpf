@@ -1358,6 +1358,41 @@ review IR9's six). After: 998 tests in 122 binaries, all pass (1,520, less 527 b
 files, 136 one by one; and 5 added). `cargo run -p kpf-artifacts -- check`: the pinned artifacts match a fresh
 compile. Run as `CARGO_BUILD_JOBS=2 cargo test --workspace --jobs 2`.
 
+### The legacy suite rerun (8 December 2026)
+
+Branch `par/legtest`, from `c58e041`. Since the move the live library changed (marks step 1, the corrections of reviews
+IR10, IR13 and IR14, the exit build) and only `auditT3_legtime` had been rerun with the feature. Every test binary of
+`kpf-protocol` and of `kpf-cli` was run with `--features legacy` (one at a time as
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --features legacy --test <name>`, then the crate whole): `kpf-protocol`
+1,380 passed and 1 failed in 121 results; `kpf-cli` 239 passed and 103 failed in 52 (and `auditC16_cli` did not compile).
+All of it was drift of the tests, not of the library; no `.sil` script, artifact, library code or default-run behaviour
+changed.
+
+- **Protocol (1).** `auditT1_builders::t1b_r59_the_sizes_of_the_scripts_that_changed`: `KpfStmtVoid` is 1,635 bytes since
+  the exit's second step (1,643 before; docs/DESIGN-EXIT-ONE.md, its table of sizes). The pin moved.
+- **The tool's words, in the files of the earlier families (10).** `auditC9_cli` and `auditC11_cli` to `auditC16_cli` (9
+  tests) and `oracle_cli` (1). `auditC16_cli` did not compile (a `vec!` of a `&str` and a `String`, since the naming batch of
+  2 December). The tests read words the tool no longer says: `market create` prints "its members sign a price where a
+  statement is disputed" (not "no party states a price"); it warns of a market with no index (decision 8), so the seven
+  files pass `--index 100000` as `committee_cli` does; the refusal reads "the tolerance must be at least 4 times the
+  spread" (not "g must be ..."); "in the position" and "a position is priced for one time" (not "account"). In
+  `oracle_cli` the naming batch had turned the file name `judge-stake` (the oracle family's own stake) into "charge
+  stake", and the batch's `legacy lapse-settle` is not what the watch's hint says (`kpf lapse-settle`, left as it is).
+- **A default-run file (1).** `help_cli::the_171_family_is_refused_in_one_line`: with the feature, `price write --statement`
+  is kept for the family's tests (above), so the line is skipped when the feature is on; the default run is unchanged.
+- **Refused by design (91), behind a new feature `legacy-cli`** (it turns on `legacy`; `crates/kpf-cli/Cargo.toml`). These
+  make a library of the family at the command line, and `library create` with no `--form` is refused in one line, with the
+  feature or without it: `auditT1_cli` (48) and `clearing_cli` (33) whole, `committee_cli` (6, where the list above
+  says one), `indexer_cli` (1) and `switches_cli` (3) one by one. `switches_cli::a_bilateral_buy_meets_each_resting_level_at_its_price`
+  failed under `legacy` only because its world built the family's part with that feature; it builds it with `legacy-cli`
+  now and passes in every build. The 91 compile with `--features legacy-cli` and are run by no build: nothing in the tool
+  serves them.
+
+After: `kpf-protocol` 1,381 passed, 0 failed (121 results); `kpf-cli` 251 passed, 0 failed (50 results: the two whole
+files left the feature `legacy`). 342 tests in `kpf-cli` before, 251 and 91 after. The default build compiles all test
+binaries (`CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace --no-run`), and the default run of each file touched
+passes (`auditT1_builders` 31, `help_cli` 5, `committee_cli` 7, `indexer_cli` 5, `switches_cli` 2).
+
 ## As built, the live t0 fix (8 December 2026)
 
 Built at branch `push/clean` from `a580db2`; not sent to a node. It is the first item of review IR12 (IR12-1, high:
