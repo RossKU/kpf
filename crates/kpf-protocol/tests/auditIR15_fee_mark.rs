@@ -1,15 +1,18 @@
-//! Review IR15 (docs/audit/REVIEW-IR15-fee-mark.md): marks of fee legs on the live forms, step 2, at the engine. The
-//! helpers are those of `auditM2_fee_mark.rs`, copied as they are.
+//! Review IR15 (docs/audit/REVIEW-IR15-fee-mark.md): marks of fee legs on the live forms, step 2, at the engine, as
+//! corrected (docs/DESIGN-MARK-LIVE.md, "As built, the corrections of review IR15"). The helpers are those of
+//! `auditM2_fee_mark.rs`, copied as they are.
 //!
-//! - `ir15_1_a_fee_beyond_its_bound_is_paid_whole_where_a_close_calls` (IR15-1, AS BUILT): a fee leg the reserve pays,
-//!   100 days of 50 bp a day owed (50 KAS, its bound 15); the mark of the fee alone is paid whole from the reserve's
-//!   free coins, leaving it at its floors, so that the next counterparty's close calls it; on a twin reserve the close
-//!   of the same leg at the same time is paid its floor (20) at once, the rest (30) a claim, and calls the reserve.
-//! - `ir15_checked_within_the_bound_the_mark_and_the_close_agree` (Checked): the same book at 25 days (12.5 KAS owed,
-//!   within the bound): the mark is paid whole; the close, its own-move test failing, is paid the 12.5 at once from the
-//!   leg's floor and calls nothing.
-//! - `ir15_checked_a_reserve_paid_more_fee_than_its_price_loss` (Checked): a reserve paid the fee loses by the price
-//!   less than the fee; the mark is applied with no test of its other rows, its free coins rising.
+//! - `ir15_1_beyond_the_floor_a_fee_mark_pays_no_more_than_a_close` (IR15-1): the review's book, 100 days of 50 bp a
+//!   day owed (50 KAS, the leg's floor 20): the mark is given back where the close of the same leg is paid 20 and a
+//!   claim; it is applied from the least R the move asked of the other row needs, where the close pays the 50 whole.
+//! - `ir15_1_at_random_a_mark_pays_no_more_than_a_close` (IR15-1, IR15-5): random books, the fee run past its bound:
+//!   wherever a mark pays, a close of the same leg at the same time and price is paid the same loss whole, at once.
+//! - `ir15_checked_within_the_bound_the_mark_and_the_close_agree`, `ir15_checked_a_reserve_paid_more_fee_than_its_price_loss`
+//!   (the review's Checked 5 and 6, unchanged).
+//! - `ir15_2_the_settle_is_due_where_something_is_at_risk` (IR15-2, IR15-5): the loop's rule (`Either::settle_at`), each
+//!   branch.
+//! - `ir15_2_the_loop_rule_run_over_600_days` (IR15-2, IR15-5): the loop's own rule run at the engine.
+//! - `ir15_5_the_apply_stack_is_pinned` (IR15-5): the apply's deepest stack, pinned.
 //!
 //! Run with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR15_fee_mark`.
 
@@ -29,7 +32,7 @@ use kpf_protocol::cross::{XLeg, XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::either::*;
 use kpf_protocol::either_build::{self as eb, Behind};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OPlan, OSigned};
-use kpf_protocol::reserve::Reserve;
+use kpf_protocol::reserve::{Reserve, NOTE_MIN};
 use kpf_protocol::thin::Row;
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
 use kpf_protocol::tx::{p2pk_spk, KeySet, KeyUtxo, MIN_FEE_RATE};
@@ -452,49 +455,143 @@ fn book(w: &W, k: i64, owner: &Keypair, fee_side: &Keypair, other: &Keypair, hel
 
 // ---------------------------------------------------------------- IR15-1
 
-/// IR15-1 (medium), AS BUILT. Decision 2 ("a fee is paid from free coins and asks no same move of the other rows")
-/// rests on "a fee to date under thirty days is what an immediate call would pay that leg from its floor at once". The
-/// apply does not hold the fee to thirty days. Book: R of 95 KAS, short 10 at 10 against A with 50 bp a day R pays
-/// (the bound 15, the leg's floor 20), short 10 at 50 in a second market against D (500 KAS, floor 25); F = 45, free 50.
+/// The least R of the review's book of 100 days (`ir15_1_*`) with which the mark of the fee alone is applied: its floors
+/// 45 and the fee 50, and free after it the move of 45 asked of the other row of 500 at the script's rounding (`x` and
+/// the notional counted in units of 17 sompi: 45 x 2,941,176,470 / 588,235,295, 224.99999961 KAS).
+const LEAST_100_DAYS: i64 = 31_999_999_961;
+/// The least R of the same book with which a close of the same leg at the same time is paid its 50 whole: the payer's
+/// own move asks 249.99999957 of the other row, its floor's part (25) a credit, beyond the 25 of floors left after the leg.
+const LEAST_CLOSE_100_DAYS: i64 = 29_999_999_957;
+
+/// IR15-1 (medium), corrected. Book of the review: R of 95 KAS, short 10 at 10 against A with 50 bp a day R pays (the
+/// bound 15, the leg's floor 20), short 10 at 50 in a second market against D (500 KAS, floor 25); F = 45, free 50. At
+/// 100 days 50 KAS of fee is owed: R's whole loss passes the leg's floor, so the move asked of R's other row is that
+/// loss less the lesser of the bound and the floor's 5 % of the entry, 45 (`mark_move`), 225 KAS of the row of 500. R
+/// holds nothing free after the fee: the mark is given back, R as it was. The twin's close of the same leg at the same
+/// time is paid its floor (20) at once and the rest (30) is a claim, the reserve called: the mark pays no more.
 ///
-/// At 100 days 50 KAS of fee is owed, 35 beyond the bound. A's mark of the fee alone is applied whole: R pays 50 and is
-/// left at its floors. D's market then at 55 (D's gain 50): D's close is paid 25 at once and the rest is a claim, R
-/// called, with 20 left in R (A's floor, freed when A's leg ends) for D's claim of 25.
-///
-/// On a twin R2 (C's), the close of the same fee leg at the same time is not whole: the payer's own-move test counts the
-/// whole ask against R2's other short row (50 x 500 / 100 = 250 against 25 + 25), so A's side is paid its floor, 20, at
-/// once, the rest, 30, a claim not counted whole, and R2 is called. In the call that follows (D's close: 25 at once and a
-/// claim of 25 counted whole), R2's 50 left pay D's claim and 25 of A's: A 45, D 50 (c). With the mark: A 50, D 45.
+/// From 319.99999961 KAS (`LEAST_100_DAYS`, a sompi less given back) the mark is applied, R paying the 50 whole; the
+/// close of the same leg at that R, and at a sompi less, is paid the 50 whole too (it is from 299.99999957,
+/// `LEAST_CLOSE_100_DAYS`): wherever the mark pays the fee beyond the floor, a close would pay it whole at once.
 #[test]
-fn ir15_1_a_fee_beyond_its_bound_is_paid_whole_where_a_close_calls() {
+fn ir15_1_beyond_the_floor_a_fee_mark_pays_no_more_than_a_close() {
     let w = world();
     let t = CLOCK + 100 * DAY;
-    let x55 = 55 * P10 / 10;
-    let (p1, q1, r1) = book(&w, -5_000, &w.b, &w.a, &w.d, 95 * KAS, 10 * SC);
+    let (p1, _q1, r1) = book(&w, -5_000, &w.b, &w.a, &w.d, 95 * KAS, 10 * SC);
     let f = p1.s.x.fee_of(0).expect("a fee leg");
     let bound = f.day(&p1.s.x.legs[0]) * FEE_HELD_DAYS;
     assert_eq!((owed_at(&p1.s, t).0, bound), (50 * KAS, 15 * KAS), "100 days owed: 50 KAS, the bound 15");
     assert_eq!((r1.r.s.held, r1.r.s.floors()), (95 * KAS, 45 * KAS), "R: 95 held, floors 20 and 25");
-    // The mark of the fee alone, the price as entered: the other rows' test is not asked (no price's move).
+    assert_eq!(mark_move(0, -50 * KAS, 5 * KAS, bound), 45 * KAS, "the move: 50 less the lesser of the bound (15) and the floor's 5 (5)");
+    assert_eq!(mark_move(0, -20 * KAS, 5 * KAS, bound), 0, "within the floor (20) the fee asks nothing of the other rows");
     let s = mark(&w, &p1, &r1.r, SIDE_A, 0, P10, t);
     let rr = s.r.clone().unwrap_or(r1.r.clone());
-    let (_, ma, _, r1a) = applied(&w, &s, &rr);
-    assert!(ma.whole, "AS BUILT: 35 KAS of fee beyond the bound paid whole from free coins: {:?}", ma.why);
-    assert_eq!(ma.moved, -50 * KAS, "R pays the 50 KAS whole");
-    assert_eq!(r1a.s.held - r1a.s.owed, r1a.s.floors(), "R left with its floors alone");
-    // D's market at 55: D's close is paid its floor at once, the rest a claim, and R is called.
-    let (d1, r1c) = closed(&w, &q1, &r1a, x55, t);
-    assert_eq!(d1.paid, 25 * KAS, "D's floor at once");
-    assert_eq!(d1.claim.map(|(n, _)| n.asked), Some(25 * KAS), "the rest of D's 50 a claim");
-    assert!(r1c.s.called != 0, "R called after the mark");
-    assert_eq!(r1c.s.held - d1.came, 20 * KAS, "20 KAS left in R beside what the note brought: A's leg's floor");
-    // The twin: the close of the same fee leg at the same time, before any mark.
+    let (_, ma, p1b, r1a) = applied(&w, &s, &rr);
+    assert!(!ma.whole && ma.why.is_some_and(|y| y.contains("every other row")), "beyond the floor the other row's move is asked: {:?}", ma.why);
+    assert_eq!((r1a.s, ma.to_stater), (rr.s, s.st.s.bond), "R written again as it was, A's bond back");
+    assert_eq!(p1b.s.x.fee_of(0).expect("the fee").from, f.from, "the clock unmoved: the fee still owed");
+    // The twin: the close of the same fee leg at the same time, its floor at once and the rest a claim.
     let (p2, _q2, r2) = book(&w, -5_000, &w.c, &w.d, &w.a, 95 * KAS, 10 * SC);
     let (a2, r2c) = closed(&w, &p2, &r2.r, P10, t);
-    assert_eq!(a2.paid, 20 * KAS, "the close of the fee leg: its floor at once, 5 and the bound of 15");
-    assert_eq!(a2.claim.map(|(n, _)| n.asked), Some(30 * KAS), "the 30 beyond it a claim");
-    assert!(r2c.s.called != 0, "the twin called by the close the mark avoided");
-    println!("IR15-1: at 100 days the mark pays the fee leg 50 KAS whole; the close of the same leg is paid 20 at once and a claim of 30, the reserve called");
+    assert_eq!((a2.paid, a2.claim.map(|(n, _)| n.asked)), (20 * KAS, Some(30 * KAS)), "the close: 20 at once, a claim of 30");
+    assert!(r2c.s.called != 0, "the twin called by the close");
+    // The least R with which the mark is applied, and a sompi less; the close of the same leg at each.
+    for (held, whole) in [(LEAST_100_DAYS, true), (LEAST_100_DAYS - 1, false)] {
+        let (p, _q, r) = book(&w, -5_000, &w.b, &w.a, &w.d, held, 10 * SC);
+        let s = mark(&w, &p, &r.r, SIDE_A, 0, P10, t);
+        let rr = s.r.clone().unwrap_or(r.r.clone());
+        let (_, ma, _, ra) = applied(&w, &s, &rr);
+        assert_eq!(ma.whole, whole, "R of {held}: {:?}", ma.why);
+        if whole {
+            assert_eq!(ma.moved, -50 * KAS, "R pays the 50 whole");
+            assert_eq!(ra.s.held - ra.s.owed - ra.s.floors(), LEAST_100_DAYS - 95 * KAS, "free after it: the move asked of the other row, exactly");
+            floors_kept(&ra.s);
+        }
+        let (pc, _qc, rc) = book(&w, -5_000, &w.c, &w.d, &w.a, held, 10 * SC);
+        let (ac, rcc) = closed(&w, &pc, &rc.r, P10, t);
+        assert_eq!((ac.paid, ac.claim.is_none(), rcc.s.called), (50 * KAS, true, 0), "R of {held}: the close of the same leg paid its 50 whole");
+    }
+    assert!(LEAST_CLOSE_100_DAYS < LEAST_100_DAYS);
+    println!("IR15-1: at 100 days the mark is given back on R of 95 (the close: 20 at once and a claim of 30); applied from R of {} KAS, where the close is whole from {} KAS", LEAST_100_DAYS as f64 / KAS as f64, LEAST_CLOSE_100_DAYS as f64 / KAS as f64);
+    println!("the deepest stack each script asked here, of 244: {:?}", w.most.borrow());
+}
+
+/// IR15-1 and IR15-5 at random: the model's test on random books of a fee leg the reserve pays or is paid, its fee run up
+/// to 200 days past its clock (the bound is thirty), the reserve's other rows of either side, with a fee or without.
+/// Wherever a mark is applied and the reserve pays, a close of the same leg at the same time and price (its note holding
+/// its least, so that no coin comes in) is paid the same loss whole and at once: within the leg's floor, as every close
+/// is; beyond it, because the reserve passes the payer's own-move test. On the books whose other rows carry no fee, the
+/// loss beyond the floor is also no more than the floor-level share of an immediate call (IR11's measure, each leg paid
+/// `el x H / F`).
+#[test]
+fn ir15_1_at_random_a_mark_pays_no_more_than_a_close() {
+    let w = world();
+    let tpl = w.tpl();
+    let mut seed: u64 = 0x1f15_0001_beef;
+    let mut next = |m: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % m
+    };
+    let (mut applied_n, mut back_n, mut within_n, mut beyond_n, mut level_n, mut past_bound) = (0, 0, 0, 0, 0, 0);
+    for _ in 0..6_000 {
+        let size = (1 + next(20) as i64) * SC + next(SC as u64) as i64;
+        let e = (5 + next(20) as i64) * P10 / 10 + next(1_000_000) as i64;
+        let dir = if next(2) == 0 { kpf_protocol::state::LONG } else { kpf_protocol::state::SHORT };
+        let l = XLeg { dir, entry: e, ..tpl.leg(size, e) };
+        let k = (1 + next(5_000) as i64) * if next(2) == 0 { 1 } else { -1 };
+        let f = HoldingFee { fee: FeeTerms { terms: tpl, k }.unit_at(e).unwrap(), from: next(1_000_000) as i64 };
+        let q = if next(2) == 0 { SIDE_A } else { SIDE_B };
+        let mut r = reserve_opened(terms(), xk(&w.b), (next(400) as i64 + 5) * KAS, 1_000);
+        r = take_fee(&r, q, &l, Some(&f), 0).unwrap_or(r);
+        if r.rows[0].gross == 0 {
+            continue;
+        }
+        let plain = next(2) == 0;
+        for i in 1..=next(4) as usize {
+            let mk = CMarket::testnet(w.cid.as_bytes(), [0xc0 + i as u8; 32]);
+            let t = BilateralTerms { market: mk.id(), price_max: mk.p.price_max, ..tpl };
+            let p2 = (5 + next(20) as i64) * P10 / 10;
+            let l2 = XLeg { dir: if next(2) == 0 { kpf_protocol::state::LONG } else { kpf_protocol::state::SHORT }, ..t.leg((1 + next(10) as i64) * SC, p2) };
+            let f2 = (!plain && next(2) == 0).then(|| HoldingFee { fee: FeeTerms { terms: t, k: (1 + next(5_000) as i64) * if next(2) == 0 { 1 } else { -1 } }.unit_at(p2).unwrap(), from: 0 });
+            r = take_adding(&r, if next(2) == 0 { SIDE_A } else { SIDE_B }, &l2, f2.as_ref(), i, 0).unwrap_or(r);
+        }
+        let e2 = (e as i128 * (50 + next(100) as i128) / 100) as i64;
+        let t0 = f.from + next(400) as i64 * DAY / 2 + next(864) as i64;
+        let ga = { if dir == kpf_protocol::state::LONG { worth(size, e2, SC) - worth(size, e, SC) } else { worth(size, e, SC) - worth(size, e2, SC) } } + f.a_gain(&l, t0);
+        let h = blake2b(&[&[0u8; 32][..], &fee_leg_bytes(&XLeg { entry: e2, ..l }, Some(&f.paid_to(&l, t0).1))].concat());
+        let Ok((_, gq)) = mark_test_fee(&r, q, &l, Some(&f), t0, 0, e2, ga, &h) else {
+            back_n += 1;
+            continue;
+        };
+        applied_n += 1;
+        let loss = -gq;
+        if loss <= 0 {
+            continue;
+        }
+        let bound = bound_of(q, &l, Some(&f)).unwrap();
+        if bound > 0 && f.paid_to(&l, t0).0 > bound {
+            past_bound += 1;
+        }
+        let el = floor_out(&terms(), q, &l, Some(&f)).unwrap();
+        let n = EitherNote { sid: r.sid, root: chain_fee(&[l], &[Some(f)]), side: q, payee: NONE, key: [7; 32], asked: loss };
+        let c = apply_fees(&r, &n, &[l], &[Some(f)], NOTE_MIN).expect("the close's note applied");
+        assert_eq!(c.paid, loss, "a mark paid {loss} where a close of the same leg is paid {} at once and a claim (the leg's floor {el})", c.paid);
+        if loss <= el {
+            within_n += 1;
+            continue;
+        }
+        beyond_n += 1;
+        assert!(c.claim.is_none() && c.reserve.called == 0);
+        let others_plain = r.rows.iter().skip(1).all(|x| x.gross == 0) || plain;
+        if others_plain && r.owed == 0 {
+            level_n += 1;
+            assert!(loss as i128 * r.floors() as i128 <= el as i128 * r.held as i128, "the mark paid {loss}, beyond the floor-level share of an immediate call ({el} x {} / {})", r.held, r.floors());
+        }
+    }
+    println!("random books of fee legs to 200 days: {applied_n} applied ({within_n} within the leg's floor, {beyond_n} beyond it, {level_n} of them against the floor-level share; {past_bound} with the fee past its bound), {back_n} given back");
+    assert!(applied_n > 1_000 && back_n > 100 && beyond_n > 100 && level_n > 50 && past_bound > 100);
 }
 
 // ---------------------------------------------------------------- Checked
@@ -502,7 +599,8 @@ fn ir15_1_a_fee_beyond_its_bound_is_paid_whole_where_a_close_calls() {
 /// Checked: decision 2 within the bound. The same book with R of 60 KAS at 25 days (12.5 KAS owed, below the bound of
 /// 15): the mark of the fee alone is paid whole (2.5 free after it); on a twin, the close of the same leg fails the
 /// payer's own-move test (12.5 x 500 / 100 = 62.5 against 22.5 + 25) and is paid its 12.5 at once all the same, from
-/// the leg's floor, with no claim and no call.
+/// the leg's floor, with no claim and no call. As corrected, R's loss (12.5) is within the leg's floor (20), and the
+/// move asked of the other row is the price's alone (none).
 #[test]
 fn ir15_checked_within_the_bound_the_mark_and_the_close_agree() {
     let w = world();
@@ -544,4 +642,145 @@ fn ir15_checked_a_reserve_paid_more_fee_than_its_price_loss() {
     let row = p1.s.x.trace_without_at(&[x], 0, t)[0];
     let plain = mark_test(&rr.s, SIDE_B, &p1.s.x.legs[0], 0, x, row.gain + 10 * KAS, &blake2b(&[&[0u8; 32][..], &kpf_protocol::thin::leg_bytes(&XLeg { entry: x, ..p1.s.x.legs[0] })].concat()));
     assert!(plain.is_err_and(|y| y.contains("every other row")), "the same move without the fee: given back");
+}
+
+// ---------------------------------------------------------------- IR15-2: the loop's rule
+
+/// A price moved against a long stater by the spread a stater is held to (E5), as the loop states its own (12 bp at the
+/// world's tolerance of 50).
+fn shaded_long(x: i64) -> i64 {
+    (x as i128 * (10_000 - kpf_protocol::thin::spread_most(50) as i128) / 10_000) as i64
+}
+
+/// A in the position long `n` units at 10 against B behind R (300 KAS) on the fee book `k` (below nothing R, short,
+/// pays it), A's margin 20 KAS: the position.
+fn fee_leg(w: &W, k: i64, n: i64) -> OLive<Either> {
+    let r0 = open(w, &w.b, 300 * KAS);
+    facing_fee(w, k, &r0, &w.b, 0, &w.a, 1, 20 * KAS, n, P10).0
+}
+
+/// IR15-2 and IR15-5: the loop's rule (`Either::settle_at`, which the job settle runs at its reading moved against
+/// itself), each branch. 1 bp a day on 100 KAS, R paying (0.01 KAS a day; the leg's floor in R 5 and the bound 0.3,
+/// 5.3):
+///
+/// - at 25 days and a reading of 10 (stated at 9.988): A's gain 0.13, nothing at risk (the old rule marked here,
+///   taking 0.1 KAS out of A's margin); at this price the gain passes the floor at the tick of 542.001 days;
+/// - the first tick of 537 days: the gain 5.25, five days of fee (0.05) from the floor: due, settle only (the least
+///   0.5); a tick before, not due;
+/// - a reading of 10.6 at 25 days: the gain 6.1228, past the floor: due at once;
+/// - a reading of 9.5 at 300 days: A's gain -2.114, the fee netted in the loss: nothing at risk;
+/// - 0.3 units (3 KAS; floor 0.159): at 10.6, the gain 0.183684 nears the floor and is below the least of 0.2: due, but
+///   below the least (the loop takes no margin out; it says by when to close);
+/// - 0.1 bp a day (the floor 5.03 reached at 5,150 days): due at 995 days, five before the 1,000 a statement counts
+///   (a close after them is not paid the rest of the fee), a settle only of 0.875; 0.01 bp: the same day, its gain
+///   below nothing, below the least;
+/// - a fee A pays (R is paid it): not the job's.
+#[test]
+fn ir15_2_the_settle_is_due_where_something_is_at_risk() {
+    let w = world();
+    let p = fee_leg(&w, -100, 10 * SC);
+    let l = p.s.x.legs[0];
+    let f = p.s.x.fee_of(0).unwrap();
+    assert_eq!((f.day(&l), floor_out(&terms(), SIDE_B, &l, Some(&f)).unwrap()), (KAS / 100, 53 * KAS / 10), "0.01 KAS a day; the floor 5.3");
+    let x10 = shaded_long(P10);
+    assert_eq!(x10, 9_988 * P10 / 10_000);
+    let s = p.s.settle_at(x10, CLOCK + 25 * DAY).expect("the job's");
+    assert_eq!((s.due, s.gain, s.floor, s.least), (SettleDue::No, 13 * KAS / 100, 53 * KAS / 10, 49_940_000), "25 days at a flat price: nothing at risk (the least: the tolerance of 99.88 KAS)");
+    assert_eq!(s.passes_at, CLOCK + 542_001 * FEE_TICK, "the gain passes the floor at the tick of 542.001 days");
+    assert_eq!(p.s.settle_at(x10, s.passes_at).unwrap().gain, 530_001_000, "there: 5.30001, past 5.3");
+    assert_eq!(p.s.settle_at(x10, s.passes_at - FEE_TICK).unwrap().gain, 53 * KAS / 10, "a tick before: the floor, not past it");
+    let due = p.s.settle_at(x10, CLOCK + 537 * DAY).unwrap();
+    assert_eq!((due.due, due.gain), (SettleDue::Mark, 525 * KAS / 100), "537 days: five days of fee from the floor, a settle only");
+    assert_eq!(p.s.settle_at(x10, CLOCK + 537 * DAY - FEE_TICK).unwrap().due, SettleDue::No, "a tick before: not due");
+    let up = p.s.settle_at(shaded_long(106 * P10 / 100), CLOCK + 25 * DAY).unwrap();
+    assert_eq!((up.due, up.gain, up.passes_at), (SettleDue::Mark, 612_280_000, CLOCK + 25 * DAY), "a price risen 6 %: past the floor at once");
+    let down = p.s.settle_at(shaded_long(95 * P10 / 100), CLOCK + 300 * DAY).unwrap();
+    assert_eq!((down.due, down.gain), (SettleDue::No, -211_400_000), "a price fallen 5 %: the fee netted in the loss, nothing owed to A");
+    // A small leg: due, but below the least.
+    let small = fee_leg(&w, -100, 3 * SC / 10);
+    let sm = small.s.settle_at(shaded_long(106 * P10 / 100), CLOCK + 25 * DAY).unwrap();
+    assert_eq!((sm.due, sm.gain, sm.floor, sm.least), (SettleDue::BelowLeast, 18_368_400, 15_900_000, SETTLE_LEAST), "3 KAS: the gain past the floor and below the least");
+    // The 1,000 days a statement counts.
+    let slow = fee_leg(&w, -10, 10 * SC);
+    let sl = slow.s.settle_at(x10, CLOCK + 995 * DAY).unwrap();
+    assert_eq!((sl.due, sl.gain, sl.capped_at, sl.passes_at), (SettleDue::Mark, 875 * KAS / 1_000, CLOCK + 1_000 * DAY, CLOCK + 1_000 * DAY), "0.1 bp a day: due five days before the 1,000");
+    assert_eq!(slow.s.settle_at(x10, CLOCK + 995 * DAY - FEE_TICK).unwrap().due, SettleDue::No);
+    let slower = fee_leg(&w, -1, 10 * SC);
+    assert_eq!(slower.s.settle_at(x10, CLOCK + 995 * DAY).unwrap().due, SettleDue::BelowLeast, "0.01 bp: its gain below nothing at the reading moved against it");
+    // A fee A pays: not the job's.
+    assert!(fee_leg(&w, 100, 10 * SC).s.settle_at(x10, CLOCK + 600 * DAY).is_none());
+}
+
+/// IR15-2 and IR15-5: the loop's own rule run at the engine. 1 bp a day on 100 KAS, R paying (300 KAS, a second row of
+/// 500 KAS against D); the price rising 0.02 % a day from 10 for 600 days, read each day and stated moved against A as
+/// the loop states it. Each day the rule is read; where it is due A marks, settling only, and the mark is applied with
+/// R. The gain is never past the leg's floor (a close would be paid it all at once every day), and the marks are three
+/// where the rule of 25 days made 24.
+#[test]
+fn ir15_2_the_loop_rule_run_over_600_days() {
+    let w = world();
+    let (mut pos, _q, r) = book(&w, -100, &w.b, &w.a, &w.d, 300 * KAS, 10 * SC);
+    let mut r = r.r;
+    let mut marks = vec![];
+    let mut nearest = i64::MAX;
+    for d in 1..=600 {
+        let t0 = CLOCK + d * DAY;
+        let x = shaded_long((P10 as i128 * (10_000 + 2 * d as i128) / 10_000) as i64);
+        let s = pos.s.settle_at(x, t0).expect("the job's");
+        assert!(s.gain <= s.floor, "day {d}: the gain {} past the floor {}", s.gain, s.floor);
+        nearest = nearest.min(s.floor - s.gain);
+        match s.due {
+            SettleDue::No => continue,
+            SettleDue::BelowLeast => panic!("day {d}: below the least on 100 KAS"),
+            SettleDue::Mark => {}
+        }
+        let m = mark(&w, &pos, &r, SIDE_A, 0, x, t0);
+        assert_eq!(m.m.gain, s.gain, "day {d}: the mark settles the gain the rule read");
+        let rr = m.r.clone().unwrap_or(r.clone());
+        let (_, ma, p, ra) = applied(&w, &m, &rr);
+        assert!(ma.whole, "day {d}: {:?}", ma.why);
+        assert_eq!(ma.moved, -s.gain, "day {d}: R pays the gain, the fee among it");
+        assert_eq!(p.s.x.fee_of(0).unwrap().from, CLOCK + d * DAY, "day {d}: the clock moved to the mark");
+        floors_kept(&ra.s);
+        marks.push((d, s.gain));
+        pos = p;
+        r = ra;
+    }
+    println!("the loop's rule over 600 days at 1 bp and +0.02 % a day: marks {marks:?} (24 at the rule of 25 days); the gain at the least {} KAS below the floor", nearest as f64 / KAS as f64);
+    assert_eq!(marks.len(), 3);
+}
+
+// ---------------------------------------------------------------- IR15-5: the stack, pinned
+
+/// The deepest stack `KpfBiApplyWithdrawBehind` asks (of the engine's 244; the project's budget 230), pinned: 182 at step
+/// 2 (review IR15, Checked 8), and as measured after the corrections of review IR15.
+const APPLY_STACK: usize = 183;
+
+/// IR15-5: the apply's deepest stack, on its deepest paths: a fee mark beyond the leg's floor applied (the other row's
+/// loop and the move of IR15-1), the same given back by the test, a fee mark within the floor applied, a mark of a leg
+/// with no fee applied, and a give-back after the grid step (`back`).
+#[test]
+fn ir15_5_the_apply_stack_is_pinned() {
+    let w = world();
+    let t = CLOCK + 100 * DAY;
+    for held in [LEAST_100_DAYS, LEAST_100_DAYS - 1] {
+        let (p, _q, r) = book(&w, -5_000, &w.b, &w.a, &w.d, held, 10 * SC);
+        let s = mark(&w, &p, &r.r, SIDE_A, 0, P10, t);
+        let rr = s.r.clone().unwrap_or(r.r.clone());
+        applied(&w, &s, &rr);
+    }
+    let (p, _q, r) = book(&w, -5_000, &w.c, &w.a, &w.d, 60 * KAS, 10 * SC);
+    let s = mark(&w, &p, &r.r, SIDE_A, 0, P10, CLOCK + 25 * DAY);
+    applied(&w, &s, &s.r.clone().unwrap_or(r.r.clone()));
+    let r0 = open(&w, &w.b, 100 * KAS);
+    let (p, r) = facing(&w, &r0, &w.b, 0, &w.a, 1, 20 * KAS, 10 * SC, P10);
+    let s = mark(&w, &p, &r.r, SIDE_A, 0, 12 * P10 / 10, T0);
+    applied(&w, &s, &s.r.clone().unwrap_or(r.r.clone()));
+    let s = mark(&w, &p, &r.r, SIDE_A, 0, 12 * P10 / 10, T0);
+    let f = coin(&w.d, w.k());
+    let sg = ok("a give-back after the grid step", &eb::give_back_mark(&w.lib, &s.st, &s.on, &s.tk, &w.script("KpfBiApplyWithdrawBehind"), xk(&w.d), w.payer(&w.d, &f)).expect("a give-back"), &w.keys);
+    w.stack_of("KpfBiApplyWithdrawBehind", &sg);
+    let most = w.most.borrow()["KpfBiApplyWithdrawBehind"];
+    println!("KpfBiApplyWithdrawBehind: the deepest stack {most} of 244 (the budget {BUDGET})");
+    assert_eq!(most, APPLY_STACK, "the apply's deepest stack as pinned");
 }

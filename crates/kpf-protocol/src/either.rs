@@ -7,7 +7,7 @@
 //! the note an end writes (kind 33) and of its payer (`KpfResApplyLeftBilateral`). Every amount a script checks is
 //! computed here with the scripts' integer arithmetic, so that a test holds the two to each other.
 
-use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, MARK, PAY_MIN, RATE_MAX};
+use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, FEE_TICK, FEE_TICKS_MAX, MARK, PAY_MIN, RATE_MAX};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -1888,6 +1888,42 @@ impl Either {
 /// The least gain a mark that takes nothing out settles (`KpfBiAnswerWithdrawBehind.SETTLE_LEAST`): 0.2 KAS, or the
 /// tolerance of the leg's notional at the price stated where that is more (docs/DESIGN-MARK-LIVE.md, 3.4, 4).
 pub const SETTLE_LEAST: i64 = 20_000_000;
+/// The days to spare of the loop's settle (`Either::settle_at`; review IR15-2): it is due where the side's gain is within
+/// this many days of the fee of the leg's floor, or the fee's clock within this many days of the 1,000 a statement
+/// counts; five, for a mark given back, a dispute or a loop that was down.
+pub const SETTLE_SPARE_DAYS: i64 = 5;
+
+/// Whether the loop's settle is due (`Either::settle_at`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettleDue {
+    /// Nothing at risk: a close at this time and price is paid the side's whole gain at once (it is within the leg's
+    /// floor less five days of the fee, or below nothing), and the fee's clock is short of 995 days.
+    No,
+    /// Due, and a mark that takes nothing out settles it: its gain is at least the least.
+    Mark,
+    /// Due, but the gain is below the least a settle-only mark takes: the loop takes no margin out to reach it, and says
+    /// by when to close.
+    BelowLeast,
+}
+
+/// The loop's settle of a fee the reserve behind pays, read at a price and a time (`Either::settle_at`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SettleAt {
+    pub due: SettleDue,
+    /// The side in the position's gain, the fee among it: what a close at that time and price asks of the reserve.
+    pub gain: i64,
+    /// The leg's floor in the reserve (`floor_out`): what a close is paid at once, called or not.
+    pub floor: i64,
+    /// The fee a day.
+    pub day: i64,
+    /// The least a settle-only mark takes at that price.
+    pub least: i64,
+    /// The DAA at which, the price unchanged, the gain passes the floor (that time where it has), or the fee's clock
+    /// reaches the 1,000 days a statement counts, whichever comes first: close by then where the settle cannot be made.
+    pub passes_at: i64,
+    /// The DAA at which the fee's clock reaches the 1,000 days a statement counts.
+    pub capped_at: i64,
+}
 /// How long a stood mark stands at its `t0` price before anyone gives it back for `MARK_ENDER_PAY` of its bond
 /// (`KpfBiApplyWithdrawBehind.GRID`; review IR11-1): one step of the price grid, from the first time it could be applied.
 pub const MARK_STANDS_DAA: i64 = 100;
@@ -2099,6 +2135,52 @@ impl Either {
         (due - floor).max(0)
     }
 
+    /// The loop's settle of the fee of this position's one leg where the reserve behind its other side pays it (job
+    /// settle; review IR15-2), at the price `a` of `t0`: `None` where no such fee is on this position. What is at risk
+    /// is what a close of the leg at that time would not be paid at once: a close is paid the side's whole gain, the fee
+    /// among it, up to the leg's floor (`floor_out`: the floor's rate of the entry and thirty days of the fee) at once,
+    /// called or not, and the rest only where the reserve passes the test of its own move; and a statement counts a fee
+    /// for 1,000 days at the most (`FEE_TICKS_MAX`), so a close after that leaves the rest of it unpaid. So the settle is
+    /// due where the gain is within five days of the fee of the leg's floor or past it, or the fee's clock is within five
+    /// days of the 1,000; it is a mark that takes nothing out where the gain is at least the least a settle-only mark
+    /// takes, and it never takes margin out to reach that least.
+    pub fn settle_at(&self, a: i64, t0: i64) -> Option<SettleAt> {
+        let (p, q) = self.mark_sides()?;
+        let f = self.x.fee_of(0)?;
+        let l = self.x.legs.first()?;
+        if !self.markable() || f.a_pays(l) != (q == SIDE_A) {
+            return None;
+        }
+        let row = *self.x.trace_without_at(&[a], 0, t0).first()?;
+        let gain = if p == SIDE_A { row.gain } else { row.gain.checked_neg()? };
+        let floor = floor_out(&self.x.t, q, l, Some(&f))?;
+        let day = f.day(l);
+        let least = rate_up(row.wa.max(row.wb), self.x.t.g_bps).max(SETTLE_LEAST);
+        let near = gain.saturating_add(day.saturating_mul(SETTLE_SPARE_DAYS)) >= floor;
+        let capped_at = f.from.saturating_add(FEE_TICK.saturating_mul(FEE_TICKS_MAX));
+        let old = t0 >= capped_at.saturating_sub(SETTLE_SPARE_DAYS.saturating_mul(1_000 * FEE_TICK));
+        // (At this price the gain passes the floor where the fee owed, `day x ticks / 1,000` rounded up, passes the
+        // floor less the gain by the price: the DAA of the first whole tick at which it does, now where it has.)
+        let passes_at = if gain > floor {
+            t0
+        } else if day <= 0 {
+            i64::MAX
+        } else {
+            let by_price = gain - if p == SIDE_A { f.a_gain(l, t0) } else { f.a_gain(l, t0).saturating_neg() };
+            let need = floor.saturating_sub(by_price);
+            let ticks = need.saturating_mul(1_000) / day + 1;
+            f.from.saturating_add(ticks.saturating_mul(FEE_TICK))
+        };
+        let due = if !(near || old) {
+            SettleDue::No
+        } else if gain >= least {
+            SettleDue::Mark
+        } else {
+            SettleDue::BelowLeast
+        };
+        Some(SettleAt { due, gain, floor, day, least, passes_at: passes_at.min(capped_at), capped_at })
+    }
+
     /// `KpfBiAnswerWithdrawBehind`: whether the end of a mark is right on this position as the statement binds it
     /// (`self`, the stater's time written), holding `held` when stated.
     pub fn mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
@@ -2175,13 +2257,33 @@ pub fn mark_test(rs: &Reserve, q: i64, l: &XLeg, r: usize, e2: i64, ga: i64, h: 
     mark_test_fee(rs, q, l, None, 0, r, e2, ga, h)
 }
 
+/// The move a mark asks of the reserve's other rows (`KpfBiApplyWithdrawBehind.apply`, `pg`; review IR15-1), `gp` its
+/// side's gain by the price and `gq` its whole gain, the fee among it: its loss by the price (`-gp`); and, where its
+/// whole loss (`-gq`) passes the leg's floor (`c5`, the floor's rate of the entry rounded down, and `bd`, thirty days of
+/// the fee: what a close of the leg is paid at once, called or not), that whole loss less the lesser of `bd` and `c5`
+/// where it is the larger. Within the floor a close is paid the loss at once whatever the reserve holds, so the fee asks
+/// nothing of the other rows. Beyond it a close is paid the loss whole only where the reserve passes the test of its own
+/// move, the whole loss the move and the floor's part of the other rows a credit
+/// (`own_move_calls_legs`): with this move the mark's test is the stricter of the two, so a mark pays no more, and no
+/// sooner, than a close of the leg at the same time and price.
+pub fn mark_move(gp: i64, gq: i64, c5: i64, bd: i64) -> i64 {
+    let mut pg = gp.saturating_neg();
+    let loss = gq.saturating_neg();
+    if loss > c5.saturating_add(bd) {
+        pg = pg.max(loss - c5).max(loss - bd);
+    }
+    pg
+}
+
 /// `mark_test` of a leg with the holding fee `f` (none: `mark_test`) marked at `t0` (docs/DESIGN-MARK-LIVE.md 3.8,
 /// "As built, step 2: fee legs"): A's gain is the leg's by the price and its fee to `t0` (`HoldingFee::a_gain`), the
 /// row's second chain the leg at its new entry with its clock moved by the whole ticks counted. The reserve's held moves
 /// by its side's whole gain, its basis by its gain by the price alone (its entries and its floors as `mark_test`'s, the
 /// fee's bound kept), so that its equity moves by the fee alone. The test of the other rows asks the same price move of
-/// them, where the reserve pays: a fee is no move of the other rows, each of which holds its own fee's bound in the
-/// floors. What it returns is the reserve after and its side's whole gain.
+/// them, where the reserve pays: a fee is no move of the other rows while the reserve's whole loss is within the leg's
+/// floor, which a close of the leg is paid at once; beyond it the move is its whole loss less the lesser of the fee's
+/// bound and the floor's part of the entry, where that is the larger (`mark_move`, review IR15-1). What it returns is the
+/// reserve after and its side's whole gain.
 #[allow(clippy::too_many_arguments)]
 pub fn mark_test_fee(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64, ga: i64, h: &[u8; 32]) -> std::result::Result<(Reserve, i64), &'static str> {
     if r >= RESERVE_ROWS || rs.rows[r].head() != RowHead::of(l) {
@@ -2211,7 +2313,11 @@ pub fn mark_test_fee(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0:
     if free < 0 {
         return Err("the reserve would not hold what it owes and its floors, the leg's at its new entry: a mark never takes a floor");
     }
-    if gq < 0 && gp < 0 {
+    // (Review IR15-1: the move asked of the other rows is the reserve's loss by the price, or, where its whole loss
+    // passes the leg's floor (what a close of the leg is paid at once, called or not), that loss less the lesser of the
+    // fee's bound and the floor's part of the entry where that is the larger: `mark_move`.)
+    let pg = mark_move(gp, gq, down, f.map_or(0, |f| f.day(l).saturating_mul(FEE_HELD_DAYS)));
+    if gq < 0 && pg > 0 {
         let u = units_as(q, l);
         let mut x: i64 = 0;
         for (i, row) in rs.rows.iter().enumerate().take(RESERVE_ROWS) {
@@ -2229,7 +2335,7 @@ pub fn mark_test_fee(rs: &Reserve, q: i64, l: &XLeg, f: Option<&HoldingFee>, t0:
             }
         }
         let k = (we + 1).max(x) / 3_000_000_000 + 1;
-        let (a3, s3, pg) = (x / k, we / k + 1, -gp);
+        let (a3, s3) = (x / k, we / k + 1);
         if a3 > 0 && (pg / s3 > free / a3 || (pg / s3).saturating_mul(a3).saturating_add(((pg % s3) * a3) / s3) > free) {
             return Err("the reserve would not hold free the same move for every other row it keeps, of either side (docs/DESIGN-MARK-LIVE.md, 3.5; review IR11-2): a mark pays from free coins only, and the side closes");
         }

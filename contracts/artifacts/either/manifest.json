@@ -45,10 +45,10 @@
     },
     "KpfBiApplyWithdrawBehind": {
       "artifact": "KpfBiApplyWithdrawBehind.json",
-      "artifact_sha256": "c7e4c7efe028757d323404edf136dd32ce078e6a3f99ba53e01331eb26849646",
-      "script_len": 5221,
+      "artifact_sha256": "806148f87856e05eccd9e68a2f33cf9e090cf1625cfc6c1bf764f0f3fccc401a",
+      "script_len": 5354,
       "source": "contracts/KpfBiApplyWithdrawBehind.sil",
-      "source_sha256": "9f7c83bc419f3d93d1c3f6bd2d383ca4db4dead75c6c0a039887b6f401903d32"
+      "source_sha256": "90a0a496886674864508a99fc63f25d72bb1df0e1b435568de0409b876fc2e5c"
     },
     "KpfBiCloseBothBehind": {
       "artifact": "KpfBiCloseBothBehind.json",

@@ -16,7 +16,8 @@
 //!   the fee out answered WRONG by `KpfBiAnswerRowHoldingFee`, a right end RIGHT.
 //! - `the_free_coin_test_counts_the_fee`: the reserve's free coins after the mark with the fee counted, exactly and a
 //!   sompi short; the test of the other rows asks the price's move, not the fee.
-//! - `the_settle_every_25_days_never_passes_the_thirty_days_held`: the loop's settle on a fee of 1 bp a day.
+//! - `marks_every_25_days_never_pass_the_thirty_days_held`: marks by hand every 25 days on a fee of 1 bp a day (the
+//!   loop's own rule, as corrected after review IR15, is run in `auditIR15_fee_mark.rs`).
 //! - `the_floor_is_never_touched_at_random_with_fees`: the model's test on random books of fee legs.
 //! - `sizes_and_stacks`: the three scripts' bytes and the deepest stack each asked (of 244; the budget is 230).
 
@@ -779,14 +780,15 @@ fn the_free_coin_test_counts_the_fee() {
 
 // ---------------------------------------------------------------- the loop's settle
 
-/// The loop's settle (3.8): 1 bp a day on 100 KAS (k -100, R pays: 0.01 KAS a day, its bound of thirty days 0.3 KAS).
-/// A marks every 25 days at the price as it entered: each mark owes 0.25 KAS of fee, below the 0.3 the reserve holds for
-/// it, and below the least a settle-only mark takes (0.5 KAS), so A takes it out (the loop's rule: its gain, 0.1 KAS at
-/// the least; a mark that takes something out has no least). After three marks and a close at 90 days R has paid 0.9
+/// Marks every 25 days (3.8), by hand: 1 bp a day on 100 KAS (k -100, R pays: 0.01 KAS a day, its bound of thirty days
+/// 0.3 KAS). A marks every 25 days at the price as it entered: each mark owes 0.25 KAS of fee, below the 0.3 the reserve
+/// holds for it, and below the least a settle-only mark takes (0.5 KAS), so A takes it out (a mark that takes something
+/// out has no least). The loop no longer settles so (review IR15-2: it marks where something is at risk, settling only;
+/// `auditIR15_fee_mark.rs`); the engine's arithmetic of marks every 25 days is as it was. After three marks and a close at 90 days R has paid 0.9
 /// KAS of fee, what a close alone at 90 days owes; the bound stays 0.3 in R's floors and basis throughout, and the fee
 /// owed never passes it. Without the settles the close at 90 days would owe three times the bound.
 #[test]
-fn the_settle_every_25_days_never_passes_the_thirty_days_held() {
+fn marks_every_25_days_never_pass_the_thirty_days_held() {
     let w = world();
     let n = 10 * SC;
     let r0 = open(&w, &w.b, 100 * KAS);
@@ -803,7 +805,7 @@ fn the_settle_every_25_days_never_passes_the_thirty_days_held() {
         let (owed, _) = owed_at(&pos.s, t);
         assert_eq!(owed, 25 * day, "mark {m}: 25 days owed");
         assert!(owed < bound, "mark {m}: within the thirty days R holds");
-        // The settle-only least would refuse it: the loop takes the gain out.
+        // The settle-only least would refuse it: A takes the gain out.
         let row = pos.s.x.trace_without_at(&[P10], 0, t)[0];
         assert!(row.gain < rate_up(row.wa, 50).max(SETTLE_LEAST), "below the least a settle-only mark takes");
         assert!(pos.s.marked_by(SIDE_A, 0, P10, t, pos.value as i64, Some(&r.s)).is_err(), "a settle only of 0.25 KAS is refused");
@@ -894,10 +896,11 @@ fn the_floor_is_never_touched_at_random_with_fees() {
 
 /// The three scripts' bytes, as the manifest pins them: step 2 moved `KpfBiStateBehind` 3,531 to 3,523 and
 /// `KpfBiAnswerWithdrawBehind` 2,589 to 2,538 (the count's test of one leg, fee or not), `KpfBiApplyWithdrawBehind`
-/// 4,937 to 5,221 (the fee's part). The deepest stacks are asked of each test's world (`stack_of`, never beyond 230).
+/// 4,937 to 5,221 (the fee's part), and the corrections of review IR15 5,221 to 5,354 (IR15-1's move). The deepest
+/// stacks are asked of each test's world (`stack_of`, never beyond 230; the apply's pinned in `auditIR15_fee_mark.rs`).
 #[test]
 fn sizes_and_stacks() {
-    for (name, len) in [("KpfBiStateBehind", 3_523), ("KpfBiAnswerWithdrawBehind", 2_538), ("KpfBiApplyWithdrawBehind", 5_221)] {
+    for (name, len) in [("KpfBiStateBehind", 3_523), ("KpfBiAnswerWithdrawBehind", 2_538), ("KpfBiApplyWithdrawBehind", 5_354)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");

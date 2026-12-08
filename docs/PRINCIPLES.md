@@ -116,7 +116,8 @@ kept is a party whose role is to clear for others.
 - A holding fee is built with both margins in the position, paid by either side (`--fee-bps N`: what this side pays a
   day, below zero what it is paid), and merged and netted, and on the 249 form (`--fee-bps` of an order of tag 32),
   with no end (thirty days of it are held where a reserve pays it; a mark settles it to its time, and the loop of the
-  side in the position marks a fee the reserve behind pays every 25 days). With both margins in the position, a merge of
+  side in the position marks a fee the reserve behind pays where the side's gain nears the leg's floor in that reserve or
+  the fee's clock nears the 1,000 days a statement counts). With both margins in the position, a merge of
   positions with a fee asks both signatures, and a position keeps the flag of a fee once it had one.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.

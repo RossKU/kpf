@@ -1,8 +1,9 @@
 //! Marks on the live forms, step 2, fee legs, at the command line (docs/DESIGN-MARK-LIVE.md 3.8, "As built, step 2: fee
 //! legs"): `position withdraw` and `position mark` of a leg with a holding fee, its fee to the mark's time said and
 //! counted in the gain; `statement apply` applies it with the reserve behind, `--give-back` gives it back after its
-//! grid step; the loop's settle (job settle) marks a leg whose fee the reserve behind pays once its clock is 25 days
-//! old, and its own loop applies that mark once it stood. From files, with no node, as `auditM1_mark_cli.rs` runs them.
+//! grid step; the loop's settle (job settle) marks a leg whose fee the reserve behind pays where something is at risk
+//! (as corrected after review IR15), and its own loop applies that mark once it stood. From files, with no node, as
+//! `auditM1_mark_cli.rs` runs them.
 
 #![allow(dead_code)]
 
@@ -45,7 +46,7 @@ fn into(dir: &str, f: &str, daa: u64) -> String {
     p
 }
 
-fn feed_line(tick: u64, p: u64) -> String {
+fn feed_line(tick: u64, p: f64) -> String {
     format!("{}\n", json!({"tick": tick, "t": 1_700_000_000_000u64 + tick * 100, "p": p}))
 }
 
@@ -101,43 +102,48 @@ fn a_fee_mark_is_given_back_after_its_grid_step() {
     assert_eq!(read(&back)["either"], "position");
 }
 
-/// The loop's settle (job settle, on by default where the loop holds the participant's keys): A in the position, B behind
-/// R, R paying 1 bp a day. A's loop at 24 days of the fee's clock marks nothing; at 25 days, with a reading of 10 at the
-/// grid time, it marks at 9.988 (the reading moved against A by the 12 basis points a stater is held to, E5): the fee
-/// 0.25 KAS less A's 0.12 by that price, 0.13, below the least a settle-only mark takes, so A takes it out. Without R in
-/// its folder it alarms with the day to close by. Its own mark, stood, its loop applies with R: R pays the 0.13.
+/// The loop's settle (job settle, on by default where the loop holds the participant's keys), as corrected after review
+/// IR15 (docs/DESIGN-MARK-LIVE.md, "As built, the corrections of review IR15"): A in the position, B behind R, R paying
+/// 1 bp a day. A's loop at 25 days of the fee's clock with a reading of 10 marks nothing (A's gain at 9.988, 0.13, is
+/// within the leg's floor in R, 5.3: a close is paid it at once); nor without the job. With a reading of 10.6 it marks at
+/// 10.58728 (the reading moved against A by the 12 basis points a stater is held to, E5): A's gain 5.8728 by the price
+/// and the fee 0.25, 6.1228, past the floor, settled only. Without R in its folder it alarms with what is at risk and to
+/// close. Its own mark, stood, its loop applies with R: R pays the 6.1228.
 #[test]
-fn the_loop_settles_a_fee_every_25_days() {
+fn the_loop_settles_a_fee_where_something_is_at_risk() {
     let mut h = H::new("m2-loop");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
     let lib = h.lib(&funder, 12);
     let (pos, r2) = facing_fee(&mut h, &lib, &market, &b, &a, &funder, "300", true);
     let t25 = CLOCK + 25 * DAY;
-    let feed = h.p("feed.log");
-    std::fs::write(&feed, [feed_line(t25 - DAY, 10), feed_line(t25, 10)].concat()).unwrap();
-    let feed_arg = format!("{market}={feed}");
+    let feed_at = |h: &H, name: &str, p: f64| -> String {
+        let feed = h.p(name);
+        std::fs::write(&feed, [feed_line(t25 - DAY, p), feed_line(t25, p)].concat()).unwrap();
+        format!("{market}={feed}")
+    };
+    let (flat, risen) = (feed_at(&h, "feed-10.log", 10.0), feed_at(&h, "feed-10.6.log", 10.6));
     let coins = h.funding_at(1_000, 30_000);
-    let round = |h: &H, w: &str, daa: u64, jobs: &str| -> String {
-        h.ok(&["executor", "run", "--dir", w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", &daa.to_string(), "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", w, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", jobs])
+    let round = |h: &H, w: &str, daa: u64, jobs: &str, feed_arg: &str| -> String {
+        h.ok(&["executor", "run", "--dir", w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", &daa.to_string(), "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", w, "--feed-log", feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", jobs])
     };
     let wa = h.p("loop-a");
     std::fs::create_dir_all(&wa).unwrap();
     into(&wa, &pos, 30_900);
-    // Without the reserve in its folder: an alarm with the day to close by.
-    let out = round(&h, &wa, t25 + 10, "keep,watch,settle");
-    assert!(out.contains("is not settled: the reserve behind") && out.contains(&format!("at DAA {}", CLOCK + 30 * DAY)), "{out}");
+    // Without the reserve in its folder: an alarm with what is at risk and to close.
+    let out = round(&h, &wa, t25 + 10, "keep,watch,settle", &risen);
+    assert!(out.contains("is not settled: the reserve behind") && out.contains("6.1228 KAS with the fee, is past the leg's floor in the reserve (5.3 KAS"), "{out}");
     into(&wa, &r2, 30_900);
-    // 24 days: nothing.
-    let out = round(&h, &wa, t25 - DAY + 10, "keep,watch,settle");
-    assert!(!out.contains("settle:"), "{out}");
+    // A reading of 10: nothing at risk, nothing.
+    let out = round(&h, &wa, t25 + 10, "keep,watch,settle", &flat);
+    assert!(!out.contains("settle:") && !out.contains("is not settled"), "{out}");
     // Without the job: nothing.
-    let out = round(&h, &wa, t25 + 10, "keep,watch");
+    let out = round(&h, &wa, t25 + 10, "keep,watch", &risen);
     assert!(!out.contains("settle:"), "{out}");
-    // 25 days: marked, A taking out the fee.
-    let out = round(&h, &wa, t25 + 10, "keep,watch,settle");
-    assert!(out.contains("settle: the holding fee of") && out.contains("is 25 days old") && out.contains("marks it at 9.988 KAS") && out.contains("taking out 0.13 KAS"), "{out}");
-    assert!(out.contains("the holding fee to DAA") && out.contains("side B pays 0.25 KAS"), "{out}");
+    // A reading of 10.6: marked, settling only.
+    let out = round(&h, &wa, t25 + 10, "keep,watch,settle", &risen);
+    assert!(out.contains("settle: the holding fee of") && out.contains("side A marks it there, settling only") && out.contains("the mark at 10.58728 KAS: side A takes nothing out"), "{out}");
+    assert!(out.contains("the holding fee to DAA") && out.contains("side B pays 0.25 KAS") && !out.contains("taking out"), "{out}");
     let made = h.objs_if(&format!("{wa}/dry-run"), "either-statement");
     assert_eq!(made.len(), 1, "the settle's mark written: {made:?}");
     // Its own mark, stood: applied with R by its loop.
@@ -145,8 +151,8 @@ fn the_loop_settles_a_fee_every_25_days() {
     std::fs::create_dir_all(&wb).unwrap();
     into(&wb, &r2, 30_900);
     into(&wb, &made[0], t25 + 10);
-    let out = round(&h, &wb, t25 + 620, "keep,watch");
-    assert!(out.contains("apply: the mark") && out.contains("applied with reserve") && out.contains("pays 0.13 KAS"), "{out}");
+    let out = round(&h, &wb, t25 + 620, "keep,watch", &risen);
+    assert!(out.contains("apply: the mark") && out.contains("applied with reserve") && out.contains("pays 6.1228 KAS"), "{out}");
 }
 
 /// A delegate's loop (--watch-for) does not mark: --jobs settle is refused.
@@ -159,7 +165,7 @@ fn a_delegate_does_not_settle() {
     let w = h.p("loop");
     std::fs::create_dir_all(&w).unwrap();
     let feed = h.p("feed.log");
-    std::fs::write(&feed, feed_line(31_000, 10)).unwrap();
+    std::fs::write(&feed, feed_line(31_000, 10.0)).unwrap();
     let coins = h.funding_at(1_000, 30_000);
     let (ok, out, err) = h.run(&["executor", "run", "--dir", &w, "--watch-for", &a, "--scripts", &lib.dir, "--daa", "31010", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &format!("{market}={feed}"), "--jobs", "keep,watch,settle"]);
     assert!(!ok && err.contains("--jobs settle is not its"), "{out}{err}");
