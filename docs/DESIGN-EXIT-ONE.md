@@ -2,7 +2,7 @@
 
 Status: a design on paper by one protocol designer, at branch `par/exit` (first writing `d634321`; this second writing
 after review IR12, `docs/audit/REVIEW-IR12-exit-design.md`, at `4bd7b00`). Nothing compiled, run or sent to a node; no
-script or source changed (built since: "As built", and "As built, the corrections of review IR14", at the end). `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of 7 December
+script or source changed (built since: "As built", "As built, the corrections of review IR14" and "As built, the exit's leftovers", at the end). `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of 7 December
 2026 ("closing and selling must be one thing; put it in"), its refinement the same day ("without TP and SL that an
 Executor or the counterparty processes automatically, it isn't smooth"), and the direction given during the review
 ("the cleanest form: merges and other operations take priority and simply invalidate the TP/SL ticket").
@@ -713,11 +713,11 @@ the note's coins.
 
 ### Not built
 
-- The counterparty's job `close-both` (2.8): the counterparty lands a partial close by both with `key sign`.
-- IR12-1 point 3: the tool and the Indexer reporting a side's time more than 2,601 DAA past the present as a lock (a
-  position of a library written before the live fix keeps the hole).
-- The Indexer telling a ticket from an offer in its listing, and the web page's panel (4.5, step 4).
-- `library create` writing the three `library copy` transactions itself: the library's creator runs them.
+- The web page's panel (4.5, step 4).
+- Built since, in "As built, the exit's leftovers" (at the end of this page): the counterparty's job `close-both`
+  (2.8), the partial reaching it on chain; IR12-1 point 3, the tool, the loop and the Indexer reporting a side's time
+  past the present as a lock; the Indexer telling a ticket from an offer in its listing; `library create` running the
+  three `library copy` transactions itself.
 
 ## As built, the corrections of review IR14 (8 December 2026)
 
@@ -923,3 +923,198 @@ hold a script's hash, not its bytes. The size pins of the six move as in the tab
    1 KAS tickets. Choose two and two only if tickets go back to 0.2 KAS.
 5. **Two positions stamped at one DAA stay alike at the script; the tool guards them.** Recommended: accept. The
    script fix is a birth mark in the position's bytes, all 33 scripts.
+
+## As built, the exit's leftovers (8 December 2026)
+
+Built on branch `par/exitc` over `68c3850`, at the tool, the loop and the Indexer: no `.sil` script, artifact or pin
+changed. No node was used. `docs/PRINCIPLES.md` holds over this section; where it differs from the sections above, the
+code holds and the choice is said. The four of "Not built" (in "As built", above) are built; the web page's panel is
+not.
+
+### How a partial reaches the counterparty: on chain, in its carrier's payload
+
+**The question.** The counterparty's path (2.8) has the user's tool write a close by both partly signed and the
+counterparty's loop sign it last. Something has to bring the partial from one machine to the other, and the founder
+allows no off-chain communication and no relay.
+
+**The choice: the transaction that kills the previous partial carries the new one.** IR12-7 already has each rebuild
+send one transaction of the user's own: the payment that spends the previous partial's coin. That transaction, the
+*carrier*, now holds the new partial in its payload. No script reads a payload, and the statements already carry their
+legs there (review IR13). It is the simplest way that needs no relay:
+
+- A folder the loop already reads (`--sync-dir`) is the registry's. `registry sync` writes it from the chain, so
+  nothing of the user's machine reaches it except through the chain.
+- A folder that both machines read is a relay.
+- The carrier is a transaction the design sends anyway. The previous partial is dead the moment its carrier lands, and
+  the new one is on chain in the same transaction.
+
+**One offset.** A partial cannot spend an output of the transaction that carries it. The partial's signature covers
+its coin's outpoint, and that outpoint's id covers the carrier's payload. So:
+
+1. The carrier pays the coin it spends to the user's own key, less its fee.
+2. The output it writes funds the partial after the next one.
+3. The new partial is funded by the coin the carrier before wrote.
+
+A first partial is funded by a coin of 1 KAS split from the funder's, so it takes two transactions. Every rebuild is
+one. Where a carrier's coins hold less than 0.5 KAS, the funder's coin is added to them. The partial's file
+(`exit-ask-ID.json`) keeps three things: its coin, the coin its carrier wrote (`next`) and the coins its carrier spent
+(`carrier_spends`).
+
+**How the counterparty's loop finds it** (`bwatch::asks_read`, with a node):
+
+1. The position names the user's key. The loop lists that key's coins, one request a round for every position it
+   faces.
+2. A coin can be of a transaction that the loop's reading of the chain accepted and that the loop has not read. The
+   loop follows such a coin to its transaction: the chain block that accepted it, then the blocks that block merged.
+   It does this for two coins a round at the most, the newest first.
+3. A payload that begins with `kpf exit ask 1` (`exit::AskNote`, borsh) and holds a partial of one of its positions,
+   waiting for its key, is written to the loop's folder as a partial's file.
+
+The loop keeps the carriers it read (`close-both-read.json`, the last 1,000). Without a node, the job reads the
+folder's partial files alone. The tests run that way.
+
+**What it adds to a node's load.** One `getUtxosByAddresses` a round for the users' addresses. For each new carrier,
+a chain block and the blocks it merged (one to ten `getBlock`, e). At most two carriers a round.
+
+**Measured** (m, `exit_rest_cli`): the payload of a close by both on 183 bytes is 2,368 bytes, and on 249 bytes
+3,327. Its carrier pays 0.0053 KAS and 0.0072 KAS at the relay floor.
+
+**The limits.**
+
+- The partial is public. Anyone reads the user's proposed payouts. Only the counterparty can sign it: the user signed
+  the whole transaction.
+- A carrier is read once it is in a block. Until then the loop does not see it.
+- A carrier whose accepting block left the loop's store of the chain before the loop read it is not read. The next
+  rebuild's carrier is.
+
+### The counterparty's job `close-both` (2.8)
+
+`executor run --dir DIR --keys KEY ... --jobs ...,close-both [--pay-bps 5]`. It is off unless named, because a close by
+both ends the participant's position, and that is the participant's own choice. A delegate's loop refuses it: it holds
+no key.
+
+The job looks at each position of the folder where one side's key is the participant's (the loop holding it) and the
+other side's is not. It takes the partials of that position from the folder, matched by the position's state hash:
+
+1. **The latest alone** (IR12-7). A partial whose coin another partial's carrier spent is dead: it is said so and
+   moved to the folder's `spent/`. The live one is judged.
+2. **Its terms.** The partial must spend the position as the folder holds it now, and wait for no signature but the
+   participant's. The loop's newest reading of each leg's market must be within the max delay. The partial must pay the
+   participant at least its due at that reading and `--pay-bps` of the notional more (5 basis points unless said).
+3. **Never where a reserve owes a gain** (`KpfBiCloseBothBehind` 7-12). On the 249 form, a partial is refused where, at
+   the loop's reading, a reserve would owe a gain. For a side behind its reserve, what the close's note brings that
+   reserve counts as its payout.
+4. **Landed by `key sign`.** The whole transaction runs in the engine before anything is sent. With a node, its inputs
+   are looked up there, so a partial whose coin or position is gone is refused there too.
+
+### A side's time as a lock (IR12-1, point 3)
+
+`exit_cmds::locks_of` reports a side's time as a lock where it is later than a statement of the present writes
+(`Bilateral::next_time(now)`: t0 + 2,601 at the reference terms of a 600-DAA dispute period and a 100-DAA max delay).
+Only a statement dated ahead of the present writes such a time, and a library written before the live t0 fix still
+takes one. The bound is the position's own: a position with a longer dispute period writes a later honest time.
+
+It is reported in three places:
+
+- **`show --object POSITION --daa NOW`** (or `--node`), on both forms. Without a present, `show` says how to give one.
+- **The loop**, on every position it watches, as an alarm every round.
+- **`registry sync`**, by a line for each locked side, in its listing (`locks`) and in the count.
+
+The line says when the side states again, and that a close by both still ends the position (`KpfBiCloseBoth` reads no
+time). A time at or past the lock time's threshold is not read at all: the model refuses such a position, and the
+existing alarm of a file that is not read names it.
+
+### The Indexer: a ticket told from an offered side (4.3)
+
+`registry sync` now writes the folder's listing, `DIR/listing.json` (format `kpf-registry-listing/1`), at every
+reading. It prints the same as one `TICKET` line each:
+
+- **Every ticket** (an offer note of tag 31 to `EXIT_MARK`): its side and key; its low and high levels, each with the
+  price at which it fires (half the tolerance past it); its time (`after`); its fee (`gift`); its coins; its expiry; and
+  its state:
+  - *live*: its key and `hu` are a position's of the folder now;
+  - *live under a statement*: they are those of the position that a standing statement or a disputed point binds,
+    which comes back where that statement does not stand (review IR14-3);
+  - *dead*: no position of the folder holds that side (it changed, or its position ended).
+- **The offered sides**, counted apart from the tickets.
+- **The locks.**
+
+The count line says "N offered side(s), M ticket(s) of the exit (L live, D dead)". A transaction's line names a ticket
+it made "ticket of the exit". The web page's panel is to read this listing. It is not built.
+
+### `library create` writes the four copies (2.9, review IR14-6)
+
+After the registry, `library create --form bilateral` runs the three `library copy` transactions itself: three more
+copies each of `KpfBiStateBehind`, `KpfBiStateLegsBehind` and `KpfOfferPlaceBilateral`, so that four of each stand at
+once.
+
+- **How they are built.** Each copy transaction spends the genesis' copy of its script, which it writes again beside
+  the three, and the copy of `KpfLibCopy` that the transaction before it wrote. The first is paid by the registry's
+  change, each after by the change of the one before. They are built from the genesis in memory, with no node lookup,
+  and chained on transactions the node may not have put in a block yet, as the registry is on the genesis.
+- **What they cost.** Nine copies of 13 KAS each, at the default carrier, are put away in the library for good (117 KAS).
+  The creator also pays the oracle fee and the fee of each transaction.
+- **The opt-out.** `--no-copies` leaves the copies to the creator's hand and prints the three commands, as review IR14-6
+  had it.
+- **Kept.** `library status` still says a script with fewer than four copies, and the loop's job exits still alarms
+  while fewer than four stand.
+
+### Tests
+
+- **At the command line,** `crates/kpf-cli/tests/exit_rest_cli.rs` (5 tests):
+  - **The latest partial within the terms (183).**
+    - A's partial is carried in its carrier's payload and read back whole.
+    - A's rebuild's carrier spends the first partial's coin, and the rebuild is funded by the coin the first carrier
+      wrote.
+    - B's loop says the first partial is dead. At its reading of 10.1 it signs the second, which pays 19.0505 KAS: its
+      due of 19 and 5 basis points of 101 KAS.
+    - It refuses the same partial with `--pay-bps 6`, and at its reading of 10.05, where its due is 19.5.
+    - A delegate's loop refuses the job.
+  - **Never where a reserve owes a gain (249).** B, behind its reserve, signs A's partial at its reading of 10 and
+    refuses it at 12.
+  - **The lock.** A side's time written 71,601 DAA past the present is said by `show --daa` and by the loop's alarm,
+    on 183 and on 249. A time within 2,601 DAA of the present is no lock. Without a present, `show` says how to give
+    one.
+  - **The Indexer's listing.** `DIR/listing.json` holds two tickets (one live; one dead, its side taken by C), one
+    offered side counted apart, and a locked side. A ticket read from the chain is then listed live.
+  - **`library create`.** Five files of each of the three scripts and five transactions, the registry still the
+    second; the loop has no alarm of copies. With `--no-copies`: the three commands, one file each, and the alarm.
+- **In the loop's unit tests,** `bwatch::tests::a_carrier_is_read_from_the_chain_into_the_folder`:
+  - a carrier listed at a node of a script and accepted in a chain block is read from the block that block merged;
+  - it is written as a partial's file, with its coins;
+  - a carrier for another key or another position is not written;
+  - two are read a round, and none twice.
+- **Moved, each with its reason:**
+  - `exit_cli.rs`, `a_close_by_both_asked_of_the_counterparty_and_rebuilt`: the rebuild's partial is funded by the
+    coin the previous carrier wrote, and the payment that spends the previous partial's coin writes the next one's.
+  - `auditIR14_cli.rs`, `ir14_6_the_creator_is_told_and_the_loop_alarms`: it runs with `--no-copies`.
+  - The library helpers of `bilateral_cli.rs`, `bilateral2_cli.rs` and `either_cli.rs`: `library create` writes five
+    transactions (the genesis, the registry and the three copies), not two.
+- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test exit_rest_cli`: 5 passed;
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test exit_cli`: 7 passed;
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR14_cli`: 6 passed.
+- **The default run:** 1,135 passed, 0 failed (143 binaries). The first run found 13, all in the library helpers of
+  `bilateral_cli`, `bilateral2_cli` and `either_cli`, which counted two transactions. They were mended, and those three
+  binaries were run again: 14 passed.
+
+### What is still not built
+
+- The web page's panel (4.5, step 4).
+- Reading a carrier from the node's waiting transactions, before it is in a block.
+
+### What the founder decides
+
+1. **A partial close by both goes on chain, in the payload of the transaction that spends the previous partial's
+   coin.** It is public, and only the counterparty can sign it. Recommended: yes. It is the one way with no relay, and
+   it costs no transaction the design did not already send. A first partial costs two.
+2. **The job `close-both` is off unless the participant names it, and signs only within its own terms** (its due at
+   its own reading and 5 basis points more by default). Recommended: yes. A close by both ends the participant's
+   position, so the participant should choose to let its loop do that.
+3. **`library create` writes the four copies of the exit's scripts by default** (nine copies put away for good, about
+   117 KAS at the default carrier), and `--no-copies` leaves them to the creator. Recommended: yes. Without the
+   copies every ticket of the registry goes through one copy, and the copies are what a library holds anyway.
+4. **The lock is read against the position's own terms** (later than a statement of the present writes there), not a
+   fixed 2,601 DAA. Recommended: yes. 2,601 is the reference terms' value, and a longer dispute period writes later
+   honest times.
+5. **The Indexer's listing (`DIR/listing.json`) is what the web page's panel reads.** Recommended: yes, as its source of
+   tickets, their state and the locks; the panel is the next step.
