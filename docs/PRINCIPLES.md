@@ -64,9 +64,9 @@ kept is a party whose role is to clear for others.
   loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs,
   bids and parts are not built on the live forms until rebuilt on the 249 form; marks are built in their first two steps
   (one leg, with a holding fee or without, one side behind: docs/DESIGN-MARK-LIVE.md, "As built, step 1" and "As built,
-  step 2: fee legs"); several legs and both sides behind are not. The library of the live forms
-  still writes the family's fifty-seven scripts at its genesis, as they were: a library is its genesis, and one without
-  them would be another library; no command spends them.
+  step 2: fee legs"); several legs and both sides behind are not. A library of the live forms written before 8 December
+  2026 holds the family's fifty-seven scripts, which no command spends; it is still read (docs/DESIGN-RESERVE-SOUND.md,
+  "As built, the live library without the 171 family").
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
   behind a reserve only through its own order that stood a minute in the clear, which anyone may take first, the
   reserve's output and the copies of the scripts its match runs 2 s untouched, the order firm two minutes and refunded
@@ -123,10 +123,12 @@ kept is a party whose role is to clear for others.
 - Not built for the library of the live forms at the command line: `fees sweep`, `fees pay` (they took the default
   library alone, the 171 family's, and are refused with it); its genesis writes no fee pool. `library copy`, `library
   check` and `library status` serve it (review IR10-7).
-- Statement scripts that only the 171 family's objects reach stay among the shared ones (`KpfStmtState`,
+- The eight shared scripts that only the 171 family's and the thin family's objects reach (`KpfStmtState`,
   `KpfStmtDispute`, `KpfStmtAnswerWithdrawTwoLegs`, `KpfStmtVoidWrongKind`, `KpfStmtAnswerPrice`,
-  `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfPriceWriteExpiry`), and the Rust model and builders of the family
-  are compiled still (the 249 form shares the reserve's codec and some builders with them).
+  `KpfStmtAnswerWithdraw`, `KpfStmtAnswerClose`, `KpfPriceWriteExpiry`) are compiled still beside the shared ones
+  (the default library and the feature `legacy` write them; a library of the live forms written before 8 December 2026
+  holds them), and so are the Rust model and builders of the family (the 249 form shares the reserve's codec and some
+  builders with them).
 
 ## How this page is kept
 

@@ -24,8 +24,8 @@ reserve: the reserve-backed position), its reserve, ledger notes, IOUs, vault no
 options, token legs, marks and parts, its default library (`library create` with no form) and its registry moved to
 `contracts/legacy/` on 7 December 2026 by the founder's decision, ahead of porting its features to the 249 form. Its
 words below are kept for the records and marked "(legacy)"; every command and flag of it answers one REFUSED line.
-The library of the live forms still writes the family's fifty-seven scripts at its genesis, as they were (a library
-is its genesis), and no command spends them.
+The library of the live forms writes none of the family's scripts since 8 December 2026; one written before holds
+the fifty-seven, and no command spends them.
 
 ## The roles
 

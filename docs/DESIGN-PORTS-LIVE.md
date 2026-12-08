@@ -598,7 +598,9 @@ goal's first row): deferred, not dropped.
    the keep and the exposure rule's takers each need what 1.4 finds.
 9. **Do the 57 scripts of the 171 family, and the eight shared statement scripts nothing live reaches, leave the live
    library's genesis at the next rebuild?** Recommended: yes; the least copy falls from 13 to 8 KAS and the block holds
-   every port.
+   every port. **Built** (8 December 2026, the founder's standing instruction to take the recommendation): the 57 and
+   all eight left (no live path reaches any of them), 59 names and 71 outputs, the least copy 7 KAS;
+   docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family".
 10. **Is the order parts, then token legs, then options, with bids by the loop alone?** Recommended: yes, with options
     before token legs if a week of a token's bid shows tokens not worth a first build.
 
@@ -611,6 +613,8 @@ goal's first row): deferred, not dropped.
 - Whether option series find holders and writers on testnet; where a volatility for the exposure rule's takers would
   be read from (O2).
 - Whether every reader of a library written before the 57 left keeps reading it (the check is by names; to be run).
+  Run at the engine on 8 December 2026: the check takes the 124 and the 122, and the readers know a copy by the 59 and
+  the 65 that left (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 - Whether a node relays an option match and a part's apply at the floor fee, as it relays the heaviest match (15,514
   bytes, m: MARK-LIVE 10).
 - The catch probability p and the answering probability q (`docs/ECONOMICS-AS-BUILT.md`), on which every break-even
