@@ -938,7 +938,7 @@ fn sizes_and_masses() {
     // (the exit's note, a key's own time alone written, the mark's raise D); KpfBiAnswerCloseBehind 2,871 to 2,958 and
     // KpfBiAnswerCloseLegsBehind 2,961 to 3,047 (a close by any key, the outputs shown, the line for another key);
     // KpfBiAnswerWithdrawBehind 2,504 to 2,589 (the raise).)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_457), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 4_173), ("KpfBiStateBehind", 3_523), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 4_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_538), ("KpfBiApplyWithdrawBehind", 5_221)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_457), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 4_173), ("KpfBiStateBehind", 3_523), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 4_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 2_538), ("KpfBiApplyWithdrawBehind", 5_354)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1086,23 +1086,27 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // (00d03db6), all 124 (3c44ff19), the genesis's id (4219ca3c) and the registry's (15ef5c08) move; the genesis's size and
 // storage mass do not. Marks, step 2, fee legs (docs/DESIGN-MARK-LIVE.md, "As built, step 2: fee legs": KpfBiStateBehind,
 // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind): the 249 manifest (it was 910d967a), all 124 (bf492e5c), the
-// genesis's id (7d801bcf) and the registry's (1b613621) move; the first 94, the genesis's size and storage mass do not.)
-const EITHER_MANIFEST: &str = "7dcc212febea8fc8224e1b0532a1c0b162254cb4713098343c9eb5438c971c35";
+// genesis's id (7d801bcf) and the registry's (1b613621) move; the first 94, the genesis's size and storage mass do not.
+// The corrections of review IR15 (docs/DESIGN-MARK-LIVE.md, "As built, the corrections of review IR15":
+// KpfBiApplyWithdrawBehind): the 249 manifest (it was 7dcc212f), all 59 (0e58c3a6), the genesis's id (234b143e) and
+// the registry's (d1696894), and of the 124 written before all 124 (5a39b195), the genesis's id (f316101a) and the
+// registry's (189f5931) move; the first 29 and the first 94, the genesis's size and storage mass do not.)
+const EITHER_MANIFEST: &str = "e8e6fec512bcf593d845df51d0abf6dccfbe29a8ec9acca04c0d557399711b39";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.)
 const LIB_94: &str = "08bb50a4c9cc25bab46bceb47d0cb2e99d97f71d88f0b0c32c402d8cdbcccac1";
-const LIB_124: &str = "5a39b195c790c68bd997362a117d0825282c6779d7fe53b9bbaa3300487ec7f5";
-const LIB_GENESIS_BEFORE: &str = "f316101a8c0688ab45c48897dd2e9d2296c79d6b0e9ece629d122e20051f4f19";
+const LIB_124: &str = "227bc9d73fe600c7efdc26729bf5f94445117385980ee82c4d38be6fee84ac5f";
+const LIB_GENESIS_BEFORE: &str = "0f1f4fd8713c8fd2c00f0c04d414814afb14de1c0ed83705c1414cad22a7f927";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 12_011;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 490_874;
-const REGISTRY_GENESIS_BEFORE: &str = "189f5931e313350aa77fe0234e57b29b18d61ea999de3f6cc3e7009fb8c57e30";
+const REGISTRY_GENESIS_BEFORE: &str = "388db48151278b63c3517d4ec71a62bea7b76ab83c9f8cb5ca1db72b740fa8d5";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.)
 const LIB_29: &str = "cf3c5d8eabb8e59b8f9a052669e1ab0f14fd94028cf26f68dec0ec509284799a";
-const LIB_59: &str = "0e58c3a66b40d49639d03f851a6fe534e237480d001d8f8604eeba49ac039b9f";
-const LIB_GENESIS: &str = "234b143e3e755e662102a341c8bd8d15fc13ff48dfc7172679f296618f0b951d";
+const LIB_59: &str = "68dffd93d4500720d8299491793693a6171ae8f8e8a7e3f3e2d6e4b8e27abb4e";
+const LIB_GENESIS: &str = "c0a494aee0dfbe9c7551d3764f5915b9e482ebb09aa5ba9393bf030da6c8ce88";
 const LIB_GENESIS_SIZE: u64 = 6_356;
 const LIB_GENESIS_STORAGE: u64 = 254_523;
-const REGISTRY_GENESIS: &str = "d169689458eaa3b994cbb76cb6b6f1e387ca963ca03759555d6162f8f68e88ea";
+const REGISTRY_GENESIS: &str = "de5f11e8e045935bc5d9d2814b39cdbeb1b98e6a274d4ed61aea68e10cfbd0ae";
 /// The genesis at the tool's least copy, 7 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_356, 399_981);
 

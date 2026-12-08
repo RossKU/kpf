@@ -315,6 +315,8 @@ struct Runtime {
     given_back: RefCell<HashSet<TransactionId>>,
     /// The bound of a dispute's bond the loop last said, where `--bond-max` is not given (review IR5-3).
     bound_said: std::cell::Cell<Option<i64>>,
+    /// The other side's marks on watched positions whose line on the tickets was said (review IR15-4): once each.
+    marks_told: RefCell<HashSet<[u8; 32]>>,
 }
 
 impl Watch {

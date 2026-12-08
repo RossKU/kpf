@@ -1,13 +1,15 @@
 //! Review IR15 (docs/audit/REVIEW-IR15-fee-mark.md): the loop's settle of a fee a reserve pays (job settle, step 2 of the
-//! marks, docs/DESIGN-MARK-LIVE.md 3.8), at the command line, from files, with no node, as `auditM2_fee_mark_cli.rs`
-//! runs it (its harness copied as it is).
+//! marks, docs/DESIGN-MARK-LIVE.md 3.8), at the command line, from files, with no node, as corrected (docs/DESIGN-MARK-LIVE.md,
+//! "As built, the corrections of review IR15"). The harness is `auditM2_fee_mark_cli.rs`'s, copied as it is.
 //!
-//! - `ir15_2_the_settle_where_little_or_nothing_is_at_risk` (IR15-2, AS BUILT): on the market's book of 1 bp a day, a
-//!   leg of one unit at 10 (10 KAS): at 25 days the loop marks it to settle 0.025 KAS of fee, the reserve paying 0.013
-//!   (its fee less the loop's shade) and 0.1 KAS taken out of the side's margin; a leg of ten units whose price fell to
-//!   9.5: the loop marks it though the fee is netted in the leg's loss, the reserve paid 4.864 and 0.1 KAS taken out.
-//! - `ir15_3_the_settle_stakes_beyond_bond_max` (IR15-3, AS BUILT): with `--bond-max 0.3` the settle states a mark whose
-//!   bond is 1 KAS; the close and the liquidation of the same loop are held to `--bond-max`.
+//! - `ir15_2_the_settle_where_something_is_at_risk` (IR15-2): on the market's book of 1 bp a day at 25 days, a leg of
+//!   one unit at a reading of 10 and a leg of ten whose price fell to 9.5 are not marked (nothing at risk); a leg of ten
+//!   at 10.6 is (its gain past the leg's floor), settling only; a leg of 0.3 units at 10.6 is due but its gain is below
+//!   the least of a settle-only mark: nothing is taken out of the margin, and the alarm says by when to close.
+//! - `ir15_3_the_settle_is_held_to_bond_max` (IR15-3): with `--bond-max 0.3` the settle is not stated and its bond is
+//!   said; with 100 it is.
+//! - `ir15_4_the_settle_tells_the_tickets_it_ends` (IR15-4): the settle's lines, and the counterparty's loop reading the
+//!   mark, say that it ends both sides' exit tickets once applied.
 //!
 //! Run with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR15_cli`.
 
@@ -55,9 +57,9 @@ fn feed_line(tick: u64, p: f64) -> String {
 }
 
 /// One round of A's loop in a new folder `name` holding the position and R, at 25 days of the fee's clock and a
-/// reading of `price` at that grid time, with `--bond-max` `bond_max`: what it said.
+/// reading of `price` at that grid time, with `--bond-max` `bond_max`: what it said, and the folder.
 #[allow(clippy::too_many_arguments)]
-fn settle_round(h: &mut H, lib: &Lib, market: &str, a: &str, funder: &str, pos: &str, r: &str, name: &str, price: f64, bond_max: &str) -> String {
+fn settle_round(h: &mut H, lib: &Lib, market: &str, a: &str, funder: &str, pos: &str, r: &str, name: &str, price: f64, bond_max: &str) -> (String, String) {
     let t25 = CLOCK + 25 * DAY;
     let feed = h.p(&format!("{name}-feed.log"));
     std::fs::write(&feed, [feed_line(t25 - DAY, price), feed_line(t25, price)].concat()).unwrap();
@@ -67,55 +69,106 @@ fn settle_round(h: &mut H, lib: &Lib, market: &str, a: &str, funder: &str, pos: 
     std::fs::create_dir_all(&w).unwrap();
     into(&w, pos, 30_900);
     into(&w, r, 30_900);
-    h.ok(&["executor", "run", "--dir", &w, "--keys", a, "--key", a, "--bond-max", bond_max, "--scripts", &lib.dir, "--daa", &(t25 + 10).to_string(), "--rounds", "1", "--funder", funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", "keep,watch,settle"])
+    let out = h.ok(&["executor", "run", "--dir", &w, "--keys", a, "--key", a, "--bond-max", bond_max, "--scripts", &lib.dir, "--daa", &(t25 + 10).to_string(), "--rounds", "1", "--funder", funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", "keep,watch,settle"]);
+    (out, w)
 }
 
-/// IR15-2 (medium), AS BUILT. The settle runs on every leg whose fee the reserve pays once its clock is 25 days old,
-/// whatever the fee and whatever is at risk, and where the gain is below the least of a settle-only mark it takes 0.1
-/// KAS out of the side's margin.
+/// The settle's lines and alarms of a round.
+fn said(out: &str) -> Vec<&str> {
+    out.lines().filter(|l| l.starts_with("settle:") || l.starts_with("the mark at") || l.contains("is not settled")).collect()
+}
+
+/// IR15-2 (medium), corrected: the settle runs where something is at risk (`Either::settle_at`), settles only, and never
+/// takes margin out. On the market's book of 1 bp a day, R paying, at 25 days of the fee's clock:
 ///
-/// 1. One unit at 10 on the market's book of 1 bp a day: 0.025 KAS of fee in 25 days. At a reading of 10 the loop marks
-///    at 9.988 (its shade): A's gain 0.013, so it takes 0.1 KAS out, 0.087 of it from A's margin, to settle 0.025 KAS
-///    of fee with a statement and an apply (about 0.029 KAS of fees: design 5) and both sides' tickets renewed.
-/// 2. Ten units, the price fallen to 9.5: A's gain is -4.864 (the fee 0.25 netted in the loss), so the reserve owes A
-///    nothing and none of the fee is at risk; the loop marks all the same, the reserve paid 4.864 and 0.1 KAS out.
+/// 1. One unit at a reading of 10 (stated at 9.988): A's gain 0.013 (the fee 0.025 less the shade), the leg's floor in
+///    R 0.53: a close would be paid it at once; nothing is stated, nothing said (as built: marked, 0.1 KAS out of A's
+///    margin).
+/// 2. Ten units, the price fallen to 9.5: A's gain -4.864, the fee netted in the loss: nothing (as built: marked, R paid
+///    4.864 and 0.1 KAS out).
+/// 3. Ten units at a reading of 10.6 (stated at 10.58728): A's gain 6.1228 past the leg's floor of 5.3: marked there,
+///    settling only (nothing taken out), R paying 6.1228.
+/// 4. 0.3 units at 10.6: the gain 0.183684 past the floor of 0.159 and below the least of a settle-only mark (0.2):
+///    nothing stated and nothing taken out; the alarm says so and to close.
 #[test]
-fn ir15_2_the_settle_where_little_or_nothing_is_at_risk() {
-    let mut h = H::new("ir15-small");
+fn ir15_2_the_settle_where_something_is_at_risk() {
+    let mut h = H::new("ir15-risk");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
     let lib = h.lib(&funder, 12);
     let (pos, r2) = facing_fee(&mut h, &lib, &market, &b, &a, &funder, "300", "1");
-    let out = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "one-unit", 10.0, "100");
-    assert!(out.contains("settle: the holding fee of") && out.contains("marks it at 9.988 KAS") && out.contains("taking out 0.1 KAS"), "AS BUILT: {out}");
-    assert!(out.contains("side B pays 0.025 KAS") && out.contains("pays 0.013 KAS"), "AS BUILT: 0.025 KAS of fee, 0.013 paid: {out}");
-    for l in out.lines().filter(|l| l.starts_with("settle:") || l.starts_with("the mark at")) {
-        println!("IR15-2, one unit: {l}");
-    }
+    let (out, w) = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "one-unit", 10.0, "100");
+    assert!(said(&out).is_empty() && h.objs_if(&format!("{w}/dry-run"), "either-statement").is_empty(), "nothing at risk, nothing stated or said: {out}");
     let (pos, r2) = facing_fee(&mut h, &lib, &market, &b, &a, &funder, "300", "10");
-    let out = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "fallen", 9.5, "100");
-    assert!(out.contains("settle: the holding fee of") && out.contains("taking out 0.1 KAS"), "AS BUILT: {out}");
-    assert!(out.contains("side B pays 0.25 KAS") && out.contains("is paid 4.864 KAS"), "AS BUILT: the reserve paid, the fee netted in the loss: {out}");
-    for l in out.lines().filter(|l| l.starts_with("settle:") || l.starts_with("the mark at")) {
-        println!("IR15-2, fallen: {l}");
+    let (out, w) = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "fallen", 9.5, "100");
+    assert!(said(&out).is_empty() && h.objs_if(&format!("{w}/dry-run"), "either-statement").is_empty(), "a net loss, nothing stated or said: {out}");
+    let (out, w) = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "risen", 10.6, "100");
+    assert!(out.contains("6.1228 KAS with the fee, is past the leg's floor in the reserve (5.3 KAS)") && out.contains("side A marks it there, settling only"), "{out}");
+    assert!(out.contains("the mark at 10.58728 KAS: side A takes nothing out") && out.contains("pays 6.1228 KAS") && !out.contains("taking out"), "{out}");
+    assert_eq!(h.objs_if(&format!("{w}/dry-run"), "either-statement").len(), 1, "the settle's mark written");
+    for l in said(&out) {
+        println!("IR15-2, risen: {l}");
+    }
+    let (pos, r2) = facing_fee(&mut h, &lib, &market, &b, &a, &funder, "300", "0.3");
+    let (out, w) = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "small", 10.6, "100");
+    assert!(out.contains("is not settled: its gain is below the least a settle-only mark takes (0.2 KAS), and the loop takes no margin out to reach it"), "{out}");
+    assert!(out.contains("at 10.58728 KAS its gain, 0.183684 KAS with the fee, is past the leg's floor in the reserve (0.159 KAS") && out.contains("close (`position close`) before it grows"), "{out}");
+    assert!(h.objs_if(&format!("{w}/dry-run"), "either-statement").is_empty(), "nothing stated: {out}");
+    for l in said(&out) {
+        println!("IR15-2, small: {l}");
     }
 }
 
-/// IR15-3 (low), AS BUILT. The settle routes `position withdraw` without the loop's `--bond-max`: ten units on the book
-/// of 1 bp a day, `--bond-max 0.3`, and the settle states a mark whose bond is 1 KAS (twice the counter margin of 5 at
-/// the bond rate of 10 %), where the loop's close and liquidation refuse a bond above `--bond-max` (review IR4-3).
+/// IR15-3 (low), corrected: the settle builds its mark first and holds its bond to `--bond-max`, as the loop's close and
+/// liquidation are (review IR4-3). Ten units at a reading of 10.6 (A's gain 6.1228 past the floor): under `--bond-max
+/// 0.3` nothing is stated and the alarm says the bond; under 100 the mark is stated with that bond.
 #[test]
-fn ir15_3_the_settle_stakes_beyond_bond_max() {
+fn ir15_3_the_settle_is_held_to_bond_max() {
     let mut h = H::new("ir15-bond");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
     let lib = h.lib(&funder, 12);
     let (pos, r2) = facing_fee(&mut h, &lib, &market, &b, &a, &funder, "300", "10");
-    let out = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "bond", 10.0, "0.3");
-    assert!(out.contains("settle: the holding fee of"), "AS BUILT: {out}");
-    let bond: f64 = out.split("its bond ").nth(1).and_then(|s| s.split(' ').next()).and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("the bond said: {out}"));
-    assert!(bond > 0.3, "AS BUILT: a bond of {bond} KAS staked under --bond-max 0.3: {out}");
-    println!("IR15-3: the settle's bond {bond} KAS under --bond-max 0.3");
+    let (out, w) = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "held", 10.6, "0.3");
+    assert!(out.contains("is not settled: not stated: the settle's bond is") && out.contains("above --bond-max 0.3 KAS"), "{out}");
+    assert!(h.objs_if(&format!("{w}/dry-run"), "either-statement").is_empty(), "nothing stated: {out}");
+    let bond: f64 = out.split("the settle's bond is ").nth(1).and_then(|s| s.split(' ').next()).and_then(|s| s.parse().ok()).unwrap_or_else(|| panic!("the bond said: {out}"));
+    assert!(bond > 0.3, "{out}");
+    let (out, w) = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "free", 10.6, "100");
+    assert!(out.contains(&format!("its bond {bond} KAS")) && h.objs_if(&format!("{w}/dry-run"), "either-statement").len() == 1, "under --bond-max 100 stated with that bond: {out}");
+    println!("IR15-3: the settle's bond {bond} KAS: not stated under --bond-max 0.3, stated under 100");
+}
+
+/// IR15-4 (low), corrected: told. The settle's lines say that the mark, once applied, ends both sides' exit tickets on the
+/// position and any offer bound to its legs, and who renews them; the counterparty's loop (B, behind R) reading A's
+/// settle, judged right, says the same of its own side's ticket, once.
+#[test]
+fn ir15_4_the_settle_tells_the_tickets_it_ends() {
+    let mut h = H::new("ir15-tickets");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let (pos, r2) = facing_fee(&mut h, &lib, &market, &b, &a, &funder, "300", "10");
+    let (out, w) = settle_round(&mut h, &lib, &market, &a, &funder, &pos, &r2, "settle", 10.6, "100");
+    assert!(out.contains("settle: once applied, the mark moves the leg's entry and the fee's clock: it ends both sides' exit tickets on") && out.contains("a delegate never renews: review IR15-4"), "{out}");
+    assert!(out.contains("once applied, a mark moves the leg's entry (and a fee's clock): it ends both sides' exit tickets"), "the mark's told line: {out}");
+    let made = h.objs_if(&format!("{w}/dry-run"), "either-statement");
+    assert_eq!(made.len(), 1);
+    // B's loop, its folder holding R and A's mark, landed 10 DAA after its time and read 10 DAA later.
+    let t25 = CLOCK + 25 * DAY;
+    let feed = h.p("b-feed.log");
+    std::fs::write(&feed, [feed_line(t25 - DAY, 10.6), feed_line(t25, 10.6)].concat()).unwrap();
+    let coins = h.funding_at(1_000, 30_000);
+    let wb = h.p("loop-b");
+    std::fs::create_dir_all(&wb).unwrap();
+    into(&wb, &r2, 30_900);
+    into(&wb, &made[0], t25 + 10);
+    let out = h.ok(&["executor", "run", "--dir", &wb, "--keys", &b, "--key", &b, "--bond-max", "100", "--scripts", &lib.dir, "--daa", &(t25 + 20).to_string(), "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &wb, "--feed-log", &format!("{market}={feed}"), "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", "keep,watch"]);
+    assert!(out.contains(&format!("a mark by side A of DAA {t25} on")) && out.contains("its fee's clock and ends the exit ticket of side B on this position"), "B's loop: {out}");
+    assert!(!out.contains("WRONG"), "a right settle: {out}");
+    for l in out.lines().filter(|l| l.starts_with("a mark by side")) {
+        println!("IR15-4, B's loop: {l}");
+    }
 }
 
 struct H {
