@@ -49,7 +49,7 @@ use crate::tcmds::N;
 pub(crate) const FLAGS: &[&str] = &[
     "position", "side", "now", "stop", "take", "after", "anyone", "fee", "ticket-coins", "ask-counterparty", "pay-bps", "previous", "at", "cancel", "replace", "ticket", "dir", "price", "prices", "t0", "script", "force", "no-wait",
     "reserve", "shade", "anchor", "registry", "registry-unchecked", "gift", "to", "expiry", "days", "offer-coins", "small", "committee", "judge-stake", "execute",
-    "units", "amount", "leave",
+    "units", "amount", "leave", "settle-script",
 ];
 
 /// The flags of a ticket executed.
