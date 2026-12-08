@@ -1081,7 +1081,8 @@ blocks, replacements) was not measured on testnet-10, nor how many copies a busy
 2. **The fifty-seven of the 171 family at the live library's genesis** (IR10-5: about 1,059 KAS of a mainnet genesis that
    no command uses). These corrections change three scripts of the 249 form, so the next library is a new one anyway.
    Recommended: write the next library without the fifty-seven, once the founder agrees that a library without them is
-   the live one.
+   the live one. Built on 8 December 2026 (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171
+   family").
 3. **The fifteen command-line test files of the 171 family behind the feature `legacy`** run commands the tool refuses,
    so `--features legacy` does not pass for `kpf-cli`. Recommended: move them under a feature of their own that nothing
    turns on (they are records of the family's tool, read again when it is ported to the 249 form), so that the feature

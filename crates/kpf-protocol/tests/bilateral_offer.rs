@@ -1052,24 +1052,25 @@ fn offer_forms_apart() {
     }
 }
 
-/// The library of the step: the default build's 75, the fourteen, the five twins of a holding fee and the fourteen of a
-/// reserve on either side, 113, pass `bilateral_lib_check`; a genesis of one copy each at 10 KAS is within a block and at 9 KAS is
-/// not; the tool's least is 11 KAS a copy; `KpfLibCopy` copies the two new scripts; each entry's count of arguments and
+/// The library of the step: since 8 December 2026 the ten shared scripts, the nineteen and the thirty of a reserve on either
+/// side, 59, pass `bilateral_lib_check`; a genesis of one copy each at 6 KAS is within a block and at 5 KAS is not; the tool's
+/// least is 7 KAS a copy; `KpfLibCopy` copies the two new scripts; each entry's count of arguments and
 /// each size pinned.
 #[test]
 fn offer_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 124);
+    // (59 since 8 December 2026, nothing of the 171 family; 124 before.)
+    assert_eq!(bilateral_lib_names().len(), 59);
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 13 * KAS as u64, "(124 + 12) x 4 x 10^12 / 450,000 is 12.09 KAS: 13 KAS a copy");
+    assert_eq!(bilateral_lib_copy_least(1), 7 * KAS as u64, "(59 + 12) x 4 x 10^12 / 450,000 is 6.31 KAS: 7 KAS a copy");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
-    for (value, within) in [(11, true), (10, false), (9, false)] {
+    for (value, within) in [(11, true), (6, true), (5, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));
         let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         match &at {
-            Ok(Ok((size, storage))) => println!("a library of 124 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
-            other => println!("a library of 124 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
+            Ok(Ok((size, storage))) => println!("a library of 59 at {value} KAS a copy: {size} bytes, storage mass {storage} of 500,000"),
+            other => println!("a library of 59 at {value} KAS a copy: not a transaction a block takes ({})", format!("{other:?}").chars().take(100).collect::<String>()),
         }
         assert_eq!(matches!(at, Ok(Ok((_, s))) if s <= 500_000), within, "{value} KAS a copy");
     }

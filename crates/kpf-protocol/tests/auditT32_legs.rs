@@ -19,7 +19,7 @@ use kpf_protocol::state::{sm8, LONG, SHORT};
 use kpf_protocol::thin::leg_bytes;
 use kpf_protocol::thin_build::{hash_spk, LibScript, Payer};
 use kpf_protocol::bilateral::*;
-use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_genesis, bilateral_lib_names, bilateral_lib_scripts};
+use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_genesis, bilateral_lib_scripts};
 use kpf_protocol::tx::{bv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use silverscript_abi::{ArtifactValue, TypeArtifact};
@@ -1524,7 +1524,8 @@ fn t32_forms_three_legs() {
     let one = w.ab(10, P10, false);
     let mut runs = 0;
     let nine = ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net"];
-    for name in bilateral_lib_names() {
+    // (Every script a library of the live forms may hold: the 59, and the 65 of one written before 8 December 2026.)
+    for name in kpf_protocol::bilateral_build::bilateral_lib_known() {
         let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
         let c = base.contracts.values().next().expect("one contract");
         for (entry, e) in &c.entries {

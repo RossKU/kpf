@@ -126,6 +126,16 @@ impl Drop for W {
 }
 
 fn world() -> W {
+    world_of(&tb::bilateral_lib_names())
+}
+
+/// The world on a library of the live forms written before 8 December 2026 (the 124 of `bilateral_lib_names_before`,
+/// with the 171 family's fifty-seven and the eight shared scripts no live object reaches).
+fn world_before() -> W {
+    world_of(&tb::bilateral_lib_names_before())
+}
+
+fn world_of(names: &[&'static str]) -> W {
     let (a, b, c, f, w) = (kp(1), kp(2), kp(3), kp(9), kp(5));
     let members = [kp(101), kp(102), kp(103)];
     let mut keys = KeySet::new();
@@ -141,7 +151,7 @@ fn world() -> W {
     }
     let table = OLive { s: EpochTable { members: table, total: 67 * KAS, from: 6_000, until: 9_000, quorum_bps: rp.quorum_bps, spread_bps: rp.spread_bps, pay: [0; 32] }, value: KAS as u64, id: Some(cid), op: op(20), daa: 6_000 };
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, w, members, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]), most: RefCell::new(BTreeMap::new()) }
@@ -764,24 +774,29 @@ fn payee_rule() {
 }
 
 /// A reserve of this form takes no statement: `KpfStmtState` refuses a call on it and a withdrawal stated on it (its
-/// dispute period is nothing), so nobody writes it an output of any state. Its owner withdraws by
+/// dispute period is nothing), so nobody writes it an output of any state (in a library written before 8 December 2026,
+/// which holds `KpfStmtState`; a new one holds no copy of it). Its owner withdraws by
 /// `KpfResWithdrawBilateral`: while it backs a leg it keeps what every unit is worth at the market's limit (here the
 /// price cap, beyond all it holds: refused), and all once its legs left.
 #[test]
 fn reserve_takes_no_statement() {
     let w = world();
     let n = 10 * SC;
-    let oa = open(&w, &w.a, 300 * KAS, 900);
     // A withdrawal stated on it (kind 5): taken by `KpfStmtState` of the same reserve with a dispute period of 600 (and
     // the option rows' empty root, which a reserve of this form keeps nothing of since rebuild D), refused of this one,
-    // by the period alone. Every kind meets that check, a stranger's call (kind 11) among them.
-    let f = coin(&w.a, 901);
-    let twin = Reserve { dispute_period: 600, root: Reserve::root_opened(), ..oa.r.s };
-    let shown = OLive { s: twin, ..oa.r.clone() };
-    let (b, _, _) = thb::reserve_withdraw(&w.lib, &shown, &w.script("KpfStmtState"), 10 * KAS, [0, 0, 0, 0], T0, w.payer(&w.a, &f)).expect("a withdrawal stated of a reserve of 600 DAA");
-    ok("a statement on the same reserve with a dispute period of 600", &b, &w.keys);
-    refused_at("a statement on a reserve of this form, the period alone changed", &set_object(&w, &b, 0, &Reserve { dispute_period: 0, ..twin }.hash()), &w.keys, 1);
-    refused_at("a statement on a reserve of this form", &set_object(&w, &b, 0, &oa.r.s.hash()), &w.keys, 1);
+    // by the period alone. Every kind meets that check, a stranger's call (kind 11) among them. (In a library written
+    // before 8 December 2026: a new one holds no copy of `KpfStmtState`.)
+    let old = world_before();
+    assert!(w.scripts.iter().all(|s| s.s != "KpfStmtState") && old.scripts.iter().any(|s| s.s == "KpfStmtState"));
+    let ob = open(&old, &old.a, 300 * KAS, 900);
+    let f = coin(&old.a, 901);
+    let twin = Reserve { dispute_period: 600, root: Reserve::root_opened(), ..ob.r.s };
+    let shown = OLive { s: twin, ..ob.r.clone() };
+    let (b, _, _) = thb::reserve_withdraw(&old.lib, &shown, &old.script("KpfStmtState"), 10 * KAS, [0, 0, 0, 0], T0, old.payer(&old.a, &f)).expect("a withdrawal stated of a reserve of 600 DAA");
+    ok("a statement on the same reserve with a dispute period of 600", &b, &old.keys);
+    refused_at("a statement on a reserve of this form, the period alone changed", &set_object(&old, &b, 0, &Reserve { dispute_period: 0, ..twin }.hash()), &old.keys, 1);
+    refused_at("a statement on a reserve of this form", &set_object(&old, &b, 0, &ob.r.s.hash()), &old.keys, 1);
+    let oa = open(&w, &w.a, 300 * KAS, 900);
     // The owner's withdrawal: made while it backs nothing.
     let f = coin(&w.a, 902);
     let (b, next) = eb::withdraw_behind(&w.lib, &oa.r, &w.script("KpfResWithdrawBilateral"), 100 * KAS, w.payer(&w.a, &f)).unwrap();
@@ -946,29 +961,13 @@ fn built_scripts_unchanged() {
     }
 }
 
-/// The library of the live forms (`library create --form bilateral`) and its registry, byte for byte as they were
-/// before the 171 family moved to `contracts/legacy/` (7 December 2026; docs/DESIGN-RESERVE-SOUND.md, "As built, the
-/// 171 family to legacy"): the two manifests of the 183 and 249 forms, the scripts its genesis writes in their order
-/// (the 75 written before the bilateral family's, the 171 family's among them, and the nineteen), the genesis of one
-/// copy each at 11 KAS (its id and its mass) and a registry of four anchors of it. (The corrections of review IR9 change
-/// three scripts of the 249 form, `KpfOrderCancelBehind`, `KpfResTakeLeg` and `KpfResTakeLegFee`, and so the 249
-/// manifest, the 122 and the two ids; the move changes none of them. `P_PRICE` changes one shared script,
-/// `KpfStmtDisputePoint`, and so the first 94, the 122 and the two ids, not the two manifests nor the genesis's mass:
-/// docs/RESEARCH-COMMITTEE-ONCHAIN.md, "As built, P_PRICE and the roll one epoch back". Marks, step 1, change
-/// `KpfBiStateBehind` and add `KpfBiAnswerWithdrawBehind` and `KpfBiApplyWithdrawBehind`: the library is of 124. Those of review IR10 change
-/// `KpfOrderCancelBehind`, `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee`, and the genesis writes a second copy of
-/// each match, `RACE_COPIES`. Those of review IR13 change three shared scripts that read an epoch table, `KpfPriceWrite`,
-/// `KpfPriceWriteExpiry` and `KpfFeePay`, and so the first 94, the 124 and the two ids, not the two manifests nor the
-/// genesis's mass.)
-#[test]
-fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
+/// The genesis of one copy each of the scripts `names` at `kas` KAS a copy for one funder, and a registry of four
+/// anchors of it: the code of the first `first` scripts and of all of them (sha256), the genesis's id, size and
+/// storage mass, the registry's id, and the genesis's transaction.
+fn lib_pins(names: &[&'static str], first: usize, kas: i64) -> ((String, String, String, u64, u64, String), kaspa_consensus_core::tx::Transaction) {
     use sha2::{Digest, Sha256};
     let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
-    assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
-    assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
-    let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 124);
-    let first: Vec<u8> = names[..94].iter().flat_map(|n| code_of(n).expect("a script of the library").to_vec()).collect();
+    let head: Vec<u8> = names[..first].iter().flat_map(|n| code_of(n).expect("a script of the library").to_vec()).collect();
     let all: Vec<u8> = names.iter().flat_map(|n| code_of(n).expect("a script of the library").to_vec()).collect();
     let (f, keys) = (kp(9), {
         let mut k = KeySet::new();
@@ -976,14 +975,83 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
         k
     });
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, (kas * KAS) as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = ok("the library's genesis", &g, &keys);
     let rfunds = vec![fund_at(xk(&f), 2, 6_000)];
     let (r, _) = tb::bilateral_registry_genesis(&lib, 4, 5 * KAS as u64, Payer { funds: &rfunds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a registry");
     let rs = ok("the registry's genesis", &r, &keys);
-    let said = (hex(&first), hex(&all), gs.tx.id().to_string(), gs.mass.size, gs.mass.storage, rs.tx.id().to_string());
+    ((hex(&head), hex(&all), gs.tx.id().to_string(), gs.mass.size, gs.mass.storage, rs.tx.id().to_string()), gs.tx.clone())
+}
+
+/// The library of the live forms (`library create --form bilateral`) without the 171 family (docs/DESIGN-RESERVE-SOUND.md,
+/// "As built, the live library without the 171 family"): its genesis writes the ten shared scripts a live object reaches,
+/// the nineteen of both margins in the position and the thirty of a reserve on either side (59), in that order, and
+/// nothing of the 171 family's fifty-seven nor of the eight shared scripts no live object reaches. Pinned: the two
+/// manifests of the 183 and 249 forms (unchanged by the drop), the 29 scripts before the 249 form's and all 59, the
+/// genesis of one copy each at 11 KAS (its id, size and storage mass) and a registry of four anchors of it; the tool's
+/// least copy (7 KAS, 13 before) and the genesis at it.
+#[test]
+fn the_library_of_the_live_forms_without_the_171_family() {
+    use sha2::{Digest, Sha256};
+    let hex = |b: &[u8]| Sha256::digest(b).iter().map(|x| format!("{x:02x}")).collect::<String>();
+    assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
+    assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
+    let names = tb::bilateral_lib_names();
+    assert_eq!(names.len(), 59);
+    assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
+    let left = tb::lib_left_names();
+    assert_eq!(left.len(), 65);
+    for n in &left {
+        assert!(!names.contains(n), "{n} is out of the library");
+        assert!(kpf_protocol::backed_artifacts::is_backed(n) || tb::LEFT_SHARED.contains(n), "{n}: of the 171 family, or one of the eight");
+    }
+    let (said, g) = lib_pins(&names, 29, 11);
     println!("the library of the live forms: {said:?}");
-    assert_eq!(said, (LIB_94.to_string(), LIB_124.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
+    assert_eq!(said, (LIB_29.to_string(), LIB_59.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
+    assert_eq!(g.outputs.len(), 71, "the change, 59 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    let made = tb::bilateral_lib_scripts(&g, 0);
+    assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
+    assert!(tb::bilateral_lib_check(&g).is_ok());
+    // The tool's least copy: (59 + 12) x 4 x 10^12 / 450,000 is 6.31 KAS, 7 KAS a copy (13 KAS for the 124).
+    let least = tb::bilateral_lib_copy_least(1);
+    assert_eq!(least, 7 * KAS as u64);
+    let ((_, _, _, size, storage, _), _) = lib_pins(&names, 29, 7);
+    println!("at the least copy, 7 KAS: {size} bytes, storage mass {storage} of 500,000");
+    assert_eq!((size, storage), LIB_GENESIS_AT_LEAST);
+}
+
+/// A library of the live forms written before 8 December 2026 (the 124 of `bilateral_lib_names_before`: the default
+/// library's 75, the 171 family's fifty-seven among them, then the nineteen and the thirty) is the one it was, byte for
+/// byte (its genesis's id, size and storage mass and its registry's, as pinned before the drop), and is still read: the
+/// check takes it, and takes one of 122 written before the two of a mark; it refuses a library with some of the 65 and
+/// not all.
+#[test]
+fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
+    let before = tb::bilateral_lib_names_before();
+    assert_eq!(before.len(), 124);
+    let (said, g) = lib_pins(&before, 94, 11);
+    println!("the library of the live forms written before: {said:?}");
+    assert_eq!(said, (LIB_94.to_string(), LIB_124.to_string(), LIB_GENESIS_BEFORE.to_string(), LIB_GENESIS_BEFORE_SIZE, LIB_GENESIS_BEFORE_STORAGE, REGISTRY_GENESIS_BEFORE.to_string()));
+    let made = tb::bilateral_lib_scripts(&g, 0);
+    assert!(tb::lib_has_left(&made) && tb::lib_has_either(&made));
+    assert_eq!(made.iter().map(|s| s.s).collect::<std::collections::BTreeSet<_>>().len(), 124);
+    assert!(tb::bilateral_lib_check(&g).is_ok(), "a library of 124 is read");
+    // One of 122, before the two of a mark.
+    let mark = |n: &&str| kpf_protocol::either_artifacts::MARK_BEHIND.contains(n);
+    let b122: Vec<&str> = before.iter().copied().filter(|n| !mark(n)).collect();
+    assert_eq!(b122.len(), 122);
+    let (_, g122) = lib_pins(&b122, 94, 11);
+    assert!(tb::bilateral_lib_check(&g122).is_ok(), "a library of 122 is read");
+    // Some of the 65 and not all: refused, at the first one missing.
+    for drop in ["KpfStmtState", "KpfResOpen", "KpfBidHitOffered"] {
+        let some: Vec<&str> = before.iter().copied().filter(|n| *n != drop).collect();
+        let (_, gs) = lib_pins(&some, 94, 11);
+        let e = tb::bilateral_lib_check(&gs).expect_err("some of the 65 and not all").to_string();
+        assert!(e.contains(drop) && e.contains("8 December 2026"), "{e}");
+    }
+    let one: Vec<&str> = tb::bilateral_lib_names().into_iter().chain(["KpfResOpen"]).collect();
+    let (_, gs) = lib_pins(&one, 29, 11);
+    assert!(tb::bilateral_lib_check(&gs).is_err(), "the 59 and one of the 65");
 }
 
 // (Taken at 68559d9, before the 171 family moved, and the 249 manifest, the 122 and the two ids again with the
@@ -1020,12 +1088,23 @@ fn the_library_of_the_live_forms_is_the_one_before_the_171_family_moved() {
 // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind): the 249 manifest (it was 910d967a), all 124 (bf492e5c), the
 // genesis's id (7d801bcf) and the registry's (1b613621) move; the first 94, the genesis's size and storage mass do not.)
 const EITHER_MANIFEST: &str = "7dcc212febea8fc8224e1b0532a1c0b162254cb4713098343c9eb5438c971c35";
+// (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.)
 const LIB_94: &str = "08bb50a4c9cc25bab46bceb47d0cb2e99d97f71d88f0b0c32c402d8cdbcccac1";
 const LIB_124: &str = "5a39b195c790c68bd997362a117d0825282c6779d7fe53b9bbaa3300487ec7f5";
-const LIB_GENESIS: &str = "f316101a8c0688ab45c48897dd2e9d2296c79d6b0e9ece629d122e20051f4f19";
-const LIB_GENESIS_SIZE: u64 = 12_011;
-const LIB_GENESIS_STORAGE: u64 = 490_874;
-const REGISTRY_GENESIS: &str = "189f5931e313350aa77fe0234e57b29b18d61ea999de3f6cc3e7009fb8c57e30";
+const LIB_GENESIS_BEFORE: &str = "f316101a8c0688ab45c48897dd2e9d2296c79d6b0e9ece629d122e20051f4f19";
+const LIB_GENESIS_BEFORE_SIZE: u64 = 12_011;
+const LIB_GENESIS_BEFORE_STORAGE: u64 = 490_874;
+const REGISTRY_GENESIS_BEFORE: &str = "189f5931e313350aa77fe0234e57b29b18d61ea999de3f6cc3e7009fb8c57e30";
+// (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
+// library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.)
+const LIB_29: &str = "cf3c5d8eabb8e59b8f9a052669e1ab0f14fd94028cf26f68dec0ec509284799a";
+const LIB_59: &str = "0e58c3a66b40d49639d03f851a6fe534e237480d001d8f8604eeba49ac039b9f";
+const LIB_GENESIS: &str = "234b143e3e755e662102a341c8bd8d15fc13ff48dfc7172679f296618f0b951d";
+const LIB_GENESIS_SIZE: u64 = 6_356;
+const LIB_GENESIS_STORAGE: u64 = 254_523;
+const REGISTRY_GENESIS: &str = "d169689458eaa3b994cbb76cb6b6f1e387ca963ca03759555d6162f8f68e88ea";
+/// The genesis at the tool's least copy, 7 KAS: its size and storage mass.
+const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_356, 399_981);
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

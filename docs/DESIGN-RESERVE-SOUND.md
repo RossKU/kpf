@@ -1489,3 +1489,124 @@ artifacts match a fresh compile.
 - The other items of review IR12 (IR12-2 to IR12-9 and the exit design) are not built.
 - Two scripts of the retired 171 family in `contracts/legacy/`, `KpfResStateBilateral` and
   `KpfResStateShortBilateral`, have the same missing line. They are not live and not changed.
+
+## As built, the live library without the 171 family (8 December 2026)
+
+Built at branch `par/libdrop` from `29a2d74`; not sent to a node. `docs/PRINCIPLES.md` holds over this page. It is
+question 9 of `docs/DESIGN-PORTS-LIVE.md` (section 0, item 5; section 4), which recommends that the 171 family's
+fifty-seven scripts leave the live library's genesis at the next rebuild, with the eight shared scripts that no live
+object reaches once it is checked that nothing live reaches them. The founder's standing instruction is to take the
+recommendation. No `.sil` source and no artifact changed: the library is a list of names, and its genesis is what moved.
+Marks: **(m)** measured by the tests named; **(c)** computed.
+
+### What left the genesis
+
+`bilateral_build::bilateral_lib_names` wrote the default library's 75 (`thin_artifacts::SCRIPTS`, its last 75: the
+eighteen of `SHARED` and the fifty-seven of `backed_artifacts::BACKED`), then the nineteen of both margins in the
+position (`BILATERAL`) and the thirty of a side behind its own reserve (`EITHER`): 124 names. It writes now the ten of
+`SHARED` that a live object reaches, then the nineteen and the thirty: 59 names. What left, 65 names
+(`bilateral_build::lib_left_names`): the fifty-seven, and the eight of `bilateral_build::LEFT_SHARED`. The ten kept:
+`KpfPriceWrite` (the loops write the committee's note with it), `KpfPriceCite` (every price answer of the live forms
+cites through it, and is compiled with its address), `KpfStmtApply`, `KpfStmtVoid`, `KpfStmtDisputePoint` and
+`KpfStmtAnswerRow` (the statement machinery of the 183 and 249 statements), `KpfBackedDeposit` (`reserve deposit` of the
+249 form), `KpfLibCopy` (`library copy`), and `KpfFeeSweep` and `KpfFeePay` (they collect the oracle fee left in every
+copy; not built at the command line for this library, and its only way to those fees). The default library (`library
+create` with no `--form`, refused), its manifest, the 171 family's artifacts under `contracts/legacy/` and the feature
+`legacy` are as they were.
+
+### The eight, checked
+
+Each was searched for in the live sources (`contracts/*.sil`, `contracts/committee/*.sil`), in the constructors that
+`kpf-artifacts` compiles into the live scripts, and in the Rust of the live builders (`bilateral_build`,
+`either_build`), the loops (`bwatch`, `bwatch_either`), the Indexer (`bsync`), `library check` and `library status`,
+and the bilateral registry. No live script holds the address or hash of any of them (the live families are compiled with
+`KpfPriceCite`'s address alone, and the 249 match with its take's); the live `.sil` sources name them in comments only.
+No live builder, loop, watch, reader or library command names any of them. All eight left; none stayed.
+
+| Script | What it is | Where it is named, and why that is not live |
+|---|---|---|
+| `KpfStmtState` | The statement of an object of 138 or 171 bytes, or of a reserve of the 171 family | `legacy pos-take` (a thin position, whose scripts no library of the live forms writes) and the 171 family's builders and loop (refused). The live statements are `KpfBiState`, `KpfBiStateBehind` and `KpfBiStateLegsBehind` (`post::STATE_SCRIPTS`). A reserve of the 249 form keeps a dispute period of nothing so that it states nothing on it, in a library written before |
+| `KpfStmtDispute` | A whole dispute, of kind 1 alone (`require(kind == 1)`) | The live state scripts write kinds 2 to 4 only (`KpfBiState` 2 to 4, `KpfBiStateBehind` 2, 3 or 4, `KpfBiStateLegsBehind` 3 or 4), disputed point by point through `KpfStmtDisputePoint`. The committee's dispute reader lists its address beside `KpfStmtDisputePoint`'s (`posts::DISPUTE_SCRIPTS`, `post::dispute_of`); a whole dispute asks no price, so no member posts for one. The reader is left as it is, for libraries written before. Also `legacy change-dispute`, `change-lapse` and the thin family's loop |
+| `KpfStmtAnswerWithdrawTwoLegs` | The answer of kind 1 on a thin position | `legacy take-answer` |
+| `KpfStmtVoidWrongKind` | The void of kind 1 stated on a position | `thin_build::void_wrong_kind` alone |
+| `KpfStmtAnswerPrice` | The answer of a price point of an object of 138, 171 or 180 bytes | The 171 family's loop (refused). The live price answers are `KpfBiAnswerPrice*`; it holds `KpfPriceCite`'s address, not the other way |
+| `KpfStmtAnswerWithdraw` | The answer of a withdrawal of 138 bytes | The 171 family's loop |
+| `KpfStmtAnswerClose` | The answer of a leg's close of 138 bytes | The 171 family's loop |
+| `KpfPriceWriteExpiry` | The price note of an option's day, written beside a fee pool | `price write-expiry` (refused) and the 171 family's loop |
+
+They stay compiled among the shared artifacts (the default library and the feature `legacy` write them), and the
+tests that show them beside a live object run on a library written before (below), where they still stand.
+
+### The genesis, before and after
+
+| | Before (124 names) | After (59 names) |
+|---|---|---|
+| Outputs (the change, one copy of each, a second `KpfPriceCite`, second copies of `RACE_COPIES`, three more of each of `FOUR_COPIES`) | 136 | 71 (m) |
+| Bytes | 12,011 (m) | 6,356 (m) |
+| Storage mass at the fixtures' 11 KAS a copy, of a block's 500,000 | 490,874 (m) | 254,523 (m) |
+| The tool's least copy (`bilateral_lib_copy_least`: outputs by its rule x 4 x 10^12 / 450,000, rounded up to a KAS) | 13 KAS ((124 + 12): 12.09) | 7 KAS ((59 + 12): 6.31) (m) |
+| Storage mass at the least copy | 415,265 at 13 KAS (m) | 399,981 at 7 KAS (m) |
+| Within a block at one copy each | 11 KAS, not 10 (m) | 6 KAS, not 5 (m) |
+| KAS locked by the genesis at the least copy | 135 copies x 13: 1,755 KAS | 70 x 7: 490 KAS (c) |
+| KAS locked with four copies of each of the exit's three scripts (`EXIT_COPIES`; `library copy --count 3` of each, nine copies more) | 144 x 13: 1,872 KAS | 79 x 7: 553 KAS (c) |
+
+A copy at 7 KAS weighs 5,714 grams of storage where one at 13 weighs 3,077 (c); an operation spends its copy and writes
+it again with the oracle fee more, so its own storage mass hardly moves.
+
+### Pins, old to new
+
+Re-pinned in `either_engine.rs` (`the_library_of_the_live_forms_without_the_171_family`): the names 124 to 59; the first
+94 (`08bb50a4`, the scripts before the 249 form's) to the first 29 (`cf3c5d8e`); all 124 (`5a39b195`) to all 59
+(`0e58c3a6`); the genesis `f316101a` (12,011 bytes, 490,874) to `234b143e` (6,356 bytes, 254,523); the registry of four
+anchors `189f5931` to `d1696894`; the least copy 13 to 7 KAS, and the genesis at it. The old values stay pinned as the
+library written before (`a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`). The manifests do
+not move: the default `a240b3ef`, the 183 `19ca2d98`, the 249 `7dcc212f`, the backed `c13cce4d`;
+`cargo run -p kpf-artifacts -- check` says the pinned artifacts match a fresh compile. Counts: `bilateral_lib_names()`
+59 where it was 124 (`bilateral_step1`, `bilateral_step2`, `bilateral_legs`, `bilateral_offer`, `bilateral_fee`,
+`auditT39_either`), the least copy 7 KAS (`bilateral_fee`, `bilateral_offer`), a genesis within a block at 6 KAS and not
+at 5 (`bilateral_fee`, `bilateral_offer`, `bilateral_legs`; it was 11 and 10), and the tool's words "59 scripts" and
+"7 KAS a copy" (`bilateral_cli`, `bilateral2_cli`, `bilateral3_cli`, `bilateral4_cli`, `either_cli`, `fee_cli`), the
+copies `library copy` writes at 7 KAS (`auditIR10_cli`), and the Indexer's folder of 70 copies where it held 135
+(`indexer_cli`). The tool's help (`bilateral4_cli` reads it) and `library create`'s line say the 59 and nothing of the
+171 family.
+
+### Libraries written before
+
+A library is its genesis, and those on testnet-10 hold the 65. They are read as before:
+
+- `bilateral_lib_check` names a copy by every name a library of the live forms may hold (`bilateral_lib_known`: the 59,
+  then the 65), asks every one of the 59 (less the later scripts a library written before them lacks, as before), and
+  asks the 65 all or none: a library with some and not all is refused at the first missing. A library of 124 and one of
+  122 (before the two of a mark) are taken, and every library of fewer that was read before is read (m).
+- The readers know a copy by `bilateral_lib_known`: `bilateral_lib_scripts`, the loop's `spender_of` and `under_id`
+  (what a transaction made under a library's id is its objects, not a copy), `copies_spent`, `key sign`, and the
+  Indexer's addresses, listing and walk (`bsync`), so a folder kept of a library written before reads as it did.
+- `--lib` says what its genesis wrote, counted as written (124 of a library written before, with a note that the 65 are
+  there and no command spends them; 59 of a new one).
+- What writes or lists by name takes the 59: the genesis, `library copy --copy NAME` (a script of the 65 is not
+  copied), and `library status` (a library written before shows its 59; no command spends the other 65).
+
+### Tests
+
+- **Added (m):** `either_engine::the_library_of_the_live_forms_without_the_171_family` (the 59 in their order, the 65
+  out, no copy of them in the genesis, the pins and the least copy above) and
+  `either_engine::a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read` (the 124 byte for byte as
+  pinned before, read with the 65; the 122 read; three libraries with some of the 65 and not all, and the 59 with one of
+  them, refused).
+- **On a library written before** (`world_before`, the 124 of `bilateral_lib_names_before`), since a new library holds
+  no copy of the script they show beside a live object: `either_engine::reserve_takes_no_statement` (its
+  `KpfStmtState` part), `auditT39_either::t39_2_no_withdrawal_is_stated_on_this_form`,
+  `auditIR12_t0_future::kpf_stmt_state_refuses_a_withdrawal_dated_ahead`, `auditIR8_rebuildD::ir8_3_*` (both),
+  `bilateral_step1::bilateral_paid_beside_a_payer`, `bilateral_step2::two2_registry` and `two2_points`.
+- **Over every name a library may hold** (`bilateral_lib_known`): `bilateral_step1::two_forms_apart` and
+  `auditT32_legs::t32_forms_three_legs`, so the four of `LISTED` and the 65 are still held to refuse a live position.
+- **Counts moved:** listed under "Pins" above; `auditT39_either::library_genesis_masses` prints the 59, the 60 and the
+  124 written before, with and without a fee pool.
+
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test either_engine` (and each file named). With the
+feature `legacy`: `kpf-protocol` 1,391 passed, 0 failed (121 results; 1,381 at the suite's rerun above), `kpf-cli` 255
+passed, 0 failed (51 results; 251); nothing under the feature needed a change beyond the files above (the library of the
+live forms is the same with the feature or without it, review IR10-8). `cargo run -p kpf-artifacts -- write` changed no
+file, and `cargo run -p kpf-artifacts -- check` says the pinned artifacts match a fresh compile. The whole default
+workspace: 1,942 tests in 223 results, all pass (1,922 in one run; the twenty of ten `kpf-cli` files that failed in it
+ran while the build directory's `kpf` binary was another branch's, and pass, 39 of 39, run again alone).

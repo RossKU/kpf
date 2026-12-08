@@ -20,7 +20,7 @@ use kpf_protocol::thin::{leg_bytes, Row};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Cited, LibScript, Payer};
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_artifacts::BILATERAL;
-use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy_least, bilateral_lib_genesis, bilateral_lib_genesis_of, bilateral_lib_names, bilateral_lib_scripts};
+use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy_least, bilateral_lib_genesis, bilateral_lib_genesis_of, bilateral_lib_names, bilateral_lib_names_before, bilateral_lib_scripts};
 use kpf_protocol::tx::{bv, iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Secp256k1, SecretKey};
 
@@ -324,20 +324,25 @@ fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i6
 #[test]
 fn fee_library_of_94() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 124, "the 94 and the thirty of a reserve on either side");
+    // (Since 8 December 2026 the library holds nothing of the 171 family: the ten shared scripts a live object reaches,
+    // the nineteen and the thirty (59). One written before held the 75 of the default library before the nineteen (124):
+    // `bilateral_lib_names_before`, of which the libraries written before are made here.)
+    assert_eq!(bilateral_lib_names().len(), 59, "the ten shared, the nineteen and the thirty of a reserve on either side");
+    assert_eq!(tb::bilateral_lib_names_before().len(), 124, "the 94 and the thirty of a reserve on either side");
     assert_eq!(&BILATERAL[14..19], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 124"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 13 * KAS as u64, "(124 + 12) x 4 x 10^12 / 450,000 is 12.09 KAS: 13 KAS a copy (the second copies of the two matches, review IR10-1)");
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);
+    assert_eq!(bilateral_lib_copy_least(1), 7 * KAS as u64, "(59 + 12) x 4 x 10^12 / 450,000 is 6.31 KAS: 7 KAS a copy (13 KAS for the 124 written before: (124 + 12) x 4 x 10^12 / 450,000 is 12.09)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
-    for (kas, fits) in [(13u64, true), (12, true), (11, true), (10, false), (9, false)] {
-        // (At 7 KAS the builder itself refuses it: its storage mass is above a block's.)
-        let r = bilateral_lib_genesis(1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
+    let before = tb::bilateral_lib_names_before();
+    for (names, kas, fits) in [(&bilateral_lib_names(), 7u64, true), (&bilateral_lib_names(), 6, true), (&bilateral_lib_names(), 5, false), (&before, 13, true), (&before, 12, true), (&before, 11, true), (&before, 10, false), (&before, 9, false)] {
+        // (Below these the builder itself refuses it: its storage mass is above a block's.)
+        let r = bilateral_lib_genesis_of(names, 1, kas * KAS as u64, None, w.payer(&w.f, &funds)).map(|(g, _)| run(&g, &w.keys).map(|s| (s.mass.size, s.mass.storage)));
         let shown = r.as_ref().map(|x| x.as_ref().map_err(|e| format!("{e:?}").chars().take(80).collect::<String>())).map_err(|e| e.to_string().chars().take(160).collect::<String>());
-        println!("a library of 124 at {kas} KAS a copy: {shown:?}");
-        assert_eq!(matches!(r, Ok(Ok((_, m))) if m <= 500_000), fits, "{kas} KAS a copy");
+        println!("a library of {} at {kas} KAS a copy: {shown:?}", names.len());
+        assert_eq!(matches!(r, Ok(Ok((_, m))) if m <= 500_000), fits, "{} at {kas} KAS a copy", names.len());
     }
     // A library of 89, written before the twins, is still a library of the family (its objects stay under it).
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !n.ends_with("HoldingFee") && !kpf_protocol::either_artifacts::EITHER.contains(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !n.ends_with("HoldingFee") && !kpf_protocol::either_artifacts::EITHER.contains(n)).collect();
     assert_eq!(names.len(), 89);
     let (g89, lib89) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 89");
     let s89 = ok("a library of 89", &g89, &w.keys);
@@ -348,44 +353,44 @@ fn fee_library_of_94() {
     // the three are still here.)
     // (A library written before the two of a mark on either side is read: docs/DESIGN-MARK-LIVE.md, "As built, step 1".)
     let mark = |n: &&str| kpf_protocol::either_artifacts::MARK_BEHIND.contains(n);
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !mark(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !mark(n)).collect();
     assert_eq!(names.len(), 122);
     let (g122, lib122) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 122");
     assert_eq!(bilateral_lib_check(&ok("a library of 122", &g122, &w.keys).tx).expect("a library of 122 is read"), lib122);
     // (A library written before the pay of a called reserve on either side is read: the 121 of it still named here; the
     // take's hand-over it also held is retired.)
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
     assert_eq!(names.len(), 121);
     let (g121, lib121) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 121");
     assert_eq!(bilateral_lib_check(&ok("a library of 121", &g121, &w.keys).tx).expect("a library of 121 is read"), lib121);
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !kpf_protocol::either_artifacts::HAND_OVER_BEHIND.contains(n) && !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !kpf_protocol::either_artifacts::HAND_OVER_BEHIND.contains(n) && !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
     assert_eq!(names.len(), 119);
     let (g119, lib119) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 119");
     assert_eq!(bilateral_lib_check(&ok("a library of 119", &g119, &w.keys).tx).expect("a library of 119 is read"), lib119);
     // (A library of 113, written before the six twins of a holding fee on either side, is read.)
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !kpf_protocol::either_artifacts::FEE_TWINS_BEHIND.contains(n) && !kpf_protocol::either_artifacts::HAND_OVER_BEHIND.contains(n) && !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !kpf_protocol::either_artifacts::FEE_TWINS_BEHIND.contains(n) && !kpf_protocol::either_artifacts::HAND_OVER_BEHIND.contains(n) && !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
     assert_eq!(names.len(), 113);
     let (g113, lib113) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 113");
     assert_eq!(bilateral_lib_check(&ok("a library of 113", &g113, &w.keys).tx).expect("a library of 113 is read"), lib113);
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| !either(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !either(n)).collect();
     assert_eq!(names.len(), 94);
     let (g94, lib94) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 94");
     assert_eq!(bilateral_lib_check(&ok("a library of 94", &g94, &w.keys).tx).expect("a library of 94 is read"), lib94);
     // A library of 93, written before the net's twin, is still read; one with the net's and not the merge's is not.
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiNetHoldingFee" && !either(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiNetHoldingFee" && !either(n)).collect();
     assert_eq!(names.len(), 93);
     let (g93, lib93) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93");
     assert_eq!(bilateral_lib_check(&ok("a library of 93", &g93, &w.keys).tx).expect("a library of 93 is read"), lib93);
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee" && !either(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee" && !either(n)).collect();
     let (gx, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without the merge's twin");
     assert!(bilateral_lib_check(&ok("a library without the merge's twin", &gx, &w.keys).tx).is_err());
     // A library of 92, written before the merge's twin, is still read.
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee" && *n != "KpfBiNetHoldingFee" && !either(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee" && *n != "KpfBiNetHoldingFee" && !either(n)).collect();
     assert_eq!(names.len(), 92);
     let (g92, lib92) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 92");
     assert_eq!(bilateral_lib_check(&ok("a library of 92", &g92, &w.keys).tx).expect("a library of 92 is read"), lib92);
     // Two of the three twins and not the third: refused.
-    let names: Vec<&str> = bilateral_lib_names().into_iter().filter(|n| *n != "KpfBiAnswerPriceHoldingFee" && !either(n)).collect();
+    let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiAnswerPriceHoldingFee" && !either(n)).collect();
     let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without one");
     assert!(bilateral_lib_check(&ok("a library of 93 without one", &g91, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();

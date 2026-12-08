@@ -1061,7 +1061,7 @@ once.
   the three, and the copy of `KpfLibCopy` that the transaction before it wrote. The first is paid by the registry's
   change, each after by the change of the one before. They are built from the genesis in memory, with no node lookup,
   and chained on transactions the node may not have put in a block yet, as the registry is on the genesis.
-- **What they cost.** Nine copies of 13 KAS each, at the default carrier, are put away in the library for good (117 KAS).
+- **What they cost.** Nine copies of 7 KAS each, at the default carrier of the library without the 171 family, are put away in the library for good (63 KAS; 117 at the 13 KAS a copy of a library written before it).
   The creator also pays the oracle fee and the fee of each transaction.
 - **The opt-out.** `--no-copies` leaves the copies to the creator's hand and prints the three commands, as review IR14-6
   had it.
@@ -1125,7 +1125,7 @@ once.
    its own reading and 5 basis points more by default). Recommended: yes. A close by both ends the participant's
    position, so the participant should choose to let its loop do that.
 3. **`library create` writes the four copies of the exit's scripts by default** (nine copies put away for good, about
-   117 KAS at the default carrier), and `--no-copies` leaves them to the creator. Recommended: yes. Without the
+   63 KAS at the default carrier), and `--no-copies` leaves them to the creator. Recommended: yes. Without the
    copies every ticket of the registry goes through one copy, and the copies are what a library holds anyway.
 4. **The lock is read against the position's own terms** (later than a statement of the present writes there), not a
    fixed 2,601 DAA. Recommended: yes. 2,601 is the reference terms' value, and a longer dispute period writes later

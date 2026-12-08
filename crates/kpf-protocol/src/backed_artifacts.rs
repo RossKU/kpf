@@ -6,9 +6,10 @@
 //! docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). No command of the tool makes or works one of
 //! its objects.
 //!
-//! Their bytes are still read: the library of the live forms (`bilateral_build::bilateral_lib_names`) was written with
-//! them among the 75 scripts before the bilateral family's, and a library is its genesis. So the library that
-//! `library create --form bilateral` writes is the one it was, and a library written before reads as it did.
+//! Their bytes are still read: a library of the live forms written before 8 December 2026
+//! (`bilateral_build::bilateral_lib_names_before`) holds them among the 75 scripts before the bilateral family's, and a
+//! library is its genesis, so such a library reads as it did. The library that `library create --form bilateral`
+//! writes since holds none of them (`bilateral_build::bilateral_lib_names`).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;

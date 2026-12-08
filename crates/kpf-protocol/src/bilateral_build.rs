@@ -46,13 +46,49 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
     Ok(pay_to_script_hash_script(code_of(name)?))
 }
 
-/// The scripts of a library with bilateral positions, in the order its genesis writes them: the default library's 75,
-/// then the fourteen (89; 87 before the offered side's two: docs/DESIGN-STEP3-OFFERED.md 2.6).
+/// The eight shared scripts that no object of the live forms reaches: the statement machinery of the 171-byte family
+/// and of the thin position family (a statement of `KpfStmtState`, a whole dispute, kind 1's answer and its void, and
+/// the answers of a price, a withdrawal and a close of an object of 138, 171 or 180 bytes) and the price note of an
+/// option's day. No live script holds their addresses, and no live builder, loop, watch or reader spends a copy of one.
+/// A library of the live forms written before 8 December 2026 holds them; a new one does not (docs/DESIGN-RESERVE-SOUND.md,
+/// "As built, the live library without the 171 family").
+pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfStmtDispute", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose"];
+
+/// The scripts of a library of the live forms, in the order its genesis writes them: the ten shared scripts a live
+/// object reaches (`SHARED` less `LEFT_SHARED`), the nineteen of both margins in the position and the thirty of a
+/// reserve on either side (59). Nothing of the 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the live
+/// library without the 171 family").
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    // (And the nineteen of a reserve on either side: docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9. The 75 are the last
-    // of `SCRIPTS`: with the feature `legacy` it holds the thin position family's twenty-six before them, which the
-    // library of the live forms does not write, so that the feature builds the same library: review IR10-8.)
+    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
+}
+
+/// The scripts a library of the live forms written before 8 December 2026 holds, in the order its genesis wrote them:
+/// the default library's 75 (the eighteen shared and the 171-byte family's fifty-seven), then the nineteen and the
+/// thirty (124; 122 before the two of a mark, and fewer before: `bilateral_lib_check`). The 75 are the last of
+/// `SCRIPTS`: with the feature `legacy` it holds the thin position family's twenty-six before them (review IR10-8).
+pub fn bilateral_lib_names_before() -> Vec<&'static str> {
     SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
+}
+
+/// The scripts a library of the live forms written before 8 December 2026 holds and a new one does not, in that genesis'
+/// order: the 171-byte family's fifty-seven and `LEFT_SHARED` (65). A library holds all of them or none; no command
+/// spends a copy of one.
+pub fn lib_left_names() -> Vec<&'static str> {
+    SCRIPTS[SCRIPTS.len() - 75..].iter().copied().filter(|n| LEFT_SHARED.contains(n) || crate::backed_artifacts::is_backed(n)).collect()
+}
+
+/// Every script a library of the live forms may hold, one written before 8 December 2026 or a new one: a reader knows
+/// a copy under a library's id by these (`bilateral_lib_names`, then `lib_left_names`).
+pub fn bilateral_lib_known() -> Vec<&'static str> {
+    let mut v = bilateral_lib_names();
+    v.extend(lib_left_names());
+    v
+}
+
+/// Whether a library (by the scripts its genesis wrote) was written before 8 December 2026, with the 65 of
+/// `lib_left_names`.
+pub fn lib_has_left(scripts: &[LibScript]) -> bool {
+    lib_left_names().iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the nineteen of a reserve on either side; one written before
@@ -102,8 +138,9 @@ pub const EXIT_COPIES: [&str; 3] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", 
 /// `library copy` writes more.
 pub const RACE_COPIES: [&str; 4] = ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfOrderMatchBehindFee", "KpfResTakeLegFee"];
 
-/// The least each copy of a library with the fourteen holds for its genesis to be one transaction a block takes (as
-/// `lib_copy_least`, for its 89 scripts: 9 KAS, docs/DESIGN-STEP3-OFFERED.md 2.6; `--carrier 8` is within a block too).
+/// The least each copy of a library of the live forms holds for its genesis to be one transaction a block takes (as
+/// `lib_copy_least`): 7 KAS for the 59 (13 KAS for the 124 of a library written before 8 December 2026:
+/// docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
     // (The copies, a second of KpfPriceCite and of each of `RACE_COPIES` where there is one of each, three more of each
     // of `FOUR_COPIES`, and a fee pool.)
@@ -112,13 +149,13 @@ pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
     (sompi.div_ceil(100_000_000) * 100_000_000).max(SCRIPT_VALUE_MIN)
 }
 
-/// A library's genesis with the fourteen beside the default library's scripts (as `lib_genesis_for`).
+/// A library's genesis of the live forms' scripts, `bilateral_lib_names` (as `lib_genesis_for`).
 pub fn bilateral_lib_genesis(copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
     bilateral_lib_genesis_of(&bilateral_lib_names(), copies, script_value, committee, p)
 }
 
-/// A library's genesis of the scripts `names` (the 92, or a test's library of the 89 written before the twins of a
-/// holding fee), as `bilateral_lib_genesis` writes it.
+/// A library's genesis of the scripts `names` (the 59, or a test's library as one was written before: the 124 of
+/// `bilateral_lib_names_before`, or fewer), as `bilateral_lib_genesis` writes it.
 pub fn bilateral_lib_genesis_of(names: &[&'static str], copies: usize, script_value: u64, committee: Option<[u8; 32]>, p: Payer) -> Result<(OBuilt, [u8; 32])> {
     if !(1..=COPIES_MAX).contains(&copies) {
         return invalid(format!("a library holds 1 to {COPIES_MAX} copies of each script"));
@@ -163,13 +200,16 @@ pub fn bilateral_lib_genesis_of(names: &[&'static str], copies: usize, script_va
     Ok((b, id))
 }
 
-/// The name of the script an output pays to, if it pays to one of a library with the fourteen.
+/// The name of the script an output pays to, if it pays to one a library of the live forms may hold (one written before
+/// 8 December 2026 among them: `bilateral_lib_known`).
 fn bilateral_script_named(spk: &ScriptPublicKey) -> Option<&'static str> {
-    bilateral_lib_names().into_iter().find(|n| bilateral_script_spk(n).is_ok_and(|s| s == *spk))
+    bilateral_lib_known().into_iter().find(|n| bilateral_script_spk(n).is_ok_and(|s| s == *spk))
 }
 
-/// `lib_check` for a library with the fourteen: every output under the id is one of the 89 scripts (or the fee pool
-/// the payload names), every one of the 89 is there, two copies of `KpfPriceCite`, and the id is these outputs'.
+/// `lib_check` for a library of the live forms: every output under the id is one of its scripts (or the fee pool the
+/// payload names), every one of the 59 is there (fewer in one written before the later scripts of the live forms), the
+/// 65 of `lib_left_names` all (a library written before 8 December 2026) or none, two copies of `KpfPriceCite`, and the
+/// id is these outputs'.
 pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     let bound: Vec<(u32, &kaspa_consensus_core::tx::TransactionOutput)> = tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.is_some()).map(|(i, o)| (i as u32, o)).collect();
     let first = bound.first().and_then(|(_, o)| o.covenant).ok_or_else(|| Error::Invalid("the transaction writes no output under a covenant id: not a library's genesis".into()))?;
@@ -229,6 +269,15 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     // 1". Of the two, both or none.)
     let either_mark = |n: &&str| crate::either_artifacts::MARK_BEHIND.contains(n);
     let none_of_either_mark = !seen.iter().any(either_mark);
+    // (A library written before 8 December 2026 holds the 171-byte family's fifty-seven and the eight shared scripts no
+    // live object reaches; a new one holds none of them. Of the 65, all or none: docs/DESIGN-RESERVE-SOUND.md, "As built,
+    // the live library without the 171 family".)
+    let left = lib_left_names();
+    if left.iter().any(|n| seen.contains(n)) {
+        if let Some(m) = left.iter().find(|n| !seen.contains(*n)) {
+            return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
+        }
+    }
     if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
@@ -249,7 +298,8 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     Ok(id.as_bytes())
 }
 
-/// The copies of the scripts a genesis (or a copy) transaction wrote, the fourteen among them, as live UTXOs.
+/// The copies of the scripts a genesis (or a copy) transaction wrote, as live UTXOs (of a library written before 8 December
+/// 2026, the 65 of `lib_left_names` among them).
 pub fn bilateral_lib_scripts(b: &Transaction, daa: u64) -> Vec<LibScript> {
     let mut v = vec![];
     for (i, o) in b.outputs.iter().enumerate() {

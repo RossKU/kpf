@@ -24,7 +24,7 @@ use kpf_protocol::thin::{favours_up, price_right_sided, VoidRule};
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, Cited, LibScript, Payer};
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_artifacts::BILATERAL;
-use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy, bilateral_lib_genesis, bilateral_lib_names, bilateral_lib_scripts};
+use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy, bilateral_lib_names, bilateral_lib_scripts};
 use kpf_protocol::tx::{bv, iv, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 
@@ -169,6 +169,16 @@ impl Pot for Pointed {
 }
 
 fn world() -> W {
+    world_of(&tb::bilateral_lib_names())
+}
+
+/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
+/// family's fifty-seven and the eight shared scripts no live object reaches).
+fn world_before() -> W {
+    world_of(&tb::bilateral_lib_names_before())
+}
+
+fn world_of(names: &[&'static str]) -> W {
     let (a, b, c, n, f, w) = (kp(1), kp(2), kp(3), kp(4), kp(9), kp(5));
     let members = [kp(101), kp(102), kp(103)];
     let mut keys = KeySet::new();
@@ -186,7 +196,7 @@ fn world() -> W {
     let funds = vec![fund_at(xk(&f), 1, 6_000)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, n, f, w, members, keys, lib, genesis: gs.tx, scripts, oid: Hash::from_bytes([0x52; 32]), cid, market, table, chain: RefCell::new(vec![]) }
@@ -556,12 +566,14 @@ fn fails_at_anchor(what: &str, b: &OBuilt, keys: &KeySet, i: usize, shown: &[u8;
     assert_eq!(got, exp, "{what}: it failed at a check of something else than the anchor's state");
 }
 
-/// 1.1: an order is placed through an anchor of 28; `KpfBackedOpen`, `KpfResOpen` and `KpfBidPlace` shown one, and
+/// 1.1: an order is placed through an anchor of 28; `KpfBackedOpen`, `KpfResOpen` and `KpfBidPlace` (in a library written
+/// before 8 December 2026, which holds them) shown one, and
 /// `KpfOrderPlace` shown an anchor of 7, each fail at its anchor's line; `bilateral_registry_check` refuses a genesis with
 /// any other output, and the default build's registry check refuses a bilateral registry.
 #[test]
 fn two2_registry() {
-    let w = world();
+    // (A library written before 8 December 2026: a new one holds no copy of the scripts of the 171 family or of the eight.)
+    let w = world_before();
     let t = w.tpl();
     let funds = coin(&w.f, 1);
     let (rg, rid) = tb::bilateral_registry_genesis(&w.lib, 3, KAS as u64, w.payer(&w.f, &funds)).expect("a bilateral registry");
@@ -896,7 +908,8 @@ fn two2_bust() {
 /// wrong; `KpfStmtAnswerPrice` (of 138, 171 and 180 bytes) refuses it.
 #[test]
 fn two2_points() {
-    let w = world();
+    // (A library written before 8 December 2026: a new one holds no copy of the scripts of the 171 family or of the eight.)
+    let w = world_before();
     let pos = w.base();
     let x = &pos.s;
     let p = P10 * 11 / 10;
@@ -1997,7 +2010,7 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 124, "the 94 and the thirty of a reserve on either side");
+    assert_eq!(bilateral_lib_names().len(), 59, "the ten shared, the nineteen and the thirty of a reserve on either side (124 before 8 December 2026)");
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);

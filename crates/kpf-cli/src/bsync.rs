@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 124 scripts (or 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 59 scripts (or, written before 8 December 2026, 124, 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -193,7 +193,7 @@ impl Folder {
 
     /// What one list asks: the library's scripts, the registry's anchors and the folder's objects; sorted, each once.
     fn addresses(&self) -> Vec<String> {
-        let mut v: Vec<String> = tb::bilateral_lib_names().into_iter().filter_map(|n| tb::code_of(n).ok().map(|c| p2sh_address(c, self.net))).collect();
+        let mut v: Vec<String> = tb::bilateral_lib_known().into_iter().filter_map(|n| tb::code_of(n).ok().map(|c| p2sh_address(c, self.net))).collect();
         v.push(p2sh_address(&pinned::kit().object(&self.lib, &anchor_bilateral_hash()), self.net));
         v.extend(self.items.iter().map(|(_, l)| p2sh_address(&l.f.redeem, self.net)));
         v.sort();
@@ -218,7 +218,7 @@ fn look(node: &mut N, f: &Folder) -> R<Seen> {
     let asked = f.addresses();
     let list = n.utxos(&asked)?;
     let (lib_id, rid) = (Hash::from_bytes(f.lib), Hash::from_bytes(f.id));
-    let names: Vec<(&'static str, ScriptPublicKey)> = tb::bilateral_lib_names().into_iter().filter_map(|x| tb::bilateral_script_spk(x).ok().map(|s| (x, s))).collect();
+    let names: Vec<(&'static str, ScriptPublicKey)> = tb::bilateral_lib_known().into_iter().filter_map(|x| tb::bilateral_script_spk(x).ok().map(|s| (x, s))).collect();
     let anchor = tb::anchor_bilateral_spk(&f.lib);
     let (mut copies, mut anchors, mut stand, mut listed) = (vec![], vec![], HashSet::new(), vec![]);
     for u in &list {
@@ -266,8 +266,8 @@ fn walk(node: &mut N, f: &Folder, st: &Store, stood: &HashSet<TransactionOutpoin
     let n = node.as_mut().ok_or("reading the chain needs --node URL")?;
     let place = st.map();
     c.ids = place.len();
-    let codes: Vec<&[u8]> = tb::bilateral_lib_names().into_iter().filter_map(|x| tb::code_of(x).ok()).collect();
-    let spks: Vec<ScriptPublicKey> = tb::bilateral_lib_names().into_iter().filter_map(|x| tb::bilateral_script_spk(x).ok()).collect();
+    let codes: Vec<&[u8]> = tb::bilateral_lib_known().into_iter().filter_map(|x| tb::code_of(x).ok()).collect();
+    let spks: Vec<ScriptPublicKey> = tb::bilateral_lib_known().into_iter().filter_map(|x| tb::bilateral_script_spk(x).ok()).collect();
     let anchor_code = pinned::kit().object(&f.lib, &anchor_bilateral_hash());
     let anchor_spk = tb::anchor_bilateral_spk(&f.lib);
     let true_one = |t: &ChainTx, index: u32| {
