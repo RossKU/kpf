@@ -30,7 +30,7 @@ use kpf_protocol::state::{LONG, SHORT};
 use kpf_protocol::thin::ORACLE_FEE;
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::{hash_spk, LibScript, Payer, ANCHOR_VALUE_MIN};
-use kpf_protocol::tx::KeyUtxo;
+use kpf_protocol::tx::{KeySet, KeyUtxo};
 use kpf_protocol::bilateral::{both_paid, past_expiry, By, Bilateral, BilateralObj, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, FeeTerms, HoldingFee, FEE_TEMPLATE_LEN, NOTE_MIN, OFFER_EXPIRY_DEFAULT, OFFER_MAX_DELAY_MIN};
 use kpf_protocol::bilateral_build as tb;
 use serde_json::Value;
@@ -56,13 +56,16 @@ of both forms read the form from the file; these are the bilateral form's flags
     a block counts; --fee-rate N pays N instead; a fee above --fee-max KAS (1 KAS where it is not said) is refused
     unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
     counts at --fee-rate (the relay floor of 100 where it is not said).
-  library create   --form bilateral [--anchors N] [--carrier KAS] | --lib GENESIS-tx.json   the library of the live
-                   kinds: the 75 scripts every library wrote first (the 171-byte family's fifty-seven among them, as
+  library create   --form bilateral [--anchors N] [--carrier KAS] [--no-copies] | --lib GENESIS-tx.json   the
+                   library of the live kinds: the 75 scripts every library wrote first (the 171-byte family's fifty-seven among them, as
                    written, in legacy since 7 December 2026: no command spends them), the nineteen of both margins in
                    the position and the thirty of a side behind its own reserve (124, a second copy of each script
                    a match of a side behind runs: the match, the take and their twins of a fee book; 13 KAS a copy
                    unless --carrier), and a bilateral registry of it, anchors of tag 28 (with --lib: a registry of
-                   that library alone). It has no fee pool: the oracle fee of each operation stays in the copy it used
+                   that library alone). It has no fee pool: the oracle fee of each operation stays in the copy it used.
+                   Then three `library copy` transactions, three more copies each of KpfBiStateBehind,
+                   KpfBiStateLegsBehind and KpfOfferPlaceBilateral (four of each stand at once); --no-copies leaves
+                   them to your hand and prints them
   library copy     --lib GENESIS-tx.json --copy NAME [--count K] [--scripts DIR]   anyone: K more copies (1 to 8) of
                    the library's script NAME, each holding what the copy it is made from holds, put away for good
                    (KpfLibCopy; the two that collect the oracle fees are not copied). A match of a side behind spends a
@@ -167,10 +170,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    --ask-counterparty [--pay-bps 5] (--price KAS | --prices X,Y | --feed-log FILE) [--t0 DAA]
                    [--previous FILE] [--dir DIR]   a close by both at your reading, the payouts moved N basis points of
                    the notional toward the counterparty, funded by one coin of yours, signed by you over the whole
-                   transaction and written partly signed: the counterparty signs last (`key sign`). It stays valid
-                   until the position, the copy or that coin is spent; a rebuild (--previous FILE, the same --dir, or
-                   the same --out-dir) first spends the previous partial's coin (reviews IR12-7, IR14-4). On a
-                   position with a side behind, only
+                   transaction and written partly signed: the counterparty signs last (its loop's job close-both, or
+                   `key sign`). It goes on chain in the payload of a transaction of yours, its carrier, which the
+                   counterparty's loop reads (no relay). It stays valid until the position, the copy or that coin is
+                   spent; a rebuild (--previous FILE, the same --dir, or the same --out-dir) spends the previous
+                   partial's coin in its carrier (reviews IR12-7, IR14-4), and is funded by the coin the carrier
+                   before wrote (a first partial by a coin split for it). On a position with a side behind, only
                    where no reserve owes a gain
                    --at PRICE [--to KEY] [--gift KAS] [--expiry DAA | --days N] [--offer-coins KAS] [--small]
                    [--committee FILE] [--judge-stake FILE]   a sale at a limit: the side offered (`offer place`);
@@ -217,9 +222,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    over the funder's positions in DIR: two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
-  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle]
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both]
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
                    [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json] [--exit-bonds KAS]
+                   [--pay-bps 5]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now | --catch-up]]
@@ -259,6 +265,12 @@ of both forms read the form from the file; these are the bilateral form's flags
                    days old, at its feed's newest grid reading moved against it by the spread, settling only, or taking
                    its gain out, 0.1 KAS at the least, where its gain is below the least a settle takes; an alarm, with
                    the day the thirty days that reserve holds run out, where it cannot; docs/DESIGN-MARK-LIVE.md 3.8);
+                   the counterparty's close by both (job close-both, off unless named: the latest partial close by
+                   both the other side's `position exit --ask-counterparty` carried on chain, read from its key's
+                   coins with --node, and from DIR's files, signed last and landed where it pays your side at least
+                   its due at the feed's newest reading and --pay-bps of the notional more, 5 unless said; never where a
+                   reserve would owe a gain at that reading; a partial whose coin a later one's carrier spent not
+                   signed); a side's time past what a statement of the present writes said as a LOCK every round;
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
@@ -750,12 +762,12 @@ pub(crate) fn sent_files(a: &Args, title: &str, sg: &OSigned, net: Network, node
 /// `library create --form bilateral`: a library of the default build's 75 scripts and the five, then a registry of `--anchors` under it,
 /// paid by the genesis' change. With `--lib GENESIS-tx.json`: a registry of that library alone.
 pub fn lib_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["anchors", "carrier", "lib", "lib-unchecked"])?;
+    let net = opts(a, &["anchors", "carrier", "lib", "lib-unchecked", "no-copies"])?;
     let mut node = connect(a)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let anchors = int_or(a, "anchors", 4)? as usize;
-    let (lib, funds) = if a.has("lib") {
-        (lib_of(a)?, fu)
+    let (lib, funds, genesis) = if a.has("lib") {
+        (lib_of(a)?, fu, None)
     } else {
         let value = if a.has("carrier") { price(a, "carrier")? as u64 } else { tb::bilateral_lib_copy_least(1) };
         let (mut g, lib) = tb::bilateral_lib_genesis(1, value, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
@@ -770,16 +782,19 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
         println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind, KpfResTakeLeg, KpfOrderMatchBehindFee and KpfResTakeLegFee (review IR10-1; `library copy` writes more): the thirty of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark), the default build's 75, the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
-        // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more.)
-        println!("NEXT, THE EXIT'S COPIES: the genesis holds one copy each of {}; every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy. Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
-        for name in tb::EXIT_COPIES {
-            println!("  kpf library copy --lib GENESIS-tx.json --copy {name} --count 3 --funder KEY --node URL --submit");
+        // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more. The
+        // three `library copy` transactions are run here after the registry, unless --no-copies.)
+        if a.has("no-copies") {
+            println!("NEXT, THE EXIT'S COPIES (--no-copies: by your hand): the genesis holds one copy each of {}; every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy. Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
+            for name in tb::EXIT_COPIES {
+                println!("  kpf library copy --lib GENESIS-tx.json --copy {name} --count 3 --funder KEY --node URL --submit");
+            }
+            println!("(three more of each; `library status` says how many stand, and the loop's job exits alarms while fewer than four do)");
         }
-        println!("(three more of each; `library status` says how many stand, and the loop's job exits alarms while fewer than four do)");
         // (The registry is paid by the genesis' change, output 0: with --submit it spends an output of a
         // transaction the node holds and has not put in a block yet. Should the node refuse that, `library create --form bilateral --lib`
         // with the genesis' file makes the registry alone.)
-        (lib, vec![KeyUtxo { outpoint: TransactionOutpoint { transaction_id: gs.tx.id(), index: 0 }, amount: gs.tx.outputs[0].value, daa: 0, key: fk }])
+        (lib, vec![KeyUtxo { outpoint: TransactionOutpoint { transaction_id: gs.tx.id(), index: 0 }, amount: gs.tx.outputs[0].value, daa: 0, key: fk }], Some(gs.tx.clone()))
     };
     let (mut r, rid) = tb::bilateral_registry_genesis(&lib, anchors, ANCHOR_VALUE_MIN, Payer { funds: &funds, change_to: fk, rate: rate(a)? }).map_err(e)?;
     crate::fees::on_block_mass(&mut r);
@@ -787,6 +802,40 @@ pub fn lib_cmd(a: &Args) -> R<()> {
     let rs = r.sign(&keys).map_err(e)?;
     sent(a, "library create --form bilateral: a bilateral registry of the library", &rs, net, &mut node, &lib, &made)?;
     println!("registry {}: {anchors} bilateral anchors (tag 28) of the library, {} KAS each. Its genesis' file (the second written above) is --registry; the library's is --lib", to_hex(&rid), fmt_kas(ANCHOR_VALUE_MIN as i128));
+    if let (Some(g), false) = (genesis, a.has("no-copies")) {
+        exit_copies(a, net, &mut node, &lib, &g, &rs, &keys, fk)?;
+    }
+    Ok(())
+}
+
+/// The three `library copy` transactions of the exit's scripts (docs/DESIGN-EXIT-ONE.md 2.9, review IR14-6; as built in
+/// "the exit's leftovers"), run by `library create` after the registry: three more copies of each of `EXIT_COPIES`,
+/// so that four of each stand at once. Each spends the genesis' copy of its script (written again beside the three)
+/// and the copy of `KpfLibCopy` the one before wrote, paid by the registry's change and then each one's own, chained on
+/// transactions the node may not have put in a block yet, as the registry is on the genesis. Without --submit, dry runs.
+#[allow(clippy::too_many_arguments)]
+fn exit_copies(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], genesis: &Transaction, registry: &kpf_protocol::oracle_build::OSigned, keys: &KeySet, fk: [u8; 32]) -> R<()> {
+    let scripts = tb::bilateral_lib_scripts(genesis, 0);
+    let mut copier = scripts.iter().find(|s| s.s == "KpfLibCopy").cloned().ok_or("the genesis wrote no copy of KpfLibCopy")?;
+    let spk = kpf_protocol::tx::p2pk_spk(&fk);
+    let change_of = |tx: &Transaction| -> Vec<KeyUtxo> { tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: tx.id(), index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect() };
+    let mut funds = change_of(&registry.tx);
+    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy, so four of each stand at once", tb::EXIT_COPIES.join(", "));
+    for name in tb::EXIT_COPIES {
+        if funds.is_empty() {
+            return Err(format!("the copies of {name} were not written: the funder has no coin left (`library copy --lib GENESIS-tx.json --copy {name} --count 3` writes them)"));
+        }
+        let of = scripts.iter().find(|s| s.s == name).cloned().ok_or_else(|| format!("the genesis wrote no copy of {name}"))?;
+        let b = tb::bilateral_lib_copy(lib, &copier, &of, 3, Payer { funds: &funds, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        println!("3 more copies of {name}, each holding {} KAS (put away in the library for good), written beside the genesis' copy", fmt_kas(of.value as i128));
+        let mut made = vec![Made2::Script(0, "KpfLibCopy"), Made2::Script(1, name)];
+        made.extend((0..3).map(|i| Made2::Script(2 + i, name)));
+        let sg = b.sign(keys).map_err(e)?;
+        sent(a, &format!("library create --form bilateral: three more copies of {name} (KpfLibCopy)"), &sg, net, node, lib, &made).map_err(|x| format!("{x} (the copies of {name} and after: `library copy --lib GENESIS-tx.json --copy NAME --count 3` writes them)"))?;
+        copier = OLive { s: "KpfLibCopy", value: sg.tx.outputs[0].value, id: sg.tx.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: 0 };
+        funds = change_of(&sg.tx);
+    }
+    println!("four copies each of {} stand once these are in a block (`library status` says how many do)", tb::EXIT_COPIES.join(", "));
     Ok(())
 }
 
@@ -2310,7 +2359,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {
@@ -3649,6 +3698,13 @@ pub fn show_cmd(a: &Args) -> R<()> {
         for side in [SIDE_A, SIDE_B] {
             let t = x.time_of(side).unwrap_or(0);
             println!("  side {}'s cooldown DAA {t}{}", side_word(side), if t % 2 != 0 { " (odd: it stated; its key alone never merges or nets this position)" } else { " (even)" });
+        }
+        // (Review IR12-1, point 3: a side's time past what a statement of the present writes is a lock.)
+        for (_, l) in crate::exit_cmds::locks_of(x, at_now) {
+            println!("  {l}");
+        }
+        if at_now.is_none() {
+            println!("  (a side's time is read as a lock against the present: give --daa NOW or --node URL)");
         }
         if (x.a_price, x.b_price) == kpf_protocol::bilateral::PROMISED_NONE {
             println!("  the prices promised: none (the sentinel of several legs)");

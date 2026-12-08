@@ -1319,6 +1319,20 @@ fn show(a: &Args) -> R<()> {
                 println!("a position with a holding fee: merged by both keys (KpfBiMergeHoldingFeeBehind), netted by KpfBiNetHoldingFeeBehind");
             }
             println!("the position holds {} KAS", fmt_kas(p.pot() as i128));
+            // (Review IR12-1, point 3: a side's time past what a statement of the present writes is a lock.)
+            for (s, w) in [(SIDE_A, "A"), (SIDE_B, "B")] {
+                println!("side {w}'s time DAA {}", p.x.time_of(s).unwrap_or(0));
+            }
+            let at_now = match a.get("daa") {
+                Some(d) => Some(d.parse::<i64>().map_err(|_| "--daa is the chain's DAA score".to_string())?),
+                None => None,
+            };
+            for (_, l) in crate::exit_cmds::locks_of(&p.x, at_now) {
+                println!("{l}");
+            }
+            if at_now.is_none() {
+                println!("(a side's time is read as a lock against the present: give --daa NOW)");
+            }
         }
         "note" => {
             let (_, n, _, _) = note_at(path, &mut node, net)?;

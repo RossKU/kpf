@@ -41,6 +41,7 @@ use kaspa_consensus_core::Hash;
 use kpf_protocol::bilateral::{anchor_bilateral_hash, BilateralObj, BilateralOffer, BilateralOrder};
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
+use kpf_protocol::exit::{self, ExitNote};
 use kpf_protocol::network::{p2sh_address, Network};
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::hash_spk;
@@ -493,7 +494,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             writeln!(file, "{line}").map_err(e)?;
         }
     }
-    let kinds: Vec<&str> = made.iter().map(|(_, o)| o.kind()).collect();
+    let kinds: Vec<&str> = made.iter().map(|(_, o)| kind_said(o)).collect();
     let mut line = format!("  {} {}: made [{}]", &tx.id().to_string()[..8], names.join(" + "), kinds.join(", "));
     if !unread.is_empty() {
         line.push_str(&format!("; NOT rebuilt: output(s) {unread:?} under the registry (whoever holds their files has them{})", if why.is_empty() { String::new() } else { format!("; {}", why.join("; ")) }));
@@ -501,6 +502,93 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     out.line = Some(line);
     out.unread = unread.iter().map(|i| TransactionOutpoint { transaction_id: tx.id(), index: *i as u32 }).collect();
     Ok(out)
+}
+
+/// The tickets of the folder told from its offered sides (docs/DESIGN-EXIT-ONE.md 2.1, 4.3; "As built, the exit's
+/// leftovers"): each with its side and key, its levels and where each fires, its time, its fee and its coins, and
+/// whether it is LIVE (its key and its side's bytes `hu` are those of a position of the folder now), LIVE UNDER A
+/// STATEMENT (those of the position a standing statement or a disputed point binds, which comes back where that
+/// statement does not stand: review IR14-3) or DEAD (of no position of the folder: its side changed, its position
+/// ended, or a twin's). The lines, and how many are live (under a statement or not) and dead.
+fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
+    use crate::exit_cmds::{pos_of, Pos};
+    let positions: Vec<(&PathBuf, Pos)> = f.items.iter().filter_map(|(p, l)| pos_of(&l.obj).map(|x| (p, x))).collect();
+    let bound: Vec<(&PathBuf, Pos)> = f
+        .items
+        .iter()
+        .filter_map(|(p, l)| match &l.obj {
+            BilateralObj::Statement { on, .. } | BilateralObj::Pointed { on, .. } => Some((p, Pos::Two(on.clone()))),
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { on, .. } | kpf_protocol::either::EitherObj::Pointed { on, .. }) => Some((p, Pos::Either(on.clone()))),
+            _ => None,
+        })
+        .collect();
+    let (mut lines, mut listed, mut live, mut dead) = (vec![], vec![], 0, 0);
+    let kas = |v: i64| crate::args::fmt_kas(v as i128);
+    for (p, l) in &f.items {
+        let BilateralObj::Offer(o) = &l.obj else { continue };
+        let Some(n) = ExitNote::of_offer(o) else { continue };
+        let on = positions.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, false)).or_else(|| bound.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, true)));
+        let g = on.map(|(_, x, _)| x.x().t.g_bps);
+        let (lf, hf) = g.map(|g| exit::fills_at(n.lo, n.hi, g)).unwrap_or((None, None));
+        let level = |v: i64, f: Option<i64>, word: &str| if v > 0 { format!("{word} level {} KAS{}", kas(v), f.map(|f| format!(" (fires at a stated price {} {} KAS)", if word == "low" { "at or below" } else { "at or above" }, kas(f))).unwrap_or_default()) } else { format!("no {word} level") };
+        let name = |q: &PathBuf| q.file_name().map(|x| x.to_string_lossy().into_owned()).unwrap_or_default();
+        listed.push(json!({
+            "file": name(p),
+            "side": if n.side == kpf_protocol::cross::SIDE_A { "A" } else { "B" },
+            "key": to_hex(&n.key),
+            "low": n.lo,
+            "high": n.hi,
+            "low_fires_at": lf,
+            "high_fires_at": hf,
+            "after": n.after,
+            "fee": n.fee,
+            "coins": l.f.amount,
+            "expiry": n.expiry,
+            "state": match on { Some((_, _, false)) => "live", Some((_, _, true)) => "live under a statement", None => "dead" },
+            "on": on.map(|(q, _, _)| name(q)),
+        }));
+        let state = match on {
+            Some((q, _, false)) => {
+                live += 1;
+                format!("LIVE on {}", q.display())
+            }
+            Some((q, _, true)) => {
+                live += 1;
+                format!("LIVE UNDER A STATEMENT: it fits the position {} binds, which comes back where that statement does not stand (review IR14-3)", q.display())
+            }
+            None => {
+                dead += 1;
+                "DEAD: no position of the folder holds its side as it binds it (its side changed, its position ended, or it is of another's); its user's loop spends it".to_string()
+            }
+        };
+        lines.push(format!(
+            "TICKET {}: side {} of {}; {}; {}; {}; its fee {} KAS, paid to whoever executes it when the close is applied; its coins {} KAS, the user's; {}: {state}",
+            p.display(),
+            if n.side == kpf_protocol::cross::SIDE_A { "A" } else { "B" },
+            kpf_protocol::network::p2pk_address(&n.key, f.net),
+            level(n.lo, lf, "low"),
+            level(n.hi, hf, "high"),
+            if n.after > 0 { format!("anyone closes at the market from DAA {}", n.after) } else { "no time".to_string() },
+            kas(n.fee),
+            kas(l.f.amount as i64),
+            if n.expiry > 0 { format!("expiry DAA {}", n.expiry) } else { "no expiry (renewed before ninety idle days)".to_string() },
+        ));
+    }
+    (lines, listed, live, dead)
+}
+
+/// The Indexer's listing of the folder (docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers"): every ticket with
+/// its levels, time, fee, coins and state (live, live under a statement, dead), the count of offered sides apart, and
+/// every side whose time is a lock; written at each reading, beside the objects' files.
+pub(crate) const LISTING: &str = "listing.json";
+
+/// What an object is called in the Indexer's lines: a ticket of the exit (an offer note to the exit's mark,
+/// docs/DESIGN-EXIT-ONE.md 2.1) apart from an offered side.
+fn kind_said(o: &BilateralObj) -> &'static str {
+    match o {
+        BilateralObj::Offer(n) if ExitNote::of_offer(n).is_some() => "ticket of the exit",
+        o => o.kind(),
+    }
 }
 
 /// The copies and the anchors as the list shows them, in their files (`DIR/scripts/`, the folder).
@@ -749,17 +837,41 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
     for l in f.unknown() {
         println!("an order of terms not known here (not on `book`, and `buy` and `sell` pass it over): {l}");
     }
+    // (docs/DESIGN-EXIT-ONE.md 4.3, "As built, the exit's leftovers": a ticket told from an offered side, live or dead by
+    // its side's bytes; review IR12-1, point 3: a side's time past what a statement of the present writes, a lock.)
+    let (lines, listed, live, dead) = tickets_said(&f);
+    for l in &lines {
+        println!("{l}");
+    }
+    let mut locked = 0;
+    let mut locks: Vec<Value> = vec![];
+    for (p, l) in &f.items {
+        let x = match &l.obj {
+            BilateralObj::Position(x) => x,
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Position(e)) => &e.x,
+            _ => continue,
+        };
+        for (side, line) in crate::exit_cmds::locks_of(x, Some(daa as i64)) {
+            println!("{}: {line}", p.display());
+            locks.push(json!({"file": p.file_name().map(|x| x.to_string_lossy().into_owned()), "side": if side == kpf_protocol::cross::SIDE_A { "A" } else { "B" }, "time": x.time_of(side), "line": line}));
+            locked += 1;
+        }
+    }
+    // (The listing the web page's panel reads, written each reading: the tickets told apart, and the locks.)
+    write_json(&f.dir.join(LISTING), &json!({"format": "kpf-registry-listing/1", "daa": daa, "offered_sides": f.items.iter().filter(|(_, l)| l.obj.kind() == "offered side").count() - listed.len(), "tickets": listed, "locks": locks}))?;
     let count = |k: &str| f.items.iter().filter(|(_, l)| l.obj.kind() == k).count();
     let landed: Vec<Option<u64>> = f.items.iter().map(|(_, l)| l.f.daa).collect();
     let owing = if owes.keep.is_empty() { "it owes nothing".to_string() } else { format!("it OWES {} (said above: read on, `registry sync` again in a moment; a loop that keeps it reads on in a round soon)", owes.keep.len()) };
     println!(
-        "{}: the bilateral registry's folder: {} position(s), {} order(s), {} statement(s), {} disputed, {} offered side(s), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); {}; {} copies of the library's scripts (in {}); {owing}",
+        "{}: the bilateral registry's folder: {} position(s){}, {} order(s), {} statement(s), {} disputed, {} offered side(s), {} ticket(s) of the exit ({live} live, {dead} dead), {} anchor(s); of a reserve on either side {} reserve(s), {} order(s), {} position(s), {} statement(s), {} note(s); {}; {} copies of the library's scripts (in {}); {owing}",
         f.dir.display(),
         count("bilateral position"),
+        if locked > 0 { format!(" ({locked} side(s) LOCKED, said above)") } else { String::new() },
         count("bilateral order"),
         count("bilateral statement"),
         count("disputed bilateral statement"),
-        count("offered side"),
+        count("offered side") - live - dead,
+        live + dead,
         count("bilateral anchor"),
         count("either reserve"),
         count("either order"),

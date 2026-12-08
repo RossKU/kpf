@@ -85,9 +85,10 @@ The book
                    alone: it is held to the market's terms, in each book the market names (no fee, and its fee
                    books), at the dispute periods and bond rates the folder knows (600 and 1,000 too), and one of
                    terms not known here is said beside the book
-  show             --object FILE [--prices FILE] [--position FILE]   what a position, a reserve, an order, an offered
-                   side, a note, a ticket of the exit or a statement says, of every kind (read from the file); of a
-                   ticket with --position, whether it is live on that position
+  show             --object FILE [--prices FILE] [--position FILE] [--daa NOW]   what a position, a reserve, an order,
+                   an offered side, a note, a ticket of the exit or a statement says, of every kind (read from the
+                   file); of a ticket with --position, whether it is live on that position; of a position with --daa,
+                   a side's time later than a statement of the present writes said as a LOCK
   statement kill   --statement FILE [--tx FILE] [--daa DAA] [--force]   a statement sent that has not landed by its
                    time and max delay: a coin of its funding spent back to the funder, so that nobody lands it late
                    (void against its stater); refused before that time unless --force
@@ -127,7 +128,9 @@ The registry (the library of the live forms and its registry: `library create --
                    read: what landed after the reading and an object spent whose spender is not read yet are owed
                    (OWED lines; read on), never put aside; an object goes to DIR/gone only where its spender is older
                    than the chain read (an ALARM line). The count says how many objects are settled (100 DAA deep)
-                   and what is owed
+                   and what is owed. Each ticket of the exit is told from an offered side (a TICKET line: its levels,
+                   time, fee and coins, live, live under a statement or dead by its side's bytes), a side's time later
+                   than a statement of the present writes is said as a LOCK, and both are kept in DIR/listing.json
 
 The committee (signs a price only where a statement is disputed; a quorum of 67 % of the stake makes a price)
   committee create [--epoch-daa N] [--unbonding-daa N] [--min-member-stake KAS] [--quorum-bps N] [--min-total KAS]

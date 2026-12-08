@@ -106,7 +106,7 @@ const WALKED_FIRST: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 9] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle"];
+const JOBS: [&str; 10] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -379,8 +379,8 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
-        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take", "settle"].contains(j)) {
-            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off, takes a reserve's order or marks (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16), so --jobs {j} is not its"));
+        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take", "settle", "close-both"].contains(j)) {
+            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off, takes a reserve's order, marks or signs a close by both (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16), so --jobs {j} is not its"));
         }
         if a.has("reoffer") || a.has("withdraw-surplus") {
             return Err("REFUSED: a delegate (--watch-for) holds no key of the participant's: --reoffer and a withdrawal of the surplus are the participant's own loop's (--keys)".into());
@@ -2233,6 +2233,26 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             alarms.push(format!("the exit's tickets were not kept: {x}"));
         }
     }
+    // ---- 8c: the counterparty's close by both (job close-both, the participant's own loop; docs/DESIGN-EXIT-ONE.md
+    // 2.8, "As built, the exit's leftovers").
+    if w.jobs.contains(&"close-both") {
+        if let Err(x) = close_both(w, node, &all, now) {
+            alarms.push(format!("a close by both was not signed: {x}"));
+        }
+    }
+    // (Review IR12-1, point 3: a side's time past what a statement of the present writes is a lock, said every round.)
+    for en in &all {
+        let x = match &en.l.obj {
+            BilateralObj::Position(x) => x,
+            BilateralObj::Either(EitherObj::Position(p)) => &p.x,
+            _ => continue,
+        };
+        if is_watched(w, &en.l.obj) {
+            for (_, l) in crate::exit_cmds::locks_of(x, Some(now)) {
+                alarms.push(format!("{}: {l}", en.path));
+            }
+        }
+    }
     // (The coins as listed, for a round that does not list them again, where this one sent nothing: a coin taken for a
     // send that failed is unspent; none where it sent something.)
     *w.pool.borrow_mut() = (submitted() == sent_before).then_some(listed);
@@ -3144,6 +3164,261 @@ fn staked_on_exits(w: &Watch, all: &[Entry]) -> i64 {
         .filter(|(on, st)| st.kind == kpf_protocol::bilateral::KIND_POSITION_CLOSE && st.stater_key == w.funder && on.key_of(SIDE_A) != Some(w.funder) && on.key_of(SIDE_B) != Some(w.funder))
         .map(|(_, st)| st.bond)
         .sum()
+}
+
+// ---------------------------------------------------------------- the counterparty's close by both
+
+/// The least pay toward the loop's participant a close by both must bring for the job close-both to sign it, beyond
+/// its due at its own reading: basis points of the notional at that reading (`--pay-bps`; the tool proposes 5).
+const CLOSE_BOTH_BPS_DEFAULT: i64 = 5;
+/// The carriers the job reads from the chain a round at the most, the newest first (each a chain block and the blocks
+/// it merged).
+const ASK_READS_MAX: usize = 2;
+/// Where the job keeps the carriers it read, in the loop's folder.
+const ASKS_READ: &str = "close-both-read.json";
+
+/// The job close-both (docs/DESIGN-EXIT-ONE.md 2.8, "As built, the exit's leftovers"): of each position where a key of
+/// the participant's holds one side (the loop holding it) and the other side is another's, the latest partial close by
+/// both that other side's tool wrote (`position exit --ask-counterparty`) is signed and landed where it pays the
+/// participant at least its due at the loop's own reading and `--pay-bps` of the notional more, and never where a
+/// reserve would owe a gain at that reading (`KpfBiCloseBothBehind` 7-12). The partials are read from the chain (with a
+/// node: the carrier's payload, `asks_read`) into the folder, and from the folder's files. A partial whose coin a later
+/// one's carrier spent is dead (review IR12-7) and is not signed.
+fn close_both(w: &Watch, node: &mut N, all: &[Entry], now: i64) -> R<()> {
+    use crate::exit_cmds::{self as xc, Pos};
+    let mine = |k: &[u8; 32]| w.me.contains(k) && w.keys.has(k);
+    let positions: Vec<(&Entry, Pos, i64)> = all
+        .iter()
+        .filter_map(|en| {
+            let p = xc::pos_of(&en.l.obj)?;
+            let x = p.x();
+            let side = if mine(&x.a_key) && !w.me.contains(&x.b_key) {
+                SIDE_A
+            } else if mine(&x.b_key) && !w.me.contains(&x.a_key) {
+                SIDE_B
+            } else {
+                return None;
+            };
+            Some((en, p, side))
+        })
+        .collect();
+    if positions.is_empty() {
+        return Ok(());
+    }
+    let mut failed: Vec<String> = vec![];
+    if let Some(n) = node.as_mut() {
+        let users: Vec<([u8; 32], [u8; 32])> = positions.iter().filter_map(|(_, p, s)| Some((p.x().key_of(3 - s)?, p.hash()))).collect();
+        if let Err(x) = asks_read(&w.dir, w.net, n, &w.me, &users) {
+            failed.push(format!("the carriers were not read from the chain: {x}"));
+        }
+    }
+    let files = asks_in(&w.dir);
+    let pay_bps = int_or(&w.a, "pay-bps", CLOSE_BOTH_BPS_DEFAULT)?;
+    for (en, pos, me) in &positions {
+        let ph = to_hex(&pos.hash());
+        let of: Vec<&(String, Value)> = files.iter().filter(|(_, v)| v["position"].as_str() == Some(ph.as_str())).collect();
+        if of.is_empty() {
+            continue;
+        }
+        // (Review IR12-7: a partial whose coin a later partial's carrier spent is dead; the latest is the one whose coin
+        // no carrier spent, and, of several, the one whose next coin funds no other.)
+        let op_of = |c: &Value| Some((c.get("txid")?.as_str()?.to_string(), c.get("index")?.as_u64()?));
+        let spent: HashSet<(String, u64)> = of.iter().flat_map(|(_, v)| v["carrier_spends"].as_array().cloned().unwrap_or_default()).filter_map(|c| op_of(&c)).collect();
+        let (live, dead): (Vec<&&(String, Value)>, Vec<&&(String, Value)>) = of.iter().partition(|(_, v)| op_of(&v["coin"]).is_some_and(|c| !spent.contains(&c)));
+        for (p, _) in &dead {
+            println!("close-both: the partial {p} of {} is dead: its coin was spent by the carrier of a later one (review IR12-7); not signed, moved to spent/", en.path);
+            if let Some(name) = Path::new(p).file_name() {
+                let _ = std::fs::rename(p, w.dir.join("spent").join(name));
+            }
+        }
+        let coins: HashSet<(String, u64)> = live.iter().filter_map(|(_, v)| op_of(&v["coin"])).collect();
+        let Some((path, v)) = live.iter().rev().find(|(_, v)| !op_of(&v["next"]).is_some_and(|n| coins.contains(&n))).or(live.last()).map(|x| (&x.0, &x.1)) else { continue };
+        match ask_judged(w, en, pos, *me, v, pay_bps, now) {
+            Err(why) => println!("close-both: the partial {path} of {} is NOT signed: {why}", en.path),
+            Ok(said) => {
+                println!("close-both: the partial {path} of {}: {said}: signed last (`key sign`, sent with --submit)", en.path);
+                let mut b = w.a.with_only(&["node", "network", "submit", "out-dir", "no-save"]);
+                b.command = "key sign".into();
+                b.set("tx", path);
+                for k in w.a.all("key") {
+                    b.add("key", k);
+                }
+                if let Some(f) = w.a.get("funder").filter(|f| Path::new(f).is_file()) {
+                    b.add("key", f);
+                }
+                b.set("lib", &to_hex(&en.l.lib));
+                b.set("lib-unchecked", "");
+                if node.is_none() {
+                    b.set("inputs-unchecked", "");
+                }
+                if let Err(x) = crate::bilateral_cmds::cosign_cmd(&b) {
+                    failed.push(format!("the close by both of {path} was not landed: {x}"));
+                }
+            }
+        }
+    }
+    if failed.is_empty() {
+        Ok(())
+    } else {
+        Err(failed.join("; "))
+    }
+}
+
+/// The partials of the folder `dir`: files of a partly signed bilateral transaction that name the position they close.
+fn asks_in(dir: &Path) -> Vec<(String, Value)> {
+    let Ok(rd) = std::fs::read_dir(dir) else { return vec![] };
+    let mut v: Vec<(String, Value)> = rd
+        .flatten()
+        .map(|f| f.path())
+        .filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("exit-ask-") && n.ends_with(".json")))
+        .filter_map(|p| read_json(&p.display().to_string()).ok().map(|v| (p.display().to_string(), v)))
+        .filter(|(_, v)| v["format"].as_str() == Some(crate::bilateral_cmds::BILATERAL_PARTIAL) && v["position"].is_string())
+        .collect();
+    v.sort_by(|a, b| a.0.cmp(&b.0));
+    v
+}
+
+/// Whether the partial `v` is within the participant's terms on the position of `en` (its side `me`): it spends the
+/// position as the folder holds it, waits for no key but the participant's, and pays it at least its due at the loop's
+/// newest reading of each leg's market and `pay_bps` of the notional more; on the 249 form, at that reading no reserve
+/// owes a gain. `Ok`: what it pays, said; `Err`: why not.
+fn ask_judged(w: &Watch, en: &Entry, pos: &crate::exit_cmds::Pos, me: i64, v: &Value, pay_bps: i64, now: i64) -> Result<String, String> {
+    use crate::exit_cmds::Pos;
+    let x = pos.x();
+    let key = x.key_of(me).ok_or("a side")?;
+    let part: kpf_protocol::oracle_build::OPartial = serde_json::from_value(v["partial"].clone()).map_err(|e| format!("not read: {e}"))?;
+    // (What the participant's key signs is bounded before anything is judged: `key sign` signs every open plain input
+    // and every open signature of its key over the whole transaction. A close by both is funded by the user alone, so
+    // the participant signs no coin; its key signs inside one copy of the close's script, which spends this position
+    // and nothing else of the registry. Anything else could pay the participant out of its own coins, or close another
+    // of its positions with the user, its payouts counted against this one's due.)
+    if !part.open.is_empty() {
+        return Err("it asks your key to sign a plain coin: a close by both is funded by the user alone, and your key signs no coin of yours in it".into());
+    }
+    if part.tx.inputs.len() != part.entries.len() {
+        return Err("its inputs and their entries do not match".into());
+    }
+    let user = x.key_of(3 - me).ok_or("a side")?;
+    let script = match pos {
+        Pos::Two(_) => "KpfBiCloseBoth",
+        Pos::Either(p) => p.named("KpfBiCloseBothBehind"),
+    };
+    let script_spk = tb::bilateral_script_spk(script).map_err(|e| e.to_string())?;
+    let (mut at_position, mut copies) = (vec![], vec![]);
+    for (i, (inp, en_i)) in part.tx.inputs.iter().zip(&part.entries).enumerate() {
+        if inp.previous_outpoint == en.l.f.op {
+            at_position.push(i);
+        } else if en_i.script_public_key == script_spk && en_i.covenant_id.map(|c| c.as_bytes()) == Some(en.l.lib) {
+            copies.push(i);
+        } else if kpf_protocol::tx::p2pk_key(&en_i.script_public_key) == Some(user) && en_i.covenant_id.is_none() {
+            // (The user's coins: its funding.)
+        } else {
+            return Err(format!("its input {i} is neither this position, a copy of {script}, nor a coin of the user's: a close by both spends nothing else"));
+        }
+    }
+    if at_position.is_empty() {
+        return Err("it spends the position as it stood before, not as it stands now (dead)".into());
+    }
+    if copies.len() != 1 {
+        return Err(format!("it spends {} copies of {script}: a close by both of one position runs one", copies.len()));
+    }
+    if part.open_sigs.is_empty() || part.open_sigs.iter().any(|(i, _, k)| *i != copies[0] || *k != key) {
+        return Err(format!("it waits for a signature other than your key's inside its one copy of {script}"));
+    }
+    let mut prices = vec![];
+    let mut t0 = i64::MAX;
+    for l in &x.legs {
+        let Some((t, p, _)) = newest(w, &l.market) else { return Err(format!("no reading of the market {} (--feed-log MARKET=FILE)", &to_hex(&l.market)[..16])) };
+        if now - t > x.t.late_daa {
+            return Err(format!("the newest reading of the market {} is of DAA {t}, older than the max delay at DAA {now}", &to_hex(&l.market)[..16]));
+        }
+        prices.push(p.clamp(1, l.price_max));
+        t0 = t0.min(t);
+    }
+    let notional: i128 = x.legs.iter().zip(&prices).map(|(g, p)| g.size as i128 * *p as i128 / g.scale.max(1) as i128).sum();
+    let terms = (notional * pay_bps as i128 / kpf_protocol::state::BPS as i128) as i64;
+    let spk = kpf_protocol::tx::p2pk_spk(&key);
+    let to_key: i64 = part.tx.outputs.iter().filter(|o| o.script_public_key == spk && o.covenant.is_none()).map(|o| o.value as i64).sum();
+    let (due, paid) = match pos {
+        Pos::Two(x) => (kpf_protocol::bilateral::due_at_t(x, me, &prices, t0), to_key),
+        Pos::Either(p) => {
+            let end = p.both_at_prices(&prices, t0, en.l.f.amount as i64).map_err(|e| e.to_string())?;
+            if end.note.asked != 0 {
+                return Err(format!("at your reading the reserve behind side {} would owe {} KAS: a close by both asks a reserve nothing (KpfBiCloseBothBehind 7-12); a close by a statement serves it", side_word(end.note.side), fmt_kas(end.note.asked as i128)));
+            }
+            let mut due = end.due.filter(|(k, _)| *k == key).map(|(_, d)| d).unwrap_or(0);
+            let mut paid = to_key;
+            if end.note.side == me {
+                due += end.note_value;
+                let note = p.closed_both(me, 0).map_err(|e| e.to_string())?;
+                let obj = BilateralObj::Either(EitherObj::Note { n: note, legs: p.x.legs.clone(), fees: p.x.fees.clone() });
+                let nspk = kpf_protocol::thin_build::hash_spk(&en.l.lib, &obj.hash());
+                paid += part.tx.outputs.iter().filter(|o| o.script_public_key == nspk).map(|o| o.value as i64).sum::<i64>();
+            }
+            (due, paid)
+        }
+    };
+    let said = format!("it pays you {} KAS; at your reading ({} KAS, DAA {t0}) your due is {} KAS and your terms {pay_bps} basis points of the notional more ({} KAS)", fmt_kas(paid as i128), prices.iter().map(|p| fmt_kas(*p as i128)).collect::<Vec<_>>().join(", "), fmt_kas(due as i128), fmt_kas(terms as i128));
+    if paid < due + terms {
+        return Err(format!("{said}: below your terms (--pay-bps)"));
+    }
+    Ok(said)
+}
+
+/// With a node: the carriers of the users facing the participant read from the chain (docs/DESIGN-EXIT-ONE.md, "As
+/// built, the exit's leftovers"). The users' coins are listed (one request: `users` are each position's other key and
+/// the position's hash); a coin of a transaction the chain read accepted and the job has not read is followed to that
+/// transaction (its accepting chain block, then the blocks that block merged), at most `ASK_READS_MAX` a round, the
+/// newest first; a payload that is a partial of one of these positions for a key of `me` is written to the folder as a
+/// partial's file. Returns how many were written.
+pub(crate) fn asks_read<T: crate::node::Transport>(dir: &Path, net: Network, n: &mut crate::node::Node<T>, me: &[[u8; 32]], users: &[([u8; 32], [u8; 32])]) -> R<usize> {
+    let Some(st) = Store::open(&dir.join(CURSOR)) else { return Ok(0) };
+    let map = st.map();
+    let mut addrs: Vec<String> = users.iter().map(|(k, _)| p2pk_address(k, net)).collect();
+    addrs.sort();
+    addrs.dedup();
+    if addrs.is_empty() {
+        return Ok(0);
+    }
+    let list = n.utxos(&addrs)?;
+    let kept = dir.join(ASKS_READ);
+    let mut read: Vec<String> = read_json(&kept.display().to_string()).ok().and_then(|v| v.get("read").and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(String::from)).collect())).unwrap_or_default();
+    let mut new: Vec<(u64, String)> = list.iter().map(|u| (u.daa, u.op.transaction_id.to_string())).filter(|(_, id)| map.contains_key(id) && !read.contains(id)).collect();
+    new.sort_by(|a, b| b.cmp(a));
+    new.dedup_by(|a, b| a.1 == b.1);
+    let mut wrote = 0;
+    for (_, id) in new.into_iter().take(ASK_READS_MAX) {
+        read.push(id.clone());
+        let Some(t) = fetch_accepted(n, &map, &id)? else { continue };
+        let Some(note) = kpf_protocol::exit::AskNote::of_payload(&t.tx.payload) else { continue };
+        if !me.contains(&note.counterparty) || !users.iter().any(|(k, h)| *h == note.position && note.part.entries.iter().any(|e| kpf_protocol::tx::p2pk_key(&e.script_public_key) == Some(*k))) {
+            continue;
+        }
+        let v = crate::exit_cmds::ask_file_of(&note, &t.tx, net)?;
+        let pid = &to_hex(&note.position)[..16];
+        let f = dir.join(crate::exit_cmds::ask_file_name(pid, &id));
+        write_json(&f, &v)?;
+        println!("close-both: a partial read from the chain, carried by {id}: {}", f.display());
+        wrote += 1;
+    }
+    let keep = read.len().saturating_sub(1_000);
+    write_json(&kept, &json!({"format": "kpf-close-both-read/1", "read": read[keep..]}))?;
+    Ok(wrote)
+}
+
+/// The transaction `want` that a chain block of the store's map accepted: fetched from the blocks that block merged.
+fn fetch_accepted<T: crate::node::Transport>(n: &mut crate::node::Node<T>, map: &HashMap<String, (usize, String)>, want: &str) -> R<Option<ChainTx>> {
+    let Some((_, acc)) = map.get(want) else { return Ok(None) };
+    let (b, _) = n.block(acc, false)?;
+    let daa = b.get("header").and_then(|h| h.get("daaScore")).and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).ok_or("a chain block without its DAA score")?;
+    let list = |key: &str| b.get("verboseData").and_then(|v| v.get(key)).and_then(Value::as_array).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect::<Vec<_>>()).unwrap_or_default();
+    for h in [list("mergeSetBluesHashes"), list("mergeSetRedsHashes")].concat() {
+        let (m, _) = n.block(&h, true)?;
+        if let Some(t) = m.get("transactions").and_then(Value::as_array).and_then(|ts| ts.iter().find(|t| t.get("verboseData").and_then(|v| v.get("transactionId")).and_then(Value::as_str) == Some(want))) {
+            return chain_tx(t, daa).map(Some);
+        }
+    }
+    Ok(None)
 }
 
 fn set_script(w: &Watch, b: &mut Args, name: &str) {
@@ -4633,5 +4908,52 @@ mod tests {
         assert!(made.iter().any(|(i, o)| *i == 0 && matches!(o, BilateralObj::Statement { st: s, .. } if *s == st && s.held == p_on.value as i64)), "the statement, holding the position's coins alone: {made:?}");
         assert!(made.iter().any(|(i, o)| *i == 2 && *o == BilateralObj::Offer(n.offer())), "the ticket again at output 2: {made:?}");
         assert_eq!(sg.tx.outputs[2].value, n_on.value, "its coins as they were");
+    }
+
+    /// The exit's leftovers (docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers"): a partial close by both carried
+    /// on chain. The user's coin listed at the node names its carrier, which the chain block `c3` accepted; the job reads
+    /// it from the block `c3` merged and writes the partial it carries to the folder, with the coin its carrier wrote and
+    /// the ones it spent. A carrier read once is not read again; one for another key or another position is not written.
+    #[test]
+    fn a_carrier_is_read_from_the_chain_into_the_folder() {
+        use kaspa_consensus_core::tx::UtxoEntry;
+        use kpf_protocol::exit::AskNote;
+        use kpf_protocol::oracle_build::OPartial;
+        let dir = tmp("carrier");
+        let (a, b, c) = (xk(&kp(1)), xk(&kp(2)), xk(&kp(3)));
+        let position = [0x77u8; 32];
+        let mk = |counterparty: [u8; 32], pos: [u8; 32], spends: u32| -> Transaction {
+            let ptx = Transaction::new(kpf_protocol::tx::TX_VERSION, vec![TransactionInput::new_with_compute_budget(op(1), vec![], 0, 0)], vec![TransactionOutput { value: KAS as u64, script_public_key: kpf_protocol::tx::p2pk_spk(&counterparty), covenant: None }], 0, SUBNETWORK_ID_NATIVE, 0, vec![]);
+            let part = OPartial { tx: ptx, entries: vec![UtxoEntry::new(2 * KAS as u64, kpf_protocol::tx::p2pk_spk(&a), 6_000, false, None)], open: vec![(0, counterparty)], input_labels: vec![String::new()], output_labels: vec![String::new()], created: vec![], open_sigs: vec![] };
+            let note = AskNote { lib: [0x5a; 32], position: pos, counterparty, states: vec![vec![1, 2, 3]], part };
+            Transaction::new(kpf_protocol::tx::TX_VERSION, vec![TransactionInput::new_with_compute_budget(op(spends), vec![], 0, 0)], vec![TransactionOutput { value: KAS as u64, script_public_key: kpf_protocol::tx::p2pk_spk(&a), covenant: None }], 0, SUBNETWORK_ID_NATIVE, 0, note.payload().expect("a payload"))
+        };
+        let (good, other_key, other_pos) = (mk(b, position, 2), mk(c, position, 3), mk(b, [0x78; 32], 4));
+        let mut blocks = HashMap::new();
+        accepting(&mut blocks, "c3", "m3", 7_000, &[&good, &other_key, &other_pos]);
+        let entries: Vec<Value> = [&good, &other_key, &other_pos].iter().map(|t| json!({ "outpoint": { "transactionId": t.id().to_string(), "index": 0 }, "utxoEntry": { "amount": KAS, "blockDaaScore": 7_000, "scriptPublicKey": kpf_protocol::tx::spk_hex(&kpf_protocol::tx::p2pk_spk(&a)) } })).collect();
+        let mut node = crate::node::Node::new(ChainNode { utxos: json!({ "entries": entries }), dag: json!({ "network": "testnet-10", "virtualDaaScore": 7_100, "sink": "c3" }), chain: [("c1".to_string(), answer(&[("c3", ids_of(&[&good, &other_key, &other_pos]))], &[]))].into_iter().collect(), blocks });
+        write_json(&dir.join(CURSOR), &json!({ "format": "kpf-watch-cursor/1", "hash": "c1" })).expect("a cursor");
+        let mut st = Store::open(&dir.join(CURSOR)).expect("the store");
+        let mut stood = HashSet::new();
+        let r = follow::read(&mut node, &mut st, &dir, &follow::ROUND, &mut stood, 7_100);
+        assert!(r.reached, "the chain read to c3");
+        st.save().expect("saved");
+        // (Two a round at the most, the newest first: the three carriers take two rounds.)
+        let mut wrote = 0;
+        for _ in 0..2 {
+            wrote += asks_read(&dir, Network::Testnet10, &mut node, &[b], &[(a, position)]).expect("read");
+        }
+        assert_eq!(wrote, 1, "the carrier of B's position alone is written");
+        let files: Vec<PathBuf> = std::fs::read_dir(&dir).expect("the folder").flatten().map(|f| f.path()).filter(|p| p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with("exit-ask-"))).collect();
+        assert_eq!(files.len(), 1, "{files:?}");
+        let v = read_json(&files[0].display().to_string()).expect("the partial's file");
+        assert_eq!(v["format"], crate::bilateral_cmds::BILATERAL_PARTIAL);
+        assert_eq!((v["carrier"].as_str(), v["position"].as_str(), v["counterparty"].as_str()), (Some(good.id().to_string().as_str()), Some(to_hex(&position).as_str()), Some(to_hex(&b).as_str())));
+        assert_eq!(v["coin"]["txid"].as_str(), Some(op(1).transaction_id.to_string().as_str()), "the partial's coin, A's");
+        assert_eq!(v["next"]["txid"].as_str(), Some(good.id().to_string().as_str()), "the coin its carrier wrote");
+        assert_eq!(v["carrier_spends"][0]["txid"].as_str(), Some(op(2).transaction_id.to_string().as_str()), "what its carrier spent");
+        assert_eq!(asks_read(&dir, Network::Testnet10, &mut node, &[b], &[(a, position)]).expect("read"), 0, "nothing read again");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
