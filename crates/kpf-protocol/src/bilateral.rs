@@ -1117,6 +1117,45 @@ pub fn cut_scaled(c: i64, n: i64, u: i64) -> i64 {
     (c / nk) * mk + ((c % nk) * mk + nk - 1) / nk
 }
 
+/// What a part of `u` of `n` units pays the side that did not part, its margin `m` in the position (docs/DESIGN-PORTS-LIVE.md,
+/// "As built, the corrections of review IR19", IR19-2): its margin on the cut units, `m - cut_scaled(m, n, u)` (it keeps
+/// the margin it had a unit, rounded up toward it), to its key at the apply where that is a payment (`PAY_MIN`), else
+/// nothing (it stays in its margin). So the bond of the stater's next statement, which the part scaled with the leg,
+/// stakes against the margin it did before the part, and nothing of the side's own is stated.
+pub fn part_paid(m: i64, n: i64, u: i64) -> i64 {
+    part_paid_within(m, n, u, i64::MAX)
+}
+
+/// `part_paid` no more than `room`: on the 183 form, what the position's margins hold after the part less a note's least
+/// (`KpfBiState` holds the position as it goes on to `NOTE_MIN` at the least).
+pub fn part_paid_within(m: i64, n: i64, u: i64, room: i64) -> i64 {
+    if m <= 0 || u <= 0 || u >= n {
+        return 0;
+    }
+    let f = (m - cut_scaled(m, n, u)).min(room);
+    if f >= PAY_MIN {
+        f
+    } else {
+        0
+    }
+}
+
+/// The least a part's piece is (review IR19-3), as the least a mark of the 249 form settles (`either::SETTLE_LEAST`), of
+/// the piece: the tolerance's share of the leg, `u` at least `n g / 10,000`, and worth 0.2 KAS at the price stated,
+/// rounded down. `KpfBiState` and `KpfBiStateBehind` refuse a part below it.
+pub const PART_LEAST: i64 = 20_000_000;
+
+/// Why a part of `u` of the leg `l` at the price `x` is below the least (`None`: it is not), the tolerance `g_bps`.
+pub fn part_least_refusal(l: &XLeg, u: i64, x: i64, g_bps: i64) -> Option<&'static str> {
+    if (u as i128) * (BPS as i128) < (l.size as i128) * (g_bps as i128) {
+        return Some("a part cuts at least the tolerance's share of the leg (u at least n g / 10,000: review IR19-3)");
+    }
+    if l.scale <= 0 || x <= 0 || worth(u, x, l.scale) < PART_LEAST {
+        return Some("a part cuts a piece worth at least 0.2 KAS at the price it states (review IR19-3)");
+    }
+    None
+}
+
 /// The units a withdrawal cuts the position's one leg by: side B's units of what it says (`said`'s 108..116), where it
 /// names no leg; 0 where it cuts nothing (docs/DESIGN-PORTS-LIVE.md, 3.3). A part's `PosWithdraw` carries it as the
 /// leaving leg's units with no market (`leave = Some((Head::EMPTY, u))`, `skip` 0), so that `said` and `read` keep it.
@@ -1172,9 +1211,18 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
         b.b_counter_margin = cb;
         h = a.cut_chain(u, int8(&row[..8]));
     }
+    // (Review IR19-2: the other side's margin on the cut units, paid to its key, the last entry.)
+    let other = 3 - side;
+    let paid = if u != 0 { part_paid_within(b.margin_of(other), a.legs[0].size, u, b.a_margin + b.b_margin - NOTE_MIN) } else { 0 };
+    if other == SIDE_A {
+        b.a_margin -= paid;
+    } else {
+        b.b_margin -= paid;
+    }
     let next = blake2b(&[p33(&blake2b(&[a.terms(), p33(&h)].concat())), b.moving()].concat());
     let pay = if amount == 0 { vec![] } else { [vec![1u8], stater_key.to_vec(), sm8(amount).to_vec()].concat() };
-    Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?).to_vec(), pay].concat())
+    let pay_other = if paid == 0 { vec![] } else { [vec![1u8], a.key_of(other)?.to_vec(), sm8(paid).to_vec()].concat() };
+    Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?.checked_sub(paid)?).to_vec(), pay, pay_other].concat())
 }
 
 /// Each side's time a match writes (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): the later landing of its two orders (their inputs'
@@ -1289,6 +1337,9 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
         }
         if u != 0 {
             if let Some(why) = a.cut_refusal(u) {
+                return Some(why);
+            }
+            if let Some(why) = part_least_refusal(&a.legs[0], u, int8(&said[said.len() - 112..said.len() - 104]), a.t.g_bps) {
                 return Some(why);
             }
         }
@@ -1597,8 +1648,23 @@ impl Bilateral {
             b.legs[0].size -= u;
             b.a_counter_margin = ca;
             b.b_counter_margin = cb;
+            // (Review IR19-2: the other side's margin on the cut units leaves, paid to its key.)
+            let paid = part_paid_within(b.margin_of(3 - side), self.legs[0].size, u, b.a_margin + b.b_margin - NOTE_MIN);
+            if side == SIDE_A {
+                b.b_margin -= paid;
+            } else {
+                b.a_margin -= paid;
+            }
         }
         Some(b)
+    }
+
+    /// What a part of `u` units by `side` taking out `amount` with these rows pays the other side (`part_paid_within` of
+    /// its margin after the rows' gain, the position keeping a note's least; review IR19-2): nothing where `u` is none.
+    pub fn part_pays(&self, side: i64, amount: i64, u: i64, rows: &[Row]) -> i64 {
+        let Some(last) = rows.last().filter(|_| u != 0 && self.legs.len() == 1) else { return 0 };
+        let m = if side == SIDE_A { self.b_margin.saturating_sub(last.gain) } else { self.a_margin.saturating_add(last.gain) };
+        part_paid_within(m, self.legs[0].size, u, self.pot() - amount - NOTE_MIN)
     }
 
     /// The position once a withdrawal of `amount` by `side` with these rows is applied (`KpfBiAnswerWithdraw`'s arithmetic): the
@@ -1668,14 +1734,27 @@ impl Bilateral {
         // part, the cut leg's chain and the counter margins scaled; no second entry where the amount is nothing.
         let mut next = Bilateral { a_margin: am, b_margin: bm, ..self.clone() }.raised(3 - tk.side, self.stated_t0(tk.side));
         let mut g = last.h;
+        // (Review IR19-2: the other side's margin on the cut units, paid to its key after the amount.)
+        let other = 3 - tk.side;
+        let mut paid = 0;
         if u != 0 {
             (next.a_counter_margin, next.b_counter_margin) = self.cut_asks(u);
             g = self.cut_chain(u, last.a);
+            paid = part_paid_within(next.margin_of(other), self.legs[0].size, u, next.a_margin + next.b_margin - NOTE_MIN);
+            if other == SIDE_A {
+                next.a_margin -= paid;
+            } else {
+                next.b_margin -= paid;
+            }
         }
         let h = blake2b(&[p33(&blake2b(&[self.terms(), p33(&g)].concat())), next.moving()].concat());
-        let mut list = vec![Out { key: false, to: h, value: held - tk.amount }];
+        let mut list = vec![Out { key: false, to: h, value: held - tk.amount - paid }];
         if tk.amount != 0 {
             list.push(Out { key: true, to: *stater_key, value: tk.amount });
+        }
+        if paid != 0 {
+            let Some(ko) = self.key_of(other) else { return false };
+            list.push(Out { key: true, to: ko, value: paid });
         }
         Outs::of(&list).is_some_and(|o| o == *outs)
     }
@@ -1710,8 +1789,9 @@ impl Bilateral {
 
     /// What a part of `u` units freed of `side`'s margin on this position, the one after the part (its leg of `n - u`
     /// units): the margin less its share of what stays, `ceil(m (n - u) / n)`, so that the side keeps the margin it had a
-    /// unit (review IR16-2: the other side's loop withdraws it, so that the stater's next false close, whose bond the part
-    /// scaled, stakes against what it did before). Nothing where the position has not one leg or `u` is none.
+    /// unit. Review IR16-2 had the other side's loop withdraw it; since review IR19-2 the part pays it itself
+    /// (`part_paid`), so that on a position a part wrote this is nothing but what stayed below a payment. Nothing where
+    /// the position has not one leg or `u` is none.
     pub fn part_freed(&self, side: i64, u: i64) -> i64 {
         let Some(l) = self.legs.first().filter(|_| self.legs.len() == 1 && u > 0) else { return 0 };
         let m = if side == SIDE_A { self.a_margin } else { self.b_margin }.max(0) as i128;
@@ -1973,6 +2053,9 @@ impl Bilateral {
             if self.legs[0].dir != LONG && self.legs[0].dir != SHORT {
                 return no("a part cuts a futures leg");
             }
+            if let Some(why) = part_least_refusal(&self.legs[0], u, a[0], self.t.g_bps) {
+                return no(why);
+            }
         }
         let tk = PosWithdraw::of_cut(side, amount, self.trace_at(a, t0), u);
         let key = self.key_of(side).ok_or_else(|| Error::Invalid("a withdrawal is by side a (1) or b (2)".into()))?;
@@ -1981,10 +2064,15 @@ impl Bilateral {
         }
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
         let after = b.took_cut_at(side, amount, u, &tk.rows, t0).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
-        // (took_at raises the other side's time: D, docs/DESIGN-EXIT-ONE.md 2.2.)
-        let mut list = vec![Out { key: false, to: after.hash(), value: held - amount }];
+        // (took_at raises the other side's time: D, docs/DESIGN-EXIT-ONE.md 2.2. Review IR19-2: the other side's margin
+        // on the cut units paid to its key, the last entry.)
+        let paid = b.part_pays(side, amount, u, &tk.rows);
+        let mut list = vec![Out { key: false, to: after.hash(), value: held - amount - paid }];
         if amount != 0 || u == 0 {
             list.push(Out { key: true, to: key, value: amount });
+        }
+        if paid != 0 {
+            list.push(Out { key: true, to: self.key_of(3 - side).ok_or_else(|| Error::Invalid("the other side's key".into()))?, value: paid });
         }
         let outs = Outs::of(&list).ok_or_else(|| Error::Invalid("the withdrawal's outputs".into()))?;
         Ok((self.statement(KIND_POSITION_WITHDRAW, &tk, &outs, t0, held)?, tk))

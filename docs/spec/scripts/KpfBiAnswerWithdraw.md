@@ -78,3 +78,11 @@ anything is signed.
 
 **Sizes.** 2,894 bytes compiled (2,820 before; +74, of which the clamp of what it keeps whole is 35). The most stack a
 run asked: 121 of 244 (`auditP1_part.rs`, `auditIR16_part.rs`; 120 before).
+
+## The corrections of review IR19 (docs/DESIGN-PORTS-LIVE.md, "As built, the corrections of review IR19")
+
+**The outputs of a part** have the other side's margin scaled as `KpfBiState` scales it, and its rest `f` to its key,
+the last entry, where it is 0.1 KAS or more and the position keeps a note's least (review IR19-2). `f` is computed in the
+cut's block from the margins after the row's gain, the position's least taken against the pot less the amount.
+
+**Sizes.** 3,094 bytes compiled (2,894 before). The most stack a run asked: 122 (121 before) of 244.

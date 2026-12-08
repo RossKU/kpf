@@ -7,7 +7,7 @@
 //! the note an end writes (kind 33) and of its payer (`KpfResApplyLeftBilateral`). Every amount a script checks is
 //! computed here with the scripts' integer arithmetic, so that a test holds the two to each other.
 
-use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, HoldingFee, FEE_FLAG, FEE_TICK, FEE_TICKS_MAX, MARK, PAY_MIN, RATE_MAX};
+use crate::bilateral::{fee_leg_bytes, fee_leg_ok, part_least_refusal, part_paid, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, HoldingFee, FEE_FLAG, FEE_TICK, FEE_TICKS_MAX, MARK, PAY_MIN, RATE_MAX};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -975,12 +975,15 @@ pub fn kept(rs: &Reserve) -> Option<i64> {
 /// `KpfResWithdrawBilateral`: the owner of a reserve of this form takes `amount` of what it holds, at once and by no
 /// statement, while it owes nothing; while it backs legs it keeps what `kept` says. A reserve of this form takes no
 /// statement (its dispute period is nothing). What claims owe it (`owed_to`) is not read: no gain of it is counted
-/// (review IR1-1). It keeps its floors too (rebuild D): `held - amount >= max(keep, F)`.
+/// (review IR1-1). It keeps its floors too (rebuild D): `held - amount >= max(keep, F)`; where no row keeps a unit it
+/// keeps nothing of its basis (review IR19-4).
 pub fn withdrawn(rs: &Reserve, amount: i64) -> Result<Reserve> {
     if rs.dispute_period != 0 || rs.owed != 0 || rs.called != 0 || rs.dgross != 0 {
         return no("a reserve of a bilateral registry is withdrawn from while it owes nothing and is not called (apply its claims first)");
     }
-    let keep = kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))?;
+    // (Review IR19-4: where no row keeps a unit, owing nothing, its basis is the sompi a short leg's notional rounded up
+    // left there, which nobody is owed: it keeps nothing of it.)
+    let keep = if rs.gross_sum() == 0 { 0 } else { kept(rs).ok_or_else(|| Error::Invalid("the reserve's rows are beyond what is counted".into()))? };
     if amount <= 0 || amount > rs.held || rs.held - amount < keep {
         return no(format!("the amount is above nothing, and the reserve keeps after it the most each leg's other side can gain (a leg it is short at its market's limit) and thirty days of every fee it pays ({keep} sompi): no gain of its own is counted (review T39)"));
     }
@@ -1971,6 +1974,10 @@ pub struct Marked {
     /// The units a part cuts the one leg by (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"): 0 for
     /// a mark that cuts nothing.
     pub cut: i64,
+    /// What a part by the side behind pays the side in the position, its margin on the cut units, to its key after the
+    /// position (`bilateral::part_paid`; docs/DESIGN-PORTS-LIVE.md, "As built, the corrections of review IR19", IR19-2):
+    /// nothing otherwise.
+    pub paid: i64,
 }
 
 /// What `KpfBiApplyWithdrawBehind.apply` writes of a mark that stood: applied (`whole`), or the position given back.
@@ -2050,7 +2057,8 @@ impl Either {
 
     /// `mark_next` of a part of `u` units (0: none; docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"):
     /// the leg goes on with `n - u` units at the row's price (a fee leg's clock moved), both counter margins scaled to
-    /// `(n - u) / n` rounded up (`Bilateral::cut_asks`), the rest as the mark writes it.
+    /// `(n - u) / n` rounded up (`Bilateral::cut_asks`), the rest as the mark writes it; where the stater is behind and
+    /// the other side in the position, that side's margin on the cut units is paid to its key (review IR19-2).
     pub fn mark_next_cut(&self, side: i64, amount: i64, u: i64, rows: &[Row], held: i64) -> Option<Marked> {
         if !self.markable() || rows.len() != 1 || (u != 0 && self.part_refusal(u).is_some()) {
             return None;
@@ -2084,12 +2092,21 @@ impl Either {
         } else {
             next.x.b_margin = mp;
         }
+        let mut paid = 0;
         if u != 0 {
             next.x.legs[0].size -= u;
             (next.x.a_counter_margin, next.x.b_counter_margin) = self.x.cut_asks(u);
+            if side != p {
+                paid = part_paid(mp, self.x.legs[0].size, u);
+                if p == SIDE_A {
+                    next.x.a_margin -= paid;
+                } else {
+                    next.x.b_margin -= paid;
+                }
+            }
         }
-        let value = held.checked_add(moved)?.checked_sub(amount)?;
-        Some(Marked { next, value, behind: q, gain: gp, amount, cut: u })
+        let value = held.checked_add(moved)?.checked_sub(amount)?.checked_sub(paid)?;
+        Some(Marked { next, value, behind: q, gain: gp, amount, cut: u, paid })
     }
 
     /// A mark's one output (flag 3), as `KpfBiStateBehind` and `KpfBiAnswerWithdrawBehind` hash it: the position `m`
@@ -2099,7 +2116,9 @@ impl Either {
         // scripts build from the leg shown, not the row's second chain.)
         let cut = chain_fee(&m.next.x.legs, &m.next.x.fees);
         let to = blake2b(&[p33(&blake2b(&[self.x.terms(), p33(if m.cut != 0 { &cut } else { h })].concat())), m.next.moving()].concat());
-        Outs::mark_of(to, m.value)
+        // (Review IR19-2: a part of the side behind pays the side in the position its margin on the cut units.)
+        let pay = (m.paid != 0).then(|| (self.x.key_of(3 - m.behind).unwrap_or([0; 32]), m.paid));
+        Outs::mark_paying(to, m.value, pay)
     }
 
     /// `KpfBiStateBehind`'s refusals of a mark (kind 2) on this position (`None`: taken). Of steps 1 and 2
@@ -2129,7 +2148,7 @@ impl Either {
             return Some("a mark of several legs is not built (docs/DESIGN-MARK-LIVE.md, 3.8): a mark of one leg shows one row and names no leg");
         }
         if tk.cut() != 0 {
-            if let Some(why) = self.part_refusal(tk.cut()) {
+            if let Some(why) = self.part_refusal(tk.cut()).or_else(|| part_least_refusal(&self.x.legs[0], tk.cut(), tk.rows[0].a, self.x.t.g_bps)) {
                 return Some(why);
             }
         }

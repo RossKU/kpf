@@ -34,3 +34,7 @@ stands after it.
 
 **Sizes and stack.** 2,020 bytes (1,926 before rebuild D; 2,326 with `forgo` and the read of what claims owe it; 1,854
 before `back`); 50 of 244 (as before).
+
+**Review IR19-4.** Where no row keeps a unit (the ledger's sum of gross units nothing), it keeps nothing of the basis:
+owing nothing and not called, it then holds no claim's ask and no fee's bound, and the basis is the sompi a short leg's
+notional, rounded up as it leaves, left there, which nobody is owed. 2,024 bytes (2,020 before); its stack 50 of 244 (as before).

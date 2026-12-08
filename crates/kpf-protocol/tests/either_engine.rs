@@ -950,10 +950,11 @@ fn sizes_and_masses() {
     // KpfBiAnswerWithdrawBehind 2,504 to 2,589 (the raise).)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: the placement and the cancel are the 183 family's, KpfOrderPlace
     // and KpfOrderCancel; KpfResTakeLeg 3,612 and its fee twin 3,765 to 3,771; KpfOrderMatchBehind 4,173 and its fee
-    // twin 4,312 to 4,371; the fee's bound raised to 500 bp, 4,394; the corrections of review IR20, 4,530 (KpfResTakeLeg
-    // 3,771, its order shown in 99 bytes). Marks with both sides behind: KpfResSettleBilateral, and KpfBiStateBehind,
-    // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind as that change and parts on the 249 form left them.)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_530), ("KpfBiStateBehind", 3_994), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_139), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_115)];
+    // twin 4,312 to 4,371; the fee's bound raised to 500 bp, 4,394. Marks with both sides behind: KpfResSettleBilateral, and KpfBiStateBehind,
+    // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind as that change and parts on the 249 form left them; the
+    // corrections of review IR19: those three, 4,276, 3,281 and 6,163, and KpfResWithdrawBilateral 2,024. The
+    // corrections of review IR20: KpfOrderMatchBehind 4,530, KpfResTakeLeg 3,771 (its order shown in 99 bytes).)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_530), ("KpfBiStateBehind", 4_276), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_281), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_163)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1123,10 +1124,12 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // the 249 manifest (it was e8e6fec5; 9bcdae96 of marks alone, ef87f683 of one book alone, dc1f0c98 of the two). Merged
 // with parts on the 249 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)": KpfBiStateBehind,
 // KpfBiAnswerWithdrawBehind, KpfResSettleBilateral and KpfBiApplyWithdrawBehind; 8aa0108b of parts alone): 824d3b19.
-// The fee's bound raised to 500 bp a day (docs/DESIGN-ONE-BOOK.md, 14: KpfOrderMatchBehind). The corrections of review
-// IR20 (docs/DESIGN-ONE-BOOK.md, "As built, the corrections of review IR20": KpfOrderMatchBehind and KpfResTakeLeg, an
-// order's first landing and the price at the resting order's limit): it was 6a654763.)
-const EITHER_MANIFEST: &str = "bed9728caf8625bcdb4b4a370ffcea47eba3d415a7cf6ad3480a3325fd57ace7";
+// The fee's bound raised to 500 bp a day (docs/DESIGN-ONE-BOOK.md, 14: KpfOrderMatchBehind): it was 6a654763. The
+// corrections of review IR19 (KpfBiStateBehind, KpfBiAnswerWithdrawBehind, KpfBiApplyWithdrawBehind and
+// KpfResWithdrawBilateral; 8cc31cdb merged with the one book, 7c58355b of IR19 alone) and of review IR20
+// (docs/DESIGN-ONE-BOOK.md, "As built, the corrections of review IR20": KpfOrderMatchBehind and KpfResTakeLeg; bed9728c
+// of IR20 alone), merged.)
+const EITHER_MANIFEST: &str = "b6626945a534f1891ce433e4b3a0ec222b17c83fad90ff680275037f7903553a";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1140,15 +1143,16 @@ const EITHER_MANIFEST: &str = "bed9728caf8625bcdb4b4a370ffcea47eba3d415a7cf6ad34
 // (189fe861), the genesis (fae77526) and the registry (b9dfb9af) move again; the first 93, size and storage mass do not.
 // The fee's bound raised to 500 bp a day (KpfOrderPlace, KpfOrderMatch, KpfOrderMatchBehind) moves the first 93
 // (edc6e9cb), all 119 (9ccf6e55), the genesis (69d404f7) and the registry (e900d5b5); size and storage mass do not.
-// The corrections of review IR20 (KpfOrderPlace, KpfOrderCancel, KpfOrderMatch, KpfOrderMatchBehind, KpfResTakeLeg)
-// move the first 93 (a1d71d78), all 119 (51c8bf9d), the genesis (c181b0ba) and the registry (5eefe808); size and
-// storage mass do not.)
-const LIB_94: &str = "8d3d0bfb69ddad97c3f98786dfff57cea917dac9997c2cc60ab350bb3553f5ad";
-const LIB_124: &str = "576a1a32d30f4448a3f8b0f5b61a602e7986072c7d996709d8592a6b98633407";
-const LIB_GENESIS_BEFORE: &str = "cdf2207c1d9d37c6e040cf1f9fd4e78c0fedf7bdcd9bff5d8c109b0eaae288ec";
+// The corrections of review IR19 (KpfBiState, KpfBiAnswerWithdraw and four of the 249 form) and of review IR20
+// (KpfOrderPlace, KpfOrderCancel, KpfOrderMatch, KpfOrderMatchBehind, KpfResTakeLeg), merged, move the first 93
+// (a1d71d78; b76a43b6 of IR19, 8d3d0bfb of IR20), all 119 (51c8bf9d; 4b5b0082, 576a1a32), the genesis (c181b0ba;
+// d572072b, cdf2207c) and the registry (5eefe808; 24704b5e, b0b6c086); size and storage mass do not.)
+const LIB_94: &str = "b86dc19efaec7ec0124e60ab494bae891889884e4fc14639e3f1ecfa1378d897";
+const LIB_124: &str = "735fb354cad6ce8e6a4d7965d894acdc7dbaedce55320070a0b3db868b25109a";
+const LIB_GENESIS_BEFORE: &str = "9505198e186a8ed572f5f44343fd2f99e86a53da3ea803f4216c453a47e4b997";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "b0b6c08672c26b59377da7e46c42aeab110116a452cb7faac4ff7381366e3a93";
+const REGISTRY_GENESIS_BEFORE: &str = "686dfe4601b5b6d3631c6a80c2ae27de098d02bfccb03d6e30b43185143bdec6";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1163,14 +1167,16 @@ const REGISTRY_GENESIS_BEFORE: &str = "b0b6c08672c26b59377da7e46c42aeab110116a45
 // the 249 form, all 55 (25ce1025), the genesis (0020e131) and the registry (c5de453d) move again; the first 28, size and
 // storage mass do not. The fee's bound raised to 500 bp a day moves the first 28 (1134cca5), all 55 (ce2ab17e), the
 // genesis (ed9f7462) and the registry (f0a7c3fd); size and storage mass, at 11 KAS and at 6 KAS, do not. The
-// corrections of review IR20 (the five order scripts) move the first 28 (69e6ba0b), all 55 (4ef22869), the genesis
-// (28e299f3) and the registry (f8e6ee79); size and storage mass, at 11 KAS and at 6 KAS, do not.)
-const LIB_29: &str = "efdc5d42e5d69a817fc843aaef38e13e179b59f39695d301d5f8fe4f8bfc404c";
-const LIB_60: &str = "3c8a6bd6a25c311e0e8af07d4fd2bec5d193bffe7f96e15e4f0051c68a63621c";
-const LIB_GENESIS: &str = "593e36def35d2c1a0008c6979b63bc37fd3ff71975f49f9ce34fc9e577e7044b";
+// corrections of review IR19 (KpfBiState, KpfBiAnswerWithdraw and four of the 249 form) and of review IR20 (the five
+// order scripts), merged, move the first 28 (69e6ba0b; 32a85284 of IR19, efdc5d42 of IR20), all 55 (4ef22869; 2d6bee11,
+// 3c8a6bd6), the genesis (28e299f3; 99e42d5b, 593e36de) and the registry (f8e6ee79; bdcfac99, 122e67e6); size and
+// storage mass, at 11 KAS and at 6 KAS, do not.)
+const LIB_29: &str = "1439d972b4090bb233a03609697d02afd176c950b0b69c1ad1d1a992e92a8db8";
+const LIB_60: &str = "26618ea4e3d5be2466a48b9bf3dc327f9fc7e0dbf1e8365dd5aeca2434b1b7ae";
+const LIB_GENESIS: &str = "f80daec7df734f391ebc9a7f866c5276eb9b67c34b342d422afc92d4ccff651b";
 const LIB_GENESIS_SIZE: u64 = 5_834;
 const LIB_GENESIS_STORAGE: u64 = 232_706;
-const REGISTRY_GENESIS: &str = "122e67e6265e49a39b1466d59e42ef9484f5bc065f3b31e16a1e2cfeaddb774f";
+const REGISTRY_GENESIS: &str = "ee9f56ac2e412e0158cef708926da0718ceb5ee44b80d57aae45f8a57d8fb171";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
 
@@ -1189,8 +1195,9 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // it was 19ca2d98. With the corrections of review IR16, KpfBiAnswerWithdraw: it was 89f8928b. One book a market,
 // docs/DESIGN-ONE-BOOK.md: KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, and KpfOrderMatchHoldingFee retired: it was
 // d159e22c. The fee's bound raised to 500 bp a day, KpfOrderPlace and KpfOrderMatch: it was 5f1d52f8. The corrections
-// of review IR20, KpfOrderPlace, KpfOrderCancel and KpfOrderMatch: it was e787a2b8.)
-const BILATERAL_MANIFEST: &str = "2c48d6f2b63d960d5824e3ce0c2d840ec4ecf506bbd5792790c5249b05a71afc";
+// of review IR19 (KpfBiState and KpfBiAnswerWithdraw; ce4296bb merged with the one book, 322db3ea of IR19 alone) and of
+// review IR20 (KpfOrderPlace, KpfOrderCancel and KpfOrderMatch; 2c48d6f2 of IR20 alone), merged: it was e787a2b8.)
+const BILATERAL_MANIFEST: &str = "37d4a1a984b6f76f98e37426619bc49e31f37f047293e955ccc6b209d709cee0";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

@@ -257,10 +257,15 @@ units u at 108..116, not nothing. `KpfBiState` is shown the terms and the positi
 `blake2b(32 zero bytes + leg)` is the root, so the position has one leg of 111 bytes) and holds 0 < u < n, n the leg's
 size. The position after has the second chain `blake2b(32 zero bytes + leg[0..85] + (n - u) + leg[93..103] + price)`,
 the last row's price; A's ask (121) and B's (130) each scaled to `(n - u) / n` rounded up (exact below 2^31 units; above,
-n and n - u first divided by `k = n / 2^31 + 1`, n down and n - u up, held to no more than n's); the rest as a
-withdrawal writes it. The amount is nothing (the position the one entry) or a payment. `KpfBiAnswerWithdraw` is shown
-the leg in place of the root (`root`, 111 bytes); the side's floor is of the n - u units at the row's price (held to
-the leg's limit), its ask scaled; the other side's line is on the whole leg at that price, as a withdrawal's.
+n and n - u first divided by `k = n / 2^31 + 1`, n down and n - u up, held to no more than n's); the other side's
+margin, after the row's gain, scaled the same, the rest `f` paid to that side's key, the last entry, where it is 0.1 KAS
+or more and the position keeps 0.2 KAS (else nothing: review IR19-2); the rest as a withdrawal writes it, the position
+holding the amount and `f` less. The amount is nothing or a payment: the entries are the position, the amount to the
+stater where it is something, `f` to the other side where it is something. The piece is at least the least (review
+IR19-3): `u` at least `n g / 10,000` (g the tolerance) and `u`'s worth at the price, rounded down, 0.2 KAS or more.
+`KpfBiAnswerWithdraw` is shown the leg in place of the root (`root`, 111 bytes); the side's floor is of the n - u units
+at the row's price (held to the leg's limit), its ask scaled; the other side's line is on the whole leg at that price,
+as a withdrawal's; the outputs with `f` as `KpfBiState` writes them.
 
 ## The fixed part
 
@@ -377,16 +382,23 @@ entry; not called and its floors kept, else the apply is refused); any other, gi
 **A part on the 249 form** (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 249 form (P2)"): a mark whose
 `said` has units u at 108..116, not nothing, in every cell, with a holding fee or without. `KpfBiStateBehind` is shown the
 terms and the one leg (`form`, 201 bytes, or 219 with the leg's holding fee and clock), its chain the root, and holds
-0 < u < n; the position after has the chain of the leg cut to n - u units at the last row's price (a fee leg's clock
-moved by the whole ticks to `t0`) and both counter margins scaled to (n - u) / n rounded up; the amount nothing or a
-payment (nothing for a side behind; a side behind that lost may part). `KpfBiAnswerWithdrawBehind` is shown the leg at
+0 < u < n, the piece at least the least (as on the 183 form: review IR19-3); the position after has the chain of the
+leg cut to n - u units at the last row's price (a fee leg's clock moved by the whole ticks to `t0`) and both counter
+margins scaled to (n - u) / n rounded up; the amount nothing or a payment (nothing for a side behind; a side behind that
+lost may part). Where the stater is behind and the other side in the position, that side's margin is scaled the same and
+the rest `f`, where it is 0.1 KAS or more, is a second entry after the flag 3, a payment (flag 1) to its key, which
+`KpfBiApplyWithdrawBehind` pays at the output before the stater's when it applies the part (review IR19-2). Every other
+statement of `KpfBiStateBehind` is shown the terms and the root (122 bytes): the leg is a part's form alone (review
+IR19-1). `KpfBiAnswerWithdrawBehind` is shown the leg at
 `root` (111 or 129 bytes): the stater in the position not below its own line on the whole leg (a plain mark too: review
 IR16-1), its floor on the n - u units at the row's price (at the leg's limit where above), its ask scaled; no least gain.
 `KpfBiApplyWithdrawBehind` and `KpfResSettleBilateral` take the piece out of every reserve behind as a payer takes a leg
 out at the new entry: the row's units and gross less u, its entries less the piece's notional (rounded down), the
 ledger's gross less u, the basis less the piece's notional (a long's rounded down, a short's up) and its fee's bound
 where that reserve pays the fee, `F` less the piece's floor (rounded down, with that bound); the paying reserve's test
-counts `F` so, the leg's floor at n - u units.
+counts `F` so, the leg's floor at n - u units. `KpfResWithdrawBilateral` keeps nothing of a reserve's basis where no
+row keeps a unit (it owes nothing: the basis is then the sompi a short leg's notional rounded up left there; review
+IR19-4).
 
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for

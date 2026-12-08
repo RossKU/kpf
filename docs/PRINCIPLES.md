@@ -63,7 +63,8 @@ kept is a party whose role is to clear for others.
   founder's decision, ahead of porting its features to the 249 form: every command and flag of it is refused, and no
   loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs
   and bids are not built on the live forms until rebuilt on the 249 form. Parts are built on both forms (a part is
-  the side's own withdrawal (183) or mark (249) that cuts its one leg, from the one exit, `position exit --units N`):
+  the side's own withdrawal (183) or mark (249) that cuts its one leg by at least the least, from the one exit, `position
+  exit --units N`, and pays the other side, where it is in the position, its margin on the cut units: review IR19):
   with both margins in the position, one leg, no holding fee (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form
   (P1)"); with a side behind a reserve, one leg, with a holding fee or without, in all three cells, every reserve behind
   taking the piece out at the new entry ("As built, parts on the 249 form (P2)"); of several legs not, and parts sold to a

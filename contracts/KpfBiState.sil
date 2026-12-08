@@ -57,6 +57,9 @@ contract KpfBiState(int init_version) {
     // The least a payment of a statement pays. Below it an output is no
     // output a block takes beside the others.
     int constant PAY_MIN = 10000000;
+    // The least a part's piece is worth (review IR19-3): the least a mark of
+    // the 249 form settles (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
+    int constant SETTLE_LEAST = 20000000;
     // The least a position holds, and the least bond. Half a bond is then a
     // payment.
     int constant NOTE_MIN = 20000000;
@@ -340,7 +343,12 @@ contract KpfBiState(int init_version) {
         // form shows by u of its n units, 1 to n - 1: the leg goes on with n - u
         // units at the price of the last row, each counter margin is scaled to
         // (n - u) / n rounded up, and the amount may be nothing, the position
-        // then the one entry.
+        // then the one entry. The piece is at least the tolerance's share of
+        // the leg (u at least n g / 10,000) and worth 0.2 KAS at that price,
+        // rounded down (review IR19-3). The other side's margin is scaled the
+        // same: the rest, `f`, is paid to its key, the last entry, where it is
+        // a payment and the position keeps a note's least, else it stays
+        // (review IR19-2).
         if (kind == 2) {
             int oAt = ATIME_AT + BTIME_AT - timeAt;
             int ot = iAt(mv, oAt);
@@ -372,6 +380,7 @@ contract KpfBiState(int init_version) {
             byte[] h = row.slice(80, 112);
             int ca = iAt(mv, AKEEP_AT);
             int cb = iAt(mv, BKEEP_AT);
+            int f = 0;
             if (u != 0) {
                 // The leg is form[90..201]: its size at 175, its direction and
                 // the push of its entry at 183..193. The cut leg's chain is the
@@ -390,8 +399,16 @@ contract KpfBiState(int init_version) {
                 h = byte[](blake2b(z32() + form.slice(90, 175) + byte[]((n - u) as byte[8]) + form.slice(183, 193) + row.slice(0, 8)));
                 ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
                 cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
+                int sc = iAt(form, 157);
+                int x = iAt(row, 0);
+                require(u * BPS >= n * iAt(form, G_AT));
+                require((u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc >= SETTLE_LEAST);
+                int mo = bm * (2 - side) + am * (side - 1);
+                f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
+                if (f > am + bm - NOTE_MIN) { f = am + bm - NOTE_MIN; }
+                if (f < PAY_MIN) { f = 0; }
             }
-            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + h)) + after.slice(0, 67) + byte[](am as byte[8]) + byte[](0x08) + byte[](bm as byte[8]) + after.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 183))) + byte[]((held - amount) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl));
+            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + h)) + after.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + after.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(35 - keyAt, 67 - keyAt) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
         } else {
             require(outs.slice(0, 1) == byte[](0x01));
         }

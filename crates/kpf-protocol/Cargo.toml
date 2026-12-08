@@ -610,3 +610,7 @@ path = "tests/auditIR20_one_book.rs"
 [[test]]
 name = "auditP2_part_behind"
 path = "tests/auditP2_part_behind.rs"
+
+[[test]]
+name = "auditIR19_part_behind"
+path = "tests/auditIR19_part_behind.rs"

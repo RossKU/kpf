@@ -5,17 +5,17 @@
 //! - `a_part_by_either_side_with_one_behind`: `position exit --units N` and `position withdraw --cut N` of a side in the
 //!   position, `position mark --cut N` of the side behind (`position exit --units N` routes to it), told before they are
 //!   signed what moves, the floor on what stays, the counter margins scaled, the reserve's floors after it, the tickets
-//!   it ends, and (a side behind's part) what it frees of the other side's margin; `statement apply` writing the position
-//!   and the reserve after it.
+//!   it ends, the least a part cuts (review IR19-3), and (a side behind's part) what it pays the other side of its margin
+//!   at the apply (review IR19-2); `statement apply` writing the position and the reserve after it.
 //! - `the_refusals`: a cut of all the units, of none, an amount beyond what is above the floor on what stays, a side
 //!   below its own line (review IR16-1: a part and a plain mark), an amount by a side behind, a reserve that would not
 //!   pay, a flag of the 183 form.
 //! - `a_part_of_both_behind`: `position mark --side a --cut N` with both reserves and the companion's copy, told both
 //!   reserves' floors after it; applied with both; a side that lost parts too, its own reserve paying.
-//! - `the_loop_applies_disputes_and_withdraws_what_a_part_freed`: A's own loop applies its part once it stood; B's loop
-//!   disputes a part of A's at a lied price (point 2); after a part of the side behind, the side in the position's own
-//!   loop (job settle) withdraws what the part freed of its margin by a mark of its own (review IR16-2), and a loop
-//!   without the job says it as an alarm.
+//! - `the_loop_applies_and_disputes_a_part_and_the_part_pays_the_other_side`: A's own loop applies its part once it
+//!   stood; B's loop disputes a part of A's at a lied price and sends the dispute of point 2 (review IR19-5); a part of
+//!   the side behind pays the side in the position its margin on the cut units at the apply (review IR19-2), and that
+//!   side's loop, with job settle or without, states nothing for it.
 //! - `the_indexer_rebuilds_the_position_and_the_reserve_after_a_part`: `registry sync` reads the part's statement and
 //!   its apply from the chain and writes the position after it (the leg cut, the counter margins scaled) and the
 //!   reserve after it (the piece out).
@@ -106,8 +106,9 @@ fn feed_line(tick: u64, p: f64) -> String {
 /// its floor on 6 units at 12, 3.96), B's ask scaled 5 to 3, R's floors 5 to 3.6 and its row 10 to 6 units, and which
 /// tickets end. `position withdraw --cut 4 --amount 0` states it taking nothing out; `statement apply` with R writes the
 /// position (6 units from 12, A's margin 40) and R (its floors 3.6, 6 units). B's part of 4 at 9 by `position mark --cut
-/// 4`: B takes nothing out; told what it frees of A's margin (10 stays, 4 freed) and what a false close of B's then
-/// stakes (0.6 KAS); `position exit --units 4 --side b` routes to it.
+/// 4`: B takes nothing out; told that A's margin, 10 KAS after B's gain, scales with the leg to 6 and 4 KAS are paid to
+/// A's key at the apply, and what a false close of B's then stakes (0.6 KAS) against what stays (review IR19-2); the least
+/// a part cuts (0.05 of a unit: review IR19-3); `position exit --units 4 --side b` routes to it.
 #[test]
 fn a_part_by_either_side_with_one_behind() {
     let mut h = H::new("p2-one");
@@ -136,7 +137,8 @@ fn a_part_by_either_side_with_one_behind() {
     // B's part: nothing out; what it frees of A's margin.
     let (_, out) = h.build(&b, &["position", "mark", "--position", &pos, "--cut", "4", "--price", "9", "--t0", "31000", "--reserve", &r2, "--script", &st]);
     assert!(out.contains("side B is behind its reserve: it takes nothing out"), "{out}");
-    assert!(out.contains("THE OTHER SIDE'S MARGIN (review IR16-2)") && out.contains("not side A's margin (10 KAS stays): until side A withdraws what the part freed of it (4 KAS: its margin a unit kept), a false close of side B's stakes as little as 0.6 KAS against it"), "{out}");
+    assert!(out.contains("THE OTHER SIDE'S MARGIN (review IR19-2): side A's margin scales with the leg as the counter margins do: 6 KAS stay and 4 KAS are paid to its key when the part is applied") && out.contains("so a false close of side B's stakes 0.6 KAS against what stays, as before the part; side A states nothing for it"), "{out}");
+    assert!(out.contains("THE LEAST A PART CUTS (review IR19-3): the tolerance's share of the leg (0.05 units) and a piece worth 0.2 KAS at the price"), "{out}");
     let (_, out) = h.build(&b, &["position", "exit", "--position", &pos, "--side", "b", "--units", "4", "--price", "9", "--t0", "31000", "--reserve", &r2, "--script", &st]);
     assert!(out.contains("`position mark --cut`") && out.contains("side B cuts the leg by 4"), "{out}");
 }
@@ -208,11 +210,11 @@ fn a_part_of_both_behind() {
 }
 
 /// The loop: A's own loop applies its part once it stood (R in its folder); B's loop judges a part of A's at 13 where
-/// the feed reads 10 WRONG at its price (point 2). B's part of 4 at 9 applied (A's margin 10 on 6 units): A's own loop,
-/// job settle, withdraws what it freed of A's margin, 4 KAS, by a mark of its own at the newest reading moved against A
-/// (9 less 12 basis points); without the job it says so as an alarm.
+/// the feed reads 10 WRONG at its price (point 2) and sends the dispute of point 2 (review IR19-5). B's part of 4 at 9
+/// applied: A's margin, 10 KAS after B's gain, goes on at 6 on the 6 units that stay, and the apply pays A's key 4 KAS
+/// (review IR19-2). A's own loop, with job settle or without, states nothing for it, so A's own time is not written.
 #[test]
-fn the_loop_applies_disputes_and_withdraws_what_a_part_freed() {
+fn the_loop_applies_and_disputes_a_part_and_the_part_pays_the_other_side() {
     let mut h = H::new("p2-loop");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
@@ -248,14 +250,26 @@ fn the_loop_applies_disputes_and_withdraws_what_a_part_freed() {
     into(&wb, &lie, 31_010);
     let out = round(&h, &b, &wb, "31100", "keep,watch");
     assert!(out.contains("WRONG:") && out.contains("point 2"), "{out}");
-    // B's part of 4 at 9, applied: A's margin 10 on 6 units; what it freed, 4 KAS.
+    // (Review IR19-5: the dispute is sent, point 2 of the lied part.)
+    let sent = h.objs_if(&format!("{wb}/dry-run"), "either-pointed");
+    assert_eq!(sent.len(), 1, "B's loop sends the dispute: {out}");
+    let BilateralObj::Either(EitherObj::Pointed { q, .. }) = obj_of(&sent[0]) else { panic!("a disputed statement") };
+    let BilateralObj::Either(EitherObj::Statement { st: lied, .. }) = obj_of(&lie) else { panic!("a statement") };
+    assert_eq!((q.point, q.st.hash()), (2, lied.hash()), "point 2 of the lied part");
+    // B's part of 4 at 9, applied: A's margin 10 after B's gain, 6 on the 6 units that stay; 4 KAS paid to A's key.
     let (d, _) = h.build(&b, &["position", "mark", "--position", &pos, "--cut", "4", "--price", "9", "--t0", "31000", "--reserve", &r2, "--script", &st]);
     let bpart = h.obj(&d, "either-statement", 31_010);
+    let BilateralObj::Either(EitherObj::Statement { st: bst, .. }) = obj_of(&bpart) else { panic!("a statement") };
+    let l = bst.outs.list();
+    assert_eq!((l.len(), l[1].value, l[1].to), (2, 4 * KAS as i64, position_of(&pos).x.a_key), "the position (flag 3), then A's 4 KAS");
     let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &bpart, "--reserve", &r2, "--script", &s(&h, "KpfBiApplyWithdrawBehind")]);
-    assert!(out.contains("THE OTHER SIDE'S MARGIN (review IR16-2): side A may withdraw what the part freed of its margin, 4 KAS") && out.contains("before side B may state again at DAA 33601"), "{out}");
+    assert!(out.contains("THE OTHER SIDE'S MARGIN (review IR19-2): side A keeps 6 KAS on what stays, and 4 KAS were paid to its key at the apply"), "{out}");
+    let applied = tx_in(&d);
+    let a_key = position_of(&pos).x.a_key;
+    assert!(applied.outputs.iter().any(|o| o.value == 4 * KAS && o.script_public_key == kpf_protocol::tx::p2pk_spk(&a_key)), "the apply pays A's key 4 KAS");
     let after = h.obj(&d, "either-position", 31_620);
     let r3 = h.obj(&d, "either-reserve", 31_620);
-    assert_eq!((position_of(&after).x.a_margin, position_of(&after).x.legs[0].size), (10 * KAS as i64, 6 * UNIT));
+    assert_eq!((position_of(&after).x.a_margin, position_of(&after).x.legs[0].size), (6 * KAS as i64, 6 * UNIT));
     std::fs::write(&feed, [feed_line(31_000, 9.0), feed_line(31_700, 9.0)].concat()).unwrap();
     for (k, jobs) in ["keep,watch,settle", "keep,watch"].into_iter().enumerate() {
         let w = h.p(&format!("loop-s{k}"));
@@ -275,17 +289,10 @@ fn the_loop_applies_disputes_and_withdraws_what_a_part_freed() {
         into(&w, &after, 31_620);
         into(&w, &r3, 31_620);
         let out = round(&h, &a, &w, "31700", jobs);
-        if k == 0 {
-            assert!(out.contains("settle: a part of side B's (behind its reserve; 4 units cut) was applied") && out.contains("side A withdraws what the part freed of it, 4 KAS (its margin a unit kept), by a mark of its own at 8.9892 KAS (grid time 31700), before side B may state again at DAA 33601"), "{out}");
-            let sent = h.objs_if(&format!("{w}/dry-run"), "either-statement");
-            assert_eq!(sent.len(), 1, "A's loop sends its withdrawal: {out}");
-            let BilateralObj::Either(EitherObj::Statement { st, said, .. }) = obj_of(&sent[0]) else { panic!("a statement") };
-            let tk = kpf_protocol::bilateral::PosWithdraw::read(&said).unwrap();
-            assert_eq!((st.kind, tk.side, tk.amount, tk.cut(), st.t0), (2, 1, 4 * KAS as i64, 0, 31_700));
-        } else {
-            assert!(out.contains("withdraw what the part freed of it (4 KAS: its margin a unit kept) before side B may state again, at DAA 33601"), "{out}");
-            assert!(h.objs_if(&format!("{w}/dry-run"), "either-statement").is_empty(), "nothing sent without the job: {out}");
-        }
+        // (Review IR19-2: the part paid A; A's loop states nothing for it, so A's own time is not written.)
+        assert!(!out.contains("settle: a part") && !out.contains("what the part freed"), "{out}");
+        assert!(h.objs_if(&format!("{w}/dry-run"), "either-statement").is_empty(), "A's loop sends nothing ({jobs}): {out}");
+        let _ = k;
     }
 }
 

@@ -577,6 +577,15 @@ compile".
 The genesis's size and storage mass do not move (its outputs hold the scripts' hashes), so the least copy stays 6 KAS
 (65 outputs by its rule: 5.78, up to a KAS), 64 x 6 = 384 KAS locked by the genesis at it.
 
+After the merge with the integration head (`push/clean` at `2188012`, the corrections of review IR19), from the merged
+compile (m): the 183 manifest `37d4a1a9`, the 249 manifest `b6626945`; the live library of 55: first 28 `1439d972`, all
+55 `26618ea4`, genesis `f80daec7` (65 outputs, 5,834 bytes, 232,706 grams at 11 KAS; 426,625 at the least copy of 6
+KAS), registry `ee9f56ac`; the list written before of 119: first 93 `b86dc19e`, all 119 `735fb354`, genesis `9505198e`
+(11,402 bytes, 465,419 grams), registry `686dfe46`. The five order scripts' bytes and stacks are as above; pinned
+artifacts match a fresh compile. Totals: every test binary run alone (`--test-threads=2`): kpf-protocol 89 binaries,
+811 tests, and its library's 10; kpf-cli 43 binaries, 182 tests, and its library's 77; all pass (the binaries that
+ask the feature `legacy`, 40 of kpf-protocol and 15 of kpf-cli, are not built without it).
+
 ### Tests
 
 - `crates/kpf-protocol/tests/auditIR20_one_book.rs`, its AS BUILT tests turned to the corrected behaviour, 8 tests:
@@ -611,7 +620,7 @@ The genesis's size and storage mass do not move (its outputs hold the scripts' h
   crossing order cancelled where the order is no longer worth taking), `bilateral_cli` (the price said with which order
   rests), `fee_cli` (beyond `--fee-bps` either way), `one_book_cli` (`book` marks the line that pays; `buy` with no
   `--fee-bps` takes neither the line that pays nor the one that asks, `--fee-bps 1` the one that pays 1 bp).
-- Counts (m), each binary run alone: of the merge with the integration head, in its line below.
+- Counts (m), each binary run alone: of the merged tree, in the line after the pins above.
 
 ### Decision 5: the thirty days held, weighed after IR20-2 (not built)
 

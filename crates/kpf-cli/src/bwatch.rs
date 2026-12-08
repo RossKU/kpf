@@ -60,7 +60,7 @@ use kpf_protocol::thin_read::pushes;
 use kpf_protocol::tx::{KeySet, KeyUtxo};
 use serde_json::{json, Value};
 
-use crate::args::{fmt_kas, fmt_units, Args};
+use crate::args::{fmt_kas, Args};
 use crate::bilateral_cmds::{kind_word, live, load, opening_bilateral, sent, side_word, write_bilateral, Loaded, Made2};
 use crate::cmds::{e, int_or, R};
 use crate::fees::{sign_bound, Bound};
@@ -155,10 +155,6 @@ struct State {
     /// The positions the loop's takes made (review IR9-6): the position's hash, what it asks of the take budget, the
     /// DAA it was taken, the DAA its close was sent (0: not yet).
     took: Vec<(String, i64, i64, i64)>,
-    /// The counterparty's parts the loop saw stated on a watched position (review IR16-2): the hash of the position once
-    /// the part is applied, the stater's side, the units cut, the DAA after which a record whose position is not in the
-    /// folder is forgotten.
-    parts: Vec<(String, i64, i64, i64)>,
 }
 
 impl State {
@@ -182,7 +178,6 @@ impl State {
             salt: v.get("salt").and_then(Value::as_str).map(String::from).unwrap_or_default(),
             taking: strs("taking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0), x.get("cost").and_then(Value::as_i64).unwrap_or(0)))).collect(),
             took: strs("took").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("cost").and_then(Value::as_i64).unwrap_or(0), x.get("taken")?.as_i64()?, x.get("closed").and_then(Value::as_i64).unwrap_or(0)))).collect(),
-            parts: strs("parts").iter().filter_map(|x| Some((x.get("after")?.as_str()?.to_string(), x.get("stater")?.as_i64()?, x.get("units")?.as_i64()?, x.get("until")?.as_i64()?))).collect(),
         }
     }
 
@@ -217,7 +212,6 @@ impl State {
                 "salt": self.salt,
                 "taking": self.taking.iter().map(|(a, m, s, t, c)| json!({"aim": a, "mine": m, "sent": s, "matched": t, "cost": c})).collect::<Vec<_>>(),
                 "took": self.took.iter().map(|(p, c, t, d)| json!({"position": p, "cost": c, "taken": t, "closed": d})).collect::<Vec<_>>(),
-                "parts": self.parts.iter().map(|(h, s, u, t)| json!({"after": h, "stater": s, "units": u, "until": t})).collect::<Vec<_>>(),
             }),
         )
     }
@@ -1914,41 +1908,6 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             }
         }
     }
-    // (Review IR16-2: a part of the counterparty's on a watched position, seen stated, is kept until the position it
-    // writes is read: the side's margin it freed is said, and withdrawn by the side's own loop, job settle.)
-    for en in &watched {
-        let BilateralObj::Statement { on, st, said } = &en.l.obj else { continue };
-        let Some(tk) = PosWithdraw::read(said).filter(|tk| tk.cut() != 0 && st.kind == KIND_POSITION_WITHDRAW) else { continue };
-        let other = 3 - tk.side;
-        if w.me.contains(&st.stater_key) || !on.key_of(other).is_some_and(|k| w.me.contains(&k)) {
-            continue;
-        }
-        let Some(after) = on.after_of(&tk, st.t0) else { continue };
-        let h = to_hex(&after.hash());
-        if !state.parts.iter().any(|(a, _, _, _)| *a == h) {
-            // (Kept past the stater's own next time, twice the longest a statement lives, and as long again.)
-            let until = after.time_of(tk.side).unwrap_or(st.t0).max(st.t0) + 2 * (after.t.late_daa + 2 * after.dispute_period);
-            state.parts.push((h, tk.side, tk.cut(), until));
-        }
-    }
-    // (The same on the 249 form, docs/DESIGN-PORTS-LIVE.md "As built, parts on the 249 form (P2)": a part of a side
-    // behind its reserve, where the other side is in the position and watched; the position it writes is the one the
-    // part names, read once applied.)
-    for en in &watched {
-        let BilateralObj::Either(EitherObj::Statement { on, st, said, .. }) = &en.l.obj else { continue };
-        let Some(tk) = PosWithdraw::read(said).filter(|tk| tk.cut() != 0 && st.kind == KIND_POSITION_WITHDRAW) else { continue };
-        let other = 3 - tk.side;
-        if on.behind(other) || w.me.contains(&st.stater_key) || !on.x.key_of(other).is_some_and(|k| w.me.contains(&k)) {
-            continue;
-        }
-        let Some(m) = on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held) else { continue };
-        let h = to_hex(&m.next.hash());
-        if !state.parts.iter().any(|(a, _, _, _)| *a == h) {
-            let x = &m.next.x;
-            let until = x.time_of(tk.side).unwrap_or(st.t0).max(st.t0) + 2 * (x.t.late_daa + 2 * x.dispute_period);
-            state.parts.push((h, tk.side, tk.cut(), until));
-        }
-    }
     let watch = w.jobs.contains(&"watch");
     let keep = w.jobs.contains(&"keep");
     // (Review T35-9: what the round judged WRONG, by the statement's hash, and what was done of it. Duty 5 applies none
@@ -2242,42 +2201,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             state.unwaited.push(u.to_json());
         }
     }
-    // ---- 6b: what a part of the counterparty's freed of the side's margin (review IR16-2): said by every loop that
-    // watches the side, withdrawn by the side's own loop (job settle).
-    if !state.parts.is_empty() {
-        let mut done: Vec<String> = vec![];
-        for en in &watched {
-            let (h, either_pos) = match &en.l.obj {
-                BilateralObj::Position(x) => (to_hex(&x.hash()), None),
-                BilateralObj::Either(EitherObj::Position(p)) => (to_hex(&p.hash()), Some(p)),
-                _ => continue,
-            };
-            let Some(rec) = state.parts.iter().find(|(a, _, _, _)| *a == h).cloned() else { continue };
-            let done_now = match (either_pos, &en.l.obj) {
-                (Some(p), _) => either::part_surplus(w, en, p, &all, rec.1, rec.2, now),
-                (None, BilateralObj::Position(x)) => part_surplus(w, en, x, rec.1, rec.2, now),
-                _ => continue,
-            };
-            match done_now {
-                Ok(Some(said)) => {
-                    if !said.is_empty() {
-                        println!("{said}");
-                    }
-                    done.push(h);
-                }
-                Ok(None) => {}
-                Err(x) => alarms.push(x),
-            }
-        }
-        // (A record whose position the folder does not hold, past its time, is forgotten: the part was answered wrong,
-        // voided or lapsed, or the position moved on.)
-        let held: HashSet<String> = watched.iter().filter_map(|en| position_of(&en.l.obj)).map(|x| to_hex(&x.hash())).collect();
-        state.parts.retain(|(a, _, _, until)| !done.contains(a) && (held.contains(a) || now <= *until));
-        let n = state.parts.len();
-        if n > PARTS_KEPT {
-            state.parts.drain(..n - PARTS_KEPT);
-        }
-    }
+    // (Review IR19-2: a part of the counterparty's pays the side its margin on the cut units itself, at the apply; the
+    // side states nothing for it, so its own time and its exit ticket are not held back. The loop withdraws nothing.)
     // ---- 7: one merge or net (a delegate's by nobody's signature alone, never a set-off).
     if w.jobs.contains(&"merge") || w.jobs.contains(&"net") {
         let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max", "watch-for"]);
@@ -2886,66 +2811,6 @@ fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R
     crate::bilateral_cmds::state_cmd(&b, KIND_POSITION_LIQUIDATE)
 }
 
-/// The most records of a counterparty's part the loop keeps (review IR16-2): the oldest are forgotten past it.
-const PARTS_KEPT: usize = 256;
-
-/// Duty 6b (review IR16-2): on `x`, the position a part of side `stater`'s of `u` units wrote, the counter margins (the floor
-/// of each side's bond) were scaled with the leg and the other side's margin was not: until that side withdraws what the
-/// part freed of it (`Bilateral::part_freed`: its margin a unit kept), the stater's next false close stakes as little as
-/// its bond after the part against it. The stater states again only at its own time, twice the longest a statement lives
-/// after its part; the withdrawal, at the market's newest grid reading moved against the side by the spread (as a
-/// liquidation's), lands before it. Sent by the side's own loop with job settle where the side's key is held; else said
-/// as an alarm. `Ok(Some(what))`: done with (sent, or nothing to withdraw); `Ok(None)`: not yet (its time, the reading);
-/// `Err(alarm)`: said, and tried again next round.
-fn part_surplus(w: &Watch, en: &Entry, x: &Bilateral, stater: i64, u: i64, now: i64) -> Result<Option<String>, String> {
-    let side = 3 - stater;
-    let Some(key) = x.key_of(side).filter(|k| w.me.contains(k)) else { return Ok(Some(String::new())) };
-    let freed = x.part_freed(side, u);
-    let told = format!("a part of side {}'s ({} units cut) was applied on {}: side {}'s margin is {} KAS on what stays, and side {}'s false close stakes as little as {} KAS against it (review IR16-2)", side_word(stater), fmt_units(u as i128, x.legs.first().map(|l| l.scale).unwrap_or(1) as i128), en.path, side_word(side), fmt_kas(x.margin_of(side) as i128), side_word(stater), fmt_kas(x.bond_of(stater) as i128));
-    if freed < kpf_protocol::bilateral::PAY_MIN {
-        return Ok(Some(format!("{told}; what the part freed of it, {} KAS, is below the least payment: nothing is withdrawn", fmt_kas(freed as i128))));
-    }
-    if !w.jobs.contains(&"settle") || !w.keys.has(&key) {
-        return Err(format!("{told}: withdraw what the part freed of it ({} KAS: its margin a unit kept) before side {} may state again, at DAA {}: `position withdraw --side {} --amount {}` (a loop holding the side's key does it, job settle)", fmt_kas(freed as i128), side_word(stater), x.time_of(stater).unwrap_or(0), if side == SIDE_A { "a" } else { "b" }, fmt_kas(freed as i128)));
-    }
-    let Some(l) = x.legs.first().filter(|_| x.legs.len() == 1) else { return Ok(Some(String::new())) };
-    let Some((t0, p, log)) = newest(w, &l.market) else { return Err(format!("{told}: its market has no grid reading in the loop's feed (--feed-log MARKET=FILE); what it freed, {} KAS, is withdrawn once there is one", fmt_kas(freed as i128))) };
-    if now - t0 > x.t.late_daa {
-        return Err(format!("{told}: the newest grid reading of its market is of DAA {t0}, older than the max delay at DAA {now}; what it freed, {} KAS, is withdrawn once a reading is fresh", fmt_kas(freed as i128)));
-    }
-    if t0 < x.time_of(side).unwrap_or(0) {
-        return Ok(None);
-    }
-    // (E5: stated at the reading moved against the side, its stater.)
-    let p = shade(p, KIND_POSITION_WITHDRAW, side, l, x.t.g_bps);
-    let most = x.take_max_at(side, &[p], t0);
-    let amount = freed.min(most);
-    if amount < kpf_protocol::bilateral::PAY_MIN {
-        return Ok(Some(format!("{told}; at {} KAS (grid time {t0}) what is above its floor, {} KAS, is below the least payment: nothing is withdrawn", fmt_kas(p as i128), fmt_kas(most as i128))));
-    }
-    if w.bond_said && x.bond_of(side) > w.bond_max.get() {
-        return Err(format!("{told}: the withdrawal's bond is {} KAS, above --bond-max; withdraw {} KAS by hand (`position withdraw`)", fmt_kas(x.bond_of(side) as i128), fmt_kas(amount as i128)));
-    }
-    println!("settle: {told}; side {} withdraws what the part freed of it, {} KAS (its margin a unit kept{}), at {} KAS (grid time {t0}), before side {} may state again at DAA {}", side_word(side), fmt_kas(amount as i128), if amount < freed { ", held to what is above its floor" } else { "" }, fmt_kas(p as i128), side_word(stater), x.time_of(stater).unwrap_or(0));
-    let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
-    b.command = "position withdraw".into();
-    b.set("position", &en.path);
-    b.set("side", if side == SIDE_A { "a" } else { "b" });
-    b.set("amount", &format!("{amount}s"));
-    b.set("feed-log", &log);
-    b.set("price", &format!("{p}s"));
-    b.set("t0", &t0.to_string());
-    // (Not waited for: the round goes on, and the next looks at it. Review T36-3.)
-    b.set("no-wait", "");
-    if let Some(d) = w.a.get("scripts") {
-        if let Ok(Some(f)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with("script-KpfBiState.json")).max()) {
-            b.set("script", &f);
-        }
-    }
-    crate::reserve_cmds::picks_anew();
-    crate::bilateral_cmds::state_cmd(&b, KIND_POSITION_WITHDRAW).map_err(|m| format!("{told}: the withdrawal of what it freed was not sent: {m}"))?;
-    Ok(Some(format!("settle: the withdrawal of what the part freed of side {}'s margin on {} is sent", side_word(side), en.path)))
-}
 
 /// Duty 8: the participant's own notes cancelled at their expiry and where of no position; with `--reoffer` a note a
 /// re-strike set aside is placed again at its price, the old one cancelled first (review T34-2).
