@@ -664,7 +664,8 @@ fn a_lied_part_nets_toward_a_lied_close_never_past_it() {
 // ---------------------------------------------------------------- sizes and stacks
 
 /// The two scripts' bytes before parts and now, and the deepest stack each asked over every path of this file on one
-/// world (of 244; the project's budget 230). `KpfStmtApply`, which applies a part as any withdrawal, is unchanged.
+/// world, pinned exactly (review IR16-6; of 244, the project's budget 230). `KpfStmtApply`, which applies a part as any
+/// withdrawal, is unchanged.
 #[test]
 fn sizes_and_stacks_p1() {
     let w = world();
@@ -684,6 +685,8 @@ fn sizes_and_stacks_p1() {
     for (name, d) in w.most.borrow().iter() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }
+    let most = w.most.borrow();
+    assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied(), most.get("KpfStmtApply").copied()), (Some(122), Some(121), Some(71)), "the deepest stacks of this file's paths (review IR16-6: pinned; KpfBiAnswerWithdraw 120 before the stater's line of review IR16-1)");
 }
 
 #[allow(unused)]

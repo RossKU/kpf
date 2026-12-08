@@ -401,6 +401,15 @@ impl Bilateral {
         two_bond(self.a_margin, self.b_margin, self.counter_margin_of(stater), self.bond_bps)
     }
 
+    /// `side`'s margin: A's (67) or B's (76).
+    pub fn margin_of(&self, side: i64) -> i64 {
+        if side == SIDE_A {
+            self.a_margin
+        } else {
+            self.b_margin
+        }
+    }
+
     /// The counter margin the other side asked of `side`: B's ask (130) of A, A's ask (121) of B.
     pub fn counter_margin_of(&self, side: i64) -> i64 {
         if side == SIDE_A {
@@ -1544,8 +1553,10 @@ impl Bilateral {
             return false;
         }
         // The other side not left to be liquidated (`KpfBiAnswerWithdraw`; STEP2 16): its due, the pot less the withdrawer's, at or
-        // above its maintenance less the tolerance with what it keeps whole, as a liquidation counts it.
-        if self.leaves_liquidated(tk.side, last) {
+        // above its maintenance less the tolerance with what it keeps whole, as a liquidation counts it. Nor the stater
+        // below its own (review IR16-1): a side the other side may liquidate does not withdraw, nor cut itself out of
+        // its liquidation by a part that takes nothing out.
+        if self.leaves_liquidated(tk.side, last) || self.below_line(tk.side, last) {
             return false;
         }
         let (mut am, mut bm) = (self.a_margin + last.gain, self.b_margin - last.gain);
@@ -1578,14 +1589,39 @@ impl Bilateral {
     /// (`KpfBiAnswerWithdraw`, as `KpfBiAnswerClose` counts a liquidation): the other side's due is the pot less the withdrawer's, and what it
     /// keeps whole is less what the pot (where it is A) or A's margin (where it is B) could not pay it.
     pub fn leaves_liquidated(&self, side: i64, last: &Row) -> bool {
+        self.below_line(3 - side, last)
+    }
+
+    /// Whether `side` stands below its maintenance less the tolerance by this last row, on the whole leg at the prices
+    /// stated, as `KpfBiAnswerClose` counts a liquidation of it: its due below the maintenance of its notional at the rate
+    /// less the tolerance, rounded up, with what it keeps whole less what the pot (where it is A) or A's margin (where it
+    /// is B) could not pay it. Such a side is the other side's to liquidate, and `KpfBiAnswerWithdraw` answers its own
+    /// withdrawal wrong, a part too (review IR16-1).
+    pub fn below_line(&self, side: i64, last: &Row) -> bool {
+        let (due, line) = self.line_at(side, last);
+        due < line
+    }
+
+    /// `side`'s due by this last row and its line (`below_line`): what a liquidation of it compares.
+    pub fn line_at(&self, side: i64, last: &Row) -> (i64, i64) {
         let pot = self.pot();
         let raw = self.a_margin + last.gain;
-        let other = 3 - side;
-        let (wo, eo) = last.asked(other);
-        let cut = if side == SIDE_A { -raw } else { raw - pot };
-        let eo = if cut > 0 { eo - cut } else { eo }.max(0);
+        let (w, e) = last.asked(side);
+        let unpaid = if side == SIDE_A { raw - pot } else { -raw };
+        let e = if unpaid > 0 { e - unpaid } else { e }.max(0);
         let rate_lo = (self.t.mmr_bps - self.t.g_bps).max(0);
-        self.due_by(other, last) < rate_up(wo, rate_lo) + eo
+        (self.due_by(side, last), rate_up(w, rate_lo) + e)
+    }
+
+    /// What a part of `u` units freed of `side`'s margin on this position, the one after the part (its leg of `n - u`
+    /// units): the margin less its share of what stays, `ceil(m (n - u) / n)`, so that the side keeps the margin it had a
+    /// unit (review IR16-2: the other side's loop withdraws it, so that the stater's next false close, whose bond the part
+    /// scaled, stakes against what it did before). Nothing where the position has not one leg or `u` is none.
+    pub fn part_freed(&self, side: i64, u: i64) -> i64 {
+        let Some(l) = self.legs.first().filter(|_| self.legs.len() == 1 && u > 0) else { return 0 };
+        let m = if side == SIDE_A { self.a_margin } else { self.b_margin }.max(0) as i128;
+        let (left, n) = (l.size as i128, l.size as i128 + u as i128);
+        (m - (m * left + n - 1) / n).max(0) as i64
     }
 
     /// The leg named by an end of this position (kinds 3 and 4): the one leg where there is one, 0 (every leg: the
@@ -1845,6 +1881,9 @@ impl Bilateral {
         }
         let tk = PosWithdraw::of_cut(side, amount, self.trace_at(a, t0), u);
         let key = self.key_of(side).ok_or_else(|| Error::Invalid("a withdrawal is by side a (1) or b (2)".into()))?;
+        if tk.rows.last().is_some_and(|last| self.below_line(side, last)) {
+            return no("the side stands below its maintenance less the tolerance on the whole leg at the prices it states: it is the other side's to liquidate, and its withdrawal, a part too, is answered wrong (review IR16-1). Add margin (`position deposit`), close by both (`position close --both`), or wait for the liquidation");
+        }
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
         let after = b.took_cut_at(side, amount, u, &tk.rows, t0).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
         // (took_at raises the other side's time: D, docs/DESIGN-EXIT-ONE.md 2.2.)
