@@ -34,7 +34,9 @@ pragma silverscript ^0.1.0;
 //       than the position holds (review IR5-3). t0 is a multiple of 100 DAA. `ns` is the side whose
 //       note the end writes, and `asked` what the note asks of its reserve.
 //       Of a mark, `ns` is the side behind and `asked` the gain of the side
-//       in the position where that side won, nothing otherwise.
+//       in the position where that side won, nothing otherwise; where both
+//       sides are behind, `ns` is the stater's other side and `asked` the
+//       stater's gain where it won, nothing otherwise.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -297,26 +299,32 @@ contract KpfBiStateBehind(int init_version) {
         int o = 3 - ns;
         int held = tx.inputs[j].value;
         if (kind == 2) {
-            // A mark. It is of one leg, with a holding fee or without, with
-            // the other side in the position, and names no leg: its apply
-            // takes no other (docs/DESIGN-MARK-LIVE.md, 3.3 and 3.8).
-            // The amount is nothing or a payment, and nothing for a side
-            // behind. The side in the position, `o`, has its gain at the
-            // last row's price in its margin, less the amount where it
-            // states, not below nothing (a fee to t0 is in the row's gain).
-            // What the note of a close would ask is that gain where it won,
-            // which the reserve behind pays, and nothing otherwise: the bond
-            // counts it.
+            // A mark. It is of one leg, with a holding fee or without, and
+            // names no leg: its apply takes no other (docs/DESIGN-MARK-LIVE.md,
+            // 3.3 and 3.8). The amount is nothing or a payment, and nothing
+            // for a side behind. The side `o` has its gain at the last row's
+            // price (a fee to t0 is in the row's gain); what the note of a
+            // close would ask is that gain where it won, which the reserve of
+            // the side `ns` pays, and nothing otherwise: the bond counts it.
+            // Where `o` is in the position, the gain is in its margin, less
+            // the amount where it states, not below nothing. Where it is
+            // behind too, it is the stater, and nothing moves in the position:
+            // the apply moves the gain from one reserve to the other.
             require(said.length == 228);
             require(int(byte[8](said.slice(16, 24))) == 0);
             require(iAt(mv, 157) % 1000 == 1);
-            require(mv.slice(151 + 33 * o, 183 + 33 * o) == z32);
             int amount = iAt(said, 8);
             require(amount == 0 || amount >= PAY_MIN);
             if (side == ns) { require(amount == 0); }
             int gain = iAt(said, 124);
             if (o == 2) { gain = 0 - gain; }
-            int mo = iAt(mv, 58 + 9 * o) + gain;
+            int moved = gain;
+            if (mv.slice(151 + 33 * o, 183 + 33 * o) != z32) {
+                require(side == o);
+                require(amount == 0);
+                moved = 0;
+            }
+            int mo = iAt(mv, 58 + 9 * o) + moved;
             if (side == o) { mo = mo - amount; }
             require(mo >= 0);
             if (gain > 0) {
@@ -340,7 +348,7 @@ contract KpfBiStateBehind(int init_version) {
             if (ot > rt) { rt = ot; }
             if ((rt - ot) % 2 != 0) { rt = rt + 1; }
             byte[] after = bound.slice(0, oAt) + byte[]((rt + 2) as byte[8]) + bound.slice(oAt + 8, 249);
-            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + after.slice(0, 58 + 9 * o) + byte[](mo as byte[8]) + after.slice(66 + 9 * o, 249))) + byte[]((held + gain - amount) as byte[8]));
+            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + after.slice(0, 58 + 9 * o) + byte[](mo as byte[8]) + after.slice(66 + 9 * o, 249))) + byte[]((held + moved - amount) as byte[8]));
         } else {
             // The note. It is the first output, the object going on (flag 0)
             // as the note of the side `ns`. Its reserve, its root, its side,

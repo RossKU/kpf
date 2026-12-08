@@ -362,11 +362,12 @@ fn generate_backed(r: &Path, cite: &[u8], pool: &[u8]) -> Vec<(String, String)> 
     files
 }
 
-/// The thirty scripts of a reserve on either side, the first piece, its addition, its close by both, several legs (the twins of a position of several legs, their payer, the merge and the net), the holding fee's six, the two of a hand-over and an offered side, the pay of a called reserve and the two of a mark (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, "Several legs", "The holding fee", "A hand-over and an offered side" and "The call, written again"; docs/DESIGN-MARK-LIVE.md, "As built, step 1"; `KpfResTakeHandOver`, which took a side into a newcomer's reserve, retired by rebuild D: docs/DESIGN-RESERVE-SOUND.md, 4.6),
+/// The thirty-one scripts of a reserve on either side, the first piece, its addition, its close by both, several legs (the twins of a position of several legs, their payer, the merge and the net), the holding fee's six, the two of a hand-over and an offered side, the pay of a called reserve, the two of a mark and the companion of a mark with both sides behind (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, "Several legs", "The holding fee", "A hand-over and an offered side" and "The call, written again"; docs/DESIGN-MARK-LIVE.md, "As built, step 1" and "As built, step 3: both sides behind"; `KpfResTakeHandOver`, which took a side into a newcomer's reserve, retired by rebuild D: docs/DESIGN-RESERVE-SOUND.md, 4.6),
 /// pinned under `contracts/artifacts/either/` with a manifest and `SHA256SUMS` of their own. Each is compiled as a
 /// library holds it (version 1); `KpfOrderMatchBehind` with the address of `KpfResTakeLeg` before it (the take is
-/// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`.
-pub const EITHER: [&str; 30] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfBiApplyWithdrawBehind"];
+/// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`, `KpfBiApplyWithdrawBehind`
+/// with that of `KpfResSettleBilateral` before it.
+pub const EITHER: [&str; 31] = ["KpfResOpenBilateral", "KpfOrderPlaceBehind", "KpfOrderCancelBehind", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfResTakeLegFee", "KpfOrderMatchBehindFee", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
 
 fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
@@ -382,6 +383,7 @@ fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
         let ctor: Vec<ArtifactValue> = match *n {
             "KpfOrderMatchBehind" => spk_of("KpfResTakeLeg").expect("KpfResTakeLeg is compiled before the match").to_vec(),
             "KpfOrderMatchBehindFee" => spk_of("KpfResTakeLegFee").expect("KpfResTakeLegFee is compiled before the match").to_vec(),
+            "KpfBiApplyWithdrawBehind" => spk_of("KpfResSettleBilateral").expect("KpfResSettleBilateral is compiled before the apply").to_vec(),
             "KpfBiAnswerPriceBehind" | "KpfBiAnswerPriceLegsBehind" | "KpfBiAnswerPriceHoldingFeeBehind" => cite_spk.to_vec(),
             _ => vec![ArtifactValue::Int(1)],
         };

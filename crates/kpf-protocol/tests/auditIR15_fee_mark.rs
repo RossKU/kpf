@@ -753,8 +753,10 @@ fn ir15_2_the_loop_rule_run_over_600_days() {
 // ---------------------------------------------------------------- IR15-5: the stack, pinned
 
 /// The deepest stack `KpfBiApplyWithdrawBehind` asks (of the engine's 244; the project's budget 230), pinned: 182 at step
-/// 2 (review IR15, Checked 8), and as measured after the corrections of review IR15.
-const APPLY_STACK: usize = 183;
+/// 2 (review IR15, Checked 8), 183 after the corrections of review IR15, and 185 since step 3 (both sides behind: the
+/// cell read, the companion held at its input; docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"), on
+/// these paths of one side behind as on the paths of both (`auditM3_both_behind.rs`).
+const APPLY_STACK: usize = 185;
 
 /// IR15-5: the apply's deepest stack, on its deepest paths: a fee mark beyond the leg's floor applied (the other row's
 /// loop and the move of IR15-1), the same given back by the test, a fee mark within the floor applied, a mark of a leg

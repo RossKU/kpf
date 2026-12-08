@@ -522,18 +522,24 @@ pub(crate) fn lib_of(a: &Args) -> R<[u8; 32]> {
 
 /// The copy of `name` in the library `lib`: the file `--script`, or a copy found at the node.
 pub(crate) fn script_in(a: &Args, lib: &[u8; 32], name: &'static str, node: &mut N, net: Network) -> R<LibScript> {
+    script_in_as(a, lib, name, "script", node, net)
+}
+
+/// `script_in` of the copy the flag `flag` names (a second script of a command: `--settle-script` of a mark with both
+/// sides behind), or found at the node.
+pub(crate) fn script_in_as(a: &Args, lib: &[u8; 32], name: &'static str, flag: &str, node: &mut N, net: Network) -> R<LibScript> {
     let code = tb::code_of(name).map_err(e)?.to_vec();
-    let Some(path) = a.get("script") else {
+    let Some(path) = a.get(flag) else {
         let f = found(node, net, code, lib, &format!("copy of the script {name}"), "script")?;
         println!("script {name}: the copy at {}:{}, found at the node", f.op.transaction_id, f.op.index);
         return Ok(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) });
     };
     let f = with_node_facts(ObjFile::from_json(&read_json(path)?).map_err(|x| format!("{path}: {x}"))?, node, net)?;
     if f.redeem != code {
-        return Err(format!("--script is not a copy of {name} (this command's script)"));
+        return Err(format!("--{flag} is not a copy of {name} (this command's script)"));
     }
     if f.covenant_id.as_bytes() != *lib {
-        return Err("--script is a copy in another library than the object's".into());
+        return Err(format!("--{flag} is a copy in another library than the object's"));
     }
     Ok(OLive { s: name, value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
 }
@@ -793,7 +799,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind, KpfResTakeLeg, KpfOrderMatchBehindFee and KpfResTakeLegFee (review IR10-1; `library copy` writes more): the thirty of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark), the ten shared scripts they use (nothing of the 171-byte family: docs/DESIGN-RESERVE-SOUND.md, \"As built, the live library without the 171 family\"), the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind, KpfResTakeLeg, KpfOrderMatchBehindFee and KpfResTakeLegFee (review IR10-1; `library copy` writes more): the thirty-one of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark and the companion of a mark with both sides behind), the ten shared scripts they use (nothing of the 171-byte family: docs/DESIGN-RESERVE-SOUND.md, \"As built, the live library without the 171 family\"), the fourteen (KpfOrderPlace, KpfOrderMatch, KpfOrderCancel, KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and five twins of a holding fee (KpfOrderMatchHoldingFee, KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
         // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more. The
         // three `library copy` transactions are run here after the registry, unless --no-copies.)
         if a.has("no-copies") {

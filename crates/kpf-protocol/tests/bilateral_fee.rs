@@ -327,7 +327,7 @@ fn fee_library_of_94() {
     // (Since 8 December 2026 the library holds nothing of the 171 family: the ten shared scripts a live object reaches,
     // the nineteen and the thirty (59). One written before held the 75 of the default library before the nineteen (124):
     // `bilateral_lib_names_before`, of which the libraries written before are made here.)
-    assert_eq!(bilateral_lib_names().len(), 59, "the ten shared, the nineteen and the thirty of a reserve on either side");
+    assert_eq!(bilateral_lib_names().len(), 60, "the ten shared, the nineteen and the thirty-one of a reserve on either side");
     assert_eq!(tb::bilateral_lib_names_before().len(), 124, "the 94 and the thirty of a reserve on either side");
     assert_eq!(&BILATERAL[14..19], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);

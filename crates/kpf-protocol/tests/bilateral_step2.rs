@@ -2013,7 +2013,7 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 59, "the ten shared, the nineteen and the thirty of a reserve on either side (124 before 8 December 2026)");
+    assert_eq!(bilateral_lib_names().len(), 60, "the ten shared, the nineteen and the thirty-one of a reserve on either side (59 before marks with both sides behind, 124 before 8 December 2026)");
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);

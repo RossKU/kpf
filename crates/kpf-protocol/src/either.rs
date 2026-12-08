@@ -1974,10 +1974,29 @@ impl Either {
         }
     }
 
-    /// Whether a mark of steps 1 and 2 is of this position: one leg, with a holding fee or without (step 2,
-    /// docs/DESIGN-MARK-LIVE.md 3.8), one side behind.
+    /// Whether both sides are behind their own reserves (cell c, docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides
+    /// behind"): a mark is then stated by a side behind, takes nothing out and moves nothing in the position; its apply
+    /// moves the gain from the reserve of the side that lost to the reserve of the side that won, the receiving one
+    /// written by `KpfResSettleBilateral`.
+    pub fn mark_both(&self) -> bool {
+        self.behind(SIDE_A) && self.behind(SIDE_B)
+    }
+
+    /// Whether a mark is of this position: one leg, with a holding fee or without (step 2, docs/DESIGN-MARK-LIVE.md 3.8),
+    /// one side behind or both (step 3).
     pub fn markable(&self) -> bool {
-        self.x.legs.len() == 1 && self.x.count % MARK == 1 && self.mark_sides().is_some()
+        self.x.legs.len() == 1 && self.x.count % MARK == 1 && (self.mark_sides().is_some() || self.mark_both())
+    }
+
+    /// The side of a mark by `side` whose gain moves the position's margin and the side whose reserve the mark asks:
+    /// with one side behind, the side in the position and the side behind; with both behind, the stater and its other
+    /// side (whose reserve pays where the stater won).
+    pub fn mark_parties(&self, side: i64) -> Option<(i64, i64)> {
+        match self.mark_sides() {
+            Some(pq) => Some(pq),
+            None if self.mark_both() && (side == SIDE_A || side == SIDE_B) => Some((side, 3 - side)),
+            None => None,
+        }
     }
 
     /// What a mark by `side` taking out `amount` with the trace `rows` writes, `self` as the statement binds it (its
@@ -1989,10 +2008,16 @@ impl Either {
         if !self.markable() || rows.len() != 1 {
             return None;
         }
-        let (p, q) = self.mark_sides()?;
+        let (p, q) = self.mark_parties(side)?;
+        let both = self.mark_both();
+        if both && amount != 0 {
+            return None;
+        }
         let last = rows[0];
         let gp = if p == SIDE_A { last.gain } else { last.gain.checked_neg()? };
-        let mut mp = self.margin_of(p).checked_add(gp)?;
+        // (Both behind: nothing moves in the position; the gain moves between the reserves at the apply.)
+        let moved = if both { 0 } else { gp };
+        let mut mp = self.margin_of(p).checked_add(moved)?;
         if side == p {
             mp = mp.checked_sub(amount)?;
         }
@@ -2012,7 +2037,7 @@ impl Either {
         } else {
             next.x.b_margin = mp;
         }
-        let value = held.checked_add(gp)?.checked_sub(amount)?;
+        let value = held.checked_add(moved)?.checked_sub(amount)?;
         Some(Marked { next, value, behind: q, gain: gp, amount })
     }
 
@@ -2052,14 +2077,14 @@ impl Either {
         if self.x.count % MARK != 1 {
             return Some("a mark is of a position of one leg, as its count says");
         }
-        let Some((_, q)) = self.mark_sides() else { return Some("a mark of a position with both sides behind is not built (cell c, docs/DESIGN-MARK-LIVE.md, 7)") };
+        let Some((_, q)) = self.mark_parties(side) else { return Some("a mark is of a position with a side behind its reserve") };
         if ns != q {
-            return Some("the side behind is the one whose reserve a mark moves");
+            return Some(if self.mark_both() { "with both sides behind, the side a mark asks is the stater's other side, whose reserve pays where the stater won" } else { "the side behind is the one whose reserve a mark moves" });
         }
         if tk.amount != 0 && tk.amount < PAY_MIN {
             return Some("a mark takes out nothing (it settles only) or 0.1 KAS at the least");
         }
-        if side == q && tk.amount != 0 {
+        if self.behind(side) && tk.amount != 0 {
             return Some("a side behind takes nothing out of the position: it marks to bank its gain in its reserve");
         }
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
@@ -2108,7 +2133,7 @@ impl Either {
     /// shows, where the gain it asks of that reserve is beyond what the position holds (`held`) and the position's own
     /// bound (the lesser margin, or the counter margin asked of the stater); `None` where it shows none.
     pub fn mark_shows(&self, side: i64, a: i64, t0: i64, held: i64) -> Option<i64> {
-        let (p, q) = self.mark_sides()?;
+        let (p, q) = self.mark_parties(side)?;
         if side != p {
             return None;
         }
@@ -2122,6 +2147,7 @@ impl Either {
     /// The most `side` takes out by a mark at the price `a` of `t0` (a side in the position; nothing for a side behind):
     /// what it is due after its gain less its floor, as `KpfBiAnswerWithdrawBehind` counts it.
     pub fn mark_max(&self, side: i64, a: i64, t0: i64) -> i64 {
+        // (Both behind: nothing is taken out.)
         let Some((p, _)) = self.mark_sides() else { return 0 };
         if side != p {
             return 0;
@@ -2145,9 +2171,18 @@ impl Either {
     /// days of the 1,000; it is a mark that takes nothing out where the gain is at least the least a settle-only mark
     /// takes, and it never takes margin out to reach that least.
     pub fn settle_at(&self, a: i64, t0: i64) -> Option<SettleAt> {
-        let (p, q) = self.mark_sides()?;
         let f = self.x.fee_of(0)?;
         let l = self.x.legs.first()?;
+        // (With one side behind, the side in the position is paid the fee by the reserve behind the other; with both
+        // behind, the side paid the fee settles it from the reserve of the side that pays it: step 3.)
+        let (p, q) = match self.mark_sides() {
+            Some(pq) => pq,
+            None if self.mark_both() => {
+                let q = if f.a_pays(l) { SIDE_A } else { SIDE_B };
+                (3 - q, q)
+            }
+            None => return None,
+        };
         if !self.markable() || f.a_pays(l) != (q == SIDE_A) {
             return None;
         }
@@ -2184,18 +2219,21 @@ impl Either {
     /// `KpfBiAnswerWithdrawBehind`: whether the end of a mark is right on this position as the statement binds it
     /// (`self`, the stater's time written), holding `held` when stated.
     pub fn mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
-        let Some((p, q)) = self.mark_sides() else { return false };
         let side = tk.side;
         if tk.rows.len() != 1 || self.x.count % MARK != 1 || tk.skip != 0 || (side != SIDE_A && side != SIDE_B) {
             return false;
         }
+        // (Both behind: the side said is `q` and the other `p`; nothing moves in the position, and nobody's line in it
+        // is asked: KpfBiAnswerWithdrawBehind.)
+        let both = self.mark_both();
+        let Some((p, q)) = (if both { Some((3 - side, side)) } else { self.mark_sides() }) else { return false };
         let row = tk.rows[0];
         if row.g != self.x.legs_root() || row.wa < 0 || row.wb < 0 || held < self.pot() || self.x.key_of(side) != Some(*stater_key) {
             return false;
         }
         let t = &self.x.t;
         let gp = if p == SIDE_A { row.gain } else { -row.gain };
-        let due = self.margin_of(p) + gp;
+        let due = self.margin_of(p) + if both { 0 } else { gp };
         let mp = due - if side == p { tk.amount } else { 0 };
         if mp < 0 || (tk.amount != 0 && tk.amount < PAY_MIN) || (side == q && tk.amount != 0) {
             return false;
@@ -2210,7 +2248,7 @@ impl Either {
             if due - tk.amount < floor {
                 return false;
             }
-        } else if mp < rate_up(ws, (t.mmr_bps - t.g_bps).max(0)) + es {
+        } else if !both && mp < rate_up(ws, (t.mmr_bps - t.g_bps).max(0)) + es {
             return false;
         }
         let Some(m) = self.mark_next(side, tk.amount, &tk.rows, held) else { return false };
@@ -2367,6 +2405,114 @@ pub fn mark_applied(bound: &Either, tk: &PosWithdraw, st: &Statement, rs: &Reser
             Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: r, moved: gq, to_stater: tk.amount + st.bond })
         }
         Err(why) => Ok(MarkApplied { whole: false, why: Some(why), position: mark_given_back(bound, tk.side, st.t0), value: st.held, reserve: *rs, row: r, moved: 0, to_stater: st.bond }),
+    }
+}
+
+/// A's gain by a mark of the leg `l` (its holding fee `f`) at the price `e2` of `t0`, as `KpfBiApplyWithdrawBehind` and
+/// `KpfResSettleBilateral` count it from the leg: by the price, and whole (its fee to `t0` among it).
+pub fn mark_gain(l: &XLeg, f: Option<&HoldingFee>, t0: i64, e2: i64) -> (i64, i64) {
+    let mut ga = worth(l.size, e2, l.scale) - worth(l.size, l.entry, l.scale);
+    if l.dir != LONG {
+        ga = -ga;
+    }
+    (ga, ga + f.map_or(0, |f| f.a_gain(l, t0)))
+}
+
+/// `KpfResSettleBilateral.settle`'s arithmetic, applied: the receiving reserve `ws` behind side `s` of the leg `l` (its
+/// holding fee `f`, its row `r`), marked at the price `e2` of `t0`, after the mark, and its side's whole gain. Its
+/// held moves by its whole gain, its basis by its gain by the price, its row's entries by the leg's (not below nothing),
+/// its floors to the leg's new entry (out rounded down, in up; the fee's bound kept), as `mark_test_fee` writes a reserve
+/// that is paid. Refused (the companion refuses the apply) where its gain is below nothing, it is called, or it would not
+/// hold what it owes and its floors after it.
+#[allow(clippy::too_many_arguments)]
+pub fn mark_settle_fee(ws: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, t0: i64, r: usize, e2: i64) -> std::result::Result<(Reserve, i64), &'static str> {
+    if r >= RESERVE_ROWS || ws.rows[r].head() != RowHead::of(l) {
+        return Err("the leg is not in the receiving reserve's row shown");
+    }
+    let (we, wp) = (worth(l.size, l.entry, l.scale), worth(l.size, e2, l.scale));
+    let (ga, gw) = mark_gain(l, f, t0, e2);
+    let (gp, gq) = if s == SIDE_A { (ga, gw) } else { (-ga, -gw) };
+    if gq < 0 {
+        return Err("the reserve beside the apply is the one paid: its side's gain is not below nothing");
+    }
+    if ws.called != 0 {
+        return Err("the receiving reserve is called");
+    }
+    let fb = floor_bps(&ws.t);
+    let down = (we / BPS) * fb + ((we % BPS) * fb) / BPS;
+    let up = (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
+    let fl = (ws.floors() - down).max(0) + up;
+    if ws.held + gq - ws.owed - fl < 0 {
+        return Err("the receiving reserve would not hold what it owes and its floors after it, the leg's at its new entry");
+    }
+    let mut w = *ws;
+    w.rows[r].entered = (w.rows[r].entered + wp - we).max(0);
+    w.held += gq;
+    w.basis += gp;
+    Ok((w.with_floors(fl), gq))
+}
+
+/// The side whose reserve pays a mark on a position with both sides behind (`KpfBiApplyWithdrawBehind` is shown that
+/// one): the side whose whole gain by the leg at the row's price is below nothing; the stater's other side where the
+/// gain is nothing or the price stated is none.
+pub fn mark_payer(bound: &Either, tk: &PosWithdraw, t0: i64) -> i64 {
+    let other = 3 - tk.side;
+    let (Some(l), Some(row)) = (bound.x.legs.first(), tk.rows.first()) else { return other };
+    if row.a <= 0 {
+        return other;
+    }
+    match mark_gain(l, bound.x.fee_of(0).as_ref(), t0, row.a).1 {
+        g if g > 0 => SIDE_B,
+        g if g < 0 => SIDE_A,
+        _ => other,
+    }
+}
+
+/// What a mark that stood on a position with both sides behind writes (cell c): `KpfBiApplyWithdrawBehind.apply`'s part
+/// (`ma`: the position, the paying reserve, the stater) and `KpfResSettleBilateral.settle`'s (the receiving reserve after,
+/// as it was where the position is given back; its row of the leg; what its output holds more).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MarkBoth {
+    pub ma: MarkApplied,
+    pub settled: Reserve,
+    pub settled_row: usize,
+    pub settled_moved: i64,
+}
+
+/// `KpfBiApplyWithdrawBehind.apply` beside `KpfResSettleBilateral.settle` of the mark `st` (its trace `tk`) on `bound`,
+/// both sides behind, with the reserves `ra` and `rb` behind sides A and B: applied where the paying reserve passes
+/// `mark_test_fee` and the receiving one `mark_settle_fee`; the position and both reserves given back where the paying
+/// reserve does not pay. Refused where it pays and the receiving reserve does not take it (called, or its floors): no
+/// apply is then valid, and one grid step after the mark could first be applied anyone gives it back (`back`).
+pub fn mark_applied_both(bound: &Either, tk: &PosWithdraw, st: &Statement, ra: &Reserve, rb: &Reserve) -> Result<MarkBoth> {
+    if !bound.mark_both() {
+        return no("a mark of both sides behind is of a position whose both sides are behind their own reserves");
+    }
+    if st.kind != KIND_POSITION_WITHDRAW || !st.outs.is_mark() || bound.hash() != st.position || tk.arg() != st.arg || tk.rows.len() != 1 || bound.x.legs.len() != 1 {
+        return no("the statement is not a mark of one leg on this position (as it binds it)");
+    }
+    let qr = mark_payer(bound, tk, st.t0);
+    let qw = 3 - qr;
+    let (r, w) = if qr == SIDE_A { (ra, rb) } else { (rb, ra) };
+    if r.sid != bound.sid_of(qr) || w.sid != bound.sid_of(qw) || r.dispute_period != 0 || w.dispute_period != 0 {
+        return no("the reserves shown are not the two behind the position's sides, of a bilateral registry");
+    }
+    let l = bound.x.legs[0];
+    let f = bound.x.fee_of(0);
+    let row_in = |x: &Reserve| x.rows.iter().take(RESERVE_ROWS).position(|y| y.head() == RowHead::of(&l)).ok_or_else(|| Error::Invalid("the leg is in no row of a reserve shown".into()));
+    let (rr, rw) = (row_in(r)?, row_in(w)?);
+    let row = tk.rows[0];
+    match mark_test_fee(r, qr, &l, f.as_ref(), st.t0, rr, row.a, row.gain, &row.h) {
+        Ok((after, gq)) => {
+            let (wafter, gw) = mark_settle_fee(w, qw, &l, f.as_ref(), st.t0, rw, row.a).map_err(|why| Error::Invalid(format!("{why}: KpfResSettleBilateral refuses the apply; one grid step after the mark could first be applied anyone gives it back (`back`, no reserve shown)")))?;
+            let m = bound.mark_next(tk.side, tk.amount, &tk.rows, st.held).ok_or_else(|| Error::Invalid("the mark's position".into()))?;
+            let ma = MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: rr, moved: gq, to_stater: tk.amount + st.bond };
+            Ok(MarkBoth { ma, settled: wafter, settled_row: rw, settled_moved: gw })
+        }
+        Err(why) => {
+            let ma = MarkApplied { whole: false, why: Some(why), position: mark_given_back(bound, tk.side, st.t0), value: st.held, reserve: *r, row: rr, moved: 0, to_stater: st.bond };
+            Ok(MarkBoth { ma, settled: *w, settled_row: rw, settled_moved: 0 })
+        }
     }
 }
 
