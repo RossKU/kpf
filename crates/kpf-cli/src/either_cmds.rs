@@ -217,6 +217,8 @@ pub(crate) fn route(cmd: &str, a: &Args) -> Option<R<()>> {
         // (A mark, docs/DESIGN-MARK-LIVE.md, step 1: `position withdraw` of a side in the position, `--amount 0` to
         // settle only; `position mark` of a side behind, which withdraws nothing. `position mark` of any other file is
         // the 171-byte family's, refused.)
+        // (A part, docs/DESIGN-PORTS-LIVE.md 3.3, is built on the 183 form alone: P2 waits.)
+        "position withdraw" | "position mark" if k("position").is_some() && a.has("cut") => Err(not_built("a part (`--cut`) of a position with a side behind a reserve: P2 waits for the corrections of review IR15 to the marks' scripts (docs/DESIGN-PORTS-LIVE.md, \"As built, parts on the 183 form (P1)\"); close the side whole (`position exit --now`)")),
         "position withdraw" if k("position").is_some() => mark_cmd(a, false),
         "position mark" if k("position").is_some() => mark_cmd(a, true),
         "statement apply" if k("statement").is_some() => apply(a),

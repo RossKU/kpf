@@ -643,7 +643,7 @@ pub fn bilateral_state(lib: &[u8; 32], position: &OLive<Bilateral>, script: &Lib
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "bilateral position", 0)?;
     let mut args = head(0);
-    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), bv(vec![0; 40]), Arg::Sig(st.stater_key)]);
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form_for(st.kind, said)), bv(vec![0; 40]), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiState", "state", args)?;
     d.lock(st.t0 as u64);
     d.payload = crate::post::legs_bilateral(a).payload();
@@ -694,6 +694,16 @@ pub fn bilateral_exit(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_withdraw(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, amount: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
     let (st, tk) = position.s.take(side, amount, a, t0, position.value as i64)?;
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
+}
+
+/// A part (docs/DESIGN-PORTS-LIVE.md, 3.3): the withdrawal of `bilateral_withdraw` that also cuts the position's one leg by
+/// `u` units (the model's `Bilateral::take_cut`): the leg goes on with `n - u` units at the price, both counter margins
+/// scaled, `amount` (nothing, or a payment up to what is above the side's floor on what stays) to the side. `KpfBiState`
+/// is shown the terms and the one leg (`Bilateral::form_for`).
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_part(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, amount: i64, u: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.take_cut(side, amount, u, a, t0, position.value as i64)?;
     Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
 }
 
@@ -832,7 +842,8 @@ pub fn bilateral_answer_withdraw(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bila
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed bilateral statement", 0)?;
     let mut args = head(0);
-    args.extend([bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving())]);
+    // (A part shows its one leg in place of the root: docs/DESIGN-PORTS-LIVE.md, 3.3.)
+    args.extend([bv(on.terms()), bv(if liq { on.legs_root().to_vec() } else { on.root_shown(tk) }), bv(on.moving())]);
     if liq {
         args.push(iv(c.kind));
     }

@@ -248,6 +248,10 @@ name = "exit_rest_cli"
 path = "tests/exit_rest_cli.rs"
 
 [[test]]
+name = "parts_cli"
+path = "tests/parts_cli.rs"
+
+[[test]]
 name = "auditIR14_cli"
 path = "tests/auditIR14_cli.rs"
 

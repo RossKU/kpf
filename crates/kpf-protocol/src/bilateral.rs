@@ -996,18 +996,57 @@ pub fn two_bond(a_margin: i64, b_margin: i64, stater_counter_margin: i64, bond_b
     bilateral_bond_of(a_margin, b_margin, stater_counter_margin, bond_bps).unwrap_or(i64::MAX)
 }
 
+// ---------------------------------------------------------------- a part (docs/DESIGN-PORTS-LIVE.md, 3.3)
+
+/// Above this many units of a leg a part's scaling first divides (`cut_scaled`): 2^31, so that no product of the scripts'
+/// passes 64 bits.
+pub const CUT_SPLIT: i64 = 1 << 31;
+
+/// A counter margin `c` of a leg of `n` units after a part of `u` of them (docs/DESIGN-PORTS-LIVE.md, 3.3), as
+/// `KpfBiState` and `KpfBiAnswerWithdraw` scale it: to `(n - u) / n` of it rounded up, toward the side that asked it. Exact
+/// below 2^31 units; above, `n` and `n - u` are first divided by `k = n / 2^31 + 1`, `n` rounded down and `n - u` up and
+/// held to no more than `n`'s, so that it is never below `(n - u) / n` of `c` nor above `c`. For `0 < u < n`.
+pub fn cut_scaled(c: i64, n: i64, u: i64) -> i64 {
+    let k = n / CUT_SPLIT + 1;
+    let nk = n / k;
+    let mk = ((n - u + k - 1) / k).min(nk);
+    (c / nk) * mk + ((c % nk) * mk + nk - 1) / nk
+}
+
+/// The units a withdrawal cuts the position's one leg by: side B's units of what it says (`said`'s 108..116), where it
+/// names no leg; 0 where it cuts nothing (docs/DESIGN-PORTS-LIVE.md, 3.3). A part's `PosWithdraw` carries it as the
+/// leaving leg's units with no market (`leave = Some((Head::EMPTY, u))`, `skip` 0), so that `said` and `read` keep it.
+impl PosWithdraw {
+    pub fn cut(&self) -> i64 {
+        if self.skip != 0 {
+            return 0;
+        }
+        self.leave.map(|(_, u)| u).unwrap_or(0)
+    }
+
+    /// A withdrawal of `amount` by `side` with these rows that cuts the one leg by `u` (0: none).
+    pub fn of_cut(side: i64, amount: i64, rows: Vec<Row>, u: i64) -> PosWithdraw {
+        PosWithdraw { side, amount, rows, skip: 0, leave: (u != 0).then_some((crate::reserve::Head::EMPTY, u)) }
+    }
+}
+
 /// The outputs `KpfBiState` holds a withdrawal (kind 2) to when it is stated (review T29-6), as its end holds them
 /// (`KpfBiAnswerWithdraw`): the position `a` as a statement of `t0` by `side` binds it, its leg at the price of the last row of
 /// `said`, A's gain there moved to A's margin, the amount said out of the side's margin, holding `held` less the
 /// amount; then the amount to `stater_key`. `None` where `said` has no row, a margin would fall below zero, or the
 /// arithmetic overflows: each refused when stated. A withdrawal nobody disputes so lies of its amount and its last row (the
 /// price, the gain, the legs re-struck) alone, and writes no state under the registry but this position's.
+///
+/// A part (docs/DESIGN-PORTS-LIVE.md, 3.3; `said`'s 108..116 the cut `u`): the one leg of 111 bytes cut to `n - u` units
+/// at the last row's price (the chain `blake2b(32 zero bytes + leg[0..85] + (n - u) + leg[93..103] + price)`), both
+/// counter margins scaled (`cut_scaled`), and no second entry where the amount is nothing. `None` where the position has
+/// not one leg of 111 bytes, or `u` is not 1 to n - 1.
 pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: &[u8; 32], held: i64) -> Option<Vec<u8>> {
     if said.len() < 116 + 112 {
         return None;
     }
     let row = &said[said.len() - 112..];
-    let (gain, amount) = (int8(&row[8..16]), int8(&said[8..16]));
+    let (gain, amount, u) = (int8(&row[8..16]), int8(&said[8..16]), int8(&said[108..116]));
     let mut am = a.a_margin.checked_add(gain)?;
     let mut bm = a.b_margin.checked_sub(gain)?;
     if side == SIDE_A {
@@ -1018,10 +1057,20 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
     if am < 0 || bm < 0 {
         return None;
     }
-    let b = Bilateral { a_margin: am, b_margin: bm, ..a.bound(KIND_POSITION_WITHDRAW, side, t0) }.raised(3 - side, t0);
-    let h: [u8; 32] = row[80..112].try_into().ok()?;
+    let mut b = Bilateral { a_margin: am, b_margin: bm, ..a.bound(KIND_POSITION_WITHDRAW, side, t0) }.raised(3 - side, t0);
+    let mut h: [u8; 32] = row[80..112].try_into().ok()?;
+    if u != 0 {
+        if a.cut_refusal(u).is_some() {
+            return None;
+        }
+        let (ca, cb) = a.cut_asks(u);
+        b.a_counter_margin = ca;
+        b.b_counter_margin = cb;
+        h = a.cut_chain(u, int8(&row[..8]));
+    }
     let next = blake2b(&[p33(&blake2b(&[a.terms(), p33(&h)].concat())), b.moving()].concat());
-    Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?).to_vec(), vec![1u8], stater_key.to_vec(), sm8(amount).to_vec()].concat())
+    let pay = if amount == 0 { vec![] } else { [vec![1u8], stater_key.to_vec(), sm8(amount).to_vec()].concat() };
+    Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?).to_vec(), pay].concat())
 }
 
 /// Each side's time a match writes (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): the later landing of its two orders (their inputs'
@@ -1126,8 +1175,19 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
             }
         }
     }
-    if kind == KIND_POSITION_WITHDRAW && int8(&said[8..16]) < PAY_MIN {
-        return Some("a withdrawal below the least payment");
+    // (A part, docs/DESIGN-PORTS-LIVE.md 3.3: the amount may be nothing where the cut is something, the position then
+    // the one entry; else each entry, the amount's among them, is a payment. A part shows the one leg, 111 bytes, in the
+    // form: a position of one leg with no holding fee, cut by 1 to n - 1 units.)
+    if kind == KIND_POSITION_WITHDRAW && said.len() >= 228 {
+        let (amount, u) = (int8(&said[8..16]), int8(&said[108..116]));
+        if amount < PAY_MIN && (amount != 0 || u == 0) {
+            return Some("a withdrawal below the least payment (a part may withdraw nothing)");
+        }
+        if u != 0 {
+            if let Some(why) = a.cut_refusal(u) {
+                return Some(why);
+            }
+        }
     }
     if kind == KIND_POSITION_WITHDRAW && said.len() >= 228 && int8(&said[16..24]) != 0 {
         return Some("a withdrawal names a leg: a withdrawal is of the whole, and its end answers one that names a leg wrong");
@@ -1263,6 +1323,24 @@ impl Bilateral {
         [self.terms(), self.legs_root().to_vec()].concat()
     }
 
+    /// The form a statement of `kind` saying `said` shows: of a part (a withdrawal whose `said` cuts the leg:
+    /// docs/DESIGN-PORTS-LIVE.md, 3.3) the terms and the one leg, 201 bytes, whose chain is the root; else `form`.
+    pub fn form_for(&self, kind: i64, said: &[u8]) -> Vec<u8> {
+        if kind == KIND_POSITION_WITHDRAW && said.len() >= 116 && int8(&said[108..116]) != 0 && self.legs.len() == 1 {
+            return [self.terms(), leg_bytes(&self.legs[0])].concat();
+        }
+        self.form()
+    }
+
+    /// What `KpfBiAnswerWithdraw` is shown at its `root`: the root of the legs, or of a part (`tk` cuts the leg) the one
+    /// leg, 111 bytes, whose chain is the root.
+    pub fn root_shown(&self, tk: &PosWithdraw) -> Vec<u8> {
+        if tk.cut() != 0 && self.legs.len() == 1 {
+            return leg_bytes(&self.legs[0]);
+        }
+        self.legs_root().to_vec()
+    }
+
     /// The trace at the prices `a` (one a leg) of a statement that leaves the leg `skip` out (0: none), of a position
     /// with no holding fee (`trace_without_at` counts a fee to a statement's time).
     pub fn trace_without(&self, a: &[i64], skip: i64) -> Vec<Row> {
@@ -1341,6 +1419,84 @@ impl Bilateral {
         (self.due_by(side, last) - self.floor(side, last).min(self.due_by(side, last))).max(0)
     }
 
+    /// Why a part of `u` units is no part of this position (`None`: it is one), as `KpfBiState` refuses it
+    /// (docs/DESIGN-PORTS-LIVE.md, 3.3): a part shows the position's one leg, 111 bytes, in the form whose chain is the
+    /// root (a position of one leg with no holding fee: fee legs are not built for parts), and cuts 1 to n - 1 of its n units.
+    pub fn cut_refusal(&self, u: i64) -> Option<&'static str> {
+        if self.legs.len() != 1 || self.has_fee() {
+            return Some("a part cuts the one leg of a position of one leg with no holding fee (it is shown whole, 111 bytes)");
+        }
+        if u <= 0 || u >= self.legs[0].size {
+            return Some("a part cuts 1 to n - 1 units of the leg's n: all of them is a close");
+        }
+        None
+    }
+
+    /// The one leg after a part of `u` units at the price `x`: `n - u` units entered at `x`.
+    pub fn cut_leg(&self, u: i64, x: i64) -> XLeg {
+        XLeg { size: self.legs[0].size - u, entry: x, ..self.legs[0] }
+    }
+
+    /// The root of the legs after a part of `u` at `x`: the cut leg's chain from 32 zero bytes (the scripts' `h`).
+    pub fn cut_chain(&self, u: i64, x: i64) -> [u8; 32] {
+        blake2b(&[&[0u8; 32][..], &leg_bytes(&self.cut_leg(u, x))].concat())
+    }
+
+    /// The counter margins (A's ask at 121, B's at 130) after a part of `u`: each scaled by `cut_scaled`.
+    pub fn cut_asks(&self, u: i64) -> (i64, i64) {
+        let n = self.legs[0].size;
+        (cut_scaled(self.a_counter_margin, n, u), cut_scaled(self.b_counter_margin, n, u))
+    }
+
+    /// The floor of `side` on what stays after a part of `u` by the last row (`KpfBiAnswerWithdraw`): the maintenance
+    /// and the tolerance of the `n - u` units at the row's price (at the leg's limit where it is above it), rounded up,
+    /// with what the options it holds were counted at, or the counter margin the other side asked of it scaled
+    /// (`cut_asks`) where that is more. `floor` where `u` is nothing.
+    pub fn floor_cut(&self, side: i64, last: &Row, u: i64) -> i64 {
+        if u == 0 {
+            return self.floor(side, last);
+        }
+        let l = &self.legs[0];
+        let (_, e) = last.asked(side);
+        let w = worth(l.size - u, last.a.min(l.price_max), l.scale);
+        let (ca, cb) = self.cut_asks(u);
+        (rate_up(w, self.t.mmr_bps + self.t.g_bps) + e).max(if side == SIDE_A { cb } else { ca })
+    }
+
+    /// The most `side` withdraws at the prices `a` of `t0` with a part of `u` (0: none): its due less its floor on
+    /// what stays (no less than nothing).
+    pub fn take_max_cut_at(&self, side: i64, a: &[i64], t0: i64, u: i64) -> i64 {
+        if u != 0 && self.cut_refusal(u).is_some() {
+            return 0;
+        }
+        let rows = self.trace_at(a, t0);
+        let Some(last) = rows.last() else { return 0 };
+        let due = self.due_by(side, last);
+        (due - self.floor_cut(side, last, u).min(due)).max(0)
+    }
+
+    /// The position once a withdrawal `tk` stated at `t0` is applied: `took_at`, and of a part (`PosWithdraw::cut`)
+    /// the leg cut to `n - u` units and the counter margins scaled (`cut_asks`). What `statement apply`, the loop and the
+    /// Indexer write of it. `None` where a margin falls below zero or the part is none of this position.
+    pub fn after_of(&self, tk: &PosWithdraw, t0: i64) -> Option<Bilateral> {
+        self.took_cut_at(tk.side, tk.amount, tk.cut(), &tk.rows, t0)
+    }
+
+    /// `took_at` with a part of `u` units (0: none).
+    pub fn took_cut_at(&self, side: i64, amount: i64, u: i64, rows: &[Row], t0: i64) -> Option<Bilateral> {
+        let mut b = self.took_at(side, amount, rows, t0)?;
+        if u != 0 {
+            if self.cut_refusal(u).is_some() {
+                return None;
+            }
+            let (ca, cb) = self.cut_asks(u);
+            b.legs[0].size -= u;
+            b.a_counter_margin = ca;
+            b.b_counter_margin = cb;
+        }
+        Some(b)
+    }
+
     /// The position once a withdrawal of `amount` by `side` with these rows is applied (`KpfBiAnswerWithdraw`'s arithmetic): the
     /// gain moved to A's margin, the amount out of the side's, the legs' entries at the rows' prices, the rest as it
     /// is (the stater's time written where `self` is the bound position). `None` where a margin falls below zero.
@@ -1375,8 +1531,16 @@ impl Bilateral {
         let Some(key) = self.key_of(tk.side) else { return false };
         let pot = self.pot();
         let due = self.due_by(tk.side, last);
-        let floor = self.floor(tk.side, last).min(due);
-        if tk.skip != 0 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < pot || key != *stater_key || tk.amount < PAY_MIN || due - tk.amount < floor {
+        // (A part, docs/DESIGN-PORTS-LIVE.md 3.3: the floor on the n - u units that stay, the counter margins scaled, the
+        // cut leg's chain; the amount may be nothing. `KpfBiState` states a part only of a position of one leg of 111
+        // bytes cut by 1 to n - 1 units, whose leg the answer shows; no other part is stated.)
+        let u = tk.cut();
+        if u != 0 && self.cut_refusal(u).is_some() {
+            return false;
+        }
+        let floor = self.floor_cut(tk.side, last, u).min(due);
+        let amount_bad = tk.amount < PAY_MIN && (tk.amount != 0 || u == 0);
+        if tk.skip != 0 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < pot || key != *stater_key || amount_bad || due - tk.amount < floor {
             return false;
         }
         // The other side not left to be liquidated (`KpfBiAnswerWithdraw`; STEP2 16): its due, the pot less the withdrawer's, at or
@@ -1394,10 +1558,20 @@ impl Bilateral {
             return false;
         }
         // The next state by the last row's second chain (the script has no legs to rebuild), the other side's time
-        // raised (D, docs/DESIGN-EXIT-ONE.md 2.2) from the statement's time, which the stater's time written tells.
-        let next = Bilateral { a_margin: am, b_margin: bm, ..self.clone() }.raised(3 - tk.side, self.stated_t0(tk.side));
-        let h = blake2b(&[p33(&blake2b(&[self.terms(), p33(&last.h)].concat())), next.moving()].concat());
-        Outs::of(&[Out { key: false, to: h, value: held - tk.amount }, Out { key: true, to: *stater_key, value: tk.amount }]).is_some_and(|o| o == *outs)
+        // raised (D, docs/DESIGN-EXIT-ONE.md 2.2) from the statement's time, which the stater's time written tells. Of a
+        // part, the cut leg's chain and the counter margins scaled; no second entry where the amount is nothing.
+        let mut next = Bilateral { a_margin: am, b_margin: bm, ..self.clone() }.raised(3 - tk.side, self.stated_t0(tk.side));
+        let mut g = last.h;
+        if u != 0 {
+            (next.a_counter_margin, next.b_counter_margin) = self.cut_asks(u);
+            g = self.cut_chain(u, last.a);
+        }
+        let h = blake2b(&[p33(&blake2b(&[self.terms(), p33(&g)].concat())), next.moving()].concat());
+        let mut list = vec![Out { key: false, to: h, value: held - tk.amount }];
+        if tk.amount != 0 {
+            list.push(Out { key: true, to: *stater_key, value: tk.amount });
+        }
+        Outs::of(&list).is_some_and(|o| o == *outs)
     }
 
     /// Whether a withdrawal by `side` with this last row leaves the other side below its maintenance less the tolerance
@@ -1648,15 +1822,37 @@ impl Bilateral {
     /// position holding `held`: its first entry the position as it goes on (as bound, the stater's time written), the
     /// second the amount to the side's key. Refused below the least payment, above the side's floor, before its time.
     pub fn take(&self, side: i64, amount: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw)> {
+        self.take_cut(side, amount, 0, a, t0, held)
+    }
+
+    /// A part (docs/DESIGN-PORTS-LIVE.md, 3.3): the withdrawal (kind 2) of `take` that also cuts the one leg by `u` units
+    /// (0: none, `take`'s), every leg entered again at its price, each side's gain settled, the leg keeping `n - u`
+    /// units, both counter margins scaled to `(n - u) / n` rounded up, and `amount` (nothing, or up to what is above the
+    /// side's floor on what stays: `take_max_cut_at`) out of the side's margin. With nothing to take out, the position
+    /// as it goes on is the one entry. Refused where `KpfBiState` refuses it (one leg of 111 bytes, cut by 1 to n - 1;
+    /// `cut_refusal`), and, as the tool's rule, of a leg that is not a futures leg.
+    pub fn take_cut(&self, side: i64, amount: i64, u: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw)> {
         if a.len() != self.legs.len() {
             return no("a withdrawal states one price a leg");
         }
-        let tk = PosWithdraw { side, amount, rows: self.trace_at(a, t0), skip: 0, leave: None };
+        if u != 0 {
+            if let Some(why) = self.cut_refusal(u) {
+                return no(why);
+            }
+            if self.legs[0].dir != LONG && self.legs[0].dir != SHORT {
+                return no("a part cuts a futures leg");
+            }
+        }
+        let tk = PosWithdraw::of_cut(side, amount, self.trace_at(a, t0), u);
         let key = self.key_of(side).ok_or_else(|| Error::Invalid("a withdrawal is by side a (1) or b (2)".into()))?;
         let b = self.bound(KIND_POSITION_WITHDRAW, side, t0);
-        let after = b.took_at(side, amount, &tk.rows, t0).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
+        let after = b.took_cut_at(side, amount, u, &tk.rows, t0).ok_or_else(|| Error::Invalid("the withdrawal leaves a margin below zero at the prices it states".into()))?;
         // (took_at raises the other side's time: D, docs/DESIGN-EXIT-ONE.md 2.2.)
-        let outs = Outs::of(&[Out { key: false, to: after.hash(), value: held - amount }, Out { key: true, to: key, value: amount }]).ok_or_else(|| Error::Invalid("the withdrawal's outputs".into()))?;
+        let mut list = vec![Out { key: false, to: after.hash(), value: held - amount }];
+        if amount != 0 || u == 0 {
+            list.push(Out { key: true, to: key, value: amount });
+        }
+        let outs = Outs::of(&list).ok_or_else(|| Error::Invalid("the withdrawal's outputs".into()))?;
         Ok((self.statement(KIND_POSITION_WITHDRAW, &tk, &outs, t0, held)?, tk))
     }
 

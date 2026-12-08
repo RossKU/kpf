@@ -77,3 +77,20 @@ one DAA later than the rule's, never earlier: no statement is earlier than befor
 
 **n legs.** A withdrawal's first entry is built from the last row and carries 84..183 (the count and the mark among
 them); kinds 3 and 4 are of the whole as built (a first flag of 1). The most stack a run asked: 110 of 244.
+
+## A part (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 183 form (P1)")
+
+**The cut in `said`.** A withdrawal's units at 108..116 (side B's units of a leg that leaves, which a withdrawal leaves
+nothing) are the cut u; the leg's place at 16..24 stays nothing, so no row answer takes the leg as one that leaves.
+
+**The leg shown in the form.** `form` is the terms and the root (122 bytes) or the terms and the one leg (201 bytes),
+whose chain from 32 zero bytes is the root: a part asks the second, which proves the position has that one leg of 111
+bytes (no holding fee). 0 < u < n.
+
+**The position after**, held as a withdrawal's (review T29-6): its second chain the cut leg at the last row's price
+(`blake2b(32 zero bytes + leg[0..85] + (n - u) + leg[93..103] + price)`), both counter margins scaled to `(n - u) / n`
+rounded up (n and n - u divided by `k = n / 2^31 + 1` first above 2^31 units, so that no product passes 64 bits), the
+rest as a withdrawal writes it. The amount is nothing, the position then the one entry, or a payment (each entry's
+least, 0.1 KAS); a withdrawal with no cut still takes out a payment.
+
+**Sizes.** 3,147 bytes compiled (2,804 before). The most stack a run asked: 122 of 244 (`auditP1_part.rs`).

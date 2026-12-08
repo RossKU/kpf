@@ -580,9 +580,11 @@ goal's first row): deferred, not dropped.
    order's owner's loop?** Recommended: yes; a script by which anyone matches the two only if testnet shows such pairs
    left standing.
 2. **Are parts sold to a newcomer dropped for good?** Recommended: yes; they split the other side's position without its
-   signature and would let a counterparty end your stop at will.
+   signature and would let a counterparty end your stop at will. **Decided as recommended** (8 December 2026): nothing
+   of them is built.
 3. **Is a part your own withdrawal or mark that also cuts your leg, from the one exit (`position exit --units N`)?**
-   Recommended: yes; one rule on both forms and no new script.
+   Recommended: yes; one rule on both forms and no new script. **Decided as recommended and built on the 183 form**
+   (8 December 2026): "As built, parts on the 183 form (P1)" below; the 249 form waits (P2).
 4. **On the 249 form, where the reserve that pays cannot pay the mark from its free coins, is your part given back so
    that you close whole instead?** Recommended: yes in the first step; a part whose note may write a claim is a later
    choice.
@@ -619,3 +621,194 @@ goal's first row): deferred, not dropped.
   bytes, m: MARK-LIVE 10).
 - The catch probability p and the answering probability q (`docs/ECONOMICS-AS-BUILT.md`), on which every break-even
   above rests.
+
+## As built, parts on the 183 form (P1)
+
+Branch `par/parts1`, over `dcbf920` (8 December 2026). Section 6, item 3: a part on the 183 form (both margins in the
+position), one leg, from the one exit, as the founder decided (section 8, questions 2 and 3, taken as recommended).
+Where this section and the design above differ, this section is the fact. No node was used.
+
+**What a part is, as built.** The side's own withdrawal of the whole (kind 2) that also cuts the position's one leg by u
+units, 1 to n - 1 of its n (base units of the leg; at the command line in the market's units, as an order's
+`--units`, or base units with the suffix `s`): every leg is entered again at its stated price and each side's gain is
+settled in its margin (as any withdrawal); the leg keeps n - u units at that price; both counter margins scale to
+(n - u) / n rounded up; the side takes out nothing or a payment up to what is above its floor on what stays. The cut units leave at the new entry: they move no coin of their own. With nothing taken out the
+position as it goes on is the statement's one entry.
+
+**The scripts** (two changed, none new; compiled bytes, version 1; the deepest stack each asked at the engine, of the
+engine's 244 and the project's budget of 230; m, `auditP1_part.rs`, `sizes_and_stacks_p1`; the "before" stacks are
+review IR14's table in `docs/DESIGN-EXIT-ONE.md`):
+
+| Script | Bytes before → after | 3.3's estimate, mine / four times | Stack before → after |
+|---|---|---|---|
+| `KpfBiState` | 2,804 → 3,147 (+343) | +250 / +1,000 | 116 → 122 (an exit, `auditIR14_exit.rs`: 118) |
+| `KpfBiAnswerWithdraw` | 2,273 → 2,820 (+547) | +350 / +1,400 | 116 → 120 |
+
+`KpfStmtApply` (1,579 bytes) is unchanged: it applies a part's one or two entries as any withdrawal's. `KpfStmtAnswerRow`
+and `KpfBiAnswerPrice` are unchanged: a part's row is a withdrawal's, and `said`'s 108..116 is read by a row answer only
+for a leg the statement names (16..24), which a withdrawal never does.
+
+- `KpfBiState`: kind 2 with the cut u in `said`'s units (108..116; the leg's place 16..24 stays nothing). Its `form` is
+  the terms and the root (122 bytes) or the terms and the one leg (201 bytes), whose chain from 32 zero bytes is the root:
+  a part asks the second, which proves a position of one leg of 111 bytes (no holding fee). It holds 0 < u < n and the
+  position after to the cut: the second chain `blake2b(32 zero bytes + leg[0..85] + (n - u) + leg[93..103] + price)`,
+  the price of the last row; A's ask (121) and B's (130) scaled; the rest as a withdrawal writes it (review T29-6). The
+  amount is nothing, the position then the one entry, or a payment (each entry's least, 0.1 KAS); a withdrawal with no
+  cut still takes out a payment.
+- `KpfBiAnswerWithdraw`: `root` is the root (32 bytes) or, of a part, the one leg (111 bytes) whose chain it is. The
+  side's floor is of the n - u units at the row's price (held to the leg's limit: a price above it is answered wrong at
+  its row, and the floor's arithmetic stays within 64 bits), with what the side keeps whole, or the counter margin the
+  other side asked of it scaled, where that is more, no more than its due. The other side's line is checked on the whole
+  leg at the price, as built for a withdrawal (3.4: so a lied part is held to the gain at that line). The outputs are the
+  cut leg's chain, both asks scaled, and the amount where it is something. Of a statement that names a leg (which
+  `KpfBiState` does not state as a withdrawal) the units are that leg's, not a cut: it is answered wrong with the root
+  shown, as before (review T29's twins).
+
+**The scaling of the counter margins.** `ceil(c (n - u) / n)`, toward the side that asked it. Exact below 2^31 units of
+the leg; above, n and n - u are first divided by `k = n / 2^31 + 1`, n rounded down and n - u up and held to no more than
+n's, so that no product passes 64 bits: never below the exact ceiling, never above the margin, and above the exact by a
+part in 2^29 of the margin at the most (100,000 random draws: 22,001 of those of 2^31 units or more above the exact; the
+most, 913,443,647 sompi, on a margin near 2^60 sompi). An order is of 2,000,000,000 units at the most, so a leg passes
+2^31 only where a net combined two (`KpfBiNet`); one of 5,000,000,000 units is cut at the engine.
+
+**A lesson of the compiler, said here first.** A variable reassigned inside an `if` is moved back to its place at the
+branch's end, every binding above it through the alt stack: a `byte[]` reassigned so in `KpfBiState` cost 42 bytes
+before anything was computed (measured). Each variable a part reassigns is declared last before its `if`,
+in the order the branch reassigns it, and the amount's second entry is cut by an integer (`slice(0, pl)`): the first
+build was 3,237 and 2,910 bytes.
+
+**The model** (`bilateral.rs`): `PosWithdraw::cut` and `PosWithdraw::of_cut` (the cut carried as the leaving leg's units
+with no market, so that `said` and `read` keep it, `skip` 0), `cut_scaled` and `CUT_SPLIT`; on `Bilateral`
+`cut_refusal`, `cut_leg`, `cut_chain`, `cut_asks`, `floor_cut`, `take_max_cut_at`, `take_cut` (`take` is it with no cut),
+`took_cut_at` and `after_of` (the position after a withdrawal of any cut), `form_for` and `root_shown`; `take_outs_of`,
+`change_refusal_with` and `take_end_right` read the cut. **The builders** (`bilateral_build.rs`): `bilateral_part`;
+`bilateral_state` shows the form a part asks, `bilateral_answer_withdraw` the leg.
+
+**The tool.** `position withdraw --cut UNITS` and the one exit's `position exit --units N` (`--amount KAS`, which may be
+0, or `--leave KAS`; else all above the floor on what stays), both margins in the position alone. Told before it is
+signed: the units cut and kept and the price they are entered at, what is taken out and the most, the floor on what
+stays, the two counter margins before and after, and which tickets end (below). Refused before anything is signed: a
+cut of all the units (a close: `position exit --now`), of none, more than what is above the floor, a position of
+several legs or with a holding fee, `--cut` of a close or a liquidation, `--units` beside another way out, and a part of
+a position with a side behind a reserve (`position exit --units`, `position withdraw --cut` of the 249 form: not built,
+P2). `statement apply` writes the position after the part and says the leg and the counter margins it goes on with.
+
+**The loop and the Indexer.** The loop judges a part as any withdrawal of the counterparty's, by the model (its end at
+point 0: the floor on what stays, the scaled asks, the cut chain; its rows; its price one-sided, review IR4-6), disputes
+the first point that is wrong and answers it, the leg shown at point 0; it applies its own part once it stood. The
+position after a part is read from the chain by one reader, `Bilateral::after_of`, which `statement apply`, the loop and
+the Indexer (`registry sync`) use alike.
+
+**Which tickets end, and why** (3.6; the founder's decision: the user's own operations take priority and end its own
+ticket). A ticket binds its side's `hu`, the position's fixed part and the side's time (`docs/DESIGN-EXIT-ONE.md` 2.2).
+
+| Ticket | A part of the side | Why |
+|---|---|---|
+| the stater's own | ends when the part is stated, whatever becomes of it | its time is written into the position the statement binds, and every end gives that position back; applied, the fixed part changes too (the leg cut and entered again) |
+| the other side's | ends when the part is applied | its time is raised (2.2 (D)) and the fixed part changes; a part answered wrong, voided or lapsed gives back the position as bound, on which it stands |
+| an offered side of either | ends when the part is applied | its note binds the fixed part |
+
+Each side's loop places its own ticket again at the levels it keeps (`DIR/exits.json`) once it reads the position after
+the part: a new fixed part is a new side in the loop's count, so this is a placement, not one of the three renewals in a
+row. As with any withdrawal of the counterparty's (2.2 (D)), the other side ends a user's ticket by a part at the cost
+of a statement and its bond, once per 2,601 DAA of its own time.
+
+**Safety, as built (3.4), on the 183 form** (c, the model in `auditP1_part.rs`, and again with BigInt from the rules in
+`node`): A long 10 at 10 against B, 10 KAS each, the truth 10, the bond 2 KAS. The highest price at which B is not below
+its line on the whole leg is 10.52631578 (A's gain there 5.2631578 KAS). A states it, cuts, takes out all above its floor
+on what stays; undisputed, B liquidates what stays at 10.
+
+| Units left | A takes out | Back from B's liquidation | Net to the liar | Break-even catch probability |
+|---|---|---|---|---|
+| 10 (no cut) | 9.47368412 | 0 | -0.52631588 | none: it loses |
+| 5 | 12.36842096 | 0 | 2.36842096 | 0.542 |
+| 2 | 14.10526306 | 0 | 4.10526306 | 0.672 |
+| 1 | 14.68421043 | 0 | 4.68421043 | 0.701 |
+| a lied close | | | 10 | 0.833 |
+
+The page's numbers above (2.38, 4.11, 4.69; 0.54, 0.67, 0.70) hold to the hundredth but the first, which as built is
+2.37; with no cut the liar does not net nothing but loses 0.53 KAS: its floor on the whole leg (5.79 KAS) is more than
+the lied gain (5.26), and B's liquidation at 10 leaves it nothing (the move, the liquidation's fee and the least payment
+take the floor). **A cut moves a lied withdrawal toward a lied close, never past it**: the
+most it nets is the gain at the other side's line less the liar's floor on what stays.
+
+**Costs** (m, at the relay floor, `auditP1_part.rs`): a part's statement 4,987 bytes, 0.009974 KAS; its apply 2,691
+bytes, 0.005611 KAS; 0.002 KAS to each copy run: about 0.0196 KAS in all (3.5's estimate: 0.021). A statement on this
+form is 343 bytes longer than before (its script), 0.000686 KAS more, whatever it states. Closing all and entering the
+rest again costs a close (its statement alone 4,908 bytes, 0.009816 KAS), its apply, a match and a second spread.
+
+**The pins** (`either_engine.rs`, from the fresh compile; `cargo run -p kpf-artifacts -- check`: pinned artifacts match
+a fresh compile):
+
+| Pin | Old | New |
+|---|---|---|
+| the 183 manifest | 19ca2d98 | 89f8928b |
+| the live library's first 29 | cf3c5d8e | 6cc2d2f4 |
+| all 59 | 0e58c3a6 | 3f419c20 |
+| its genesis's id | 234b143e | 90ca7526 |
+| its registry's id | d1696894 | 48a00e73 |
+| the library written before: its first 94 | 08bb50a4 | 345d8b6e |
+| all 124 | 5a39b195 | bde60f45 |
+| its genesis's id | f316101a | 11246cad |
+| its registry's id | 189f5931 | cc957523 |
+| the sizes of the fourteen and of step 2's five (`bilateral_fee.rs`, `bilateral_legs.rs`, `bilateral_step2.rs`) | 2,804 and 2,273 | 3,147 and 2,820 |
+| a late round of a statement at the relay floor (`bilateral_step2.rs`: the least bond's, a time ahead's, a late one's) | 4,402,400; 201,902,800; 99,402,600 sompi | 68,600 more each |
+
+The 249 manifest, the default library's and the 171 family's do not move.
+
+**Merged with the corrections of review IR15** (`docs/DESIGN-MARK-LIVE.md`, "As built, the corrections of review IR15",
+which moved the 249 manifest), the pins that both moved are those of the merged compile: all 59 `f64dab83`, its
+genesis's id `0ae77c5f`, its registry's `69bd4b49`; of the library written before, all 124 `fc4e643e`, its genesis's id
+`7f9088bc`, its registry's `40d6f3d3`. The first 29 (`6cc2d2f4`), the first 94 (`345d8b6e`), the 183 manifest
+(`89f8928b`) and the 249 manifest (`e8e6fec5`) are each one branch's.
+
+**The genesis** does not move in size or mass (an output holds a script's hash): 71 outputs, 6,356 bytes, 254,523 grams
+of a block's 500,000 at the fixtures' 11 KAS a copy, 399,981 at the tool's least copy of 7 KAS, which stays 7 KAS; the
+library written before, 12,011 bytes and 490,874 grams.
+
+**Tests.** `crates/kpf-protocol/tests/auditP1_part.rs`, nine tests at the engine: a part applied and a close after it
+telescoping against a close alone to the sompi (at the part's price each side paid the same; at another price they
+differ by exactly what the cut units would have moved between the two prices; nothing left over); every line of what a
+part writes a sompi or a unit off refused by `KpfBiState` (twenty: either margin, either ask and both unscaled, the
+leg's units and entry and the leg uncut, the other side's time, the value held, the amount paid and not paid); the floor
+on what stays answered RIGHT at it and WRONG a sompi past it, each other verdict refused; the cut's edges 0, 1, n - 1 and
+n (and -1), a withdrawal of nothing with no cut refused; a lied part answered WRONG with the committee's citation; the
+counter margins scaled up at random and at the engine past 2^31 units; the other side below its line on the whole leg
+(though above it on what stays) answered WRONG, at its line RIGHT; a part of two legs or of a fee leg refused; 3.4's
+numbers; sizes and stacks. `crates/kpf-cli/tests/parts_cli.rs`, four tests at the command line: both commands state the
+same part and tell it, `--amount 0`, `statement apply` writing the position after; the refusals; the loop applying its
+own part and disputing a lied one at its price, and leaving a right one; the Indexer rebuilding the position after a
+part read from the chain. Pins moved in `either_engine.rs`, `bilateral_fee.rs`, `bilateral_legs.rs` and
+`bilateral_step2.rs`. Run them with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditP1_part` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test parts_cli`. The whole default workspace: 147 test binaries, 1,155 tests, all passed.
+
+**Not built:**
+
+- **P2, a part on the 249 form** (the marks' three scripts with a cut: `KpfBiStateBehind`, `KpfBiAnswerWithdrawBehind`,
+  `KpfBiApplyWithdrawBehind`). It waits for the corrections of review IR15 to the fee marks, which change those three
+  scripts and the loop's job `settle` elsewhere now; both commands refuse a part of a 249 position, "not built".
+- **Fee legs.** A leg with a holding fee is 129 bytes and its clock moves with the row; the form and the answer show 111.
+  Not free: refused by the model, the tool and `KpfBiState` (no form of 201 bytes has that root).
+- **Several legs.** A part cuts the one leg; a position of several is closed whole or netted first.
+- **A ticket that fires a part** (a take-profit of half): the note's `xn` would need the units (3.3).
+- **A default in steps** (a liquidation with a cut, the goal's fifth row): its own paper, after P1 and P2.
+- **No run on a node** (section 6 lets P1 run on testnet-10 before run W3).
+
+**What the founder decides** (each with the recommendation taken here):
+
+1. **The other side's line is checked on the whole leg at the stated price, not on what stays.** A part that leaves the
+   other side below its line on the whole leg is answered wrong (the stater liquidates instead), though what stays would
+   hold it. Recommended: keep; it is what holds a lied part to the gain at that line (4.68 KAS at the most here, against
+   a lied close's 10).
+2. **The counter margins above 2^31 units** are scaled through `k`, high by a part in 2^29 of the margin at the most, in
+   the asker's favour. Recommended: keep; exact below 2^31, and a leg passes it only through a net.
+3. **A side's own part ends its own ticket even where the part does not stand** (its time is written into the position
+   the statement binds, as for every statement of its own). Recommended: keep; the side's loop places it again, and a
+   side that wants its stop while it cuts places it again by hand.
+4. **The prices promised** (139 and 148, read by no script) are kept by a part as a withdrawal keeps them, though the leg
+   is smaller. Recommended: keep until a script reads them; recompute them then for a match, a net and a part alike.
+5. **Fee legs and several legs.** Recommended: fee legs with P2's fee step, on the twins that show a leg with its clock
+   (`KpfBiAnswerRowHoldingFee`); several legs only on evidence that positions of several legs want parts (a net first
+   serves most).
+6. **The bond of a part** is a withdrawal's, twice the lesser margin before the cut at the rate. Recommended: keep; a
+   lie is bounded by the whole leg (1 above), not by what stays.

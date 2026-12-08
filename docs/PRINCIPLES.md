@@ -61,8 +61,11 @@ kept is a party whose role is to clear for others.
   bytes; docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9). The 171-byte family (one side behind a reserve, side A fixed as
   the side in the position and side B as the side behind) moved to `contracts/legacy/` on 7 December 2026 by the
   founder's decision, ahead of porting its features to the 249 form: every command and flag of it is refused, and no
-  loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs,
-  bids and parts are not built on the live forms until rebuilt on the 249 form; marks are built in their first two steps
+  loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs
+  and bids are not built on the live forms until rebuilt on the 249 form. Parts are built with both margins in the
+  position alone (a part is the side's own withdrawal that cuts its one leg, from the one exit, `position exit --units
+  N`; one leg, no holding fee: docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)"); with a side behind a
+  reserve they are not (P2), and parts sold to a newcomer are dropped for good; marks are built in their first two steps
   (one leg, with a holding fee or without, one side behind: docs/DESIGN-MARK-LIVE.md, "As built, step 1" and "As built,
   step 2: fee legs"); several legs and both sides behind are not. A library of the live forms written before 8 December
   2026 holds the family's fifty-seven scripts, which no command spends; it is still read (docs/DESIGN-RESERVE-SOUND.md,

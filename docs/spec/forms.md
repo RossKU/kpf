@@ -227,14 +227,14 @@ reserve backs, told apart from them by the length of the moving part `position` 
 
 | Kind | What | Stated by | Its first entry | Answered at its end by |
 |---|---|---|---|---|
-| 2 | a withdrawal of the whole, naming no leg (refused when stated otherwise) | the side said | the position as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the stater after it | `KpfBiAnswerWithdraw` |
+| 2 | a withdrawal of the whole, naming no leg (refused when stated otherwise); or a part, the same cutting the one leg by u units (below) | the side said | the position as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the stater after it (none in a part that takes nothing out) | `KpfBiAnswerWithdraw` |
 | 3 | a liquidation: every leg closes, the position ends | the other side | a payment (flag 1) | `KpfBiAnswerClose` |
 | 4 | a close: the same, no fee | the side said | a payment (flag 1) | `KpfBiAnswerClose` |
 
 `said` is 116 bytes and rows of 112: the side, the amount (the fee of a liquidation) and the leg that closes (0 for a
 withdrawal; for an end 1 where the position has one leg, 0, every leg, where it has several), 8 bytes each; the market of
 the leg that closes as a leg has it (84 bytes) and side B's units in it (8), all zero for a withdrawal and an end of
-several; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
+several, but that a withdrawal's units (108..116) are the cut u of a part; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
 (8), the notional each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
 chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
 `KpfStmtAnswerRow` (2i - 1) and `KpfBiAnswerPrice` (2i, with a citation).
@@ -242,6 +242,16 @@ chain of the legs up to it (32) and the same chain with every entry at its price
 `outs` is one to four entries of 41 bytes: a flag (0 the position as it goes on, 1 a payment), 32 bytes (a state's
 hash, or a key) and the value. An end pays, in this order, A's due, B's due and the liquidator's fee, each where it is
 0.1 KAS or more; a side's due below that is added to the other side's first.
+
+**A part** (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 183 form (P1)"): a withdrawal whose `said` has
+units u at 108..116, not nothing. `KpfBiState` is shown the terms and the position's one leg (`form`, 201 bytes:
+`blake2b(32 zero bytes + leg)` is the root, so the position has one leg of 111 bytes) and holds 0 < u < n, n the leg's
+size. The position after has the second chain `blake2b(32 zero bytes + leg[0..85] + (n - u) + leg[93..103] + price)`,
+the last row's price; A's ask (121) and B's (130) each scaled to `(n - u) / n` rounded up (exact below 2^31 units; above,
+n and n - u first divided by `k = n / 2^31 + 1`, n down and n - u up, held to no more than n's); the rest as a
+withdrawal writes it. The amount is nothing (the position the one entry) or a payment. `KpfBiAnswerWithdraw` is shown
+the leg in place of the root (`root`, 111 bytes); the side's floor is of the n - u units at the row's price (held to
+the leg's limit), its ask scaled; the other side's line is on the whole leg at that price, as a withdrawal's.
 
 ## The fixed part
 
