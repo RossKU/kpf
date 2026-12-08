@@ -447,7 +447,10 @@ pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
     if shown.is_some() || note.is_some() {
         args[0] = bv([0i64, jr, jn].iter().flat_map(|w| sm8(*w)).collect());
     }
-    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
+    // (A part, a mark whose `said` cuts the one leg at 108..116, shows the terms and the leg, whose chain is the root:
+    // docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)".)
+    let cut = st.kind == crate::thin::KIND_POSITION_WITHDRAW && said.len() >= 116 && crate::state::int8(&said[108..116]) != 0 && a.x.legs.len() == 1;
+    let form = [a.x.terms(), if cut { a.x.leg_bytes_at(0) } else { a.x.legs_root().to_vec() }].concat();
     let (rf, rm) = match shown {
         Some(r) => (r.s.fixed_hash().to_vec(), r.s.moving()),
         None => (vec![0; 32], vec![0; 171]),
@@ -557,7 +560,16 @@ pub fn answer_close_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
 /// position holds (review IR5-3). Output 0 the statement, 1 the copy.
 #[allow(clippy::too_many_arguments)]
 pub fn mark_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, amount: i64, a: i64, t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
-    let (st, tk, m) = position.s.marked_by(side, amount, a, t0, position.value as i64, shown.map(|r| &r.s))?;
+    part_behind(lib, position, script, side, amount, 0, a, t0, shown, p)
+}
+
+/// A part (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"): `KpfBiStateBehind.state` of a mark by
+/// `side` that also cuts the one leg by `u` units (0: a plain mark), taking out `amount` (nothing or a payment; nothing
+/// for a side behind) at the price `a` of `t0` (the model's `parted_by`), the leg shown whole in the form. Output 0 the
+/// statement, 1 the copy.
+#[allow(clippy::too_many_arguments)]
+pub fn part_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, amount: i64, u: i64, a: i64, t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.parted_by(side, amount, u, a, t0, position.value as i64, shown.map(|r| &r.s))?;
     Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
 }
 
@@ -578,7 +590,9 @@ pub fn answer_withdraw_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either,
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement", 0)?;
     let mut args = head(0);
-    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving())]);
+    // (A part shows the one leg at `root`, its chain the root.)
+    let root = if tk.cut() != 0 && on.x.legs.len() == 1 { on.x.leg_bytes_at(0) } else { on.x.legs_root().to_vec() };
+    args.extend([bv(on.x.terms()), bv(root), bv(on.moving())]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerWithdrawBehind", "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;

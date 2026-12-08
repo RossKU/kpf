@@ -19,7 +19,10 @@ pragma silverscript ^0.1.0;
 // paid from the stater's bond. Where both sides are behind their own
 // reserves, the reserve shown here is the one that pays, and the one paid is
 // written by KpfResSettleBilateral beside this script, whose address it
-// holds; that script decides by the position this one writes.
+// holds; that script decides by the position this one writes. A part (a mark
+// that cuts the leg by u units, docs/DESIGN-PORTS-LIVE.md, 3.3) takes the
+// piece out of the reserve as a payer takes a leg out at the new entry, its
+// floor among it, and the test counts the leg's floor at n - u units.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
@@ -42,7 +45,8 @@ pragma silverscript ^0.1.0;
 //
 // State: a statement of kind 2 (KpfBiStateBehind), whose one output is flag 3.
 // Reads: a reserve of a bilateral registry. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.6 and 3.8.
+// Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.6 and 3.8; of a part,
+// docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)".
 contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
     int version = init_version;
 
@@ -289,6 +293,41 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         int fl = iAt(gb, 19) - (we / BPS) * fb - ((we % BPS) * fb) / BPS;
         if (fl < 0) { fl = 0; }
         fl = fl + (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
+        {
+            // A part (docs/DESIGN-PORTS-LIVE.md, 3.3): `cut` units of the
+            // leg (said's 108..116; nothing where none, and KpfBiStateBehind
+            // states 1 to n - 1: a row that does not say the leg's move gives
+            // the part back) leave the reserve as a payer takes a leg out at
+            // the new entry. `wu` is the piece's notional at the price
+            // stated, rounded down, and `bu` its fee's bound where this
+            // reserve pays the fee. Its floor leaves the floors, rounded down;
+            // the row's units and gross lose it, its entries its notional (the
+            // mark's move is added at the write), the ledger's gross the
+            // units, and the basis its notional (a long's rounded down, a
+            // short's up) and its bound. Nothing moves where there is no cut.
+            int cut = iAt(said, 108);
+            if (cut >= size) { cut = 0; }
+            int wu = (cut / sc) * e2 + (cut % sc) * (e2 / sc) + ((cut % sc) * (e2 % sc)) / sc;
+            int bu = 0;
+            if (lg.length == 129) {
+                int f2 = iAt(lg, 112);
+                int a2 = f2;
+                if (f2 < 0) { a2 = 0 - f2; }
+                if (((dir == DIR_LONG) == (f2 > 0)) == (q == 1)) { bu = ((cut / sc) * a2 + (cut % sc) * (a2 / sc) + ((cut % sc) * (a2 % sc)) / sc) * FEE_DAYS; }
+            }
+            fl = fl - (wu / BPS) * fb - ((wu % BPS) * fb) / BPS - bu;
+            if (fl < 0) { fl = 0; }
+            int du = cut;
+            int pb = 0 - wu - bu;
+            if ((q == 1) != (dir == DIR_LONG)) {
+                du = 0 - cut;
+                pb = wu - bu;
+                if (((cut % sc) * (e2 % sc)) % sc != 0) { pb = pb + 1; }
+            }
+            row = row.slice(0, 78) + i9(iAt(row, 79) - du) + i9(iAt(row, 88) - cut) + i9(iAt(row, 97) - wu);
+            gb = i9(iAt(gb, 1) - cut) + gb.slice(9, 69);
+            rm = rm.slice(0, 121) + byte[]((iAt(rm, 121) + pb) as byte[8]) + rm.slice(129, 171);
+        }
         int free = iAt(rm, 67) + gq - iAt(rm, 76) - fl;
         if (free < 0) { whole = 0; }
 

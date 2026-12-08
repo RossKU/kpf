@@ -370,7 +370,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             // its apply; docs/DESIGN-MARK-LIVE.md.)
             if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW {
                 if let Some(tk) = PosWithdraw::read(said) {
-                    v.extend(on.mark_next(tk.side, tk.amount, &tk.rows, st.held).map(|m| either(EitherObj::Position(m.next))));
+                    v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held).map(|m| either(EitherObj::Position(m.next))));
                     v.push(either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))));
                 }
                 if name == "KpfBiApplyWithdrawBehind" {
@@ -475,7 +475,7 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
         return v;
     }
     let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[7]), num(&p[6]), num(&p[12])) else { return v };
-    v.extend(on.mark_next(tk.side, tk.amount, &tk.rows, held).map(|m| either(EitherObj::Position(m.next))));
+    v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, held).map(|m| either(EitherObj::Position(m.next))));
     v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
     let (Some(rs), Some(row), Some(r)) = (ei::reserve_of_parts(&p[13], &p[14], &p[15], &p[16]), tk.rows.first(), num(&p[17])) else { return v };
     // (One side behind: that side's reserve; both behind: the side of the reserve shown, the one that pays.)
@@ -487,7 +487,7 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     if let Some(l) = on.x.legs.first() {
-        if let Ok((after, _)) = ei::mark_test_fee(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h) {
+        if let Ok((after, _)) = ei::mark_test_cut(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h, tk.cut()) {
             v.push(either(EitherObj::Reserve { r: after, seed }));
         }
     }
@@ -534,7 +534,7 @@ fn mark_settled_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     let (Some(s), Some(l), Some(row)) = ([SIDE_A, SIDE_B].into_iter().find(|s| on.sid_of(*s) == rs.sid), on.x.legs.first(), tk.rows.first()) else { return v };
-    if let Ok((after, _)) = ei::mark_settle_fee(&rs, s, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a) {
+    if let Ok((after, _)) = ei::mark_settle_cut(&rs, s, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, tk.cut()) {
         v.push(either(EitherObj::Reserve { r: after, seed }));
     }
     v
@@ -1587,6 +1587,76 @@ fn settle(w: &Watch, en: &Entry, p: &Either, all: &[Entry], now: i64) -> R<()> {
         }
     }
     crate::either_cmds::route(if both { "position mark" } else { "position withdraw" }, &b).unwrap_or_else(|| Err("not a position of this form".into()))
+}
+
+// ---------------------------------------------------------------- what a part freed (P2, review IR16-2)
+
+/// Duty 6b on the 249 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"; review IR16-2): on `p`,
+/// the position a part of side `stater`'s (behind its reserve) of `u` units wrote, the counter margins (the floor of
+/// the stater's bond) were scaled with the leg and the other side's margin, in the position, was not: until that side
+/// withdraws what the part freed of it (`Bilateral::part_freed`: its margin a unit kept), the stater's next false close
+/// stakes as little as its bond after the part against it. The withdrawal is a mark of the side's own that takes it out
+/// (`position withdraw --amount`), at the market's newest grid reading moved against the side by the spread, the reserve
+/// behind read from the folder (a gain of the side's since the part is paid by it, under the mark's test). Sent by the
+/// side's own loop with job settle where the side's key is held; else said as an alarm. `Ok(Some(what))`: done with;
+/// `Ok(None)`: not yet; `Err(alarm)`: said, and tried again next round.
+pub(super) fn part_surplus(w: &Watch, en: &Entry, p: &Either, all: &[Entry], stater: i64, u: i64, now: i64) -> Result<Option<String>, String> {
+    let side = 3 - stater;
+    if p.behind(side) {
+        return Ok(Some(String::new()));
+    }
+    let Some(key) = p.x.key_of(side).filter(|k| w.me.contains(k)) else { return Ok(Some(String::new())) };
+    let x = &p.x;
+    let freed = x.part_freed(side, u);
+    let skey = x.key_of(stater).unwrap_or([0; 32]);
+    let bond = p.bond_of_end(kpf_protocol::bilateral::KIND_POSITION_CLOSE, stater, stater, 0, &skey);
+    let told = format!("a part of side {}'s (behind its reserve; {} units cut) was applied on {}: side {}'s margin is {} KAS on what stays, and side {}'s false close stakes as little as {} KAS against it (review IR16-2)", side_word(stater), fmt_units(u as i128, x.legs.first().map(|l| l.scale).unwrap_or(1) as i128), en.path, side_word(side), fmt_kas(x.margin_of(side) as i128), side_word(stater), fmt_kas(bond as i128));
+    if freed < kpf_protocol::bilateral::PAY_MIN {
+        return Ok(Some(format!("{told}; what the part freed of it, {} KAS, is below the least payment: nothing is withdrawn", fmt_kas(freed as i128))));
+    }
+    if !w.jobs.contains(&"settle") || !w.keys.has(&key) {
+        return Err(format!("{told}: withdraw what the part freed of it ({} KAS: its margin a unit kept) before side {} may state again, at DAA {}: `position withdraw --side {} --amount {}` (a mark of your own; a loop holding the side's key does it, job settle)", fmt_kas(freed as i128), side_word(stater), x.time_of(stater).unwrap_or(0), if side == SIDE_A { "a" } else { "b" }, fmt_kas(freed as i128)));
+    }
+    let Some(l) = x.legs.first().filter(|_| x.legs.len() == 1) else { return Ok(Some(String::new())) };
+    let Some((t0, price, _)) = newest(w, &l.market) else { return Err(format!("{told}: its market has no grid reading in the loop's feed (--feed-log MARKET=FILE); what it freed, {} KAS, is withdrawn once there is one", fmt_kas(freed as i128))) };
+    if now - t0 > x.t.late_daa {
+        return Err(format!("{told}: the newest grid reading of its market is of DAA {t0}, older than the max delay at DAA {now}; what it freed, {} KAS, is withdrawn once a reading is fresh", fmt_kas(freed as i128)));
+    }
+    if t0 < x.time_of(side).unwrap_or(0) {
+        return Ok(None);
+    }
+    // (E5: stated at the reading moved against the side, its stater.)
+    let at = crate::bwatch::shade_up(price, kpf_protocol::thin::stater_favours_up(&key, &x.a_key, &x.b_key, l), l, x.t.g_bps);
+    let most = p.mark_max(side, at, t0);
+    let amount = freed.min(most);
+    if amount < kpf_protocol::bilateral::PAY_MIN {
+        return Ok(Some(format!("{told}; at {} KAS (grid time {t0}) what is above its floor, {} KAS, is below the least payment: nothing is withdrawn", fmt_kas(at as i128), fmt_kas(most as i128))));
+    }
+    let Some((ren, _, _)) = reserve_in(all, &p.sid_of(stater)) else { return Err(format!("{told}: the reserve behind side {} ({}) is not in the folder: the withdrawal, a mark, reads whether it pays; withdraw {} KAS by hand (`position withdraw --reserve R`)", side_word(stater), &to_hex(&p.sid_of(stater))[..16], fmt_kas(amount as i128))) };
+    if w.bond_said {
+        if let Ok((st, _, _)) = p.marked_by(side, amount, at, t0, en.l.f.amount as i64, None) {
+            if st.bond > w.bond_max.get() {
+                return Err(format!("{told}: the withdrawal's bond is {} KAS, above --bond-max; withdraw {} KAS by hand (`position withdraw`)", fmt_kas(st.bond as i128), fmt_kas(amount as i128)));
+            }
+        }
+    }
+    println!("settle: {told}; side {} withdraws what the part freed of it, {} KAS (its margin a unit kept{}), by a mark of its own at {} KAS (grid time {t0}), before side {} may state again at DAA {}", side_word(side), fmt_kas(amount as i128), if amount < freed { ", held to what is above its floor" } else { "" }, fmt_kas(at as i128), side_word(stater), x.time_of(stater).unwrap_or(0));
+    let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
+    b.command = "position withdraw".into();
+    b.set("position", &en.path);
+    b.set("side", if side == SIDE_A { "a" } else { "b" });
+    b.set("amount", &format!("{amount}s"));
+    b.set("price", &format!("{at}s"));
+    b.set("t0", &t0.to_string());
+    b.set("reserve", &ren.path);
+    if let Some(d) = w.a.get("scripts") {
+        if let Ok(Some(s)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|f| f.ends_with("script-KpfBiStateBehind.json")).max()) {
+            b.set("script", &s);
+        }
+    }
+    crate::reserve_cmds::picks_anew();
+    crate::either_cmds::route("position withdraw", &b).unwrap_or_else(|| Err("not a position of this form".into())).map_err(|m| format!("{told}: the withdrawal of what it freed was not sent: {m}"))?;
+    Ok(Some(format!("settle: the withdrawal of what the part freed of side {}'s margin on {} is sent", side_word(side), en.path)))
 }
 
 // ---------------------------------------------------------------- the exposure rule's taker

@@ -1393,7 +1393,8 @@ artifacts match a fresh compile.
 - Several legs, in every cell (3.8): a twin of the statement, the end and the apply of several legs, and the
   companion's.
 - A mark signed by both sides (question 7 of section 9: not now).
-- Parts with a side behind (P2, docs/DESIGN-PORTS-LIVE.md).
+- Parts with a side behind (P2): built since, on these scripts (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form
+  (P2)": the four scripts changed, the apply's stack unchanged at 185).
 - A mark with both sides behind in a library written before the companion: not by this tool, which refuses such a
   library where its scripts' bytes are older (IR17-2); its positions close with the tool of that version.
 - Not run on testnet-10; the relay of a 12,567-byte apply at the floor fee is not measured (section 10).

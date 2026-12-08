@@ -140,10 +140,13 @@ of both forms read the form from the file; these are the bilateral form's flags
                    coins about 75 s after its time, its bond held meanwhile
                    --units N [--amount KAS | --leave KAS] (--t0 DAA --price KAS | --feed-log FILE) [--force]
                    [--no-wait]   a PART of your side (docs/DESIGN-PORTS-LIVE.md 3.3): your own withdrawal that also
-                   cuts the one leg by N units (`position withdraw --cut N`), both margins in the position (183)
-                   alone; told before it is signed what is taken out (all above your floor on what stays unless
+                   cuts the one leg by N units (`position withdraw --cut N`), both margins in the position (183);
+                   told before it is signed what is taken out (all above your floor on what stays unless
                    --amount, which may be 0), that floor, and that it ends both sides' tickets (your own operation
-                   takes priority; each loop places its own again). A side behind a reserve: not built (P2)
+                   takes priority; each loop places its own again). A side behind a reserve (249: [--reserve R]
+                   [--shade] [--settle-script S]): your own mark that cuts the leg (`position withdraw --cut N`; of
+                   a side behind `position mark --cut N`, nothing out), every reserve behind taking the piece out
+                   (docs/DESIGN-PORTS-LIVE.md, \"As built, parts on the 249 form (P2)\")
                    [--stop X] [--take Y] [--after DAA | --anyone] [--fee KAS] [--ticket-coins KAS] [--dir DIR]
                    [--replace] [--ticket FILE]
                    [--anchor FILE --registry R-tx.json | --registry-unchecked] [--script FILE] [--force]   a TICKET

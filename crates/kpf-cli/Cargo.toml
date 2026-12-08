@@ -270,3 +270,7 @@ path = "tests/auditIR15_cli.rs"
 [[test]]
 name = "auditIR17_cli"
 path = "tests/auditIR17_cli.rs"
+
+[[test]]
+name = "parts_behind_cli"
+path = "tests/parts_behind_cli.rs"
