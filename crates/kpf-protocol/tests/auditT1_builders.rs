@@ -15017,8 +15017,9 @@ fn t1b_r59_the_sizes_of_the_scripts_that_changed() {
     // to whoever ends it and a quarter of the rest to the other side's margin in the position written again: 1,145.
     // Docs/DESIGN-STEP3-OFFERED.md, "A statement that lands late on a bilateral position gives most of its bond back".
     // 7 December 2026, branch par/script: the same refund for a position of 249 bytes shown, its burn where no side in
-    // the position takes the quarter: 1,643. Docs/DESIGN-IR-CORRECTIONS.md, "As built, the script's open items".)
-    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 1643), ("KpfBackedOpenLeg", 3355), ("KpfStmtState", 2037), ("KpfBackedAnswerRow", 8139), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_665), ("KpfStmtDisputePoint", 2803), ("KpfBackedAnswerSplit", 2716)]);
+    // the position takes the quarter: 1,643. Docs/DESIGN-IR-CORRECTIONS.md, "As built, the script's open items".
+    // 8 December 2026, the exit (docs/DESIGN-EXIT-ONE.md, step 2, the 183 statement of a key that is neither side's): 1,635.)
+    assert_eq!(sizes.iter().map(|s| (s.0, s.1)).collect::<Vec<_>>(), vec![("KpfStmtVoid", 1635), ("KpfBackedOpenLeg", 3355), ("KpfStmtState", 2037), ("KpfBackedAnswerRow", 8139), ("KpfStmtAnswerPrice", 1838), ("KpfResCallClose", 7_665), ("KpfStmtDisputePoint", 2803), ("KpfBackedAnswerSplit", 2716)]);
 }
 
 // ================================================================================================================

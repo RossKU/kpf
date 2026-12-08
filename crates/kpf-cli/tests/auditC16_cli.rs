@@ -138,14 +138,15 @@ fn setup(h: &mut H) -> (String, Vec<String>, String, String, String) {
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
-    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
-    assert!(out.contains("market id") && out.contains("no party states a price"), "{out}");
+    // (Its index when listed, 100,000 KAS: its limit ten times it, the default limit, decision 8: no warning.)
+    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market, "--index", "100000"]);
+    assert!(out.contains("market id") && out.contains("its members sign a price where a statement is disputed"), "{out}");
     let out = h.ok(&["market", "check", "--market", &market, "--feed", &feed]);
     assert!(out.contains("OK: the feed definition is the market's") && out.contains("OK: the committee id is that of one empty committee"), "{out}");
     assert!(!out.contains("WARNING"), "{out}");
     // Review C2 (C2-F1): a market whose g leaves the committee's spread no margin is refused (the committee's spread is
     // 0.1 %, so g must be at least 0.4 %).
-    assert!(h.fail(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "39", "--out", &h.p("tight.json")]).contains("g must be at least 4 times the spread"));
+    assert!(h.fail(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "39", "--out", &h.p("tight.json")]).contains("the tolerance must be at least 4 times the spread"));
     let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "40", "--mmr-bps", "30", "--out", &h.p("edge.json")]);
     assert!(out.contains("WARNING: the maintenance margin"), "{out}");
     (funder, members, committee, epoch_table, market)
@@ -211,7 +212,7 @@ fn c16_holds_an_account_of_two_markets_is_accepted_in_either_order_and_refused_w
     let a = open_pair(&mut h, &exec, &market1, &me, &other);
     let b = open_pair(&mut h, &exec, &market2, &other, &me);
     let both = ["--market", market1.as_str(), "--market", market2.as_str(), "--daa", "33600"];
-    let swap = |p1: &str, s1: &str, x1: &str, p2: &str, s2: &str, x2: &str| vec!["legacy", "x-swap".to_string(), "--pair1".into(), p1.into(), "--side1".into(), s1.into(), "--x1".into(), x1.into(), "--pair2".into(), p2.into(), "--side2".into(), s2.into(), "--x2".into(), x2.into(), "--b-margin".into(), "20".into(), "--daa".into(), "33500".into()];
+    let swap = |p1: &str, s1: &str, x1: &str, p2: &str, s2: &str, x2: &str| vec!["legacy".to_string(), "x-swap".to_string(), "--pair1".into(), p1.into(), "--side1".into(), s1.into(), "--x1".into(), x1.into(), "--pair2".into(), p2.into(), "--side2".into(), s2.into(), "--x2".into(), x2.into(), "--b-margin".into(), "20".into(), "--daa".into(), "33500".into()];
     let run = |h: &mut H, name: &str, cmd: Vec<String>, more: &[&str]| {
         let c: Vec<&str> = cmd.iter().map(|s| s.as_str()).collect();
         flow(h, &exec, &exec_addr, name, &c, &[&me], more)

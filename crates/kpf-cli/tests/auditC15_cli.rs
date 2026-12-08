@@ -138,14 +138,15 @@ fn setup(h: &mut H) -> (String, Vec<String>, String, String, String) {
     let feed = h.p("feed.txt");
     std::fs::write(&feed, FEED).unwrap();
     let market = h.p("market.json");
-    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market]);
-    assert!(out.contains("market id") && out.contains("no party states a price"), "{out}");
+    // (Its index when listed, 100,000 KAS: its limit ten times it, the default limit, decision 8: no warning.)
+    let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--out", &market, "--index", "100000"]);
+    assert!(out.contains("market id") && out.contains("its members sign a price where a statement is disputed"), "{out}");
     let out = h.ok(&["market", "check", "--market", &market, "--feed", &feed]);
     assert!(out.contains("OK: the feed definition is the market's") && out.contains("OK: the committee id is that of one empty committee"), "{out}");
     assert!(!out.contains("WARNING"), "{out}");
     // Review C2 (C2-F1): a market whose g leaves the committee's spread no margin is refused (the committee's spread is
     // 0.1 %, so g must be at least 0.4 %).
-    assert!(h.fail(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "39", "--out", &h.p("tight.json")]).contains("g must be at least 4 times the spread"));
+    assert!(h.fail(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "39", "--out", &h.p("tight.json")]).contains("the tolerance must be at least 4 times the spread"));
     let out = h.ok(&["market", "create", "--committee", &committee_file, "--feed", &feed, "--tolerance-bps", "40", "--mmr-bps", "30", "--out", &h.p("edge.json")]);
     assert!(out.contains("WARNING: the maintenance margin"), "{out}");
     (funder, members, committee, epoch_table, market)

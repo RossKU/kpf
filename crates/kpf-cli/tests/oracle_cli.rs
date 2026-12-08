@@ -203,7 +203,7 @@ fn oracle_market_lifecycle_from_the_command_line() {
         std::fs::remove_file(&late).unwrap();
     }
     let dispute = {
-        let files: Vec<PathBuf> = std::fs::read_dir(format!("{out}/dry-run")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains("charge stake")).collect();
+        let files: Vec<PathBuf> = std::fs::read_dir(format!("{out}/dry-run")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().contains("judge-stake")).collect();
         let d = files.iter().find(|p| std::fs::read_to_string(p).unwrap().contains("status: 7")).expect("the dispute").clone();
         let mut v: Value = serde_json::from_str(&std::fs::read_to_string(&d).unwrap()).unwrap();
         v["daa"] = json!(8_000_100);
@@ -231,7 +231,7 @@ fn oracle_market_lifecycle_from_the_command_line() {
     let f = h.funding(10);
     let restored = h.step(&["legacy", "oracle-finalize", "--pending", &decided, "--funder", &ex, "--funding", &f], "oracle pair", 8_600_000);
     let out = h.ok(&["legacy", "oracle-watch", "--me", &lkk, "--object", &restored, "--daa", "30300000"]);
-    assert!(out.contains("THE COVER HAS LAPSED") && out.contains("legacy lapse-settle"), "{out}");
+    assert!(out.contains("THE COVER HAS LAPSED") && out.contains("lapse-settle"), "{out}");
 
     // `inspect` decodes every object of the oracle family (defect 2 of the first live run), as text and as JSON.
     for (file, want) in [(&pair, "oracle pair"), (&slot, "underwriting slot"), (&stake, "judge stake"), (&lo, "oracle order"), (&pend, "oracle pending part")] {
