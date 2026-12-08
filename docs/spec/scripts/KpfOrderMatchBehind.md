@@ -30,7 +30,8 @@ spend land.
 a bilateral position with the margins, nothing promised (the sentinels), the count `1 + 1000 m + 2000 f + 10000 kA +
 20000 kB` (`m` 1 where both orders carry the mark, `f` 1 where the leg has a fee, `kA`/`kB` where A's/B's order takes a side
 behind), then each side's reserve id; it holds the margins and a least a side behind. Then what rests of each order.
-A leg with a fee carries it (the price's split product by `k`, never nothing) and its clock, the later of the two orders'
+A leg with a fee carries it (the price's split product by `k`, never nothing and the market's
+limit over 200 at the most) and its clock, the later of the two orders'
 landings; the tool refuses such a match more than a day after that (review T40-3).
 
 **The firm end** (`end`; reviews IR9-1, IR10-1 and IR10-2). An order that names a reserve ends here, not in
@@ -43,7 +44,7 @@ it is a cancel, all the order holds paid to the owner at its index; with none, a
 sender keeping one min fill's share of the tip. Whoever spends every copy of what a take runs, or the reserve, to hold
 the takes back holds this end back too, and once it stops every take may land 20 DAA before the end may.
 
-**Sizes and stack.** `KpfOrderMatchBehind` 4,371 bytes since one book a market (4,173 before, its fee twin 4,312;
+**Sizes and stack.** `KpfOrderMatchBehind` 4,394 bytes since the fee's bound of 500 bp (4,371 at 50 bp; 4,173 before, its fee twin 4,312;
 4,145 since review IR10, 3,178 before), 115 of 244 (it first compiled at 4,244 bytes and ran at 242: reading each order's
 numbers once took it down; the ranges' block one book added took it from 129); the firm end 47. Their source is unchanged by
 rebuild D and the exposure rule; their artifacts change with the take's address they hold. A match of two sides behind

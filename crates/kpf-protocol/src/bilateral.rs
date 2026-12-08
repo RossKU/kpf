@@ -322,7 +322,7 @@ impl BilateralOrder {
         if ok {
             Ok(())
         } else {
-            no("a bilateral order has 1 to 2,000,000,000 units left, a limit and a margin above zero, a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000, an expiry below 500,000,000,000 and a fee of at most 5,000 hundredths of a basis point in size")
+            no("a bilateral order has 1 to 2,000,000,000 units left, a limit and a margin above zero, a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000, an expiry below 500,000,000,000 and a fee of at most 50,000 hundredths of a basis point in size (500 bp a day)")
         }
     }
 
@@ -771,7 +771,7 @@ fn match_of(h: [u8; 32], tpl: &BilateralTerms, landed: [i64; 2], long: &Bilatera
         if n / tpl.scale > (MARGIN_MAX / tpl.price_max - 1) / 8 {
             return no("a leg with a holding fee is an eighth of a leg's bound at the most");
         }
-        Some(HoldingFee { fee: unit_fee(x, k)?, from: landed[0].max(landed[1]) })
+        Some(HoldingFee { fee: unit_fee_held(x, k, tpl.price_max)?, from: landed[0].max(landed[1]) })
     };
     let mmr = tpl.t.mmr_bps;
     // Row 9.
@@ -2780,9 +2780,42 @@ impl Bilateral {
 
 /// The length of a bilateral leg with a holding fee: the 111 bytes, the fee a unit a day and `from`, each a push of 8.
 pub const FEE_LEG_LEN: usize = 129;
-/// The most a leg's `k`, and an order's fee, says in size, in hundredths of a basis point: 50 basis points a day, a
-/// two-hundredth of the price.
-pub const FEE_K_MAX: i64 = 5_000;
+/// The most a leg's `k`, and an order's fee, says in size, in hundredths of a basis point: 500 basis points a day, a
+/// twentieth of the price (the founder's word of 8 December 2026, so that a thin market can pay for liquidity; 50
+/// before). The unit's fee a match writes is held besides to the market's limit over `FEE_PM`, as every script that
+/// reads a fee leg holds it (`fee_leg_ok`): 500 basis points a day at a price a tenth of the limit or below
+/// (docs/DESIGN-ONE-BOOK.md, 14).
+pub const FEE_K_MAX: i64 = 50_000;
+/// A fee leg's unit fee is the market's limit over this at the most in size (`fee_leg_ok`, the matches, the row's and
+/// the net's twins): with a leg an eighth of a leg's bound, a day's fee of the leg is `MARGIN_MAX / 1,600` at the most.
+pub const FEE_PM: i64 = 200;
+
+/// The unit's fee `k` writes at the price `x` on a market whose limit is `price_max`, held to `FEE_PM`: refused where
+/// it is above the limit over 200 (500 basis points a day at a price above a tenth of the limit; at the limit itself,
+/// 50 at the most).
+pub fn unit_fee_held(x: i64, k: i64, price_max: i64) -> Result<i64> {
+    let u = unit_fee(x, k)?;
+    if price_max <= 0 || u.abs() > price_max / FEE_PM {
+        return no(format!("a fee of {} hundredths of a basis point a day at {x} sompi a unit is {} sompi a unit a day, above the market's limit over {FEE_PM} ({}): every script that reads a fee leg refuses it; at this price the fee is at most {} hundredths of a basis point", k.abs(), u.abs(), price_max / FEE_PM, max_fee_at(x, price_max)));
+    }
+    Ok(u)
+}
+
+/// The most fee, in hundredths of a basis point a day, a match at the price `x` writes on a market whose limit is
+/// `price_max`: `FEE_K_MAX`, and below it where the unit's fee would pass the limit over `FEE_PM`.
+pub fn max_fee_at(x: i64, price_max: i64) -> i64 {
+    if x <= 0 {
+        return FEE_K_MAX;
+    }
+    let lim = (price_max / FEE_PM) as i128;
+    // (The largest k whose split product at x stays within the limit over FEE_PM, at most FEE_K_MAX.)
+    let mut k = (((lim + 1) * 1_000_000 - 1) / x as i128).min(FEE_K_MAX as i128) as i64;
+    while k > 0 && unit_fee(x, k).map(|u| u.abs() > price_max / FEE_PM).unwrap_or(true) {
+        k -= 1;
+    }
+    k
+}
+
 /// The flag of a holding fee in a position's count (B.3): `n + MARK (FEE_FLAG + m)`.
 pub const FEE_FLAG: i64 = 2;
 /// The DAA of one tick of a fee: a thousandth of a day.
@@ -2924,11 +2957,11 @@ pub fn fee_row_judged(prev: &[u8; 32], l: &XLeg, f: &HoldingFee, before: &Row, r
 
 /// The unit's fee a day of a leg whose fee is `k` (hundredths of a basis point of the match's price a unit a day, signed:
 /// above zero the long pays the short) at the price `x`: the split product `(x / 10^6) |k| + ((x % 10^6) |k|) / 10^6`,
-/// rounded down (never above `x / 200`), signed as `k`. Refused where `k` is out of its bounds or the fee is 0 (review
+/// rounded down (never above `x / 20`), signed as `k`. Refused where `k` is out of its bounds or the fee is 0 (review
 /// SW-10: never raised to 1, never written as a leg of no fee the resting order did not ask).
 pub fn unit_fee(x: i64, k: i64) -> Result<i64> {
     if k == 0 || k.abs() > FEE_K_MAX {
-        return no("a leg's fee is 0.01 to 50 basis points a day in size");
+        return no("a leg's fee is 0.01 to 500 basis points a day in size");
     }
     let a = k.abs();
     let u = (x / 1_000_000) * a + ((x % 1_000_000) * a) / 1_000_000;

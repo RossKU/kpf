@@ -153,7 +153,7 @@ impl EitherOrder {
         if ok {
             Ok(())
         } else {
-            no("an order of this form has 1 to 2,000,000,000 units left, a limit above zero, a margin above zero (a side behind: one least of 1 KAS or more), a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000, an expiry below 500,000,000,000 and a fee of at most 5,000 hundredths of a basis point in size")
+            no("an order of this form has 1 to 2,000,000,000 units left, a limit above zero, a margin above zero (a side behind: one least of 1 KAS or more), a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000, an expiry below 500,000,000,000 and a fee of at most 50,000 hundredths of a basis point in size (500 bp a day)")
         }
     }
 
@@ -499,7 +499,7 @@ pub fn either_match_at(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short:
         if tpl.scale <= 0 || pm <= 0 || n / tpl.scale > (MARGIN_MAX / pm - 1) / 8 {
             return no("with a fee the leg is an eighth of a leg's bound at the most");
         }
-        Some(HoldingFee { fee: crate::bilateral::unit_fee(x, k)?, from: landed[0].max(landed[1]) })
+        Some(HoldingFee { fee: crate::bilateral::unit_fee_held(x, k, tpl.price_max)?, from: landed[0].max(landed[1]) })
     };
     let (am, lf, long_rest) = long.filled(lv, n)?;
     let (bm, sf, short_rest) = short.filled(sv, n)?;

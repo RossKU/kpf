@@ -453,7 +453,7 @@ fn a_fee_book_the_indexer_read_its_orders_and_its_match_at_its_clock() {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
         assert_eq!(v["template"].as_str().map(str::len), Some(402), "{f}: the market's 201 bytes, one book");
     }
-    let out = h.ok(&["book", "--dir", &d, "--market", &market, "--daa", "31015", "--fee-max", "1"]);
+    let out = h.ok(&["book", "--dir", &d, "--market", &market, "--daa", "31015", "--fee-bps", "1"]);
     assert!(out.contains("its fee number -1.00 bp a day") && out.contains("its fee number 1.00 bp a day"), "{out}");
     assert!(!out.contains("of terms not known here"), "{out}");
     // The match.

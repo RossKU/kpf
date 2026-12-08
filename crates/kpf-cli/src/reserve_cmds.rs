@@ -1753,7 +1753,7 @@ pub fn bid_place_cmd(a: &Args) -> R<()> {
     if a.has("fee-bps") && a.has("fee-a-unit") {
         return Err("--fee-bps N or --fee-a-unit KAS: the most fee once".into());
     }
-    let fee_most = crate::entrance::fee_bps_signed(a, true)?;
+    let fee_most = crate::entrance::fee_bps_backed(a)?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, reserve) = reserve_of(a, &mut node, net)?;
@@ -2232,7 +2232,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     only(a, &["small", "dir", "reserve", "market", "registry", "registry-unchecked", "units", "price", "at-market", "slippage", "position", "script", "scripts", "pay-max", "now", "into", "wait-for", "fee-bps"])?;
     // (docs/DESIGN-SWITCHES.md, Part C and B.5: `--fee-bps N` is the most a leg taken pays a day, N basis points of the
     // price a unit it is taken at; below nothing, the least it is paid; none, no leg with a fee is taken.)
-    let most = crate::entrance::fee_bps_signed(a, true)?;
+    let most = crate::entrance::fee_bps_backed(a)?;
     if most.is_some() && a.has("position") {
         return Err("--fee-bps is the most an order that opens pays a day: an order that closes (--position) hands its leg over and pays no fee from then".into());
     }

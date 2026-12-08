@@ -2408,7 +2408,7 @@ mod tests {
         let ra0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let rb0 = ei::reserve_opened(terms, xk(&b), 300 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
         let n = 10 * 100_000_000;
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let short = EitherOrder { owner: xk(&b), sid: rb0.sid, direction: 22, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, n, P10).expect("a match").position;
         assert!(x.mark_both());
@@ -2474,7 +2474,7 @@ mod tests {
         let ra0 = ei::reserve_opened(terms, xk(&a), 200 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let rb0 = ei::reserve_opened(terms, xk(&b), 200 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
         let n = 10 * 100_000_000;
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let short = EitherOrder { owner: xk(&b), sid: rb0.sid, direction: 22, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, n, P10).expect("a match").position;
         assert!(x.mark_both());

@@ -6,7 +6,8 @@
 //! output landed first rests and its number is the fee written; the other's is the most it pays. `book` lists every order
 //! on one price axis, price then time, each fee as its taker pays it, and says two that cross in price and not in fee; a
 //! market file's `fee_book_bps` is read no more. `buy` with no `--fee-bps` takes lines of no fee and lines that pay it,
-//! and its crossing order carries exactly the level's fee.
+//! and its crossing order carries exactly the level's fee. The most a number says is 500 bp a day, and its payer is told
+//! the same as a share of the price a year above 10.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -68,8 +69,8 @@ fn orders_of_every_fee_number_cross_on_one_book() {
 }
 
 /// `book`: one book, every order on one price axis ranked by price alone (at one price the one that landed first), each
-/// fee as its taker pays it; `--fee-max N` (0 by default) shows only the lines whose fee their taker pays is N or less,
-/// a line that pays its taker always; two that cross in price and whose numbers sum below nothing said; the market
+/// fee as its taker pays it; `--fee-bps N` (0 by default, read as an order's number) shows only the lines whose fee their
+/// taker pays is N or less (below zero, only the lines that pay it at least that much); two that cross in price and whose numbers sum below nothing said; the market
 /// file's `fee_book_bps` read no more.
 #[test]
 fn the_book_is_one_book_and_reads_no_fee_books() {
@@ -96,10 +97,10 @@ fn the_book_is_one_book_and_reads_no_fee_books() {
     let asks = asks_of(&out);
     assert_eq!(asks.len(), 2, "{out}");
     assert!(asks[0].contains("no fee") && asks[1].contains("you are paid 1.00 bp a day"), "{out}");
-    assert!(out.contains("NOT SHOWN: 1 line(s) whose fee their taker would pay is above --fee-max 0.00 bp a day"), "{out}");
+    assert!(out.contains("NOT SHOWN: 1 line(s) whose fee their taker would pay is above --fee-bps 0.00 bp a day"), "{out}");
     assert!(out.contains("you are paid 0.50 bp a day"), "the bid that pays 0.5 bp shows: its taker is paid: {out}");
-    // (--fee-max 1: every line, ranked by price alone, at 10 the one that landed first (30,100), asking 1 bp.)
-    let out = h.ok(&["book", "--dir", &book, "--market", &w.market, "--fee-max", "1"]);
+    // (--fee-bps 1: every line, ranked by price alone, at 10 the one that landed first (30,100), asking 1 bp.)
+    let out = h.ok(&["book", "--dir", &book, "--market", &w.market, "--fee-bps", "1"]);
     let asks = asks_of(&out);
     assert_eq!(asks.len(), 3, "{out}");
     assert!(asks[0].contains("you pay 1.00 bp a day"), "at 10 the one that landed first (30,100), asking 1 bp: {out}");
@@ -108,6 +109,13 @@ fn the_book_is_one_book_and_reads_no_fee_books() {
     assert!(!out.contains("NOT SHOWN"), "{out}");
     assert!(out.contains("CROSSED, FEES APART: the ask at 10 KAS and the bid at 10.5 KAS cross in price and do not match: the long pays at most 0.50 bp a day and the short at most -1.00"), "{out}");
     assert!(out.contains("names fee books (`fee_book_bps`): it is read no more"), "{out}");
+    // (--fee-bps -1: only the lines that pay their taker at least 1 bp: the short at 11; the bid paying 0.5 is not.)
+    let out = h.ok(&["book", "--dir", &book, "--market", &w.market, "--fee-bps", "-1"]);
+    let asks = asks_of(&out);
+    assert!(asks.len() == 1 && asks[0].contains("you are paid 1.00 bp a day"), "{out}");
+    assert!(out.contains("NOT SHOWN: 3 line(s) whose fee their taker would pay is above --fee-bps -1.00 bp a day") && !out.contains("you are paid 0.50 bp a day"), "{out}");
+    // (--fee-max is the network fee's cap of the commands that send: book refuses it.)
+    assert!(h.fail(&["book", "--dir", &book, "--market", &w.market, "--fee-max", "1"]).contains("fee-max"));
 }
 
 /// `buy` with no `--fee-bps` takes a line of no fee and a line that pays it, passes over one that asks it to pay (saying
@@ -135,6 +143,33 @@ fn a_buy_takes_lines_of_no_fee_and_lines_that_pay_it() {
     assert!(out.contains("your fee number is 0 (no fee)"), "{out}");
     assert!(out.contains("the level asks a holding fee: you are paid 1.00 bp a day (your order's number is exactly that"), "{out}");
     assert!(out.contains("bought 4 unit(s) at 10 KAS a unit") && out.contains("THE FEE: the short rests") && out.contains("the short pays 1.00 bp"), "{out}");
+}
+
+/// The fee's bound raised (docs/DESIGN-ONE-BOOK.md, 14): `order place --fee-bps 500` is placed and its payer is told,
+/// before it signs, the same as a share of the price a year (1825 %), in the one book's note and the HOLDING FEE line;
+/// 500.01 is refused either way; at 10 bp no year is said, at 10.01 it is; a side that is paid is told no year.
+#[test]
+fn the_fee_bound_is_500_bp_and_its_payer_is_told_the_year() {
+    let mut h = H::new("bound");
+    let w = World::new(&mut h, None);
+    let (a, b) = (h.key("a"), h.key("b"));
+    let place = |dir: &str, fee: &str, anchor: &str| -> Vec<String> {
+        ["order", "place", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee, "--daa", "30000"].iter().map(|s| s.to_string()).collect()
+    };
+    let (_, out) = h.build(&a, &strs(&place("long", "500", &w.anchors[0])));
+    assert!(out.contains("your fee number is 500.00 bp a day (you pay 500.00 bp a day; that is 1825 % of the price a year (a day's 500.00 bp times 365))"), "{out}");
+    assert!(out.contains("HOLDING FEE: you pay 500.00 bp of the match's price a unit a day; that is 1825 % of the price a year"), "{out}");
+    assert!(!out.contains("WARNING: at your limit"), "at 10 KAS a unit 500 bp fits the reference market's limit: {out}");
+    for past in ["500.01", "-500.01"] {
+        let err = h.refused(&a, &strs(&place("long", past, &w.anchors[1])));
+        assert!(err.contains("is above 500 basis points a day in size"), "{err}");
+    }
+    let (_, out) = h.build(&a, &strs(&place("long", "10", &w.anchors[1])));
+    assert!(out.contains("your fee number is 10.00 bp a day (you pay 10.00 bp a day)") && !out.contains("of the price a year"), "{out}");
+    let (_, out) = h.build(&a, &strs(&place("long", "10.01", &w.anchors[2])));
+    assert!(out.contains("(you pay 10.01 bp a day; that is 36.5365 % of the price a year"), "{out}");
+    let (_, out) = h.build(&b, &strs(&place("short", "-500", &w.anchors[3])));
+    assert!(out.contains("your fee number is -500.00 bp a day (you are paid 500.00 bp a day)") && !out.contains("of the price a year"), "{out}");
 }
 
 /// What a test stands on: a committee and its market (with `fee_book_bps` where given, as a market file written before

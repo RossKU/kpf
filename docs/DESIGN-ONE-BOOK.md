@@ -22,9 +22,10 @@ above zero the long pays the short.
 ## 0. The answer first
 
 1. **One number on every order.** An order carries `fee`: what this side pays the other a day, in hundredths of a basis
-   point of the match's price a unit, signed (below zero, what it is paid), 0 to 5,000 in size (50 bp). It is the 9
-   bytes more of SWITCHES' (c). **Resting, it is the fee the order asks; crossing, the most it pays.** Like a limit
-   price: a resting order is matched at its own number, a crossing order at that number or better for it.
+   point of the match's price a unit, signed (below zero, what it is paid), 0 to 50,000 in size (500 bp a day; 50 bp
+   in the first build, raised by the founder on 8 December 2026: section 14). It is the 9 bytes more of SWITCHES'
+   (c). **Resting, it is the fee the order asks; crossing, the most it pays.** Like a limit price: a resting order is
+   matched at its own number, a crossing order at that number or better for it.
 2. **The resting order is the one whose output landed first** (`OpTxInputDaaScore` of the two order inputs); a tie at
    one DAA score goes to the long. The match writes the leg's `k` from the resting order alone: the resting long's
    `fee`, or minus the resting short's. The two orders match where `fee_long + fee_short >= 0` (the crossing order then
@@ -43,10 +44,10 @@ above zero the long pays the short.
 5. **One template a market.** Every order hashes the 201-byte terms; the 210-byte terms of a fee book are gone, and
    the market file names no fee books (`fee_book_bps` is read no more; a market's id never hashed it).
 6. **The book is one price axis, ranked by price alone** (at one price the older first); each line says its fee as its
-   taker would pay it, and the taker filters by fee: `book --fee-max N` (0 by default, a default order's bound) shows
-   the lines whose fee it would pay is N or less, a line that pays it always (the founder's word of 8 December 2026;
-   a slider in a later UI). Prices may invert between fee levels: accepted. Two lines that cross in price and not in
-   fee are shown "crossed, fees apart".
+   taker would pay it, and the taker filters by fee: `book --fee-bps N` (0 by default, a default order's bound; the
+   same meaning as an order's number: the most it pays a day, below zero the least it is paid) shows the lines whose
+   fee it would pay is N or less (the founder's word of 8 December 2026; a slider in a later UI). Prices may invert
+   between fee levels: accepted. Two lines that cross in price and not in fee are shown "crossed, fees apart".
 7. **A default order (no `--fee-bps`) carries 0 and pays nothing.** Resting, it asks no fee and its position has none.
    Crossing, its bound is 0: it may be paid, never charged: it takes lines of no fee and lines that pay it. `buy` and `sell` with no flag take
    both, and say so.
@@ -89,7 +90,9 @@ position) and once for orders of tag 32 (a side behind). An order of tag 26 neve
   `fee = 100 N` (two places).
 - **Resting**, it is the fee the order asks, exactly; **crossing**, the most it pays. One number is enough: a resting
   order trades at its own number as it trades at its own limit, and a crossing order at its number or better for it.
-- **Bounds.** `|fee| <= 5,000` (FEE_MAX, as today's `k`). 0 is a number like any other: no fee asked, nothing paid.
+- **Bounds.** `|fee| <= 50,000` (FEE_MAX: 500 bp a day; 5,000 in the first build, section 14), and the unit's fee a
+  match writes at most the market's limit over 200, as every script that reads a fee leg holds it. 0 is a number like
+  any other: no fee asked, nothing paid.
 - **Where it sits.** At the end, so that the nine numbers keep their offsets (direction 1, left 10, price 19, margin 28,
   tip 37, counter margin 46, margin cap 55, min fill 64, expiry 73) and the match and the take read the ten as one
   argument of 90 bytes (81 today). The tag stays 32: a library is new at every script change, and an order file of a
@@ -159,9 +162,10 @@ before the match was built.
   is paid once: the fee is not folded into the price, nor into the rank. Each line says its fee as its taker would pay
   it: "no fee", "you pay 1.00 bp a day", "you are paid 1.00 bp a day" (of an ask, the long's view; of a bid, the
   short's). **The taker filters by fee** (the founder's word of 8 December 2026, in place of an effective price over a
-  holding period, which mixes the order): `book --fee-max N` shows only the lines whose fee this side would pay is N
-  basis points a day or less; a line that pays its taker always shows; the default is 0, the same as a default
-  order's bound (section 7), and how many lines are not shown is said. A slider in a later UI. Prices may then invert
+  holding period, which mixes the order): `book --fee-bps N` shows only the lines whose fee this side would pay is N
+  basis points a day or less, N read as an order's number (below zero: only the lines that pay it at least that much;
+  `--fee-max` is the network fee's cap of the commands that send); the default is 0, the same as a default order's
+  bound (section 7), so a line that pays its taker shows, and how many lines are not shown is said. A slider in a later UI. Prices may then invert
   between fee levels (a lower price that asks a fee below a higher one of no fee): accepted.
 - **Lines that cross.** Two lines that cross in price match where their numbers sum to 0 or more; otherwise the book
   shows them "crossed, fees apart: the long pays at most X, the short at most Y".
@@ -192,8 +196,8 @@ user; a line that asks the user to pay is passed over and said, with the flag th
 - **`buy` and `sell`**: every crossing line of the market on one book, best first; at each, an order of the user's at
   that line's price **and fee** (its number exactly what the user pays there), its least fill all of it, and at once
   the match; with `--fee-bps N`, lines whose fee for the user is N or less, else (no flag) 0 or less.
-- **`book`**: one book a market, ranked by price alone; `--fee-max N` (0 by default) shows the lines whose fee the taker
-  would pay is N or less, a line that pays it always; the market file's `fee_book_bps` is read no more, and `book` says
+- **`book`**: one book a market, ranked by price alone; `--fee-bps N` (0 by default) shows the lines whose fee the taker
+  would pay is N or less; the market file's `fee_book_bps` is read no more, and `book` says
   once that it is not.
 - **The loop's `take` job** (the exposure rule's taker): its crossing order carries minus the reserve order's number,
   so that the reserve's order rests and its own fee is written; one match and one take, two copies of each.
@@ -281,21 +285,56 @@ books apart. Every match of a side behind now queues on the same two copies of e
    rebuild as 1.
 4. **Two race copies** of each of the match behind and its take. Recommended: keep two, measure on testnet-10.
 
+## 14. The fee's bound raised (the founder's word of 8 December 2026)
+
+A thin market may have to pay for liquidity: the most an order's number says goes from 5,000 (50 bp a day) to 50,000
+(500 bp a day, a twentieth of the price a unit; 1,825 % of it a year, simple).
+
+- **Where it is held.** `KpfOrderPlace`, `KpfOrderMatch` and `KpfOrderMatchBehind` (FEE_MAX 50,000), the model
+  (`bilateral::FEE_K_MAX`) and the tool (`--fee-bps` up to 500). The reserve-backed commands (`bid place`, the backed
+  `buy` and `sell`) keep 50 bp: their form is not the one book's.
+- **No position script moves.** Every script that reads a fee leg (`KpfBiAnswerRowHoldingFee`, `KpfBiNetHoldingFee` and
+  their twins, the marks' apply and its companion, the closes, the liquidations, the settle job's) holds the unit's
+  fee to the market's limit over 200 and the leg's size to an eighth of a leg's bound, `(MARGIN_MAX / limit - 1) / 8`
+  units of the scale. Together they bound a leg's fee a day to `MARGIN_MAX / 1,600`, 1,000 days of it to 5/8 of
+  `MARGIN_MAX` (`2^60 - 1`), and every sum it enters (six legs, a fee beside a margin, thirty days beside a basis) below
+  `8 MARGIN_MAX`, `i64::MAX`. A unit's fee up to the limit over 20 would take each bound tenfold: the size bound would
+  have to be an eightieth in some ten scripts and every sum proved again. Not done.
+- **So each match holds the unit's fee to the limit over 200** (one `require`; in the model `unit_fee_held`): 500 bp a
+  day is written at a price at most a tenth of the market's limit; above it, the most a match writes is the limit over
+  200 a unit (`max_fee_at`; at the limit itself 50 bp, as before). On the reference market (a limit of 10^14 sompi,
+  a million KAS a unit) that is every price to 100,000 KAS. A pair whose resting number does not fit at the match's
+  price is refused by the model and by the script; `order place` warns where the number cannot be written at the
+  order's own limit.
+- **Overflow at the extremes** (|fee| 50,000, the price at the market's limit, the most units, 1,000 days), checked:
+  the split product `(x / 10^6) k + ((x % 10^6) k) / 10^6` is at most `MARGIN_MAX / 20`, its second part below
+  `2^36`; the unit's fee is then held as above, so every later product and sum is what it was at 50 bp. The model
+  multiplies in i128 where a product could pass i64.
+- **The thirty days held where a reserve pays.** `KpfResTakeLeg` adds thirty days of the fee to the reserve's basis
+  where the side it backs pays, and the gate asks them beyond the leg's floor: 15 % of the leg's notional at 50 bp,
+  150 % at 500. A reserve backs a side that pays the most only with about 1.6 times the leg's notional; at the bound
+  (thirty days of `MARGIN_MAX / 1,600`) the sum stays within `MARGIN_MAX`. Kept as built; a shorter hold is the
+  founder's (As built, "For the founder", 5).
+- **The payer is told the year.** Above 10 bp a day, before it signs, the tool says the fee also as a simple share of
+  the price a year (a day's times 365: 36.5 % at 10 bp, 1,825 % at 500): `order place`'s HOLDING FEE line and the one
+  book's note on `order place`, `buy` and `sell`.
+
 ## As built (8 December 2026)
 
-Built at branch `par/onebook` from `c965403` (this page's design), with no node. `docs/PRINCIPLES.md` holds over this
+Built at branch `par/onebook` from `c965403` (this page's design), with no node; section 14 (the fee's bound raised to
+500 bp a day, the payer told the year, `book --fee-bps`) in the same pass. `docs/PRINCIPLES.md` holds over this
 section. Marks: **(m)** measured by the tests named; **(c)** computed here.
 
 ### What was built
 
 | Script | Before (bytes, deepest stack of 244) | After (m) | What changed |
 |---|---|---|---|
-| `KpfOrderPlace` | 854, 66 (tag 26); `KpfOrderPlaceBehind` 948, 71 | 985, 74 | the one placement: tag 32, `sid` or nothing, ten numbers, the fee within 5,000 in size; a side in the position may be 1 or 2 (it faces a side in the position alone) or 21 or 22 |
+| `KpfOrderPlace` | 854, 66 (tag 26); `KpfOrderPlaceBehind` 948, 71 | 987, 74 (985 at 50 bp) | the one placement: tag 32, `sid` or nothing, ten numbers, the fee within 50,000 in size (5,000 before the raise, section 14); a side in the position may be 1 or 2 (it faces a side in the position alone) or 21 or 22 |
 | `KpfOrderCancel` | 1,370 (tag 26); `KpfOrderCancelBehind` 1,457 | 1,513, 83 | the one cancel and refund of an order that names no reserve, the fee in its state |
-| `KpfOrderMatch` | 3,089, 119 (25 arguments); `KpfOrderMatchHoldingFee` 3,248 | 2,864, 91 (10 arguments) | two orders of tag 32 that name no reserve; the resting order by the two landings; its fee written, a leg of 111 bytes where it is 0 and of 129 with the flag where not |
-| `KpfOrderMatchBehind` | 4,173, 129; `KpfOrderMatchBehindFee` 4,312 | 4,371, 115; its firm end 47 | the same rule on the 249 form; one take; the ranges in a block |
+| `KpfOrderMatch` | 3,089, 119 (25 arguments); `KpfOrderMatchHoldingFee` 3,248 | 2,887, 91 (10 arguments; 2,864 at 50 bp) | two orders of tag 32 that name no reserve; the resting order by the two landings; its fee written, a leg of 111 bytes where it is 0 and of 129 with the flag where not |
+| `KpfOrderMatchBehind` | 4,173, 129; `KpfOrderMatchBehindFee` 4,312 | 4,394, 115 (4,371 at 50 bp); its firm end 47 | the same rule on the 249 form; one take; the ranges in a block; both matches hold the unit's fee to the limit over 200 (section 14) |
 | `KpfResTakeLeg` | 3,612, 167; `KpfResTakeLegFee` 3,765, 174 | 3,771, 166 | the fee and its clock always shown (nothing and nothing of a leg of no fee); thirty days held where the side it backs pays |
-| In all | ten scripts, 26,828 bytes | five scripts, 13,504 bytes (m, `auditOB_one_book::ob_8_sizes_and_stacks`) | |
+| In all | ten scripts, 26,828 bytes | five scripts, 13,552 bytes (m, `auditOB_one_book::ob_8_sizes_and_stacks`; 13,504 at 50 bp) | |
 
 `KpfOrderPlaceBehind`, `KpfOrderCancelBehind`, `KpfOrderMatchHoldingFee`, `KpfOrderMatchBehindFee` and
 `KpfResTakeLegFee` are deleted with their artifacts; `contracts/artifacts/bilateral/` holds eighteen scripts,
@@ -323,8 +362,8 @@ before) and says the fee written and why (`fee_said`); `buy` and `sell` rank eve
 then landing, take with no `--fee-bps` the lines of no fee and those that pay the user, and place each crossing order at
 the level's price and fee; `book` ranks price then time, says each order's number and its fee as its taker pays it,
 says two orders that cross in price and not in fee (`CROSSED, FEES APART`), and shows only the lines whose fee their
-taker would pay is at most `--fee-max` (0 by default; a line that pays its taker always; how many are not shown is
-said: the founder's word, section 6). The loop's `take` job places its
+taker would pay is at most `--fee-bps` (0 by default, so a line that pays its taker shows; below zero only the lines
+that pay it at least that much; how many are not shown is said: the founder's word, section 6). The loop's `take` job places its
 crossing order with the reserve order's number turned (the reserve's order rests: its fee is written) and runs one match
 and one take. The Indexer reads every placement of `KpfOrderPlace` (an order of a side in the position a bilateral
 order's file, one that names a reserve this form's), rebuilds a match of two sides in the position at its two orders'
@@ -344,27 +383,30 @@ clock its takes show, and writes each trade's fee (`"fee"`, the unit's fee a day
   every other order of the book; `--coins-only` keeps 11 or 12. `--takes-behind` still writes the 249 form's file of
   such an order; both files are read wherever an order is.
 - **At one DAA score `order match` takes the long's limit** and the long's fee, where it refused before.
-- **The book filters by fee** (`--fee-max`, the founder's word of 8 December 2026; section 6): no effective price is
-  shown. A default order pays nothing (section 7; the coordinator's point, which is this design).
+- **The book filters by fee** (`--fee-bps`, the founder's word of 8 December 2026; section 6): no effective price is
+  shown. It was `--fee-max` in the first build; that name is the network fee's cap on every command that sends, so the
+  filter takes an order's name and meaning. A default order pays nothing (section 7; the coordinator's point, which is this design).
 - **The Indexer's trade line says `"fee"`**, the unit's fee a day written (signed), where it said the book's `k`.
 
 ### Pins, old to new (m)
 
 These numbers are after the merges with the integration head (`push/clean` at `0fb2650`: marks with both sides behind
 and their companion `KpfResSettleBilateral`, the corrections of reviews IR16 and IR17; then at `293b0cf`: parts on the
-249 form); "Before" is that head's.
+249 form) and the fee's bound raised to 500 bp a day (section 14); "Before" is that head's. The ids at 50 bp, after the
+merges: the 183 manifest `5f1d52f8`, the 249 `824d3b19`, all 55 `ce2ab17e`, the genesis `ed9f7462`, the registry
+`f0a7c3fd`; of the list written before all 119 `9ccf6e55`, its genesis `69d404f7`, its registry `e900d5b5`.
 
 | What | Before | After | Where |
 |---|---|---|---|
-| The 183 manifest | `d159e22c` | `5f1d52f8` | `bilateral_step1`, `bilateral_step2`, `bilateral_legs`, `bilateral_fee`, `bilateral_offer` |
-| The 249 manifest | `8aa0108b` | `824d3b19` | `either_engine` |
+| The 183 manifest | `d159e22c` | `e787a2b8` | `bilateral_step1`, `bilateral_step2`, `bilateral_legs`, `bilateral_fee`, `bilateral_offer` |
+| The 249 manifest | `8aa0108b` | `6a654763` | `either_engine` |
 | The default and 171 manifests | `a240b3ef`, `c13cce4d` | unchanged | |
 | The live library's names | 60 | 55 (the five order scripts out, the companion in) | the tests above, `auditT39_either` |
-| The live library: first scripts, all | first 29 `3bc45c9c`, all 60 `bfe23f9d` | first 28 `1134cca5`, all 55 `ce2ab17e` | `either_engine` |
-| The genesis at 11 KAS a copy | `c0fcfbd9`: 72 outputs, 6,443 bytes, 258,159 grams | `ed9f7462`: 65 outputs, 5,834 bytes, 232,706 grams | `either_engine` |
-| The registry of four anchors | `6dd6160c` | `f0a7c3fd` | `either_engine` |
+| The live library: first scripts, all | first 29 `3bc45c9c`, all 60 `bfe23f9d` | first 28 `69e6ba0b`, all 55 `4ef22869` | `either_engine` |
+| The genesis at 11 KAS a copy | `c0fcfbd9`: 72 outputs, 6,443 bytes, 258,159 grams | `28e299f3`: 65 outputs, 5,834 bytes, 232,706 grams | `either_engine` |
+| The registry of four anchors | `6dd6160c` | `f8e6ee79` | `either_engine` |
 | The least copy, and the genesis at it | 7 KAS, 405,695 grams | 6 KAS, 426,625 grams | `either_engine`, `bilateral_fee`, `bilateral_offer`, `bilateral_legs` |
-| A library written before (the list `bilateral_lib_names_before`, without the companion) | 124 names: first 94 `a73f26a5`, all `dbd024ef`; genesis `7bbabae2` (12,011 bytes, 490,874 grams), registry `56619350` | 119: first 93 `edc6e9cb`, all `9ccf6e55`; genesis `69d404f7` (11,402 bytes, 465,419 grams), registry `e900d5b5` | `either_engine` |
+| A library written before (the list `bilateral_lib_names_before`, without the companion) | 124 names: first 94 `a73f26a5`, all `dbd024ef`; genesis `7bbabae2` (12,011 bytes, 490,874 grams), registry `56619350` | 119: first 93 `a1d71d78`, all `51c8bf9d`; genesis `c181b0ba` (11,402 bytes, 465,419 grams), registry `5eefe808` | `either_engine` |
 | A placement of an order of a side in the position | 1,904 bytes | 2,069 (the script 131 bytes more; the reserve and the fee among its arguments) | `bilateral_step1` |
 | A match of two sides in the position | 4,577 bytes | 4,487 | `bilateral_step1` |
 | A match of two sides behind, both resting a part | 16,707 bytes (review IR10) | 17,301 | `auditOB_one_book` |
@@ -379,7 +421,7 @@ check` says "pinned artifacts match a fresh compile".
 
 ### Tests
 
-- `crates/kpf-protocol/tests/auditOB_one_book.rs`, 8 tests: `ob_1` a resting order of no fee taken by one willing to
+- `crates/kpf-protocol/tests/auditOB_one_book.rs`, 9 tests: `ob_1` a resting order of no fee taken by one willing to
   pay 3 bp (no fee written: a 111-byte leg, no flag) and a resting order that pays 1 bp taken by one of no fee (its fee
   written, 129 bytes, the flag); `ob_2` a resting short asking 1 bp refused by a crossing long whose bound is 0.99, by
   the model and by `KpfOrderMatch` and `KpfOrderMatchBehind` where the sender forges it, taken at 1.00; `ob_3` the
@@ -392,13 +434,20 @@ check` says "pinned artifacts match a fresh compile".
   every line of `KpfOrderMatch` a sompi off (the margins, the counter margins, the prices promised, the fee, its clock,
   the count, a side's time, the rests' margin, fee and units) and the fee, its clock and the count of
   `KpfOrderMatchBehind` and its take, each refused, and a take shown no fee beside a match of a fee; `ob_8` the sizes
-  and the deepest stacks, pinned.
-- `crates/kpf-cli/tests/one_book_cli.rs`, 3 tests: orders of every fee number crossing (`order place --fee-bps`, its
+  and the deepest stacks, pinned; `ob_9` the bound (section 14) on a market whose limit is 100 KAS a unit: 50,000
+  either way placed, 50,001 refused by the model and by `KpfOrderPlace`; at 10 KAS (a tenth of the limit) 500 bp
+  matched by both matches, the unit's fee the limit over 200 exactly, a reserve paying it holding 150 KAS of thirty
+  days on 100 KAS of notional; at 11 KAS 500 bp refused by the model and by both matches where the sender forges it,
+  45,454 (the most that fits) matched.
+- `crates/kpf-cli/tests/one_book_cli.rs`, 4 tests: orders of every fee number crossing (`order place --fee-bps`, its
   sentence, its expiry of a day, direction 31; `order match` saying which order rests and the fee written; two that sum
   below nothing refused; `show`); `book` as one book (ranked by price alone, at one price the one that landed first;
-  `--fee-max` 0 hides the line that asks its taker 1 bp and says so, `--fee-max 1` shows it; a line that pays its
-  taker always shows; `CROSSED, FEES APART`; a market file's `fee_book_bps` read no more); `buy` with no `--fee-bps`
-  taking a line that pays it and passing over one that charges it, its crossing order at the level's fee.
+  `--fee-bps` 0 hides the line that asks its taker 1 bp and says so, `--fee-bps 1` shows it; a line that pays its
+  taker shows at 0, and `--fee-bps -1` shows only the lines that pay at least 1 bp; `--fee-max` refused; `CROSSED,
+  FEES APART`; a market file's `fee_book_bps` read no more); `buy` with no `--fee-bps` taking a line that pays it and
+  passing over one that charges it, its crossing order at the level's fee; `order place --fee-bps 500` placed and its
+  payer told 1825 % a year before it signs, 500.01 and -500.01 refused, 10 bp told no year and 10.01 told 36.5365 %, a
+  side that is paid told none.
 - Turned (kpf-protocol, by its tests only, no source changed by them): the fee books to fees on orders in `exposure`,
   `auditIR10_ir9`, `auditIR15_fee_mark`, `auditIR7_rebuildD`, `auditM2_fee_mark`, `either_engine`, `auditIR16_part`,
   `bilateral_fee`, `auditT38_bifee` (its "201 and 210 never meet" is now "an order of no fee and one of a fee meet on
@@ -410,9 +459,14 @@ check` says "pinned artifacts match a fresh compile".
   trade's `"fee"`), `auditIR9_exposure_cli`, `auditIR10_cli` (one pair of race copies, 6 KAS), `bilateral_cli` (a tie:
   the long rests), `bilateral3_cli` (direction 31 by default), `either_watch_cli` (the in-position order read from the
   chain is a bilateral order's file).
-- Counts (m), each binary run alone: kpf-protocol, 84 test binaries, 765 tests (757 before, and the 8 of
-  `auditOB_one_book`), and its library's 10; kpf-cli, 39 test binaries, 169 tests (166 before, and the 3 of
-  `one_book_cli`), and its library's 75; all pass. The
+- Turned at the merges with the integration head: `auditM3_both_behind`, `auditIR17_both_behind`,
+  `auditP2_part_behind` and the command line's `auditM3_both_behind_cli`, `auditIR17_cli` and `parts_behind_cli` (the
+  fee on each order, the long `k` and the short `-k`; `KpfOrderPlace`; one match and one take, two copies), and the
+  loop's two unit tests of marks with both sides behind (an order's fee, 0); `bilateral_step1`, `bilateral_fee`,
+  `bilateral_fee_model` at the raised bound (50,000 taken, 50,001 refused).
+- Counts (m), each binary run alone, after the merges and the fee's bound: kpf-protocol, 87 test binaries, 794 tests
+  (765 on this branch alone, 8 of them `auditOB_one_book`'s, now 9), and its library's 10; kpf-cli, 42 test binaries,
+  179 tests (169 on this branch alone, 3 of them `one_book_cli`'s, now 4), and its library's 77; all pass. The
   binaries that ask the feature `legacy` (40 of kpf-protocol, 15 of kpf-cli) are not built without it, as before.
   `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditOB_one_book` and `CARGO_BUILD_JOBS=2 cargo test
   --jobs 2 -p kpf-cli --test one_book_cli`.
@@ -440,6 +494,9 @@ check` says "pinned artifacts match a fresh compile".
 3. **Two race copies** of the match of a side behind and of its take, where before two of each of four served two books
    apart: every match of a side behind now queues on the same two of each. Recommended: keep two at the genesis on
    testnet-10 and measure there (`library copy` writes more).
-4. **`--fee-max` beside `buy` and `sell`**: `book --fee-max` filters what is shown; `buy` and `sell` take by
-   `--fee-bps`, the same bound under another name. Recommended: one name in a later pass of the tool (`--fee-bps` on
-   `book` too), kept apart now so that `book`'s filter reads as the founder said it.
+4. **Settled (8 December 2026)**: `book` filters by `--fee-bps N`, the same name and meaning as `buy`'s, `sell`'s and
+   an order's; `--fee-max` stays the network fee's cap in KAS on every command that sends.
+5. **The thirty days held at 500 bp a day** (section 14): a reserve that backs a side paying the most holds 150 % of the
+   leg's notional beyond its floor. Recommended: keep thirty days now; at the loop's settle job's next rebuild, hold the
+   lesser of thirty days and the days that make 15 % of the notional (three days at 500 bp, thirty at 50 bp or less),
+   with the job paying the fee out at least that often. A new rule: not built.

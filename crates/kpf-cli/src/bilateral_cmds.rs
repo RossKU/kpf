@@ -117,8 +117,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    somebody refunds it, it is matched at whatever price within both limits its sender picks.
                    ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): every order of the market, a side in the position or
                    behind a reserve, with a holding fee or without, crosses every other. --fee-bps N (default 0):
-                   what this side pays the other a day, N basis points of the match's price a unit (two decimals, 50
-                   at the most; below zero, what it is paid). The order whose output landed first rests (the long at
+                   what this side pays the other a day, N basis points of the match's price a unit (two decimals, 500
+                   at the most, said also as a share a year above 10; below zero, what it is paid; a match writes a
+                   unit's fee of the market's limit over 200 at the most: above 50 only at a price below a tenth of it). The order whose output landed first rests (the long at
                    one DAA score): RESTING, its number is the fee it asks and the fee written; CROSSING, the most it
                    pays. A resting order of 0 writes a position of no fee; another, a leg with the fee, counted from
                    the later order's landing and paid at each withdrawal, close or liquidation, merged by both keys
@@ -1112,7 +1113,12 @@ fn place(a: &Args, told: bool) -> R<Option<String>> {
         let long = side_way == LONG;
         let (most, way_of_price) = if long { ("at most", "at or below") } else { ("at least", "at or above") };
         let lasts = if mine > 0 && day > 0 && margin > line_at { format!("; at a constant price your margin above the maintenance less the tolerance lasts {} {} days", if long { "at least" } else { "at most" }, (margin - line_at) / day) } else { String::new() };
-        println!("HOLDING FEE: {} of the match's price a unit a day: {most} {} KAS a day at this size ({} sompi a unit at your limit; the match's price, {way_of_price} your limit, sets it), counted from the later order's landing, paid at each withdrawal, close or liquidation; a fee you are paid is paid no further than the other side's margin{lasts}", if mine > 0 { format!("you pay {} bp", crate::entrance::bp2(mine)) } else { format!("you are paid {} bp", crate::entrance::bp2(-mine)) }, fmt_kas(day as i128), unit);
+        println!("HOLDING FEE: {} of the match's price a unit a day{}: {most} {} KAS a day at this size ({} sompi a unit at your limit; the match's price, {way_of_price} your limit, sets it), counted from the later order's landing, paid at each withdrawal, close or liquidation; a fee you are paid is paid no further than the other side's margin{lasts}", if mine > 0 { format!("you pay {} bp", crate::entrance::bp2(mine)) } else { format!("you are paid {} bp", crate::entrance::bp2(-mine)) }, crate::entrance::yearly_said(mine), fmt_kas(day as i128), unit);
+        // (docs/DESIGN-ONE-BOOK.md, 14: a match writes a unit's fee of the market's limit over 200 at the most.)
+        let fits = kpf_protocol::bilateral::max_fee_at(o.price, tpl.price_max);
+        if mine.abs() > fits {
+            println!("WARNING: at your limit a match writes a fee of {} bp a day at the most (a unit's fee is the market's limit over 200 at the most, as every script that reads a fee leg holds it): your number matches only at a price where it fits", crate::entrance::bp2(fits));
+        }
         println!("{}", crate::entrance::FEE_NO_NET);
     }
     println!("{}", crate::entrance::one_book_told(fee_h));

@@ -13,6 +13,8 @@
 //! - `ob_6_*`: a zero fee writes a position of no fee; a fee that rounds to nothing a unit is refused.
 //! - `ob_7_*`: every line of the match a sompi off refused, in both matches.
 //! - `ob_8_*`: the five scripts' sizes, and the deepest stack each asked here, of 244.
+//! - `ob_9_*`: the fee's bound of 500 bp a day (50,000) and one past it, placed and matched; above a tenth of the
+//!   market's limit the unit's fee held to the limit over 200.
 //!
 //! The scaffolding is `auditIR10_ir9.rs`'s, cut down (each test file of this crate is its own crate).
 
@@ -490,6 +492,82 @@ fn ob_7_every_line_a_sompi_off_refused() {
     refused("the take of no fee beside a match of a fee", &match249_as(&w, &rl, &s, Some(&r), None, n, P10, &mb.m, Some(&ra0), None, None, 120), &w.keys);
 }
 
+/// The fee's bound raised to 500 bp a day (docs/DESIGN-ONE-BOOK.md, 14), on a market whose limit is 100 KAS a unit. An
+/// order of 50,000 either way is placed; 50,001 is refused by the model and by `KpfOrderPlace` where the sender forges
+/// it. At 10 KAS a unit (a tenth of the limit) a resting long paying 500 bp is matched by both matches, the unit's fee a
+/// twentieth of the price, the limit over 200 exactly, and a reserve that pays it holds thirty days: 150 % of the
+/// notional. At 11 KAS the same number would write a unit's fee above the limit over 200: refused by the model, and by
+/// both matches where the sender forges it; 45,454, the most that fits there (`max_fee_at`), is matched.
+#[test]
+fn ob_9_the_fee_bound_of_500_bp_a_day_and_one_past_it() {
+    let mut w = world();
+    w.market.p.price_max = 10 * P10;
+    let pm = w.tpl().price_max;
+    let n = 10 * SC;
+    // (The placement at the bound either way, and one past it.)
+    let l = place_at(&w, &order(&w, &w.a, None, 1, n, P10, 20 * KAS, FEE_K_MAX), 131, 6_000);
+    let s = place_at(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, -FEE_K_MAX), 132, 6_100);
+    for past in [FEE_K_MAX + 1, -FEE_K_MAX - 1] {
+        let o = order(&w, &w.a, None, 1, n, P10, 20 * KAS, past);
+        let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(133), daa: 6_000 };
+        let f = coin(&w.a, 133);
+        assert!(o.check().is_err(), "the model refuses {past}");
+        let forged = eb::place_behind_shown(&w.lib, &anchor, &w.script("KpfOrderPlace"), &o, &w.tpl().bytes(), w.payer(&w.a, &f)).expect("built");
+        refused(&format!("an order of {past}"), &forged, &w.keys);
+    }
+    // (At a tenth of the limit: the long rests paying 500 bp; the unit's fee x / 20, the limit over 200.)
+    let leg = w.tpl().leg(n, P10);
+    let (b, m) = match183(&w, &l, &s, 6_000, 6_100, n, P10, 134).expect("a match at 500 bp");
+    ok("a match at 500 bp a day", &b, &w.keys);
+    let fee = m.position.fees[0].expect("the long's fee");
+    assert_eq!((fee.fee, fee.fee), (P10 / 20, pm / FEE_PM), "a twentieth of the price, the limit over 200");
+    assert!(fee_leg_ok(&leg, &fee), "within every fee script's bounds");
+    // (A reserve's long rests paying 500 bp: thirty days held, 150 % of the notional of 100 KAS.)
+    let r = open(&w, &w.c, 400 * KAS, 135);
+    let rl = place_at(&w, &order(&w, &w.c, Some(&r), 1, n, P10, 0, FEE_K_MAX), 136, 6_000);
+    let s2 = place_at(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, -FEE_K_MAX), 137, 6_100);
+    let (b, mb) = match249(&w, &rl, &s2, Some(&r), None, n, P10, 138).expect("a match behind at 500 bp");
+    let sg = ok("a match behind at 500 bp a day", &b, &w.keys);
+    stacks249(&w, &sg);
+    let f = mb.m.position.x.fee_of(0).expect("the reserve's fee");
+    assert_eq!(f.fee, pm / FEE_PM);
+    assert_eq!(bound_of(SIDE_A, &leg, Some(&f)), Some(150 * KAS), "thirty days of 5 KAS a day");
+    // (At 11 KAS: 500 bp is 0.55 KAS a unit, above the limit over 200 (0.5).)
+    let x = 11 * P10 / 10;
+    let most = max_fee_at(x, pm);
+    assert_eq!(most, 45_454, "the most that fits at 11 KAS");
+    assert!(unit_fee(x, most + 1).unwrap() > pm / FEE_PM && unit_fee(x, most).unwrap() <= pm / FEE_PM);
+    let l11 = place_at(&w, &order(&w, &w.a, None, 1, n, x, 20 * KAS, FEE_K_MAX), 139, 6_000);
+    let s11 = place_at(&w, &order(&w, &w.b, None, 2, n, x, 20 * KAS, -FEE_K_MAX), 140, 6_100);
+    assert!(match183(&w, &l11, &s11, 6_000, 6_100, n, x, 141).is_err(), "the model refuses 500 bp at 11 KAS");
+    let lm = place_at(&w, &order(&w, &w.a, None, 1, n, x, 20 * KAS, most), 142, 6_000);
+    let sm = place_at(&w, &order(&w, &w.b, None, 2, n, x, 20 * KAS, -most), 143, 6_100);
+    let (b, mm) = match183(&w, &lm, &sm, 6_000, 6_100, n, x, 144).expect("the most that fits");
+    ok("a match at 45,454 at 11 KAS", &b, &w.keys);
+    let fm = mm.position.fees[0].expect("the fee");
+    assert_eq!(fm.fee, unit_fee(x, most).unwrap());
+    let big = HoldingFee { fee: unit_fee(x, FEE_K_MAX).unwrap(), from: fm.from };
+    let mut forged = mm.clone();
+    forged.position.fees = vec![Some(big)];
+    refused("KpfOrderMatch writing 500 bp at 11 KAS", &match183_as(&w, &l11, &s11, 6_000, 6_100, n, x, &forged, 145), &w.keys);
+    // (The same behind a reserve.)
+    let leg = w.tpl().leg(n, x);
+    let r2 = open(&w, &w.c, 400 * KAS, 146);
+    let rl11 = place_at(&w, &order(&w, &w.c, Some(&r2), 1, n, x, 0, FEE_K_MAX), 147, 6_000);
+    let sb11 = place_at(&w, &order(&w, &w.b, None, 2, n, x, 20 * KAS, -FEE_K_MAX), 148, 6_100);
+    assert!(match249(&w, &rl11, &sb11, Some(&r2), None, n, x, 149).is_err(), "the model refuses 500 bp at 11 KAS behind");
+    let rlm = place_at(&w, &order(&w, &w.c, Some(&r2), 1, n, x, 0, most), 150, 6_000);
+    let sbm = place_at(&w, &order(&w, &w.b, None, 2, n, x, 20 * KAS, -most), 151, 6_100);
+    let (b, mbm) = match249(&w, &rlm, &sbm, Some(&r2), None, n, x, 152).expect("the most that fits behind");
+    ok("a match behind at 45,454 at 11 KAS", &b, &w.keys);
+    let fb = mbm.m.position.x.fee_of(0).expect("the fee");
+    let big = HoldingFee { fee: unit_fee(x, FEE_K_MAX).unwrap(), from: fb.from };
+    let mut xm = mbm.m.clone();
+    xm.position.x.fees = vec![Some(big)];
+    let ra = take_fee(&r2.r.s, SIDE_A, &leg, Some(&big), 0).expect("the take of the forgery");
+    refused("KpfOrderMatchBehind writing 500 bp at 11 KAS", &match249_as(&w, &rl11, &sb11, Some(&r2), None, n, x, &xm, Some(&ra), None, Some((big.fee, big.from)), 153), &w.keys);
+}
+
 /// The five scripts' sizes as pinned, and the deepest stack each asked over this file's runs, below the budget of 230:
 /// the placement, the cancel and the refund of an order of a side in the position, the firm end of a reserve's order,
 /// the two matches and the take.
@@ -497,7 +575,7 @@ fn ob_7_every_line_a_sompi_off_refused() {
 fn ob_8_sizes_and_stacks() {
     let w = world();
     let len = |n: &str| tb::code_of(n).map(|c| c.len()).unwrap_or(0);
-    let sizes = [("KpfOrderPlace", 985), ("KpfOrderCancel", 1_513), ("KpfOrderMatch", 2_864), ("KpfOrderMatchBehind", 4_371), ("KpfResTakeLeg", 3_771)];
+    let sizes = [("KpfOrderPlace", 987), ("KpfOrderCancel", 1_513), ("KpfOrderMatch", 2_887), ("KpfOrderMatchBehind", 4_394), ("KpfResTakeLeg", 3_771)];
     for (n, b) in sizes {
         assert_eq!(len(n), b, "{n}'s bytes");
     }

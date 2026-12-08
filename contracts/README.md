@@ -141,8 +141,8 @@ each row is the first sentence of the script's own header; the bytes are the man
 
 | Script | Bytes | What it is |
 |---|---|---|
-| `KpfOrderPlace.sil` | 985 | KpfOrderPlace places an order of a market's one book: a side in the position, or a side behind a reserve of its owner, with a holding fee or without. |
-| `KpfOrderMatch.sil` | 2,864 | KpfOrderMatch matches two crossing orders of a market's one book, both of a side in the position, into a bilateral position of one futures leg, with a holding fee or without. |
+| `KpfOrderPlace.sil` | 987 | KpfOrderPlace places an order of a market's one book: a side in the position, or a side behind a reserve of its owner, with a holding fee or without. |
+| `KpfOrderMatch.sil` | 2,887 | KpfOrderMatch matches two crossing orders of a market's one book, both of a side in the position, into a bilateral position of one futures leg, with a holding fee or without. |
 | `KpfOrderCancel.sil` | 1,513 | KpfOrderCancel cancels an order of a market's one book (tag 32) of a side in the position. |
 | `KpfBiDeposit.sil` | 549 | KpfBiDeposit adds coins to either side's margin of a bilateral position. |
 | `KpfBiCloseBoth.sil` | 420 | KpfBiCloseBoth ends a bilateral position as its two users sign. |
@@ -166,7 +166,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 |---|---|---|
 | `KpfResOpenBilateral.sil` | 771 | KpfResOpenBilateral opens a reserve through an anchor of a bilateral registry. |
 | `KpfResTakeLeg.sil` | 3,771 | KpfResTakeLeg puts the leg of a new position, with a holding fee or without, into the ledger of the reserve behind one of its sides. |
-| `KpfOrderMatchBehind.sil` | 4,371 | KpfOrderMatchBehind matches two crossing orders of a market's one book (tag 32) into a position of one futures leg in which a side, or both, is behind a reserve, with a holding fee or without. |
+| `KpfOrderMatchBehind.sil` | 4,394 | KpfOrderMatchBehind matches two crossing orders of a market's one book (tag 32) into a position of one futures leg in which a side, or both, is behind a reserve, with a holding fee or without. |
 | `KpfBiStateBehind.sil` | 3,994 | KpfBiStateBehind states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark (kind 2, one leg, with a holding fee or without, one side behind or both; its one output flag 3, computed from the last row), a part (a mark that cuts the one leg by u of its n units, the leg shown: docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"), a liquidation (kind 3) or a close (kind 4), anyone's where the side said is behind a called reserve, shown and written again. |
 | `KpfBiAnswerCloseBehind.sil` | 2,871 | KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a position of 249 bytes, a side or both behind a reserve; a close of a side behind whoever states it. |
 | `KpfBiAnswerPriceBehind.sil` | 1,703 | KpfBiAnswerPriceBehind answers a point 2i of a statement on a position of 249 bytes, a side or both behind a reserve. |

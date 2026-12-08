@@ -13,8 +13,9 @@ signs its placement; where it names a reserve, a take honours it only where that
 tag 26, `KpfOrderPlace`'s of nine numbers, and `KpfOrderPlaceBehind` placed this form's: both are this script now.)
 
 **The fee** (`docs/DESIGN-ONE-BOOK.md`, 2). What the side pays the other a day, in hundredths of a basis point of the
-match's price a unit, signed (below zero, what it is paid), at most 5,000 in size; 0 asks no fee. Resting (its output
-landed first), it is the fee the match writes; crossing, the most it pays.
+match's price a unit, signed (below zero, what it is paid), at most 50,000 in size (500 bp a day;
+`docs/DESIGN-ONE-BOOK.md`, 14); 0 asks no fee. Resting (its output landed first), it is the fee the match writes;
+crossing, the most it pays.
 
 **The terms in the clear** (the exposure rule). `place` takes `tpl` as the terms whole (201 bytes) or their hash (32
 bytes): anything but 32 bytes is hashed, and the state holds the hash. An order that names a reserve
@@ -46,7 +47,7 @@ refunds such an order only once it stood 90 days idle, whatever its expiry. The 
 landing and 1,200 and the reserve's and 40 (`either::firm_until`). So no take runs beside a cancel: a take asks the two
 orders and the reserves, a cancel one order and its reserve, and the match's position output (RE-1).
 
-**Sizes and stack.** `KpfOrderPlace` 985 bytes since one book a market (as `KpfOrderPlaceBehind`: 948, 916 before the
+**Sizes and stack.** `KpfOrderPlace` 987 bytes since the fee's bound of 500 bp (985 at 50 bp; as `KpfOrderPlaceBehind`: 948, 916 before the
 exposure rule, 919 before the mark), 74 of 244; `KpfOrderCancel` 1,513 bytes (as `KpfOrderCancelBehind`: 1,457 since
 review IR10, 1,772 with the firm order in it, 1,418 before it), 83; the firm end of a reserve's order is
 `KpfOrderMatchBehind.end` (`KpfOrderMatchBehind.md`), 47.

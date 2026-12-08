@@ -129,10 +129,10 @@
     },
     "KpfOrderMatchBehind": {
       "artifact": "KpfOrderMatchBehind.json",
-      "artifact_sha256": "2e3402e4894bdbc1e85f783c7c21fc909dca2f7e442e76e82d56b258319cfbc4",
-      "script_len": 4371,
+      "artifact_sha256": "58954cd8ad9ab5cb9c925f7f60c6cf5354ba3983e4e31850c136722c3f471d35",
+      "script_len": 4394,
       "source": "contracts/KpfOrderMatchBehind.sil",
-      "source_sha256": "0fc48db5f7b2dcd8ae8aedc3ee2280acf9167b7b88634dd539e5c18cc91f812e"
+      "source_sha256": "9a0cc3d42103d9356db96ce0b01ca59407db25838f1fc235814cd6dc5b701afb"
     },
     "KpfResApplyLeftBilateral": {
       "artifact": "KpfResApplyLeftBilateral.json",

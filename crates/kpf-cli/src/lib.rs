@@ -77,14 +77,14 @@ The book
     --funding FILE, [--submit] and [--out-dir DIR]. A copy of the command's script is found at the node; --script
     FILE names one. The tool writes no output under an id that holds less than 5 KAS (docs 15.21); --small writes it.
   book             --dir DIR --market M.json [--committee FILE] [--judge-stake FILE] [--price KAS | --price-file FILE]
-                   [--feed FEED.txt] [--now DAA] [--form any|bilateral] [--fee-max 0]   the market's one book
+                   [--feed FEED.txt] [--now DAA] [--form any|bilateral] [--fee-bps 0]   the market's one book
                    (docs/DESIGN-ONE-BOOK.md), one price axis ranked by price alone (at one price the line that landed
                    first), best first: the orders and offered sides of the folder, of both margins in the position and
                    of a side behind its own reserve; each line says its two switches (isolated or the reserve that
                    backs it; no fee or the fee its taker pays a day) and how deep its object is (settled at 100 DAA,
-                   at --now or the node's present). --fee-max N (basis points a day, 0 by default, a default order's
-                   bound): only the lines whose fee their taker would pay is N or less; a line that pays its taker
-                   always shows, and how many lines are not shown is said. Prices may invert between fee levels. Two
+                   at --now or the node's present). --fee-bps N (basis points a day, as an order's number: the most
+                   you pay, below zero the least you are paid; 0 by default, a default order's bound): only the lines
+                   whose fee their taker would pay is N or less, and how many lines are not shown is said. Prices may invert between fee levels. Two
                    orders that cross in price and not in fee are said. An order read
                    from the chain (`registry sync`) shows its terms' hash alone: it is held to the market's terms, at
                    the dispute periods and bond rates the folder knows (600 and 1,000 too), and one of terms not known

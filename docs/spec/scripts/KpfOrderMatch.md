@@ -14,11 +14,11 @@ arguments where the bilateral order of tag 26 took 25. The long's direction is 1
 22 or 32; the mark is `(direction / 10) % 2` of each. **The fee**: the order whose output landed first rests
 (`OpTxInputDaaScore` of the two; the long at one DAA score) and the leg's fee `k` is the one it asks, the long's
 number or the short's turned; the two numbers sum to nothing or more. Where `k` is 0 the leg is 111 bytes and the count
-has no flag; else the leg is 129 bytes (its fee a unit a day, the split product `x |k| / 10^6` rounded down and never
-nothing, and its clock, the later landing), an eighth of a leg's bound, and the count carries the flag `2 MARK`. It is
+has no flag; else the leg is 129 bytes (its fee a unit a day, the split product `x |k| / 10^6` rounded down, never
+nothing and the market's limit over 200 at the most, and its clock, the later landing), an eighth of a leg's bound, and the count carries the flag `2 MARK`. It is
 `KpfOrderMatchHoldingFee` merged in (that twin is retired). Each number is read inline, never through a helper, and
 each helper's call sits in a block: it asked 241 of the 244 places through `iAt` calls at the entry's top, 91 so.
-**Sizes**: 2,864 bytes (3,089 before, the fee twin 3,248), 91 of 244.
+**Sizes**: 2,887 bytes (2,864 at the bound of 50 bp; 3,089 before, the fee twin 3,248), 91 of 244.
 
 What follows is of the match of tag 26 as built before, its rules kept but where one book changed them.
 

@@ -79,11 +79,11 @@ impl Rng {
 
 /// One book a market (docs/DESIGN-ONE-BOOK.md): every order hashes the 201 bytes of the terms and says its fee as its
 /// tenth number, at 82 of its 90 (`numbers`), read back by `EitherOrder::from_parts`; two orders that differ only in
-/// their fee are two states; a fee above 5,000 in size refused; `--fee-bps N` (two decimals) to the leg's k = 100 N: a
+/// their fee are two states; a fee above 50,000 in size refused (500 bp a day; docs/DESIGN-ONE-BOOK.md, 14); `--fee-bps N` (two decimals) to the leg's k = 100 N: a
 /// long's +, a short's -.
 #[test]
 fn fee_order_number() {
-    for k in [0, 1, 100, -100, 5_000, -5_000] {
+    for k in [0, 1, 100, -100, 5_000, -5_000, 50_000, -50_000] {
         let o = fee_order(&ft(k), 1, LONG, 4, P10, 20 * KAS);
         let b = o.numbers();
         assert_eq!(b.len(), 90);
@@ -97,14 +97,14 @@ fn fee_order_number() {
             assert_ne!(o.hash(), BilateralOrder { fee: 0, ..o }.hash(), "the fee is in the state");
         }
     }
-    for k in [5_001, -5_001, i64::MAX] {
+    for k in [50_001, -50_001, i64::MAX] {
         assert!(BilateralOrder { fee: k, ..order(tpl().hash(), 1, LONG, 4, P10, 20 * KAS) }.check().is_err(), "k = {k}");
     }
     assert_eq!((fee_k_of(true, 100), fee_k_of(false, 100), fee_k_of(false, -250)), (100, -100, 250));
 }
 
 /// The unit's fee at a match: the split product equals `floor(x |k| / 10^6)` counted in 128 bits, never above `x /
-/// 200`, signed as `k`; 0 refused, never raised to 1 (review SW-10).
+/// 20` (500 bp; a match holds it besides to the market's limit over 200), signed as `k`; 0 refused, never raised to 1 (review SW-10).
 #[test]
 fn fee_unit_split_product() {
     let mut r = Rng(0x5eed_f00d);
@@ -119,7 +119,7 @@ fn fee_unit_split_product() {
         match unit_fee(x, k) {
             Ok(u) => {
                 assert_eq!(u.abs(), want, "x {x} k {k}");
-                assert!(u.abs() <= x / 200 && u.signum() == k.signum(), "x {x} k {k}");
+                assert!(u.abs() <= x / 20 && u.signum() == k.signum(), "x {x} k {k}");
             }
             Err(_) => assert_eq!(want, 0, "x {x} k {k}: refused but not 0"),
         }
@@ -127,7 +127,12 @@ fn fee_unit_split_product() {
     assert!(unit_fee(199, 5_000).is_err(), "199 sompi a unit at 50 bps rounds to nothing");
     assert_eq!(unit_fee(200, 5_000).unwrap(), 1);
     assert_eq!(unit_fee(1_000_000, -1).unwrap(), -1);
-    assert!(unit_fee(P10, 0).is_err() && unit_fee(P10, 5_001).is_err(), "a fee of nothing writes no fee leg; above 50 bps refused");
+    assert!(unit_fee(P10, 0).is_err() && unit_fee(P10, 50_001).is_err(), "a fee of nothing writes no fee leg; above 500 bps refused");
+    assert_eq!(unit_fee(P10, 50_000).unwrap(), P10 / 20, "500 bps: a twentieth of the price");
+    // (Held at a match to the market's limit over 200: at a tenth of the limit 500 bps, at the limit 50, one more refused.)
+    let pm = 10 * P10;
+    assert_eq!((unit_fee_held(P10, 50_000, pm).unwrap(), max_fee_at(P10, pm), max_fee_at(pm, pm)), (pm / 200, 50_000, 5_000));
+    assert!(unit_fee_held(P10 + 20, 50_000, pm).is_err() && unit_fee_held(pm, 5_001, pm).is_err());
 }
 
 /// The leg of 129 bytes, byte by byte; a reader of 111 does not open it, the 129's chain is not the 111's (a preimage

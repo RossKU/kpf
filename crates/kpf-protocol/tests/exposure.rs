@@ -872,7 +872,7 @@ fn x_sizes_and_stacks() {
     for name in ["KpfOrderPlace", "KpfResTakeLeg", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
-    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (985, 3_771, 4_371), "the pinned sizes (one book a market: one take, one match)");
+    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (987, 3_771, 4_394), "the pinned sizes (one book a market: one take, one match)");
     assert_eq!(eb_len("KpfOrderCancel"), 1_513, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);

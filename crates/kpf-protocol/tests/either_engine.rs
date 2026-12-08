@@ -949,9 +949,9 @@ fn sizes_and_masses() {
     // KpfBiAnswerWithdrawBehind 2,504 to 2,589 (the raise).)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: the placement and the cancel are the 183 family's, KpfOrderPlace
     // and KpfOrderCancel; KpfResTakeLeg 3,612 and its fee twin 3,765 to 3,771; KpfOrderMatchBehind 4,173 and its fee
-    // twin 4,312 to 4,371. Marks with both sides behind: KpfResSettleBilateral, and KpfBiStateBehind,
+    // twin 4,312 to 4,371; the fee's bound raised to 500 bp, 4,394. Marks with both sides behind: KpfResSettleBilateral, and KpfBiStateBehind,
     // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind as that change and parts on the 249 form left them.)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_371), ("KpfBiStateBehind", 3_994), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_139), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_115)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_394), ("KpfBiStateBehind", 3_994), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_139), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_115)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1120,8 +1120,9 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // (docs/DESIGN-MARK-LIVE.md: KpfResSettleBilateral, KpfBiStateBehind, KpfBiAnswerWithdrawBehind, KpfBiApplyWithdrawBehind):
 // the 249 manifest (it was e8e6fec5; 9bcdae96 of marks alone, ef87f683 of one book alone, dc1f0c98 of the two). Merged
 // with parts on the 249 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)": KpfBiStateBehind,
-// KpfBiAnswerWithdrawBehind, KpfResSettleBilateral and KpfBiApplyWithdrawBehind; 8aa0108b of parts alone).)
-const EITHER_MANIFEST: &str = "824d3b19726657a850e36a1e6f82fe6ded6ee55f0b848ba841e13245981da615";
+// KpfBiAnswerWithdrawBehind, KpfResSettleBilateral and KpfBiApplyWithdrawBehind; 8aa0108b of parts alone): 824d3b19.
+// The fee's bound raised to 500 bp a day (docs/DESIGN-ONE-BOOK.md, 14: KpfOrderMatchBehind).)
+const EITHER_MANIFEST: &str = "6a654763688db2c3c7925efa725597f8648fd872ecec14618e5eb53bb7982ef3";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1132,13 +1133,15 @@ const EITHER_MANIFEST: &str = "824d3b19726657a850e36a1e6f82fe6ded6ee55f0b848ba84
 // names (the five order scripts retired leave it; the companion of a mark is not of it) and its first 93; all of it
 // moves: the first 94 (a73f26a5) to the first 93, all 124 (ca5b1cd5, after marks step 3) to all 119, the genesis
 // (3751e40b, 12,011 bytes and 490,874 grams) and the registry (e5ef43cf). Merged with parts on the 249 form, all 119
-// (189fe861), the genesis (fae77526) and the registry (b9dfb9af) move again; the first 93, size and storage mass do not.)
-const LIB_94: &str = "edc6e9cb813c9f62da07c7bd1caa07a9de68b8fd4e8ee601a00c91586f899ad8";
-const LIB_124: &str = "9ccf6e55a17cf4e6697f74ff588b1bb0a7c319837560040365d46f586f46cb47";
-const LIB_GENESIS_BEFORE: &str = "69d404f7b19b3dfde13e689e1597acfb27ef70c6f8fc610622619ff55979c8db";
+// (189fe861), the genesis (fae77526) and the registry (b9dfb9af) move again; the first 93, size and storage mass do not.
+// The fee's bound raised to 500 bp a day (KpfOrderPlace, KpfOrderMatch, KpfOrderMatchBehind) moves the first 93
+// (edc6e9cb), all 119 (9ccf6e55), the genesis (69d404f7) and the registry (e900d5b5); size and storage mass do not.)
+const LIB_94: &str = "a1d71d78bf2612c9de39c88d6c0d94c6929db5c11cb5e0f80d310201783e9462";
+const LIB_124: &str = "51c8bf9d3693672ddd9a663ca4e7d4e83a9c4c6a7480c13ace5a7ff731e51f9a";
+const LIB_GENESIS_BEFORE: &str = "c181b0baf5546e51ccec5b176319772fd97078c5886520b8cc35c7e09c96144b";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "e900d5b54ab8c1b855b27b935de60f5f47917b96146ed94586c96692d3b6811a";
+const REGISTRY_GENESIS_BEFORE: &str = "5eefe8081c4ab5765ea64af33de6657887384e4f45dc76a982df97f78f6cdbf2";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1151,13 +1154,14 @@ const REGISTRY_GENESIS_BEFORE: &str = "e900d5b54ab8c1b855b27b935de60f5f47917b961
 // 28, all 60 (fc326812) to all 55, the genesis (0aba21b9: 72 outputs, 6,443 bytes, 258,159 grams at 11 KAS; 405,695 at
 // the least copy of 7 KAS) to 65 outputs at the least copy of 6 KAS, and the registry (1d1559c8). Merged with parts on
 // the 249 form, all 55 (25ce1025), the genesis (0020e131) and the registry (c5de453d) move again; the first 28, size and
-// storage mass do not.)
-const LIB_29: &str = "1134cca588f91c69bbfa7d1b4bad9e62d3eac2210ed77079b401d2e768f188ba";
-const LIB_60: &str = "ce2ab17e0e7ed56ceff2d010a90ac9a7409569a142b1ee4c82929d94ba74e907";
-const LIB_GENESIS: &str = "ed9f7462c845c001b0c3dfabd40dba062b32897624c59d6b624d25b8de70beb7";
+// storage mass do not. The fee's bound raised to 500 bp a day moves the first 28 (1134cca5), all 55 (ce2ab17e), the
+// genesis (ed9f7462) and the registry (f0a7c3fd); size and storage mass, at 11 KAS and at 6 KAS, do not.)
+const LIB_29: &str = "69e6ba0b4c74b6b12e9055cb068532f1d7c3c97a02bd0b7a292e770691198184";
+const LIB_60: &str = "4ef22869ba4990debf80d1dcd624db0e2fcae150caf6f4ebf70a50c7f5843660";
+const LIB_GENESIS: &str = "28e299f3add9fb44a3b9a76a6fae3482eb30fbe7c1b914929b6c0893bc75f57e";
 const LIB_GENESIS_SIZE: u64 = 5_834;
 const LIB_GENESIS_STORAGE: u64 = 232_706;
-const REGISTRY_GENESIS: &str = "f0a7c3fd732b4c77f961a23c656caa7f4a82935ee2264c00b4c42be11db15180";
+const REGISTRY_GENESIS: &str = "f8e6ee79c6c73b6f1041145d26d2da4a6a66f08f8ea350a89f7fd654ff96dfa4";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
 
@@ -1175,8 +1179,8 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // KpfBiState and KpfBiAnswerClose: it was 8d182135. With parts on the 183 form, KpfBiState and KpfBiAnswerWithdraw:
 // it was 19ca2d98. With the corrections of review IR16, KpfBiAnswerWithdraw: it was 89f8928b. One book a market,
 // docs/DESIGN-ONE-BOOK.md: KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, and KpfOrderMatchHoldingFee retired: it was
-// d159e22c.)
-const BILATERAL_MANIFEST: &str = "5f1d52f899a4ba25799e00b23f1d6409b32be80b1f007e9f5762c68176bfafca";
+// d159e22c. The fee's bound raised to 500 bp a day, KpfOrderPlace and KpfOrderMatch: it was 5f1d52f8.)
+const BILATERAL_MANIFEST: &str = "e787a2b8ad320dde0d3dfee5542a42ffb2c8e2c6340624a78a098ec33d527df5";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

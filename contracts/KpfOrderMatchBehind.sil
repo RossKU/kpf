@@ -84,9 +84,12 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     int constant K_A = 10000;
     int constant K_B = 20000;
     // The flag of a holding fee in the count, in MARKs. The most fee an order
-    // says in size, 50 basis points a day, and the scale it is of.
+    // says in size, 500 basis points a day, and the scale it is of. The fee a
+    // unit a day is the market's limit over FEE_PM at the most, as every script
+    // that reads a fee leg holds it.
     int constant FEE_FLAG = 2;
-    int constant FEE_MAX = 5000;
+    int constant FEE_MAX = 50000;
+    int constant FEE_PM = 200;
     int constant FEE_SCALE = 1000000;
     // Where the terms have the maintenance rate, the terms' max delay, the
     // leg's scale and price limit, and the position's three periods.
@@ -515,11 +518,14 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
             int flag = 0;
             if (k != 0) {
                 // The fee a unit a day is x times k over FEE_SCALE, rounded down
-                // and not nothing, below zero where k is.
+                // and not nothing, below zero where k is, and the market's limit
+                // over FEE_PM at the most in size: a fee of 500 basis points a day
+                // is written at a price a tenth of the limit or below.
                 int ak = k;
                 if (k < 0) { ak = 0 - k; }
                 int fee = (x / FEE_SCALE) * ak + ((x % FEE_SCALE) * ak) / FEE_SCALE;
                 require(fee > 0);
+                require(fee <= int(byte[8](t.slice(PMAX_AT, PMAX_AT + 8))) / FEE_PM);
                 if (k < 0) { fee = 0 - fee; }
                 lg = lg + i9(fee) + i9(from);
                 flag = FEE_FLAG;

@@ -22,7 +22,7 @@ pub(crate) const FEE_NO_NET: &str = "a bilateral position with a holding fee is 
 /// What every order of the one book is told of its fee number before it is signed (docs/DESIGN-ONE-BOOK.md, 2, 3 and 7):
 /// `h` the number, in hundredths of a basis point (what this side pays a day; below zero, what it is paid).
 pub(crate) fn one_book_told(h: i64) -> String {
-    let n = if h == 0 { "0 (no fee)".to_string() } else { format!("{} bp a day ({})", bp2(h), fee_words(h)) };
+    let n = if h == 0 { "0 (no fee)".to_string() } else { format!("{} bp a day ({}{})", bp2(h), fee_words(h), yearly_said(h)) };
     format!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): your fee number is {n}. The order whose output landed first rests (the long at one DAA score) and its number is the fee written: RESTING, yours is exactly what you pay (0: a position of no fee); CROSSING an older order, you pay its number, never more than yours (0: no fee, or a line that pays you). A crossing order that does not match at once rests at its own number")
 }
 
@@ -40,9 +40,31 @@ pub(crate) fn fee_words(mine: i64) -> String {
     }
 }
 
-/// The most `--fee-bps` says, in hundredths of a basis point: 50 basis points a day (a two-hundredth of the entry,
-/// `backed::FEE_CAP`).
-pub(crate) const FEE_HBPS_MAX: i64 = 5_000;
+/// The most `--fee-bps` says on an order of the one book, in hundredths of a basis point: 500 basis points a day (a
+/// twentieth of the price; the founder's word of 8 December 2026, docs/DESIGN-ONE-BOOK.md, "The fee's bound raised"; 50
+/// before).
+pub(crate) const FEE_HBPS_MAX: i64 = kpf_protocol::bilateral::FEE_K_MAX;
+
+/// The most a reserve-backed command's `--fee-bps` says (`bid place`, the backed `buy` and `sell`): 50 basis points
+/// a day, a two-hundredth of the entry (`backed::FEE_CAP`); the one book's raise is not of that form.
+pub(crate) const FEE_HBPS_MAX_BACKED: i64 = 5_000;
+
+/// `--fee-bps` of either sign for a reserve-backed command, refused above `FEE_HBPS_MAX_BACKED` in size.
+pub(crate) fn fee_bps_backed(a: &Args) -> R<Option<i64>> {
+    match fee_bps(a)? {
+        Some(h) if h.abs() > FEE_HBPS_MAX_BACKED => Err(format!("REFUSED: --fee-bps {} is above 50 basis points a day in size (a two-hundredth of the entry): no leg is charged more", fmt_units(h as i128, 100))),
+        h => Ok(h),
+    }
+}
+
+/// Where a fee a day this side pays, in hundredths of a basis point, is above 10 basis points: the same as a share of the
+/// price a year (simple: a day's times 365), said to the payer before it signs.
+pub(crate) fn yearly_said(h: i64) -> String {
+    if h <= 1_000 {
+        return String::new();
+    }
+    format!("; that is {} % of the price a year (a day's {} bp times 365)", fmt_units(h as i128 * 365, 10_000), bp2(h))
+}
 
 /// `--fee-bps N` (two decimals at the most): "this side pays its counterparty N basis points of the entry's notional
 /// a day", in hundredths of a basis point. `None`: not given, and no fee.
@@ -53,12 +75,12 @@ pub(crate) fn fee_bps(a: &Args) -> R<Option<i64>> {
 }
 
 /// `--fee-bps` of either sign, in both forms (docs/DESIGN-SWITCHES.md, B.2 and B.5): above nothing this side pays,
-/// below nothing it is paid; above 50 basis points in size refused where `capped` (a reserve-backed command that sets a
+/// below nothing it is paid; above 500 basis points in size refused where `capped` (a reserve-backed command that sets a
 /// leg's fee refuses it by the unit, in the words it had).
 pub(crate) fn fee_bps_signed(a: &Args, capped: bool) -> R<Option<i64>> {
     let h = fee_bps(a)?;
     match h {
-        Some(h) if capped && h.abs() > FEE_HBPS_MAX => Err(format!("REFUSED: --fee-bps {} is above 50 basis points a day in size (a two-hundredth of the entry): no leg is charged more", fmt_units(h as i128, 100))),
+        Some(h) if capped && h.abs() > FEE_HBPS_MAX => Err(format!("REFUSED: --fee-bps {} is above 500 basis points a day in size (a twentieth of the price): no leg is charged more", fmt_units(h as i128, 100))),
         h => Ok(h),
     }
 }
@@ -205,7 +227,7 @@ pub(crate) struct BookRow {
     /// Of an order, its number: what its side pays a day, in hundredths of a basis point (docs/DESIGN-ONE-BOOK.md, 2).
     pub(crate) number: Option<i64>,
     /// What whoever takes the line pays a day, in hundredths of a basis point of its price (below zero: what it is
-    /// paid; of an offered side, of its leg's entry): `book --fee-max` filters by it.
+    /// paid; of an offered side, of its leg's entry): `book --fee-bps` filters by it.
     pub(crate) taker_fee: Option<i64>,
 }
 
@@ -231,13 +253,11 @@ pub(crate) fn reserve_name(path: &str) -> String {
 /// bilateral` narrows; `any`, the default, lists every kind. The offers and bids of a reserve of the 171-byte family
 /// (`--reserve FILE`, `--form reserve-backed`) are refused: that family moved to contracts/legacy/ on 7 December 2026.
 pub fn book_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "market", "reserve", "committee", "judge-stake", "price", "price-file", "feed", "now", "form", "node", "daa", "fee-max"])?;
+    a.only(&["dir", "market", "reserve", "committee", "judge-stake", "price", "price-file", "feed", "now", "form", "node", "daa", "fee-bps"])?;
     // (The taker's filter by fee, docs/DESIGN-ONE-BOOK.md, 6: the lines whose fee their taker would pay is at most
-    // --fee-max basis points a day, 0 by default, a default order's bound; a line that pays its taker always shows.)
-    let fee_max = match a.get("fee-max") {
-        Some(s) => parse_amount(s, 100).map_err(|x| format!("--fee-max: basis points a day, two decimals at the most: {x}"))?,
-        None => 0,
-    };
+    // --fee-bps basis points a day, read as an order's number (below zero: only the lines that pay it at least that
+    // much); 0 by default, a default order's bound. --fee-max is the network fee's cap of the commands that send.)
+    let fee_max = fee_bps(a)?.unwrap_or(0);
     let form = a.get("form").unwrap_or("any");
     if form == "reserve-backed" || a.has("reserve") {
         return Err(legacy_171("`book --reserve` or `book --form reserve-backed` (the book of a reserve)"));
@@ -289,7 +309,7 @@ pub fn book_cmd(a: &Args) -> R<()> {
     println!("each line says how deep its object is: settled at {} DAA deep (a reorganization can still undo what is not; the folder that `registry sync` keeps follows it)", crate::follow::SETTLE_DAA);
     println!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): every order crosses every other, a side in the position or behind a reserve, with a fee or without. Ranked by the price a unit alone, at one price the line that landed first (which rests); the fee a day is beside the price and never in the rank, so prices may invert between fee levels; said as the line's taker pays it: of a resting order, the fee it asks and the fee written; an order's tip and the counter margin it asks are beside it too; an order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over");
     if hidden > 0 {
-        println!("NOT SHOWN: {hidden} line(s) whose fee their taker would pay is above --fee-max {} bp a day (a line that pays its taker always shows; --fee-max N shows those up to N)", bp2(fee_max));
+        println!("NOT SHOWN: {hidden} line(s) whose fee their taker would pay is above --fee-bps {} bp a day (--fee-bps N, as an order's: the most you would pay a day; a line that pays you shows at 0 or more; below zero only the lines that pay you at least that much)", bp2(fee_max));
     }
     for line in crossed {
         println!("{line}");

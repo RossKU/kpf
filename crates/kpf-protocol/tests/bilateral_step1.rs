@@ -714,13 +714,13 @@ fn bilateral_place() {
     assert_eq!(sg.tx.outputs[2].value, anchor.value);
     // A field at its edge is taken; a field out of its range is refused. The order is written as the fields say,
     // so that the range alone refuses. (One book a market: the order's reserve at 5, nothing; its ten numbers from 6, the
-    // fee the last, 5,000 in size at the most; a direction of 21 or 32 taken.)
+    // fee the last, 50,000 in size at the most; a direction of 21 or 32 taken.)
     let at = |k: usize, v: i64| set_spk(&with_arg(&b, 1, 6 + k, iv(v)), 0, hash_spk(&w.lib, &set_field(&o, k, v).hash()));
-    let edges = [(0, 2), (0, 21), (0, 32), (9, 0), (9, 5_000), (9, -5_000), (1, 2_000_000_000), (1, 1), (2, 1), (3, 1), (4, 0), (5, 0), (5, 10_000), (6, 0), (6, 10_000), (7, 0), (7, 2_000_000_000), (8, 0), (8, 499_999_999_999)];
+    let edges = [(0, 2), (0, 21), (0, 32), (9, 0), (9, 50_000), (9, -50_000), (1, 2_000_000_000), (1, 1), (2, 1), (3, 1), (4, 0), (5, 0), (5, 10_000), (6, 0), (6, 10_000), (7, 0), (7, 2_000_000_000), (8, 0), (8, 499_999_999_999)];
     for (k, v) in edges {
         ok(&format!("field {k} at {v}"), &at(k, v), &w.keys);
     }
-    let out = [(0, 0), (0, 3), (1, 0), (1, 2_000_000_001), (2, 0), (3, 0), (3, MARGIN_MAX + 1), (4, -1), (4, MARGIN_MAX + 1), (5, -1), (5, 10_001), (6, -1), (6, 10_001), (7, -1), (7, 2_000_000_001), (8, -1), (8, 500_000_000_000), (0, 42), (9, 5_001), (9, -5_001)];
+    let out = [(0, 0), (0, 3), (1, 0), (1, 2_000_000_001), (2, 0), (3, 0), (3, MARGIN_MAX + 1), (4, -1), (4, MARGIN_MAX + 1), (5, -1), (5, 10_001), (6, -1), (6, 10_001), (7, -1), (7, 2_000_000_001), (8, -1), (8, 500_000_000_000), (0, 42), (9, 50_001), (9, -50_001)];
     for (k, v) in out {
         refused_at(&format!("field {k} at {v}"), &at(k, v), &w.keys, 1);
     }
@@ -1511,8 +1511,8 @@ fn bilateral_library() {
     // period: docs/DESIGN-STEP2-LEGS.md 3.1.)
     // (`KpfOrderMatch` 3,089 since the exit's rebuild: each side's time stamped, docs/DESIGN-EXIT-ONE.md 2.2 (E).)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: `KpfOrderPlace` 985 (the order of tag 32, its reserve and its fee),
-    // `KpfOrderMatch` 2,864 (two orders of tag 32, the fee of the resting one), `KpfOrderCancel` 1,513.)
-    assert_eq!(sizes, [985, 2_864, 1_513, 549, 420], "the compiled sizes");
+    // `KpfOrderMatch` 2,887 (two orders of tag 32, the fee of the resting one, held to the limit over 200; 2,864 at 50 bp), `KpfOrderCancel` 1,513.)
+    assert_eq!(sizes, [987, 2_887, 1_513, 549, 420], "the compiled sizes");
     for &n in &BILATERAL[..5] {
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
@@ -1604,8 +1604,9 @@ fn bilateral_sizes() {
     // several legs, a placement is 1,904 and a match 4,549: the ways 11 and 12, the marks and the least period.)
     // (A match 4,577 since the exit's rebuild: KpfOrderMatch stamps each side's time, 28 bytes more.)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: a placement 2,069, the order of tag 32 with its reserve and its fee; a
-    // match 4,487, two orders of ten numbers in 10 arguments where 25 were.)
-    assert_eq!(sizes, [2_069, 4_487, 1_580, 1_593]);
+    // match 4,487, two orders of ten numbers in 10 arguments where 25 were. The fee's bound raised to 500 bp a day: a
+    // placement 2,071, a match 4,510, the two scripts 2 and 23 bytes more.)
+    assert_eq!(sizes, [2_071, 4_510, 1_580, 1_593]);
     // At the scripts' least: a position and two rests of a note's least each.
     let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
     let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);

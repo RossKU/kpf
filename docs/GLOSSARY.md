@@ -16,7 +16,7 @@ own reserve, none is my side in the position; no `--fee-bps` is no fee: `DESIGN-
 one library and its registry: `library create --form bilateral` writes the 122 scripts (the 75 every library wrote
 first, the 19 of both margins in the position and the 28 of a switch a side) and a bilateral registry, which has no
 fee pool. A holding fee is built on both, on **one book a market** (`DESIGN-ONE-BOOK.md`, 8 December 2026): every order
-carries its own fee number, what its side pays a day; the order that landed first rests and its number is the fee
+carries its own fee number, what its side pays a day (500 bp at the most); the order that landed first rests and its number is the fee
 written (0: a position of no fee); a position with a fee is merged and netted, and a reserve that pays a fee holds
 thirty days of it. The fee books of `DESIGN-SWITCHES.md` B.2 (b) are no more.
 

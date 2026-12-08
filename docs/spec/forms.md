@@ -175,7 +175,7 @@ written before 8 December 2026 is retired: no script of this build writes or ope
 | `marginCap` | the most counter margin its owner is held to, in basis points; below the maintenance, the maintenance |
 | `minFill` | the least a match takes of it, unless all that is left |
 | `expiry` | the DAA from which anyone refunds it; 0: none, and it can be refunded once it stood 90 days unchanged |
-| `fee` | what its side pays the other a day, hundredths of a basis point of the match's price a unit, signed (below zero what it is paid), at most 5,000 in size: resting (its output landed first, the long at one DAA score), the fee the match writes; crossing, the most it pays. The two orders' numbers sum to nothing or more. 0 resting writes a position of no fee |
+| `fee` | what its side pays the other a day, hundredths of a basis point of the match's price a unit, signed (below zero what it is paid), at most 50,000 in size (500 bp a day; a match writes a unit's fee of the market's limit over 200 at the most): resting (its output landed first, the long at one DAA score), the fee the match writes; crossing, the most it pays. The two orders' numbers sum to nothing or more. 0 resting writes a position of no fee |
 
 The terms, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(committee)` (123..156),
 the scale (at 157) and the price limit (at 166); the max delay (at 175, the terms' at 73), the

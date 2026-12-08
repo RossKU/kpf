@@ -50,8 +50,8 @@ contract KpfOrderPlace(int init_version) {
     int constant SIZE_MAX = 2000000000;
     int constant MARGIN_MAX = 1152921504606846975;
     int constant BPS = 10000;
-    // The most fee an order says in size, 50 basis points a day.
-    int constant FEE_MAX = 5000;
+    // The most fee an order says in size, 500 basis points a day.
+    int constant FEE_MAX = 50000;
     // A time is below this.
     int constant LOCK_TIME_THRESHOLD = 500000000000;
     byte constant SIGHASH_ALL = 0x01;

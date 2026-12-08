@@ -430,7 +430,7 @@ fn fee_library_of_94() {
     let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without one");
     assert!(bilateral_lib_check(&ok("a library of 93 without one", &g91, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[985, 2_864, 1_513, 549, 420, 3_147, 2_894, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the fourteen as they are pinned (KpfBiAnswerPrice 1,599 to 1,686: the one-sided price check, docs/DESIGN-IR-CORRECTIONS.md E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,061 to 3,089, KpfBiState 1,932 to 2,822, KpfBiAnswerWithdraw 2,189 to 2,273, KpfBiAnswerClose 3,298 to 3,307, KpfBiAnswerPrice 1,686 to 1,703, KpfOfferPlaceBilateral 1,789 to 8,241; the corrections of review IR14: KpfBiState 2,822 to 2,804, KpfBiAnswerClose 3,307 to 3,505; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16, docs/DESIGN-PORTS-LIVE.md: KpfBiAnswerWithdraw 2,820 to 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 854 to 985, KpfOrderMatch 3,089 to 2,864, KpfOrderCancel 1,370 to 1,513)");
+    assert_eq!(&sizes[..14], &[987, 2_887, 1_513, 549, 420, 3_147, 2_894, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the fourteen as they are pinned (KpfBiAnswerPrice 1,599 to 1,686: the one-sided price check, docs/DESIGN-IR-CORRECTIONS.md E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,061 to 3,089, KpfBiState 1,932 to 2,822, KpfBiAnswerWithdraw 2,189 to 2,273, KpfBiAnswerClose 3,298 to 3,307, KpfBiAnswerPrice 1,686 to 1,703, KpfOfferPlaceBilateral 1,789 to 8,241; the corrections of review IR14: KpfBiState 2,822 to 2,804, KpfBiAnswerClose 3,307 to 3,505; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16, docs/DESIGN-PORTS-LIVE.md: KpfBiAnswerWithdraw 2,820 to 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 854 to 985, KpfOrderMatch 3,089 to 2,864, KpfOrderCancel 1,370 to 1,513)");
     println!("the four twins' bytes: {:?}", &sizes[14..]);
     assert_eq!(&sizes[14..], &[2_978, 1_704, 2_599, 6_902], "the four twins as pinned (one book a market, docs/DESIGN-ONE-BOOK.md: the match's twin merged into KpfOrderMatch, 3,248 and 3,089 to 2,864; KpfBiAnswerPriceHoldingFee 1,600 to 1,687 by the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatchHoldingFee 3,220 to 3,248, KpfBiAnswerPriceHoldingFee 1,687 to 1,704; the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
     let merge = kpf_protocol::bilateral_artifacts::base("KpfBiMergeHoldingFee").expect("pinned");
@@ -457,14 +457,14 @@ fn fee_library_of_94() {
 
 /// `KpfOrderMatch` takes the model's match of two orders of a fee book, either sign, and refuses each of its new
 /// rows a sompi, a DAA or a byte off: the clock the earlier landing, the fee a sompi off, the count without the flag, the
-/// leg of 111 bytes, a book of a fee of nothing or above 50 bps, a fee that rounds to nothing, a unit past the eighth; a
+/// leg of 111 bytes, a book of a fee of nothing or above 500 bps (50 before the raise, docs/DESIGN-ONE-BOOK.md, 14), a fee that rounds to nothing, a unit past the eighth; a
 /// template of 201 bytes shown to the twin and one of 210 to `KpfOrderMatch` refused by their types. Its stack and size
 /// printed.
 #[test]
 fn fee_match_engine() {
     let w = world();
     let mut most = BTreeMap::new();
-    for (k, (fee_k, ld, sd)) in [(100i64, 5_000u64, 6_000u64), (-250, 6_200, 6_100), (5_000, 6_000, 6_000), (-5_000, 1, 7), (1, 6_000, 6_300)].into_iter().enumerate() {
+    for (k, (fee_k, ld, sd)) in [(100i64, 5_000u64, 6_000u64), (-250, 6_200, 6_100), (5_000, 6_000, 6_000), (-5_000, 1, 7), (1, 6_000, 6_300), (FEE_K_MAX, 6_000, 6_000), (-FEE_K_MAX, 6_100, 6_000)].into_iter().enumerate() {
         let ft = w.ft(fee_k);
         let (l, s) = w.fee_orders(&ft, 10, P10, 20 * KAS, 20 * KAS, ld, sd, 100 + 10 * k as u32);
         let (b, m) = tb::bilateral_match(&w.lib, &ft.terms, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 101 + 10 * k as u32))).expect("a match");
@@ -497,9 +497,9 @@ fn fee_match_engine() {
     let (b, m0) = tb::bilateral_match(&w.lib, &t, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 201))).expect("a match of no fee");
     ok("a match of no fee", &b, &w.keys);
     assert!(!m0.position.has_fee() && !m0.position.flagged());
-    // The fee k: 0 writes a leg of no fee (a fee leg forged there refused); past 5,000 refused by the model and the
-    // script (the orders' ranges); 5,000 taken (above).
-    for k in [0i64, 5_001, -5_001] {
+    // The fee k: 0 writes a leg of no fee (a fee leg forged there refused); past 50,000 refused by the model and the
+    // script (the orders' ranges); 50,000 taken (above).
+    for k in [0i64, FEE_K_MAX + 1, -FEE_K_MAX - 1] {
         let ft = LegFee { terms: t, k };
         let (l, s) = w.fee_orders(&ft, 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_000, 210);
         assert_eq!(bilateral_match_fee(&ft, &l.s, l.value as i64, &s.s, s.value as i64, 4 * SC, P10, 6_000).is_ok_and(|m| !m.position.has_fee()), k == 0);

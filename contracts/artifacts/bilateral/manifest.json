@@ -115,17 +115,17 @@
     },
     "KpfOrderMatch": {
       "artifact": "KpfOrderMatch.json",
-      "artifact_sha256": "1e6f9b24c2da50a2978d5aa9a1ea99e4add7543a198a7e0b7857c73372eb9fb2",
-      "script_len": 2864,
+      "artifact_sha256": "3c3f7e874a49dfa8af3b5d1278d08f0b86db3381436e2a974ef67ecb71e426ff",
+      "script_len": 2887,
       "source": "contracts/KpfOrderMatch.sil",
-      "source_sha256": "f0693579ab0e575d61cc7315bea30b90782d589e04258bb56f5a084e2830bbbc"
+      "source_sha256": "8e5592cfcaa63bf10334873b79830b21634e5cf617ea92b68438e82504d2c88c"
     },
     "KpfOrderPlace": {
       "artifact": "KpfOrderPlace.json",
-      "artifact_sha256": "91f255c61e66f2fc82bd3cc61f0f79cb2f35fb5342770839b0e23729c0d0600a",
-      "script_len": 985,
+      "artifact_sha256": "2ea7713a068dcc99004f74e0ca0963ae89ec7b145164f8d53cb216c211efc710",
+      "script_len": 987,
       "source": "contracts/KpfOrderPlace.sil",
-      "source_sha256": "091c5818ca6a35c091a8de84fa7ab5cc5a3a8e309253a4720054ee37e9d9c3e5"
+      "source_sha256": "f2635067caa46ff2b18c60c924e30c2bcca31de02ddde26ac269412e2d0c859a"
     }
   },
   "format": "kpf-artifacts/bilateral-1",
