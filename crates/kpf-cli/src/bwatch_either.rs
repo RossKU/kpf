@@ -18,7 +18,7 @@
 //! other side pays marks it, settling only, where something is at risk: its gain, the fee among it, nears the leg's floor
 //! in that reserve (what a close is paid at once), or the fee's clock nears the 1,000 days a statement counts.
 
-use kpf_protocol::bilateral::{BilateralTerms, FeeTerms, HoldingFee};
+use kpf_protocol::bilateral::{BilateralTerms, HoldingFee};
 use kpf_protocol::either::{self as ei, Either, EitherNote, EitherObj, EitherOrder, EitherRest};
 use kpf_protocol::either_build as eb;
 use kpf_protocol::reserve::Reserve;
@@ -43,10 +43,12 @@ fn seed_of(sid: &[u8; 32], items: &[&Loaded]) -> [u8; 32] {
     }).unwrap_or([0; 32])
 }
 
-/// What `KpfOrderMatchBehind` made, from its arguments alone (the terms' 201 bytes, each order's key, reserve and nine
-/// numbers, the units, the price): the position and what rests of each order. Each order is taken as holding plenty:
-/// what it held decides only what a rest holds, an output's value.
-pub(crate) fn match_made(p: &[Vec<u8>]) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+/// What `KpfOrderMatchBehind` made, from its arguments (the terms' 201 bytes, each order's key, reserve and ten numbers,
+/// the units, the price) and the fee and clock its takes show (`fee_clock`; none where no take is read): the position
+/// and what rests of each order. The resting order is the one whose number the take's fee is (docs/DESIGN-ONE-BOOK.md,
+/// 3): the long where both fit. Each order is taken as holding plenty: what it held decides only what a rest holds, an
+/// output's value.
+pub(crate) fn match_made(p: &[Vec<u8>], shown: Option<(i64, i64)>) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
     if p.len() < 14 {
         return None;
     }
@@ -55,7 +57,13 @@ pub(crate) fn match_made(p: &[Vec<u8>]) -> Option<(crate::bilateral_cmds::Book, 
     let long = EitherOrder::from_parts(th, b32(&p[4])?, b32(&p[5])?, &p[6]).ok()?;
     let short = EitherOrder::from_parts(th, b32(&p[7])?, b32(&p[8])?, &p[9]).ok()?;
     let plenty = i64::MAX / 4;
-    let m = ei::either_match(&tpl, &long, plenty, &short, plenty, num(&p[10])?, num(&p[11])?).ok()?;
+    let (n, x) = (num(&p[10])?, num(&p[11])?);
+    let (fee, from) = shown.unwrap_or((0, 0));
+    // (Which rests: the one whose number the fee written is; where it is none, the one that asks none.)
+    let unit = |k: i64| if k == 0 { Some(0) } else { kpf_protocol::bilateral::unit_fee(x, k).ok() };
+    let long_rests = unit(long.fee) == Some(fee) || (shown.is_none() && long.fee == 0) || unit(-short.fee) != Some(fee);
+    let landed = if long_rests { [from, from] } else { [from, from - 1] };
+    let m = ei::either_match_at(&tpl, &long, plenty, &short, plenty, n, x, landed).ok()?;
     let mut v = vec![either(EitherObj::Position(m.position))];
     for r in [m.long_rest, m.short_rest] {
         if let EitherRest::Order(o, _) = r {
@@ -65,30 +73,10 @@ pub(crate) fn match_made(p: &[Vec<u8>]) -> Option<(crate::bilateral_cmds::Book, 
     Some((crate::bilateral_cmds::Book::of(tpl), v))
 }
 
-/// What `KpfOrderMatchBehindFee` made, from its arguments (the terms' 210 bytes and the rest as `match_made`) and the
-/// fee's clock `from` (the takes beside it show it): the position with its fee leg and what rests of each order.
-pub(crate) fn match_made_fee(p: &[Vec<u8>], from: i64) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
-    if p.len() < 14 {
-        return None;
-    }
-    let ft = FeeTerms::from_bytes(&p[3]).ok()?;
-    let th = ft.hash();
-    let long = EitherOrder::from_parts(th, b32(&p[4])?, b32(&p[5])?, &p[6]).ok()?;
-    let short = EitherOrder::from_parts(th, b32(&p[7])?, b32(&p[8])?, &p[9]).ok()?;
-    let plenty = i64::MAX / 4;
-    let m = ei::either_match_fee(&ft, &long, plenty, &short, plenty, num(&p[10])?, num(&p[11])?, from).ok()?;
-    let mut v = vec![either(EitherObj::Position(m.position))];
-    for r in [m.long_rest, m.short_rest] {
-        if let EitherRest::Order(o, _) = r {
-            v.push(either(EitherObj::Order(o)));
-        }
-    }
-    Some((crate::bilateral_cmds::Book::of(ft.terms), v))
-}
-
-/// The fee's clock a fee match's takes show (`KpfResTakeLegFee`'s last argument), any take of `tx`.
-pub(crate) fn fee_clock(tx: &Transaction) -> Option<i64> {
-    tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeLegFee").and_then(|(_, p)| num(p.get(16)?)))
+/// The fee a unit a day and its clock a match's takes show (`KpfResTakeLeg`'s last two arguments; nothing and nothing of
+/// a leg of no fee), any take of `tx`.
+pub(crate) fn fee_clock(tx: &Transaction) -> Option<(i64, i64)> {
+    tx.inputs.iter().find_map(|i| spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeLeg").and_then(|(_, p)| Some((num(p.get(15)?)?, num(p.get(16)?)?))))
 }
 
 /// Who signed a merge or a net of this form: each of its last two arguments a signature of the whole (its last byte 1)
@@ -215,39 +203,32 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
                 v.push(either(EitherObj::Reserve { r, seed }));
             }
         }
-        "KpfOrderPlaceBehind" if p.len() >= 15 => {
-            let n: Vec<Option<i64>> = (6..15).map(|i| num(&p[i])).collect();
+        "KpfOrderPlace" if p.len() >= 16 => {
+            let n: Vec<Option<i64>> = (6..16).map(|i| num(&p[i])).collect();
             // (The exposure rule: an order behind a reserve shows its terms whole, which the state holds the hash of;
             // another shows the hash.)
             let tpl = if p[3].len() == 32 { b32(&p[3]) } else { Some(kpf_protocol::committee::blake2b(&p[3])) };
             if let (Some(tpl), Some(owner), Some(sid), Some(n)) = (tpl, b32(&p[4]), b32(&p[5]), n.into_iter().collect::<Option<Vec<i64>>>()) {
-                let o = EitherOrder { tpl, owner, sid, direction: n[0], left: n[1], price: n[2], margin: n[3], tip: n[4], counter_margin: n[5], margin_cap: n[6], min_fill: n[7], expiry: n[8] };
-                if o.check().is_ok() {
+                let o = EitherOrder { tpl, owner, sid, direction: n[0], left: n[1], price: n[2], margin: n[3], tip: n[4], counter_margin: n[5], margin_cap: n[6], min_fill: n[7], expiry: n[8], fee: n[9] };
+                // (An order of a side in the position is `order place`'s, a bilateral order's file: the bilateral reader
+                // writes it. This form's are those that name a reserve.)
+                if o.check().is_ok() && o.behind() {
                     v.push(either(EitherObj::Order(o)));
                 }
             }
         }
-        "KpfOrderMatchBehind" => v.extend(match_made(p).map(|(_, x)| x).unwrap_or_default()),
-        "KpfResTakeLeg" if p.len() >= 15 => {
-            if let (Ok(tpl), Some(seed), Some(side), Some(r), Some(n), Some(x), Some(terms)) = (BilateralTerms::from_bytes(&p[3]), b32(&p[7]), num(&p[9]), num(&p[10]), num(&p[13]), num(&p[14]), p[3].get(..90)) {
-                if let Some(after) = ei::reserve_of_parts(terms, &p[4], &p[5], &p[6]).and_then(|rs| ei::take(&rs, side, &tpl.leg(n, x), r.max(0) as usize).ok()) {
+        "KpfOrderMatchBehind" => v.extend(match_made(p, None).map(|(_, x)| x).unwrap_or_default()),
+        "KpfResTakeLeg" if p.len() >= 17 => {
+            if let (Ok(tpl), Some(seed), Some(side), Some(r), Some(n), Some(x), Some(fee), Some(from), Some(terms)) = (BilateralTerms::from_bytes(&p[3]), b32(&p[7]), num(&p[9]), num(&p[10]), num(&p[13]), num(&p[14]), num(&p[15]), num(&p[16]), p[3].get(..90)) {
+                // (The leg's fee and clock the match wrote, shown to the take: none where the fee is nothing.)
+                let f = (fee != 0).then_some(HoldingFee { fee, from });
+                if let Some(after) = ei::reserve_of_parts(terms, &p[4], &p[5], &p[6]).and_then(|rs| ei::take_fee(&rs, side, &tpl.leg(n, x), f.as_ref(), r.max(0) as usize).ok()) {
                     v.push(either(EitherObj::Reserve { r: after, seed }));
                 }
                 // (The position the match wrote, its moving part shown whole to the take: each side's time the match's
                 // stamp, the later of its orders' landings made even, docs/DESIGN-EXIT-ONE.md 2.2 (E), which the match's
                 // own arguments do not show.)
-                if let Some(pos) = taken_position(terms, &[tpl.leg(n, x)], &[None], &p[8]) {
-                    v.push(pos);
-                }
-            }
-        }
-        "KpfResTakeLegFee" if p.len() >= 17 => {
-            if let (Ok(ft), Some(seed), Some(side), Some(r), Some(n), Some(x), Some(fee), Some(from), Some(terms)) = (FeeTerms::from_bytes(&p[3]), b32(&p[7]), num(&p[9]), num(&p[10]), num(&p[13]), num(&p[14]), num(&p[15]), num(&p[16]), p[3].get(..90)) {
-                let f = HoldingFee { fee, from };
-                if let Some(after) = ei::reserve_of_parts(terms, &p[4], &p[5], &p[6]).and_then(|rs| ei::take_fee(&rs, side, &ft.terms.leg(n, x), Some(&f), r.max(0) as usize).ok()) {
-                    v.push(either(EitherObj::Reserve { r: after, seed }));
-                }
-                if let Some(pos) = taken_position(terms, &[ft.terms.leg(n, x)], &[Some(f)], &p[8]) {
+                if let Some(pos) = taken_position(terms, &[tpl.leg(n, x)], &[f], &p[8]) {
                     v.push(pos);
                 }
             }
@@ -297,15 +278,15 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         }
         return v;
     }
-    if ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfOrderMatchBehindFee", "KpfResTakeLegFee"].contains(&name) {
+    if ["KpfOrderMatchBehind", "KpfResTakeLeg"].contains(&name) {
         let mut items = vec![l];
         items.extend(others.iter().copied());
+        let shown = fee_clock(tx);
         for i in &tx.inputs {
-            if let Some((n, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, _)| ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfResTakeLegFee"].contains(n)) {
-                v.extend(from_args(n, &p, &i.previous_outpoint, &items));
-            }
-            if let (Some((_, p)), Some(from)) = (spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfOrderMatchBehindFee"), fee_clock(tx)) {
-                v.extend(match_made_fee(&p, from).map(|(_, x)| x).unwrap_or_default());
+            match spender_of(tx, &i.previous_outpoint) {
+                Some((n, p)) if n == "KpfOrderMatchBehind" => v.extend(match_made(&p, shown).map(|(_, x)| x).unwrap_or_default()),
+                Some((n, p)) if n == "KpfResTakeLeg" => v.extend(from_args(n, &p, &i.previous_outpoint, &items)),
+                _ => {}
             }
         }
         return v;
@@ -428,14 +409,15 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args.filter(|_| name == "KpfBiApplyWithdrawBehind") {
                 v.extend(mark_applied_of(p, &[&[l][..], others].concat()));
             }
-            // (A firm order's cancel shows the reserve it names and writes it again as it was: review IR9-1.)
-            if name == "KpfOrderCancelBehind" {
+            // (A firm order's end, in a copy of the match, shows the reserve it names and writes it again as it was: reviews
+            // IR9-1 and IR10-1.)
+            if name == "KpfOrderMatchBehind" {
                 v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
             }
             if args_of("KpfResWithdrawBilateral").is_some_and(|p| p.get(4).is_some_and(|b| b.len() == 32)) {
                 v.extend(ei::brought_back(r).ok().map(|after| either(EitherObj::Reserve { r: after, seed: *seed })));
             }
-            for n in ["KpfResTakeLeg", "KpfResTakeLegFee", "KpfResWithdrawBilateral"] {
+            for n in ["KpfResTakeLeg", "KpfResWithdrawBilateral"] {
                 if let Some(p) = args_of(n) {
                     let mut items = vec![l];
                     items.extend(others.iter().copied());
@@ -445,20 +427,17 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         }
         EitherObj::Order(_) => {
             if let Some(p) = args_of("KpfOrderMatchBehind") {
-                v.extend(match_made(p).map(|(_, x)| x).unwrap_or_default());
+                v.extend(match_made(p, fee_clock(tx)).map(|(_, x)| x).unwrap_or_default());
             }
             // (The position as the match wrote it, stamped: the takes beside it show its moving part whole.)
-            if name == "KpfOrderMatchBehind" || name == "KpfOrderMatchBehindFee" {
+            if name == "KpfOrderMatchBehind" {
                 let mut items = vec![l];
                 items.extend(others.iter().copied());
                 for i in &tx.inputs {
-                    if let Some((n, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, _)| ["KpfResTakeLeg", "KpfResTakeLegFee"].contains(n)) {
+                    if let Some((n, p)) = spender_of(tx, &i.previous_outpoint).filter(|(n, _)| *n == "KpfResTakeLeg") {
                         v.extend(from_args(n, &p, &i.previous_outpoint, &items).into_iter().filter(|o| matches!(o, BilateralObj::Either(EitherObj::Position(_)))));
                     }
                 }
-            }
-            if let (Some(p), Some(from)) = (args.filter(|_| name == "KpfOrderMatchBehindFee"), fee_clock(tx)) {
-                v.extend(match_made_fee(p, from).map(|(_, x)| x).unwrap_or_default());
             }
         }
     }
@@ -1517,15 +1496,16 @@ pub(super) struct Plan {
     pub gain: i64,
 }
 
-/// `Plan` of taking `n` units of `o` (of the terms `t`, the fee book `ft` where it is one) at `q`, the market at `p`,
+/// `Plan` of taking `n` units of `o` (of the terms `t`, its leg's fee `k`, the order's own: it rests) at `q`, the market at `p`,
 /// from the reserve `rs` in its row `row`, at `now`. None where the reserve's take refuses it whatever is brought.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn plan_at(t: &BilateralTerms, ft: Option<&FeeTerms>, o: &EitherOrder, rs: &Reserve, row: usize, p: i64, n: i64, q: i64, now: i64) -> Option<Plan> {
+pub(super) fn plan_at(t: &BilateralTerms, k: i64, o: &EitherOrder, rs: &Reserve, row: usize, p: i64, n: i64, q: i64, now: i64) -> Option<Plan> {
     let long = o.side_way() == kpf_protocol::state::LONG;
     let leg = t.leg(n, q);
-    let fee = match ft {
-        Some(ft) => Some(HoldingFee { fee: ft.unit_at(q).ok()?, from: now }),
-        None => None,
+    // (The leg's fee `k`, the reserve's order's: it rests, docs/DESIGN-ONE-BOOK.md, 3.)
+    let fee = match k {
+        0 => None,
+        k => Some(HoldingFee { fee: kpf_protocol::bilateral::unit_fee(q, k).ok()?, from: now }),
     };
     let added = ei::take_shortfall(rs, if long { SIDE_A } else { SIDE_B }, &leg, fee.as_ref(), row)?;
     let won = if long { q - p } else { p - q };
@@ -1563,7 +1543,7 @@ fn sized(o: &EitherOrder, budget: i64, cost: &dyn Fn(i64) -> i64, fits: &dyn Fn(
 /// nothing into the reserve, which only slows its owner down (a part would only start its rest again): `false`. None
 /// where neither fits.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn plan(t: &BilateralTerms, ft: Option<&FeeTerms>, o: &EitherOrder, rs: &Reserve, row: usize, p: i64, left: i64, fits: &dyn Fn(i64) -> bool, now: i64) -> Option<(Plan, bool)> {
+pub(super) fn plan(t: &BilateralTerms, k: i64, o: &EitherOrder, rs: &Reserve, row: usize, p: i64, left: i64, fits: &dyn Fn(i64) -> bool, now: i64) -> Option<(Plan, bool)> {
     let long = o.side_way() == kpf_protocol::state::LONG;
     let span = (o.price - p).abs();
     let mut best: Option<Plan> = None;
@@ -1573,9 +1553,9 @@ pub(super) fn plan(t: &BilateralTerms, ft: Option<&FeeTerms>, o: &EitherOrder, r
         if q <= 0 || q > t.price_max {
             continue;
         }
-        let cost = |n: i64| plan_at(t, ft, o, rs, row, p, n, q, now).map(|x| x.cost).unwrap_or(i64::MAX);
+        let cost = |n: i64| plan_at(t, k, o, rs, row, p, n, q, now).map(|x| x.cost).unwrap_or(i64::MAX);
         let Some(n) = sized(o, left, &cost, fits) else { continue };
-        let Some(x) = plan_at(t, ft, o, rs, row, p, n, q, now) else { continue };
+        let Some(x) = plan_at(t, k, o, rs, row, p, n, q, now) else { continue };
         let net = x.gain - x.added;
         if net > TAKE_LEAST && best.is_none_or(|b| net > b.gain - b.added || (net == b.gain - b.added && x.cost < b.cost)) {
             best = Some(x);
@@ -1585,7 +1565,7 @@ pub(super) fn plan(t: &BilateralTerms, ft: Option<&FeeTerms>, o: &EitherOrder, r
         return Some((b, true));
     }
     // (The trade at the market is of the whole order: a part of it only starts its rest again.)
-    plan_at(t, ft, o, rs, row, p, o.left, p, now).filter(|x| x.added == 0 && x.cost <= left && fits(o.left)).map(|x| (x, false))
+    plan_at(t, k, o, rs, row, p, o.left, p, now).filter(|x| x.added == 0 && x.cost <= left && fits(o.left)).map(|x| (x, false))
 }
 
 /// The terms of an order of this form's file: its `template`, else those the folder keeps of its hash (`terms/`).
@@ -1620,8 +1600,8 @@ fn present_price(w: &Watch, t: &BilateralTerms, now: i64) -> Result<(i64, String
 }
 
 /// An order `o` (its file `en`) behind a reserve the loop faces, whose expiry passed, refunded on the firm cancel's
-/// terms (review IR10-2): its reserve shown and written again as it was, in a copy of its book's match beside a copy of
-/// its book's take, each 40 DAA unspent (review IR10-1), no sooner than `refundable_from`; the owner paid all but one min
+/// terms (review IR10-2): its reserve shown and written again as it was, in a copy of the match beside a copy of the
+/// take, each 40 DAA unspent (review IR10-1), no sooner than `refundable_from`; the owner paid all but one min
 /// fill's share of its tip, which is the loop's. Sent once a while (its record in `State::taking`,
 /// `REFUND` in the place of a crossing order); nothing where the order has no expiry, or it is not yet past.
 #[allow(clippy::too_many_arguments)]
@@ -1640,7 +1620,7 @@ fn refund_expired(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<Key
     }
     let Some(book) = either_terms(&en.l, &en.path, o) else { return };
     let terms = book.bytes();
-    let (mname, tname) = eb::book_scripts(&terms);
+    let (mname, tname) = eb::MATCH_BEHIND;
     let r = coin_of(w, pool).and_then(|c| {
         let lib = en.l.lib;
         // (Copies that stood 40 DAA unspent: the refund asks them twice the quiet.)
@@ -1666,16 +1646,17 @@ const REFUND: &str = "refund";
 /// firm for no time (review IR9-4): the loop takes it off the round it finds its aim gone or no longer off the market.
 fn cancel_mine(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, men: &Entry, m: &EitherOrder, why: &str) -> R<()> {
     let c = coin_of(w, pool)?;
-    let s = script(w, &men.l.lib, "KpfOrderCancelBehind", node)?;
+    let s = script(w, &men.l.lib, "KpfOrderCancel", node)?;
     let b = eb::cancel_behind(&men.l.lib, &live(&men.l, *m), None, &s, payer(w, &c)).map_err(e)?;
     println!("take: your crossing order {} is cancelled, all it holds back to its key: {why}", men.path);
-    send(w, node, "order cancel (the exposure rule's taker)", b, None, &men.l.lib, &[Made2::Script(1, "KpfOrderCancelBehind")]).map(|_| ())
+    send(w, node, "order cancel (the exposure rule's taker)", b, None, &men.l.lib, &[Made2::Script(1, "KpfOrderCancel")]).map(|_| ())
 }
 
 /// Duty 11, the exposure rule's taker (docs/RESEARCH-RESERVE-EXPOSURE.md, section 6, the founder's word of 7 December
 /// 2026, and the corrections of review IR9). The participant's own loop (`--keys`, job `take`, on by default) reads
-/// every order of tag 32 behind a reserve that backs the other side of a position of its keys, and not its own, of a
-/// fee book or not; it names, every round, each market of such a reserve it holds no feed of. Judged against its feed's
+/// every order of tag 32 behind a reserve that backs the other side of a position of its keys, and not its own, with a
+/// fee or not (its crossing order carries the reserve's order's fee turned, so that whoever rests the same fee is
+/// written: docs/DESIGN-ONE-BOOK.md); it names, every round, each market of such a reserve it holds no feed of. Judged against its feed's
 /// newest reading no older than `TAKE_STALE_DAA` (the committee's price note of that time where the folder holds one),
 /// an order beyond the tolerance and `--margin-bps` is taken by a crossing order of the key that faces the reserve,
 /// placed `TAKE_LEAD` before the rest's end: at the price and the units that bring in the most within what is left of
@@ -1761,7 +1742,9 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             continue;
         };
         let t = book.terms;
-        let ft = book.fee();
+        // (The leg's fee where the reserve's order rests, as it does against the loop's crossing order, which lands after
+        // it: its own number. docs/DESIGN-ONE-BOOK.md, 3 and 8.)
+        let k = kpf_protocol::bilateral::fee_k_of(o.side_way() == kpf_protocol::state::LONG, o.fee);
         // (The loop's own crossing order for this order, as its record says: never a hand-placed order of the key's.)
         let recorded: Vec<&String> = state.taking.iter().filter(|r| r.0 == hex(o)).map(|r| &r.1).collect();
         let ours = orders.iter().find(|(_, m)| recorded.contains(&&hex(m)) && !used.contains(&hex(m)) && m.owner == me && crosses(o, m)).copied();
@@ -1815,14 +1798,14 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
         }
         let way = |s: i64| if s == kpf_protocol::state::LONG { "long" } else { "short" };
         let pct = (gain as f64) * 100.0 / (p.max(1) as f64);
-        let book_said = if book.k != 0 { format!(" of the fee book of {} bp a day", crate::entrance::bp2(book.k.abs())) } else { String::new() };
+        let book_said = if o.fee != 0 { format!(" with its fee number {} bp a day (what its side pays; resting, it is written)", crate::entrance::bp2(o.fee)) } else { String::new() };
         let said = format!("the reserve {}'s order {} {} at {} KAS{book_said} is {pct:.1} % off the market's {} KAS ({from})", &to_hex(&o.sid)[..16], way(o.side_way()), crate::args::fmt_units(o.left as i128, t.scale as i128), fmt_kas(o.price as i128), fmt_kas(p as i128));
         let Some((ren, rs, seed)) = reserve_in(all, &o.sid) else {
             alarms.push(format!("{said}: the reserve's file is not in the folder (`--sync-dir`): it is not taken"));
             continue;
         };
         let lock = ei::takeable_from(landed as i64, ren.l.f.daa.unwrap_or(0) as i64);
-        let (mname, tname) = if ft.is_some() { ("KpfOrderMatchBehindFee", "KpfResTakeLegFee") } else { ("KpfOrderMatchBehind", "KpfResTakeLeg") };
+        let (mname, tname) = eb::MATCH_BEHIND;
         let rside = if o.side_way() == kpf_protocol::state::LONG { SIDE_A } else { SIDE_B };
         if let Some((men, m)) = ours {
             // ---- The match, at the rest's end: at the loop's own order's limit.
@@ -1854,12 +1837,11 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
                 continue;
             };
             // (Review IR9-3: what the reserve's take lacks is brought in where the gain covers it.)
-            let fee = match &ft {
-                Some(ft) => {
-                    let (lo, lv, so, sv) = if rside == SIDE_A { (*o, en.l.f.amount, m, men.l.f.amount) } else { (m, men.l.f.amount, *o, en.l.f.amount) };
-                    ei::either_match_fee(ft, &lo, lv as i64, &so, sv as i64, n, x, landed.max(men.l.f.daa.unwrap_or(0)) as i64).ok().and_then(|mm| mm.position.x.fee_of(0))
-                }
-                None => None,
+            let fee = {
+                let (lo, lv, so, sv) = if rside == SIDE_A { (*o, en.l.f.amount, m, men.l.f.amount) } else { (m, men.l.f.amount, *o, en.l.f.amount) };
+                let ours = men.l.f.daa.unwrap_or(0) as i64;
+                let landings = if rside == SIDE_A { [landed as i64, ours] } else { [ours, landed as i64] };
+                ei::either_match_at(&t, &lo, lv as i64, &so, sv as i64, n, x, landings).ok().and_then(|mm| mm.position.x.fee_of(0))
             };
             let Some(added) = ei::take_shortfall(&rs, rside, &leg, fee.as_ref(), row) else {
                 alarms.push(format!("{said}: the reserve's take refuses it whatever the match brings (it is called, or its row is another market's)"));
@@ -1890,11 +1872,7 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
                     let behind = eb::Behind { reserve: &rl, seed, row, take: &ts };
                     let (lo, so, a, b) = if rside == SIDE_A { (live(&en.l, *o), live(&men.l, m), Some(&behind), None) } else { (live(&men.l, m), live(&en.l, *o), None, Some(&behind)) };
                     let (aa, ab) = if rside == SIDE_A { (added, 0) } else { (0, added) };
-                    let (bt, mb) = match &ft {
-                        Some(ft) => eb::match_behind_fee_adding(&lib, ft, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
-                        None => eb::match_behind_adding(&lib, &t, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)),
-                    }
-                    .map_err(e)?;
+                    let (bt, mb) = eb::match_behind_adding(&lib, &t, &lo, &so, a, b, &ms, n, x, aa, ab, payer(w, &c)).map_err(e)?;
                     let at = |h: &[u8; 32]| bt.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&lib, h));
                     let mut made = vec![Made2::Script(2, mname), Made2::Script(4, tname)];
                     for r in [mb.a, mb.b].into_iter().flatten() {
@@ -1956,8 +1934,8 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             continue;
         };
         let fits = |n: i64| o.filled(en.l.f.amount as i64, n).is_ok();
-        let Some((pl, taken)) = plan(&t, ft.as_ref(), o, &rs, row, p, left, &fits, now) else {
-            let whole = plan_at(&t, ft.as_ref(), o, &rs, row, p, o.left, p, now).map(|x| fmt_kas(x.cost as i128)).unwrap_or_else(|| "more".into());
+        let Some((pl, taken)) = plan(&t, k, o, &rs, row, p, left, &fits, now) else {
+            let whole = plan_at(&t, k, o, &rs, row, p, o.left, p, now).map(|x| fmt_kas(x.cost as i128)).unwrap_or_else(|| "more".into());
             alarms.push(format!("{said}: not taken: what is left of --take-budget, {} KAS (of {} KAS, beyond the coins the watched positions' disputes may ask), covers no take of it and no trade of it at the market ({whole} KAS for all of it there; it is taken whole only or in parts that keep a least)", fmt_kas(left as i128), fmt_kas(budget as i128)));
             continue;
         };
@@ -1967,7 +1945,7 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
             (false, _) => "at the market's price, which only trades it there (the budget covers no take)".to_string(),
         };
         let ca = kpf_protocol::bilateral::rate_up(kpf_protocol::bilateral::worth(pl.n, pl.q, t.scale), o.counter_margin.max(t.t.mmr_bps));
-        let mine = EitherOrder { tpl: o.tpl, owner: me, sid: ei::NONE, direction: (3 - o.side_way()) + ei::TAKES_BEHIND + ei::ORDER_MARK, left: pl.n, price: pl.q, margin: ca, tip: 0, counter_margin: 0, margin_cap: o.counter_margin.max(t.t.mmr_bps), min_fill: 0, expiry: 0 };
+        let mine = EitherOrder { tpl: o.tpl, owner: me, sid: ei::NONE, direction: (3 - o.side_way()) + ei::TAKES_BEHIND + ei::ORDER_MARK, left: pl.n, price: pl.q, margin: ca, tip: 0, counter_margin: 0, margin_cap: o.counter_margin.max(t.t.mmr_bps), min_fill: 0, expiry: 0, fee: crate::bilateral_cmds::taker_pays(o.fee) };
         if let Err(x) = mine.check() {
             alarms.push(format!("{said}: your crossing order is not placed: {x}"));
             continue;
@@ -1975,10 +1953,10 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
         let r = coin_for(w, pool, ca + 2 * kpf_protocol::reserve::NOTE_MIN).and_then(|c| {
             let lib = en.l.lib;
             let anchor = crate::bilateral_cmds::anchor_bilateral_of(&w.a, &lib, node, w.net)?;
-            let s = script(w, &lib, "KpfOrderPlaceBehind", node)?;
+            let s = script(w, &lib, "KpfOrderPlace", node)?;
             let b = eb::place_behind(&lib, &anchor, &s, &mine, &book.bytes(), payer(w, &c)).map_err(e)?;
             println!("take: {said}: your crossing order {} {} at {} KAS is placed {how}, with {} KAS of margin; the match follows at the rest's end, DAA {lock}; it asks {} KAS of --take-budget in all, {} KAS left of it", way(mine.side_way()), crate::args::fmt_units(pl.n as i128, t.scale as i128), fmt_kas(pl.q as i128), fmt_kas(ca as i128), fmt_kas(pl.cost as i128), fmt_kas((left - pl.cost) as i128));
-            send(w, node, "order place (the exposure rule's taker)", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Order(mine)), Some(book)), Made2::Script(1, "KpfOrderPlaceBehind"), Made2::Obj(2, BilateralObj::Anchor, None)]).map(|_| ())
+            send(w, node, "order place (the exposure rule's taker)", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Order(mine)), Some(book)), Made2::Script(1, "KpfOrderPlace"), Made2::Obj(2, BilateralObj::Anchor, None)]).map(|_| ())
         });
         match r {
             Ok(()) => {
@@ -2079,7 +2057,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 20 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 20 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let id = Hash::from_bytes([0x84; 32]);
@@ -2174,7 +2152,7 @@ mod tests {
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let n = 10 * 100_000_000;
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 20 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 20 * KAS, n, P10).expect("a match").position;
         let r = ei::take(&r0, SIDE_A, &tpl.leg(n, P10), 0).expect("A's reserve takes the leg");
@@ -2256,7 +2234,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let order = |owner: [u8; 32], sid: [u8; 32], direction: i64, margin: i64, n: i64, x: i64| EitherOrder { tpl: tpl.hash(), owner, sid, direction, left: n, price: x, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let order = |owner: [u8; 32], sid: [u8; 32], direction: i64, margin: i64, n: i64, x: i64| EitherOrder { tpl: tpl.hash(), owner, sid, direction, left: n, price: x, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let (u, p12) = (100_000_000i64, P10 * 12 / 10);
         let x1 = ei::either_match(&tpl, &order(xk(&a), r.sid, 21, ei::BEHIND_LEAST, 10 * u, P10), ei::BEHIND_LEAST, &order(xk(&b), ei::NONE, 22, 30 * KAS, 10 * u, P10), 30 * KAS, 10 * u, P10).expect("a match").position;
         let x2 = ei::either_match(&tpl, &order(xk(&b), ei::NONE, 21, 30 * KAS, 8 * u, p12), 30 * KAS, &order(xk(&a), r.sid, 22, ei::BEHIND_LEAST, 8 * u, p12), ei::BEHIND_LEAST, 8 * u, p12).expect("a match").position;
@@ -2302,7 +2280,7 @@ mod tests {
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let rb = ei::reserve_opened(terms, xk(&b), 300 * KAS, 1_000).seeded(&[0x33; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let short = EitherOrder { owner: xk(&b), sid: rb.sid, direction: 22, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, 10 * 100_000_000, P10).expect("a match").position;
         let id = Hash::from_bytes([0x84; 32]);
@@ -2359,7 +2337,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 12 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 30 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 30 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let r1 = ei::take(&r, SIDE_A, &x.x.legs[0], 0).expect("the take");
@@ -2431,7 +2409,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 20 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 20 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let (st, tk, e) = x.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, x.pot()).expect("B's close");

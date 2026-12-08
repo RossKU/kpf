@@ -7,7 +7,7 @@
 //! the note an end writes (kind 33) and of its payer (`KpfResApplyLeftBilateral`). Every amount a script checks is
 //! computed here with the scripts' integer arithmetic, so that a test holds the two to each other.
 
-use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, FEE_FLAG, FEE_TICK, FEE_TICKS_MAX, MARK, PAY_MIN, RATE_MAX};
+use crate::bilateral::{fee_leg_bytes, fee_leg_ok, rate_up, share, stater_of, two_bond, worth, Bilateral, BilateralOffer, BilateralTerms, HoldingFee, FEE_FLAG, FEE_TICK, FEE_TICKS_MAX, MARK, PAY_MIN, RATE_MAX};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -18,7 +18,7 @@ use crate::thin::{leg_bytes, Out, Outs, Pointed, PosWithdraw, Row, Statement, KI
 /// What the position holds for each side behind, and what a side behind's order takes for each match: the least of the
 /// note its end writes (RE-8: at 0.2 KAS a match of two sides behind with both orders resting is not minable).
 pub const BEHIND_LEAST: i64 = 100_000_000;
-/// The tag of an order of this form; tag 26 stays coins only (RE-3).
+/// The tag of an order of a market's one book, a side in the position or behind a reserve (docs/DESIGN-ONE-BOOK.md).
 pub const ORDER_BEHIND_TAG: i64 = 32;
 /// The kind of a note of this form, after `push(sid)`.
 pub const NOTE_BEHIND: i64 = 33;
@@ -59,7 +59,8 @@ fn no<T>(why: impl Into<String>) -> Result<T> {
 
 // ---------------------------------------------------------------- an order
 
-/// An order of this form: a tag-26 order's fields and the reserve behind its side (`NONE`: the side in the position).
+/// An order of a market's one book (tag 32; docs/DESIGN-ONE-BOOK.md): the reserve behind its side (`NONE`: the side
+/// in the position), its fields and its fee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EitherOrder {
     pub tpl: [u8; 32],
@@ -76,6 +77,9 @@ pub struct EitherOrder {
     pub margin_cap: i64,
     pub min_fill: i64,
     pub expiry: i64,
+    /// What its side pays the other a day, in hundredths of a basis point of the match's price a unit (below zero, what
+    /// it is paid): resting, the fee it asks; crossing, the most it pays.
+    pub fee: i64,
 }
 
 /// What a match leaves of an order.
@@ -90,9 +94,20 @@ pub enum EitherRest {
 }
 
 impl EitherOrder {
-    /// The nine numbers after the `sid`, pushes of 8 bytes: what the match and the take are shown of it (81 bytes).
+    /// The ten numbers after the `sid`, pushes of 8 bytes: what the match and the take are shown of it (90 bytes).
     pub fn numbers(&self) -> Vec<u8> {
-        [self.direction, self.left, self.price, self.margin, self.tip, self.counter_margin, self.margin_cap, self.min_fill, self.expiry].iter().flat_map(|v| i9(*v)).collect()
+        [self.direction, self.left, self.price, self.margin, self.tip, self.counter_margin, self.margin_cap, self.min_fill, self.expiry, self.fee].iter().flat_map(|v| i9(*v)).collect()
+    }
+
+    /// The order of a side in the position `o` as an order of this form: the same state.
+    pub fn of_side(o: &crate::bilateral::BilateralOrder) -> EitherOrder {
+        EitherOrder { tpl: o.tpl, owner: o.owner, sid: NONE, direction: o.direction, left: o.left, price: o.price, margin: o.margin, tip: o.tip, counter_margin: o.counter_margin, margin_cap: o.margin_cap, min_fill: o.min_fill, expiry: o.expiry, fee: o.fee }
+    }
+
+    /// This order as an order of a side in the position, where it names no reserve: the same state, which
+    /// `KpfOrderMatch` opens beside another such.
+    pub fn in_position(&self) -> Option<crate::bilateral::BilateralOrder> {
+        (!self.behind()).then_some(crate::bilateral::BilateralOrder { tpl: self.tpl, owner: self.owner, direction: self.direction, left: self.left, price: self.price, margin: self.margin, tip: self.tip, counter_margin: self.counter_margin, margin_cap: self.margin_cap, min_fill: self.min_fill, expiry: self.expiry, fee: self.fee })
     }
 
     pub fn hash(&self) -> [u8; 32] {
@@ -133,22 +148,20 @@ impl EitherOrder {
             && (0..=RATE_MAX).contains(&self.counter_margin)
             && (0..=RATE_MAX).contains(&self.margin_cap)
             && (0..=ORDER_SIZE_MAX).contains(&self.min_fill)
-            && (0..LOCK_TIME_THRESHOLD).contains(&self.expiry);
+            && (0..LOCK_TIME_THRESHOLD).contains(&self.expiry)
+            && (-crate::bilateral::FEE_K_MAX..=crate::bilateral::FEE_K_MAX).contains(&self.fee);
         if ok {
             Ok(())
         } else {
-            no("an order of this form has 1 to 2,000,000,000 units left, a limit above zero, a margin above zero (a side behind: one least of 1 KAS or more), a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000 and an expiry below 500,000,000,000")
+            no("an order of this form has 1 to 2,000,000,000 units left, a limit above zero, a margin above zero (a side behind: one least of 1 KAS or more), a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000, an expiry below 500,000,000,000 and a fee of at most 5,000 hundredths of a basis point in size")
         }
     }
 
-    /// `KpfOrderPlaceBehind`'s checks: a direction of 1, 2, 21 or 22, each 10 more with the mark; a side in the
-    /// position takes a side behind (an order that does not is of tag 26); the ranges.
+    /// `KpfOrderPlace`'s checks: a direction of 1, 2, 21 or 22, each 10 more with the mark; the ranges, the fee's
+    /// among them.
     pub fn check(&self) -> Result<()> {
         if ![1, 2, 11, 12, 21, 22, 31, 32].contains(&self.direction) {
             return no("an order of this form is long (1) or short (2), or long (21) or short (22) taking a side behind, each 10 more with the mark");
-        }
-        if !self.behind() && !self.takes_behind() {
-            return no("an order of a side in the position that takes no side behind is an order of tag 26 (coins only)");
         }
         self.ranges()
     }
@@ -407,13 +420,13 @@ pub fn fee_mask_of(fees: &[Option<HoldingFee>]) -> i64 {
 }
 
 impl EitherOrder {
-    /// An order read back from its terms' hash, its owner, its reserve and its nine numbers (81 bytes).
+    /// An order read back from its terms' hash, its owner, its reserve and its ten numbers (90 bytes).
     pub fn from_parts(tpl: [u8; 32], owner: [u8; 32], sid: [u8; 32], numbers: &[u8]) -> Result<EitherOrder> {
-        if numbers.len() != 81 || (0..9).any(|i| numbers[9 * i] != 0x08) {
-            return no("an order's nine numbers are nine pushes of 8 bytes");
+        if numbers.len() != 90 || (0..10).any(|i| numbers[9 * i] != 0x08) {
+            return no("an order's ten numbers are ten pushes of 8 bytes");
         }
         let v = |i: usize| crate::state::int8(&numbers[9 * i + 1..9 * i + 9]);
-        Ok(EitherOrder { tpl, owner, sid, direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8) })
+        Ok(EitherOrder { tpl, owner, sid, direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8), fee: v(9) })
     }
 }
 
@@ -430,8 +443,18 @@ pub struct EitherMatched {
 }
 
 /// `KpfOrderMatchBehind`: the long order and the short one (each with what its output holds) of the terms `tpl`
-/// matched for `n` units at `x`. Refused as the script refuses it. The reserves' takes are `take`, one a side behind.
+/// matched for `n` units at `x`, their landings not known: taken as one DAA score (the long rests, a fee's clock 0).
+/// Refused as the script refuses it. The reserves' takes are `take`, one a side behind.
 pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &EitherOrder, sv: i64, n: i64, x: i64) -> Result<EitherMatched> {
+    either_match_at(tpl, long, lv, short, sv, n, x, [0, 0])
+}
+
+/// `either_match` of two orders that landed at `landed` (the long's, the short's), as the script reads them
+/// (docs/DESIGN-ONE-BOOK.md, 3 and 4): the leg's fee the resting order's (`bilateral::fee_written`); where it is not 0,
+/// the leg an eighth of a leg's bound, its unit's fee `bilateral::unit_fee` counted from the later landing, and the
+/// count's flag of a holding fee. A fee of nothing writes a leg of no fee.
+#[allow(clippy::too_many_arguments)]
+pub fn either_match_at(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &EitherOrder, sv: i64, n: i64, x: i64, landed: [i64; 2]) -> Result<EitherMatched> {
     tpl.script_check()?;
     let th = tpl.hash();
     if long.tpl != th || short.tpl != th {
@@ -444,7 +467,7 @@ pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &E
         return no("the long order is of direction 1 or 21 and the short one of 2 or 22, each 10 more with the mark");
     }
     if !long.behind() && !short.behind() {
-        return no("one side at least is behind a reserve: two sides in the position match by KpfOrderMatch, with orders of tag 26");
+        return no("one side at least is behind a reserve: two sides in the position match by KpfOrderMatch");
     }
     if long.behind() && long.sid == short.sid {
         return no("the two sides are behind two reserves, not one");
@@ -466,6 +489,18 @@ pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &E
     if !tpl.leg_ok(n) {
         return no("the leg's notional at the market's limit is beyond what is counted");
     }
+    // The fee (docs/DESIGN-ONE-BOOK.md, 3 and 4): the resting order's; where it is not 0, an eighth of the leg's bound
+    // and the unit's fee never 0, counted from the later landing.
+    let k = crate::bilateral::fee_written(long.fee, short.fee, landed)?;
+    let fee = if k == 0 {
+        None
+    } else {
+        let pm = tpl.price_max;
+        if tpl.scale <= 0 || pm <= 0 || n / tpl.scale > (MARGIN_MAX / pm - 1) / 8 {
+            return no("with a fee the leg is an eighth of a leg's bound at the most");
+        }
+        Some(HoldingFee { fee: crate::bilateral::unit_fee(x, k)?, from: landed[0].max(landed[1]) })
+    };
     let (am, lf, long_rest) = long.filled(lv, n)?;
     let (bm, sf, short_rest) = short.filled(sv, n)?;
     let (am, bm) = (if long.behind() { 0 } else { am }, if short.behind() { 0 } else { bm });
@@ -483,7 +518,7 @@ pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &E
         return no("a side is held to more counter margin than its order accepts");
     }
     // (The mark only where both orders carry it: docs/DESIGN-STEP2-LEGS.md 3.1.)
-    let count = 1 + MARK * (long.marked() && short.marked()) as i64 + K_A * long.takes_behind() as i64 + K_B * short.takes_behind() as i64;
+    let count = 1 + MARK * ((long.marked() && short.marked()) as i64 + if fee.is_some() { FEE_FLAG } else { 0 }) + K_A * long.takes_behind() as i64 + K_B * short.takes_behind() as i64;
     let x183 = Bilateral {
         t: tpl.t,
         legs: vec![tpl.leg(n, x)],
@@ -501,44 +536,12 @@ pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &E
         count,
         a_cooldown: 0,
         b_cooldown: 0,
-        fees: vec![],
+        fees: fee.map(|f| vec![Some(f)]).unwrap_or_default(),
     };
     let position = Either { x: x183, sid_a: long.sid, sid_b: short.sid };
+    position.check()?;
     let value = position.pot();
     Ok(EitherMatched { position, value, long_rest, short_rest, tips: lf + sf })
-}
-
-/// `KpfOrderMatchBehindFee`: `either_match` of a fee book (`ft`, 210 bytes): the leg with its fee a unit a day (the
-/// price's split product by `k`, never nothing) counted from `from` (the later of the two orders' landings), an eighth of
-/// a leg's bound, and the count's flag of a holding fee.
-#[allow(clippy::too_many_arguments)]
-pub fn either_match_fee(ft: &FeeTerms, long: &EitherOrder, lv: i64, short: &EitherOrder, sv: i64, n: i64, x: i64, from: i64) -> Result<EitherMatched> {
-    ft.check()?;
-    let th = ft.hash();
-    if long.tpl != th || short.tpl != th {
-        return no("both orders are of the fee book's terms (210 bytes)");
-    }
-    let tpl = &ft.terms;
-    let (ll, ss) = (EitherOrder { tpl: tpl.hash(), ..*long }, EitherOrder { tpl: tpl.hash(), ..*short });
-    let mut m = either_match(tpl, &ll, lv, &ss, sv, n, x)?;
-    let pm = tpl.price_max;
-    if tpl.scale <= 0 || pm <= 0 || n / tpl.scale > (MARGIN_MAX / pm - 1) / 8 {
-        return no("with a fee the leg is an eighth of a leg's bound at the most");
-    }
-    if !(0..LOCK_TIME_THRESHOLD).contains(&from) {
-        return no("the fee's clock is a DAA score below the lock-time threshold");
-    }
-    let fee = ft.unit_at(x)?;
-    m.position.x.fees = vec![Some(HoldingFee { fee, from })];
-    m.position.x.count += MARK * FEE_FLAG;
-    let rest = |r: EitherRest, o: &EitherOrder| match r {
-        EitherRest::Order(e, v) => EitherRest::Order(EitherOrder { tpl: o.tpl, ..e }, v),
-        r => r,
-    };
-    m.long_rest = rest(m.long_rest, long);
-    m.short_rest = rest(m.short_rest, short);
-    m.position.check()?;
-    Ok(m)
 }
 
 // ---------------------------------------------------------------- the take
@@ -656,13 +659,13 @@ pub fn floors_out(t: &crate::cross::XTerms, side: i64, legs: &[XLeg], fees: &[Op
 // ---------------------------------------------------------------- the exposure rule
 
 /// How long a reserve's order stands unspent since it landed before a match may take it: 600 DAA, a minute
-/// (docs/RESEARCH-RESERVE-EXPOSURE.md, `REST`; `KpfResTakeLeg`, `KpfResTakeLegFee`). An order spent and written
+/// (docs/RESEARCH-RESERVE-EXPOSURE.md, `REST`; `KpfResTakeLeg`). An order spent and written
 /// again (a part filled, a new price) is a new output: its rest starts again.
 pub const REST_DAA: i64 = 600;
 /// How long such an order stays takeable after its rest, where it has an expiry (`OPEN`).
 pub const OPEN_DAA: i64 = 600;
 /// How long the reserve's own output stands unspent before a take may spend it (`QUIET`): the jam. The same holds of
-/// the copies of the scripts a match of a side behind runs (`KpfOrderMatchBehind`, `KpfOrderMatchBehindFee`: their
+/// the copies of the scripts a match of a side behind runs (`KpfOrderMatchBehind`: its
 /// own copy and each take's; review IR10-1): a copy spent just before the rest ends is written again, and a match
 /// built on it waits `QUIET_DAA` with every other.
 pub const QUIET_DAA: i64 = 20;
@@ -817,7 +820,7 @@ pub fn take(rs: &Reserve, side: i64, l: &XLeg, r: usize) -> Result<Reserve> {
     take_fee(rs, side, l, None, r)
 }
 
-/// `KpfResTakeLegFee`'s ledger (`take` of a leg with the fee `f`): where the side the reserve backs pays it, the fee's
+/// `KpfResTakeLeg`'s ledger (`take` of a leg with the fee `f`): where the side the reserve backs pays it, the fee's
 /// bound (`bound_of`) goes into the basis and into the leg's floor, and the gate asks it beside the row's requirement.
 pub fn take_fee(rs: &Reserve, side: i64, l: &XLeg, f: Option<&HoldingFee>, r: usize) -> Result<Reserve> {
     take_adding(rs, side, l, f, r, 0)
@@ -2521,7 +2524,10 @@ impl EitherObj {
                 Ok(EitherObj::Reserve { r, seed: k(2 + n) })
             }
             2 => {
-                if rest.len() != 96 + 81 {
+                if rest.len() == 96 + 81 {
+                    return Err(bad("an order of a library written before 8 December 2026 (nine numbers, no fee): this build sends nothing for it; it is cancelled with the tool of its build (docs/DESIGN-ONE-BOOK.md, 9)"));
+                }
+                if rest.len() != 96 + 90 {
                     return Err(bad("an order's length"));
                 }
                 let o = EitherOrder::from_parts(k(0), k(32), k(64), &rest[96..])?;

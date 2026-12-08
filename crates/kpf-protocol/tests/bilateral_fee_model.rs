@@ -27,17 +27,38 @@ fn terms() -> XTerms {
 fn tpl() -> BilateralTerms {
     BilateralTerms { t: terms(), market: [0xc0; 32], committee: [0x53; 32], scale: SC, price_max: PM, dispute_period: 600, bond_bps: 1_000 }
 }
-fn ft(k: i64) -> FeeTerms {
-    FeeTerms { terms: tpl(), k }
+/// A leg's fee `k` on the terms `terms` (one book a market, docs/DESIGN-ONE-BOOK.md: the orders hash the 201 bytes of
+/// the terms and each says its fee, the long `k` and the short `-k`, so that whoever rests `k` is written).
+#[derive(Clone, Copy, Debug)]
+struct LegFee {
+    terms: BilateralTerms,
+    k: i64,
+}
+impl LegFee {
+    fn unit_at(&self, x: i64) -> kpf_protocol::error::Result<i64> {
+        unit_fee(x, self.k)
+    }
+}
+fn ft(k: i64) -> LegFee {
+    LegFee { terms: tpl(), k }
+}
+/// The model's match of two orders of the fee of `ft`, both landed at `from`.
+#[allow(clippy::too_many_arguments)]
+fn bilateral_match_fee(ft: &LegFee, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i64, n: i64, x: i64, from: i64) -> kpf_protocol::error::Result<BilateralMatched> {
+    bilateral_match_at(&ft.terms, l, lv, s, sv, n, x, [from, from])
+}
+/// An order of `owner` on the side of `way` saying the fee of `f` (a long `k`, a short `-k`).
+fn fee_order(f: &LegFee, owner: u8, way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
+    BilateralOrder { fee: fee_k_of(way % 10 == LONG, f.k), ..order(f.terms.hash(), owner, way, units, limit, margin) }
 }
 fn order(h: [u8; 32], owner: u8, way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
-    BilateralOrder { tpl: h, owner: [owner; 32], direction: way, left: units * SC, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }
+    BilateralOrder { tpl: h, owner: [owner; 32], direction: way, left: units * SC, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
 }
 /// A long by key 1 against a short by key 2 of the book of `k`: `units` at `x`, A bringing `am` and B `bm`, `from` the
 /// later landing.
 fn fee_pos(k: i64, units: i64, x: i64, am: i64, bm: i64, from: i64) -> Bilateral {
     let f = ft(k);
-    let (l, s) = (order(f.hash(), 1, LONG, units, x, am), order(f.hash(), 2, SHORT, units, x, bm));
+    let (l, s) = (fee_order(&f, 1, LONG, units, x, am), fee_order(&f, 2, SHORT, units, x, bm));
     bilateral_match_fee(&f, &l, am, &s, bm, units * SC, x, from).expect("a match of two fee orders").position
 }
 /// A small generator (xorshift), so that a failing case is found again.
@@ -56,29 +77,30 @@ impl Rng {
 
 // ============================================================================ the template, the unit, the leg
 
-/// The template of 210 bytes: the 201 and `k` at 201..210, read back; `k` of 0 or above 5,000 in size refused; the 210's
-/// hash is not the 201's of the same terms, and neither reader takes the other's length.
+/// One book a market (docs/DESIGN-ONE-BOOK.md): every order hashes the 201 bytes of the terms and says its fee as its
+/// tenth number, at 82 of its 90 (`numbers`), read back by `EitherOrder::from_parts`; two orders that differ only in
+/// their fee are two states; a fee above 5,000 in size refused; `--fee-bps N` (two decimals) to the leg's k = 100 N: a
+/// long's +, a short's -.
 #[test]
-fn fee_template_of_210_bytes() {
-    for k in [1, 100, -100, 5_000, -5_000] {
-        let b = ft(k).bytes();
-        assert_eq!(b.len(), FEE_TEMPLATE_LEN);
-        assert_eq!(&b[..201], &tpl().bytes()[..]);
-        assert_eq!((b[201], int8(&b[202..210])), (0x08, k));
-        assert_eq!(FeeTerms::from_bytes(&b).expect("read back"), ft(k));
-        assert_ne!(ft(k).hash(), tpl().hash());
-        assert!(BilateralTerms::from_bytes(&b).is_err(), "a reader of 201 takes no fee book");
+fn fee_order_number() {
+    for k in [0, 1, 100, -100, 5_000, -5_000] {
+        let o = fee_order(&ft(k), 1, LONG, 4, P10, 20 * KAS);
+        let b = o.numbers();
+        assert_eq!(b.len(), 90);
+        assert_eq!((b[81], int8(&b[82..90])), (0x08, k));
+        assert_eq!(o.tpl, tpl().hash(), "the terms are the 201 bytes whatever the fee");
+        o.check().expect("a fee within its bounds");
+        let e = kpf_protocol::either::EitherOrder::from_parts(o.tpl, o.owner, [0; 32], &b).expect("read back");
+        assert_eq!(e.in_position(), Some(o));
+        assert_eq!(kpf_protocol::either::EitherOrder::of_side(&o).hash(), o.hash(), "one state of tag 32");
+        if k != 0 {
+            assert_ne!(o.hash(), BilateralOrder { fee: 0, ..o }.hash(), "the fee is in the state");
+        }
     }
-    assert!(FeeTerms::from_bytes(&tpl().bytes()).is_err(), "a reader of 210 takes no book of 201");
-    for k in [0, 5_001, -5_001, i64::MAX] {
-        assert!(ft(k).check().is_err(), "k = {k}");
-        assert!(FeeTerms::from_bytes(&ft(k).bytes()).is_err(), "k = {k}");
+    for k in [5_001, -5_001, i64::MAX] {
+        assert!(BilateralOrder { fee: k, ..order(tpl().hash(), 1, LONG, 4, P10, 20 * KAS) }.check().is_err(), "k = {k}");
     }
-    let mut b = ft(100).bytes();
-    b[201] = 0x09;
-    assert!(FeeTerms::from_bytes(&b).is_err(), "the fee is a push of 8");
-    // `--fee-bps N` (two decimals) to k = 100 N: a long's +, a short's -.
-    assert_eq!((FeeTerms::k_of(true, 100), FeeTerms::k_of(false, 100), FeeTerms::k_of(false, -250)), (100, -100, 250));
+    assert_eq!((fee_k_of(true, 100), fee_k_of(false, 100), fee_k_of(false, -250)), (100, -100, 250));
 }
 
 /// The unit's fee at a match: the split product equals `floor(x |k| / 10^6)` counted in 128 bits, never above `x /
@@ -94,7 +116,7 @@ fn fee_unit_split_product() {
         };
         let k = r.range(1, FEE_K_MAX) * if r.next() % 2 == 0 { 1 } else { -1 };
         let want = (x as i128 * k.abs() as i128 / 1_000_000) as i64;
-        match ft(k).unit_at(x) {
+        match unit_fee(x, k) {
             Ok(u) => {
                 assert_eq!(u.abs(), want, "x {x} k {k}");
                 assert!(u.abs() <= x / 200 && u.signum() == k.signum(), "x {x} k {k}");
@@ -102,9 +124,10 @@ fn fee_unit_split_product() {
             Err(_) => assert_eq!(want, 0, "x {x} k {k}: refused but not 0"),
         }
     }
-    assert!(ft(5_000).unit_at(199).is_err(), "199 sompi a unit at 50 bps rounds to nothing");
-    assert_eq!(ft(5_000).unit_at(200).unwrap(), 1);
-    assert_eq!(ft(-1).unit_at(1_000_000).unwrap(), -1);
+    assert!(unit_fee(199, 5_000).is_err(), "199 sompi a unit at 50 bps rounds to nothing");
+    assert_eq!(unit_fee(200, 5_000).unwrap(), 1);
+    assert_eq!(unit_fee(1_000_000, -1).unwrap(), -1);
+    assert!(unit_fee(P10, 0).is_err() && unit_fee(P10, 5_001).is_err(), "a fee of nothing writes no fee leg; above 50 bps refused");
 }
 
 /// The leg of 129 bytes, byte by byte; a reader of 111 does not open it, the 129's chain is not the 111's (a preimage
@@ -134,15 +157,15 @@ fn fee_leg_of_129_bytes() {
 
 // ============================================================================ the match
 
-/// A match of two orders of a fee book: one leg of 129 bytes, the unit's fee at the match's price rounded down (the long's
-/// to pay where `k` is above zero), `from` the later landing, the count `1 + 1000 (2 + m)`; the eighth; the built match's
-/// model refuses the 210's orders, and the twin's the 201's.
+/// A match of two orders of a fee (one book a market: the long saying `k`, the short `-k`): one leg of 129 bytes, the
+/// unit's fee at the match's price rounded down (the long's to pay where `k` is above zero), `from` the later landing,
+/// the count `1 + 1000 (2 + m)`; the eighth; the same orders saying no fee write a leg of no fee.
 #[test]
 fn fee_match_of_two_orders() {
     for (k, marks) in [(100i64, (false, false)), (-250, (true, true)), (5_000, (true, false))] {
         let f = ft(k);
         let (lw, sw) = (BilateralOrder::way_of(LONG, marks.0), BilateralOrder::way_of(SHORT, marks.1));
-        let (l, s) = (order(f.hash(), 1, lw, 4, P10, 20 * KAS), order(f.hash(), 2, sw, 4, P10, 20 * KAS));
+        let (l, s) = (fee_order(&f, 1, lw, 4, P10, 20 * KAS), fee_order(&f, 2, sw, 4, P10, 20 * KAS));
         let m = bilateral_match_fee(&f, &l, 20 * KAS, &s, 20 * KAS, 4 * SC, P10, 50_123).expect("a match");
         let x = &m.position;
         let u = f.unit_at(P10).unwrap();
@@ -151,28 +174,29 @@ fn fee_match_of_two_orders() {
         assert_eq!(x.count, 1 + MARK * (FEE_FLAG + (marks.0 && marks.1) as i64));
         assert!(x.flagged() && x.marked() == (marks.0 && marks.1) && x.legs_n() == 1);
         x.check().expect("the position checks");
-        // Of the same orders, the built match's model refuses: they are not of its terms.
-        assert!(bilateral_match(&tpl(), &l, 20 * KAS, &s, 20 * KAS, 4 * SC, P10).is_err());
+        // Of the same orders saying no fee, a leg of no fee.
+        let (l0, s0) = (BilateralOrder { fee: 0, ..l }, BilateralOrder { fee: 0, ..s });
+        assert!(bilateral_match(&tpl(), &l0, 20 * KAS, &s0, 20 * KAS, 4 * SC, P10).unwrap().position.fees.is_empty());
     }
-    // Orders of the book of 201 bytes are not the twin's.
+    // Orders of no fee: no fee whatever the landings; the long saying a fee the short refuses, refused.
     let (l, s) = (order(tpl().hash(), 1, LONG, 4, P10, 20 * KAS), order(tpl().hash(), 2, SHORT, 4, P10, 20 * KAS));
-    assert!(bilateral_match_fee(&ft(100), &l, 20 * KAS, &s, 20 * KAS, 4 * SC, P10, 0).is_err());
-    assert!(bilateral_match(&tpl(), &l, 20 * KAS, &s, 20 * KAS, 4 * SC, P10).unwrap().position.fees.is_empty());
+    assert!(bilateral_match_at(&tpl(), &l, 20 * KAS, &s, 20 * KAS, 4 * SC, P10, [5, 3]).unwrap().position.fees.is_empty());
+    assert!(bilateral_match_at(&tpl(), &BilateralOrder { fee: -1, ..l }, 20 * KAS, &s, 20 * KAS, 4 * SC, P10, [3, 5]).is_err(), "the long asks to be paid, the short pays nothing");
     // The eighth: (MARGIN_MAX / limit - 1) / 8 whole units, and not one more (of a limit where an order holds that many:
     // 17 units at 8 x 10^15, an order holding 20 at the most).
     let pm = 8_000_000_000_000_000;
     let most = (MARGIN_MAX / pm - 1) / 8;
     assert_eq!(most, 17);
     let big = |units: i64| {
-        let f = FeeTerms { terms: BilateralTerms { price_max: pm, ..tpl() }, k: 1 };
+        let f = LegFee { terms: BilateralTerms { price_max: pm, ..tpl() }, k: 1 };
         let n = units * SC + SC - 1;
-        let (l, s) = (BilateralOrder { left: n, ..order(f.hash(), 1, LONG, 1, P10, 1_000 * KAS) }, BilateralOrder { left: n, ..order(f.hash(), 2, SHORT, 1, P10, 1_000 * KAS) });
+        let (l, s) = (BilateralOrder { left: n, ..fee_order(&f, 1, LONG, 1, P10, 1_000 * KAS) }, BilateralOrder { left: n, ..fee_order(&f, 2, SHORT, 1, P10, 1_000 * KAS) });
         bilateral_match_fee(&f, &l, 1_000 * KAS, &s, 1_000 * KAS, n, P10, 0)
     };
     big(most).expect("the eighth");
     assert!(big(most + 1).unwrap_err().to_string().contains("an eighth"));
     // A fee that rounds to no sompi a unit is refused.
-    let (l, s) = (order(ft(1).hash(), 1, LONG, 4, 900_000, 20 * KAS), order(ft(1).hash(), 2, SHORT, 4, 900_000, 20 * KAS));
+    let (l, s) = (fee_order(&ft(1), 1, LONG, 4, 900_000, 20 * KAS), fee_order(&ft(1), 2, SHORT, 4, 900_000, 20 * KAS));
     assert!(bilateral_match_fee(&ft(1), &l, 20 * KAS, &s, 20 * KAS, 4 * SC, 900_000, 0).unwrap_err().to_string().contains("no sompi"));
 }
 

@@ -19,6 +19,13 @@ pub fn legacy_171(what: &str) -> String {
 /// on the net's twin).
 pub(crate) const FEE_NO_NET: &str = "a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and netted by KpfBiNetHoldingFee: signed as a net of no fee, and by the side a fee on balance is paid to where two cancelled legs owe each other one; it keeps the count's flag of a holding fee for good (docs/DESIGN-SWITCHES.md, B.4)";
 
+/// What every order of the one book is told of its fee number before it is signed (docs/DESIGN-ONE-BOOK.md, 2, 3 and 7):
+/// `h` the number, in hundredths of a basis point (what this side pays a day; below zero, what it is paid).
+pub(crate) fn one_book_told(h: i64) -> String {
+    let n = if h == 0 { "0 (no fee)".to_string() } else { format!("{} bp a day ({})", bp2(h), fee_words(h)) };
+    format!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): your fee number is {n}. The order whose output landed first rests (the long at one DAA score) and its number is the fee written: RESTING, yours is exactly what you pay (0: a position of no fee); CROSSING an older order, you pay its number, never more than yours (0: no fee, or a line that pays you). A crossing order that does not match at once rests at its own number")
+}
+
 /// Hundredths of a basis point as basis points with two decimals, its sign kept.
 pub(crate) fn bp2(h: i64) -> String {
     format!("{}{}.{:02}", if h < 0 { "-" } else { "" }, h.unsigned_abs() / 100, h.unsigned_abs() % 100)
@@ -75,8 +82,9 @@ pub(crate) fn bps_of(unit: i64, x: i64) -> String {
 pub(crate) enum Cell {
     /// No reserve, no fee: a bilateral position.
     Bilateral,
-    /// No reserve, a fee: a bilateral position of a fee book, this side paying `mine` hundredths of a basis point of the
-    /// entry's notional a day (below zero: paid it); with a line, the most this side pays (a `buy` or `sell --fee-bps`).
+    /// No reserve, a fee: a bilateral position whose leg carries the resting order's fee, this side's number `mine`
+    /// hundredths of a basis point of the match's price a unit a day (below zero: paid it); with a line, the most this side
+    /// pays (a `buy` or `sell --fee-bps`).
     BilateralFee { mine: i64, up_to: bool },
     /// A reserve, with a fee a unit a day `fee` (none where it is 0) at the entry `entry`, `day` at the leg's units.
     Backed { fee: i64, entry: i64, day: i64 },
@@ -97,12 +105,12 @@ pub(crate) fn told(cell: Cell) -> Vec<String> {
         ],
         Cell::BilateralFee { mine, up_to } => {
             let mut v = told(Cell::Bilateral);
-            v[0] = "THE CELL: no reserve, a holding fee: a bilateral position of a fee book (docs/DESIGN-SWITCHES.md, A.6 and B.2)".into();
+            v[0] = "THE CELL: no reserve, a holding fee: a bilateral position whose leg carries the resting order's fee (docs/DESIGN-SWITCHES.md, A.6; docs/DESIGN-ONE-BOOK.md)".into();
             v[2].push_str("; the fee you are paid is part of your gain, so it too is bounded by the other side's margin");
             v[3] = if up_to {
-                format!("  by the day: no fee, or a fee line where you pay {} bp of the entry's notional a day at the most (below zero: where you are paid that at the least); each line's fee is said where it is met. Counted from the later order's landing, paid at each withdrawal, close or liquidation", bp2(mine))
+                format!("  by the day: the fee of each line you take, where you pay {} bp of the match's price a unit a day at the most (below zero: where you are paid that at the least); each line's fee is said where it is met. Counted from the later order's landing, paid at each withdrawal, close or liquidation", bp2(mine))
             } else {
-                format!("  by the day: {} of the entry's notional, counted from the later order's landing, paid at each withdrawal, close or liquidation; the network's fee and the oracle fee of each operation as with no fee", fee_words(mine))
+                format!("  by the day: {} of the match's price a unit where your order rests, at most that where it crosses an older one; counted from the later order's landing, paid at each withdrawal, close or liquidation; the network's fee and the oracle fee of each operation as with no fee", fee_words(mine))
             };
             v.push(format!("  {FEE_NO_NET}"));
             v
@@ -194,6 +202,23 @@ pub(crate) struct BookRow {
     pub(crate) what: String,
     /// Where its object landed, as its file says.
     pub(crate) landed: Option<u64>,
+    /// Of an order, its number: what its side pays a day, in hundredths of a basis point (docs/DESIGN-ONE-BOOK.md, 2).
+    pub(crate) number: Option<i64>,
+    /// What whoever takes the line pays a day, in hundredths of a basis point of its price (below zero: what it is
+    /// paid; of an offered side, of its leg's entry): `book --fee-max` filters by it.
+    pub(crate) taker_fee: Option<i64>,
+}
+
+/// Two orders of the book that cross in price and do not match, their numbers summing below nothing (docs/DESIGN-ONE-
+/// BOOK.md, 6): said whatever the filter shows.
+fn crossed_apart(rows: &[BookRow]) -> Vec<String> {
+    let mut v = vec![];
+    for ask in rows.iter().filter(|r| r.ask && r.number.is_some()) {
+        if let Some(bid) = rows.iter().filter(|r| !r.ask && r.number.is_some() && r.unit >= ask.unit).find(|b| b.number.unwrap_or(0) + ask.number.unwrap_or(0) < 0) {
+            v.push(format!("CROSSED, FEES APART: the ask at {} KAS and the bid at {} KAS cross in price and do not match: the long pays at most {} bp a day and the short at most {} (they sum below nothing)", fmt_kas(ask.unit), fmt_kas(bid.unit), bp2(bid.number.unwrap_or(0)), bp2(ask.number.unwrap_or(0))));
+        }
+    }
+    v
 }
 
 /// The name a reserve-backed line says of its reserve: the file's name (never a hash; A.3).
@@ -206,7 +231,13 @@ pub(crate) fn reserve_name(path: &str) -> String {
 /// bilateral` narrows; `any`, the default, lists every kind. The offers and bids of a reserve of the 171-byte family
 /// (`--reserve FILE`, `--form reserve-backed`) are refused: that family moved to contracts/legacy/ on 7 December 2026.
 pub fn book_cmd(a: &Args) -> R<()> {
-    a.only(&["dir", "market", "reserve", "committee", "judge-stake", "price", "price-file", "feed", "now", "form", "node", "daa"])?;
+    a.only(&["dir", "market", "reserve", "committee", "judge-stake", "price", "price-file", "feed", "now", "form", "node", "daa", "fee-max"])?;
+    // (The taker's filter by fee, docs/DESIGN-ONE-BOOK.md, 6: the lines whose fee their taker would pay is at most
+    // --fee-max basis points a day, 0 by default, a default order's bound; a line that pays its taker always shows.)
+    let fee_max = match a.get("fee-max") {
+        Some(s) => parse_amount(s, 100).map_err(|x| format!("--fee-max: basis points a day, two decimals at the most: {x}"))?,
+        None => 0,
+    };
     let form = a.get("form").unwrap_or("any");
     if form == "reserve-backed" || a.has("reserve") {
         return Err(legacy_171("`book --reserve` or `book --form reserve-backed` (the book of a reserve)"));
@@ -219,6 +250,10 @@ pub fn book_cmd(a: &Args) -> R<()> {
     let (mut rows, mut aside): (Vec<BookRow>, Vec<String>) = (vec![], vec![]);
     crate::bilateral_cmds::book_rows(a, &mut rows, &mut aside)?;
     crate::either_cmds::book_rows(a, &mut rows, &mut aside)?;
+    let all = rows.len();
+    let crossed = crossed_apart(&rows);
+    rows.retain(|r| r.taker_fee.unwrap_or(0) <= fee_max);
+    let hidden = all - rows.len();
     let over = |p: i128| index.map(|i| format!("  {:+.2} %", (p as f64 / i as f64 - 1.0) * 100.0)).unwrap_or_default();
     // (How deep each line's object is: settled from `follow::SETTLE_DAA`, at `--daa` or the node's present.)
     let now: Option<u64> = match a.get("now").or_else(|| a.get("daa")) {
@@ -228,13 +263,14 @@ pub fn book_cmd(a: &Args) -> R<()> {
             None => None,
         },
     };
-    // (Best first, as the help says: the lowest ask, the highest bid. Review T37-14.)
+    // (Best first, as the help says: the lowest ask, the highest bid (review T37-14); at one price the line whose object
+    // landed first, which would rest: price, then time, one book a market (docs/DESIGN-ONE-BOOK.md, 6).)
     let side = |ask: bool| {
         let mut v: Vec<&BookRow> = rows.iter().filter(|r| r.ask == ask).collect();
         if ask {
-            v.sort_by_key(|r| r.unit);
+            v.sort_by_key(|r| (r.unit, r.landed.unwrap_or(u64::MAX)));
         } else {
-            v.sort_by_key(|r| std::cmp::Reverse(r.unit));
+            v.sort_by_key(|r| (std::cmp::Reverse(r.unit), r.landed.unwrap_or(u64::MAX)));
         }
         for r in v {
             let first = match &r.reserve {
@@ -251,7 +287,13 @@ pub fn book_cmd(a: &Args) -> R<()> {
     side(false);
     println!("each line says its two switches: isolated (no reserve, a bilateral position) or the reserve that backs it; no fee, or the fee its taker pays a day");
     println!("each line says how deep its object is: settled at {} DAA deep (a reorganization can still undo what is not; the folder that `registry sync` keeps follows it)", crate::follow::SETTLE_DAA);
-    println!("ranked by the price a unit alone: the fee a day, an order's tip and the counter margin it asks are beside it and not in the rank; a bilateral order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over");
+    println!("ONE BOOK A MARKET (docs/DESIGN-ONE-BOOK.md): every order crosses every other, a side in the position or behind a reserve, with a fee or without. Ranked by the price a unit alone, at one price the line that landed first (which rests); the fee a day is beside the price and never in the rank, so prices may invert between fee levels; said as the line's taker pays it: of a resting order, the fee it asks and the fee written; an order's tip and the counter margin it asks are beside it too; an order of other terms, library or registry than yours is listed, and `buy` and `sell` pass it over");
+    if hidden > 0 {
+        println!("NOT SHOWN: {hidden} line(s) whose fee their taker would pay is above --fee-max {} bp a day (a line that pays its taker always shows; --fee-max N shows those up to N)", bp2(fee_max));
+    }
+    for line in crossed {
+        println!("{line}");
+    }
     if let Some(i) = index {
         let (ask, bid) = (rows.iter().filter(|r| r.ask).map(|r| r.unit).min(), rows.iter().filter(|r| !r.ask).map(|r| r.unit).max());
         let said = match (ask, bid) {
@@ -261,6 +303,9 @@ pub fn book_cmd(a: &Args) -> R<()> {
             (None, None) => "nothing on the book".to_string(),
         };
         println!("INDEX {} KAS: {said}", fmt_kas(i as i128));
+    }
+    if let Some(note) = crate::bilateral_cmds::fee_books_note(a.need("market")?) {
+        println!("NOTE: {note}");
     }
     crate::reserve_cmds::feed_held(a)?;
     for x in aside {

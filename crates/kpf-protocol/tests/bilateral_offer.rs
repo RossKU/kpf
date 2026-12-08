@@ -101,7 +101,7 @@ impl W {
     #[allow(clippy::too_many_arguments)]
     fn matched(&self, m: &CMarket, long: &Keypair, short: &Keypair, units: i64, x: i64, lm: i64, sm: i64, marked: bool) -> Bilateral {
         let t = self.tpl(m);
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let s = BilateralOrder { owner: xk(short), direction: BilateralOrder::way_of(SHORT, marked), margin: sm, ..l };
         bilateral_match(&t, &l, lm.max(NOTE_MIN), &s, sm.max(NOTE_MIN), units * SC, x).expect("the model's match").position
     }
@@ -406,7 +406,7 @@ fn offer_place() {
     ok("a note to one key", &place_as(&BilateralOffer { to: xk(&w.c), ..o }, 140), &w.keys);
     ok("a note of no position", &place_as(&BilateralOffer { h: [7; 32], ..o }, 141), &w.keys);
     // The anchor's place shown another object: a position, an order, a note.
-    let ord = BilateralOrder { tpl: w.tpl(&w.m1).hash(), owner: xk(&w.a), direction: LONG, left: SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let ord = BilateralOrder { tpl: w.tpl(&w.m1).hash(), owner: xk(&w.a), direction: LONG, left: SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     for (what, h) in [("a position", x.hash()), ("an order", ord.hash()), ("a note", o.hash())] {
         refused_at(&format!("place: the anchor's place shown {what}"), &swap_in(&w, &b, 0, &h), &w.keys, 1);
     }
@@ -1024,7 +1024,7 @@ fn offer_forms_apart() {
     let (gb, _) = w.merge(&pos, &w.at(&z, 1_605), false, 1_606, 6_300).expect("merged");
     refused_at("KpfBiMerge's first shown a note", &swap_in(&w, &gb, 0, &nh), &w.keys, 2);
     refused_at("KpfBiMerge's second shown a note", &swap_in(&w, &gb, 1, &nh), &w.keys, 2);
-    let ord = BilateralOrder { tpl: w.tpl(&w.m1).hash(), owner: xk(&w.a), direction: LONG, left: SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let ord = BilateralOrder { tpl: w.tpl(&w.m1).hash(), owner: xk(&w.a), direction: LONG, left: SC, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let ol = OLive { s: ord, value: 20 * KAS as u64, id: Some(w.oid), op: op(1_607), daa: 6_000 };
     let ob = tb::bilateral_cancel(&w.lib, &ol, &w.script("KpfOrderCancel"), w.payer(&w.a, &coin(&w.a, 1_608))).expect("cancelled");
     refused_at("KpfOrderCancel shown a note", &swap_in(&w, &ob, 0, &nh), &w.keys, 1);
@@ -1059,11 +1059,11 @@ fn offer_forms_apart() {
 #[test]
 fn offer_library() {
     let w = world();
-    // (59 since 8 December 2026, nothing of the 171 family; 124 before.)
-    assert_eq!(bilateral_lib_names().len(), 59);
+    // (59 since 8 December 2026, nothing of the 171 family; 124 before; 54 since one book a market.)
+    assert_eq!(bilateral_lib_names().len(), 54);
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 7 * KAS as u64, "(59 + 12) x 4 x 10^12 / 450,000 is 6.31 KAS: 7 KAS a copy");
+    assert_eq!(bilateral_lib_copy_least(1), 6 * KAS as u64, "(54 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.69 KAS: 6 KAS a copy (7 for the 59 of three books)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
     for (value, within) in [(11, true), (6, true), (5, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));

@@ -96,7 +96,7 @@ impl W {
     #[allow(clippy::too_many_arguments)]
     fn matched(&self, m: &CMarket, long: &Keypair, short: &Keypair, units: i64, x: i64, lm: i64, sm: i64, marked: bool) -> Bilateral {
         let t = self.tpl(m);
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let s = BilateralOrder { owner: xk(short), direction: BilateralOrder::way_of(SHORT, marked), margin: sm, ..l };
         bilateral_match(&t, &l, lm.max(NOTE_MIN), &s, sm.max(NOTE_MIN), units * SC, x).expect("the model's match").position
     }
@@ -1741,7 +1741,7 @@ fn merge_after_pass() {
 // ============================================================================ the mark at the order and the match
 
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
 }
 
 /// 3.1 with the review's L8: an order's ways 1, 2, 11 and 12 placed; 0, 3, 4, 5, 10 and 13 refused by `KpfOrderPlace` (its
@@ -1771,7 +1771,8 @@ fn legs_order_way() {
         if way == WAY_LONG_MARKED {
             for bad in [0i64, 3, 4, 5, 10, 13] {
                 let ob = BilateralOrder { direction: bad, ..o };
-                let c = with_arg(&set_spk(&w, &b, 0, &ob.hash()), 1, 5, iv(bad));
+                // (`KpfOrderPlace.place`: the direction at 6, after the order's reserve, one book a market.)
+                let c = with_arg(&set_spk(&w, &b, 0, &ob.hash()), 1, 6, iv(bad));
                 refused_at(&format!("an order of way {bad}"), &c, &w.keys, 1);
                 assert!(ob.check().is_err());
             }
@@ -1780,8 +1781,9 @@ fn legs_order_way() {
 }
 
 /// `KpfOrderMatch` with the marks: the four pairs of an order's mark; the position marked only where both are (its count
-/// 1 or 1,001), each rest keeping its own way to the byte; a `g` that opens neither state refused; a dispute period of
-/// 599 refused and 600 taken; 25 arguments.
+/// 1 or 1,001), each rest keeping its own way to the byte; an order shown with its mark turned (one book a market: the
+/// marks are read from the orders' numbers, no `g`) refused; a dispute period of 599 refused and 600 taken; 10
+/// arguments.
 #[test]
 fn legs_match_mark() {
     let w = world();
@@ -1801,12 +1803,9 @@ fn legs_match_mark() {
         assert_eq!(m.position.count, if lm && sm { 1 + MARK } else { 1 }, "marked only where both are");
         let (BilateralRest::Order(lr, _), BilateralRest::Order(sr, _)) = (m.long, m.short) else { panic!("rests") };
         assert_eq!((lr.direction, sr.direction), (lo.direction, so.direction), "each rest keeps its way");
-        for g in 0..4i64 {
-            if g != marks_of(&lo, &so) {
-                refused_at(&format!("g {g} for the marks {lm} {sm}"), &with_arg(&b, 2, 24, iv(g)), &w.keys, 2);
-            }
-        }
-        refused_at("g 4", &with_arg(&b, 2, 24, iv(4)), &w.keys, 2);
+        let turned = |o: &BilateralOrder| BilateralOrder { direction: if o.marked() { o.direction - 10 } else { o.direction + 10 }, ..*o }.numbers();
+        refused_at(&format!("the long's mark turned, the marks {lm} {sm}"), &with_arg(&b, 2, 5, bv(&turned(&lo))), &w.keys, 2);
+        refused_at(&format!("the short's mark turned, the marks {lm} {sm}"), &with_arg(&b, 2, 7, bv(&turned(&so))), &w.keys, 2);
     }
     // The dispute period.
     for (period, taken) in [(599, false), (600, true)] {
@@ -1837,7 +1836,7 @@ fn legs_match_mark() {
         assert_eq!(accepted(&b, &w.keys), taken, "a period of {period}");
     }
     let base = kpf_protocol::bilateral_artifacts::base("KpfOrderMatch").expect("pinned");
-    assert_eq!(base.contracts.values().next().expect("one").entries["match"].params.len(), 25, "25 arguments");
+    assert_eq!(base.contracts.values().next().expect("one").entries["match"].params.len(), 10, "10 arguments (25 before one book a market)");
 }
 
 // ============================================================================ the library of 89, and one attestation in two libraries
@@ -1851,7 +1850,7 @@ fn legs_match_mark() {
 #[test]
 fn two3_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 59);
+    assert_eq!(bilateral_lib_names().len(), 54);
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
@@ -1864,9 +1863,9 @@ fn two3_library() {
     println!("at 5 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 5 KAS a copy the genesis of 59 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[854, 3_089, 1_370, 549, 420, 3_147, 2_894, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894)");
+    assert_eq!(&sizes[..14], &[985, 2_864, 1_513, 549, 420, 3_147, 2_894, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513)");
     // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)
-    let args = [("KpfOrderPlace", "place", 15), ("KpfOrderMatch", "match", 25), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
+    let args = [("KpfOrderPlace", "place", 17), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");

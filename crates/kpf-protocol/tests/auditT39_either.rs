@@ -254,6 +254,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 
@@ -278,7 +279,7 @@ fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -596,15 +597,15 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 59);
+    assert_eq!(names.len(), 54);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let before = tb::bilateral_lib_names_before();
-    assert_eq!(before.len(), 124);
+    assert_eq!(before.len(), 119);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("59", &names, None), ("59 and a fee pool", &names, cmt), ("60 and a fee pool", &more, cmt), ("60", &more, None), ("124, written before", &before, None), ("124 and a fee pool, written before", &before, cmt)] {
+    for (what, list, committee) in [("54", &names, None), ("54 and a fee pool", &names, cmt), ("55 and a fee pool", &more, cmt), ("55", &more, None), ("119, written before", &before, None), ("119 and a fee pool, written before", &before, cmt)] {
         for value in [11i64, 12] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));

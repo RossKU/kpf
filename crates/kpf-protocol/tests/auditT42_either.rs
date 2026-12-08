@@ -232,6 +232,7 @@ fn order_in(t: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64, u
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -259,7 +260,7 @@ fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -564,6 +565,7 @@ fn morder(k: usize, owner: u8, r: Option<&Reserve>, way: i64, units: i64, limit:
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 /// The row a reserve takes a leg of `m` in: the market's own, else the first of no market.

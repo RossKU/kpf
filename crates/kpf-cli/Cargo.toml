@@ -262,3 +262,7 @@ path = "tests/auditM2_fee_mark_cli.rs"
 [[test]]
 name = "auditIR15_cli"
 path = "tests/auditIR15_cli.rs"
+
+[[test]]
+name = "one_book_cli"
+path = "tests/one_book_cli.rs"

@@ -60,6 +60,7 @@ fn order(t: &BilateralTerms, owner: u8, r: Option<&Reserve>, way: i64, units: i6
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 
@@ -334,8 +335,11 @@ fn refusals() {
     assert!(m(&in_a, &in_b).is_err(), "two sides in the position are the 183-byte form's");
     assert!(m(&be_a, &be_b).is_ok() && m(&be_a, &in_b).is_ok() && m(&in_a, &be_b).is_ok());
     let coins_only = EitherOrder { direction: 2, ..in_b };
-    assert!(coins_only.check().is_err(), "a side in the position of direction 1 or 2 is refused at its placement");
-    assert!(m(&be_a, &coins_only).is_err(), "and at the match");
+    // (One book a market, docs/DESIGN-ONE-BOOK.md: a side in the position of direction 1 or 2 is placed; it faces a side
+    // in the position alone, so the match of a side behind refuses it, and `KpfOrderMatch` takes it.)
+    assert!(coins_only.check().is_ok(), "a side in the position of direction 1 or 2 is placed");
+    assert!(m(&be_a, &coins_only).is_err(), "and refused at the match of a side behind");
+    assert!(kpf_protocol::bilateral::bilateral_match(&t, &in_a.in_position().unwrap(), in_a.value(), &coins_only.in_position().unwrap(), coins_only.value(), n, P10).is_ok(), "two sides in the position meet at KpfOrderMatch");
     let behind_coins_only = EitherOrder { direction: 2, ..be_b };
     assert!(behind_coins_only.check().is_ok(), "a side behind may ask for coins only");
     assert!(m(&be_a, &behind_coins_only).is_err(), "it does not face a side behind");

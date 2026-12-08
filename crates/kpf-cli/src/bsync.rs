@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 59 scripts (or, written before 8 December 2026, 124, 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 54 scripts (one book a market; or, written before 8 December 2026, 59, 124, 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -26,12 +26,13 @@
 //! its copies showed and the folder's objects it spent (`bwatch::candidates`), or from its arguments alone where they
 //! show the whole object (an order or a note placed through an anchor, a match). An output under the registry's id that
 //! nothing rebuilds is said every reading while it stands, and no file is written of it. An order placed shows its
-//! terms' hash alone: its file gets its terms (`template`) where terms learnt from a match, or a market given in one of
-//! its books at a dispute period and a bond rate known, hash to it; else it is said as of terms not known here.
+//! terms' hash alone: its file gets its terms (`template`) where terms learnt from a match, or a market given (its one book) at
+//! a dispute period and a bond rate known, hash to it; else it is said as of terms not known here.
 //!
-//! A match of a fee book is rebuilt at its clock, the later of its two orders' landings (docs/DESIGN-SWITCHES.md, B.6):
-//! each order's the DAA score of the chain block that accepted the transaction that wrote it, as the walk reads it, else
-//! its file's (which the walk wrote). An order older than the chain read is searched for, a day on from the other's.
+//! A match is rebuilt at its two orders' landings (one book a market, docs/DESIGN-ONE-BOOK.md: the one that landed first
+//! rests and its fee is written, counted from the later): each order's the DAA score of the chain block that accepted
+//! the transaction that wrote it, as the walk reads it, else its file's (which the walk wrote). An order older than the
+//! chain read is searched for, a day on from the other's. A match of a side behind shows its fee and clock to its takes.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -141,7 +142,7 @@ impl Folder {
         Ok(())
     }
 
-    /// The terms an order that shows its hash alone is tried at: each market given, in each of its books, at the tool's
+    /// The terms an order that shows its hash alone is tried at: each market given (its one book), at the tool's
     /// dispute period and bond rate and at those of the terms learnt and of the folder's positions.
     fn tried(&self) -> Vec<Book> {
         let pairs: Vec<(i64, i64)> = self.terms.iter().map(|t| (t.terms.dispute_period, t.terms.bond_bps)).chain(self.items.iter().filter_map(|(_, l)| match &l.obj {
@@ -337,14 +338,25 @@ fn walk(node: &mut N, f: &Folder, st: &Store, stood: &HashSet<TransactionOutpoin
     Ok(Walk { txs: got.into_values().collect(), older, unfound })
 }
 
-/// An order placed through an anchor, from `KpfOrderPlace.place`'s arguments (`bilateral_build::order_fields`): the
-/// terms' hash, the owner, the direction and the nine numbers.
+/// An order of a side in the position placed through an anchor, from `KpfOrderPlace.place`'s arguments
+/// (`either_build::place_behind_shown`): the terms' hash, the owner, its reserve of nothing, the direction and the ten
+/// numbers, the fee the last (docs/DESIGN-ONE-BOOK.md, 2). An order that names a reserve is this form's
+/// (`bwatch_either::from_args`).
 fn order_placed(p: &[Vec<u8>]) -> Option<BilateralOrder> {
-    if p.len() < 14 {
+    if p.len() < 16 || p[5] != [0u8; 32] {
         return None;
     }
     let n = |j: usize| num(&p[j]);
-    Some(BilateralOrder { tpl: <[u8; 32]>::try_from(&p[3][..]).ok()?, owner: <[u8; 32]>::try_from(&p[4][..]).ok()?, direction: n(5)?, left: n(6)?, price: n(7)?, margin: n(8)?, tip: n(9)?, counter_margin: n(10)?, margin_cap: n(11)?, min_fill: n(12)?, expiry: n(13)? })
+    Some(BilateralOrder { tpl: <[u8; 32]>::try_from(&p[3][..]).ok()?, owner: <[u8; 32]>::try_from(&p[4][..]).ok()?, direction: n(6)?, left: n(7)?, price: n(8)?, margin: n(9)?, tip: n(10)?, counter_margin: n(11)?, margin_cap: n(12)?, min_fill: n(13)?, expiry: n(14)?, fee: n(15)? })
+}
+
+/// The fee a unit a day a match wrote (its position the first of `v`): nothing where its leg has none.
+fn fee_written_of(v: &[BilateralObj]) -> i64 {
+    match v.first() {
+        Some(BilateralObj::Position(x)) => x.fee_of(0).map(|f| f.fee).unwrap_or(0),
+        Some(BilateralObj::Either(kpf_protocol::either::EitherObj::Position(p))) => p.x.fee_of(0).map(|f| f.fee).unwrap_or(0),
+        _ => 0,
+    }
 }
 
 /// A note placed through an anchor, from `KpfOfferPlaceBilateral.place`'s arguments (`offer_fields`).
@@ -377,7 +389,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     }
     let mut cands: Vec<BilateralObj> = vec![BilateralObj::Anchor];
     let mut names: Vec<&'static str> = vec![];
-    let mut matches: Vec<(Book, i64, i64)> = vec![];
+    let mut matches: Vec<(Book, i64, i64, i64)> = vec![];
     let mut why: Vec<String> = vec![];
     // (What the arguments alone show whole: an order or a note placed, a match.)
     for i in &tx.inputs {
@@ -386,10 +398,12 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             names.push(name);
         }
         match name {
-            "KpfOrderPlace" => cands.extend(order_placed(&p).map(BilateralObj::Order)),
-            // (The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md: an order behind a reserve shows its terms whole at
-            // its placement; they are learnt and kept, so that its file carries them.)
-            "KpfOrderPlaceBehind" => {
+            // (One placement of every order of the one book, docs/DESIGN-ONE-BOOK.md: of a side in the position a
+            // bilateral order's file; of a side behind this form's. The exposure rule, docs/RESEARCH-RESERVE-EXPOSURE.md:
+            // an order behind a reserve shows its terms whole at its placement; they are learnt and kept, so that its file
+            // carries them.)
+            "KpfOrderPlace" => {
+                cands.extend(order_placed(&p).map(BilateralObj::Order));
                 if let Some(t) = p.get(3).filter(|b| b.len() != 32).and_then(|b| Book::read(b).ok()) {
                     let _ = f.keep_terms(t);
                 }
@@ -397,31 +411,25 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
                 cands.extend(crate::bwatch::either_from_args(name, &p, &i.previous_outpoint, &items));
             }
             "KpfOfferPlaceBilateral" => cands.extend(note_placed(&p).map(BilateralObj::Offer)),
-            "KpfOrderMatch" | "KpfOrderMatchHoldingFee" => {
-                // (The clock is the later of the two orders' landings, as the walk read them, else as the folder's
-                // files say (the walk wrote them): docs/DESIGN-SWITCHES.md, B.6, 1. An order older than the chain read
-                // is searched for: B.6, 4.)
+            "KpfOrderMatch" => {
+                // (Which order rests, and the clock, are the two orders' landings, as the walk read them, else as the
+                // folder's files say (the walk wrote them): docs/DESIGN-ONE-BOOK.md, 3. An order older than the chain
+                // read is searched for: docs/DESIGN-SWITCHES.md, B.6, 4.)
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
                 let known = order_landings(tx, &p, &held, walked);
                 match match_found(tx, &p, &f.lib, known).filter(|(_, v)| !cands.contains(&v[0])) {
                     Some((tpl, v)) => {
-                        matches.push((tpl, num(&p[22]).unwrap_or(0), num(&p[23]).unwrap_or(0)));
+                        matches.push((tpl, num(&p[8]).unwrap_or(0), num(&p[9]).unwrap_or(0), fee_written_of(&v)));
                         cands.extend(v);
                     }
                     None if known.iter().all(|k| k.is_none()) => why.push("a match whose two orders' landings are not known: its clock and its sides' times (the later landing, docs/DESIGN-EXIT-ONE.md 2.2) are not read, and its position is not judged (docs/DESIGN-SWITCHES.md, B.6)".into()),
                     None => {}
                 }
             }
+            // (Its fee and clock are the ones its takes show.)
             "KpfOrderMatchBehind" => {
-                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p).filter(|(_, v)| !cands.contains(&v[0])) {
-                    matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0)));
-                    cands.extend(v);
-                }
-            }
-            // (Of a fee book: its clock is the one its takes show.)
-            "KpfOrderMatchBehindFee" => {
-                if let Some((tpl, v)) = crate::bwatch::either_fee_clock(tx).and_then(|from| crate::bwatch::either_match_made_fee(&p, from)).filter(|(_, v)| !cands.contains(&v[0])) {
-                    matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0)));
+                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx)).filter(|(_, v)| !cands.contains(&v[0])) {
+                    matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0), fee_written_of(&v)));
                     cands.extend(v);
                 }
             }
@@ -448,7 +456,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             None => unread.push(*i),
         }
     }
-    for (tpl, _, _) in &matches {
+    for (tpl, _, _, _) in &matches {
         f.keep_terms(*tpl)?;
     }
     let mut m2: Vec<Made2> = vec![];
@@ -485,11 +493,11 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
         }
     }
     // (A match is a trade, at its price, of its units: of each position it made.)
-    for (tpl, units, price) in &matches {
+    for (tpl, units, price, fee) in &matches {
         let one_leg = |x: &kpf_protocol::bilateral::Bilateral| x.legs.len() == 1 && x.legs[0].market == tpl.terms.market;
         if made.iter().any(|(_, o)| matches!(o, BilateralObj::Position(x) if one_leg(x)) || matches!(o, BilateralObj::Either(kpf_protocol::either::EitherObj::Position(p)) if one_leg(&p.x))) {
             use std::io::Write;
-            let line = json!({ "daa": t.daa, "txid": tx.id().to_string(), "market": to_hex(&tpl.terms.market), "price": price.to_string(), "units": units, "scale": tpl.terms.scale, "fee_k": tpl.k, "side": "match", "kind": "match" });
+            let line = json!({ "daa": t.daa, "txid": tx.id().to_string(), "market": to_hex(&tpl.terms.market), "price": price.to_string(), "units": units, "scale": tpl.terms.scale, "fee": fee, "side": "match", "kind": "match" });
             let mut file = std::fs::OpenOptions::new().create(true).append(true).open(f.dir.join("trades.jsonl")).map_err(e)?;
             writeln!(file, "{line}").map_err(e)?;
         }

@@ -253,6 +253,7 @@ fn order(tb: [u8; 32], owner: &Keypair, r: Option<&Opened>, way: i64, units: i64
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 
@@ -262,26 +263,25 @@ fn place(w: &W, o: &EitherOrder, daa: u64) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, daa)
 }
 
-/// `who` in the position on side `way` (1 long) of the fee book `k` (hundredths of a basis point of the match's price a
+/// `who` in the position on side `way` (1 long) of the fee `k` (hundredths of a basis point of the match's price a
 /// unit a day, above nothing the long pays), with `margin`, against R's owner behind R in its row `row`, of `n` units at
 /// `x`, both orders landed at `CLOCK` (the fee's clock): the position, and R after its take.
 #[allow(clippy::too_many_arguments)]
 fn facing_fee(w: &W, k: i64, r: &Opened, owner: &Keypair, row: usize, who: &Keypair, way: i64, margin: i64, n: i64, x: i64) -> (OLive<Either>, Opened) {
-    let ft = FeeTerms { terms: w.tpl(), k };
-    let fb = known(ft.bytes());
-    let mine = place(w, &order(fb, who, None, way, n, x, margin), CLOCK as u64);
-    let theirs = place(w, &order(fb, owner, Some(r), 3 - way, n, x, 0), CLOCK as u64);
+    let fb = known(w.tpl().bytes());
+    let mine = place(w, &EitherOrder { fee: fee_k_of(way == 1, k), ..order(fb, who, None, way, n, x, margin) }, CLOCK as u64);
+    let theirs = place(w, &EitherOrder { fee: fee_k_of(way != 1, k), ..order(fb, owner, Some(r), 3 - way, n, x, 0) }, CLOCK as u64);
     let (long, short) = if way == 1 { (&mine, &theirs) } else { (&theirs, &mine) };
-    let t1 = w.scripts.iter().find(|s| s.s == "KpfResTakeLegFee").cloned().expect("the fee's take");
+    let t1 = w.scripts.iter().find(|s| s.s == "KpfResTakeLeg").cloned().expect("the fee's take");
     let behind = Behind { reserve: &r.r, seed: r.seed, row, take: &t1 };
     let (ba, bb) = if way == 1 { (None, Some(&behind)) } else { (Some(&behind), None) };
     let f = coin(&w.f, w.k());
-    let (bt, mb) = eb::match_behind_fee(&w.lib, &ft, long, short, ba, bb, &w.script("KpfOrderMatchBehindFee"), n, x, w.payer(&w.f, &f)).expect("a fee match");
+    let (bt, mb) = eb::match_behind(&w.lib, &w.tpl(), long, short, ba, bb, &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f)).expect("a fee match");
     let sg = ok("a fee match", &bt, &w.keys);
     let pos = find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000);
     let after = mb.a.or(mb.b).expect("R took the leg");
@@ -541,7 +541,7 @@ fn ir15_1_at_random_a_mark_pays_no_more_than_a_close() {
         let dir = if next(2) == 0 { kpf_protocol::state::LONG } else { kpf_protocol::state::SHORT };
         let l = XLeg { dir, entry: e, ..tpl.leg(size, e) };
         let k = (1 + next(5_000) as i64) * if next(2) == 0 { 1 } else { -1 };
-        let f = HoldingFee { fee: FeeTerms { terms: tpl, k }.unit_at(e).unwrap(), from: next(1_000_000) as i64 };
+        let f = HoldingFee { fee: unit_fee(e, k).unwrap(), from: next(1_000_000) as i64 };
         let q = if next(2) == 0 { SIDE_A } else { SIDE_B };
         let mut r = reserve_opened(terms(), xk(&w.b), (next(400) as i64 + 5) * KAS, 1_000);
         r = take_fee(&r, q, &l, Some(&f), 0).unwrap_or(r);
@@ -554,7 +554,7 @@ fn ir15_1_at_random_a_mark_pays_no_more_than_a_close() {
             let t = BilateralTerms { market: mk.id(), price_max: mk.p.price_max, ..tpl };
             let p2 = (5 + next(20) as i64) * P10 / 10;
             let l2 = XLeg { dir: if next(2) == 0 { kpf_protocol::state::LONG } else { kpf_protocol::state::SHORT }, ..t.leg((1 + next(10) as i64) * SC, p2) };
-            let f2 = (!plain && next(2) == 0).then(|| HoldingFee { fee: FeeTerms { terms: t, k: (1 + next(5_000) as i64) * if next(2) == 0 { 1 } else { -1 } }.unit_at(p2).unwrap(), from: 0 });
+            let f2 = (!plain && next(2) == 0).then(|| HoldingFee { fee: unit_fee(p2, (1 + next(5_000) as i64) * if next(2) == 0 { 1 } else { -1 }).unwrap(), from: 0 });
             r = take_adding(&r, if next(2) == 0 { SIDE_A } else { SIDE_B }, &l2, f2.as_ref(), i, 0).unwrap_or(r);
         }
         let e2 = (e as i128 * (50 + next(100) as i128) / 100) as i64;
@@ -652,7 +652,7 @@ fn shaded_long(x: i64) -> i64 {
     (x as i128 * (10_000 - kpf_protocol::thin::spread_most(50) as i128) / 10_000) as i64
 }
 
-/// A in the position long `n` units at 10 against B behind R (300 KAS) on the fee book `k` (below nothing R, short,
+/// A in the position long `n` units at 10 against B behind R (300 KAS) with the fee `k` (below nothing R, short,
 /// pays it), A's margin 20 KAS: the position.
 fn fee_leg(w: &W, k: i64, n: i64) -> OLive<Either> {
     let r0 = open(w, &w.b, 300 * KAS);

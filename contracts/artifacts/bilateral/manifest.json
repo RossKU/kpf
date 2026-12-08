@@ -108,31 +108,24 @@
     },
     "KpfOrderCancel": {
       "artifact": "KpfOrderCancel.json",
-      "artifact_sha256": "8175b8d77fa37b47db49b55b0ea3b2b807551b544909f8d4f4a641d5f0c46b4f",
-      "script_len": 1370,
+      "artifact_sha256": "7a8bc7fb8fe48af12f2d2383d63f990e4cb81eb253b9ba6fc425766293d6b743",
+      "script_len": 1513,
       "source": "contracts/KpfOrderCancel.sil",
-      "source_sha256": "74ce03ddd0290d25f20f7a712512a77ea296e345154b7f8054241e4670f7d709"
+      "source_sha256": "29e77f70ad9713416d8286039e6feab85f2f94b555e1c85bd6f1503710cbe8ca"
     },
     "KpfOrderMatch": {
       "artifact": "KpfOrderMatch.json",
-      "artifact_sha256": "fd4b35063451c3873a6b1b10eeafcd6bb321275797001d68d9f95d15786ef261",
-      "script_len": 3089,
+      "artifact_sha256": "1e6f9b24c2da50a2978d5aa9a1ea99e4add7543a198a7e0b7857c73372eb9fb2",
+      "script_len": 2864,
       "source": "contracts/KpfOrderMatch.sil",
-      "source_sha256": "abb812845a7b1529eaa9a6228672973de893a929fef751332d798a7ea8a2120d"
-    },
-    "KpfOrderMatchHoldingFee": {
-      "artifact": "KpfOrderMatchHoldingFee.json",
-      "artifact_sha256": "8a690dc79eefe60c543491ddc53a998ee2e50d8dcb24302286d04958971d9f57",
-      "script_len": 3248,
-      "source": "contracts/KpfOrderMatchHoldingFee.sil",
-      "source_sha256": "86d827f9b5727c53ef55c1f5fb369a0900f2864a5d91a9bed2d563912e17cdaf"
+      "source_sha256": "f0693579ab0e575d61cc7315bea30b90782d589e04258bb56f5a084e2830bbbc"
     },
     "KpfOrderPlace": {
       "artifact": "KpfOrderPlace.json",
-      "artifact_sha256": "cb778c9c4b3871fc58be62b93b22cde8d6f1a60049fdff5784d2c7b488b2acd6",
-      "script_len": 854,
+      "artifact_sha256": "91f255c61e66f2fc82bd3cc61f0f79cb2f35fb5342770839b0e23729c0d0600a",
+      "script_len": 985,
       "source": "contracts/KpfOrderPlace.sil",
-      "source_sha256": "42f9f50c475a6dee7034d441b5fc393fd56149260b7c5b52019469857b458e0e"
+      "source_sha256": "091c5818ca6a35c091a8de84fa7ab5cc5a3a8e309253a4720054ee37e9d9c3e5"
     }
   },
   "format": "kpf-artifacts/bilateral-1",

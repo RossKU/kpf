@@ -209,7 +209,7 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 /// each, its orders landed at `daa` (both times stamped with it, made even: E).
 fn pos_m(w: &W, long: &Keypair, short: &Keypair, units: i64, margin: i64, daa: u64, n: u32) -> OLive<Bilateral> {
     let t = w.tpl();
-    let lo = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let sh = BilateralOrder { owner: xk(short), direction: 2, ..lo };
     let m = bilateral_match(&t, &lo, lo.value(), &sh, sh.value(), units, P10).expect("the model's match");
     let x = m.position.stamped(match_stamp(daa, daa));
@@ -404,7 +404,7 @@ fn ir14_1_the_counterpartys_late_execution_costs_it_in(w: &W) {
 fn ir14_2_one_ticket_fits_two_positions_of_one_stamp() {
     let w = world();
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let short_b = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let short_c = BilateralOrder { owner: xk(&w.c), direction: 2, ..long };
     let place = |o: &BilateralOrder, who: &Keypair, n: u32, daa: u64| {
@@ -631,14 +631,14 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 }
 
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, margin: i64) -> EitherOrder {
-    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }
+    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
 }
 
 fn place_e(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     find(w, &ok(w, "an order placed", &b), &o.hash(), *o, 6_000)
 }
 

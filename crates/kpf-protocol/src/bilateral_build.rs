@@ -25,7 +25,7 @@ use crate::thin::{leg_bytes, ORACLE_FEE};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
-use crate::bilateral::{anchor_bilateral_hash, both_paid, marks_of, offer_place_refusal, bilateral_match as match_model, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, FeeTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW, fee_leg_bytes, fee_row_judged};
+use crate::bilateral::{anchor_bilateral_hash, both_paid, offer_place_refusal, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW, fee_leg_bytes, fee_row_judged};
 use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
 
 fn iv(v: i64) -> Arg {
@@ -97,9 +97,10 @@ pub fn lib_has_either(scripts: &[LibScript]) -> bool {
     crate::either_artifacts::EITHER.iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
-/// The three twins of a holding fee (docs/DESIGN-SWITCHES.md, B.9's first piece): a library of 92 has them, one of 89
-/// written before them has none.
-pub const FEE_TWINS: [&str; 3] = ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
+/// The two twins of a holding fee a library needs for a fee leg of both margins in the position (docs/DESIGN-SWITCHES.md,
+/// B.9's first piece; its match is `KpfOrderMatch` since one book a market, docs/DESIGN-ONE-BOOK.md): a library of 92
+/// and later has them, one of 89 written before them has none.
+pub const FEE_TWINS: [&str; 2] = ["KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee"];
 
 /// The twin of a merge of a position with a holding fee (B.9, piece 6): a library of 93 has it, one of 92 or 89 written
 /// before it has none.
@@ -136,7 +137,7 @@ pub const EXIT_COPIES: [&str; 3] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", 
 /// spent just before a rest's end gives no match built on it an edge; with two of each, a match of one side behind
 /// takes the copy another match did not, and a match of two sides behind runs two copies of the take (RE-10).
 /// `library copy` writes more.
-pub const RACE_COPIES: [&str; 4] = ["KpfOrderMatchBehind", "KpfResTakeLeg", "KpfOrderMatchBehindFee", "KpfResTakeLegFee"];
+pub const RACE_COPIES: [&str; 2] = ["KpfOrderMatchBehind", "KpfResTakeLeg"];
 
 /// The least each copy of a library of the live forms holds for its genesis to be one transaction a block takes (as
 /// `lib_copy_least`): 7 KAS for the 59 (13 KAS for the 124 of a library written before 8 December 2026:
@@ -218,7 +219,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
         return invalid("the transaction writes outputs under more than one covenant id: not a library's genesis alone");
     }
     let mut seen = std::collections::BTreeSet::new();
-    let (mut cites, mut takes, mut fee_takes) = (0, 0, 0);
+    let (mut cites, mut takes) = (0, 0);
     let said = genesis_fee_pool(tx);
     let fee_pool = said.as_ref().map(fee_pool_spk);
     let mut fee_pools = 0;
@@ -228,7 +229,6 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
                 seen.insert(n);
                 cites += (n == "KpfPriceCite") as usize;
                 takes += (n == "KpfResTakeLeg") as usize;
-                fee_takes += (n == "KpfResTakeLegFee") as usize;
                 if said.as_ref().is_some_and(|of| (o.value as i64) < of.floor) {
                     return invalid(format!("output {i}, a copy of {n}, holds less than the floor the genesis says a sweep leaves in a copy"));
                 }
@@ -283,9 +283,6 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     }
     if !none_of_either && takes < 2 {
         return invalid("the library has one copy of KpfResTakeLeg: a match of two sides behind runs two");
-    }
-    if !none_of_either_fee && fee_takes < 2 {
-        return invalid("the library has one copy of KpfResTakeLegFee: a match of two sides behind on a fee book runs two");
     }
     if cites < 2 {
         return invalid("the library has one copy of KpfPriceCite");
@@ -380,47 +377,35 @@ pub(crate) fn landed_at_or_after(time: i64, object_daa: u64, funds: &[KeyUtxo], 
     }
 }
 
-fn order_args(o: &BilateralOrder) -> Vec<Arg> {
-    vec![bv(o.owner.to_vec()), iv(o.left), iv(o.price), iv(o.margin), iv(o.tip), iv(o.counter_margin), iv(o.margin_cap), iv(o.min_fill), iv(o.expiry)]
-}
-
-/// The fields `KpfOrderPlace` and `KpfOrderCancel` are shown: the terms' hash, the owner, the direction, then the rest.
+/// The fields `KpfOrderCancel` is shown of an order of a side in the position: the terms' hash, the owner, its reserve
+/// (nothing), the direction, then the rest, the fee the last.
 fn order_fields(o: &BilateralOrder) -> Vec<Arg> {
-    let mut v = vec![bv(o.tpl.to_vec()), bv(o.owner.to_vec())];
-    v.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
+    let mut v = vec![bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(vec![0; 32])];
+    v.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
     v
 }
 
-/// `KpfOrderPlace.place`: the owner places `o` through an anchor of a bilateral registry (tag 28: step 2, 1.1). Output 0
-/// the order, holding its margin and its tip (a note's least at the least), output 1 the script, output 2 the anchor
-/// again.
+/// `KpfOrderPlace.place`: the owner places `o`, an order of a side in the position (its reserve nothing, its terms'
+/// hash shown), through an anchor of a bilateral registry (tag 28: step 2, 1.1). Output 0 the order, holding its margin
+/// and its tip (a note's least at the least), output 1 the script, output 2 the anchor again.
 pub fn bilateral_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &BilateralOrder, p: Payer) -> Result<OBuilt> {
     o.check()?;
     if p.funds.is_empty() {
         return invalid("an order needs a funding input");
     }
-    let mut d = ODraft::new(p.rate, FeeMode::Relay);
-    let id = slot_in(&mut d, lib, anchor, &anchor_bilateral_hash(), 1, 0, "bilateral anchor", 0)?;
-    let mut args = head(0);
-    args.extend(order_fields(o));
-    args.push(Arg::Sig(o.owner));
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderPlace", "place", args)?;
-    d.out(o.value() as u64, hash_spk(lib, &o.hash()), Some((0, id)), "bilateral order", None);
-    keep_out(&mut d, script, 1, lid)?;
-    d.out(anchor.value, anchor_bilateral_spk(lib), Some((0, id)), "bilateral anchor", None);
-    d.fund(p.funds, &p.change_to);
-    d.finish()
+    crate::either_build::place_behind_shown(lib, anchor, script, &crate::either::EitherOrder::of_side(o), &o.tpl, p)
 }
 
 /// `KpfOrderMatch.match`: whoever pays matches the long order (input 0) and the short one (input 1) of `tpl` for `n`
-/// units at `x` (`g`, the orders' marks, from their directions); the script is input 2. Under the orders' id: the position,
+/// units at `x`; the script is input 2. The fee is the resting order's, the one whose input landed first (`daa`; the
+/// long at one DAA score), counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3). Under the orders' id: the position,
 /// then what rests of the long order, then
 /// of the short one. A used-up order's owner is paid at its own index (outputs 0 and 1) from `PAY_MIN`; the
 /// outputs of the id fill those places where nobody is paid there, and the copy goes on at output 2. The tips'
 /// shares are in the payer's change.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_match(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<BilateralOrder>, short: &OLive<BilateralOrder>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, BilateralMatched)> {
-    let mut m = match_model(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
+    let mut m = crate::bilateral::bilateral_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?;
     m.position = m.position.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     let b = bilateral_match_as(lib, &tpl.bytes(), long, short, script, n, x, &m, p)?;
     Ok((b, m))
@@ -435,12 +420,9 @@ pub fn bilateral_match_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<BilateralOrde
     slot_in(&mut d, lib, short, &short.s.hash(), 2, 1, "short order", 0)?;
     let who: Vec<u8> = [0i64, 1, 1].iter().flat_map(|w| sm8(*w)).collect();
     let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(tpl.to_vec())];
-    args.extend(order_args(&long.s));
-    args.extend(order_args(&short.s));
-    args.extend([iv(n), iv(x), iv(marks_of(&long.s, &short.s))]);
-    // (A fee book's orders are matched by the twin: the copy given names which.)
-    let name = if script.s == "KpfOrderMatchHoldingFee" { "KpfOrderMatchHoldingFee" } else { "KpfOrderMatch" };
-    let (at, lid) = copy_in(&mut d, lib, script, name, "match", args)?;
+    args.extend([bv(long.s.owner.to_vec()), bv(long.s.numbers()), bv(short.s.owner.to_vec()), bv(short.s.numbers())]);
+    args.extend([iv(n), iv(x)]);
+    let (at, lid) = copy_in(&mut d, lib, script, "KpfOrderMatch", "match", args)?;
     debug_assert_eq!(at, 2);
     // What stands under the id, in its order; then who is paid at the orders' indexes.
     let mut under: std::collections::VecDeque<(u64, ScriptPublicKey, &str)> = std::collections::VecDeque::new();
@@ -1350,20 +1332,10 @@ pub fn offers_of(notes: &[OLive<BilateralOffer>], positions: &[OLive<Bilateral>]
 
 // ================================================================ the holding fee (docs/DESIGN-SWITCHES.md, B.9's first piece)
 //
-// A match of two orders of a fee book (`KpfOrderMatchHoldingFee`), and the answers of a row and of a price of a leg with a
-// holding fee (`KpfBiAnswerRowHoldingFee`, `KpfBiAnswerPriceHoldingFee`, the latter by `bilateral_answer_price`, which
-// takes the twin where the leg carries a fee). Everything else of such a position is its family's builders, as they are.
-
-/// `KpfOrderMatchHoldingFee.match`: as `bilateral_match`, of two orders of the fee book `ft`; the fee is counted from the
-/// later of the two orders' landings (their inputs' DAA, as the script reads them).
-#[allow(clippy::too_many_arguments)]
-pub fn bilateral_match_fee(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<BilateralOrder>, short: &OLive<BilateralOrder>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, BilateralMatched)> {
-    let from = long.daa.max(short.daa) as i64;
-    let mut m = crate::bilateral::bilateral_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
-    m.position = m.position.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
-    let b = bilateral_match_as(lib, &ft.bytes(), long, short, script, n, x, &m, p)?;
-    Ok((b, m))
-}
+// The answers of a row and of a price of a leg with a holding fee (`KpfBiAnswerRowHoldingFee`,
+// `KpfBiAnswerPriceHoldingFee`, the latter by `bilateral_answer_price`, which takes the twin where the leg carries a
+// fee). Its match is `bilateral_match` (one book a market: the resting order's fee, docs/DESIGN-ONE-BOOK.md).
+// Everything else of such a position is its family's builders, as they are.
 
 /// `KpfBiAnswerRowHoldingFee.answer` of the point `at`, the row of a leg with a holding fee, of a disputed statement on `on`
 /// (the position as the statement binds it): the row's chain opened by `prev` and the leg's 129 bytes. The verdict is the

@@ -1,5 +1,5 @@
 //! A holding fee on a bilateral position at the engine (docs/DESIGN-SWITCHES.md, Part B, the bilateral half; B.9's first
-//! piece): `KpfOrderMatchHoldingFee`, `KpfBiAnswerRowHoldingFee` and `KpfBiAnswerPriceHoldingFee` run in the rusty-kaspa
+//! piece): `KpfOrderMatch`, `KpfBiAnswerRowHoldingFee` and `KpfBiAnswerPriceHoldingFee` run in the rusty-kaspa
 //! engine by the builders of `bilateral_build`, against the model of `bilateral` (its tests: `bilateral_fee_model.rs`).
 //! Each check of each twin is taken right and refused a sompi, a DAA or a byte off; a leg of 111 bytes is refused by each
 //! twin and one of 129 by each built script that reads a leg; the built `KpfBiMerge` refuses every position under the
@@ -35,6 +35,33 @@ const DISPUTED: u64 = 6_520;
 const LATE: i64 = 100;
 /// A day of DAA.
 const DAY: i64 = 864_000;
+
+/// A leg's fee `k` on the terms `terms` (one book a market, docs/DESIGN-ONE-BOOK.md: the orders hash the 201 bytes of
+/// the terms and each says its fee, the long `k` and the short `-k`, so that whoever rests `k` is written). What a
+/// fee book was before, kept here as a test's shorthand of the leg's fee.
+#[derive(Clone, Copy, Debug)]
+struct LegFee {
+    terms: BilateralTerms,
+    k: i64,
+}
+
+impl LegFee {
+    fn hash(&self) -> [u8; 32] {
+        self.terms.hash()
+    }
+    fn bytes(&self) -> Vec<u8> {
+        self.terms.bytes()
+    }
+    fn unit_at(&self, x: i64) -> kpf_protocol::error::Result<i64> {
+        unit_fee(x, self.k)
+    }
+}
+
+/// The model's match of two orders with the fee of `ft` (the long `k`, the short `-k`), both landed at `from`.
+#[allow(clippy::too_many_arguments)]
+fn bilateral_match_fee(ft: &LegFee, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i64, n: i64, x: i64, from: i64) -> kpf_protocol::error::Result<BilateralMatched> {
+    bilateral_match_at(&ft.terms, l, lv, s, sv, n, x, [from, from])
+}
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -110,8 +137,8 @@ impl W {
     fn tpl(&self) -> BilateralTerms {
         BilateralTerms { t: terms(), market: self.m1.id(), committee: self.m1.committee_id, scale: SC, price_max: self.m1.p.price_max, dispute_period: 600, bond_bps: 1_000 }
     }
-    fn ft(&self, k: i64) -> FeeTerms {
-        FeeTerms { terms: self.tpl(), k }
+    fn ft(&self, k: i64) -> LegFee {
+        LegFee { terms: self.tpl(), k }
     }
     fn who_of(&self, key: &[u8; 32]) -> &Keypair {
         [&self.a, &self.b, &self.c, &self.f, &self.w].into_iter().find(|k| xk(k) == *key).expect("a key of the world")
@@ -120,14 +147,20 @@ impl W {
     /// `ld` and `sd`.
     #[allow(clippy::too_many_arguments)]
     fn orders(&self, h: [u8; 32], units: i64, x: i64, lm: i64, sm: i64, ld: u64, sd: u64, n: u32) -> (OLive<BilateralOrder>, OLive<BilateralOrder>) {
-        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
         let so = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: sm, ..lo };
         (OLive { s: lo, value: lo.value() as u64, id: Some(self.oid), op: op(n), daa: ld }, OLive { s: so, value: so.value() as u64, id: Some(self.oid), op: op(n + 1), daa: sd })
     }
-    /// The position a match of the book `k` writes: A long `units` at `x`, 20 KAS a side unless said, `from` the later landing.
+    /// Two orders of the fee `ft`: as `orders`, the long saying `k` and the short `-k`.
+    #[allow(clippy::too_many_arguments)]
+    fn fee_orders(&self, ft: &LegFee, units: i64, x: i64, lm: i64, sm: i64, ld: u64, sd: u64, n: u32) -> (OLive<BilateralOrder>, OLive<BilateralOrder>) {
+        let (l, s) = self.orders(ft.hash(), units, x, lm, sm, ld, sd, n);
+        (OLive { s: BilateralOrder { fee: fee_k_of(true, ft.k), ..l.s }, ..l }, OLive { s: BilateralOrder { fee: fee_k_of(false, ft.k), ..s.s }, ..s })
+    }
+    /// The position a match of the fee `k` writes: A long `units` at `x`, 20 KAS a side unless said, `from` the later landing.
     fn fee_pos(&self, k: i64, units: i64, x: i64, from: i64) -> Bilateral {
         let f = self.ft(k);
-        let (l, s) = self.orders(f.hash(), units, x, 20 * KAS, 20 * KAS, 0, 0, 0);
+        let (l, s) = self.fee_orders(&f, units, x, 20 * KAS, 20 * KAS, 0, 0, 0);
         bilateral_match_fee(&f, &l.s, l.value as i64, &s.s, s.value as i64, units * SC, x, from).expect("the model's match").position
     }
     fn live(&self, x: &Bilateral, held: i64, daa: u64, n: u32) -> OLive<Bilateral> {
@@ -299,16 +332,17 @@ fn stamped(m: &BilateralMatched, l: &OLive<BilateralOrder>, s: &OLive<BilateralO
     BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)), ..m.clone() }
 }
 
-/// What a match of the fee book `ft` would write of `l` and `s` whatever the twin refuses: the no-fee model's match of
-/// the same terms, with the leg's fee, `from` and the flag (`n` and `x` as given), the rests of the book's hash.
-fn forged(ft: &FeeTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i64, n: i64, x: i64, fee: i64, from: i64) -> BilateralMatched {
-    let h0 = ft.terms.hash();
-    let mut m = bilateral_match(&ft.terms, &BilateralOrder { tpl: h0, ..*l }, lv, &BilateralOrder { tpl: h0, ..*s }, sv, n, x).expect("the no-fee model of the same orders");
+/// What a match of two orders with the fee of `ft` would write of `l` and `s` whatever the match refuses: the model's
+/// match of the same orders said with no fee, with the leg's fee, `from` and the flag (`n` and `x` as given), the rests
+/// with their own fees.
+#[allow(clippy::too_many_arguments)]
+fn forged(ft: &LegFee, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i64, n: i64, x: i64, fee: i64, from: i64) -> BilateralMatched {
+    let mut m = bilateral_match(&ft.terms, &BilateralOrder { fee: 0, ..*l }, lv, &BilateralOrder { fee: 0, ..*s }, sv, n, x).expect("the no-fee model of the same orders");
     m.position.fees = vec![Some(HoldingFee { fee, from })];
     m.position.count += FEE_FLAG * MARK;
-    for r in [&mut m.long, &mut m.short] {
+    for (r, o0) in [(&mut m.long, l), (&mut m.short, s)] {
         if let BilateralRest::Order(o, _) = r {
-            o.tpl = ft.hash();
+            o.fee = o0.fee;
         }
     }
     m
@@ -327,11 +361,12 @@ fn fee_library_of_94() {
     // (Since 8 December 2026 the library holds nothing of the 171 family: the ten shared scripts a live object reaches,
     // the nineteen and the thirty (59). One written before held the 75 of the default library before the nineteen (124):
     // `bilateral_lib_names_before`, of which the libraries written before are made here.)
-    assert_eq!(bilateral_lib_names().len(), 59, "the ten shared, the nineteen and the thirty of a reserve on either side");
-    assert_eq!(tb::bilateral_lib_names_before().len(), 124, "the 94 and the thirty of a reserve on either side");
-    assert_eq!(&BILATERAL[14..19], ["KpfOrderMatchHoldingFee", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 7 * KAS as u64, "(59 + 12) x 4 x 10^12 / 450,000 is 6.31 KAS: 7 KAS a copy (13 KAS for the 124 written before: (124 + 12) x 4 x 10^12 / 450,000 is 12.09)");
+    // (One book a market, docs/DESIGN-ONE-BOOK.md: the eighteen and the twenty-six, 54; 119 written before.)
+    assert_eq!(bilateral_lib_names().len(), 54, "the ten shared, the eighteen and the twenty-six of a reserve on either side");
+    assert_eq!(tb::bilateral_lib_names_before().len(), 119, "the 93 and the twenty-six of a reserve on either side");
+    assert_eq!(&BILATERAL[14..18], ["KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 54"), w.lib);
+    assert_eq!(bilateral_lib_copy_least(1), 6 * KAS as u64, "(54 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.69 KAS: 6 KAS a copy (7 for the 59 of three books: 6.31)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
     let before = tb::bilateral_lib_names_before();
     for (names, kas, fits) in [(&bilateral_lib_names(), 7u64, true), (&bilateral_lib_names(), 6, true), (&bilateral_lib_names(), 5, false), (&before, 13, true), (&before, 12, true), (&before, 11, true), (&before, 10, false), (&before, 9, false)] {
@@ -354,55 +389,55 @@ fn fee_library_of_94() {
     // (A library written before the two of a mark on either side is read: docs/DESIGN-MARK-LIVE.md, "As built, step 1".)
     let mark = |n: &&str| kpf_protocol::either_artifacts::MARK_BEHIND.contains(n);
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !mark(n)).collect();
-    assert_eq!(names.len(), 122);
-    let (g122, lib122) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 122");
-    assert_eq!(bilateral_lib_check(&ok("a library of 122", &g122, &w.keys).tx).expect("a library of 122 is read"), lib122);
+    assert_eq!(names.len(), 117);
+    let (g122, lib122) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 117");
+    assert_eq!(bilateral_lib_check(&ok("a library of 117", &g122, &w.keys).tx).expect("a library of 117 is read"), lib122);
     // (A library written before the pay of a called reserve on either side is read: the 121 of it still named here; the
     // take's hand-over it also held is retired.)
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
-    assert_eq!(names.len(), 121);
-    let (g121, lib121) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 121");
-    assert_eq!(bilateral_lib_check(&ok("a library of 121", &g121, &w.keys).tx).expect("a library of 121 is read"), lib121);
+    assert_eq!(names.len(), 116);
+    let (g121, lib121) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 116");
+    assert_eq!(bilateral_lib_check(&ok("a library of 116", &g121, &w.keys).tx).expect("a library of 116 is read"), lib121);
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !kpf_protocol::either_artifacts::HAND_OVER_BEHIND.contains(n) && !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
-    assert_eq!(names.len(), 119);
-    let (g119, lib119) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 119");
-    assert_eq!(bilateral_lib_check(&ok("a library of 119", &g119, &w.keys).tx).expect("a library of 119 is read"), lib119);
+    assert_eq!(names.len(), 114);
+    let (g119, lib119) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 114");
+    assert_eq!(bilateral_lib_check(&ok("a library of 114", &g119, &w.keys).tx).expect("a library of 114 is read"), lib119);
     // (A library of 113, written before the six twins of a holding fee on either side, is read.)
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !kpf_protocol::either_artifacts::FEE_TWINS_BEHIND.contains(n) && !kpf_protocol::either_artifacts::HAND_OVER_BEHIND.contains(n) && !kpf_protocol::either_artifacts::CALL_BEHIND.contains(n) && !mark(n)).collect();
-    assert_eq!(names.len(), 113);
-    let (g113, lib113) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 113");
-    assert_eq!(bilateral_lib_check(&ok("a library of 113", &g113, &w.keys).tx).expect("a library of 113 is read"), lib113);
+    assert_eq!(names.len(), 110);
+    let (g113, lib113) = bilateral_lib_genesis_of(&names, 1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 110");
+    assert_eq!(bilateral_lib_check(&ok("a library of 110", &g113, &w.keys).tx).expect("a library of 110 is read"), lib113);
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| !either(n)).collect();
-    assert_eq!(names.len(), 94);
-    let (g94, lib94) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 94");
-    assert_eq!(bilateral_lib_check(&ok("a library of 94", &g94, &w.keys).tx).expect("a library of 94 is read"), lib94);
+    assert_eq!(names.len(), 93);
+    let (g94, lib94) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 (of the 183 form)");
+    assert_eq!(bilateral_lib_check(&ok("a library of 93 (of the 183 form)", &g94, &w.keys).tx).expect("a library of 91 is read"), lib94);
     // A library of 93, written before the net's twin, is still read; one with the net's and not the merge's is not.
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiNetHoldingFee" && !either(n)).collect();
-    assert_eq!(names.len(), 93);
-    let (g93, lib93) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93");
-    assert_eq!(bilateral_lib_check(&ok("a library of 93", &g93, &w.keys).tx).expect("a library of 93 is read"), lib93);
+    assert_eq!(names.len(), 92);
+    let (g93, lib93) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 91");
+    assert_eq!(bilateral_lib_check(&ok("a library of 92", &g93, &w.keys).tx).expect("a library of 93 is read"), lib93);
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee" && !either(n)).collect();
-    let (gx, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without the merge's twin");
+    let (gx, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 92 without the merge's twin");
     assert!(bilateral_lib_check(&ok("a library without the merge's twin", &gx, &w.keys).tx).is_err());
     // A library of 92, written before the merge's twin, is still read.
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiMergeHoldingFee" && *n != "KpfBiNetHoldingFee" && !either(n)).collect();
-    assert_eq!(names.len(), 92);
+    assert_eq!(names.len(), 91);
     let (g92, lib92) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 92");
-    assert_eq!(bilateral_lib_check(&ok("a library of 92", &g92, &w.keys).tx).expect("a library of 92 is read"), lib92);
+    assert_eq!(bilateral_lib_check(&ok("a library of 91", &g92, &w.keys).tx).expect("a library of 92 is read"), lib92);
     // Two of the three twins and not the third: refused.
     let names: Vec<&str> = bilateral_lib_names_before().into_iter().filter(|n| *n != "KpfBiAnswerPriceHoldingFee" && !either(n)).collect();
     let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without one");
     assert!(bilateral_lib_check(&ok("a library of 93 without one", &g91, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[854, 3_089, 1_370, 549, 420, 3_147, 2_894, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the fourteen as they are pinned (KpfBiAnswerPrice 1,599 to 1,686: the one-sided price check, docs/DESIGN-IR-CORRECTIONS.md E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,061 to 3,089, KpfBiState 1,932 to 2,822, KpfBiAnswerWithdraw 2,189 to 2,273, KpfBiAnswerClose 3,298 to 3,307, KpfBiAnswerPrice 1,686 to 1,703, KpfOfferPlaceBilateral 1,789 to 8,241; the corrections of review IR14: KpfBiState 2,822 to 2,804, KpfBiAnswerClose 3,307 to 3,505; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16, docs/DESIGN-PORTS-LIVE.md: KpfBiAnswerWithdraw 2,820 to 2,894)");
-    println!("the five twins' bytes: {:?}", &sizes[14..]);
-    assert_eq!(&sizes[14..], &[3_248, 2_978, 1_704, 2_599, 6_902], "the five twins as pinned (KpfBiAnswerPriceHoldingFee 1,600 to 1,687 by the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatchHoldingFee 3,220 to 3,248, KpfBiAnswerPriceHoldingFee 1,687 to 1,704; the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
+    assert_eq!(&sizes[..14], &[985, 2_864, 1_513, 549, 420, 3_147, 2_894, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the fourteen as they are pinned (KpfBiAnswerPrice 1,599 to 1,686: the one-sided price check, docs/DESIGN-IR-CORRECTIONS.md E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,061 to 3,089, KpfBiState 1,932 to 2,822, KpfBiAnswerWithdraw 2,189 to 2,273, KpfBiAnswerClose 3,298 to 3,307, KpfBiAnswerPrice 1,686 to 1,703, KpfOfferPlaceBilateral 1,789 to 8,241; the corrections of review IR14: KpfBiState 2,822 to 2,804, KpfBiAnswerClose 3,307 to 3,505; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16, docs/DESIGN-PORTS-LIVE.md: KpfBiAnswerWithdraw 2,820 to 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 854 to 985, KpfOrderMatch 3,089 to 2,864, KpfOrderCancel 1,370 to 1,513)");
+    println!("the four twins' bytes: {:?}", &sizes[14..]);
+    assert_eq!(&sizes[14..], &[2_978, 1_704, 2_599, 6_902], "the four twins as pinned (one book a market, docs/DESIGN-ONE-BOOK.md: the match's twin merged into KpfOrderMatch, 3,248 and 3,089 to 2,864; KpfBiAnswerPriceHoldingFee 1,600 to 1,687 by the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatchHoldingFee 3,220 to 3,248, KpfBiAnswerPriceHoldingFee 1,687 to 1,704; the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
     let merge = kpf_protocol::bilateral_artifacts::base("KpfBiMergeHoldingFee").expect("pinned");
     assert_eq!(merge.contracts.values().next().expect("one").entries["merge"].params.len(), 13, "KpfBiMergeHoldingFee.merge: 13 arguments");
     let net = kpf_protocol::bilateral_artifacts::base("KpfBiNetHoldingFee").expect("pinned");
     assert_eq!(net.contracts.values().next().expect("one").entries["net"].params.len(), 15, "KpfBiNetHoldingFee.net: 15 arguments");
     assert_eq!(&code_of("KpfBiNetHoldingFee").expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "KpfBiNetHoldingFee begins as KpfLibCopy asks");
-    for (n, entry, count) in [("KpfOrderMatchHoldingFee", "match", 25), ("KpfBiAnswerRowHoldingFee", "answer", 20), ("KpfBiAnswerPriceHoldingFee", "answer", 22)] {
+    for (n, entry, count) in [("KpfOrderMatch", "match", 10), ("KpfBiAnswerRowHoldingFee", "answer", 20), ("KpfBiAnswerPriceHoldingFee", "answer", 22)] {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");
         assert_eq!(c.entries[entry].params.len(), count, "{n}.{entry}");
@@ -413,13 +448,13 @@ fn fee_library_of_94() {
             silverscript_abi::TypeArtifact::FixedBytes { len } if len == 210 || len == 129 => Some(len),
             _ => None,
         }).collect();
-        assert_eq!(typed, if n == "KpfOrderMatchHoldingFee" { vec![210] } else { vec![129] }, "{n}: its terms or leg typed");
+        assert_eq!(typed, if n == "KpfOrderMatch" { vec![] } else { vec![129] }, "{n}: its leg typed (the match's terms are 201 bytes, the fee each order's)");
     }
 }
 
 // ============================================================================ the match's twin
 
-/// `KpfOrderMatchHoldingFee` takes the model's match of two orders of a fee book, either sign, and refuses each of its new
+/// `KpfOrderMatch` takes the model's match of two orders of a fee book, either sign, and refuses each of its new
 /// rows a sompi, a DAA or a byte off: the clock the earlier landing, the fee a sompi off, the count without the flag, the
 /// leg of 111 bytes, a book of a fee of nothing or above 50 bps, a fee that rounds to nothing, a unit past the eighth; a
 /// template of 201 bytes shown to the twin and one of 210 to `KpfOrderMatch` refused by their types. Its stack and size
@@ -430,10 +465,10 @@ fn fee_match_engine() {
     let mut most = BTreeMap::new();
     for (k, (fee_k, ld, sd)) in [(100i64, 5_000u64, 6_000u64), (-250, 6_200, 6_100), (5_000, 6_000, 6_000), (-5_000, 1, 7), (1, 6_000, 6_300)].into_iter().enumerate() {
         let ft = w.ft(fee_k);
-        let (l, s) = w.orders(ft.hash(), 10, P10, 20 * KAS, 20 * KAS, ld, sd, 100 + 10 * k as u32);
-        let (b, m) = tb::bilateral_match_fee(&w.lib, &ft, &l, &s, &w.script("KpfOrderMatchHoldingFee"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 101 + 10 * k as u32))).expect("a match");
+        let (l, s) = w.fee_orders(&ft, 10, P10, 20 * KAS, 20 * KAS, ld, sd, 100 + 10 * k as u32);
+        let (b, m) = tb::bilateral_match(&w.lib, &ft.terms, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 101 + 10 * k as u32))).expect("a match");
         let sg = ok(&format!("a match of the book {fee_k}"), &b, &w.keys);
-        let d = note(&mut most, "KpfOrderMatchHoldingFee", &sg, 2);
+        let d = note(&mut most, "KpfOrderMatch", &sg, 2);
         if k == 0 {
             println!("a match of a fee book: {} bytes, storage mass {}; stack {d} of 244", sg.mass.size, sg.mass.storage);
         }
@@ -454,34 +489,31 @@ fn fee_match_engine() {
             let at = sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, &x.hash())).expect("the position");
             refused_at(what, &set_spk(&w, &b, at, &y.hash()), &w.keys, 2);
         }
-        // The template's type: 201 bytes shown to the twin.
-        assert!(!patched_ok(&b, &w.keys, 2, &ft.bytes(), &ft.terms.bytes()), "a template of 201 shown to the twin");
-        assert!(patched_ok(&b, &w.keys, 2, &ft.bytes(), &ft.bytes()), "the patch alone changes nothing");
     }
-    // A no-fee match: KpfOrderMatch refuses a template of 210 by its type.
+    // A match of no fee: the same script, the leg of 111 bytes (one book a market).
     let t = w.tpl();
     let (l, s) = w.orders(t.hash(), 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_000, 200);
-    let (b, _) = tb::bilateral_match(&w.lib, &t, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 201))).expect("a match of no fee");
+    let (b, m0) = tb::bilateral_match(&w.lib, &t, &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, w.payer(&w.f, &coin(&w.f, 201))).expect("a match of no fee");
     ok("a match of no fee", &b, &w.keys);
-    assert!(!patched_ok(&b, &w.keys, 2, &t.bytes(), &w.ft(100).bytes()), "a template of 210 shown to KpfOrderMatch");
-    // The book's k: 0 and past 5,000 refused; 5,000 taken (above).
-    for (k, bad) in [(0i64, true), (5_001, true), (-5_001, true)] {
-        let ft = FeeTerms { terms: t, k };
-        let (l, s) = w.orders(ft.hash(), 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_000, 210);
-        assert!(bilateral_match_fee(&ft, &l.s, l.value as i64, &s.s, s.value as i64, 4 * SC, P10, 6_000).is_err());
+    assert!(!m0.position.has_fee() && !m0.position.flagged());
+    // The fee k: 0 writes a leg of no fee (a fee leg forged there refused); past 5,000 refused by the model and the
+    // script (the orders' ranges); 5,000 taken (above).
+    for k in [0i64, 5_001, -5_001] {
+        let ft = LegFee { terms: t, k };
+        let (l, s) = w.fee_orders(&ft, 10, P10, 20 * KAS, 20 * KAS, 6_000, 6_000, 210);
+        assert_eq!(bilateral_match_fee(&ft, &l.s, l.value as i64, &s.s, s.value as i64, 4 * SC, P10, 6_000).is_ok_and(|m| !m.position.has_fee()), k == 0);
         let m = forged(&ft, &l.s, l.value as i64, &s.s, s.value as i64, 4 * SC, P10, if k >= 0 { P10 * k.max(1) / 1_000_000 } else { -(P10 * -k / 1_000_000) }, 6_000);
-        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatchHoldingFee"), 4 * SC, P10, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 211))).expect("built");
-        assert!(bad);
-        refused_at(&format!("a book of k {k}"), &b, &w.keys, 2);
+        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 211))).expect("built");
+        refused_at(&format!("a fee of k {k}"), &b, &w.keys, 2);
     }
     // A fee that rounds to nothing: 199 sompi a unit at 50 bps; at 200 it is a sompi.
     for (x, taken) in [(199i64, false), (200, true)] {
         let ft = w.ft(5_000);
-        let (l, s) = w.orders(ft.hash(), 10, x, 20 * KAS, 20 * KAS, 6_000, 6_000, 220);
+        let (l, s) = w.fee_orders(&ft, 10, x, 20 * KAS, 20 * KAS, 6_000, 6_000, 220);
         let model = bilateral_match_fee(&ft, &l.s, l.value as i64, &s.s, s.value as i64, 4 * SC, x, 6_000);
         assert_eq!(model.is_ok(), taken, "the model at {x}");
         let m = model.unwrap_or_else(|_| forged(&ft, &l.s, l.value as i64, &s.s, s.value as i64, 4 * SC, x, 0, 6_000));
-        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatchHoldingFee"), 4 * SC, x, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 221))).expect("built");
+        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatch"), 4 * SC, x, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 221))).expect("built");
         if taken {
             ok("a sompi a unit a day", &b, &w.keys);
         } else {
@@ -494,14 +526,14 @@ fn fee_match_engine() {
     let eighth = (MARGIN_MAX / pm - 1) / 8;
     assert_eq!(eighth, 17);
     for (units, taken) in [(eighth, true), (eighth + 1, false)] {
-        let ft = FeeTerms { terms: BilateralTerms { price_max: pm, ..w.tpl() }, k: 100 };
+        let ft = LegFee { terms: BilateralTerms { price_max: pm, ..w.tpl() }, k: 100 };
         let n = units * SC + SC - 1;
-        let (l, s) = w.orders(ft.hash(), 1, P10, 1_000 * KAS, 1_000 * KAS, 6_000, 6_000, 230);
+        let (l, s) = w.fee_orders(&ft, 1, P10, 1_000 * KAS, 1_000 * KAS, 6_000, 6_000, 230);
         let (l, s) = (OLive { s: BilateralOrder { left: n, ..l.s }, ..l }, OLive { s: BilateralOrder { left: n, ..s.s }, ..s });
         let model = bilateral_match_fee(&ft, &l.s, l.value as i64, &s.s, s.value as i64, n, P10, 6_000);
         assert_eq!(model.is_ok(), taken, "the model at {units} units");
         let m = model.unwrap_or_else(|_| forged(&ft, &l.s, l.value as i64, &s.s, s.value as i64, n, P10, ft.unit_at(P10).unwrap(), 6_000));
-        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatchHoldingFee"), n, P10, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 231))).expect("built");
+        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatch"), n, P10, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 231))).expect("built");
         if taken {
             ok("the eighth", &b, &w.keys);
         } else {
@@ -520,15 +552,15 @@ fn fee_match_engine() {
         let notional = filled * x;
         let (lm, sm) = (r.range(notional / 10 + KAS, notional + 10 * KAS), r.range(notional / 10 + KAS, notional + 10 * KAS));
         let (ld, sd) = (r.range(0, 9_000) as u64, r.range(0, 9_000) as u64);
-        let (l, s) = w.orders(ft.hash(), units, x, lm * units / filled, sm * units / filled, ld, sd, 300 + 2 * i);
+        let (l, s) = w.fee_orders(&ft, units, x, lm * units / filled, sm * units / filled, ld, sd, 300 + 2 * i);
         let Ok(m) = bilateral_match_fee(&ft, &l.s, l.value as i64, &s.s, s.value as i64, n, x, ld.max(sd) as i64) else { continue };
-        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatchHoldingFee"), n, x, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 400 + i))).expect("built");
+        let b = tb::bilateral_match_as(&w.lib, &ft.bytes(), &l, &s, &w.script("KpfOrderMatch"), n, x, &stamped(&m, &l, &s), w.payer(&w.f, &coin(&w.f, 400 + i))).expect("built");
         let sg = ok(&format!("a random match {i}"), &b, &w.keys);
         if i % 6 == 0 {
-            note(&mut most, "KpfOrderMatchHoldingFee", &sg, 2);
+            note(&mut most, "KpfOrderMatch", &sg, 2);
         }
     }
-    println!("the most stack of these runs, of 244: {most:?}; KpfOrderMatchHoldingFee {} bytes, KpfOrderMatch {}", code_of("KpfOrderMatchHoldingFee").unwrap().len(), code_of("KpfOrderMatch").unwrap().len());
+    println!("the most stack of these runs, of 244: {most:?}; KpfOrderMatchHoldingFee {} bytes, KpfOrderMatch {}", code_of("KpfOrderMatch").unwrap().len(), code_of("KpfOrderMatch").unwrap().len());
 }
 
 // ============================================================================ the row's twin and the price's twin

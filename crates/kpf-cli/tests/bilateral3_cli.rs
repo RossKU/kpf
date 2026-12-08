@@ -196,7 +196,7 @@ fn an_order_apart() {
     let owner_hex = k["publicKey"].as_str().unwrap();
     let owner_bytes: Vec<String> = (0..32).map(|i| u8::from_str_radix(&owner_hex[2 * i..2 * i + 2], 16).unwrap().to_string()).collect();
     assert!(state.contains(&format!("owner: [{}]", owner_bytes.join(", "))), "the order's owner is the apart key: {state}");
-    assert!(state.contains("direction: 11"), "marked by default: {state}");
+    assert!(state.contains("direction: 31"), "marked by default, and facing either (one book a market): {state}");
 }
 
 struct H {
@@ -258,7 +258,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("59 scripts") && out.contains("KpfBiMerge, KpfBiNet"), "{out}");
+        assert!(out.contains("54 scripts") && out.contains("KpfBiMerge, KpfBiNet"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);

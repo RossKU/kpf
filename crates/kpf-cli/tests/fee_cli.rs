@@ -1,9 +1,9 @@
 //! A holding fee on a bilateral position at the command line (docs/DESIGN-SWITCHES.md, B.9's first piece, its commands),
 //! offline, on files (`--funding FILE` in place of the node, the files' `node daa` set as a node would say it). A library of
-//! 93 and a bilateral registry; a committee and its market, whose file names no fee book (1 bp each way by default).
+//! the live forms and a bilateral registry; a committee and its market. One book a market (docs/DESIGN-ONE-BOOK.md).
 //!
-//! A long that pays 1 bp a day and a short that is paid it are of one book, matched by `KpfOrderMatchHoldingFee`, the
-//! fee counted from the later order's landing; a short that pays is of another book and does not match them. `show` and
+//! A long that pays 1 bp a day and a short that is paid it match by `KpfOrderMatch`, the long resting (its fee written),
+//! the fee counted from the later order's landing; a short that pays 1 bp crosses the long too (they sum to 2). `show` and
 //! `book` say the fee by side; a withdrawal counts it to its time and moves the clock by whole ticks; its row is answered
 //! by `KpfBiAnswerRowHoldingFee`; a merge of a position with a fee asks both keys (the merge's twin). `buy` meets a fee line only
 //! within its `--fee-bps`, and says the line it passed over with the flag that takes it.
@@ -22,23 +22,23 @@ fn a_fee_book_from_its_orders_to_a_withdrawal_answered_by_the_twin() {
     let mut h = H::new("story");
     let w = World::new(&mut h);
     let (a, b, c) = (h.key("a"), h.key("b"), h.key("c"));
-    // A long that pays 1 bp a day; a short that is paid it; a short that pays (another book).
+    // A long that pays 1 bp a day; a short that is paid it; a short that pays 1 bp too.
     let place = |h: &mut H, who: &str, dir: &str, fee: &str, anchor: &str, daa: u64| -> (String, String) {
         let (d, out) = h.build(who, &["order", "place", "--direction", dir, "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", anchor, "--registry", &w.registry, "--script", &w.place, "--fee-bps", fee]);
         (h.obj(&d, "bilateral-order", daa), out)
     };
     let (long, out) = place(&mut h, &a, "long", "1", &w.anchors[0], 30_100);
-    assert!(out.contains("HOLDING FEE: you pay 1.00 bp of the entry's notional a day") && out.contains("counted from the later order's landing"), "{out}");
+    assert!(out.contains("HOLDING FEE: you pay 1.00 bp of the match's price a unit a day") && out.contains("counted from the later order's landing"), "{out}");
     assert!(out.contains("a bilateral position with a holding fee is merged by both sides' signatures alone (KpfBiMergeHoldingFee), and netted by KpfBiNetHoldingFee"), "{out}");
     let (short, out) = place(&mut h, &b, "short", "-1", &w.anchors[1], 30_150);
-    assert!(out.contains("HOLDING FEE: you are paid 1.00 bp of the entry's notional a day"), "{out}");
+    assert!(out.contains("HOLDING FEE: you are paid 1.00 bp of the match's price a unit a day"), "{out}");
     let (other, _) = place(&mut h, &c, "short", "1", &w.anchors[2], 30_160);
-    // A book the market does not name is refused unless --force.
-    let err = h.refused(&c, &["order", "place", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[3], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "2"]);
-    assert!(err.contains("the market names no fee book of 2.00 bp"), "{err}");
-    // The short that pays is of another book: no match with the long that pays.
-    let err = h.refused(&c, &["order", "match", "--long", &long, "--short", &other, "--price", "10", "--script", &w.fee_match, "--daa", "30200"]);
-    assert!(err.contains("not have the same terms"), "{err}");
+    // One book: any number within 50 bp is placed (no book a market names), and the short that pays crosses the long
+    // that pays: the long rests, its 1 bp written.
+    let (_, out) = h.build(&c, &["order", "place", "--direction", "short", "--market", &w.market, "--units", "4", "--price", "10", "--margin", "20", "--anchor", &w.anchors[3], "--registry", &w.registry, "--script", &w.place, "--fee-bps", "2"]);
+    assert!(out.contains("your fee number is 2.00 bp a day"), "{out}");
+    let out = h.said_at(&c, 30_200, &["order", "match", "--long", &long, "--short", &other, "--price", "10", "--script", &w.fee_match, "--daa", "30200"]);
+    assert!(out.contains("THE FEE: the long rests") && out.contains("the long pays 1.00 bp"), "{out}");
     // The match by the twin: the fee counted from the later landing (30,150).
     let (d, out) = h.build_at(&c, 30_200, &["order", "match", "--long", &long, "--short", &short, "--price", "10", "--script", &w.fee_match, "--daa", "30200"]);
     assert!(out.contains("a holding fee of 100000 sompi a unit a day") && out.contains("the long (A) pays the short (B)") && out.contains("counted from DAA 30150"), "{out}");
@@ -128,12 +128,12 @@ impl World {
         let market = h.p("market.json");
         h.ok(&["market", "create", "--committee", &genesis, "--feed", &feed, "--out", &market]);
         let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "4"]);
-        assert!(out.contains("59 scripts"), "{out}");
+        assert!(out.contains("54 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let registry = txs[1].clone();
         let anchors = h.objs(&lib, "bilateral-anchor", 30_050);
         let s = |h: &H, n: &str| h.obj(&lib, &format!("script-{n}"), 30_050);
-        World { place: s(h, "KpfOrderPlace"), fee_match: s(h, "KpfOrderMatchHoldingFee"), state: s(h, "KpfBiState"), dispute: s(h, "KpfStmtDisputePoint"), answer_row: s(h, "KpfBiAnswerRowHoldingFee"), apply: s(h, "KpfStmtApply"), market, lib, registry, anchors }
+        World { place: s(h, "KpfOrderPlace"), fee_match: s(h, "KpfOrderMatch"), state: s(h, "KpfBiState"), dispute: s(h, "KpfStmtDisputePoint"), answer_row: s(h, "KpfBiAnswerRowHoldingFee"), apply: s(h, "KpfStmtApply"), market, lib, registry, anchors }
     }
 }
 

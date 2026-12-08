@@ -4,7 +4,7 @@
 //! filled, a new price) waits again; its expiry, where it has one, leaves it takeable 600 DAA more (`OPEN_DAA`); it asks
 //! the other side the maintenance of counter margin and no more (review IR9-1); and the reserve's own output stood
 //! unspent 20 DAA (`QUIET_DAA`, the jam). Its owner cancels it no sooner than 1,200 DAA after it landed (the firm
-//! order, `KpfOrderCancelBehind`; review IR9-1). `KpfResTakeLeg` and `KpfResTakeLegFee` hold it by the lock time; `KpfOrderPlaceBehind` shows
+//! order, `KpfOrderCancel`; review IR9-1). `KpfResTakeLeg` and `KpfResTakeLeg` hold it by the lock time; `KpfOrderPlace` shows
 //! a reserve's order's terms whole.
 //!
 //! Each test runs real transactions through the rusty-kaspa engine by the builders of `either_build`, as
@@ -225,13 +225,13 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 
 /// `o`'s cancel by its owner `who` as the builder builds it (`checked`), or as the scripts are shown it whatever the
 /// builder says (a test's forgery): behind `r`, its firm end in a copy of its book's match beside the first copy of its
-/// book's take (review IR10-1); with no reserve, by `KpfOrderCancelBehind`.
+/// book's take (review IR10-1); with no reserve, by `KpfOrderCancel`.
 fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo], checked: bool) -> kpf_protocol::error::Result<OBuilt> {
     let terms = shown(&o.s.tpl);
-    let (m, t) = eb::book_scripts(&terms);
+    let (m, t) = eb::MATCH_BEHIND;
     let take = w.takes(t).0;
     let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
-    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancel") };
     if checked {
         eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
     } else {
@@ -269,6 +269,7 @@ fn order_of(tpl: &[u8], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -279,12 +280,12 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
 fn placement(w: &W, o: &EitherOrder, n: u32) -> OBuilt {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let f = coin(w.who_of(&o.owner), n);
-    eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(w.who_of(&o.owner), &f)).expect("a placement")
+    eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(w.who_of(&o.owner), &f)).expect("a placement")
 }
 /// `o` placed: it landed at `daa`.
 fn place_at(w: &W, o: &EitherOrder, n: u32, daa: u64) -> OLive<EitherOrder> {
     let sg = ok("an order placed", &placement(w, o, n), &w.keys);
-    w.stack_of("KpfOrderPlaceBehind", &sg);
+    w.stack_of("KpfOrderPlace", &sg);
     find(w, &sg, &o.hash(), *o, daa)
 }
 
@@ -720,7 +721,8 @@ fn x_counter_margin_cap_and_expiry() {
 // ---------------------------------------------------------------- 7. the terms in the clear
 
 /// The order's terms are on chain in the clear: an order behind R placed with its terms' hash alone is refused at the
-/// placement (`KpfOrderPlaceBehind`); with the terms whole (201 bytes) taken, and a fee book's (210 bytes) too. An order
+/// placement (`KpfOrderPlace`); with the terms whole (201 bytes) taken, an order with a fee too (one book a market: its
+/// fee is in its state, its terms the 201 bytes). An order
 /// of a side in the position may still show the hash alone.
 #[test]
 fn x_terms_in_the_clear() {
@@ -729,41 +731,40 @@ fn x_terms_in_the_clear() {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(801), daa: 6_000 };
     let o = order(&w, &w.b, Some(&r), 2, 10 * SC, P10, 0);
     let f = coin(&w.b, 801);
-    let hashed = eb::place_behind_shown(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), &o, &o.tpl, w.payer(&w.b, &f)).unwrap();
+    let hashed = eb::place_behind_shown(&w.lib, &anchor, &w.script("KpfOrderPlace"), &o, &o.tpl, w.payer(&w.b, &f)).unwrap();
     refused("a reserve's order placed with its terms' hash alone", &hashed, &w.keys, 1);
     let whole = placement(&w, &o, 802);
     let sg = ok("a reserve's order placed with its terms whole", &whole, &w.keys);
     let hs = hashed.sign(&w.keys).unwrap();
     println!("a reserve's placement with its terms whole: {} bytes, with the hash alone {} bytes", sg.mass.size, hs.mass.size);
-    assert!(eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), &o, &[0u8; 201], w.payer(&w.b, &f)).is_err(), "the builder refuses terms that are not the order's");
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
-    let fo = order_of(&ft.bytes(), &w.b, Some(&r), 2, 10 * SC, P10, 0);
-    ok("a fee book's order behind R, its 210 bytes", &placement(&w, &fo, 803), &w.keys);
+    assert!(eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), &o, &[0u8; 201], w.payer(&w.b, &f)).is_err(), "the builder refuses terms that are not the order's");
+    let fo = EitherOrder { fee: fee_k_of(false, 5_000), ..order(&w, &w.b, Some(&r), 2, 10 * SC, P10, 0) };
+    ok("an order behind R with a fee, its 201 bytes", &placement(&w, &fo, 803), &w.keys);
     let mine = order(&w, &w.a, None, 1, 10 * SC, P10, 10 * KAS);
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(804), daa: 6_000 };
     let fa = coin(&w.a, 804);
-    ok("a side in the position's order with the hash alone", &eb::place_behind_shown(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), &mine, &mine.tpl, w.payer(&w.a, &fa)).unwrap(), &w.keys);
+    ok("a side in the position's order with the hash alone", &eb::place_behind_shown(&w.lib, &anchor, &w.script("KpfOrderPlace"), &mine, &mine.tpl, w.payer(&w.a, &fa)).unwrap(), &w.keys);
 }
 
 // ---------------------------------------------------------------- 8. a fee order rests too
 
-/// A holding fee's order behind R rests too (`KpfResTakeLegFee`): B behind R pays a fee of the book at 5,000 (R holds
+/// A holding fee's order behind R rests too (`KpfResTakeLeg`): B behind R pays a fee of 5,000 (R holds
 /// thirty days of it); matched one DAA before its rest's end it is refused, at the end taken.
 #[test]
 fn x_fee_order_rests() {
     let w = world();
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+    let k = 5_000;
     let r = open(&w, &w.b, 300 * KAS, 900);
-    let bo = place_at(&w, &order_of(&ft.bytes(), &w.b, Some(&r), 1, 10 * SC, P10, 0), 901, 7_000);
-    let ao = place_at(&w, &order_of(&ft.bytes(), &w.a, None, 2, 10 * SC, P10, 10 * KAS), 902, 6_500);
-    let (t1, _) = w.takes("KpfResTakeLegFee");
+    let bo = place_at(&w, &EitherOrder { fee: fee_k_of(true, k), ..order(&w, &w.b, Some(&r), 1, 10 * SC, P10, 0) }, 901, 7_000);
+    let ao = place_at(&w, &EitherOrder { fee: fee_k_of(false, k), ..order(&w, &w.a, None, 2, 10 * SC, P10, 10 * KAS) }, 902, 6_500);
+    let (t1, _) = w.takes("KpfResTakeLeg");
     let ba = Behind { reserve: &r.r, seed: r.seed, row: 0, take: &t1 };
     let f = coin(&w.f, 903);
-    let (b, _) = eb::match_behind_fee(&w.lib, &ft, &bo, &ao, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
+    let (b, _) = eb::match_behind(&w.lib, &w.tpl(), &bo, &ao, Some(&ba), None, &w.script("KpfOrderMatchBehind"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
     assert_eq!(b.tx.lock_time, 7_600);
-    refused("a fee order a DAA early", &at_lock(&b, 7_599), &w.keys, input_of(&b, "KpfResTakeLegFee"));
+    refused("a fee order a DAA early", &at_lock(&b, 7_599), &w.keys, input_of(&b, "KpfResTakeLeg"));
     let sg = ok("a fee order at its rest's end", &b, &w.keys);
-    w.stack_of("KpfResTakeLegFee", &sg);
+    w.stack_of("KpfResTakeLeg", &sg);
 }
 
 // ---------------------------------------------------------------- 9. a named taker
@@ -857,22 +858,22 @@ fn x_sizes_and_stacks() {
     stack::deepest("a match of two sides behind, its two takes", &e.sg);
     println!("a match of two sides behind, both orders resting: {} bytes, transient mass {}", e.sg.mass.size, e.sg.mass.transient);
     assert!(e.sg.mass.transient < 100_000);
-    let ft = FeeTerms { terms: w.tpl(), k: -5_000 };
+    let k = -5_000;
     let r = open(&w, &w.b, 300 * KAS, 1_210);
-    let bo = place_at(&w, &order_of(&ft.bytes(), &w.b, Some(&r), 2, n, P10, 0), 1_211, 7_000);
-    let ao = place_at(&w, &order_of(&ft.bytes(), &w.a, None, 1, n, P10, 10 * KAS), 1_212, 7_000);
-    let (t1, _) = w.takes("KpfResTakeLegFee");
+    let bo = place_at(&w, &EitherOrder { fee: fee_k_of(false, k), ..order(&w, &w.b, Some(&r), 2, n, P10, 0) }, 1_211, 7_000);
+    let ao = place_at(&w, &EitherOrder { fee: fee_k_of(true, k), ..order(&w, &w.a, None, 1, n, P10, 10 * KAS) }, 1_212, 7_000);
+    let (t1, _) = w.takes("KpfResTakeLeg");
     let bb = Behind { reserve: &r.r, seed: r.seed, row: 0, take: &t1 };
     let f = coin(&w.f, 1_213);
-    let (b, _) = eb::match_behind_fee(&w.lib, &ft, &ao, &bo, None, Some(&bb), &w.script("KpfOrderMatchBehindFee"), n, P10, w.payer(&w.f, &f)).expect("a fee match");
+    let (b, _) = eb::match_behind(&w.lib, &w.tpl(), &ao, &bo, None, Some(&bb), &w.script("KpfOrderMatchBehind"), n, P10, w.payer(&w.f, &f)).expect("a fee match");
     let sg = ok("a fee match", &b, &w.keys);
-    w.stack_of("KpfResTakeLegFee", &sg);
-    w.stack_of("KpfOrderMatchBehindFee", &sg);
-    for name in ["KpfOrderPlaceBehind", "KpfResTakeLeg", "KpfResTakeLegFee", "KpfOrderMatchBehind", "KpfOrderMatchBehindFee"] {
+    w.stack_of("KpfResTakeLeg", &sg);
+    w.stack_of("KpfOrderMatchBehind", &sg);
+    for name in ["KpfOrderPlace", "KpfResTakeLeg", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
-    assert_eq!((eb_len("KpfOrderPlaceBehind"), eb_len("KpfResTakeLeg"), eb_len("KpfResTakeLegFee")), (948, 3_612, 3_765), "the pinned sizes");
-    assert_eq!(eb_len("KpfOrderCancelBehind"), 1_457, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
+    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (985, 3_771, 4_371), "the pinned sizes (one book a market: one take, one match)");
+    assert_eq!(eb_len("KpfOrderCancel"), 1_513, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
     for (name, d) in w.most.borrow().iter() {
