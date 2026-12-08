@@ -23,7 +23,7 @@ fn the_offered_side_at_the_command_line() {
     let mut h = H::new("offer");
     let (funder, a, b, c, d, m0) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"), h.key("d"), h.key("member0"));
     let help = h.ok(&["help"]);
-    for cmd in ["offer place", "offer take", "offer cancel", "offer refund", "book             --form bilateral", "the 75 scripts every library wrote first"] {
+    for cmd in ["offer place", "offer take", "offer cancel", "offer refund", "book             --form bilateral", "the ten shared scripts they use"] {
         assert!(help.contains(cmd), "the help has no {cmd}");
     }
     // The committee: empty, then with a member of 5,000 KAS.
