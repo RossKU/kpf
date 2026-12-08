@@ -244,7 +244,8 @@ pub struct MatchedBehind {
 /// one (1) of `tpl` for `n` units at `x`; the match at input 2; then, for A behind, its reserve and its take, then the
 /// same for B. Under the orders' id, in order: the reserves, the position, the rests. A used-up order's owner is paid
 /// at its index. The fee is the resting order's, the one whose input landed first (`daa`; the long at one DAA score),
-/// counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3).
+/// counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3). The position's birth is of the two orders' outpoints
+/// (docs/DESIGN-LAYOUT-W3.md, 5).
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
     match_behind_adding(lib, tpl, long, short, a, b, script, n, x, 0, 0, p)
@@ -255,7 +256,7 @@ pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrd
 /// that a taker brings (review IR9-3).
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let mut m = either_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?;
+    let mut m = either_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?.born(&long.op, &short.op);
     m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");

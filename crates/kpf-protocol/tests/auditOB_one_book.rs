@@ -200,8 +200,15 @@ fn match183(w: &W, l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, dl: u64, ds: 
     tb::bilateral_match(&w.lib, &w.tpl(), &side(l, dl), &side(s, ds), &w.script("KpfOrderMatch"), n, x, w.payer(&w.f, &f))
 }
 
-/// The same with what is written as given (a test's forgery).
+/// The same with what is written as given (a test's forgery), born of the two orders shown (docs/DESIGN-LAYOUT-W3.md, 5:
+/// a forgery of one match's position shown other orders is refused for what it forges, not for its birth).
 fn match183_as(w: &W, l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, dl: u64, ds: u64, n: i64, x: i64, m: &BilateralMatched, k: u32) -> OBuilt {
+    match183_as_kept(w, l, s, dl, ds, n, x, &m.clone().born(&l.op, &s.op), k)
+}
+
+/// The same with the birth as given (a forgery of the birth).
+#[allow(clippy::too_many_arguments)]
+fn match183_as_kept(w: &W, l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, dl: u64, ds: u64, n: i64, x: i64, m: &BilateralMatched, k: u32) -> OBuilt {
     let f = coin(&w.f, k);
     tb::bilateral_match_as(&w.lib, &w.tpl().bytes(), &side(l, dl), &side(s, ds), &w.script("KpfOrderMatch"), n, x, m, w.payer(&w.f, &f)).expect("built")
 }
@@ -216,9 +223,16 @@ fn match249(w: &W, l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, a: Option<&Op
     eb::match_behind(&w.lib, &w.tpl(), l, s, ba.as_ref(), bb.as_ref(), &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f))
 }
 
-/// The same with the position, the takes and the fee written as given (a test's forgery).
+/// The same with the position, the takes and the fee written as given (a test's forgery), born of the two orders shown
+/// (docs/DESIGN-LAYOUT-W3.md, 5).
 #[allow(clippy::too_many_arguments)]
 fn match249_as(w: &W, l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, n: i64, x: i64, m: &EitherMatched, ra: Option<&Reserve>, rb: Option<&Reserve>, fee: Option<(i64, i64)>, k: u32) -> OBuilt {
+    match249_as_kept(w, l, s, a, b, n, x, &m.clone().born(&l.op, &s.op), ra, rb, fee, k)
+}
+
+/// The same with the birth as given (a forgery of the birth).
+#[allow(clippy::too_many_arguments)]
+fn match249_as_kept(w: &W, l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, n: i64, x: i64, m: &EitherMatched, ra: Option<&Reserve>, rb: Option<&Reserve>, fee: Option<(i64, i64)>, k: u32) -> OBuilt {
     let (t1, t2) = w.takes();
     let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
     let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
@@ -440,9 +454,9 @@ fn ob_6_a_zero_fee_writes_a_position_of_no_fee() {
     refused("a fee that rounds to nothing written as no fee", &match183_as(&w, &l, &s, 6_100, 6_000, n, tiny, &m0, 103), &w.keys);
 }
 
-/// Every line of each match a sompi off: the margins, the counter margins, the prices promised, the fee, its clock,
-/// the count, each side's time, the rests' fields (the fee among them) and the position's value, in `KpfOrderMatch`;
-/// the fee, its clock and the count in `KpfOrderMatchBehind` and its take.
+/// Every line of each match a sompi off: the margins, the counter margins, the birth (a byte off at either end), the
+/// fee, its clock, the count, each side's time, the rests' fields (the fee among them) and the position's value, in
+/// `KpfOrderMatch`; the fee, its clock, the count and the birth in `KpfOrderMatchBehind` and its take.
 #[test]
 fn ob_7_every_line_a_sompi_off_refused() {
     let w = world();
@@ -458,8 +472,8 @@ fn ob_7_every_line_a_sompi_off_refused() {
         ("B's margin", Box::new(|x: &mut BilateralMatched| x.position.b_margin -= 1)),
         ("A's counter margin", Box::new(|x: &mut BilateralMatched| x.position.a_counter_margin += 1)),
         ("B's counter margin", Box::new(|x: &mut BilateralMatched| x.position.b_counter_margin -= 1)),
-        ("A's price promised", Box::new(|x: &mut BilateralMatched| x.position.a_price += 1)),
-        ("B's price promised", Box::new(|x: &mut BilateralMatched| x.position.b_price -= 1)),
+        ("the birth's first byte", Box::new(|x: &mut BilateralMatched| x.position.birth[0] ^= 1)),
+        ("the birth's last byte", Box::new(|x: &mut BilateralMatched| x.position.birth[15] ^= 1)),
         ("the fee a unit", Box::new(move |x: &mut BilateralMatched| x.position.fees = vec![Some(HoldingFee { fee: f.fee + 1, from: f.from })])),
         ("the fee's clock", Box::new(move |x: &mut BilateralMatched| x.position.fees = vec![Some(HoldingFee { fee: f.fee, from: f.from - 1 })])),
         ("the count", Box::new(|x: &mut BilateralMatched| x.position.count += 1)),
@@ -471,7 +485,7 @@ fn ob_7_every_line_a_sompi_off_refused() {
     for (what, g) in &off {
         let mut x = m.clone();
         g(&mut x);
-        refused(&format!("KpfOrderMatch, {what} a sompi off"), &match183_as(&w, &l, &s, 6_000, 6_101, n, P10, &x, 114), &w.keys);
+        refused(&format!("KpfOrderMatch, {what} a sompi off"), &match183_as_kept(&w, &l, &s, 6_000, 6_101, n, P10, &x, 114), &w.keys);
     }
     // (KpfOrderMatchBehind and its take: the reserve's long rests paying 1 bp.)
     let r = open(&w, &w.c, 300 * KAS, 115);
@@ -487,6 +501,13 @@ fn ob_7_every_line_a_sompi_off_refused() {
         x.position.x.count += count;
         let ra = take_fee(&r.r.s, SIDE_A, &leg, Some(&fee), 0).expect("the take of the forgery");
         refused(&format!("KpfOrderMatchBehind, {what} a sompi off"), &match249_as(&w, &rl, &s, Some(&r), None, n, P10, &x, Some(&ra), None, Some((fee.fee, fee.from)), 119), &w.keys);
+    }
+    // (The birth a byte off: the take is shown the moving part the match writes, so both refuse it.)
+    for k in [0usize, 15] {
+        let mut x = mb.m.clone();
+        x.position.x.birth[k] ^= 1;
+        let ra = take_fee(&r.r.s, SIDE_A, &leg, Some(&f), 0).expect("the take");
+        refused(&format!("KpfOrderMatchBehind, the birth's byte {k} off"), &match249_as_kept(&w, &rl, &s, Some(&r), None, n, P10, &x, Some(&ra), None, Some((f.fee, f.from)), 121), &w.keys);
     }
     // (The take shown a fee of nothing where the match writes one, and the reverse.)
     let ra0 = take(&r.r.s, SIDE_A, &leg, 0).expect("a take of no fee");
@@ -576,7 +597,9 @@ fn ob_9_the_fee_bound_of_500_bp_a_day_and_one_past_it() {
 fn ob_8_sizes_and_stacks() {
     let w = world();
     let len = |n: &str| tb::code_of(n).map(|c| c.len()).unwrap_or(0);
-    let sizes = [("KpfOrderPlace", 1_000), ("KpfOrderCancel", 1_603), ("KpfOrderMatch", 3_029), ("KpfOrderMatchBehind", 4_530), ("KpfResTakeLeg", 3_771)];
+    // (Build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderMatch 3,029 to 2,973, KpfOrderMatchBehind 4,530 to 4,541, the birth of the
+    // two orders' outpoints in place of the prices promised and of the sentinels.)
+    let sizes = [("KpfOrderPlace", 1_000), ("KpfOrderCancel", 1_603), ("KpfOrderMatch", 2_973), ("KpfOrderMatchBehind", 4_541), ("KpfResTakeLeg", 3_771)];
     for (n, b) in sizes {
         assert_eq!(len(n), b, "{n}'s bytes");
     }
@@ -625,8 +648,10 @@ fn ob_8_sizes_and_stacks() {
     // (Pinned as measured: the ten of three books asked 71 (KpfOrderPlaceBehind), 119 (KpfOrderMatch, 25 arguments),
     // 129 (KpfOrderMatchBehind) and 167 and 174 (the two takes). The corrections of review IR20 (the first landing, the
     // price at the resting order's limit): KpfOrderCancel 83 to 87, KpfOrderMatch 91 to 93, KpfOrderMatchBehind 115 to
-    // 117, KpfOrderPlace 74 to 76; the take 166 on these paths, 169 where it reads other rows: auditIR20_one_book.)
-    let pinned = [("KpfOrderCancel", 87), ("KpfOrderMatch", 93), ("KpfOrderMatchBehind", 117), ("KpfOrderPlace", 76), ("KpfResTakeLeg", 166)];
+    // 117, KpfOrderPlace 74 to 76; the take 166 on these paths, 169 where it reads other rows: auditIR20_one_book. Build
+    // BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderMatch 93 to 88 and KpfOrderMatchBehind 117 to 114, the birth in place of
+    // the prices promised and of the sentinels.)
+    let pinned = [("KpfOrderCancel", 87), ("KpfOrderMatch", 88), ("KpfOrderMatchBehind", 114), ("KpfOrderPlace", 76), ("KpfResTakeLeg", 166)];
     for (n, d) in pinned {
         assert_eq!(most.get(n).copied(), Some(d), "{n}'s deepest stack");
     }

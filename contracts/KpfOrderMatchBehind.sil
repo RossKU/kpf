@@ -16,7 +16,10 @@ pragma silverscript ^0.1.0;
 // another, the leg of 129 bytes (its fee a unit a day, the price times the fee
 // over a million rounded down and never nothing, counted from the later of the
 // two orders' own landings), on a market whose limit is PRICE_CAP or below,
-// and the count carries the flag 2 MARK.
+// and the count carries the flag 2 MARK. The position is born of the two
+// orders it spends, as KpfOrderMatch writes it: its birth, at 138 to 156 of
+// its moving part, is the first 16 bytes of the hash of their two outpoints
+// (docs/DESIGN-LAYOUT-W3.md, 5).
 // This copy and each take's stood QUIET unspent, as the reserve did: whoever
 // spends a copy just before the rest ends, and builds its own match on the
 // copy written again, waits QUIET with every other taker, who sees that spend
@@ -521,10 +524,11 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         // The position. It is the output of the id after the reserves, with
         // one leg, A long n at x, with its fee and clock where it has a fee,
         // and the two ids after the 183 bytes of a bilateral position. It holds
-        // the margins and a least a side behind. Nothing is promised in it. Its
-        // count is one leg, the mark where both orders carry it, the flag of a
-        // holding fee where it has one, and each side's switch of what it
-        // faces. An order rests where it has units left.
+        // the margins and a least a side behind. Its birth is of the two
+        // orders' outpoints, as KpfOrderMatch writes it. Its count is one leg,
+        // the mark where both orders carry it, the flag of a holding fee where
+        // it has one, and each side's switch of what it faces. An order rests
+        // where it has units left.
         int lr = 0;
         if (ll - n > 0) { lr = 1; }
         int sr = 0;
@@ -559,7 +563,11 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
                 flag = FEE_FLAG;
             }
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(lg)));
-            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + MARK * (flag + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(ts) + i9(ts) + p33(lsid) + p33(ssid);
+            // The birth: the first 16 bytes of the hash of the two orders'
+            // outpoints, the long's first, each its id and its index in 8
+            // bytes, written as two numbers with their pushes.
+            byte[] bh = byte[](blake2b(byte[](OpOutpointTxId(j1)) + byte[](OpOutpointIndex(j1) as byte[8]) + byte[](OpOutpointTxId(j2)) + byte[](OpOutpointIndex(j2) as byte[8])));
+            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + byte[](0x08) + bh.slice(0, 8) + byte[](0x08) + bh.slice(8, 16) + i9(1 + MARK * (flag + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(ts) + i9(ts) + p33(lsid) + p33(ssid);
             require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + mv), slotLen));
             require(tx.outputs[ao].value >= am + bm + BEHIND_LEAST * nb);
         }

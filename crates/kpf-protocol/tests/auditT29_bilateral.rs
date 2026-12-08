@@ -445,7 +445,7 @@ fn t29_unwatched_false_statements() {
     let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, ftk.amount, &ftk.rows).expect("taken");
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()), "this position and nothing else");
     // (B's time raised by A's applied withdrawal: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
-    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.a_price, after.b_price), (10 * KAS, x.a_key, x.b_key, raised_time(x.b_cooldown, T0), x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price));
+    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.birth), (10 * KAS, x.a_key, x.b_key, raised_time(x.b_cooldown, T0), x.a_counter_margin, x.b_counter_margin, x.birth));
     assert_eq!(paid_to(&sg, &x.a_key) - st.bond, ftk.amount, "10 KAS of B's moved to A by the price, and taken out");
     // Kind 4 by A, kind 3 by B (on A, who stands well above its maintenance).
     let (st, tk) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, p, 0, &[(x.a_key, held)], T0, held, x.a_key);
@@ -1240,7 +1240,7 @@ fn t29_random_pass() {
             // (Since several legs the time written keeps the parity of the side's: docs/DESIGN-STEP2-LEGS.md, L1.)
             let w2 = mine.1.max(landed as i64 + 100);
             assert_eq!(mine.0, w2 + (w2 - mine.1) % 2, "case {i}: the side's time written");
-            assert_eq!((next.a_counter_margin, next.b_counter_margin, next.a_price, next.b_price, theirs.0, next.cooldown, next.a_margin, next.b_margin), (x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price, theirs.1, x.cooldown, x.a_margin, x.b_margin));
+            assert_eq!((next.a_counter_margin, next.b_counter_margin, next.birth, theirs.0, next.cooldown, next.a_margin, next.b_margin), (x.a_counter_margin, x.b_counter_margin, x.birth, theirs.1, x.cooldown, x.a_margin, x.b_margin));
         } else {
             refused += 1;
         }

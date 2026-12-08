@@ -885,7 +885,7 @@ fn offer_stayer_unchanged() {
     let o = offer_a(&x, KAS, 0);
     for delta in [0, KAS, 7 * KAS] {
         let (next, _) = x.taken(&o, xk(&w.n), delta, 6_000, 6_200, x.pot(), 5 * KAS).expect("taken");
-        assert_eq!((next.b_key, next.b_margin, next.b_counter_margin, next.a_counter_margin, next.b_price, next.a_price, next.b_cooldown), (x.b_key, x.b_margin, x.b_counter_margin, x.a_counter_margin, x.b_price, x.a_price, x.b_cooldown));
+        assert_eq!((next.b_key, next.b_margin, next.b_counter_margin, next.a_counter_margin, next.birth, next.b_cooldown), (x.b_key, x.b_margin, x.b_counter_margin, x.a_counter_margin, x.birth, x.b_cooldown));
         for _ in 0..2_000 / 3 + 1 {
             let p = [r.range(1, 3 * P10)];
             let (before, after) = (due_at(&x, SIDE_B, &p), due_at(&next, SIDE_B, &p));

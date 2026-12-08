@@ -417,14 +417,15 @@ pub fn bilateral_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &
 
 /// `KpfOrderMatch.match`: whoever pays matches the long order (input 0) and the short one (input 1) of `tpl` for `n`
 /// units at `x`; the script is input 2. The fee is the resting order's, the one whose input landed first (`daa`; the
-/// long at one DAA score), counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3). Under the orders' id: the position,
+/// long at one DAA score), counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3); the position's birth is of the two
+/// orders' outpoints (docs/DESIGN-LAYOUT-W3.md, 5). Under the orders' id: the position,
 /// then what rests of the long order, then
 /// of the short one. A used-up order's owner is paid at its own index (outputs 0 and 1) from `PAY_MIN`; the
 /// outputs of the id fill those places where nobody is paid there, and the copy goes on at output 2. The tips'
 /// shares are in the payer's change.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_match(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<BilateralOrder>, short: &OLive<BilateralOrder>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, BilateralMatched)> {
-    let mut m = crate::bilateral::bilateral_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?;
+    let mut m = crate::bilateral::bilateral_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?.born(&long.op, &short.op);
     m.position = m.position.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     let b = bilateral_match_as(lib, &tpl.bytes(), long, short, script, n, x, &m, p)?;
     Ok((b, m))

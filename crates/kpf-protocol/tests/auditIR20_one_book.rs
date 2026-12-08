@@ -209,11 +209,13 @@ fn m183(w: &W, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: 
 fn m183_in(w: &W, tpl: &BilateralTerms, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: i64, f: &[KeyUtxo]) -> kpf_protocol::error::Result<(OBuilt, BilateralMatched)> {
     tb::bilateral_match(&w.lib, tpl, l, s, &w.script("KpfOrderMatch"), n, x, w.payer(&w.f, f))
 }
-/// The same with what is written as given (a forgery).
+/// The same with what is written as given (a forgery), born of the two orders shown (docs/DESIGN-LAYOUT-W3.md, 5), so that
+/// a forgery is refused for what it forges, not for its birth.
 #[allow(clippy::too_many_arguments)]
 fn m183_as(w: &W, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: i64, m: &BilateralMatched, k: u32) -> OBuilt {
     let f = coin(&w.f, k);
-    tb::bilateral_match_as(&w.lib, &w.tpl().bytes(), l, s, &w.script("KpfOrderMatch"), n, x, m, w.payer(&w.f, &f)).expect("built")
+    let m = m.clone().born(&l.op, &s.op);
+    tb::bilateral_match_as(&w.lib, &w.tpl().bytes(), l, s, &w.script("KpfOrderMatch"), n, x, &m, w.payer(&w.f, &f)).expect("built")
 }
 /// What rests of an order after a match, found among the match's outputs, landed at `daa` (the match's DAA score).
 fn rest_of(w: &W, sg: &OSigned, r: &BilateralRest, daa: u64) -> OLive<BilateralOrder> {
@@ -445,6 +447,7 @@ fn ir20_5_a_fee_leg_is_written_only_within_price_cap() {
     let mut forged = m0.clone();
     forged.position.fees = vec![Some(HoldingFee { fee: MARGIN_MAX / 200, from: 6_100 })];
     forged.position.count += FEE_FLAG * MARK;
+    forged.position.birth = match_birth(&l.op, &s.op);
     let f = coin(&w.f, 67);
     let b = tb::bilateral_match_as(&w.lib, &tpl.bytes(), &side(&l, 6_000), &side(&s, 6_100), &w.script("KpfOrderMatch"), n, MARGIN_MAX, &forged, w.payer(&w.f, &f)).expect("built");
     refused("a fee leg of MARGIN_MAX / 200 a unit above PRICE_CAP", &b, &w.keys);
@@ -541,9 +544,9 @@ fn ir20_checked_stacks_on_deeper_paths() {
         println!("checked: the take's deepest stack, {what}: {d}");
     }
     // (Pinned, of 244: no other row read 166; one, two or three other rows read 169, with a fee the reserve pays too; both
-    // sides behind 166. The match of a side behind 117 at its deepest here.)
+    // sides behind 166. The match of a side behind 117 at its deepest here; 114 since build BIRTH, docs/DESIGN-LAYOUT-W3.md.)
     assert_eq!(paths.iter().map(|p| p.1).collect::<Vec<_>>(), vec![166, 169, 169, 169, 166], "the take's stack on each path");
-    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(117));
+    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(114));
     let most = w.most.borrow().clone();
     println!("checked: the deepest stacks over these paths, of 244: {most:?}; the take reading three other rows {deep}");
     for (name, d) in &most {

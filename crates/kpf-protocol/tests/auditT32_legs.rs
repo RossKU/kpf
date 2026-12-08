@@ -274,8 +274,9 @@ fn script_merge(x1: &OLive<Bilateral>, x2: &OLive<Bilateral>) -> Option<Bilatera
         cooldown: will,
         a_counter_margin: a.a_counter_margin.checked_add(o.a_counter_margin)?,
         b_counter_margin: a.b_counter_margin.checked_add(o.b_counter_margin)?,
-        a_price: 0,
-        b_price: MARGIN_MAX,
+        // (The birth: the first 16 bytes of blake2b of the two positions' bytes 138..156, the first's then the
+        // second's as it stands, not turned: docs/DESIGN-LAYOUT-W3.md, 5.)
+        birth: kpf_protocol::committee::blake2b(&[&a.moving()[138..156], &b.moving()[138..156]].concat())[..16].try_into().ok()?,
         count: (a.count % MARK) + (b.count % MARK) + MARK * (a.count / MARK),
         a_cooldown: later(a.a_cooldown, o.a_cooldown),
         b_cooldown: later(a.b_cooldown, o.b_cooldown),
@@ -342,43 +343,16 @@ fn script_net(x: &Bilateral, landed: i64, ia: usize, ib: usize, ep: i64) -> Opti
         ca = cut(ca);
         cb = cut(cb);
     }
-    let (mut pa, mut pb) = (x.a_price, x.b_price);
-    if after.len() == 1 {
-        // (Since T32-4: a cover of whole units past the limit is the limit and one, with no product; a remainder whose
-        // product with the scale passes 64 bits promises nothing, A's 0 and B's MARGIN_MAX.)
-        let l = after[0];
-        let z = l.size;
-        if l.scale == 0 || z == 0 {
-            return None;
-        }
-        let (top, big) = (l.price_max / l.scale, i64::MAX / l.scale);
-        let past = l.price_max.checked_add(1)?;
-        let mut none = false;
-        let mut cover = |c: i64| -> Option<i64> {
-            if c / z > top {
-                return Some(past);
-            }
-            if c % z > big {
-                none = true;
-                return Some(past);
-            }
-            (c / z).checked_mul(l.scale)?.checked_add((c % z) * l.scale / z)
-        };
-        let (mut da, mut db) = (cover(ca)?, cover(cb)?);
-        if l.dir == 2 {
-            da = -da;
-            db = -db;
-        }
-        pa = l.entry.checked_add(da)?.clamp(0, l.price_max);
-        pb = l.entry.checked_sub(db)?.clamp(0, l.price_max);
-        if none {
-            (pa, pb) = (0, MARGIN_MAX);
-        }
-    }
-    Some(BilateralNet::Goes(Bilateral { count: after.len() as i64 + MARK * (x.count / MARK), legs: after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, ..x.clone() }))
+    // (The birth: the bytes 138..156 carried, docs/DESIGN-LAYOUT-W3.md, 5.)
+    Some(BilateralNet::Goes(Bilateral { count: after.len() as i64 + MARK * (x.count / MARK), legs: after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, ..x.clone() }))
 }
 
 // ============================================================================ random positions of this review
+
+/// A birth of two numbers drawn (two draws, as the prices promised were drawn before the birth retired them).
+fn drawn_birth(a: i64, b: i64) -> Birth {
+    [sm8(a), sm8(b)].concat().try_into().expect("16")
+}
 
 /// A leg of the market `m` (its head), `dir`, `size` base units at `entry`.
 fn leg(w: &W, m: &CMarket, size: i64, dir: i64, entry: i64) -> XLeg {
@@ -414,8 +388,7 @@ fn hand_pos(w: &W, r: &mut Rng, ka: &Keypair, kb: &Keypair, n: usize, marked: bo
         b_margin: bm,
         a_counter_margin: r.range(0, 15 * KAS),
         b_counter_margin: r.range(0, 15 * KAS),
-        a_price: r.pick(&[0, P10]),
-        b_price: r.pick(&[MARGIN_MAX, P10]),
+        birth: drawn_birth(r.pick(&[0, P10]), r.pick(&[MARGIN_MAX, P10])),
         cooldown: r.pick(&[0, 0, 6_100, 6_300]),
         a_cooldown: tm(r),
         b_cooldown: tm(r),
@@ -593,7 +566,7 @@ fn t32_merge_signatures() {
         }
     }
     // A net of a position A stated on: the same.
-    let xn = Bilateral { a_cooldown: 7_001, legs: vec![leg(&w, &w.m1, 3 * SC, LONG, P10), leg(&w, &w.m1, SC, SHORT, P10 * 11 / 10)], count: 2, a_price: 0, b_price: MARGIN_MAX, ..w.ab(10, P10, false) };
+    let xn = Bilateral { a_cooldown: 7_001, legs: vec![leg(&w, &w.m1, 3 * SC, LONG, P10), leg(&w, &w.m1, SC, SHORT, P10 * 11 / 10)], count: 2, ..w.ab(10, P10, false) };
     let (nb, _) = w.net(&w.at(&xn, 40_009), 0, 1, 0, true, 40_010, 6_400).expect("netted by both");
     let sn = ok("netted by both", &nb, &w.keys);
     for ty in kinds {
@@ -691,8 +664,6 @@ fn t32_net_random() {
             b_margin: if r.one_in(5) { r.range(0, 3 * KAS) } else { r.range(NOTE_MIN, 200 * KAS) },
             a_counter_margin: r.range(0, 60 * KAS),
             b_counter_margin: r.range(0, 60 * KAS),
-            a_price: 0,
-            b_price: MARGIN_MAX,
             cooldown: r.pick(&[0, 0, 6_300]),
             a_cooldown: if r.one_in(5) { r.pick(&[2, 6_001, 7_001, 6_100]) } else { 0 },
             b_cooldown: if r.one_in(5) { r.pick(&[2, 6_001, 7_001, 6_100]) } else { 0 },
@@ -884,12 +855,13 @@ fn t32_l2_bond_after_net() {
 /// Item 2, the builder's hazard `net_promise_overflow` reached by real fills at the testnet's scale (10^8, an order
 /// of 20 units at the most): A buys 20 units at 19 KAS 49 times from B, each fill merged into the position and merged
 /// (nobody signs). At the 49th merge, which leaves one leg of 980 units with a counter margin of 931 KAS, the prices promised
-/// would pass 64 bits (T32-4: the merge was refused, by nobody and by both). Turned round: it is taken by both ways at
-/// the engine, nothing promised (A's 0 and B's MARGIN_MAX, the sentinel of several legs), as the script's arithmetic
-/// read again says, and the tool's loop (`nets_of`) goes on to it. On the one leg left a withdrawal, a close alone and a step
-/// are stated and answered right; it is added to, handed on and closed by both.
+/// would have passed 64 bits (T32-4). With the prices promised retired for the birth (docs/DESIGN-LAYOUT-W3.md, 5), no
+/// merge or net computes a price: each merge's birth is the hash of the two, each net carries it, and the 49th is taken
+/// both ways at the engine, as the script's arithmetic read again says; the tool's loop (`nets_of`) goes on to it. On the
+/// one leg left a withdrawal, a close alone and a step are stated and answered right; it is added to, handed on and closed
+/// by both.
 #[test]
-fn t32_promise_overflow_reach() {
+fn t32_fills_merged_carry_births() {
     let w = world();
     let px = 19 * KAS;
     let fill = || w.matched_n(&w.m1, &w.a, &w.b, 20 * SC, px, 40 * KAS, 40 * KAS, false);
@@ -899,16 +871,18 @@ fn t32_promise_overflow_reach() {
     while k < 52 {
         let g = Bilateral::merge(&Shown { x: &acc, held: acc.pot(), landed: 6_000 }, &Shown { x: &fill(), held: fill().pot(), landed: 6_000 }, 1_000_000, false).expect("gathered");
         k += 1;
+        assert_eq!(g.birth, merge_birth(&acc.birth, &fill().birth), "fill {k}: the births hashed");
         let ep = g.net_entry(0, 1).expect("an entry");
         let Ok(BilateralNet::Goes(y)) = g.net(g.pot(), 0, 1, ep, 6_000, 1_000_000, false) else { panic!("the merge of fill {k} taken") };
-        if (y.a_price, y.b_price) == (0, MARGIN_MAX) && first.is_none() {
-            println!("T32-4: the merge of fill {k} promises nothing: the leg {} units, worth {} KAS, the counter margins {} KAS", y.legs[0].size / SC, kas(worth(y.legs[0].size, px, SC)), kas(y.a_counter_margin));
+        assert_eq!(y.birth, g.birth, "fill {k}: the net carries the merge's birth");
+        if k == 49 {
+            println!("T32-4 retired: the merge of fill {k}, the leg {} units, worth {} KAS, the counter margins {} KAS, carries its birth", y.legs[0].size / SC, kas(worth(y.legs[0].size, px, SC)), kas(y.a_counter_margin));
             first = Some((k, Bilateral { cooldown: 0, ..g.clone() }));
         }
         acc = Bilateral { cooldown: 0, ..y };
     }
-    let (k0, stuck) = first.expect("a merge whose promise would pass 64 bits");
-    assert_eq!(k0, 49, "the 49th fill's merge is the first that promises nothing");
+    let (k0, stuck) = first.expect("the 49th fill's merge");
+    assert_eq!(k0, 49);
     let lx = w.at(&stuck, 62_000);
     let ep = stuck.net_entry(0, 1).expect("an entry");
     for both in [false, true] {
@@ -919,20 +893,20 @@ fn t32_promise_overflow_reach() {
     }
     assert_eq!(tb::nets_of(&lx, &stuck.a_key).map(|n| (n.0, n.1, n.3)), Some((0, 1, By::Nobody)), "the tool's loop goes on to it");
     let Ok(BilateralNet::Goes(one)) = stuck.net(lx.value as i64, 0, 1, ep, 6_000, 6_400, false) else { panic!("taken") };
-    assert_eq!((one.legs.len(), one.a_price, one.b_price), (1, 0, MARGIN_MAX));
+    assert_eq!((one.legs.len(), one.birth), (1, stuck.birth), "one leg, the merge's birth carried");
     // What else it does.
     let lo = w.at(&one, 62_005);
     let p = [px * 101 / 100];
     let (st, tk) = one.take(SIDE_A, KAS, &p, T0, one.pot()).expect("a withdrawal");
     assert!(states(&w, &lo, &st, &tk.said(), 62_010));
-    end_is(&w, "a withdrawal on the leg promised nothing", &one, &st, &tk, true);
+    end_is(&w, "a withdrawal on the one leg", &one, &st, &tk, true);
     let (st, tk, _) = one.leave(SIDE_B, &p, T0, one.pot()).expect("a close alone");
     assert!(states(&w, &lo, &st, &tk.said(), 62_011));
-    end_is(&w, "a close alone on the leg promised nothing", &one, &st, &tk, true);
+    end_is(&w, "a close alone on the one leg", &one, &st, &tk, true);
     let low = [px * 90 / 100];
     let thin = Bilateral { a_margin: 20 * KAS, ..one.clone() };
     let (st, tk, _) = thin.liq(SIDE_A, &low, T0, thin.pot()).expect("a step");
-    end_is(&w, "a step on the leg promised nothing", &thin, &st, &tk, true);
+    end_is(&w, "a step on the one leg", &thin, &st, &tk, true);
     ok("added to", &tb::bilateral_deposit(&w.lib, &lo, &w.script("KpfBiDeposit"), SIDE_B, KAS, w.payer(&w.f, &[fund_at(xk(&w.f), 62_012, 6_200)])).expect("added").0, &w.keys);
     ok("handed on", &tb::bilateral_hand_over(&w.lib, &lo, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 62_013))).expect("handed").0, &w.keys);
     ok("closed by both", &tb::bilateral_close_both(&w.lib, &lo, &w.script("KpfBiCloseBoth"), one.pot() / 2, one.pot() - one.pot() / 2, w.payer(&w.f, &coin(&w.f, 62_014))).expect("closed"), &w.keys);
@@ -1586,7 +1560,7 @@ fn t32_unpinned_checks() {
     let (good, _) = w.merge(&w.at(&x1, 96_000), &w.at(&x2, 96_001), false, 96_002, 6_300).expect("a merge");
     ok("the merge", &good, &w.keys);
     refused_at("the merge's third place naming the funder's coin", &with_arg(&good, 2, 0, who([0, 1, 3])), &w.keys, 2);
-    let two = Bilateral { legs: vec![leg(&w, &w.m1, 2 * SC, LONG, P10), leg(&w, &w.m1, 2 * SC, SHORT, P10 * 11 / 10)], count: 2, a_price: 0, b_price: MARGIN_MAX, ..x1.clone() };
+    let two = Bilateral { legs: vec![leg(&w, &w.m1, 2 * SC, LONG, P10), leg(&w, &w.m1, 2 * SC, SHORT, P10 * 11 / 10)], count: 2, ..x1.clone() };
     let lt = w.at(&two, 96_010);
     let (nb, net) = w.net(&lt, 0, 1, 0, false, 96_011, 6_300).expect("a net that ends it");
     assert!(matches!(net, BilateralNet::Ends { .. }));
@@ -1706,7 +1680,7 @@ fn t32b_signers_random() {
     for i in 0..2_000u32 {
         let n = r.range(2, 4) as usize;
         let legs: Vec<XLeg> = (0..n).map(|_| leg(&w, &w.m1, r.range(SC / 10, 20 * SC), r.pick(&[LONG, SHORT]), r.range(P10 / 2, 2 * P10))).collect();
-        let x = Bilateral { count: n as i64, legs, a_margin: r.range(5 * KAS, 80 * KAS), b_margin: r.range(5 * KAS, 80 * KAS), a_counter_margin: r.range(0, 10 * KAS), b_counter_margin: r.range(0, 10 * KAS), a_price: 0, b_price: MARGIN_MAX, cooldown: r.pick(&[0, 0, 6_300]), a_cooldown: tm(&mut r), b_cooldown: tm(&mut r), ..w.ab(1, P10, false) };
+        let x = Bilateral { count: n as i64, legs, a_margin: r.range(5 * KAS, 80 * KAS), b_margin: r.range(5 * KAS, 80 * KAS), a_counter_margin: r.range(0, 10 * KAS), b_counter_margin: r.range(0, 10 * KAS), cooldown: r.pick(&[0, 0, 6_300]), a_cooldown: tm(&mut r), b_cooldown: tm(&mut r), ..w.ab(1, P10, false) };
         let ep = x.net_entry(0, 1).unwrap_or(0);
         let d = r.pick(&[6_000u64, 6_150]);
         let coin = r.pick(&[d + 199, d + 200, 6_299, 6_300, 6_600, 6_000]);
@@ -1830,7 +1804,7 @@ fn t32b_hold_cadence_and_hedge() {
         at += 2 * LATE as u64;
     }
     // Both: not held. A position that landed at 8,000, netted by both with a coin of 8,001.
-    let two = Bilateral { legs: vec![leg(&w, &w.m1, 2 * SC, LONG, P10), leg(&w, &w.m1, SC, SHORT, P10)], count: 2, a_price: 0, b_price: MARGIN_MAX, ..x0.clone() };
+    let two = Bilateral { legs: vec![leg(&w, &w.m1, 2 * SC, LONG, P10), leg(&w, &w.m1, SC, SHORT, P10)], count: 2, ..x0.clone() };
     let lt = w.live(&two, two.pot(), 8_000, 170_400);
     let (b, _) = w.net(&lt, 0, 1, 0, By::Both, 170_401, 8_001).expect("by both");
     ok("a net by both a DAA after the landing", &b, &w.keys);
@@ -1857,52 +1831,44 @@ fn t32b_hold_cadence_and_hedge() {
     println!("T32-9, corrected: B's step of A's first position alone (fee {} KAS) would be right; A's hedge joins it at once, and together A is not liquidated", kas(e.fee));
 }
 
-/// Round two, item 3: the sentinel at its edges and by the order of nets. (a) One leg left of 1,200 units at a scale of
-/// 10^8: a counter margin whose remainder is `(2^63 - 1) / scale` promises a price, one more promises nothing, for A's
-/// counter margin and for B's, at the engine as the model; a cover past the limit writes the limit. (b) T32-10: of three legs
-/// (600 long at 10, 600 long at 30, 100 short at 20), merging first and then setting off promises a price where setting
-/// off first and then merging writes the sentinel, for the same counter margin: whoever nets first chooses, at the engine.
+/// Round two, item 3, as the birth leaves it (docs/DESIGN-LAYOUT-W3.md, 5: the prices promised and their sentinel are
+/// retired). (a) One leg left of 1,200 units at a scale of 10^8, at the counter margins whose remainder was the edge of a
+/// promise and one past it, for A's and for B's: each net taken at the engine as the model, the birth carried. (b) T32-10:
+/// of three legs (600 long at 10, 600 long at 30, 100 short at 20), merging first and then setting off and the other order
+/// end at one birth, the position's: whoever nets first chooses nothing of it.
 #[test]
-fn t32b_sentinel_edges_and_order() {
+fn t32b_births_at_the_edges_and_by_order() {
     let w = world();
     let big = i64::MAX / SC;
-    let pm = w.m1.p.price_max;
     let base = w.ab(1, P10, false);
-    let two = |ca: i64, cb: i64, z: i64| Bilateral { legs: vec![leg(&w, &w.m1, z / 2, LONG, 10 * KAS), leg(&w, &w.m1, z - z / 2, LONG, 10 * KAS)], count: 2, a_margin: 50_000 * KAS, b_margin: 50_000 * KAS, a_counter_margin: ca, b_counter_margin: cb, a_price: 0, b_price: MARGIN_MAX, cooldown: 0, ..base.clone() };
+    let two = |ca: i64, cb: i64, z: i64| Bilateral { legs: vec![leg(&w, &w.m1, z / 2, LONG, 10 * KAS), leg(&w, &w.m1, z - z / 2, LONG, 10 * KAS)], count: 2, a_margin: 50_000 * KAS, b_margin: 50_000 * KAS, a_counter_margin: ca, b_counter_margin: cb, birth: *b"two legs by hand", cooldown: 0, ..base.clone() };
     let mut n = 0u32;
-    for (ca, cb, z, sentinel) in [(big, KAS, 1_200 * SC, false), (big + 1, KAS, 1_200 * SC, true), (KAS, big, 1_200 * SC, false), (KAS, big + 1, 1_200 * SC, true), (1_000_000_000_000_000, KAS, 1_000, false)] {
+    for (ca, cb, z) in [(big, KAS, 1_200 * SC), (big + 1, KAS, 1_200 * SC), (KAS, big, 1_200 * SC), (KAS, big + 1, 1_200 * SC), (1_000_000_000_000_000, KAS, 1_000)] {
         let x = two(ca, cb, z);
         let lx = w.at(&x, 180_000 + n);
         let ep = x.net_entry(0, 1).expect("an entry");
         let BilateralNet::Goes(y) = x.net(x.pot(), 0, 1, ep, 6_000, 6_400, By::Both).expect("taken") else { panic!("goes on") };
         assert_eq!(Some(BilateralNet::Goes(y.clone())), script_net(&x, 6_000, 0, 1, ep));
-        assert_eq!((y.a_price, y.b_price) == (0, MARGIN_MAX), sentinel, "ca {ca} cb {cb}");
-        if z == 1_000 {
-            assert_eq!(y.a_price, pm, "a cover past the limit writes the limit");
-        }
+        assert_eq!(y.birth, x.birth, "ca {ca} cb {cb}: the birth carried");
         let (b, _) = w.net(&lx, 0, 1, ep, By::Both, 180_100 + n, 6_400).expect("built");
         ok("at the engine", &b, &w.keys);
         n += 1;
     }
     // (b) The order of nets.
     let legs = vec![leg(&w, &w.m1, 600 * SC, LONG, 10 * KAS), leg(&w, &w.m1, 600 * SC, LONG, 30 * KAS), leg(&w, &w.m1, 100 * SC, SHORT, 20 * KAS)];
-    let pos = |c: i64| Bilateral { legs: legs.clone(), count: 3, a_margin: 50_000 * KAS, b_margin: 50_000 * KAS, a_counter_margin: c, b_counter_margin: KAS, a_price: 0, b_price: MARGIN_MAX, cooldown: 0, ..base.clone() };
+    let pos = |c: i64| Bilateral { legs: legs.clone(), count: 3, a_margin: 50_000 * KAS, b_margin: 50_000 * KAS, a_counter_margin: c, b_counter_margin: KAS, birth: *b"three legs, hand", cooldown: 0, ..base.clone() };
     let goes = |r: kpf_protocol::error::Result<BilateralNet>| match r {
         Ok(BilateralNet::Goes(y)) => Some(Bilateral { cooldown: 0, ..y }),
         _ => None,
     };
     let first = |x: &Bilateral| goes(x.net(x.pot(), 0, 1, x.net_entry(0, 1)?, 6_000, 6_400, By::Both)).and_then(|y| goes(y.net(y.pot(), 0, 1, 0, 6_000, 6_400, By::Both)));
     let second = |x: &Bilateral| goes(x.net(x.pot(), 0, 2, 0, 6_000, 6_400, By::Both)).and_then(|y| goes(y.net(y.pot(), 0, 1, y.net_entry(0, 1)?, 6_000, 6_400, By::Both)));
-    let none = |y: &Bilateral| (y.a_price, y.b_price) == (0, MARGIN_MAX);
-    let mut c = big;
-    let found = loop {
-        let (o1, o2) = (first(&pos(c)).expect("merge, set-off"), second(&pos(c)).expect("set-off, merge"));
-        if none(&o1) != none(&o2) {
-            break c;
-        }
-        c += big / 400;
-        assert!(c < 2 * big, "no counter margin found where the order chooses");
-    };
+    // (The counter margin T32-10 found where the order chose the sentinel, about 1.2 times `(2^63 - 1) / scale`.)
+    let found = big + 80 * (big / 400);
+    for (o1, o2) in [(first(&pos(found)), second(&pos(found))), (first(&pos(KAS)), second(&pos(KAS)))] {
+        let (o1, o2) = (o1.expect("merge, set-off"), o2.expect("set-off, merge"));
+        assert_eq!((o1.birth, o2.birth), (pos(found).birth, pos(found).birth), "either order: the position's birth");
+    }
     let x = pos(found);
     let mut outs = vec![];
     for (k, order) in [[(0usize, 1usize, true), (0, 1, false)], [(0, 2, false), (0, 1, true)]].into_iter().enumerate() {
@@ -1916,8 +1882,8 @@ fn t32b_sentinel_edges_and_order() {
         }
         outs.push(cur.s.clone());
     }
-    assert_ne!(none(&outs[0]), none(&outs[1]), "the order of the nets chooses the sentinel");
-    println!("T32-10: a counter margin of {} KAS on 1,100 units left: merge then set-off promises {:?}, set-off then merge {:?}", kas(found), (outs[0].a_price, outs[0].b_price), (outs[1].a_price, outs[1].b_price));
+    assert_eq!((outs[0].birth, outs[1].birth), (x.birth, x.birth), "at the engine, either order of the nets: one birth, the position's");
+    println!("T32-10 retired: a counter margin of {} KAS on 1,100 units left: either order of nets keeps the birth", kas(found));
 }
 
 /// Round two, item 1, signatures of the one-side path: A's signature of the whole in B's place refused; the funder's

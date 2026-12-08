@@ -159,7 +159,13 @@ fn layout() {
     assert_eq!(&mv[217..249], &[0u8; 32][..], "B in the position: 32 zero bytes at 217");
     assert_eq!(m.position.x.a_margin, 0, "a side behind has no margin");
     assert_eq!(m.position.x.count, 1 + K_A + K_B, "the count: one leg, both orders taking a side behind");
-    assert_eq!((m.position.x.a_price, m.position.x.b_price), (0, MARGIN_MAX), "nothing promised where a side is behind");
+    // (The birth, docs/DESIGN-LAYOUT-W3.md, 5: of the two orders' outpoints, which the model is not shown until born.)
+    assert_eq!(&mv[138..156], &kpf_protocol::bilateral::birth_bytes(&[0; 16])[..], "no birth before the outpoints are known");
+    let ops = |k: u8| kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: kaspa_consensus_core::Hash::from_bytes([k; 32]), index: k as u32 };
+    let born = m.clone().born(&ops(1), &ops(2));
+    assert_eq!(born.position.x.birth, kpf_protocol::bilateral::match_birth(&ops(1), &ops(2)), "the birth of the two outpoints, the long's first");
+    assert_ne!(born.position.x.birth, kpf_protocol::bilateral::match_birth(&ops(2), &ops(1)), "the order of the two counts");
+    assert_eq!(&born.position.moving()[138..156], &kpf_protocol::bilateral::birth_bytes(&born.position.x.birth)[..], "at 138..156, two pushed numbers");
     assert_eq!(m.value, 20 * KAS + BEHIND_LEAST, "B's margin and A's least");
     m.position.check().expect("the form's rules");
 }

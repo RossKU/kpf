@@ -480,7 +480,7 @@ fn e4_the_gate_reads_every_row() {
     let fake = take(&Reserve { held: 1_000 * KAS, ..r1.r.s }, SIDE_B, &leg2, 1).unwrap();
     let fake = Reserve { held: r1.r.s.held, ..fake };
     assert_eq!((fake.floors(), fake.held), (10 * KAS, 10 * KAS), "the floors of both legs fit what R holds: the gate alone refuses the take");
-    let m = either_match(&t2, &long2.s, long2.value as i64, &short2.s, short2.value as i64, n, P10).unwrap();
+    let m = either_match(&t2, &long2.s, long2.value as i64, &short2.s, short2.value as i64, n, P10).unwrap().born(&long2.op, &short2.op);
     let (t1, _) = w.takes();
     let bb = Behind { reserve: &r1.r, seed: r1.seed, row: 1, take: &t1 };
     let f = coin(&w.f, 9_006);

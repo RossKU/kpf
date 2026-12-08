@@ -561,23 +561,8 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
             println!("WARNING: {msg} (--force)");
         }
     }
-    // (Review IR14-2: two positions of the folder whose side bytes are alike (the fixed part and the side's time: two
-    // matches stamped at one DAA) take each other's tickets; no script tells them apart. A ticket at the market's levels
-    // fits both alike; one whose levels are not the market's would close the other at them.)
-    if let Some(dir) = a.get("dir") {
-        let twins: Vec<String> = bc::loaded_in(dir, &mut node, net)?.into_iter().filter_map(|(p, ol)| pos_of(&ol.obj).filter(|q| q.hash() != pos.hash() && q.holds(&n)).map(|_| p)).collect();
-        if !twins.is_empty() {
-            let kept = long.and_then(|lg| levels_read(Path::new(dir)).into_iter().find(|v| v.market == x.legs[0].market && v.long == lg));
-            // (Levels kept for the market and direction are those every position of it takes; where none are kept, these
-            // become them; a --replace moves them for every position, the loop following.)
-            let market_levels = after == 0 && (a.has("replace") || kept.is_none_or(|v| v.stop == stop.unwrap_or(0) && v.take == take.unwrap_or(0)));
-            let msg = format!("{} of the folder has side {}'s bytes alike (the fixed part and your side's time: two matches stamped at one DAA, review IR14-2): no script tells them apart, so a ticket of either is executed on both", twins.join(", "), side_word(side));
-            if !market_levels && !a.has("force") {
-                return Err(format!("REFUSED: {msg}; levels other than the market's kept in {dir}/{LEVELS_FILE} would close the other position at them. Set the market's levels (one TP/SL a market), or --force"));
-            }
-            println!("NOTE: {msg}{}", if market_levels { "; at the market's levels they are alike" } else { " (--force)" });
-        }
-    }
+    // (Review IR14-2 is closed on chain: two positions of one stamp have two births (docs/DESIGN-LAYOUT-W3.md, 5), which a
+    // ticket's `h` binds, so a ticket of one is refused on the other. The tool's guard of twins left with it.)
     let lib = l.lib;
     let mut script = bc::script_in(a, &lib, "KpfOfferPlaceBilateral", &mut node, net)?;
     let mut fu = fu;

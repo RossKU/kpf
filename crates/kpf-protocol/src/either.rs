@@ -377,8 +377,7 @@ impl Either {
             bond_bps: v(m + 112),
             a_counter_margin: v(m + 121),
             b_counter_margin: v(m + 130),
-            a_price: v(m + 139),
-            b_price: v(m + 148),
+            birth: b[m + 139..m + 147].iter().chain(&b[m + 148..m + 156]).copied().collect::<Vec<u8>>().try_into().expect("16"),
             count: v(m + 157),
             a_cooldown: v(m + 166),
             b_cooldown: v(m + 175),
@@ -446,9 +445,19 @@ pub struct EitherMatched {
     pub tips: i64,
 }
 
+impl EitherMatched {
+    /// The match with the birth of the position it writes: of the long order's outpoint and the short one's, as
+    /// `KpfOrderMatchBehind` reads them (`bilateral::match_birth`).
+    pub fn born(mut self, long: &kaspa_consensus_core::tx::TransactionOutpoint, short: &kaspa_consensus_core::tx::TransactionOutpoint) -> EitherMatched {
+        self.position.x.birth = crate::bilateral::match_birth(long, short);
+        self
+    }
+}
+
 /// `KpfOrderMatchBehind`: the long order and the short one (each with what its output holds) of the terms `tpl`
 /// matched for `n` units at `x`, their landings not known: taken as one DAA score (the long rests where neither carries
-/// a first landing, a fee's clock 0).
+/// a first landing, a fee's clock 0). The two orders' outpoints are not known either: the position's birth is nothing
+/// until `EitherMatched::born` writes it.
 /// Refused as the script refuses it. The reserves' takes are `take`, one a side behind.
 pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &EitherOrder, sv: i64, n: i64, x: i64) -> Result<EitherMatched> {
     either_match_at(tpl, long, lv, short, sv, n, x, [0, 0])
@@ -552,8 +561,7 @@ pub fn either_match_at(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short:
         bond_bps: tpl.bond_bps,
         a_counter_margin: ca,
         b_counter_margin: cb,
-        a_price: 0,
-        b_price: MARGIN_MAX,
+        birth: [0; 16],
         count,
         a_cooldown: 0,
         b_cooldown: 0,

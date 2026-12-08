@@ -21,11 +21,9 @@ pragma silverscript ^0.1.0;
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// No margin falls below zero. Where one leg is left, the prices promised are
-// written again from its entry and the counter margins, as a match writes them,
-// or nothing is promised where that would pass 64 bits. Where several are left
-// they are as they were. Nothing is done on the position at will for two max
-// delays after it landed.
+// No margin falls below zero. The position keeps its birth (138 to 156 of
+// its moving part), as every script but a match and a merge does. Nothing is
+// done on the position at will for two max delays after it landed.
 // Reads: a bilateral position, its moving part of 183 bytes.
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-STEP2-LEGS.md, 3.3 and its last section.
@@ -45,8 +43,6 @@ contract KpfBiNet(int init_version) {
     int constant PAY_MIN = 10000000;
     // The divisor of the notional that keeps a share's product within 64 bits.
     int constant SHARE_UNIT = 562949953421312;
-    // The most a number of 64 bits holds.
-    int constant INT_MAX = 9223372036854775807;
     byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
@@ -303,54 +299,13 @@ contract KpfBiNet(int init_version) {
                 cb = cut(cb, s);
             }
 
-            // The prices promised. Of one leg left, `after`, A's is its entry
-            // moved by what A's counter margin covers of its units toward where
-            // A gains, at most its limit and not below zero, and B's the other
-            // way. A cover of whole units past the limit moves the price past
-            // it. Where a cover's remainder times the scale would pass 64 bits,
-            // nothing is promised, as of several legs. Of several they are as
-            // they were.
-            int pa = iAt(mv, 139);
-            int pb = iAt(mv, 148);
-            if (left == 1) {
-                int x0 = iAt(after, 103);
-                int z = iAt(after, 85);
-                int sc1 = iAt(after, 67);
-                int l1 = iAt(after, 76);
-                int top = l1 / sc1;
-                int big = INT_MAX / sc1;
-                int none = 0;
-                int da = l1 + 1;
-                int db = l1 + 1;
-                if (ca / z <= top) {
-                    if (ca % z > big) { none = 1; } else { da = (ca / z) * sc1 + ((ca % z) * sc1) / z; }
-                }
-                if (cb / z <= top) {
-                    if (cb % z > big) { none = 1; } else { db = (cb / z) * sc1 + ((cb % z) * sc1) / z; }
-                }
-                if (iAt(after, 94) == 2) {
-                    da = 0 - da;
-                    db = 0 - db;
-                }
-                pa = x0 + da;
-                pb = x0 - db;
-                if (pa > l1) { pa = l1; }
-                if (pa < 0) { pa = 0; }
-                if (pb > l1) { pb = l1; }
-                if (pb < 0) { pb = 0; }
-                if (none == 1) {
-                    pa = 0;
-                    pb = MARGIN_MAX;
-                }
-            }
-
             // The position goes on. One object stays under its id, with the
             // chain `g2`, the margins, the position cooldown, the counter
-            // margins, the prices, the count of legs left and the mark. The
-            // rest is as it was. It holds at least what it held.
+            // margins, the count of legs left and the mark. The rest, its birth
+            // among it, is as it was. It holds at least what it held.
             require(OpCovOutputCount(id) == 1);
             int c = OpCovOutputIdx(id, 0);
-            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g2))) + mv.slice(0, 66) + i9(am) + i9(bm) + i9(will) + mv.slice(93, 120) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(left + MARK * (iAt(mv, 157) / MARK)) + mv.slice(165, 183))) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g2))) + mv.slice(0, 66) + i9(am) + i9(bm) + i9(will) + mv.slice(93, 120) + i9(ca) + i9(cb) + mv.slice(138, 156) + i9(left + MARK * (iAt(mv, 157) / MARK)) + mv.slice(165, 183))) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= tx.inputs[j].value);
         }
 

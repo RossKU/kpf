@@ -33,6 +33,8 @@
 //! rests and its fee is written, counted from the later): each order's the DAA score of the chain block that accepted
 //! the transaction that wrote it, as the walk reads it, else its file's (which the walk wrote). An order older than the
 //! chain read is searched for, a day on from the other's. A match of a side behind shows its fee and clock to its takes.
+//! A match's position is born of its two orders' outpoints, which the transaction's inputs show (`bwatch::match_ops`), and
+//! a merge's of the births of the two positions it spent, which the folder holds (docs/DESIGN-LAYOUT-W3.md, 5).
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -430,7 +432,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             "KpfOrderMatchBehind" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
                 let known = order_landings(tx, &p, &held, walked);
-                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known).filter(|(_, v)| !cands.contains(&v[0])) {
+                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known, crate::bwatch::match_ops(tx, &p)).filter(|(_, v)| !cands.contains(&v[0])) {
                     matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0), fee_written_of(&v)));
                     cands.extend(v);
                 }

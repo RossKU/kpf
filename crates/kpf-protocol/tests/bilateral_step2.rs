@@ -365,7 +365,7 @@ fn two2_take() {
     assert_eq!((applied.tx.outputs[0].value, &applied.tx.outputs[0].script_public_key), (pos.value - max as u64, &hash_spk(&w.lib, &after.hash())));
     assert_eq!((after.a_margin, after.b_margin), (20 * KAS + 10 * KAS - max, 10 * KAS));
     assert_eq!(after.legs[0].entry, p);
-    assert_eq!((after.a_counter_margin, after.b_counter_margin, after.a_price, after.b_price), (x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price), "counter margins and prices carried unchanged");
+    assert_eq!((after.a_counter_margin, after.b_counter_margin, after.birth), (x.a_counter_margin, x.b_counter_margin, x.birth), "counter margins and the birth carried unchanged");
     // (B's time raised by A's applied withdrawal: the later of it and t0, its parity kept, and 2: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
     assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, T0 + 2));
     // Disputed at its end: answered right.
@@ -1508,7 +1508,7 @@ fn two2_pass_stayer() {
         let next = x.passed(SIDE_A, xk(&w.n), 6_000, 6_000, x.pot()).expect("handed on");
         let p = r.range(1, 3 * P10);
         let due_b = |y: &Bilateral| y.pot() - y.due_a(p);
-        assert_eq!((due_b(&x), x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price, x.b_cooldown, x.cooldown), (due_b(&next), next.a_counter_margin, next.b_counter_margin, next.a_price, next.b_price, next.b_cooldown, next.cooldown), "case {i}");
+        assert_eq!((due_b(&x), x.a_counter_margin, x.b_counter_margin, x.birth, x.b_cooldown, x.cooldown), (due_b(&next), next.a_counter_margin, next.b_counter_margin, next.birth, next.b_cooldown, next.cooldown), "case {i}");
         assert_eq!(next.a_cooldown, x.a_cooldown.max(6_100), "the newcomer inherits the side's time, written at the least a max delay after the position landed (review T29-2)");
     }
 }
