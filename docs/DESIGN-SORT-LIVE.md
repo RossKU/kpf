@@ -1,7 +1,10 @@
-# Design: the sort on the live forms (8 December 2026)
+# Design: the sort on the live forms (8 December 2026, second writing)
 
-Status: a design on paper by one protocol designer, at branch `par/sort` from `b564d75`. Nothing compiled, run or sent
-to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. It answers the founder's model: a
+Status: a design on paper by one protocol designer, at branch `par/sort` from `b564d75` (first writing `d76727a`; this
+second writing after review IR18, `docs/audit/REVIEW-IR18-sort-design.md`, at `717b6be`). Nothing compiled, run or sent
+to a node; no script or source changed. **Section 12 says what the second writing changed**; where the body was wrong it
+is corrected in place, each change marked with its finding (IR18-n) or "12.3" for the gap found while correcting.
+`docs/PRINCIPLES.md` holds over this page. It answers the founder's model: a
 limit order is filled in parts by many participants, so a participant ends with many positions, each with its own
 counterparty (principle 2); positions of the same two participants are merged and netted (built: `KpfBiMerge`,
 `KpfBiMergeBehind`, `KpfBiNet`, `KpfBiNetBehind`); **the sort** re-pairs who faces whom where positions are tangled among
@@ -13,11 +16,12 @@ positions few": `docs/GOAL.md`, the amendment of 2 December 2026).
 
 Marks on numbers: **(c)** computed here with `node` from the reference terms of `docs/ECONOMICS-AS-BUILT.md`
 (maintenance 500 bp, tolerance 50 bp, grid and max delay 100 DAA, dispute period 600 DAA; ten DAA a second) or from a
-model written for this page (described where used; nothing of it is in the repository); **(m)** measured or read, with
-where; **(e)** estimated; **(a)** assumed. Bytes are given twice: my reading, and the copied part plus four times the new
-part (`docs/DESIGN-MARK-LIVE.md` 3.9's rule; plan on the second: parts P1 landed at 1.4 to 1.6 times my reading). Stacks
-are of the engine's 244 against the project's budget of 230. Fees are at the relay floor, 100 sompi a gram of a
-transaction's largest mass; a covenant output of v sompi weighs 4 x 10^12 / v grams of storage, a plain one 10^12 / v.
+model written for this page (described where used, the sort's in 12.6; nothing of it is in the repository); **(m)**
+measured or read, with where; **(e)** estimated; **(a)** assumed. Bytes are given twice: my reading, and the copied part
+plus four times the new part (`docs/DESIGN-MARK-LIVE.md` 3.9's rule; plan on the second: parts P1 landed at 1.4 to 1.6
+times my reading). Stacks are of the engine's 244 against the project's budget of 230. Fees are at the relay floor, 100
+sompi a gram of a transaction's largest mass; a covenant output of v sompi weighs 4 x 10^12 / v grams of storage, a
+plain one 10^12 / v.
 
 Words: **K** the participant in the middle, long in one position and short in another of one market; **X** and **Y**
 the participants that stay (the stayers); **P** the position of K and X, **Q** that of K and Y, **R** the position of
@@ -33,50 +37,71 @@ re-paired; `e_P`, `e_Q` the entries; `m` a margin (`m_KP` K's in P, and so on); 
    **No price is read.** The smaller position goes whole and its stayer keeps everything it had: its leg byte for byte,
    its side's letter, its time. The other stayer is struck again at that entry, its margin moved by `diff`, so that it is
    worth what it was at every price to the sompi. Sizes that differ split the larger in proportion (P1's arithmetic),
-   the rest staying a position of K and its stayer. **Chains and cycles need no operation of their own**: outs one after
+   the rest staying a position of K and its stayer, **each piece holding at least 1 KAS of the split stayer's margin
+   unless that stayer signs** (IR18-1). **Chains and cycles need no operation of their own**: outs one after
    another, and a merge and a net where a cycle closes on one pair (2.4). Nothing takes three positions at once.
 2. **The rule is the pot rule of `DESIGN-BILATERAL.md` 9.2, not REST 4.3's asks.** Each stayer's new counterparty holds,
    after, at least what K held against it: `m_Y(after) >= m_KP` and `m_X(after) >= m_KQ(piece) + diff`. Then each stayer
    is due no less at every price, and K is paid no more than its two lines were worth at any price (proved in 2.2; c: 0
-   of 50,520 random moves at prices within 40 %). REST 4.3's rule (asks and promised prices) leaves a stayer facing a
+   of 50,520 random moves at prices within 40 %), **less what the least-payment rule moves** (a due below 0.1 KAS is paid
+   to the other side at every end): X up to 0.0985 KAS short, the split stayer up to 0.149, K up to 0.0989 above its
+   lines' worth (IR18-1, the review's c). REST 4.3's rule (asks and promised prices) leaves a stayer facing a
    counterparty already bust (its review's R5): in the same model a stayer is due less at the price in 6.1 % of moves
    within 10 %, up to 5.21 KAS on 100 KAS of notional (c). **The cost of the rule**: K must hold no more margin than its
    stayers; a K that posts lean margins passes nearly always (c: 100.0 % at 5.5 to 6 % against stayers at 9 to 11 %),
    one at the stayers' rate seldom (20.7 %), and such a K first withdraws both positions to its floor at one grid time
-   (two statements of its own, built), which also makes the entries one.
+   (two statements of its own, built), which also makes the entries one. **The asks** (each stayer held to no more
+   counter margin than before) are compared with the floor a withdrawal asks at R's entry (12.3): as first written they
+   refused every out whose two positions were entered at different prices, 2.1's example among them, and the model's
+   every out.
 3. **Who signs: K always; a stayer only where no script can check its guarantee.** K signs because a re-pairing by
    nobody takes from K the limit of a position (it then pays one line's loss beyond its margin out of the other line's
    gain: 3.2). A stayer whose position carries the mark (every order's default) is held by the pot rule and does not
-   sign; one whose position lacks the mark signs. **On the 249 form a stayer whose counterparty is, or becomes, a side
-   behind a reserve signs**: no script compares a reserve's backing with coins, or two reserves, without a price and
-   the reserves shown. Its loop signs within its own rules, as the counterparty's loop signs a close by both. Anyone
-   sends; K pays the transaction and any tip it names (principle 1: no party clears for others).
-4. **The 249 form needs no reserve's spend.** A reserve's rows are by market, not by position or counterparty: a side
-   behind whose leg moves to another counterparty at its own entry leaves its reserve's rows, basis, floor `F` and ledger
-   as they were. K's pieces, where K is behind, leave its reserve by one note of kind 33 asking nothing and holding what
-   K is paid (into its reserve: review RE-5), applied later by the built payers. **A side behind is never struck again**
+   sign; one whose position lacks the mark signs. **On the 249 form a stayer whose counterparty becomes a side behind a
+   reserve signs** (first written "is, or becomes": K behind is now refused, item 4): no script compares a reserve's
+   backing with coins, or two reserves, without a price and the reserves shown. Its loop signs within its own rules, as
+   the counterparty's loop signs a close by both. **K's loop signs an out only to send it at once** (IR18-3: a signed
+   out left standing is an option on K's limit for whoever holds it); an Executor may propose one, carried unsigned on
+   chain, for a tip K's loop signs (S2, 12.4). K pays the transaction and any tip it names (principle 1: no party clears
+   for others). **Without K's loop no out takes K's positions** (12.4: the only bound that could stand in for K's
+   signature is a committee price cited in the out).
+4. **The 249 form needs no reserve's spend, and K behind a reserve is not re-paired** (IR18-2, chosen in 12.5). A
+   reserve's rows are by market, not by position or counterparty: a stayer behind whose leg moves to another
+   counterparty at its own entry leaves its reserve's rows, basis, floor `F` and ledger as they were. A K behind its
+   reserve in either line leaves by its marks, closes and nets: an out would set a stayer's claim on that reserve
+   against another stayer's debt to it, which under a call moves value from the reserve's claimants to a stayer, and
+   no script can tell a called or failing reserve without showing it or a price. **A side behind is never struck again**
    (that would move its reserve's basis, gross and `F` and coins in or out: the mark's apply, a reserve spent); so the
    stayer struck again is in the position, or the entries are one.
-5. **Tickets.** The stayer kept whole keeps its exit ticket: R holds its fixed part, letter and time unchanged, so `hu`
-   still matches and an execution in flight is stated again on R. The stayer struck again or split loses its ticket, as
-   at a merge or a net, and its loop renews it (0.0434 KAS a `replace` at 1 KAS of ticket coins, m). **A position rests
-   600 DAA (a minute) after it landed before a re-pairing takes it**, so one participant's stop is ended this way at most
-   once a minute a position, each time costing whoever does it a fresh opposite position (7.3).
-6. **The sort itself** (off chain, anyone's loop): per group of one terms and one market, rounds of a minute: merge and
-   net each pair's positions (built), then each middle's outs, equal sizes first, then the largest; withdrawals first
-   where K holds more than its stayers. In a model of 50 markets of 40 participants and 1,000 fills each (four quoting
-   both ways at lean margins, the rest leaning one way nine to one), merges and nets alone leave 483 positions a market
-   with 1,998 of the 2,000 participants still both ways and up to 36 positions one; the sort leaves 281, nobody both
-   ways, at most 24 one, and 43 % of the margins in positions back with their owners, in 13 rounds at most (c).
-7. **Costs** (e): an out about 0.02 KAS at the relay floor (one transaction of about 5 to 8.5 kB); on the 249 form with
-   K behind about 0.025 to 0.05 KAS and the note's apply later. A merge is 0.011 KAS (m). **The genesis**: the first step
-   adds one name, 60 names and 72 outputs, about 258,159 grams at 11 KAS a copy; the least copy stays 7 KAS (it does to
-   78 outputs) (c).
-8. **First step (S1)**: `KpfBiOut`, the 183 form alone, one leg, no holding fee, K's signature, the pot rule, sizes equal
-   or the larger split, the stayers' leave by the mark; the tool's `position out` and the loop's job `sort` for K's own
-   positions; about 3,100 bytes by my reading, 6,300 to plan, stack about 200 (e). Then: a standing sort note so that
-   anyone sorts an absent K (S2); the 249 cells with the stayers' signatures (S3); fee legs of one fee (S4); both
-   stayers behind with entries made one (S5). Ten questions for the founder are in section 10.
+5. **Tickets.** The stayer kept whole keeps its exit ticket through the out: R holds its fixed part, letter and time
+   unchanged, so `hu` still matches and an execution in flight is stated again on R; **it ends at R's next merge**
+   (IR18-6). The stayer struck again or split loses its ticket, as at a merge or a net, and its loop renews it (0.0434
+   KAS a `replace` at 1 KAS of ticket coins, m), and places one more on the split's new position (0.0834 and 1 KAS).
+   **A position rests 600 DAA (a minute) after it landed before a re-pairing takes it**, so one participant's stop is
+   ended this way at most once a minute a position, each time costing whoever does it a fresh opposite position (7.3).
+6. **The sort itself** (off chain, K's own loop, or an Executor's proposals that K's loop signs): per group of one terms
+   and one market, rounds of a minute: each middle withdraws every position of the group to its floor at one grid time
+   first (built; IR18-6), then its outs, equal sizes first, then the largest; merges and nets of each pair's positions
+   by the loops of their keys (built; after a withdrawal the stayer's key, since K's time is odd for good). In the model
+   of 12.6 (50 markets of 40 participants and 1,000 fills each, every step said there; IR18-5), merges and nets alone
+   leave 326 to 505 positions a market with 31 to 39 of the 40 participants both ways; withdrawals alone bring back 48
+   to 56 % of the margins in positions and leave the count; the sort leaves 244 to 333, 0.6 to 3.8 of 40 both ways, and
+   64 to 66 % of the margins back, **of which the outs' own share is 9 to 16 points** (11,600 to 14,700 KAS a market),
+   in 12 to 14 rounds at most (c).
+7. **Costs** (e): an out about 0.027 KAS at the relay floor (one transaction of about 10.6 kB at the plan's bytes); a
+   merge 0.011 KAS (m). Where every side keeps a stop, the outs cost a market 37 to 53 KAS more than withdrawals alone
+   (fees 6 to 9, tickets 32 to 44, the stayers' part about 0.17 KAS an out) and free 11,600 to 14,700 KAS of margin:
+   worth it by margins and by the 165 to 344 KAS of ticket coins fewer at the end, never by fees (12.6). **The
+   genesis**: one name more, 61 names and 73 outputs, about 261,795 grams at 11 KAS a copy; the least copy stays 7 KAS
+   (it does to 78 outputs) (c); `library create` writes three more copies of `KpfBiOut` (four, IR18-4; 21 KAS).
+8. **First step (S1)**: `KpfBiOut`, the 183 form alone, one leg, no holding fee, K's signature (its loop's, at sending),
+   the pot rule, the asks against R's floor, sizes equal or the larger split above a piece's least, R's leg held to its
+   bound, the stayers' leave by the mark, four copies; the tool's `position out` and the loop's job `sort` for K's own
+   positions. About 3,900 bytes by my reading, 8,500 to plan, stack 195 to 230 (e): it fits in bytes, and in the stack
+   only on the line, with a fallback said (12.8). The full list of what it checks is 12.2. Then: an Executor's
+   proposals that K's loop signs (S2, tool only); a middle in the position in both lines facing a stayer behind, with
+   that stayer's signature (S3); fee legs of one fee (S4); both stayers behind with entries made one (S5). Twelve
+   questions for the founder are in section 10.
 
 ## 1. What this rests on
 
@@ -107,8 +132,8 @@ re-paired, so `n_P <= n_Q` and `u = n_P` (the sender orders the two).
 |---|---|---|
 | X | short `u` at `e_P` against K, margin `m_X`, its ask of K `a_X`, its time `T_X`, letter as in P | **the same leg, letter, margin, ask and time**, against Y: R's fixed part is P's |
 | Y (on the `u` units) | long at `e_Q` against K, margin `floor(m_Y u / n_Q)`, ask `ceil(a_Y u / n_Q)` | long at `e_P` against X, margin `floor(m_Y u / n_Q) - diff`, ask carried; its time raised as (D) where its leg changed (2.6) |
-| Y (the rest, where `n_Q > u`) | | Q': long `n_Q - u` at `e_Q` against K, the margins and asks less the piece, asks rounded up (P1) |
-| K | long `u` at `e_P`, short `n_Q` at `e_Q` | paid `m_KP + floor(m_KQ u / n_Q) + diff` to its key; Q' where it stays |
+| Y (the rest, where `n_Q > u`) | | Q': long `n_Q - u` at `e_Q` against K, the margins and asks less the piece's (the piece's asks rounded up, so the two sum to the whole: IR18-9); Y's margin in each at least 1 KAS unless Y signs (IR18-1) |
+| K | long `u` at `e_P`, short `n_Q` at `e_Q` | paid `m_KP + floor(m_KQ u / n_Q) + diff` to its key, or into Y's margin in R where that is below 0.1 KAS (IR18-9); Q' where it stays |
 
 `diff = quoteAt(u, e_Q) - quoteAt(u, e_P)` for K long in P (the mirror: the two turned). Every end counts a gain as the
 difference of two `quoteAt` (`KpfStmtAnswerRow.sil` 290-296), so Y's gain from `e_P` less `diff` is its gain from
@@ -119,7 +144,9 @@ holds beyond its margins is the sender's, as at an end's application.
 **Example** (c). P: K long 10 at 10.00 against X, K 5.6 KAS, X 10. Q: K short 10 at 10.02 against Y, K 5.6, Y 10.
 `diff` 0.2. R: Y long 10 at 10.00 against X, Y 9.8, X 10. The rule (2.2): 9.8 >= 5.6, 10 - 0.2 >= 5.6. K is paid 11.4.
 Before and after the coins are 31.2. Had Q been of 25 units (Y 25, K 14), the piece is Y 10 and K 5.6, and Q' is K short
-15 at 10.02 against Y, Y 15, K 8.4.
+15 at 10.02 against Y, Y 15, K 8.4. (12.3: with every ask at the maintenance, Y's ask of K, 5.01 KAS, is above K's ask
+of X, 5.00, so the asks as first written refused this example; it passes the corrected comparison, the floor at R's
+entry being 5.5.)
 
 ### 2.2 The rule, and why it is the pot rule
 
@@ -138,6 +165,14 @@ stayer's pot smaller. **K under the rule**: where K's counterparty in one line i
 less than its lines' worth where one of its lines is past its own margin: its limit of a position, which it gives up by
 signing.
 
+**The limit of the guarantee: the least payment** (IR18-1). Every end adds a side's due below `PAY_MIN` (0.1 KAS) to the
+other side's (`KpfBiAnswerClose.sil` 349-358). So "no less at every price" holds less what that rule moves: X can lose
+the crumbs of K's due it would have been paid in P (up to 0.0985 KAS), the split stayer two pieces each just below 0.1
+where its whole was above (up to 0.149), and K can be paid up to 0.0989 above its lines' worth (the review's c, 1,068,829
+checks). The piece's least (2.3) puts the split stayer's band past nine tenths of each piece's margin: for any margin
+under 45 % of the notional, at prices where that stayer is already below its own line (the maintenance less the
+tolerance, 4.5 %) and its counterparty's to liquidate.
+
 **The model** (c; written for this page): positions of 1 to 100 units at 10 with entries within 1 %, four margins drawn
 from 5 to 20 % of the notional, one price drawn within 40 %:
 
@@ -148,8 +183,10 @@ from 5 to 20 % of the notional, one price drawn within 40 %:
 | the same, prices within 10 %, margins 5.5 to 20 % | 396,127 of 400,000 | 24,243 (6.1 %; 1.43 KAS mean, 5.21 most, on 100 KAS) | the same moves |
 
 **Also held** (each a comparison of numbers in the positions): each stayer's ask carried as its own (X's of Y is X's of
-K; Y's of X is its ask of K on the piece, rounded up), and **each stayer held to no more counter margin than before**
-(`a_X <= ceil(b_Y u / n_Q)` and `ceil(a_Y u / n_Q) <= b_X`, `b` being K's asks of the stayers); no margin below nothing;
+K; Y's of X is its ask of K on the piece, rounded up), and **each stayer held to no more counter margin than before or
+than the floor a withdrawal asks at R's entry** (12.3: `a_X <= max(ceil(b_Y u / n_Q), M)` and `ceil(a_Y u / n_Q) <=
+max(b_X, M)`, `b` being K's asks of the stayers and `M` the maintenance with the tolerance of R's notional at `e_P`,
+rounded up; first written without `M`, which refused every out whose entries differ); no margin below nothing;
 K's pay not below nothing. The prices promised (183, one leg: read by no script) are X's carried and Y's written as a
 match writes them from its ask at `e_P`. The rule implies REST 4.3's promised-price check wherever that held for K.
 
@@ -173,17 +210,26 @@ accepts coins K adds to a stayer's margin (they only raise what the stayer is du
 ### 2.3 Sizes that differ: a split of the larger, never a part sold
 
 The larger position (Q) is divided by `u / n_Q`: Y's and K's margins rounded down for the piece (the rest keeps the
-sompi), each ask rounded up both ways (P1's `ceil`, the `k` above 2^31). Y's worth over R and Q' is within two sompi of
-its worth in Q at any price (`quoteAt` rounds each piece down; c), and both pieces cross Y's line at the same price
-within a sompi of the notional.
+sompi), each ask of the piece rounded up (P1's `ceil`, the `k` above 2^31) and **the rest's ask the whole less the
+piece's**, so the two sum to the whole (IR18-9; first written rounded up both ways, one sompi above). Y's worth over R
+and Q' is within two sompi of its worth in Q at any price (`quoteAt` rounds each piece down; c), and both pieces cross
+Y's line at the same price within a sompi of the notional.
+
+**The piece's least** (IR18-1). Where Q is split, Y's margin in R and Y's margin in Q' are each at least 1 KAS (the
+249 form's `BEHIND_LEAST`), unless Y signs. Without it the size of the split is K's choice with no floor: K peels a
+stayer, a minute a piece, into pieces that face keys of its own and whose dues below 0.1 KAS are paid to those keys at
+every end (the review: about free to K, 6 KAS an hour from a 100-KAS margin). With it a piece's due falls below 0.1 KAS
+only past nine tenths of its margin (2.2), and a position of Y's is cut into at most as many pieces as it holds KAS of
+Y's margin. In the model the least refuses about one out a market (12.6).
 
 This is not a part sold (dropped for good: `DESIGN-PORTS-LIVE.md` 3.7): there a leaver sold a piece of its side to a
 newcomer and the stayer was split for nothing, at will. Here the split is the price of K leaving the piece in the same
 transaction, which the pot rule holds Y harmless for, and the rest (2.6) bounds how often. Y gains a position (it now
 faces X and K); 7.4 counts it.
 
-**Fallback.** Where the stack refuses one script (6), the split is a script of its own (`KpfBiOutPart`, K's signature,
-the same rest), and `KpfBiOut` takes equal sizes, as REST 4.3 foresaw.
+**Fallback.** Where the stack refuses one script (6, 12.8), the split is a script of its own (`KpfBiOutPart`, K's
+signature, the same rest), and `KpfBiOut` takes equal sizes, as REST 4.3 foresaw. Both are then S1's: nine outs in ten
+split in the model (12.6), and equal sizes alone make 7 to 18 outs a market.
 
 ### 2.4 Chains and cycles
 
@@ -212,25 +258,23 @@ basis; `F`, the floors of its open legs; the ledger (`docs/spec/forms.md`). **No
 | a stayer, kept at its entry | nothing: same units, same entry, same market; its 1 KAS least (`BEHIND_LEAST`) moves with it into R | no |
 | a stayer split | nothing in the reserve (units sum the same); the new position needs one more least of 1 KAS, which K brings and which goes into that reserve at that position's end | no |
 | a stayer struck again | its basis, the row's entered-at and `F` would move, and `diff` in or out: the mark's apply (`KpfBiApplyWithdrawBehind`, 5,354 bytes, m) | **refused**: never designed |
-| K, in one position or both (one reserve) | its pieces leave by one note of kind 33: root the chain of the pieces (the second turned where K's letter differs, as a merge turns), payee its own reserve, asking nothing, holding K's pay, its leasts and the applier's 0.2 KAS; the payer (`KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral`, built) takes the units, gross, entered-at and floors off and adds the coins; under a call, as `KpfBiNetBehind`'s notes are taken | no; the note is applied later |
+| K, in one position or both (one reserve) | first written: its pieces leave by one note of kind 33 asking nothing and holding K's pay. **Refused** (IR18-2, 12.5): the out sets one stayer's claim on that reserve against another stayer's debt to it, and under a call pays that stayer ahead of the claimants (the review: 5 KAS on 10 units at 10 to 11 at a half share, K behind in both; 12.5: the same with K behind in one line where its line in the position is past its margin) | refused |
 | K, behind two reserves | which reserve owns `diff` depends on a price | **refused** |
 
-K's equity in its reserve is unchanged at every price: its two pieces were worth `diff` together at any price, and
-`diff` comes in as coins (or, where it is K's loss, K pays it to the stayer from its own coin and the reserve is relieved
-of the same).
+So no out touches K's reserve, and none spends a reserve.
 
-**The rule over every cell.** The stayer struck again is the larger position's (Q's); where that stayer is behind its
-reserve, only equal entries pass. A stayer signs where its counterparty before or after is a side behind a reserve, or
-where its position lacks the mark; K signs always.
+**The rule over every cell.** K is in the position in both lines. The stayer struck again is the larger position's
+(Q's); where that stayer is behind its reserve, only equal entries pass. A stayer signs where its counterparty after is
+a side behind a reserve, or where its position lacks the mark; K signs always. *(Second writing, IR18-2: the cells with
+K behind are struck.)*
 
 | Cell (P; Q) | R | Who is struck again | Signatures (3.1) |
 |---|---|---|---|
-| 183; 183 | 183 | Y | K; a stayer without the mark |
-| K in the position against X (183); K behind against Y (249) | 183 | Y | K; Y (it faced a reserve) |
+| 183; 183 | 183 | Y | K; a stayer without the mark (S1) |
 | K in the position against X behind (249); K in the position against Y (183) | 249, X behind | Y | K; Y (its counterparty becomes a side behind; a 183 stayer never faces one unsigned: RE-3) |
-| K behind in both; X and Y in the position | 183 | Y | K; X and Y (each faced a reserve) |
-| K behind in one or both; one stayer behind | 249 | the stayer in the position (its position the larger) | K; both stayers |
-| any; both stayers behind | 249, both behind | nobody: only where the entries are one | K; both stayers |
+| K in the position against X (183); K in the position against Y behind (249) | 249, Y behind | nobody: only where the entries are one | K; X (its counterparty becomes a side behind) |
+| K in the position in both; both stayers behind | 249, both behind | nobody: only where the entries are one | K; both stayers |
+| K behind in either line | | | **refused** (12.5) |
 
 ### 2.6 Times, rest, and what is refused
 
@@ -242,15 +286,24 @@ where its position lacks the mark; K signs always.
   equal entries), and otherwise raised as (D) raises one: the later of it and the lock time, one more where the parity
   would change, and 2 (`DESIGN-EXIT-ONE.md` 2.2). A past time: it holds Y's next statement at most one grid time. K's
   times leave with it: unlike a hand-over, nobody takes K's side, and the out states nothing, so the out does not wait
-  for them. R's position cooldown is the later of P's and Q's (nothing new: the rest bounds respends).
-- **The count.** R and Q' carry `1 + 1000 m`, `m` 1 where both P and Q carried the mark; a stayer that signed without
-  it leaves R unmarked.
+  for them. **R's and Q''s position cooldown is the later of P's and Q's and of each landing and two max delays, as a
+  merge writes it** (`KpfBiMerge.sil` 243-251; IR18-9: first written "the later of P's and Q's", which leaves a fresh
+  pair's R at nothing, merged by a stranger in the same seconds).
+- **The count.** R carries `1 + 1000 m`, `m` 1 where both P and Q carried the mark; a stayer that signed without it
+  leaves R unmarked. **Q' keeps Q's count and mark** (IR18-9: it is Q's rest between K and Y).
 - **Refused**: not two positions of one leg (111 bytes: a fee leg of 129 is refused by its length); the terms (90 bytes,
   and 93..120) or the leg's head (market, committee, scale, limit) differ; K not one side of each, or not of opposite
   ways; X is Y (that is a merge and a net), or either is K; `n_P > n_Q`; a position under a statement (it is not a
-  position then); the rest; (i), (ii), the asks' burdens; a margin or K's pay below nothing; an input holding less than
-  its margins; outputs under the id other than R, Q' and the copy; no signature of K; no signature of a stayer whose
-  position lacks the mark.
+  position then); the rest; (i), (ii), the asks' burdens (12.3); **a split piece holding less than 1 KAS of Y's margin
+  unsigned by Y** (IR18-1); **R's leg out of its bound, `u / sc <= MARGIN_MAX / lim - 1` as `KpfBiNet.sil` 167, or its
+  entry not above nothing or above the limit** (IR18-7); a margin below nothing (K's pay below nothing is not refused:
+  K's coin pays it into Y's margin in R, as 2.1 says; first written "a margin or K's pay below nothing", which
+  contradicted 2.1); an input holding less than its margins; outputs under the id other than R, Q' and the copy; no
+  signature of K; no signature of a stayer whose position lacks the mark; on the 249 form, K behind a reserve in either
+  position (IR18-2).
+- **K's pay below the least payment** (IR18-9). K's pay goes to K's key where it is `PAY_MIN` (0.1 KAS) or more; above
+  nothing and below that, it is added to Y's margin in R, as an end adds a small due to the other side (no output under
+  0.1 KAS, which would weigh over 10^5 grams).
 
 ## 3. Who signs
 
@@ -260,8 +313,8 @@ where its position lacks the mark; K signs always.
 |---|---|---|---|
 | Stayers protected by | the script (2.2) | the script (2.2) | their own judgment |
 | K protected by | nothing: re-paired where one line is past its margin, it pays that line's loss out of the other's gain (3.2) | its signature | its signature |
-| Who must be online | nobody | K, or its standing note (S2) | three keys |
-| Fits | none (S2's note is K's leave given beforehand) | **183** | 249, where a reserve's backing changes hands |
+| Who must be online | nobody | K's loop, at sending (IR18-3: first written "K, or its standing note (S2)") | three keys |
+| Fits | none (a standing note is K's leave given beforehand, and gives K's limit to whoever sends: IR18-3, 12.4) | **183** | 249, where a stayer faces a side behind after |
 
 **CHOSEN HERE: K always; a stayer only where the script cannot hold its guarantee**, because the pot rule holds a
 stayer price-free only where its counterparty before and after both keep their margins in the position and the stayer
@@ -276,17 +329,23 @@ let its position be rearranged (the mark). Everywhere else a guarantee would nee
 - **To a stayer, under asks alone** (R5): K, whose line against a bust Y is past Y's margin, leaves; X now faces Y.
   X's ask is met in coins and X is short of its gain beyond Y's margin. The pot rule closes it (2.2, the table).
 - **To a stayer's tickets**: see 5.1 and 7.3.
+- **The same with K's signature given beforehand** (IR18-3): a standing note in place of K's signature (S2 as first
+  written), or an out K signed and left standing (a proposal carried on chain), is a complete transaction valid until P,
+  Q, the copy or K's coin moves. Whoever holds it sends it when K's line is past its margin: in this book Y gains 5 KAS
+  by waiting for the bust where liquidating K at its line paid Y about 0.53. Hence K's loop signs an out only to send it
+  (12.4).
 
 ### 3.3 The guarantee each stayer keeps
 
 | Its | Kept how |
 |---|---|
-| worth at every price | its margin moved by exactly `diff` where struck again (2.1) |
+| worth at every price | its margin moved by exactly `diff` where struck again (2.1); less what the least payment moves, under 0.1 KAS a position and 0.15 for the split stayer (IR18-1, 2.2) |
 | counterparty's margin and line | (i), (ii): the new counterparty's worth no less at every price, so its line is no nearer |
-| ask (counter margin) and burden | carried, and no larger burden (2.2) |
+| ask (counter margin) and burden | carried; held to no more than before or than the floor at R's entry (12.3) |
 | price it was promised | implied by (i) and (ii) wherever K kept it; Y's written as a match writes it |
 | holding fee terms | the first steps take no fee leg; S4 only one fee number on both sides (5.3) |
-| exit ticket | kept whole for the stayer kept; ended for the other and renewed by its loop (5.1) |
+| exit ticket | kept through the out for the stayer kept, ended at R's next merge (IR18-6); ended for the other and renewed by its loop (5.1) |
+| a liquidation fee | not kept: an out takes K out of a liquidation of either of its lines (5.2, IR18-8) |
 | kind of counterparty | a side in the position stays one, unless the stayer signs (2.5) |
 
 ## 4. The sort itself (off chain)
@@ -303,59 +362,80 @@ not under a statement, rested 600 DAA. **Groups**: one terms (201 bytes) and one
 1. **Pairs first.** Where two keys hold several positions in a group: merge (`KpfBiMerge` by nobody where both sides'
    times are even and the positions rested, else by the side whose time is even, else proposed to both) and net to one
    leg (`KpfBiNet`). On the 249 form legs of one direction stay apart (`KpfBiNetBehind` joins none), so pairs are merged
-   there only after the outs, which take one leg.
+   there only after the outs, which take one leg. **After K's withdrawals K's time is odd in those positions for good**
+   (review IR11-9), so a merge or net of them is the stayer's key's alone or both: the stayer's own loop does it, by
+   its built job (`executor run --dir DIR --jobs merge,net` merges by "the key's alone (the other side stated)"), not
+   K's job `sort` (IR18-6). In the model 66 to 150 merges a market are such (12.6); without the stayers' loops the
+   sort's count of positions barely falls (309 to 483 left, against 244 to 333), its margins back are the same.
 2. **Middles.** For each K with long and short positions in a group, every pair (P, Q) with X not Y: compute (i), (ii),
-   the burdens, K's pay, and which stayer would lose its ticket. Order: **equal units first** (two of K's positions go,
-   no stayer gains one); then **the largest `u`**; where sizes are equal, **the stayer holding a ticket is kept**; pairs
-   needing coins added are skipped. A position is in one transaction a round; K's outs on disjoint pairs go together.
-3. **Withdrawals first** (`--withdraw-first`, 183): where most of K's pairs fail because K holds more than its stayers,
-   K's loop states withdrawals of those positions at one grid time; the outs follow once they are applied.
-4. **Again.** Positions written in the round (R, Q') rest a minute; new pairs of one key pair are merged in the next.
+   the burdens, the least, the bound, K's pay, and which stayer would lose its ticket. Order: **equal units first** (two
+   of K's positions go, no stayer gains one); then **the largest `u`**; where sizes are equal, **the stayer holding a
+   ticket is kept**; among splits of one size, **the one whose split stayer holds no ticket** (the Indexer tells
+   tickets; IR18-6); pairs needing coins added are skipped. A position is in one transaction a round; K's outs on
+   disjoint pairs go together, each on a copy no other out of K's own is using (IR18-4).
+3. **Withdrawals first** (`--withdraw-first`, 183): **every** middle's loop states withdrawals of all its positions of
+   the group to the floor at one grid time, once, before its first out, where that frees at least 0.1 KAS a position
+   (second writing, IR18-5 and IR18-6: first written "where most of K's pairs fail"; the model's sort with every middle
+   withdrawing first leaves fewer positions, 244 to 333 against 250 to 353, fewer both ways and 64 to 66 % of the
+   margins back against 49 to 53 %, at about 0.0196 KAS a withdrawal more). The outs follow once they are applied.
+4. **K's loop signs at sending.** It signs an out only where both of K's lines stand above their lines (the maintenance
+   less the tolerance) at its reading (IR18-8, as `position withdraw` refuses a stater below its line: review IR16-1),
+   and only to send it at once; an out that has not landed within a round, its copy taken by another, is built again
+   on a free copy and signed again, and the coin of K's it spent is spent by K's loop to its own key, so no signed out
+   stays valid (IR18-3, IR12-7's way).
+5. **Again.** Positions written in the round (R, Q') rest a minute; new pairs of one key pair are merged in the next.
    The sort stops where no middle has a pair that passes, or at `--rounds`.
 
 ### 4.3 The model's results (c)
 
-Two book shapes; merge and net as one step a pair; outs as 2.1 with the pot rule; withdrawals first where it fails
-(K's margins to a floor of 5.5 %, the entries one).
+*Second writing (IR18-5): the first writing's model could not be rebuilt from the page (how a fill chose its sides, the
+asks, when a middle withdrew, what counted as margins back), and its "43 % of the margins back" was mostly withdrawals,
+built today. Its table and counts are replaced by the model of 12.6, every step of which is said there.* Per market,
+at the three weights of a participant that quotes both ways (12.6):
 
-| Books | Positions before | After merges and nets alone | After the sort | Both ways after | Most a participant | Rounds |
-|---|---|---|---|---|---|---|
-| 300 of 3 to 8 participants, 20 to 200 positions, margins 9 to 11 % (`DESIGN-BILATERAL.md` 6's shape) | 33,089 | 3,966; 1,463 of 1,656 both ways | 1,847; 15 at most a book | 0 of 1,656 | 6 | 6 |
-| 50 markets of 40 (4 quote both ways at 5.5 to 6 %, the rest 6 to 20 %, one way nine fills in ten), 1,000 fills each | 50,000 | 24,167; 1,998 of 2,000 both ways | 14,046 | 0 of 2,000 | 24 | 13 |
-| the same without withdrawals first | 50,000 | | 17,639 | 1,720 of 2,000 | 27 | 9 |
+| | Merges and nets alone | Withdrawals alone (built) | The sort |
+|---|---|---|---|
+| positions (of 1,000 fills) | 326 to 505 | the same | 244 to 333 |
+| participants both ways, of 40 | 30.7 to 39.3 | the same | 0.6 to 3.8 |
+| margins in positions back | 0.1 % | 48 to 56 % | 64 to 66 %, of which the outs' own 9 to 16 points |
+| operations | 495 to 674 merges and as many nets | and 502 to 955 withdrawals | and 144 to 191 outs (nine in ten split), 645 to 745 merges (66 to 150 the stayers' own) |
+| rounds of a minute, at most | | | 12 to 14 |
 
-In the market a sort takes, per market, 705 merges, 404 nets, 332 outs (318 with a split) and 438 withdrawals, and 43 %
-of the margins locked in positions come back (112,555 to 64,122 KAS a market). Outs alone barely lower the count (a
-split keeps it); they make every participant one-sided and give merges their pairs. Without K's withdrawals the pot rule
-refuses most outs: nets leave positions over-margined, and over-margined middles cannot leave.
+Outs alone barely lower the count (a split keeps it); they make almost every participant one-sided and give merges their
+pairs. Without K's withdrawals the pot rule refuses most outs: nets leave positions over-margined, and over-margined
+middles cannot leave (without withdrawals first, 271 to 397 positions stay, 21 to 30 of 40 both ways). The first
+writing's other shape (300 books of 3 to 8 participants, `DESIGN-BILATERAL.md` 6) is not rebuilt.
 
 ### 4.4 What it costs, who pays, and why it pays
 
 | Operation | Bytes | Fee at the floor | Source |
 |---|---|---|---|
-| out, 183 | 5,000 to 8,500 | 0.015 to 0.023 KAS (2.5 grams a byte, and the copy's 0.002) | e |
-| out, 249, K behind | the same and a note | 0.025 to 0.05 KAS: the note holds 1.2 KAS and K's pay, 33,333 grams at 1.2 KAS alone | e, c |
-| the note's apply | about 9,000 | about 0.024 KAS | e (`KpfResApplyLeftManyBilateral` 7,136 bytes, m) |
+| out, 183 | about 10,600 at the plan's 8,500 of script (12.8; first written 5,000 to 8,500) | about 0.027 KAS (2.54 grams a byte, and the copy's 0.002) | e |
+| out, 249 (S3: K in the position in both; first written with K behind and a note of kind 33, now refused) | about 11,000 | about 0.03 KAS | e |
 | merge | 4,330 | 0.011 KAS | m |
+| net | 5,280 to 5,392 | about 0.0137 KAS | m (bytes, `KpfBiNet.md`); e (fee) |
 | K's withdrawal first (183) | 4,987 and 2,691 | 0.0196 KAS each with copies | m (P1) |
-| a stayer's ticket renewed | | 0.0434 (`replace`); a new one 0.0834 | m (EXIT-ONE IR14-5) |
-| a partial carried on chain (249 signatures, a proposal) | a close by both's: 2,368; 3,327 (an out's larger) | 0.0053; 0.0072 KAS (an out's about 0.01) | m (EXIT-ONE leftovers); e |
+| a ticket renewed; placed; cancelled | | 0.0434 (`replace`); 0.0834; 0.0184 | m (EXIT-ONE IR14-5) |
+| an Executor's proposal carried on chain, unsigned (S2) | an out's: about 10,600 in a carrier's payload | about 0.024 KAS, the proposer's | e (scaled from EXIT-ONE's carriers: 2,368 bytes, 0.0053 KAS, m) |
 
 Storage: R, Q' and the copy written again weigh 40,000 / v grams at v KAS (R of 20 KAS: 2,000), under the compute
 mass unless a position holds under 2 KAS (c).
 
-- **Who pays.** K: its loop sends, or it signs a proposal that names a tip to the proposer (0.01 KAS proposed; any key
-  may propose, the partial carried on chain, since the founder allows no relay). An Executor is paid by the act, at a
-  sum K writes (principle 5).
-- **Why it pays.** Per out K's two margins on `u` come back at once (2 x 5.5 to 6 % of the notional for a lean K) and
-  K has nothing to close later. In the market model the sort costs about 19.2 KAS a market beyond merges and nets
-  alone (outs 6.6, the extra merges 2.1 and nets 1.9, withdrawals 8.6) for 202 positions fewer: 0.095 KAS a position.
-  Each position fewer saves its close later (0.0196, m), and where both sides keep stops two tickets (0.0834 each and
-  1 KAS of coins each): 0.186 KAS. Where nobody keeps stops the sort costs more in fees than closing later, and pays in
-  margins and in positions watched.
+- **Who pays.** K: its loop sends and pays. An Executor that proposes an out (S2) carries it unsigned on chain, naming a
+  tip to its own key; K's loop signs it only when it sends it, if the tip is within the loop's bound (12.4; first
+  written: K signs a proposal and leaves it carried, which IR18-3 found an open option). An Executor is paid by the
+  act, at a sum K writes (principle 5).
+- **Why it pays** (second writing, IR18-5 and IR18-6; the first writing's 19.2 KAS for 202 positions fewer counted
+  neither the stayers' tickets nor which part of the margins the outs bring back). Per out K's two margins on `u` come
+  back at once and K has nothing to close later. Against withdrawals alone (built), the outs of the model's market bring
+  back 11,600 to 14,700 KAS more margin, leave 82 to 172 positions fewer, and cost 5.7 to 8.9 KAS of fees; where every
+  side keeps a stop, 31.5 to 44.3 KAS of tickets more, about 0.17 KAS an out of it the stayers', and 165 to 344 KAS of
+  ticket coins fewer locked at the end. So the sort pays by margins and ticket coins, never by fees: a position fewer
+  saves a close later (0.0196, m) and costs 0.31 to 0.45 KAS where stops are kept (12.6).
 - **What a participant can refuse.** An order without the mark (`--market-only`) makes positions that are re-paired
-  only with its signature (S1: the mark is the leave). On the 249 form a stayer whose backing changes always signs.
-  K is never re-paired without its signature or its standing note.
+  only with its signature (S1: the mark is the leave); a split piece below 1 KAS of its margin needs its signature too
+  (IR18-1). On the 249 form a stayer whose counterparty becomes a side behind always signs. K is never re-paired
+  without its loop's signature at sending (IR18-3; first written "or its standing note").
 
 ## 5. Interactions
 
@@ -367,13 +447,15 @@ A ticket binds `hu = blake2b(push(fixed) + i9(T) [+ push(sid)])` and the key at 
 | Ticket | At an out | Why |
 |---|---|---|
 | K's, on P and Q | dead; K's loop cancels them | another key at its letter |
-| X's (kept whole) | **stands** | R's fixed part, X's letter, `T_X` and (249) X's `sid` are P's; an execution in flight on P fails and is stated again on R |
-| Y's (struck again or split) | ends | its fixed part moves; `T_Y` raised, so no dead ticket of Y's comes back by a later out at the old entry (IR12-9) |
-| an offered side (a sale) of X or Y | ends | its note binds both keys (`docs/spec/forms.md`, "The note of an offered side") |
+| X's (kept whole) | **stands through the out; ends at R's next merge** (IR18-6) | R's fixed part, X's letter, `T_X` and (249) X's `sid` are P's; an execution in flight on P fails and is stated again on R. Where X and Y hold another position, the next round merges R with it, and the merge ends both their tickets |
+| Y's (struck again or split) | ends | its fixed part moves; `T_Y` raised, so no dead ticket of Y's comes back by a later out at the old entry (IR12-9); a split asks one ticket more, on the piece (0.0834 and 1 KAS) |
+| an offered side (a sale) of X or Y | ends | its note binds both keys (`docs/spec/forms.md`, "The note of an offered side"); **the stayer's loop spends a dead offered side at once** (IR18-9: the out keeps X's time, so through two outs by keys of K's own K can come back at its letter with the same asks, prices and count, and X's offered side from P would be live again at its old price) |
 | after K's withdrawals first | X's and Y's end at the withdrawals ((D)); the out then ends neither where the two legs are the same bytes (equal sizes, one entry, Y at the same letter) | Y's leg, letter and time unchanged |
 
 **Renewal.** Each stayer's loop places its ticket again at the levels it keeps once it reads R and Q'; the sort's loop
-proposes nothing for a minute after, so a loop renews once a round, with `replace` and `placeMany`.
+proposes nothing for a minute after, so a loop renews once a round, with `replace` and `placeMany`. **What it costs the
+stayers** (IR18-6) is counted in 12.6: K's withdrawals first end both stayers' tickets (built, as any withdrawal of a
+counterparty's does), and the outs after them cost the stayers about 0.17 KAS an out more where every side keeps a stop.
 
 ### 5.2 Marks, parts, statements, liquidations
 
@@ -384,9 +466,17 @@ proposes nothing for a minute after, so a loop renews once a round, with `replac
 - **Statements pending.** A position under a statement is not a position: no out takes it. An out and a statement
   built on P race; the first to land stands. A stayer's statement that loses is stated again on R at the next grid
   time (10 s).
-- **Liquidations.** A liquidation stated first stands. An out can take K away from a liquidation X has not yet stated:
-  X loses a fee it might have earned (50 bp of the notional, 0.5 KAS on 100), not a due; by (i) its new counterparty
-  is no nearer its line than K was. Y's own line is unchanged (same worth, same notional); X, not K, may now liquidate it.
+- **Liquidations.** A liquidation stated first stands. An out can take K away from a liquidation either stayer has not
+  yet stated (IR18-8; first written for X alone): **K below its own line in P or in Q** (the maintenance less the
+  tolerance) may not close that position alone (`KpfBiAnswerClose.sil` 330-337) and is its counterparty's to liquidate
+  for the fee; the out lets it leave that line at its straight worth. That stayer loses the fee it might have earned
+  (50 bp of the notional, 0.5 KAS on 100), not a due; by (i) and (ii) its new counterparty is no nearer its line than K
+  was. This is review IR16-1's hole in a form that reads no price, so **no script refuses it**: K's loop does not sign
+  an out where either of K's lines stands below its line at its reading (4.2, as `position withdraw` refuses a stater
+  below its line), and each stayer's loop liquidates K at once where it can (its job `liquidate`), racing the out; the
+  first to land stands. A K at its floor of 5.5 % is liquidatable after a move of 1 %, so the race is the common case,
+  and the loss is bounded by the fee. Y's own line is unchanged (same worth, same notional); X, not K, may now
+  liquidate it.
 
 ### 5.3 Holding fees
 
@@ -394,78 +484,98 @@ A fee is one signed number the two sides agree at entry (principle 5). X agreed 
 leg and one fee. **A re-pairing changes nobody's fee terms, so it takes fee legs only where `φ_P = φ_Q`** (anchored on
 the direction, as the forms read it). Then X's leg is P's (fee and clock with it) and Y is struck again on both its
 entry and its clock: its margin moves by `diff` and by what the fee comes to between the two clocks (`φ u Δt / day`, no
-price). **Where the fees differ, no re-pairing**: neither stayer can be given the other's. On 249 a fee K's reserve pays
-holds thirty days in `F`; its pieces' bounds leave with the note, as at a net. Step S4.
+price). **Where the fees differ, no re-pairing**: neither stayer can be given the other's. On 249 K is in the position
+in both lines (2.5), so a fee it pays is held in the positions, not in a reserve. Step S4.
 
 ### 5.4 The exposure rule, the committee, calls
 
 - **The exposure rule** (`docs/RESEARCH-RESERVE-EXPOSURE.md`): a re-pairing is no entry. No order, no rest of an order,
-  no unit added to any reserve: K's reserve loses units, a stayer's is untouched.
+  no unit added to any reserve: a stayer's reserve is untouched, and K is never behind one (2.5).
 - **The committee**: one terms, one committee. No price is read on any cell; on 249 the stayers' loops judge at their
   own readings, and the committee is asked only where a mark (S5) is disputed.
-- **A called reserve.** K's note to a called reserve is taken by the payer's call path, as a net's. A stayer behind a
-  called reserve: the other stayer signs, and its loop refuses (a rule of the job). Anyone's close of a called reserve's
-  side races an out like any statement.
+- **A called reserve.** *(Second writing, IR18-2: "K's note to a called reserve is taken by the payer's call path, as a
+  net's" is struck. A net sets off two sides' own claims in one position; an out with K behind would set one stayer's
+  claim on the reserve against another stayer's debt to it. K behind is refused: 12.5.)* A stayer behind a called
+  reserve: the other stayer signs, and its loop refuses (a rule of the job). Anyone's close of a called reserve's side
+  races an out like any statement.
 
 ## 6. Scripts, and the genesis
 
 No built script changes. `KpfStmtApply`, the payers, merges and nets serve as they are.
 
+*Second writing (IR18-4, and the estimates redone against today's scripts: 12.8). The first writing's table read
+`KpfBiOut` at 3,100 bytes, below `KpfBiNet`'s 3,843 though an out does more; it had a standing note (S2, dropped: 12.4)
+and K behind in `KpfBiOutBehind` (refused: 12.5); and one copy each.*
+
 | Script | Step | What | Mine | To plan (copied + 4 x new) | Stack (e) |
 |---|---|---|---|---|---|
-| `KpfBiOut` | S1 | two 183 positions of one leg in; R and Q' out; K paid; (i), (ii), burdens, the split, times, the rest; K's and the unmarked stayers' signatures | 3,100 | 6,300 (about 2,000 of `KpfBiMerge` and 4 x 1,100) | about 200 |
-| the same, with the sort note | S2 | a note of tag 31 by K (`to` a sort mark, the group and a fee), shown and spent in place of K's signature | +400 | +1,600 | +6 |
-| `KpfBiOutBehind` | S3 | 183 or 249 in (one at least 249); R of either form; K's note of kind 33; leasts; stayers' signatures by cell (2.5) | 3,800 | 7,500 (about 2,700 of `KpfBiMergeBehind` and `KpfBiNetBehind`, 4 x 1,200) | about 215: **the doubt** |
-| `KpfBiOutHoldingFee`, `KpfBiOutHoldingFeeBehind` | S4 | legs of 129 bytes, one fee; the clock struck with the entry | +600 each | +2,400 each | +8 |
+| `KpfBiOut` | S1 | 12.2: two 183 positions of one leg in; R and Q' out; K paid; (i), (ii), the asks against R's floor, the split and its least, R's leg bound, times and cooldowns, the rest; K's and the unmarked stayers' signatures | about 3,900 | about 8,500 (about 2,300 of `KpfBiMerge` and of `KpfBiNet`'s worth and bound, 4 x about 1,550) | 195 to 230: **the doubt** |
+| `KpfBiOutPart`, only if `KpfBiOut` asks above 230 | S1 | the split; `KpfBiOut` then equal sizes alone | about 3,900; `KpfBiOut` about 3,100 | about 8,500; about 5,900 | about 200 to 220; about 180 to 195 |
+| `KpfBiOutBehind` | S3 | K in the position in both lines (2.5); 183 or 249 in; R of 249 with each stayer's reserve id; a split stayer behind's second least; stayers' signatures by cell | about 4,300 | about 9,300 (about 2,700 of `KpfBiMergeBehind`, 4 x about 1,650) | 210 to 240: likely above 230, then two scripts by which stayer is behind |
+| `KpfBiOutHoldingFee` and the 249 twin | S4 | legs of 129 bytes, one fee; the clock struck with the entry | +750 each | +3,000 each (the fee twin of the net added 3,059 compiled bytes to `KpfBiNet`, m) | +10 |
 
-`KpfBiMerge` asks 172 with twelve arguments, `KpfBiMergeBehind` 188 (m); `KpfBiOut` takes about the same twelve
-(`who, ageb, slotLen, terms, mp, lp, mq, lq, f, sk, sx, sy`) and more arithmetic. If `KpfBiOutBehind` passes 230, it
-divides by whether K is behind (two scripts), and the split goes to `KpfBiOutPart` (2.3).
+`KpfBiMerge` asks 172 with twelve arguments, `KpfBiMergeBehind` 188, `KpfBiNet` 148 (m); `KpfBiOut` takes the same
+twelve (`who, ageb, slotLen, terms, mp, lp, mq, lq, f, sk, sx, sy`), two positions as a merge does, two outputs and a
+pay, and about twenty more numbers live (12.8).
 
-**The genesis** (c; 59 names and 71 outputs now, 254,523 grams at 11 KAS a copy, least copy 7 KAS, m): one copy each
-(an out has no deadline, so no four copies).
+**The genesis** (c; today 60 names and 72 outputs, 258,159 grams at 11 KAS a copy and 405,695 at the least copy of 7
+KAS, m: `docs/DESIGN-MARK-LIVE.md`, "The live library, its genesis and its pins"): one copy each in the genesis; **four
+of `KpfBiOut` (and of `KpfBiOutPart` where built) by `library copy` after it** (IR18-4: K's signature covers the copy's
+outpoint, so one copy lets any out that lands first kill every other signed out of the library; first written "one
+copy each (an out has no deadline)"). `library create` writes them as it writes the four of the three scripts it copies
+today: three more a script, 21 KAS a script put away at 7 KAS a copy.
 
-| After | Names | Outputs | Grams at 11 KAS | Least copy |
-|---|---|---|---|---|
-| S1 | 60 | 72 | about 258,159 | 7 KAS |
-| S3 | 61 | 73 | about 261,796 | 7 KAS |
-| S4 | 63 | 75 | about 269,068 | 7 KAS |
-| S2, S5 | no name | | | |
+| After | Names | Outputs | Grams at 11 KAS | At the least copy | Least copy |
+|---|---|---|---|---|---|
+| S1 | 61 | 73 | about 261,795 | about 411,409 | 7 KAS |
+| S1 with `KpfBiOutPart` | 62 | 74 | about 265,432 | about 417,124 | 7 KAS |
+| S3 (two scripts) | 63 (64 with `KpfBiOutPart`) | 75 (76) | about 269,068 (272,704) | about 422,838 (428,552) | 7 KAS |
+| S4 (two fee twins) | 65 (66) | 77 (78) | about 276,341 (279,977) | about 434,266 (439,981) | 7 KAS; 8 KAS from the 79th output |
+| S2, S5 | no name | | | | |
 
-The least copy stays 7 KAS to 78 outputs (c: N x 4 x 10^12 / 450,000 sompi, rounded up to a whole KAS, the tool's rule).
+The least copy stays 7 KAS to 78 outputs (c: N x 4 x 10^12 / 450,000 sompi, rounded up to a whole KAS, the tool's rule;
+79 outputs ask 7.02).
 
 **The tool.** `position out --long P --short Q [--units N] [--withdraw-first]`, told before it is signed: the stayers,
-who is kept and who struck again, the units, `diff`, K's pay, which tickets and offered sides end, the rest's wait.
-The loop's job `sort` (K's own positions; `--rounds`, `--top-up-max 0`) and, for S3, a stayer's job `sort-sign` (signs
-a carried partial where its new counterparty is above its line at the loop's reading and holds at least its ask, its fee
-is kept and its pay is exact; refuses one that spends any other position of its key, as `close-both` does). The Indexer
-reads an out by one reader beside `after_of`.
+who is kept and who struck again, the units, `diff`, K's pay, which tickets and offered sides end, the rest's wait, and
+(IR18-3) that a signed out is an option on K's limit until it lands or its coin is spent; it refuses where either of
+K's lines stands below its line at the reading (IR18-8). It signs only to send. The loop's job `sort` (K's own
+positions; `--rounds`, `--top-up-max 0`; with S2, `--proposers KEYS --tip-max KAS`: 12.4) and, for S3, a stayer's job
+`sort-sign` (signs a carried partial where its new counterparty is above its line at the loop's reading and holds at
+least its ask, its fee is kept and its pay is exact; refuses a counterparty behind a called reserve; refuses one that
+spends any other position of its key, as `close-both` does). The Indexer reads an out by one reader beside `after_of`.
 
-**Tests to write.** `sort_engine.rs`: the out at the engine, each of (i), (ii) and the burdens a sompi short refused and
-exact passed; `diff` both signs; the split's margins and asks at random and past 2^31 units; the rest a DAA short; each
-refusal of 2.6; 10,000 random outs with each stayer due no less at 41 prices and the coins summed; X's ticket executed on
-R and Y's refused; sizes and stacks. `sort_cli.rs`: `position out` told and refused; the job `sort` merging, withdrawing
-first and sending outs; the Indexer rebuilding R and Q'. Run with
-`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine` and
-`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_cli`.
+**Tests to write**: 12.9 (second writing: the least, the asks against R's floor, the bound, the cooldown, K's small pay,
+Q''s mark, the asks' sum, the least payment counted at 41 prices, the four copies, and the model of 12.6 as a test).
 
 ## 7. Safety and economics
 
 ### 7.1 Lied prices
 
-None on 183 and none on 249: the out reads no price. `diff` is computed from entries in the positions' bytes. A lie in
-a position's past (a statement of K's nobody disputed, which may write any legs: review T29-9) is only a leg by the time
+None on 183 and none on 249: the out reads no price. `diff` is computed from entries in the positions' bytes. A lie in a
+position's past (a statement of K's nobody disputed, which may write any legs: review T29-9) is only a leg by the time
 of the out: the leg's head must be Q's, the stayer struck again is moved by `diff` against its entry to the sompi (K
-paying where that is K's loss), an entry far from Q's sends a margin or K's pay below nothing and is refused, and (i)
-holds X to a counterparty no weaker than K (a K drained by its own lied withdrawal holds little, so Y passes easily).
-Unlike a merge, an out writes no side time of K's into anyone's side (the merge's odd-time rule, review T32-2, guards a
-stater's own time, which here leaves with it). The marks of S5 carry `DESIGN-MARK-LIVE.md` 4.1's bounds, unchanged.
+paying where that is K's loss), an entry far from Q's either sends Y's margin below nothing and is refused or asks K's
+own coin, and (i) holds X to a counterparty no weaker than K (a K drained by its own lied withdrawal holds little, so Y
+passes easily). Unlike a merge, an out writes no side time of K's into anyone's side (the merge's odd-time rule, review
+T32-2, guards a stater's own time, which here leaves with it). The marks of S5 carry `DESIGN-MARK-LIVE.md` 4.1's bounds,
+unchanged.
+
+**But the odd time no longer marks a lied leg** (IR18-7). Merges and nets check no leg's bound: a position a lie wrote
+has its stater's time odd and is merged by both keys alone (review T32's "Sizes"). R carries P's leg with X's and Y's
+times, K's odd time gone; after two undisputed lies of K's (one against X, one against Y) R's leg could be past its
+bound with both times even, and a merge by nobody would take it into X's and Y's honest position. So the out holds R's
+leg to its bound, one line as `KpfBiNet.sil` 167 holds a net's (`u / sc <= MARGIN_MAX / lim - 1`), its entry above
+nothing and at most the limit (12.2). Q' keeps Q's leg with K's odd time, so a lie in Q stays marked there.
 
 ### 7.2 Races
 
 An out spends P and Q; so do a statement, an addition, a hand-over, a taking, a merge and anyone's close of a called
 reserve's side. The first to land stands; the loser is built again (3 to 5 s an operation, m: LIVE-34 to -36). No out
-can hold a stayer's statement more than once a minute a position (the rest), and only K can send one.
+can hold a stayer's statement more than once a minute a position (the rest), and only K can send one. A statement
+restated on R after an out is not killed again within the same seconds by a stranger's merge of R: R's position
+cooldown is two max delays past its landing, as a merge writes it (IR18-9). Outs of different middles race for the
+four copies of `KpfBiOut`; a loser is built again on a free copy and signed again by K's loop (IR18-4).
 
 ### 7.3 Griefing (review IR12-6's concern)
 
@@ -474,49 +584,64 @@ and a fresh opposite position against someone else (its own second key) for each
 its two keys (two orders and a match, about 0.06 KAS with the orders' storage) and the out (0.02), at most once a minute a
 position of Y's; Y's loop renews for 0.0434 (m) and its stop is down 3 to 5 s. The attacker also locks margins facing Y
 that (i) holds no smaller than its own in the position it leaves. Against IR12-6's case (a hand-over every 10 s for a
-fee) it is six times rarer and costs about twice what it costs the victim. X's ticket (the side kept whole) it cannot
-end at all.
+fee) it is six times rarer and costs about twice what it costs the victim. A split asks each piece 1 KAS of Y's margin
+unless Y signs (IR18-1), so a position of Y's is cut into at most as many pieces as it holds KAS of Y's margin, and no
+piece's due is peeled below the least payment short of nine tenths of its margin. *(Second writing, IR18-6: "X's
+ticket (the side kept whole) it cannot end at all" was wrong.)* X's ticket stands through the out and ends at R's next
+merge: two outs through keys of the attacker's own make R and a second position of X's and Y's, which the sort's next
+round merges. That costs the attacker two matches and two outs (about 0.17 KAS) a ticket of X's, once a minute.
 
 ### 7.4 Rounding, and worst cases (c)
 
-- `diff` exact; Y's two pieces within two sompi of its one position at any price; asks scaled up; K's piece in (ii)
-  rounded up against the out; the split's margins down for the piece. No coin made or lost.
+- `diff` exact; Y's two pieces within two sompi of its one position at any price; the piece's asks scaled up and the
+  rest's the whole less the piece's (IR18-9); K's piece in (ii) rounded up against the out; the split's margins down for
+  the piece. No coin made or lost.
 - A stayer under REST 4.3's rule: due less at the price in 6.1 % of moves within 10 %, up to 5.21 KAS on 100 of
-  notional. Under the pot rule: never.
-- K under the pot rule: paid no more than its lines' worth at any price; less where one line is past its own margin
-  (3.2's 5 KAS).
+  notional. Under the pot rule: never, **less what the least-payment rule moves** (IR18-1; first written "never"): X
+  up to 0.0985 KAS, the split stayer up to 0.149, each only where a due is below 0.1 KAS (the review's c).
+- K under the pot rule: paid no more than its lines' worth at any price, but for the least payment (up to 0.0989 KAS);
+  less where one line is past its own margin (3.2's 5 KAS).
 - A split adds one position to the larger's stayer: a close later (0.0196, m) and, if it keeps stops, a ticket (0.0834,
-  m).
+  m) and 1 KAS of ticket coins until R is merged.
 - A stayer loses a liquidation fee it had not stated: 50 bp of the notional at the most.
 - A stayer struck again whose margin falls by `diff`: its worth unchanged; its margin is lower by K's spread (0.2 KAS on
   100 at 20 bp), which (i) holds no lower than what K held against X.
 
 ## 8. The first step, and the order
 
-**First step, S1** (smallest useful piece): `KpfBiOut` on the 183 form, one leg, no fee, K's signature, the pot rule,
-equal sizes or the larger split, the stayers' leave by the mark; `position out`, the job `sort` with
-`--withdraw-first`, the Indexer's reader; the tests of 6. One new script (6,300 bytes to plan), one name, no built script
-changed, about 0.02 KAS an out. It serves the main path (`GOAL.md`'s amendment: two participants who each keep margin
+**First step, S1** (smallest useful piece; second writing): `KpfBiOut` on the 183 form as 12.2 lists it, one leg, no
+fee, K's signature given by its loop at sending, the pot rule, the asks against R's floor, equal sizes or the larger
+split above a piece's least, R's leg bound, the stayers' leave by the mark, four copies; `position out`, the job `sort`
+with `--withdraw-first` (every middle), the Indexer's reader; the tests of 12.9. One new script (about 8,500 bytes to
+plan; with `KpfBiOutPart` where the stack asks, two), one name (or two), no built script changed, about 0.027 KAS an
+out, 21 KAS of copies a script. It serves the main path (`GOAL.md`'s amendment: two participants who each keep margin
 in the position; principle 6's nine tenths) and every participant that quotes both ways.
 
 | | Built | Usable after it | Waits for |
 |---|---|---|---|
-| 1 | this page read by a reviewer | | |
-| 2 | **S1** | a middle on the 183 form leaves both ways in one transaction; its stayers keep their positions | the review |
-| 3 | S1 run on testnet-10 with P1 | the counts of 4.3 against real books: how many middles, how often (i) and (ii) pass | a node |
-| 4 | S2, the sort note | an Executor sorts a K that is away, for the fee K wrote | S1's run |
-| 5 | S3, `KpfBiOutBehind` with the stayers' signatures | a middle behind its reserve leaves both ways; its floors come back | run W3 (the 249 form on a node) |
+| 1 | this page read by a reviewer (done: IR18), and this second writing | | |
+| 2 | **S1** | a middle on the 183 form leaves both ways in one transaction; its stayers keep their positions | the founder's answers to 10 |
+| 3 | S1 run on testnet-10 with P1 | the counts of 12.6 against real books: how many middles, how often (i), (ii), the asks and the least pass, outs lost to a copy, the stayers' ticket fees | a node |
+| 4 | S2, an Executor's proposals (tool only) | an Executor finds outs across the registry and is paid the tip K's loop signs | S1's run |
+| 5 | S3, `KpfBiOutBehind` (K in the position in both) with the stayers' signatures | a middle facing a stayer behind a reserve leaves both ways | run W3 (the 249 form on a node) |
 | 6 | S4, fee legs of one fee | | P2 and the fee marks |
 | 7 | S5, both stayers behind with entries made one by marks | | the marks' cell c |
 
-**Why this order.** S1 needs nothing but what is built and serves most positions. S2 before S3, because the founder's
-model is that the Executor sorts, and S2 is what lets it without K online. S3 after run W3 (principle 7: the skeleton
-before features). S4 and S5 each wait for what they read.
+**Why this order.** S1 needs nothing but what is built and serves most positions. S2 after S1's run: it adds no script,
+and the founder's model that the Executor sorts is met by K's loop as its own Executor from S1 on (12.4); without K's
+loop no out takes K's positions at any step (first written: S2's standing note let one sort an absent K, IR18-3). S3
+after run W3 (principle 7: the skeleton before features). S4 and S5 each wait for what they read.
 
 ## 9. What is dropped
 
 - **REST 4.3's rule as written** (`Rule::Rebased`, asks and promised prices): replaced by the pot rule (R5 closed).
-- **`DESIGN-BILATERAL.md` 6's "each a transaction nobody signs"** for going out of the middle: K signs, or its note.
+- **`DESIGN-BILATERAL.md` 6's "each a transaction nobody signs"** for going out of the middle: K's loop signs, at
+  sending.
+- **A standing sort note (S2 as first written), and any out K signs and leaves standing** (IR18-3): each gives K's limit
+  to whoever sends it at K's bust. The one bound that could stand in for K's signature, a committee price cited in the
+  out, is not designed further (12.4).
+- **Re-pairing a middle behind its reserve**, in one line or both (IR18-2, 12.5): it leaves by marks, closes and nets.
+- **The asks compared as amounts alone** (12.3): they refused every out whose entries differ.
 - **Operations of three or more positions** (chains, cycles, the square's exchange): repeated outs, merges and nets.
 - **Striking a side behind again**: no re-pairing spends a reserve.
 - **A price read by a re-pairing**, on any form.
@@ -527,42 +652,404 @@ before features). S4 and S5 each wait for what they read.
 
 ## 10. Questions for the founder
 
-1. **Must a re-pairing keep every stayer due at least as much at every price, so that a middle holding more margin than
-   its stayers withdraws first?** Recommended: yes; asks alone leave a stayer facing a counterparty already bust (6.1 %
-   of moves within 10 %).
-2. **Does the middle alone sign on the 183 form, the stayers not at all where their positions carry the mark?**
-   Recommended: yes; a re-pairing by nobody takes from the middle the limit of each position.
-3. **Is the mark (every order's default) also a stayer's leave to be re-paired without its signature, with
-   `--market-only` keeping a position out of both?** Recommended: yes; a new bit would change the four matches and
-   every reader of the count.
-4. **On the 249 form, does every stayer whose counterparty is or becomes a side behind a reserve sign, its loop doing it
-   within its own rules?** Recommended: yes; no script can weigh a reserve against coins without a price. The
-   alternative is the middle's marks first and a re-pairing within two minutes of them, with no stayer signing.
-5. **Does a re-pairing end only the ticket of the stayer it strikes again or splits, with nothing paid to it for
-   renewing?** Recommended: yes, as merges and nets do; paying it would make closing cheaper than leaving for the middle.
-6. **Does a position rest a minute (600 DAA) before a re-pairing takes it?** Recommended: yes; one ended stop a minute a
-   position at most.
-7. **Are positions with a holding fee re-paired only where both fees are the same number, and never otherwise?**
-   Recommended: yes, as step S4.
-8. **Should a participant be able to leave a standing note that lets anyone re-pair its positions for a fee while it is
-   away?** Recommended: yes, as step S2: it is what makes the Executor's sort real.
-9. **May the middle's re-pairing split the larger position of a stayer (the piece facing the other stayer, the rest
-   staying with the middle) without that stayer's signature?** Recommended: yes; it is held harmless by the rule and
-   bounded by the rest, and without it few re-pairings exist.
-10. **Is S1 built after this page's review and run on testnet-10 with parts P1, before run W3?** Recommended: yes; it
-    changes no built script and no 249 byte; S3 waits for W3.
+*Second writing: each question in one sentence, the recommendation after it, and review IR18's view folded in.*
+
+1. **Must a re-pairing leave every stayer due at least as much at every price, but for the least payment's crumbs
+   (under 0.1 KAS a position, 0.15 for a split stayer), so that a middle holding more margin than its stayers withdraws
+   first?** Recommended: yes; the review re-derived the rule as the exact condition, and a top-up is a gift.
+2. **Does the middle alone sign on the 183 form, its loop only at the moment it sends, and the stayers not where their
+   positions carry the mark?** Recommended: yes; the review agrees, since a re-pairing by nobody takes the middle's
+   limit (principle 8's "by its own hand").
+3. **Is the mark (every order's default, which `--market-only` turns off) also a stayer's leave to be re-paired, and the
+   "own hand" principle 8 asks for when a split divides that stayer's margin between two of its positions?**
+   Recommended: yes, for a split only above the least of question 10; the review finds it workable but says this one
+   bit then carries two leaves that no order can give apart, which is the founder's to accept.
+4. **On the 249 form, does every stayer whose counterparty becomes a side behind a reserve sign, by its loop within its
+   own rules?** Recommended: yes, as the review agrees; no script weighs a reserve against coins without a price.
+5. **Is a middle behind its own reserve, in one line or in both, left out of re-pairing, so that it leaves by its marks,
+   closes and nets?** Recommended: yes (12.5); the review also offered showing that reserve and refusing a called one,
+   which costs a reserve's spend an out and still cannot tell a reserve near a call.
+6. **Does an out end only the ticket of the stayer it strikes again or splits, with nothing paid for renewing it, though
+   where stops are kept the stayers then pay about 0.17 KAS an out?** Recommended: yes, as merges and nets do; the
+   review agrees and asked the cost counted (12.6: under 0.3 % of the margin each out frees).
+7. **Does a position rest a minute (600 DAA) before an out takes it, and do R and Q' take the position cooldown a merge
+   writes?** Recommended: yes; the rest bounds outs and the cooldown the merge after one (the review's IR18-9).
+8. **Are positions with a holding fee re-paired only where both fees are the same number?** Recommended: yes, as step
+   S4; the review confirms that one number per unit a day settles its clocks without a price.
+9. **Is an absent participant's position left unsorted, rather than re-paired under a standing note or a cited
+   committee price, so that the Executor's sort is an Executor proposing and the participant's loop signing at
+   sending?** Recommended: yes (12.4); the review found the standing note hands the middle's limit to whoever sends the
+   out, and the cited price asks the committee to post for times no dispute asks.
+10. **May an out split a stayer's larger position without that stayer's signature only where each piece keeps at least
+    1 KAS of its margin?** Recommended: yes; the review found the split without a least lets a middle peel a stayer's
+    dues below the least payment, and in the model the least costs about one out a market.
+11. **Is each stayer held to no more counter margin than before or than the floor a withdrawal asks at R's entry,
+    whichever is more?** Recommended: yes (12.3); compared as amounts alone, the asks refuse every out whose two
+    positions were entered at different prices.
+12. **Is S1 built as 12.2 lists it, then run on testnet-10 with parts P1 before run W3?** Recommended: yes; it changes no
+    built script and no 249 byte, and the review asked that the run count splits below a least, outs lost to a copy and
+    the stayers' ticket fees.
 
 ## 11. Not known
 
-- Every byte and stack here: nothing was compiled. The first doubt is `KpfBiOutBehind` (about 215 of 230), then
-  `KpfBiOut` (about 200).
-- How many middles real books hold, and their margins against their stayers': the pass rates of 2.2 and 4.3 are of
-  drawn margins.
-- Whether stayers' loops on the 249 form are online enough to sign (S3); if not, the marks' alternative (question 4).
-- Whether a node relays an out of 8.5 kB and a `KpfBiOutBehind` with a note at the floor, as it relays the heaviest
-  match (15,514 bytes, m: `DESIGN-MARK-LIVE.md` 10).
-- The sort note's form (S2): which group it names, how its fee is held, whether one note serves many outs.
+- Every byte and stack here: nothing was compiled. The first doubt is `KpfBiOut` (195 to 230 of the 230), then
+  `KpfBiOutBehind` (210 to 240: likely two scripts) (12.8; first written 200 and 215).
+- How many middles real books hold, and their margins against their stayers': the pass rates of 2.2 and 12.6 are of
+  drawn margins, and the model's quoters fill half their orders by weight.
+- Whether stayers' loops run the built merge job (the sort's fewer positions rest on it: 12.6) and, on the 249 form,
+  are online enough to sign (S3).
+- Whether a node relays an out of about 10.6 kB at the floor, as it relays the heaviest match (15,514 bytes, m:
+  `DESIGN-MARK-LIVE.md` 10).
+- Whether chained transactions on one copy go one a block (0.1 s) or wait each for the one before to be accepted (3 to
+  5 s): the sort's time over a library is one or the other (12.7).
 - How the sort meets a default handled in steps (a liquidation with a cut, the goal's fifth row) and options and token
   legs, none built on the live forms.
-- The model of 4.3 nets a pair in one step and splits at once; real rounds wait the rest and the withdrawals' minute,
-  so 13 rounds are about 15 to 30 minutes (e).
+
+## 12. Second writing, after review IR18
+
+Review IR18 (`docs/audit/REVIEW-IR18-sort-design.md`) re-derived the pot rule and found it right and exact, and found
+three medium and six low gaps around it. This writing takes in each, corrects the body where it was wrong (each change
+marked there), and adds one gap the review did not name (12.3). Nothing compiled, run or sent to a node; the model of
+12.6 is a `node` script outside the repository, said step by step so that it can be rebuilt. 12.2 lists everything S1's
+script checks, so that S1 can be built from this page.
+
+### 12.1 Each finding, and how it is taken in
+
+| Finding | Taken in | Where in the body |
+|---|---|---|
+| IR18-1 (medium): the split has no least; the guarantee is not exact under the least payment | A piece's least: where Q is split, Y's margin in R and in Q' each at least 1 KAS unless Y signs. The guarantee said with its limit: no less at every price, less what the least-payment rule moves (X up to 0.0985 KAS, the split stayer up to 0.149, K above its lines' worth up to 0.0989: the review's c); with the least, the split stayer's band lies past nine tenths of a piece's margin | 0.1, 0.2, 2.2, 2.3, 2.6, 3.3, 7.3, 7.4 |
+| IR18-2 (medium): under a call, an out pays one stayer ahead of the claimants | **Chosen: no out where K is behind a reserve, in either line** (12.5: the hole is there with K behind in one line too). "As a net's" struck | 0.4, 2.5, 5.3, 5.4, 9 |
+| IR18-3 (medium): S2's standing note, and a signed proposal, give K's limit to whoever sends | The standing note dropped; K's loop signs only at sending and spends the coin of an out not landed within a round; S2 becomes an Executor's unsigned proposals, signed by K's loop at sending (tool only). Without K's loop no out takes K's positions, said plainly with why (12.4) | 0.3, 0.6, 0.8, 3.1, 3.2, 4.2, 4.4, 8, 9 |
+| IR18-4 (low): one copy, which K's signature covers | Four copies of `KpfBiOut` by `library copy` (21 KAS); the loop builds on a free copy and signs again on a loss; the time counted by copies (12.7) | 0.7, 6, 7.2 |
+| IR18-5 (low): the model not reproducible; its 43 % mostly withdrawals | The model rebuilt and said in full; margins back split into withdrawals and outs (12.6) | 0.6, 4.3, 4.4 |
+| IR18-6 (low): what the stayers pay | Counted (12.6): the sort is worth it where stops are kept by margins and ticket coins, not by fees. Every middle withdraws first; the merges after withdrawals are the stayers' own loops'; the job prefers splits of stayers without a ticket; X's ticket ends at R's next merge | 0.5, 0.6, 4.2, 4.4, 5.1, 7.3 |
+| IR18-7 (low): R's leg carries no mark of a lie | R's leg held to its bound, as `KpfBiNet.sil` 167, its entry within the limit | 2.6, 7.1, 12.2 |
+| IR18-8 (low): an out takes K out of its own liquidation | Said for K's lines; no script can refuse it without a price, so K's loop does not sign below K's line (as review IR16-1's `position withdraw` refuses), and the stayers' loops liquidate first; bounded by the fee, 0.5 % of the notional | 3.3, 4.2, 5.2, 6 |
+| IR18-9 (low): small items | R's and Q''s cooldown as a merge writes it; K's pay below 0.1 KAS into Y's margin in R; Q' keeps Q's count and mark; a dead offered side spent by the stayer's loop at once; the rest's asks the whole less the piece's | 2.3, 2.6, 5.1, 7.2, 7.4 |
+| Found here: the asks as amounts refuse every out whose entries differ | Compared with the floor a withdrawal asks at R's entry (12.3) | 0.2, 2.1, 2.2, 3.3, 9 |
+| Bytes and stacks, against today's scripts | `KpfBiOut` about 3,900 by my reading, 8,500 to plan, stack 195 to 230; S1 fits in bytes and, in the stack, on the line, with the split as a second script if the first compile passes 230 (12.8) | 0.8, 6, 11 |
+
+### 12.2 `KpfBiOut`, as S1 builds it
+
+**Spends.** P and Q, two positions of the 183 form of one leg each (111 bytes: a fee leg of 129 is refused by its
+length), not under a statement; a copy of `KpfBiOut` (one of four); a coin of K's paying the fee, and where `diff` is
+K's loss beyond its pay, the rest. **Arguments**, as `KpfBiMerge`'s twelve: `who, ageb, slotLen, terms, mp, lp, mq, lq,
+f, sk, sx, sy` (the moving parts of 183 bytes and the legs of P and Q, `f` the input whose landing is read, `sk`, `sx`,
+`sy` the signatures of K, X and Y of the whole, or 65 bytes of nothing). P is the position re-paired whole, `n_P <=
+n_Q`, `u = n_P`; the sender orders the two.
+
+**Requires** (each a `require`; a sompi short refused, exact passed):
+
+1. one terms (90 bytes, and 93..120) and one leg head (market, committee, scale, limit) in P and Q;
+2. K a side of each by one key, long in one and short in the other; X not Y; neither X nor Y is K;
+3. `n_P <= n_Q`;
+4. **the rest**: `tx.daa >= OpTxInputDaaScore(j) + 600` for P's and Q's inputs (as `KpfResTakeLeg.sil` 188-189), and
+   input `f` landed at or after both position cooldowns;
+5. **the pot rule**: (i) `floor(m_Y u / n_Q) - diff >= m_KP` and (ii) `m_X - diff >= ceil(m_KQ u / n_Q)`, `diff =
+   quoteAt(u, e_Q) - quoteAt(u, e_P)` for K long in P, the two turned for K short in P;
+6. **the asks** (12.3): `a_X <= max(ceil(b_Y u / n_Q), M)` and `ceil(a_Y u / n_Q) <= max(b_X, M)`, `M =
+   ceil(quoteAt(u, e_P) (mmr + g) / BPS)`;
+7. **the least** (IR18-1): where `u < n_Q`, Y's margin in R and Y's margin in Q' each at least 100,000,000 sompi, unless
+   `sy` is Y's signature;
+8. **the bound** (IR18-7): `u / sc <= MARGIN_MAX / lim - 1`, `e_P > 0` and `e_P <= lim`;
+9. no margin below nothing; each input holding at least its margins;
+10. `sk` K's signature; `sx` X's where P lacks the mark, `sy` Y's where Q lacks it (the count below 1,000);
+11. outputs under the library's id: R, Q' where `u < n_Q`, and the copy, and no other.
+
+**Writes.**
+
+- **R**: P's fixed part (P's leg, terms and letters) with Y's key at K's letter; X's margin, ask, promised price and time
+  as in P; Y's margin `floor(m_Y u / n_Q) - diff`, and K's pay where that is above nothing and below `PAY_MIN`; Y's ask
+  of X `ceil(a_Y u / n_Q)`; Y's promised price written from its ask at `e_P` as a match writes it; Y's time Q's where Y's
+  leg, entry and letter are unchanged, else the later of it and `tx.daa`, its parity kept, and 2 ((D)); the count `1 +
+  1000 m`, `m` 1 where both P and Q carried the mark; the position cooldown the later of P's and Q's and of each
+  landing and two max delays, as `KpfBiMerge.sil` 243-251 writes it.
+- **Q'** (where `u < n_Q`): Q's fixed part with `n_Q - u` units at `e_Q`; K's and Y's margins less the pieces (the piece
+  rounded down); each ask less the piece's ask (the piece's rounded up, so the two sum to the whole); both side times as
+  in Q (K's odd time stays with Q'); Q's count and mark; the position cooldown as R's.
+- **K's pay**, `m_KP + floor(m_KQ u / n_Q) + diff`, to K's key where it is `PAY_MIN` or more; above nothing and below
+  it, into Y's margin in R; below nothing, paid into Y's margin in R from K's coin.
+- **The copy**, written again.
+
+**Signs.** K always, `SIGHASH_ALL`, by its loop at the moment it sends (12.4). A stayer whose position lacks the mark.
+Y, to pass a piece below the least.
+
+**Not checked by the script, and who does.** No price is read. K's loop signs only where both of K's lines stand above
+their lines at its reading (IR18-8) and the out passes every rule above; the stayers' loops liquidate K first where they
+can; the stayers' loops merge R and Q' with their other positions afterwards (their built merge job).
+
+### 12.3 The asks (a gap found while correcting)
+
+**What was wrong.** 2.2 held each stayer to no more counter margin than before: `a_X <= ceil(b_Y u / n_Q)` and
+`ceil(a_Y u / n_Q) <= b_X`. An ask is an amount: the match writes it as the ask's rate (the maintenance where that is
+more) of the notional at the entry, rounded up (`KpfOrderMatch.sil` 228-239), and a withdrawal leaves it as it was (only
+a part scales it: `KpfBiAnswerWithdraw.sil` 252-287). With every ask at the maintenance (the tool's default), the first
+comparison holds only where P's entry is at most Q's and the second only where Q's is at most P's: both only where the
+two positions were entered at one price, to the sompi. 2.1's own example is refused (Y's ask 5.01 KAS against K's of X,
+5.00), and K's withdrawals first make the entries one but leave the asks at the old entries. In the model of 12.6 the
+rule as first written lets no out through, at every weight (c). The review's "Checked 5" took the burdens to pass in the
+common case; they do not.
+
+**The correction.** An ask no higher than the floor a withdrawal asks at R's entry anyway is no burden there. With `M`
+the maintenance with the tolerance of R's notional at `e_P`, rounded up: `a_X <= max(ceil(b_Y u / n_Q), M)` and
+`ceil(a_Y u / n_Q) <= max(b_X, M)`. The asks are carried as before, each stayer's own. An ask is a floor on the other
+side's withdrawals (`if (ask > floor) { floor = ask; }`, `KpfBiAnswerWithdraw.sil` 314) and the least of that side's
+bond (`KpfBiState.sil` 302-314); it enters no due and no line. So what a stayer may now be held to beyond before binds
+only where its own withdrawal's floor at the price is below the ask: for an ask at the maintenance, at prices more than
+9 % below R's entry (where `mmr + g` of the notional at the price falls below `mmr` of it at the entry), and there by
+the maintenance of the entries' gap, 0.05 KAS on 100 KAS of notional at a 1 % gap (c); for any ask up to `M`, by at
+most `M` less what it was held to. Above `M` the comparison is as first written. Cost: one `quoteAt`, one product and
+two `max`, about 60 bytes by my reading.
+
+### 12.4 Who sorts: K's loop, signing at sending (IR18-3)
+
+**The hole.** An out pays K its straight worth, `m_KP + m_KQ + diff`. Where one of K's lines is past its margin, K pays
+that line's loss beyond its margin out of the other line's gain: 3.2's book, K paid 20 for lines worth 25. Whoever can
+send an out K has authorised picks that moment: a stayer earns more by waiting for K's bust and sending it (5 KAS in
+that book) than by liquidating K at its line (about 0.53 KAS; the review's c). A standing note (S2 as first written) is
+that authority given beforehand; so is an out K signed and left standing, which is a complete transaction until P, Q,
+the copy or K's coin moves.
+
+**S1.** K's loop signs an out only to send it, at once, after checking it at its own reading (both of K's lines above
+their lines, the rules of 12.2). An out that has not landed within a round (its copy taken by another out) is built
+again on a free copy and signed again, and the coin of K's that the lost one spent is spent to K's own key, so no signed
+out stays valid (IR12-7's way). The tool says, before it signs, that a signed out is an option on K's limit until then.
+
+**S2, redesigned: an Executor's proposals** (the tool alone; no script, no name). An Executor's loop (any key's) reads
+the registry, finds outs that pass (every rule of 12.2 is a number in the positions), and carries each one unsigned in
+a carrier's payload, with an output of the tip to its own key, as `close-both`'s partials are carried
+(`DESIGN-EXIT-ONE.md`, "How a partial reaches the counterparty"). K's job `sort --proposers KEYS --tip-max KAS` reads the
+carriers of the keys it names (one `getUtxosByAddresses` a round for them, and for each new carrier its chain block and
+the blocks that block merged, one to ten `getBlock`, at most two carriers a round: the load of `close-both`'s reading),
+checks each proposal as its own, signs it and sends it at once, or leaves it. The Executor pays its carrier (about
+0.024 KAS at an out's size) and is paid the tip by the act (principle 5).
+
+**Without K's loop: it cannot, and why.** No script can bound the present price from above (review IR11-1), so nothing
+but K at the time of sending can tell whether K's lines are within their margins. The one bound that could stand in for
+K's signature is a committee price cited in the out (`KpfPriceCite`, 3,391 bytes, spent beside the out as a dispute's
+answer spends it), at a grid time within the max delay, at which both of K's lines stand above their lines with the
+tolerance counted against K; it would also close IR18-8 for those outs. **Not designed further**: it needs a price note
+of the market and time (6,131 bytes and about 20 s, m: LIVE-26), which members' loops write only from posts they make
+for times a dispute asks (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 9.1), so members would post on an out's request within a
+budget of 1 KAS a day by default; it adds about 4,500 bytes to an out (an answer citing a note was 8,900 bytes, m:
+LIVE-26), near the heaviest match relayed; and it is a price read by a re-pairing, which this page drops. A participant
+whose loop is away is not left unsafe by this: its positions are watched by its own loop or a delegate's, and a delegate
+disputes for it without its key but holds no key to sign an out. **So a participant away is not sorted until its loop
+returns**, and the founder's "the Executor sorts" is met by K's loop as its own Executor (an Executor is anyone who
+sends a transaction for a fee, the participant's own loop among them: `DESIGN-EXIT-ONE.md`'s words) and by any other
+Executor's proposals that K's loop signs (question 9).
+
+### 12.5 A middle behind its reserve is not re-paired (IR18-2)
+
+**The review's case**: K behind one reserve in both lines; X and Y in the position. At any price one of K's lines is
+owed by its stayer (an asset of the reserve) and the other owes its stayer (a claim on it, paid its share under a call).
+The out replaces both by `diff`: the stayer the reserve owes is paid in full from the other stayer's margin, ahead of
+the claimants (10 units at 10, price 11, claims paid half: the claimants 5 KAS poorer; the review's c).
+
+**The same with K behind in one line** (c; the review found "no finding there"). P: K long 10 at 10 behind its reserve
+against X, X 10 KAS in the position; Q: K short 10 at 10 in the position against Y, K 0.6 KAS, Y 10. Price 11, the
+reserve called, its claims paid half. Closed by the call: X's 10 KAS go into the reserve, an asset for its claimants;
+Y is paid its 10 and K's 0.6, 10.6. After an out (K and X sign, X for a tip; Y faced a side in the position and need
+not): R pays Y 20 from X's margin, and K's pay, 0.6, goes into the reserve by the note. The claimants receive 0.6 in
+place of 10, 9.4 KAS less; Y 9.4 more; K and X the same. It holds wherever K's line in the position is past its margin
+and the reserve is called, or fails later. Uncalled, the reserve's gain on X is a gain of its own, which its withdrawal
+gate never counts, so its owner may forgo it; but a reserve near a call cannot be told from one far from it without a
+price.
+
+**The choice: refuse K behind in either line.** Weighed against showing the reserve (spent and written again, as
+`KpfBiHandOverBehind` shows its own, 750 bytes) and refusing a called one: that costs a spend of the reserve at every
+out, restarts its takes' quiet (the reserve of a participant that quotes both ways is spent by every match it takes),
+adds bytes and stack to the script likeliest above 230, and still lets a reserve near a call shed pairs. A K behind
+keeps its marks (built), closes and nets with one counterparty; its units are already netted by market in its reserve's
+rows, so what it does not get back by an out is the floors `F` of the re-paired legs and the fewer positions. This is a
+rule of where a side keeps its margin, the same for every participant that chose a reserve (principles 3 and 4), not a
+role. On the 249 form S3 keeps the cells where K is in the position in both lines and a stayer is behind (2.5); no out
+spends or notes any reserve.
+
+### 12.6 The model, rebuilt, and what the stayers pay (IR18-5, IR18-6)
+
+**The model** (c; a `node` script outside the repository; to go into `sort_engine.rs` at S1 as a test with its seed,
+12.9). Sompi throughout; a unit at 10 KAS; the reference terms (maintenance 500 bp, tolerance 50 bp, `PAY_MIN` 0.1 KAS).
+
+- **Participants.** 40 a market: 4 that quote both ways, each with a margin rate drawn once from 5.5 to 6 % of the
+  notional; 18 leaning long and 18 leaning short, each with a rate drawn once from 6 to 20 %.
+- **Fills.** 1,000 a market, each one position: its long side drawn among the 40 by weight (one that quotes 0.5 w, one
+  leaning long 0.9, one leaning short 0.1), its short side among the other 39 by the mirror weights (0.5 w, leaning
+  short 0.9, leaning long 0.1), w = 1, 3 or 10. Units drawn whole from 1 to 100; the entry 10 KAS times one plus a draw
+  from -1 % to +1 %, to the sompi; each side's margin its rate of the notional, rounded down; each side's ask the
+  maintenance of the notional, rounded up (the tool's default).
+- **Merges and nets.** All of a pair's positions become one leg in one step: legs of one direction at their weighted
+  entry (rounded down for a long, up for a short); opposite legs cancel the smaller at those entries, the gain moved
+  between the margins and both asks scaled down by the cancelled share of the notional; a pair at nothing ends and its
+  margins come back. One merge and one net are counted for each position past the first.
+- **A round**, until a round does nothing: (1) **withdrawals first**: every participant both ways that has not withdrawn
+  withdraws each of its positions once, at 10 KAS (its gain moved into its margin and out of its counterparty's, the
+  entry made 10, its margin brought to the floor, the maintenance with the tolerance of the notional at 10 or the ask
+  where higher), skipped where under 0.1 KAS would come out; its time in each becomes odd, and those positions rest
+  the round. (2) **Outs**: for each participant with long and short positions that did not withdraw that round, every
+  pair of a long and a short of its that rested, under the rules of 12.2 (no stayer signs); taken equal units first,
+  then the largest `u`, one out a position a round; R and Q' rest the round. (3) **Merges and nets** of every pair with
+  two positions or more that rested; one whose positions hold an odd time is counted as the stayers' own.
+- **Counted.** Positions and participants both ways at the end; the margins in positions at the end against those the
+  fills wrote, split into the withdrawals' amounts, the outs' payments to the middles, and the pairs netted to nothing;
+  operations, at 0.011 KAS a merge (m), 0.0137 a net (e), 0.0196 a withdrawal with its apply (m: P1) and 0.027 an out
+  (e). **Tickets**, where every side keeps one on every position: at a merge one `replace` a side for every three dead
+  notes; at a withdrawal both sides' tickets end (two `replace`); at an out the middle's two end (a `replace` on Q'
+  where it stays, else a cancel; a cancel for P), the split stayer replaces its ticket on Q' and places one on R, and the
+  stayer of an equal out replaces unless its leg, entry and letter are unchanged; 0.0434, 0.0834 and 0.0184 KAS (m:
+  `DESIGN-EXIT-ONE.md` IR14-5); two tickets held a position at the end.
+- **Markets.** 50 at each w, a 32-bit generator (mulberry32) seeded 7,919 m + w for market m = 1 to 50; the figures
+  are averages a market, "most" the most over the 50.
+
+**Results** (c, a market):
+
+| | w = 1 | w = 3 | w = 10 |
+|---|---|---|---|
+| margins the fills wrote, KAS | 124,263 | 113,385 | 93,312 |
+| merges and nets alone: positions; both ways of 40; most a participant | 505; 39.3; 37 | 472; 37.9; 39 | 326; 30.7; 39 |
+| withdrawals alone (built): margins back; withdrawals | 56.4 %; 955 | 53.5 %; 865 | 48.2 %; 502 |
+| **the sort**: positions; both ways; most | **333; 3.8; 22** | **319; 2.0; 22** | **244; 0.6; 21** |
+| margins back: all; of it withdrawals; of it outs | 65.8 %; 56.4; **9.3 points (11,581 KAS)** | 66.0 %; 53.4; **12.5 (14,192)** | 64.0 %; 48.2; **15.8 (14,708)** |
+| outs (splits); merges (the stayers' own); nets | 191 (169); 645 (150); 645 | 187 (168); 661 (133); 661 | 144 (133); 745 (66); 745 |
+| rounds, most | 12 | 13 | 14 |
+| fees of operations; of tickets where every side keeps a stop, KAS | 39.8; 156.2 | 38.4; 147.4 | 32.1; 104.0 |
+| the same, withdrawals alone | 30.9; 111.9 | 30.0; 104.4 | 26.5; 72.5 |
+| the asks as first written (12.3) | no out | no out | no out |
+| without the piece's least | 192 outs; 332 positions | 188; 318 | 144; 244 |
+| without the stayers' merges | 483 positions | 452 | 309 |
+| equal sizes alone | 18 outs; 474 positions | 15; 446 | 7; 316 |
+| no withdrawals first: positions; both ways; back | 397; 29.7; 10.3 % | 367; 27.9; 14.9 % | 271; 21.1; 19.3 % |
+
+With withdrawals only where more than half a middle's pairs fail (the review's reading) the same model gives 353, 329
+and 250 positions, 4.4 to 12.6 of 40 both ways, and 48.5 to 53.1 % back of which the outs 9.5 to 17.0 points; the
+review's own reading gave 501 to 333, 4 to 6 both ways, 47 to 49 % back with the outs 13 to 21 points and withdrawals
+alone 49 to 56 %. The same picture: **withdrawals, built today, free most of the margin; the outs bring back a further
+tenth to a sixth of all of it, make almost every participant one-sided, and, through the stayers' merges after, cut
+the positions by a quarter to a third.**
+
+**What the stayers pay, and whether the sort is worth it where stops are kept** (c, the outs against withdrawals alone,
+a market):
+
+| | w = 1 | w = 3 | w = 10 |
+|---|---|---|---|
+| positions fewer | 172 | 153 | 82 |
+| margins back, more | 11,581 KAS | 14,192 | 14,708 |
+| fees more | 8.9 KAS | 8.4 | 5.7 |
+| ticket fees more, every side keeping a stop | 44.3 KAS | 43.0 | 31.5 |
+| of it the middles' own tickets; the rest (the stayers', and the merges after) | 11.3; 33.0 (0.17 an out) | 11.1; 31.9 (0.17) | 8.6; 22.9 (0.16) |
+| ticket coins locked at the end, fewer | 344 KAS | 307 | 165 |
+| a position fewer costs; its close later saves | 0.31 KAS; 0.0196 | 0.34; 0.0196 | 0.45; 0.0196 |
+
+**Plainly: yes, the sort is still worth building where stops are kept, by margins and ticket coins, never by fees.** Its
+outs cost the market 37 to 53 KAS more than withdrawals alone and bring back 11,600 to 14,700 KAS of margin (the costs
+are a quarter to a half of one per cent of it) and 165 to 344 KAS of ticket coins at the end; the closes they save, 1.6
+to 3.4 KAS, never pay for them. The review's "59 KAS and 318 KAS of ticket coins against 37.6 KAS saved" counted the
+withdrawals' renewals (built, the middle's own right) as the sort's, and the new tickets' coins without the tickets the
+merges after end. What remains is a transfer: the margins are the middles', and about 0.17 KAS an out of the ticket fees
+is the stayers'. That is under 0.3 % of the margin each out frees (61 to 102 KAS); the founder decides whether it is
+paid (question 6; recommended: no, as at merges and nets).
+
+**The plan, changed where the numbers say so.**
+
+- **Every middle withdraws first** (4.2): more margin back (64 to 66 % against 49 to 53 %) and fewer positions than
+  withdrawing only where most pairs fail, for the same kind of statements.
+- **The merges after withdrawals are the stayers' own loops'** (4.2): without them the outs leave the count near merges
+  and nets alone (309 to 483 positions).
+- **The job prefers splits whose split stayer holds no ticket**, and keeps the ticket holder in equal sizes (4.2).
+- **Not taken**: outs only where neither stayer holds a ticket (where every side keeps a stop, that is no out at all);
+  equal sizes alone (7 to 18 outs a market); tickets bound anew so that a split keeps Y's ticket on Q' (it would change
+  the exit's binding, `DESIGN-EXIT-ONE.md` 2.2, and its sixteen scripts, for 0.13 KAS a split).
+
+### 12.7 Copies, and the sort's time (IR18-4)
+
+Every out is signed by K over the whole transaction, the copy's outpoint included (`SIGHASH_ALL`, as `KpfBiMerge.sil`
+94 checks a side's). With one copy, any out that lands first kills every other signed out of the library and every
+carried proposal within a block. With four (by `library copy`, written by `library create` as it writes the three
+scripts it copies today), outs of different middles land side by side; K's loop builds on a copy no other out of its
+own uses, chains its own outs on one copy (it knows each out's id before it lands), and signs again on a loss.
+
+**The time** (e; the model's counts at w = 1 over 50 markets: 47,750 withdrawals and as many applies, 9,550 outs,
+32,250 merges and as many nets; one library):
+
+| | Copies | Chained, one a block (0.1 s) | Each waiting for the one before, 3 to 5 s (m: LIVE-34 to -36) |
+|---|---|---|---|
+| withdrawals (`KpfBiState`) | four | 20 minutes | 10 to 17 hours |
+| their applies (`KpfStmtApply`) | one | 1.3 hours | 40 to 66 hours |
+| outs (`KpfBiOut`) | four | 4 minutes | 2.0 to 3.3 hours (one copy: 8 to 13) |
+| merges; nets | one each | about 54 minutes each | 27 to 45 hours each |
+
+So the outs are no longer what bounds the time: a backlog's sort over a whole library is bound by the scripts of one
+copy it leans on, the applies, merges and nets, unless their senders chain them (the built merge job sends one a pass
+and waits for it to land). One market alone takes its 12 to 14 rounds of a minute and its operations: about a quarter
+of an hour chained, a few hours not (first written "about 15 to 30 minutes" for 13 rounds). A book sorted as it fills
+asks a few operations a minute. A library that runs the sort hard may take more copies of `KpfStmtApply`, `KpfBiMerge`
+and `KpfBiNet` by `library copy`, with no script changed (21 KAS a script); not proposed for S1.
+
+### 12.8 Bytes, stacks and the genesis: does S1 fit
+
+**Today's scripts** (m: manifests and the scripts' pages): `KpfBiMerge` 2,445 bytes and 172 of the engine's 244 with
+twelve arguments; `KpfBiNet` 3,843 and 148; `KpfBiMergeBehind` 2,970 and 188; `KpfBiNetBehind` 2,869 and 143;
+`KpfBiNetHoldingFee` 6,902 (3,059 above the net); the part added 547 bytes to the withdrawal's answer (2,273 to 2,820);
+`KpfOrderMatchBehind` first ran at 242 and was brought to 128; P1 landed at 1.37 and 1.56 times its reading. The
+project's stack budget is 230.
+
+**`KpfBiOut` by my reading**: from `KpfBiMerge` (two positions read, keys, letters, side times, signatures, the
+cooldown, one output written) about 2,000 bytes; from `KpfBiNet` (`worth`, the bound) about 300; new: the split's
+scaling with the `k` above 2^31 (about 300, as the part's), (i), (ii) and K's pay (200), the asks against `M` (150),
+the least (60), Q' written (350), R's differences from P (Y's key, margin, ask, price and raised time: 250), the rest
+(80), the small pay into Y's margin (60), the stayers' signatures (100): about 1,550 new. **About 3,900 bytes; 8,500 to
+plan** (2,300 + 4 x 1,550); 5,300 to 6,000 at P1's ratios. The first writing's 3,100 was below `KpfBiNet`'s 3,843 for
+more work. **The transaction**: a merge's is its script and about 1,900 bytes; an out adds a second position written
+and K's pay: about 10,600 bytes at the plan's script, about 0.027 KAS with the copy's 0.002, under the heaviest match a
+node relayed (15,514 bytes, m).
+
+**Its stack**: a merge's 172 holds two positions' parts and the twelve arguments; an out keeps them and about twenty
+more numbers live (`u`, `n_Q`, `diff`, three margins' pieces, two asks' pieces, `M`, K's pay, Y's time, Q''s parts,
+the copy's place) and builds two output hashes: **195 to 230** (e). On the line. The builder scopes the arithmetic in
+blocks, as `KpfOrderMatch` does, so that its figures leave the stack before the outputs are built; **where the first
+compile asks above 230, the split moves to `KpfBiOutPart`** (the rules of 12.2 with `u < n_Q`; `KpfBiOut` then takes
+`u = n_Q` alone: about 3,100 bytes and 5,900 to plan, stack 180 to 195; `KpfBiOutPart` about 3,900 and 8,500, 200 to
+220). Both are then S1's, nine outs in ten being splits. The review would split at 200; this page takes the budget,
+230, since S1 needs both either way.
+
+**`KpfBiOutBehind`** (S3; K in the position in both lines, so no note and no reserve of K's): two layouts read, R of
+the 249 form with each stayer's reserve id, a split stayer behind's second least; from `KpfBiMergeBehind` (188) and the
+out's twenty more: **210 to 240**, about 4,300 bytes and 9,300 to plan: likely above 230, then two scripts by which
+stayer is behind (X behind: Y struck again in the position; Y behind: entries one). Not built before run W3.
+
+**Does S1 fit?** In bytes, yes: about 8,500 to plan against built scripts of 8,241 (`KpfOfferPlaceBilateral`) and
+8,227 (`KpfResApplyLeftFeeBilateral`), and its transaction about 10.6 kB against 15.5 kB relayed. In the stack, on the
+line: one script where its first compile asks 230 or less, else two with room. The genesis keeps the least copy of 7
+KAS either way (73 or 74 outputs: 411,409 or 417,124 grams at 7 KAS against a block's 500,000), and the copies put 21
+or 42 KAS away in the library.
+
+### 12.9 Tests of S1
+
+`sort_engine.rs` (the engine):
+
+- (i), (ii), the asks against `M` and the least, each a sompi short refused and exact passed; 2.1's example passed (it
+  was refused as first written); a piece below the least passed with Y's signature; equal sizes take no least;
+- `diff` both signs, K paying into Y's margin from its coin where its pay falls below nothing; K's pay below 0.1 KAS
+  added to Y's margin in R, and no output below it;
+- R's leg past its bound refused (written by an undisputed lie, review T29-9's way), its entry nothing or above the
+  limit refused;
+- R's and Q''s cooldowns as a merge writes them, and a stranger's merge of R refused within two max delays of its
+  landing; Q' keeps Q's count and mark; the split's asks sum to the whole; margins and asks at random and past 2^31
+  units;
+- the rest a DAA short; each refusal of 2.6;
+- 10,000 random outs at 41 prices each with the least payment in: each stayer short by less than 0.1 KAS a position and
+  the split stayer by less than 0.15, K above its lines' worth by less than 0.1, the coins summed;
+- X's ticket executed on R and Y's refused; X's ended by R's next merge;
+- four copies: two outs on two copies land in one block; two on one copy, the first to land stands;
+- sizes and stacks printed and pinned; the genesis of 61 (or 62) names, its storage mass and least copy;
+- `sort_model`: the model of 12.6 with its seed, its counts printed (positions, both ways, margins back split,
+  operations, tickets).
+
+`sort_cli.rs`: `position out` told (the option on K's limit said) and refused where K stands below its line at the
+reading; the job `sort` withdrawing every middle's positions first, sending outs, building and signing again an out
+that lost its copy, spending the coin of an out not landed within a round; with `--proposers`, a proposal read from a
+carrier, signed and sent, and one past `--tip-max` left; a stayer's merge job merging R where K's time is odd; the
+Indexer rebuilding R and Q'.
+
+Run with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_cli`.
