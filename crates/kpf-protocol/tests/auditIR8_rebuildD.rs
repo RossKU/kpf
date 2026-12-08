@@ -120,6 +120,16 @@ impl Drop for W {
 }
 
 fn world() -> W {
+    world_of(&tb::bilateral_lib_names())
+}
+
+/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
+/// family's fifty-seven and the eight shared scripts no live object reaches).
+fn world_before() -> W {
+    world_of(&tb::bilateral_lib_names_before())
+}
+
+fn world_of(names: &[&'static str]) -> W {
     let (a, b, c, f, w) = (kp(1), kp(2), kp(3), kp(9), kp(5));
     let cp: Vec<Keypair> = (21..31u8).map(kp).collect();
     let mut keys = KeySet::new();
@@ -130,7 +140,7 @@ fn world() -> W {
     let market = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let market2 = CMarket::testnet(cid.as_bytes(), [0xc7; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, w, cp, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market, market2, genesis_storage: gs.mass.storage, most: RefCell::new(Default::default()) }
@@ -625,7 +635,8 @@ fn position_171(w: &W, sid: [u8; 32], dispute: i64) -> kpf_protocol::thin::Posit
 /// with such a position shown by hand (as if one stood).
 #[test]
 fn ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form() {
-    let w = world();
+    // (A library written before 8 December 2026: a new one holds no copy of the scripts of the 171 family or of the eight.)
+    let w = world_before();
     let r = open(&w, &w.b, 100 * KAS, 3_000);
     assert_eq!((r.r.s.floors(), r.r.s.cooldown, r.r.s.dispute_period), (0, 0, 0));
     let committee = w.tpl().committee;
@@ -657,7 +668,8 @@ fn ir8_3_a_171_position_and_leg_refused_on_a_reserve_of_this_form() {
 #[cfg(feature = "legacy")]
 #[test]
 fn ir8_3_a_171_reserve_still_opens_a_position_and_a_leg() {
-    let w = world();
+    // (A library written before 8 December 2026: a new one holds no copy of the scripts of the 171 family or of the eight.)
+    let w = world_before();
     let committee = w.tpl().committee;
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(3_100), daa: 6_000 };
     let f = coin(&w.b, 3_101);

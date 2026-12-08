@@ -3173,7 +3173,7 @@ pub(crate) fn num(b: &[u8]) -> Option<i64> {
 /// copy whose `who` names the spending input, `thin_read::spender_args`; a transaction of several operations is read
 /// for each watched object it spends, each by its own copy).
 pub(crate) fn spender_of(tx: &Transaction, op: &TransactionOutpoint) -> Option<(&'static str, Vec<Vec<u8>>)> {
-    kpf_protocol::thin_read::spender_args(tx, op, |code| tb::bilateral_lib_names().into_iter().find(|n| tb::code_of(n).ok() == Some(code)))
+    kpf_protocol::thin_read::spender_args(tx, op, |code| tb::bilateral_lib_known().into_iter().find(|n| tb::code_of(n).ok() == Some(code)))
 }
 
 /// What a transaction that spent the watched object `l` made under its id, rebuilt from the arguments it showed and held
@@ -3209,7 +3209,7 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: 
 
 /// The outputs of `tx` under the covenant id `id` that are not copies of a script of the library: its objects.
 pub(crate) fn under_id(tx: &Transaction, id: &kaspa_consensus_core::Hash) -> Vec<usize> {
-    tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.map(|c| c.covenant_id) == Some(*id) && tb::bilateral_lib_names().iter().all(|n| tb::bilateral_script_spk(n).ok().as_ref() != Some(&o.script_public_key))).map(|(i, _)| i).collect()
+    tx.outputs.iter().enumerate().filter(|(_, o)| o.covenant.map(|c| c.covenant_id) == Some(*id) && tb::bilateral_lib_known().iter().all(|n| tb::bilateral_script_spk(n).ok().as_ref() != Some(&o.script_public_key))).map(|(i, _)| i).collect()
 }
 
 /// What a transaction that spent the object `l` may have made, rebuilt from the arguments the copy that names `l`'s

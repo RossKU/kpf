@@ -114,6 +114,16 @@ impl W {
 }
 
 fn world() -> W {
+    world_of(&tb::bilateral_lib_names())
+}
+
+/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
+/// family's fifty-seven and the eight shared scripts no live object reaches).
+fn world_before() -> W {
+    world_of(&tb::bilateral_lib_names_before())
+}
+
+fn world_of(names: &[&'static str]) -> W {
     let (a, b, c, f, w) = (kp(1), kp(2), kp(3), kp(9), kp(5));
     let mut keys = KeySet::new();
     for k in [&a, &b, &c, &f, &w] {
@@ -122,7 +132,7 @@ fn world() -> W {
     let cid = Hash::from_bytes([0x53; 32]);
     let market = CMarket::testnet(cid.as_bytes(), [0xc0; 32]);
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&f), 1, 6_000) }];
-    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = eb::either_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, w, keys, lib, scripts, oid: Hash::from_bytes([0x52; 32]), market }
@@ -532,7 +542,8 @@ fn the_legs_form_refuses_a_close_and_a_liquidation_dated_ahead() {
 /// Its t0 has the same rule: dated ahead and sent at the present, refused at the copy alone.
 #[test]
 fn kpf_stmt_state_refuses_a_withdrawal_dated_ahead() {
-    let w = world();
+    // (A library written before 8 December 2026: a new one holds no copy of the scripts of the 171 family or of the eight.)
+    let w = world_before();
     let m = &w.market;
     let leg = |size: i64, dir: i64| XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: size * m.p.scale, dir, entry: P10 };
     let x = Cross { t: terms(), legs: [leg(10, LONG), XLeg::none()], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: 40 * KAS, b_margin: 60 * KAS, expiry: 6_000 + m.p.term };

@@ -1844,24 +1844,25 @@ fn legs_match_mark() {
 
 /// The library of the step (the review's L4): the default build's 75 and the fourteen, with the three twins of a holding fee
 /// 92 (89 before them: docs/DESIGN-SWITCHES.md, B.9; 87 before the offered side's two), and with the merge's and the net's twins
-/// and the thirty of a reserve on either side 124 (the two of a mark among them), pass `bilateral_lib_check`; a genesis of one copy each at 11 KAS is a
-/// transaction a block takes and at 10 KAS is not (its storage mass); `KpfLibCopy` copies the two scripts of several legs;
+/// and the thirty of a reserve on either side 124 (the two of a mark among them; 59 since 8 December 2026, nothing of the 171
+/// family), pass `bilateral_lib_check`; a genesis of one copy each at 11 KAS is a transaction a block takes and at 5 KAS is
+/// not (its storage mass; at 10 KAS before); `KpfLibCopy` copies the two scripts of several legs;
 /// every entry's count of arguments and every size pinned.
 #[test]
 fn two3_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 124);
+    assert_eq!(bilateral_lib_names().len(), 59);
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
     let (g8, _) = bilateral_lib_genesis(1, 11 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library at 11 KAS a copy");
     let s8 = ok("a library at 11 KAS a copy", &g8, &w.keys);
-    println!("a library of 124 at 11 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
+    println!("a library of 59 at 11 KAS a copy: {} bytes, storage mass {} of 500,000", s8.mass.size, s8.mass.storage);
     assert!(s8.mass.storage <= 500_000);
-    let r7 = bilateral_lib_genesis(1, 10 * KAS as u64, None, w.payer(&w.f, &funds));
+    let r7 = bilateral_lib_genesis(1, 5 * KAS as u64, None, w.payer(&w.f, &funds));
     let at7 = r7.map(|(g, _)| run(&g, &w.keys).map(|s| s.mass.storage));
-    println!("at 10 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
-    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 10 KAS a copy the genesis of 124 is more storage mass than a block takes");
+    println!("at 5 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
+    assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 5 KAS a copy the genesis of 59 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
     assert_eq!(&sizes[..14], &[854, 3_089, 1_370, 549, 420, 2_804, 2_273, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerWithdraw 2,273, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiState 2,804, KpfBiAnswerClose 3,505)");
     // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)

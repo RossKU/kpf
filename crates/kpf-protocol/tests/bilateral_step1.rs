@@ -19,7 +19,7 @@ use kpf_protocol::state::{sm8, LONG, SHORT};
 use kpf_protocol::thin_build::{hash_spk, Anchor, LibScript, Payer};
 use kpf_protocol::bilateral::*;
 use kpf_protocol::bilateral_artifacts::BILATERAL;
-use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy, bilateral_lib_genesis, bilateral_lib_names, bilateral_lib_scripts, bilateral_match_as, bilateral_registry_anchors as registry_anchors, bilateral_registry_genesis as registry_genesis};
+use kpf_protocol::bilateral_build::{self as tb, code_of, bilateral_lib_check, bilateral_lib_copy, bilateral_lib_names, bilateral_lib_scripts, bilateral_match_as, bilateral_registry_anchors as registry_anchors, bilateral_registry_genesis as registry_genesis};
 use kpf_protocol::tx::{bv, iv, p2pk_spk, Arg, KeySet, KeyUtxo, MIN_FEE_RATE};
 use secp256k1::{Keypair, Message, Secp256k1, SecretKey};
 use silverscript_abi::{ArtifactValue, TypeArtifact};
@@ -69,6 +69,16 @@ impl W {
 }
 
 fn world() -> W {
+    world_of(&tb::bilateral_lib_names())
+}
+
+/// The world on a library of the live forms written before 8 December 2026 (`bilateral_lib_names_before`: with the 171
+/// family's fifty-seven and the eight shared scripts no live object reaches).
+fn world_before() -> W {
+    world_of(&tb::bilateral_lib_names_before())
+}
+
+fn world_of(names: &[&'static str]) -> W {
     let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
     let mut keys = KeySet::new();
     for k in [&a, &b, &c, &f] {
@@ -77,7 +87,7 @@ fn world() -> W {
     let funds = vec![fund(xk(&f), 1)];
     // (A library of the twenty-eight of a reserve on either side too: 1,375 KAS at 11 KAS a copy.)
     let funds: Vec<kpf_protocol::tx::KeyUtxo> = funds.iter().map(|u| kpf_protocol::tx::KeyUtxo { amount: 2_000 * 100_000_000, ..u.clone() }).collect();
-    let (g, lib) = bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let (g, lib) = tb::bilateral_lib_genesis_of(names, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
     let gs = g.sign(&keys).expect("genesis signed");
     let scripts = bilateral_lib_scripts(&gs.tx, 6_000);
     W { a, b, c, f, keys, lib, genesis: gs.tx, scripts, rid: Hash::from_bytes([0x52; 32]) }
@@ -550,7 +560,7 @@ fn hand_fails(w: &W, name: &str, entry: &str, vals: Vec<ArtifactValue>, k: usize
 /// paper's 1.3). A script that comes to take one is listed here before this test passes.
 const LISTED: [(&str, &[usize]); 4] = [("KpfStmtState", &[138, 171]), ("KpfStmtAnswerPrice", &[138, 171, 180]), ("KpfStmtAnswerWithdraw", &[138]), ("KpfStmtAnswerClose", &[138])];
 
-/// Every script of the library and the five (S6; review T28-1): no parameter of any entry is of 183 bytes but the
+/// Every script of the library and the five (S6; review T28-1), and of a library written before 8 December 2026: no parameter of any entry is of 183 bytes but the
 /// five's moving parts. Every parameter that holds a moving part (of 138, 171, 180 or 183 bytes by its type, or
 /// `byte[] moving` of the four scripts of `LISTED`) is shown a real object of each of the four forms, with real
 /// arguments (the slot's length, the object's fixed part, a real moving part at every other parameter of a form's
@@ -568,7 +578,8 @@ fn two_forms_apart() {
     let mut taken = BTreeSet::new();
     let mut listed = BTreeSet::new();
     let (mut runs, mut checked) = (0, 0);
-    for name in bilateral_lib_names() {
+    // (Every script a library of the live forms may hold: the 59, and the 65 of one written before 8 December 2026.)
+    for name in tb::bilateral_lib_known() {
         let base = kpf_protocol::thin_artifacts::base(name).unwrap_or_else(|| panic!("{name}"));
         let c = base.contracts.values().next().expect("one contract");
         for (entry, e) in &c.entries {
@@ -1483,8 +1494,10 @@ fn bilateral_library() {
     // legs grow it to 87: docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; `two3_library` holds the two. The offered
     // side grows it to 89: docs/DESIGN-STEP3-OFFERED.md 2.6; `offer_library` holds its two; the three twins of a
     // holding fee to 92: docs/DESIGN-SWITCHES.md, B.9; `fee_library_of_92` holds them.)
-    assert_eq!(bilateral_lib_names().len(), 124);
-    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
+    // (Without the 171 family since 8 December 2026: 59, 124 before. docs/DESIGN-RESERVE-SOUND.md, "As built, the live
+    // library without the 171 family".)
+    assert_eq!(bilateral_lib_names().len(), 59);
+    assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     // (2,000 KAS: with the feature `legacy` the default library writes the thin family's twenty-six too. Review IR10-8.)
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund(xk(&w.f), 50) }];
@@ -1517,7 +1530,8 @@ fn bilateral_library() {
 #[test]
 fn bilateral_paid_beside_a_payer() {
     use kpf_protocol::reserve::{Rest, Reserve, ReserveRow, RESERVE_CARRIER};
-    let w = world();
+    // (A library written before 8 December 2026: a new one holds no copy of the scripts of the 171 family or of the eight.)
+    let w = world_before();
     let sid_obj = Hash::from_bytes([0x73; 32]);
     let reserve = Reserve { t: terms(), rows: [ReserveRow::EMPTY; 4].into(), owner: xk(&w.c), held: 100 * KAS, cooldown: 0, dispute_period: 50, bond_bps: 1_000, sid: [0x5d; 32], basis: 0, called: 0, owed: 5 * KAS, claims: Default::default(), root: Reserve::root_opened(), dgross: 0 };
     let sh = OLive { s: reserve, value: (reserve.held + RESERVE_CARRIER) as u64, id: Some(sid_obj), op: op(501), daa: 6_000 };
