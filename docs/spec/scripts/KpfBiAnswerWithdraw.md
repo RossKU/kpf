@@ -43,3 +43,22 @@ tolerance, rounded up, with what it keeps whole less what the pot (where it is A
 could not pay it: the liquidation's own test (`KpfBiAnswerClose`). The withdrawing side liquidates it instead. `position withdraw` refuses such a withdrawal.
 
 2,189 bytes compiled (1,979 before). The most stack a run asked: 116 of 244.
+
+## A part (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 183 form (P1)")
+
+**The leg shown.** `root` is the root of the legs (32 bytes) or, of a part, the position's one leg (111 bytes), whose
+chain from 32 zero bytes is the root. `KpfBiState` states a part only of such a position and only with 0 < u < n, so
+both are asked here, not answered.
+
+**The floor on what stays**: the maintenance and the tolerance of the n - u units at the last row's price (held to the
+leg's limit: a price above it is answered wrong at its row, and the floor's arithmetic stays within 64 bits), rounded
+up, with what the side keeps whole; or the counter margin the other side asked of the side scaled to `(n - u) / n`
+rounded up, where that is more; no more than the side's due.
+
+**The other side** is not left below its line on the whole leg at the price stated, as a withdrawal is held (not on
+what stays: a lied part is so held to the gain at the other side's line, docs/DESIGN-PORTS-LIVE.md, 3.4).
+
+**The outputs**: the position with the cut leg's chain and both counter margins scaled, and the amount to the stater
+where it is something (a part may take nothing out).
+
+**Sizes.** 2,820 bytes compiled (2,273 before). The most stack a run asked: 120 of 244 (`auditP1_part.rs`).
