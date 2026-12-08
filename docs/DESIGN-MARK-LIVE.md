@@ -931,3 +931,200 @@ failed (142 binaries; 1,116 in 140 at `c58e041`); the pinned artifacts match a f
    run out; a close is paid its floor, those thirty days among it, at once. Recommended: yes; a mark never takes a floor.
 5. **Cell (c) next, with the companion of 3.9** (`KpfResSettleBilateral`). Recommended: yes; by the measure above one
    script does not compile, and the companion leaves the apply's stack where it is.
+
+## As built, the corrections of review IR15
+
+Branch `par/ir15fix`, over `dcbf920` (the live library without the 171 family, review IR15 merged). The review
+(docs/audit/REVIEW-IR15-fee-mark.md) found two medium and three low; each is closed below. One script changed
+(`KpfBiApplyWithdrawBehind`), the model (`either.rs`), the loop's job settle (`bwatch_either.rs`), the mark's told lines
+(`either_cmds.rs`) and the tests. No node was used. Where this section and the sections above differ, this section is
+the fact. Marks on numbers as at the top of this page.
+
+### IR15-1 (medium): a fee mark pays no more, and no sooner, than a close
+
+**The rule.** Where the reserve behind pays (`gq` below nothing), the move its other rows are asked (`pg` of 3.5) is its
+loss by the price, as before; and, where its whole loss `L = -gq` passes the leg's floor in it (`el`: the floor's rate
+of the entry rounded down, `c5`, and thirty days of the fee, `bd`; what a close of the leg is paid at once, called or
+not), the larger of that and `L - min(bd, c5)` (`either::mark_move`; the apply, `pg` after the other rows' loop). Within
+the floor nothing more is asked: a close is paid `L` at once whatever the reserve holds, so a mark that pays it from
+free coins pays no more and no sooner (the review's Checked 5).
+
+**Why this and not the review's `pg = max(0, -gp) + max(0, fee - bd)`.** The standard is the close of the same leg at
+the same time and price: beyond its floor a close is paid whole only where the payer's own-move test passes, the whole
+ask counted as the move and the floor's part of the rows on the leg's sides credited (`own_move_calls_legs`):
+`L x_s / n <= fr + c x_s`, with `x_s` those rows, `n` the leg's notional and `c` the floor's rate. Here
+`fr = free' + up + bd` (the close takes the leg's whole floor off; the mark keeps `bd` and moves `c5` to `up`, the
+floor at the new entry), and `x >= x_s`. So the mark's test, `x pg / n <= free'` with `pg >= L - b` and `b <= c5`,
+implies the close's: `L x_s / n <= x_s (L - b) / n + x_s b / n <= free' + c x_s`. Wherever a mark pays beyond the
+floor, a close would pay the same loss whole at once. The review's rule counts the fee beyond `bd`; where `bd` is
+more than `c5` (a fee above 16.7 bp a day) it asks less than the close does: on the review's own book a mark would be
+paid from 270 KAS of R where the close is paid whole only from 300 (c, below). Where `bd` is less than `c5` the rule
+above asks what the review's asks (`L - bd`), and where the reserve gains by the price it nets that gain, as the close
+does.
+
+**Numbers.** The review's book (R short 10 at 10 against A, 50 bp a day R pays, `bd` 15, `el` 20; short 10 at 50 against
+D, 500 KAS, floor 25), at 100 days (50 KAS owed), m (`auditIR15_fee_mark.rs`):
+
+| R holds | The mark of the fee alone | The close of the same leg, same time |
+|---|---|---|
+| 95 KAS | given back: `pg` 45 asks 225 of the row of 500, R holds 0 free after the fee | 20 at once, a claim of 30, R called |
+| 319.99999961 KAS less a sompi | given back | the 50 whole |
+| 319.99999961 KAS (the least: 45 x 2,941,176,470 / 588,235,295 free after it) | applied, R pays 50 | the 50 whole (from 299.99999957 KAS) |
+
+The review's table, at its other books (c; flat price, `we` 100, `el` 20):
+
+| Other short rows `x` | Fee owed | Least R, as built | Least R, the review's rule | Least R, as corrected | The close whole from | The floor-level share of A at the corrected least |
+|---|---|---|---|---|---|---|
+| 100 KAS | 50 | 75 | 110 | 120 | 100 | 96.00 |
+| 500 KAS | 30 | 75 | 150 | 200 | 180 | 88.89 |
+| 400 KAS | 50 | 90 | 230 | 270 | 250 | 135.00 |
+| 500 KAS | 50 | 95 | 270 | 320 | 300 | 142.22 |
+| 1,000 KAS | 50 | 120 | 470 | 570 | 550 | 162.86 |
+| 500 KAS | 100 | 145 | 570 | 620 | 600 | 275.56 |
+
+At random (m, `ir15_1_at_random_a_mark_pays_no_more_than_a_close`, 6,000 books, the fee run to 200 days, the other rows
+of either side, with a fee or without): 5,090 applied, 702 given back; of the applied where the reserve pays, 437 within
+the leg's floor and 1,753 beyond it (1,306 with the fee past its bound). Each time, the close of the same leg at the
+same time and price, its note bringing no coin, is paid the same loss whole and at once; and on the 1,177 books whose
+other rows carry no fee, the loss beyond the floor is within the floor-level share of an immediate call (`el x H / F`,
+IR11's measure).
+
+**Bytes and stack.** `KpfBiApplyWithdrawBehind` 5,221 → 5,354 bytes (+133: `bd` carried out of the fee's block, `c5` in
+a block of its own after the loop; the review estimated +40, and the first writing, `max(0, -gp)` plus the fee beyond
+`min(bd, c5)` without the netting, was 5,435). Its deepest stack 182 → 183 of the engine's 244 (budget 230), now pinned
+(`APPLY_STACK`, measured on the deepest paths: beyond the floor applied and given back, within it, a leg with no fee,
+and `back`). `KpfBiStateBehind` (3,523, stack 116) and `KpfBiAnswerWithdrawBehind` (2,538, 107) did not change.
+
+### IR15-2 (medium): the settle runs on what is at risk and takes no margin out
+
+**The trigger** (`Either::settle_at`, which the job runs at its reading moved against itself, E5). A close of the leg is
+paid the side's gain, the fee among it, up to the leg's floor in the reserve at once, called or not; and a statement
+counts a fee for 1,000 days at the most, so a close after them is not paid the rest. The settle is due where the gain is
+within five days of the fee of the floor or past it (`SETTLE_SPARE_DAYS`), or the fee's clock is within five days of the
+1,000. Nothing else is at risk, so nothing else is stated and nothing is said. The 1,000 days are new here: under the 25
+days nothing reached them, under a trigger on the floor a fee below 0.53 bp a day would (c: at a flat price the floor
+comes at `(5 % + 30 r + 0.12 %) / r - 5` days, the 0.12 % the shade).
+
+| Fee | Due, at a flat price (the shade counted) | Marks a year: as built / now | Their fees a year, the mark alone / with the two renewals (0.029 / 0.070 KAS a mark, e) |
+|---|---|---|---|
+| 0.01 to 0.5 bp | day 995 (the 1,000 days first) | 14.6 / 0.37 | 0.42 / 0.011; 1.03 / 0.026 |
+| 1 bp | day 537 | 14.6 / 0.68 | 0.42 / 0.020; 1.03 / 0.048 |
+| 10 bp | day 77 | 14.6 / 4.74 | 0.42 / 0.14; 1.03 / 0.33 |
+| 50 bp | day 36 | 14.6 / 10.14 | 0.42 / 0.29; 1.03 / 0.71 |
+
+Where the price moves for the side in the position, the gain reaches the floor sooner and the settle comes with it;
+where it moves against it, the fee is netted in the loss and nothing is due. m
+(`ir15_2_the_loop_rule_run_over_600_days`): 1 bp a day on 100 KAS, the price up 0.02 % a day for 600 days, read daily:
+three marks (days 180, 361 and 548, settling 5.27568, 5.425656 and 5.605512 KAS), the gain never past the floor (0.02432
+KAS below it at the nearest), where the 25 days made 24.
+
+**Never margin out.** The job settles only (`--amount 0`). Where the gain is below the least a settle-only mark takes
+(0.2 KAS, or the tolerance of the notional), it states nothing, takes nothing out, and its alarm says by when to close.
+At the trigger the gain is at least 5 % of the notional and 25 days of the fee, so the least binds only below 3.81 KAS
+of notional at 1 bp a day (2.67 at 10 bp, 1.14 at 50 bp; c), legs whose floor in the reserve is about 0.2 KAS or less.
+**Chosen: no script change; the alternative of +60 bytes is not built.** It waived the least where the fee's clock is 25
+days old: that is not the trigger any more (a price can bring the gain to the floor on any day), so it would have to
+read the leg's floor in `KpfBiAnswerWithdrawBehind` (more than 60 bytes, e), to serve only legs under 3.81 KAS, which
+close instead and are paid their floor at once.
+
+**The alarm** (correction 3) says what is at risk and when: the gain past the floor now (close before it grows), or the
+DAA at which, the price unchanged, the gain passes the floor (`SettleAt::passes_at`, the first whole tick), or the DAA
+the clock reaches the 1,000 days, whichever comes first. With nothing at risk there is no alarm, whatever the reading:
+without a reading, or with one older than the max delay, the loop reads the risk at that reading, or at the leg's entry
+with no reading, and alarms only where it is due.
+
+m (`auditIR15_cli.rs`, 1 bp a day, R paying, 25 days): one unit at a reading of 10 (the gain 0.013, the floor 0.53) and
+ten units fallen to 9.5 (the gain -4.864): nothing stated, nothing said (as built: marked, 0.1 KAS taken out of the
+margin each); ten units at 10.6: marked at 10.58728, A's gain 6.1228 past the floor of 5.3, settling only, R paying
+6.1228; 0.3 units at 10.6: the gain 0.183684 past the floor of 0.159 and below the least of 0.2: nothing stated, nothing
+taken out, the alarm.
+
+### IR15-3 (low): the settle is held to `--bond-max`
+
+The job builds its mark first (`Either::marked_by`, the reserve shown where IR5-3 asks it) and, where `--bond-max` is
+given and the mark's bond is above it, states nothing and alarms, with the close job's words (review IR4-3). The bond is
+said in the settle's line. m (`ir15_3_the_settle_is_held_to_bond_max`): ten units at 10.6, a bond of 1.22456 KAS (a
+fifth of the 6.1228 it asks of R); under `--bond-max 0.3` nothing stated, under 100 stated. Like the close job, the
+settle has no budget across a round beyond `--bond-max`.
+
+### IR15-4 (low): told
+
+Every applied mark ends both sides' exit tickets and any offer or bid bound to the legs (docs/DESIGN-EXIT-ONE.md 2.2:
+the ticket binds the legs with their entries and the side's time, which a mark moves and (D) raises). Now said:
+
+- in every mark's told lines (`mark_told`, so in the settle's too): once applied it ends both sides' tickets; each side
+  renews its own with its own key; a side whose loop runs a delegate alone keeps no stop until its key is back;
+- in the settle's own line;
+- in the counterparty's loop, once a mark (its process), where it reads another side's mark on a watched position and
+  judges it right: "a mark by side A of DAA ... ends the exit ticket of side B ...; a delegate never renews".
+
+The trigger of IR15-2 cuts how often it happens: at 1 bp a day and a flat price, from 14.6 settles a year to 0.68.
+
+**A cheap way to keep a delegate-only side's stop: none in the scripts as they are.** The ticket's binding is the fixed
+part (terms, legs with their entries) and the side's time (2.2); a counterparty's mark moves the first and raises the
+second by design (rules (b) and (c): a dead ticket never fires again). A binding a counterparty's mark does not move
+would drop the entries and (D) from `hu`, reopen IR12-9's dead-ticket path, and touch the scripts of 2.2's binding: not
+cheap, and not built. What there is: the delegate's loop now says it, and the settles are rare.
+
+### IR15-5 (low): the tests
+
+| Asked | Done |
+|---|---|
+| a random test with the fee past its bound, against IR11's bound | `ir15_1_at_random_a_mark_pays_no_more_than_a_close`: to 200 days; against the close of the same leg (every book) and the floor-level share (books whose other rows carry no fee) |
+| the loop's own rule run | `ir15_2_the_loop_rule_run_over_600_days` (the rule read daily, each mark applied at the engine); `ir15_2_the_settle_is_due_where_something_is_at_risk` (each branch: nothing at risk at 25 days, the first tick due and the tick before, past the floor at once, a net loss, below the least, the 1,000 days at 0.1 and 0.01 bp, a fee the side in the position pays) |
+| `settle_amount` tested | it is gone: the rule is `Either::settle_at` in the model, tested above, and the loop takes no amount out |
+| the stack pinned | `ir15_5_the_apply_stack_is_pinned`: 183, `assert_eq` |
+| a reserve paid more fee than it loses by the price | the review's Checked 6, kept |
+
+`auditM2_fee_mark.rs`'s marks every 25 days at the entry are kept as an engine test of marks by hand
+(`marks_every_25_days_never_pass_the_thirty_days_held`); `auditM2_fee_mark_cli.rs`'s loop test is now
+`the_loop_settles_a_fee_where_something_is_at_risk` (nothing at a reading of 10, a settle only at 10.6, applied by its
+own loop, the alarm without the reserve).
+
+### The pins (`either_engine.rs`, from the fresh compile)
+
+The 249 manifest `7dcc212f…1c35` → `e8e6fec5…1b39`; the library of 59: all 59 `0e58c3a6…9b9f` → `68dffd93…bb4e`, the
+genesis of one copy each at 11 KAS `234b143e…951d` → `c0a494ae…ce88`, the registry of four anchors `d1696894…88ea` →
+`de5f11e8…d0ae`; the library of 124 written before: all 124 `5a39b195…c7f5` → `227bc9d7…ac5f`, its genesis
+`f316101a…4f19` → `0f1f4fd8…f927`, its registry `189f5931…7e30` → `388db481…a8d5`. Unchanged: the first 29
+(`cf3c5d8e…799a`), the first 94 (`08bb50a4…cac1`), the 183 manifest (`19ca2d98`), the default manifest (`a240b3ef`), the
+171 family's (`c13cce4d`). The size pins of the apply (5,221 → 5,354) move in `either_engine.rs`, `auditM1_mark.rs` and
+`auditM2_fee_mark.rs`. The genesis is 6,356 bytes and 254,523 grams of storage mass at 11 KAS a copy, 399,981 at the
+tool's least copy, which stays 7 KAS (its outputs hold each script's hash, not its bytes). `kpf-artifacts check`: the
+pinned artifacts match a fresh compile.
+
+### Tests
+
+`crates/kpf-protocol/tests/auditIR15_fee_mark.rs` (engine and model, 7; it had 3, one AS BUILT and two Checked):
+`ir15_1_beyond_the_floor_a_fee_mark_pays_no_more_than_a_close`, `ir15_1_at_random_a_mark_pays_no_more_than_a_close`, the
+two Checked, `ir15_2_the_settle_is_due_where_something_is_at_risk`, `ir15_2_the_loop_rule_run_over_600_days`,
+`ir15_5_the_apply_stack_is_pinned`. `crates/kpf-cli/tests/auditIR15_cli.rs` (command line, 3; it had 2 AS BUILT):
+`ir15_2_the_settle_where_something_is_at_risk`, `ir15_3_the_settle_is_held_to_bond_max`,
+`ir15_4_the_settle_tells_the_tickets_it_ends` (B's loop reading A's settle). Run with
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR15_fee_mark`,
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR15_cli` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditM2_fee_mark_cli`. The default run: 1,147 passed, 0
+failed (145 binaries); the pinned artifacts match a fresh compile.
+
+### What the founder decides (each built as recommended; the others are alternatives)
+
+1. **The loop's settle of a small fee.** Now: it never takes margin out; it settles only, where something is at risk,
+   and where the gain is then below the least (legs under 3.81 KAS at 1 bp) it alarms and the side closes, paid its
+   floor at once. Recommended: as built. The alternative waives the least in `KpfBiAnswerWithdrawBehind` for such a leg:
+   more than the +60 bytes first said (e: it would read the leg's floor), for legs under 4 KAS.
+2. **A fee is paid from free coins and asks no same move of the other rows.** Now: within the leg's floor (the reserve's
+   whole loss up to 5 % of the entry and thirty days of the fee), yes; beyond it, the whole loss less the lesser of the
+   thirty days and the 5 % is asked as a move, so a mark pays no more and no sooner than a close (IR15-1). Recommended:
+   as built. The review's rule (the fee beyond thirty days) asks less than a close above 16.7 bp a day.
+3. **Job settle on by default.** Now: on by default in the participant's own loop, due where the gain comes within five
+   days of the fee of the floor or the clock within five days of the 1,000, held to `--bond-max`, its tickets told.
+   Recommended: as built. The alternative keeps a fixed rhythm for those who want the fee banked often (a flag, not
+   built): 14.6 marks a year and as many renewals of both tickets.
+4. **Where the reserve cannot pay the settle, the side closes.** Now: the alarm says what is at risk and by when (the
+   gain past the floor now, the DAA it passes it at the price, or the 1,000 days), and nothing when nothing is.
+   Recommended: as built; a close is paid the floor at once, called or not.
+5. **Cell (c) next, with the companion of 3.9** (`KpfResSettleBilateral`). Unchanged: the apply's stack is 183 with this
+   correction, and the one-script cell (c) measured 245 of 244 before it. Recommended: yes, the companion; the paying
+   reserve's test in the main script is this section's.
+6. **A delegate-only side's stop across a counterparty's mark** (IR15-4). Recommended: told, as built; a binding that
+   survives a counterparty's mark is a change to 2.2 and its scripts, not taken now.
