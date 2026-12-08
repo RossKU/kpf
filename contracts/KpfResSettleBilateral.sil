@@ -1,0 +1,232 @@
+pragma silverscript ^0.1.0;
+
+// KpfResSettleBilateral writes the receiving reserve of a mark (kind 2) on a
+// position of 249 bytes whose both sides are behind their own reserves. It runs
+// beside KpfBiApplyWithdrawBehind, which spends the statement and the paying
+// reserve in the same transaction and holds this script's address. It decides
+// by the state that script writes, never by an output's value: where the
+// position's output is the one the mark names (flag 3), the mark was applied,
+// and the reserve has its side's gain, its held by the whole gain, its basis
+// by its gain by the price (a fee moves its coins alone), its row's entries by
+// the leg's, its floors to the leg's new entry; it is not called, its side's
+// gain is not below nothing, and it holds what it owes and its floors after
+// it. Otherwise the position was given back, and the reserve is written again
+// as it was. Where the reserve is called or would not hold its floors, the
+// apply is refused, and the mark is given back by anyone one grid step after
+// it could first be applied (KpfBiApplyWithdrawBehind.back).
+//
+// Entries:
+//   settle(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
+//          stater, maxDelay, held, j, rterms, rows, gbook, rmoving, r)
+//       Anyone, and nobody signs. `who` names the receiving reserve at its
+//       three places. `j` is the input of the statement, which this script
+//       reads and does not name. `terms`, `leg` and `moving` are the position
+//       as the statement binds it, its leg of 111 bytes, or of 129 with its
+//       holding fee and its clock; the reserve is shown by its terms, rows,
+//       ledger and moving part, and `r` is the leg's row.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a statement of kind 2 (KpfBiStateBehind), the position the
+// statement's apply writes, and a reserve of a bilateral registry.
+// Writes: the reserve. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.9 and "As built, step 3: both
+// sides behind".
+contract KpfResSettleBilateral(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    int constant DIR_LONG = 1;
+    int constant BPS = 10000;
+    // A tick of a fee is a thousandth of a day, and a fee is counted for
+    // 1,000 days at the most between two payments (KpfBiAnswerRowHoldingFee).
+    int constant TICK = 864;
+    int constant TICKS_MAX = 1000000;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry settle(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] leg, byte[249] moving, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, int j, byte[90] rterms, byte[420] rows, byte[69] gbook, byte[171] rmoving, int r) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // The reserve, at the three places of `who`. The statement at input j
+        // is read and not named: KpfBiApplyWithdrawBehind names it.
+        int k = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        require(k != j);
+        byte[] ks = slotOf(k, slotLen);
+        byte[] rs = slotOf(j, slotLen);
+
+        // The statement: a mark of the position its terms, its one leg and
+        // its moving part hash to, one row stated.
+        byte[] mv = byte[](moving);
+        byte[] lg = byte[](leg);
+        require(lg.length == 111 || lg.length == 129);
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        require(blake2b(i9(CHANGE_TAG) + p33(blake2b(p33(blake2b(byte[](terms) + p33(blake2b(z32 + lg)))) + mv)) + i9(2) + i9(t0) + p33(blake2b(said)) + p33(blake2b(outs)) + i9(bond) + p33(stater) + i9(iAt(mv, 103)) + i9(maxDelay) + i9(held)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        require(said.length == 228);
+        require(outs.length == 41);
+
+        // Both sides are behind. The reserve backs one of them, `s`; its state
+        // is the one the object carries, of a bilateral registry.
+        require(mv.slice(184, 216) != z32);
+        require(mv.slice(217, 249) != z32);
+        byte[] rm = byte[](rmoving);
+        byte[] rt = byte[](rterms);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+        require(blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm) == byte[32](ks.slice(STATE_AT, STATE_AT + 32)));
+        int s = 1;
+        if (rm.slice(138, 171) != mv.slice(183, 216)) { s = 2; }
+        require(rm.slice(138, 171) == mv.slice(150 + 33 * s, 183 + 33 * s));
+        require(rm.slice(34, 66) == z32);
+        require(rm.slice(103, 111) == z8);
+
+        // The id: the statement, the paying reserve and this one, three inputs
+        // and three outputs. Every other script that spends a statement asks
+        // its id to have one input, so the statement is spent here by
+        // KpfBiApplyWithdrawBehind.apply alone.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(k) == id);
+        require(OpCovInputCount(id) == 3);
+        require(OpCovOutputCount(id) == 3);
+        int c = OpCovOutputIdx(id, 2);
+
+        // What that script wrote decides: the position, the first output of
+        // the id, is the one the mark names (applied), or it is not (given
+        // back: that script then writes it as the statement binds it, with the
+        // stater's time written again). The two differ in the other side's
+        // time, which the mark raises.
+        if (tx.outputs[OpCovOutputIdx(id, 0)].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + outs.slice(1, 33) + rs.slice(STATE_AT + 32, slotLen)))) {
+            // Applied. The leg, a futures leg, is in the reserve's row r, its
+            // market's.
+            int sc = iAt(lg, 67);
+            int size = iAt(lg, 85);
+            int dir = iAt(lg, 94);
+            int e = iAt(lg, 103);
+            int e2 = iAt(said, 116);
+            require(r >= 0);
+            require(r <= 3);
+            byte[] row = rw.slice(105 * r, 105 * r + 105);
+            byte[] z9 = byte[](0x08) + z8;
+            require(row.slice(0, 60) == lg.slice(0, 33) + z9 + z9 + z9);
+            require(row.slice(60, 78) == lg.slice(66, 84));
+
+            // The move, as KpfBiApplyWithdrawBehind counts it: `we` and `wp`
+            // the leg's notional at its entry and at the price stated, rounded
+            // down; `gp` the reserve's side's gain by the price, which moves its
+            // held and its basis alike, and `gq` its whole gain, the fee to t0
+            // with it (whole ticks from the leg's clock, rounded up), which
+            // moves its held alone.
+            int we = (size / sc) * e + (size % sc) * (e / sc) + ((size % sc) * (e % sc)) / sc;
+            int wp = (size / sc) * e2 + (size % sc) * (e2 / sc) + ((size % sc) * (e2 % sc)) / sc;
+            int gp = wp - we;
+            if (dir != DIR_LONG) { gp = 0 - gp; }
+            int gq = gp;
+            if (lg.length == 129) {
+                int fee = iAt(lg, 112);
+                int ticks = 0;
+                if (t0 > iAt(lg, 121)) { ticks = (t0 - iAt(lg, 121)) / TICK; }
+                if (ticks > TICKS_MAX) { ticks = TICKS_MAX; }
+                int af = fee;
+                if (fee < 0) { af = 0 - fee; }
+                int day = (size / sc) * af + (size % sc) * (af / sc) + ((size % sc) * (af % sc)) / sc;
+                int gf = (day / 1000) * ticks + ((day % 1000) * ticks + 999) / 1000;
+                if ((dir == DIR_LONG) == (fee > 0)) { gf = 0 - gf; }
+                gq = gp + gf;
+            }
+            if (s == 2) {
+                gp = 0 - gp;
+                gq = 0 - gq;
+            }
+
+            // It is paid: its side's gain is not below nothing, it is not
+            // called, and it holds what it owes and its floors after it, the
+            // leg's at its new entry (out rounded down, in rounded up; the
+            // fee's bound kept).
+            require(gq >= 0);
+            require(iAt(rm, 130) == 0);
+            int fb = iAt(rt, 10);
+            if (fb < 500) { fb = 500; }
+            int fl = iAt(gb, 19) - (we / BPS) * fb - ((we % BPS) * fb) / BPS;
+            if (fl < 0) { fl = 0; }
+            fl = fl + (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
+            require(iAt(rm, 67) + gq - iAt(rm, 76) - fl >= 0);
+
+            // Written: its held by its whole gain, its basis by its gain by
+            // the price, the row's entries by the leg's, not below nothing, its
+            // floors; its output holds its gain more.
+            int ent = iAt(row, 97) + wp - we;
+            if (ent < 0) { ent = 0; }
+            rw = rw.slice(0, 105 * r) + row.slice(0, 96) + i9(ent) + rw.slice(105 * r + 105, 420);
+            gb = gb.slice(0, 18) + i9(fl) + gb.slice(27, 69);
+            rm = rm.slice(0, 67) + byte[]((iAt(rm, 67) + gq) as byte[8]) + rm.slice(75, 121) + byte[]((iAt(rm, 121) + gp) as byte[8]) + rm.slice(129, 171);
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ks.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm)) + ks.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].value >= tx.inputs[k].value + gq);
+        } else {
+            // Given back. The reserve written again as it was.
+            require(tx.outputs[c].scriptPubKey == tx.inputs[k].scriptPubKey);
+            require(tx.outputs[c].value >= tx.inputs[k].value);
+        }
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

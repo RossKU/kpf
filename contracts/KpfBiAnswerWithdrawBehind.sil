@@ -2,7 +2,10 @@ pragma silverscript ^0.1.0;
 
 // KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2, a
 // withdrawal of the whole) on a position of 249 bytes, one side in the
-// position and the other behind its reserve. The end is right when the
+// position and the other behind its reserve, or both behind their own
+// reserves (then the stater is behind, takes nothing out, and nothing moves in
+// the position: the apply moves the gain between the reserves). The end is
+// right when the
 // position has one leg, with a holding fee or without, and holds its margins
 // and a least, the last row's chain is its leg's, the stater is the side's
 // key, the amount is nothing or a payment (nothing for a side behind, and
@@ -213,23 +216,33 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         }
 
         // The sides. One is behind (`q`, its id not nothing) and the other in
-        // the position (`p`). The position holds the margins and a least.
+        // the position (`p`); or both are behind (`both`), `q` the side said
+        // and `p` the other. The position holds the margins and a least for
+        // each side behind.
         int q = 1;
         if (mv.slice(184, 216) == z32) { q = 2; }
         int p = 3 - q;
+        int both = 0;
+        if (mv.slice(151 + 33 * p, 183 + 33 * p) != z32) {
+            both = 1;
+            q = side;
+            p = 3 - side;
+        }
         if (mv.slice(151 + 33 * q, 183 + 33 * q) == z32) { ok = 0; }
-        if (mv.slice(151 + 33 * p, 183 + 33 * p) != z32) { ok = 0; }
-        if (held < int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84))) + BEHIND_LEAST) { ok = 0; }
+        if (held < int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84))) + BEHIND_LEAST + BEHIND_LEAST * both) { ok = 0; }
 
         // The stater is the side's key.
         if (mv.slice(33 * side - 32, 33 * side) != byte[](stater)) { ok = 0; }
 
-        // The gain. `gp` is the gain of the side in the position at the price
-        // stated, `mp` its margin after it, less the amount where it states.
+        // The gain. `gp` is the gain of the side p at the price stated, `mp`
+        // its margin after it where it is in the position, less the amount
+        // where it states; where both are behind, its margin as it is.
         int g = int(byte[8](row.slice(8, 16)));
         int gp = g;
         if (p == SIDE_B) { gp = 0 - g; }
-        int mp = int(byte[8](mv.slice(58 + 9 * p, 66 + 9 * p))) + gp;
+        int moved = gp;
+        if (both == 1) { moved = 0; }
+        int mp = int(byte[8](mv.slice(58 + 9 * p, 66 + 9 * p))) + moved;
         int due = mp;
         if (side == p) { mp = mp - amount; }
         if (mp < 0) { ok = 0; }
@@ -274,7 +287,9 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
             } else {
                 int rate = mmr - gt;
                 if (rate < 0) { rate = 0; }
-                if (mp < (ws / BPS) * rate + ((ws % BPS) * rate + BPS - 1) / BPS + es) { ok = 0; }
+                if (both == 0) {
+                    if (mp < (ws / BPS) * rate + ((ws % BPS) * rate + BPS - 1) / BPS + es) { ok = 0; }
+                }
             }
         }
 
@@ -295,7 +310,7 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
             if (ot > rt) { rt = ot; }
             if ((rt - ot) % 2 != 0) { rt = rt + 1; }
             byte[] mw = mv.slice(0, oAt) + byte[]((rt + 2) as byte[8]) + mv.slice(oAt + 8, 249);
-            byte[] due2 = byte[](0x03) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(80, 112))) + mw.slice(0, 58 + 9 * p) + byte[](mp as byte[8]) + mw.slice(66 + 9 * p, 249))) + byte[]((held + gp - amount) as byte[8]);
+            byte[] due2 = byte[](0x03) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(80, 112))) + mw.slice(0, 58 + 9 * p) + byte[](mp as byte[8]) + mw.slice(66 + 9 * p, 249))) + byte[]((held + moved - amount) as byte[8]);
             if (blake2b(due2) != outs) { ok = 0; }
         }
 
