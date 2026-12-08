@@ -244,7 +244,9 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
                 }
             }
             None if fee_pool.as_ref() == Some(&o.script_public_key) && fee_pools == 0 => fee_pools = 1,
-            None => return invalid(format!("REFUSED: output {i} under the library's id is not one of the family's scripts. Whoever can spend it can take every object of this library")),
+            // (Review IR17-2: a script of older bytes is refused the same way: the tool knows one code a name, so a library is read
+            // only by the tool of its own scripts' bytes. Said, as the page does.)
+            None => return invalid(format!("REFUSED: output {i} under the library's id is not one of the family's scripts as this tool compiles them. Either whoever can spend it can take every object of this library, or the library was written by another version of this tool, whose scripts' bytes differ (the 59 written on 8 December 2026 holds older bytes of KpfBiStateBehind, KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind): a library is read only by the tool of its own scripts' bytes, so its positions are operated and closed with that version of the tool, and new ones are entered in a library this tool wrote (`library create`)")),
         }
     }
     // (A library of 89, written before the three twins of a holding fee, has none of them: its objects stay under it, and

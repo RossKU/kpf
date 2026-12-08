@@ -1,9 +1,10 @@
 //! Review IR17: marks with both sides behind (cell c), at the command line (docs/audit/REVIEW-IR17-marks-both-behind.md).
 //! From files, with no node, as `auditM3_both_behind_cli.rs` runs them (its helpers copied below, unchanged).
 //!
-//! - `ir17_3_the_settles_bond_max_line_names_a_command_refused_in_cell_c` (IR17-3, AS BUILT): where the loop's settle of
-//!   a fee with both sides behind is above `--bond-max`, its alarm says to settle it by hand with `position withdraw
-//!   --amount 0`, which the tool refuses on such a position.
+//! - `ir17_3_the_settles_bond_max_line_names_the_command_of_cell_c` (IR17-3, corrected): where the loop's settle of a
+//!   fee with both sides behind is above `--bond-max`, its alarm says to settle it by hand with `position mark --side
+//!   a|b` (the one command the tool takes there), not `position withdraw --amount 0` (which it refuses on such a
+//!   position); the command the alarm names is run and states the mark.
 
 #![allow(dead_code)]
 
@@ -72,18 +73,14 @@ fn held(f: &str) -> i64 {
     read(f)["held"].as_i64().unwrap()
 }
 
-/// A long behind RA and B short behind RB, 300 KAS each. Refused: `position withdraw` (both sides are behind), `position
-/// mark` with no side, with an amount, by B where it lost at 12, without the companion's copy (no node to find it). A
-/// marks at 12: told both sides' lines, RB paying 20 into RA, its bond 4 KAS. `statement apply` with both reserves:
-/// applied, RA 20 more, RB 20 less, the leg from 12. Where RB holds 25 KAS, the tool refuses A's mark at 12 before it is
-
-/// IR17-3 (AS BUILT). The book of `the_loop_settles_a_fee_from_the_other_sides_reserve`: A behind RA long 10 at 10, B
+/// IR17-3, corrected. The book of `the_loop_settles_a_fee_from_the_other_sides_reserve`: A behind RA long 10 at 10, B
 /// behind RB short, B paying 1 bp a day; A's loop at 25 days with a reading of 10.6, under `--bond-max 0.5`. The settle's
 /// bond is 1.22456 KAS (twice the 6.1228 it asks of RB at the bond rate), so it is not stated, and the alarm says to
-/// settle it by hand with `position withdraw --amount 0`. On this position the tool refuses that command: both sides are
-/// behind, and a side marks by `position mark --side a|b`.
+/// settle it by hand with `position mark --side a`, the one command the tool takes on a position with both sides behind
+/// (`position withdraw`, which it named before the correction, is refused there). The command the alarm names is run: it
+/// states the mark.
 #[test]
-fn ir17_3_the_settles_bond_max_line_names_a_command_refused_in_cell_c() {
+fn ir17_3_the_settles_bond_max_line_names_the_command_of_cell_c() {
     let mut h = H::new("ir17-settle");
     let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
     let market = h.market("market.json", "feed.txt", FEED);
@@ -102,11 +99,15 @@ fn ir17_3_the_settles_bond_max_line_names_a_command_refused_in_cell_c() {
     let out = h.ok(&["executor", "run", "--dir", &wa, "--keys", &a, "--key", &a, "--bond-max", "0.5", "--scripts", &lib.dir, "--daa", &(t25 + 10).to_string(), "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &wa, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", "keep,watch,settle"]);
     println!("{out}");
     assert!(out.contains("not stated: the settle's bond is") && out.contains("above --bond-max 0.5 KAS"), "{out}");
-    assert!(out.contains("settle it by hand (`position withdraw --amount 0`)"), "AS BUILT: the line names `position withdraw`: {out}");
+    assert!(out.contains("settle it by hand (`position mark --side a`)"), "the line names `position mark --side`: {out}");
+    assert!(!out.contains("position withdraw --amount 0"), "and no longer `position withdraw`: {out}");
     assert!(h.objs_if(&format!("{wa}/dry-run"), "either-statement").is_empty(), "nothing stated");
-    let st = h.obj(&lib.dir, "script-KpfBiStateBehind", 30_050);
+    let (st, ss) = (h.obj(&lib.dir, "script-KpfBiStateBehind", 30_050), h.obj(&lib.dir, "script-KpfResSettleBilateral", 30_050));
     let err = h.refused(&a, &["position", "withdraw", "--position", &pos, "--side", "a", "--amount", "0", "--price", "10.6", "--t0", &t25.to_string(), "--reserve", &ra, "--reserve", &rb, "--script", &st]);
-    assert!(err.contains("both sides of this position are behind their own reserves: a side marks by `position mark --side a|b`"), "the command the line names is refused here: {err}");
+    assert!(err.contains("both sides of this position are behind their own reserves: a side marks by `position mark --side a|b`"), "the command the line named before is refused here: {err}");
+    // The command the line names states the mark (by hand, whatever its bond).
+    let (_, out) = h.build(&a, &["position", "mark", "--position", &pos, "--side", "a", "--price", "10.6", "--t0", &t25.to_string(), "--reserve", &ra, "--reserve", &rb, "--script", &st, "--settle-script", &ss]);
+    assert!(out.contains("A MARK") && out.contains("BOTH SIDES BEHIND: nothing moves in the position"), "{out}");
 }
 
 struct H {

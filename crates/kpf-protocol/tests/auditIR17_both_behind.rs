@@ -17,6 +17,12 @@
 //! - `ir17_checked_stacks_on_every_path_of_cell_c`: each stater, each fee sign, applied and given back, a fee beyond the
 //!   floor with another row counted, the grid step's give-back: the deepest stacks against the pins of
 //!   `auditM3_both_behind.rs`.
+//! - `ir17_5_the_companion_and_the_apply_never_disagree_for_either_stater_each_fee_and_either_way_round` (IR17-5): the
+//!   36 output scripts of `auditM3_both_behind.rs`'s disagreement test in six books (no fee with A marking up and B
+//!   marking down, each side paying a fee, each stater) where the paying reserve pays and where it does not, shown as the
+//!   builder shows them (one of 36 taken) and the other way round (none).
+//! - `ir17_2_a_library_of_older_bytes_is_refused_and_the_refusal_says_why` (IR17-2): a library holding other bytes of
+//!   one of the three changed scripts is refused, and the refusal says the library may be another version's.
 
 #![allow(dead_code, unused_imports)]
 
@@ -808,5 +814,127 @@ fn ir17_checked_ir15s_move_holds_in_cell_c_to_the_sompi() {
             assert!(af.mb.ma.why.is_some_and(|y| y.contains("every other row")), "the other row's move is asked: {:?}", af.mb.ma.why);
             assert_eq!((af.ra.s, af.rb.s), (s.ra.s, s.rb.s), "both reserves as they were");
         }
+    }
+}
+
+// ---------------------------------------------------------------- IR17-5: the two scripts never disagree, in every cell
+
+/// Of the 36 outputs an applier could write for the mark `s` (the position as the mark names it, given back, as the
+/// statement bound it, as it was before the statement; each of the two reserves applied, as it was, a sompi more), the
+/// ones the engine takes, named. `swapped` shows the receiving reserve to the apply as the payer and the paying reserve
+/// to the companion (the way round the builder never writes). Whether the model says the mark is applied is the first
+/// answer.
+fn taken_of_36(w: &W, pos: &OLive<Either>, s: &Stated, swapped: bool) -> (bool, Vec<String>) {
+    let (script, settle) = (w.script("KpfBiApplyWithdrawBehind"), w.script("KpfResSettleBilateral"));
+    let t0 = s.st.s.t0;
+    let qr = mark_payer(&s.on, &s.tk, t0);
+    let (r, wr) = if qr == SIDE_A { (&s.ra, &s.rb) } else { (&s.rb, &s.ra) };
+    let mb = mark_applied_both(&s.on, &s.tk, &s.st.s, &s.ra.s, &s.rb.s).expect("the model");
+    assert_eq!(mb.ma.reserve.sid, r.s.sid, "the model's paying reserve is the side whose whole gain is below nothing");
+    let (l, f, row) = (s.on.x.legs[0], s.on.x.fee_of(0), s.tk.rows[0]);
+    // (The paying reserve's arithmetic where it holds more, so that it is the applied state even where it would give back.)
+    let rich = Reserve { held: r.s.held + 1_000 * KAS, ..r.s };
+    let (after, gq) = mark_test_fee(&rich, qr, &l, f.as_ref(), t0, mb.ma.row, row.a, row.gain, &row.h).expect("the paying reserve's arithmetic");
+    let r_applied = Reserve { held: after.held - 1_000 * KAS, ..after };
+    let (w_applied, gw) = mark_settle_fee(&wr.s, 3 - qr, &l, f.as_ref(), t0, mb.settled_row, row.a).expect("the receiving reserve's arithmetic");
+    assert_eq!(gq + gw, 0, "what the one pays the other is paid");
+    let given = mark_given_back(&s.on, s.tk.side, t0);
+    let positions: [(bool, Either, &str); 4] = [(true, s.m.next.clone(), "the position the mark names"), (false, given, "the position given back"), (false, s.on.clone(), "the position as the statement bound it"), (false, pos.s.clone(), "the position as it was before")];
+    let states = |x: &Reserve, applied: Reserve, moved: i64| [(applied, moved, "applied"), (*x, 0, "as it was"), (Reserve { held: x.held + 1, ..*x }, 1, "a sompi more")];
+    let (paying, receiving) = (states(&r.s, r_applied, gq), states(&wr.s, w_applied, gw));
+    // (Input 2, the apply's reserve, and input 4, the companion's: the builder's order, or the other way round.)
+    let (shown, shown_row, shown_set, other, other_row, other_set) = if swapped { (wr, mb.settled_row, &receiving, r, mb.ma.row, &paying) } else { (r, mb.ma.row, &paying, wr, mb.settled_row, &receiving) };
+    let mut taken = vec![];
+    for (pw, p, pn) in &positions {
+        for (rr, rm, rn) in shown_set {
+            for (ww, wm, wn) in other_set {
+                let ma = MarkApplied { whole: *pw, why: None, position: p.clone(), value: s.st.s.held, reserve: *rr, row: shown_row, moved: *rm, to_stater: s.st.s.bond };
+                let m = MarkBoth { ma, settled: *ww, settled_row: other_row, settled_moved: *wm };
+                let fc = coin(&w.f, w.k());
+                let b = eb::apply_mark_both_as(&w.lib, &s.st, &s.on, &s.tk, shown, other, &script, &settle, &m, w.payer(&w.f, &fc)).expect("built");
+                if passes(&b, &w.keys) {
+                    taken.push(format!("{pn}, the apply's reserve {rn}, the companion's {wn}"));
+                }
+            }
+        }
+    }
+    (mb.ma.whole, taken)
+}
+
+/// IR17-5: `the_companion_and_the_apply_never_disagree` (`auditM3_both_behind.rs`) builds 36 outputs for one mark, by A
+/// on a leg with no fee, the paying reserve (RB) always shown to the apply and the receiving one (RA) to the companion.
+/// Here the same 36, in six books: no fee with A marking up and B marking down, each side paying a holding fee, A and B
+/// each marking (the fee netting against the price where the stater pays it), and where the paying reserve holds enough
+/// to pay and where it does not (given back); each shown as the builder shows them and the other way round. As built:
+/// exactly one of the 36 is taken as the builder shows them (the position the mark names with both reserves applied
+/// where the paying reserve pays, the position given back with both as they were where it does not), and none is taken
+/// with the receiving reserve shown to the apply as the payer.
+#[test]
+fn ir17_5_the_companion_and_the_apply_never_disagree_for_either_stater_each_fee_and_either_way_round() {
+    let w = world();
+    let n = 10 * SC;
+    let t10 = CLOCK + 10 * DAY;
+    let (up, down) = (12 * P10 / 10, 8 * P10 / 10);
+    // (the book, the fee book, the stater, its price, its time, the side whose reserve pays, what that reserve holds
+    // where it does not pay: KAS)
+    let books: [(&str, Option<i64>, i64, i64, i64, i64, i64); 6] = [
+        ("no fee, A marks up", None, SIDE_A, up, T0, SIDE_B, 25),
+        ("no fee, B marks down", None, SIDE_B, down, T0, SIDE_A, 21),
+        ("the short pays 50 bp a day, A marks up", Some(-5_000), SIDE_A, up, t10, SIDE_B, 25),
+        ("the long pays 50 bp a day, A marks up (its gain 20 less 5)", Some(5_000), SIDE_A, up, t10, SIDE_B, 17),
+        ("the long pays 50 bp a day, B marks down (its gain 20 and 5)", Some(5_000), SIDE_B, down, t10, SIDE_A, 25),
+        ("the short pays 50 bp a day, B marks down (its gain 20 less 5)", Some(-5_000), SIDE_B, down, t10, SIDE_A, 17),
+    ];
+    let mut counted = 0;
+    for (what, k, stater, x, t, payer, low) in books {
+        for pays in [true, false] {
+            let held = if pays { 200 } else { low };
+            let (ha, hb) = if payer == SIDE_A { (held, 200) } else { (200, held) };
+            let (pos, ra, rb) = both(&w, k, ha * KAS, hb * KAS, n, P10);
+            let s = mark(&w, &pos, &ra.r, &rb.r, stater, x, t);
+            for swapped in [false, true] {
+                let (whole, taken) = taken_of_36(&w, &pos, &s, swapped);
+                println!("{what}, {} KAS in the paying reserve ({}), {}: {} of 36 taken {taken:?}", held, if whole { "pays" } else { "given back" }, if swapped { "the receiving reserve shown as the payer" } else { "as the builder shows them" }, taken.len());
+                assert_eq!(whole, pays, "{what}, {held} KAS: the model's verdict");
+                if swapped {
+                    assert!(taken.is_empty(), "{what}, {held} KAS: the receiving reserve shown as the payer, none of the 36 is taken: {taken:?}");
+                } else {
+                    let want = if whole { "the position the mark names, the apply's reserve applied, the companion's applied" } else { "the position given back, the apply's reserve as it was, the companion's as it was" };
+                    assert_eq!(taken, vec![want.to_string()], "{what}, {held} KAS: exactly the one the paying reserve's test says");
+                }
+                counted += 1;
+            }
+        }
+    }
+    assert_eq!(counted, 24, "six books, two holdings, two ways round");
+}
+
+// ---------------------------------------------------------------- IR17-2
+
+/// IR17-2: a library is read only by the tool of its own scripts' bytes. A genesis of today's 60 is read; the same with
+/// one script's address that of other bytes (what the 59 written on 8 December 2026 holds of `KpfBiStateBehind`,
+/// `KpfBiAnswerWithdrawBehind` and `KpfBiApplyWithdrawBehind`: older bytes) is refused at that output, and the refusal
+/// says that the library may have been written by another version of the tool and what to do (operate and close its
+/// positions with that version; enter new ones in a library this tool wrote).
+#[test]
+fn ir17_2_a_library_of_older_bytes_is_refused_and_the_refusal_says_why() {
+    let w = world();
+    let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&w.f), 2, 6_000) }];
+    let (g, _) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("genesis");
+    let gs = g.sign(&w.keys).expect("genesis signed");
+    assert!(tb::bilateral_lib_check(&gs.tx).is_ok(), "today's library is read");
+    for name in ["KpfBiStateBehind", "KpfBiAnswerWithdrawBehind", "KpfBiApplyWithdrawBehind"] {
+        let today = tb::bilateral_script_spk(name).expect("today's address");
+        let mut older = today.script().to_vec();
+        let at = older.len() / 2;
+        older[at] ^= 0x01;
+        let mut tx = gs.tx.clone();
+        let i = tx.outputs.iter().position(|o| o.script_public_key == today).expect("a copy of the script");
+        tx.outputs[i].script_public_key = kaspa_consensus_core::tx::ScriptPublicKey::new(today.version(), older.into());
+        let err = tb::bilateral_lib_check(&tx).expect_err("a library holding older bytes of a script is refused").to_string();
+        println!("{name} of other bytes: {err}");
+        assert!(err.contains(&format!("REFUSED: output {i} under the library's id is not one of the family's scripts")), "{err}");
+        assert!(err.contains("written by another version of this tool") && err.contains("read only by the tool of its own scripts' bytes"), "{err}");
+        assert!(err.contains("its positions are operated and closed with that version of the tool") && err.contains("library create"), "{err}");
     }
 }
