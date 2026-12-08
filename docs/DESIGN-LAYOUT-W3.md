@@ -70,14 +70,24 @@ prices, the last row's. w_u is the cut units' notional at their row's price. D i
      built for one side behind (cells a and b), applied by one new script, `KpfBiApplyWithdrawLegsBehind`.
    - Both sides behind of several legs waits: the transaction would be about 23,500 bytes, at a transient mass of about
      94,000 of 100,000 (e).
-4. **A TP/SL that closes a part** (item 3). Each level of a ticket carries its own unit count. Nothing means the whole.
-   - `xn` grows from 40 to 64 bytes: k, the low level's units and the high level's units.
-   - All three are bound inside the ticket's `h`, so the note's state does not change.
-   - Anyone executes a part as a kind 2 with the cut, through the note. The amount is the ticket's fee, paid to the
-     Executor out of the side's margin. The rest of the gain stays as margin.
-   - The part ends the ticket. The side's loop places the next.
-   - A failed execution still pays nobody (IR14-1). The ticket stays 1 KAS of storage (IR14-5).
-   - A side behind a reserve keeps whole-only tickets for now.
+4. **A TP/SL that closes a part** (item 3; second writing, the founder's direction of 9 December 2026: section 4).
+   Each level of a ticket says what stays: keepLo and keepHi, the units of leg k left after it fires. The cut is the
+   units now less the keep. Nothing means the whole: an exit (kind 4) as built.
+   - `xn` grows from 40 bytes to 64 and the leg it names: k, keepLo and keepHi, then the chain before leg k and leg k
+     itself, opened against row k's chain.
+   - The ticket's `h` binds the terms, the side's time, the reserve behind the side, the birth (138..156), leg k's
+     place and identity (its market, committee, scale, limit and direction), the levels and the keeps. It binds no
+     units, no entry, no margin and no root, so the note's state does not change and the ticket outlives a part.
+   - Anyone executes a part as a kind 2 with the cut, through the note, which it writes again as it was. The amount is
+     the ticket's fee, paid to the Executor at the apply: out of the side's margin in the position, out of its reserve
+     where it is behind. The rest of the gain stays as margin.
+   - **The ticket survives the part.** The rest keeps its stop with no gap, the side's loop online or not. A level
+     that fired cuts nothing the next time, which the part's least refuses: a level fires once, with no state.
+   - The other side's time is no longer raised by an applied withdrawal or mark (EXIT-ONE's (D) retired): the
+     counterparty's parts, marks and hand-overs leave the ticket standing. The side's own acts still end it.
+   - A failed execution still pays nobody (IR14-1). The ticket stays 1 KAS of storage (IR14-5): an execution spends
+     the note and writes it again at its value.
+   - A side behind its reserve parts through its ticket too, in every cell.
 5. **A position's birth** (item 4). The prices promised (138..156) are read by no script, so they are retired. Their 16
    bytes become the position's birth:
    - A match writes the first 16 bytes of `blake2b` of its two orders' outpoints.
@@ -117,11 +127,11 @@ prices, the last row's. w_u is the cut units' notional at their row's price. D i
 | `said` 16..24, the leg leaving whole | 8 | nothing | nothing in every cut | nothing | | |
 | `said` 91..99 | 8 after `0x08` | the cut leg's scale | the cut leg's scale | the cut leg's scale | | an option leg's; never a token leg's |
 | `said` 100..108 | 8 after `0x08` | k | k, any leg | the ticket's k | | |
-| `said` 108..116 | 8 | u, the least that restores | u | the level's units | | |
+| `said` 108..116 | 8 | u, the least that restores | u | leg k's units less the level's keep | | |
 | row k's second chain | 32 | the leg at n - u, its fee's clock moved as now | as for one leg | as for one leg | | every row answer applies it |
 | row k's price | 8 | | one price a leg, judged by its market's note | the trigger | | |
-| `xn` | 40 → 64 | | k | low, high, time, expiry, fee, k, the low's units, the high's units | | |
-| the ticket's `h` | hash | | k | units bound | birth bound | |
+| `xn` | 40 → 64 and leg k | | k | low, high, time, expiry, fee, k, keepLo, keepHi; the chain before leg k and leg k | | |
+| the ticket's `h` | hash | | k and leg k's identity | the keeps bound, no units | birth bound | |
 | moving 138..156 | 18 | | | | the birth, 16 bytes in two numbers | no number left; none needed |
 | the stater's time after a step stands | 8 | t0 + max delay + period + 1, made odd | | | | |
 | the count, 157 | 8 | | n up to 6 | | | counts a token leg; no new digit |
@@ -193,7 +203,7 @@ margin nor the ask: the target is the line's mirror, one tolerance above the mai
 - Its whole margin, less the fee.
 - Every leg entered again at its stated price, with leg k cut.
 - Both counter margins scaled by (N - w_u) / N, rounded up.
-- L's time raised by (D), so its old tickets never fit again.
+- L's time as it was (no (D) raise: section 4.1). L's tickets stand on what stays.
 
 **The stater's time.**
 
@@ -277,14 +287,23 @@ It needs no step-specific code beyond build L's two changes. Its `stood` hashes 
 give-back writes the stater's time where the statement wrote it: today it writes the side said's, which for a step is
 L's.
 
+**A hole in the first writing, closed in build L.** A whole liquidation on the 249 form is kind 3 too, with a note of
+flag 0 that `KpfStmtApply` applies. An apply that took kind 3 by the kind alone could be shown such a liquidation once it
+stood. Its give-back path, or `back` one grid later, would then give the position back and undo the liquidation, a
+liquidated side's escape at the cost of a transaction. So the apply and its `back` take a statement only where its
+first entry is flag 3: a mark, a part or a step, which `KpfStmtApply` refuses. The give-back writes the stater's time
+where the bound position has the stater's key at a side's place and that side's time is the statement's (t0 + 2,601).
+A stranger has no place, so nothing is written. Matching the time alone could also lower the other side's time, where
+that side's own statement of the same t0 had come back.
+
 ### 2.4 With marks, parts, tickets, exits and the exposure rule
 
 - **Marks and parts.** A step is a part stated by the other side, with L's margin kept. It enters every leg again at its
   price, as a mark does. A step and a part, or a step and a mark, at one grid time race: the first stands.
-- **Tickets.** An applied step ends both sides' tickets: the fixed part moves, and L's time rises by (D). L's ticket
-  could not be executed below its floor anyway: another key's exit there is WRONG, on the 249 form by IR12-5 and on the
-  183 form by the close's rule. L's loop places it again at the position after. There L stands at its floor, where an
-  exit is taken again.
+- **Tickets** (second writing, section 4). An applied step writes W's time alone, so L's ticket stands on what stays
+  (a part-level whose keep is now above leg k's units cuts nothing and never fires; the loop says so). L's ticket could
+  not be executed below its floor anyway: another key's exit there is WRONG, on the 249 form by IR12-5 and on the 183
+  form by the close's rule. After the step L stands at its floor, where an exit is taken again.
 - **Exits.** L's own close below its floor is refused on the 183 form, as now. On the 249 form L pays the fee, its own
   choice. A step and an exit of one grid time race.
 - **The exposure rule.** A step is no entry: no order, no rest, no unit added. W's reserve takes a piece out at the new
@@ -430,8 +449,9 @@ life and writing the stater's time. A list of cuts would need a list in `said`, 
   - That is a transient mass of about 94,000 of 100,000 (e), measured at four a byte (m: 54,604 for the 13,651 bytes of
     the one-leg apply with both reserves).
   - Cell c of several legs closes whole or nets to one leg a position first.
-- **Tickets.** The exit (kind 4) of several legs is built on all forms. Build L makes its trigger read row k. A ticket's
-  part of a side in the position on a position of several legs is build LEGS's, through `KpfBiStateLegsBehind`.
+- **Tickets.** The exit (kind 4) of several legs is built on all forms. Build L makes its trigger read row k, leg k
+  shown and held to the identity the ticket binds. A ticket's part on a position of several legs behind a reserve is
+  build LEGS's, through `KpfBiStateLegsBehind`.
 
 ### 3.4 Scripts, sizes and stacks
 
@@ -461,115 +481,157 @@ is 17,496 bytes at the engine (m, ONE-BOOK).
 - **The cut leg's stated scale and price** are row k's, judged there.
 - **A stranger** states nothing on a position of several legs but a side's exit or a ticket's part through the side's
   note, and then at row k's price, judged by leg k's market's note. **An Executor** is held so too. **The counterparty**
-  ends the side's tickets by a part of any leg, at the cost of its statement and of cutting at least N g / 10,000 of
-  notional (0.5 KAS on 100), or by a step, which needs the side below its line.
+  no longer ends the side's tickets by a part or a step (second writing, 4.1): it can only make a part-level dead by
+  cutting leg k below its keep, at the cost of its statement and of cutting at least N g / 10,000 of notional (0.5 KAS
+  on 100); the side's stop-all stands.
 - **Costs.** A part of several legs on the 183 form costs a part's (0.0196 KAS, m) plus 112 bytes a row more in the
   statement (about 0.0002 KAS a row). Behind a reserve, an apply of four legs is about 16,000 bytes: about 0.032 KAS at
   the relay floor (e, scaled by bytes from one leg's apply, 0.018 KAS for 8,883 bytes, m).
 
 ## 4. A TP/SL that closes a part (item 3)
 
+**Second writing** (9 December 2026, the founder's direction: limits are solved, not listed). The first writing cut a
+level's units, ended the ticket at its part, and kept a side behind a reserve to whole-only tickets. This writing
+replaces it: a level says what stays, the ticket outlives its part, and a side behind parts too.
+
 ### 4.1 The rule
 
-- **A ticket carries a unit count for each level.**
-  - The low level's units uLo and the high level's units uHi. Nothing means the whole.
+- **A level says what stays.** keepLo and keepHi are the units of leg k left after the level fires. The cut is
+  u = n_k - keep, n_k being leg k's units now. Nothing (0) means the whole: an exit (kind 4), as built.
+  - "Stop all at 9.60, keep 5 at 10.50" is one note.
+  - A level that fired left leg k at its keep. The next time it cuts nothing, which the part's least refuses
+    (w_u at least N g / 10,000 and 0.2 KAS). So a level fires once, and no state is written for it.
+  - A keep at or above leg k's units cuts nothing either. That happens where the counterparty parted leg k or a net
+    offset it. That level is then dead, and the other one stands. The tool says so.
   - For a long, the stop is low and the take-profit high. For a short, the other way. The script knows no direction.
-  - The time trigger (`after`) closes the whole.
-- **One ticket holds both.** "Stop all at 9.60, take 5 units at 10.50" is one note, not two. This is IR14-5: a ticket
-  is 1 KAS of storage, 40,000 grams.
-- **The ticket names its leg, k.** Its trigger reads row k's price, and its part cuts leg k.
-- **Executed by anyone**, as an exit is, through the note at the same place of `who`:
-  - Where the fired level's units are nothing, the statement is the side's close (kind 4), as built.
-  - Otherwise it is kind 2 with the cut: `said`'s k and u are the ticket's k and the fired level's units.
-  - The amount (8..16) is the ticket's fee, paid to the stater out of the side's margin. The state script holds it to
-    `xn`'s fee.
+    The time trigger (`after`) closes the whole.
+- **The ticket names its leg, k, and binds that leg's identity.** Its trigger reads row k's price, and its part cuts
+  leg k.
+  - The state script is shown leg k and the chain before it, opened against row k's first chain.
+  - It holds leg k's market, committee, scale, limit and direction to those the ticket binds.
+  - A net that moves the legs, or leaves another leg at k, so never points the ticket at another market or
+    direction. The ticket then fires on nothing until the side's loop places it again.
+- **The ticket survives a part.** Its `h` binds nothing that a part, a mark or the counterparty changes (4.2).
+  - The statement that executes a part spends the note and writes it again under the id: same script, same state,
+    same value, as an exit's does since IR14.
+  - So after the part the rest keeps its stop with no gap, whether the side's loop is online or not. Nothing is
+    renewed.
+- **Executed by anyone**, through the note at the same place of `who`:
+  - Where the time fired, or the fired level's keep is nothing, the statement is the side's close (kind 4), as built.
+  - Otherwise it is kind 2 with the cut: `said`'s k is the ticket's, and its u is leg k's units less the fired
+    level's keep.
+  - The amount (8..16) is the ticket's fee. The state script holds it to `xn`'s fee. It is paid to the stater at the
+    apply: on the 183 form, and for a side in the position, out of the side's margin, as a withdrawal's amount is; for
+    a side behind its reserve, out of that reserve (below).
   - Nothing else leaves the side's margin: the gain at the price is settled into it and stays.
-  - The other side, where it is in the position, is paid its margin on the cut units (IR19-2).
-  - It is the one exit's part (`position exit --units`) stated by anyone. Close and sell stay one exit: a part is never
-    sold to a newcomer (dropped for good, PORTS-LIVE 3.7).
+  - The other side, where it is in the position, is paid its margin on the cut units (IR19-2), as for any part.
+  - It is the one exit's part, stated by anyone. Close and sell stay one exit: a part is never sold to a newcomer
+    (dropped for good, PORTS-LIVE 3.7).
 - **Who writes which time**, as for an exit:
-  - the side's own key writes the side's time;
+  - the side's own key writes the side's time, and so ends its own ticket: its own operations take priority;
   - the counterparty's key writes its own time;
   - a stranger writes none.
-  The (D) raise of the other side's time is applied to the time as the statement binds it, so a counterparty that
-  executes keeps its t0 + 2,601 in the position after.
-- **What the end holds.**
-  - The side is not below its own line on the whole (IR16-1).
-  - It keeps its floor on what stays after the fee.
-  - The other side is not below its line on the whole (P1's decision 1).
-  - Where the other side is below its line, the part is WRONG. The side's loop steps the other side instead (item 1).
-- **The part ends the ticket.** The fixed part moves. The side's loop places the next ticket on the position after, at
-  its folder's levels, in one `replace` (0.0434 KAS, m).
-  - While the loop is down, the rest of the position has no stop. This is about 3 to 5 s with the loop online (m:
-    LIVE-34 to -36), and until the loop returns otherwise.
-  - Keeping the stop through the part would need a second note written at the statement, with coins of its own, or the
-    apply rebinding the note (section 11, decision 8).
-- **A side behind its reserve** keeps whole-only tickets. Its part through a ticket would pay the fee out of its reserve
-  at the apply, the paying or the receiving one by who won, which in cell c is the companion's. Its own loop parts by
-  its key, with no fee (P2).
-- **"The user's own operations take priority and kill the user's own ticket"** holds unchanged. Every statement of the
-  side's key writes its time. Every merge, net or hand-over of its side moves its binding.
+- **EXIT-ONE's (D) is retired.** An applied withdrawal, mark or part raised the other side's time. That was so that
+  the counterparty's re-struck entries could never bring a dead ticket back (EXIT-ONE 2.2, rule (c)).
+  - The ticket binds no entry now, so (D) guards nothing.
+  - Kept, it would end the side's ticket at every part or mark of the counterparty's, which is what this writing
+    removes.
+  - Without (D), the side's time moves only by the side's own acts (its statements, its hand-over) and by the match's
+    stamp. A merge makes a fresh birth (item 4), which ends the tickets of both positions.
+  - (D) never held anything back: a statement dated before an applied one lands past its max delay and is voided.
+- **What the end holds** (unchanged):
+  - the side is not below its own line on the whole (IR16-1);
+  - it keeps its floor on what stays after the fee;
+  - the other side is not below its line on the whole (P1's decision 1). Where it is, the part is WRONG, and the
+    side's loop steps the other side instead (item 1).
+- **A side behind its reserve parts through its ticket**, in cells a, b and c (principle 8).
+  - The statement is a mark of that side with the cut, stated by anyone through the note. The position pays none of
+    the amount.
+  - The apply pays the fee to the stater out of the side's reserve, beside its gain or loss. The reserve must hold
+    its floors after both, or the part is given back and nobody is paid.
+  - In cell c the reserve that pays the fee is the apply's own where the side's reserve is the paying one. Where it is
+    the receiving one, it is the companion's (`KpfResSettleBilateral`), which reads the side and the amount from
+    `said`, the statement it already checks.
+- **"The user's own operations take priority and kill the user's own ticket"** holds. Every statement of the side's
+  key writes its time; a hand-over of the side writes it and changes the key. An addition ends nothing, as built.
 
 ### 4.2 The bytes
 
-- **`xn` grows from 40 to 64 bytes**: low, high, after, expiry, fee, k, uLo, uHi.
-- **The note's state does not change.** k, uLo and uHi are bound inside its `h`, which `KpfOfferPlaceBilateral` does not
-  read:
+- **`xn` grows from 40 bytes to 64 and the leg it names**: low, high, after, expiry, fee, k, keepLo and keepHi (8
+  each), then the chain before leg k (32) and leg k (111, or 129 with a holding fee). It is 207 or 225 bytes. A
+  statement of no note shows nothing there.
+- **The note's state does not change.** k, the keeps and leg k's identity are bound inside its `h`, which
+  `KpfOfferPlaceBilateral` does not read:
 
 ```
-h = blake2b(push(fixed) + i9(T) [+ push(sid)] + moving[138..156] + i9(k) + i9(uLo) + i9(uHi))
+h = blake2b(terms(90) + i9(T) [+ push(sid)] + moving[138..156] + legK[0..84] + legK[93..102] + k + keepLo + keepHi)
 ```
 
-- `moving[138..156]` is item 4's birth: two numbers with their pushes.
-- The preimage is 87 bytes on the 183 form and 120 on the 249 form. A take's `h` hashes 216 or 282 bytes, so no
+- The terms are the position's ten terms, the form's first 90 bytes. T is the side's time with its push. sid is the
+  reserve behind the side (the 249 form). `moving[138..156]` is item 4's birth. `legK[0..84]` is the leg's market,
+  committee, scale and limit with their pushes, and `legK[93..102]` its direction with its push. k and the keeps are
+  8 bytes each.
+- The preimage is 234 bytes on the 183 form and 267 on the 249 form. A take's `h` hashes 216 or 282 bytes, so no
   exit's `h` is a take's.
-- The state script rebuilds `h` from `xn` and the position. It reads the trigger from row k, and checks the statement's
-  kind and cut against the fired level.
+- **Not bound**: the legs' units and entries, the root of the legs, both margins and counter margins, the
+  counterparty's key, time and reserve, the position cooldown, and a fee leg's clock.
+- The state script rebuilds `h` from `form`, the position and `xn`. It reads the trigger from row k, checks the shown
+  leg against row k's chain, and checks the statement's kind and cut against the fired level.
 
 **The trigger:**
 
 ```
-a = row k's price x 10,000                    (said[116 + 112 (k - 1) ..])
-time fired:  after > 0 and t0 >= after        -> kind 4
-low fired:   lo > 0 and a <= lo (10,000 - g/2) -> kind 4 where uLo is nothing, else kind 2 cutting uLo of leg k
-high fired:  hi > 0 and a >= hi (10,000 + g/2) -> kind 4 where uHi is nothing, else kind 2 cutting uHi of leg k
+a  = row k's price x 10,000                    (said[116 + 112 (k - 1) ..])
+kp = 0 of kind 4; of kind 2, leg k's units less said's u, above nothing, said's k the ticket's
+time fired:  kind 4, after > 0 and t0 >= after
+low fired:   lo > 0 and a <= lo (10,000 - g/2) and keepLo == kp
+high fired:  hi > 0 and a >= hi (10,000 + g/2) and keepHi == kp
 ```
 
 Where the time and a level both fire, either statement is right. The first to land stands.
 
 ### 4.3 The scripts
 
-All are in build L except the several-leg part, which is LEGS's.
+All are in build L except the several-leg part behind a reserve, which is LEGS's.
 
-- `KpfBiState` and `KpfBiStateBehind`: kind 2 through the note, `xn` of 64 bytes, `h` with the birth and the units.
-- `KpfBiStateLegsBehind`: the same for kind 4 in L, and for kind 2 in LEGS.
-- `KpfBiAnswerWithdraw` and `KpfBiAnswerWithdrawBehind`: a kind 2 whose stater is not the side's key is a ticket's part,
-  since only the note path states one. The amount is then the fee to the stater, and the side's floor holds after it.
-- `KpfStmtVoid`, `KpfStmtApply` and the dispute take it unchanged. The void counts a stater of neither key's whole stake
-  (`KpfStmtVoid.sil` 188-195), whatever the kind.
-- On the 249 form `KpfBiApplyWithdrawBehind` pays the amount to the stater with its bond, as built. Its give-back writes
+- `KpfBiState` and `KpfBiStateBehind`: kind 2 or 4 through the note, `xn` and `h` as 4.2, leg k opened, the amount of
+  a part held to the fee. `KpfBiStateBehind` lets a side behind take an amount only through its note, and then the
+  position pays none of it.
+- `KpfBiStateLegsBehind`: the same for kind 4. Kind 2 of several legs behind a reserve is LEGS's.
+- `KpfBiAnswerWithdraw` and `KpfBiAnswerWithdrawBehind`: a kind 2 whose stater is not the side's key is a ticket's
+  part, since only the note path states one. It cuts, its amount is the fee to the stater, and the side's floor holds
+  after it. A side behind's amount is not out of the position.
+- `KpfBiApplyWithdrawBehind`: pays the amount to the stater with its bond, as built. Where the side said is the side of
+  the reserve shown, the reserve pays it: its held, its output and its free are less the amount. Its give-back writes
   no time for a stranger, by build L's change. Today it would write the side said's, which would hold the side's own
   close for a stranger's failure: the hole IR12-1 closed for exits.
+- `KpfResSettleBilateral` (cell c): where its reserve's side is the side said, the same.
+- The ends of a withdrawal and a mark (`KpfBiState`, `KpfBiAnswerWithdraw`, `KpfBiStateBehind`,
+  `KpfBiAnswerWithdrawBehind`) drop (D).
+- `KpfStmtVoid`, `KpfStmtApply` and the dispute take it unchanged. The void counts a stater of neither key's whole stake
+  (`KpfStmtVoid.sil` 188-195), whatever the kind.
 
-Sizes are in 3.4's rows for the same scripts. Each statement through a ticket is 24 bytes longer (0.00005 KAS).
+Sizes and stacks are in "As built, build L". Each statement through a ticket is 167 to 185 bytes longer than one by the
+side's key (about 0.0004 KAS).
 
 ### 4.4 IR14-1 and IR14-5
 
 - **A failed execution pays nobody** (IR14-1).
-  - The execution writes the ticket again as it was.
-  - The fee is paid only by the apply of a part that stood.
-  - On a void, a WRONG answer, a lapse or a give-back, the position comes back as bound, and the ticket stands.
+  - The execution writes the note again as it was.
+  - The fee is paid only by the apply of a part that stood: on the 183 form by `KpfStmtApply`, which pays `outs`' entry;
+    on the 249 form by `KpfBiApplyWithdrawBehind`'s applied branch.
+  - On a void, a WRONG answer, a lapse or a give-back, the position comes back as bound (a stranger's statement: as it
+    was), the reserves as they were, and the ticket stands.
   - A late stranger loses the void's cut: 0.475 KAS at a bond of 2 KAS (m, EXIT-ONE).
-  - A part given back on the 249 form, because the reserve behind fails the mark's test, costs its Executor its
+  - A part given back on the 249 form, because a reserve fails its test or cannot pay the fee, costs its Executor its
     transaction fees (about 0.031 KAS), and its bond comes back. Nobody gains, and the Executor's loop checks the test
     before it states.
-  - So a failed execution costs its sender more than anything it could take, which is nothing.
-- **The weight** (IR14-5). One note holds both levels. A ticket of 1 KAS weighs 40,000 grams, as now. An exit or part
-  through it is 24 bytes longer. No new output is written.
+- **The weight** (IR14-5). One note holds both levels. A ticket of 1 KAS weighs 40,000 grams, as now. An execution,
+  whole or part, spends the note and writes it again at its value: no output is added. As built, the measure.
 
 ### 4.5 Security, in numbers (c, P183 with B holding 20 KAS)
 
-A long 10 at 10, A 10 KAS, B 20 KAS. A's ticket: stop all at 9.60, take 5 units at 10.50, fee 0.2 KAS.
+A long 10 at 10, A 10 KAS, B 20 KAS. A's ticket: stop all at 9.60, keep 5 at 10.50, fee 0.2 KAS.
 
 - The take fires at a stated price of 10.5262 or above. The stop fires at 9.5760 or below.
 - At 10.53:
@@ -578,12 +640,27 @@ A long 10 at 10, A 10 KAS, B 20 KAS. A's ticket: stop all at 9.60, take 5 units 
   - A keeps 15.10 after the fee.
   - Both asks scale to 2.50.
   - A's floor on what stays is 2.90. B's line on the whole is 4.74. The least is 0.53.
+- **After the part the ticket stands.** Its stop closes the 5 that stay. Its take keeps 5 of 5 and cuts nothing again.
 - **A lie by the Executor** needs row k's price past the level by g/2 at the committee's reading less the spread (IR12-3:
   q = g/2 proves the crossing). Disputed, it loses the bond of the side said, 2 KAS here.
 - **The counterparty executing** takes its own favour within the spread: the exit's 0.20 KAS on 100 KAS (c, EXIT-ONE
   2.5). Now that is on the cut notional: 0.10 on 52.65.
-- **The counterparty ends the ticket** by a part or a step, as before (EXIT-ONE 2.2 (D); a part costs it the least of its
-  leg, IR19-3; a step needs the side below its line).
+- **The counterparty and the ticket.** It no longer ends the ticket by a part, a mark or a hand-over. A part of leg k
+  that leaves fewer units than a keep makes that level dead, and the stop stands. That costs it its statement and the
+  least of its leg (IR19-3). A step needs the side below its line.
+- **The binding without the root.** The ticket fits every position with the same terms, side time, reserve, birth and
+  leg k. Item 4's birth makes that one position.
+  - Before BIRTH, the 249 form's 138..156 are the sentinels and the 183 form's are the prices promised. Two positions of
+    one stamp, one key, one market and direction would then share a ticket. That is wider than IR14-2's twin, which
+    needed the same units and entries too.
+  - So build L does not go live without build BIRTH. The tool's guard of IR14-2 (`position exit --dir` refuses twins)
+    stays until BIRTH removes it.
+- **A net that shifts the legs.** k and leg k's identity are both bound, so the ticket fires on nothing until it is
+  placed again.
+- **Holding a side behind with failing parts** (low). A stranger can state a part through a ticket whose reserve will
+  fail at the apply. It is given back at about 0.031 KAS a round, and it holds the position for about a dispute period
+  and a grid while the trigger holds. The side's own close lands between two rounds. Its loop also sees the reserve
+  fail at the level and puts a whole exit there instead.
 
 ### 4.6 Economics
 
@@ -593,10 +670,11 @@ The Executor is paid the ticket's fee (0.2 KAS by default, the tool's bound as n
   apply (0.0056, m);
 - on the 249 form, the apply is 0.018 (m).
 
-The side pays the fee and one `replace` for the next ticket (0.0434, m). Against closing all and entering half again (a
-second spread, about 0.06 KAS on 50 KAS, and the fees of a close and a match, PORTS-LIVE 3.5), a take-profit of half
-costs the side about 0.24 KAS where an Executor runs it (the fee and the next ticket). Where the side's own loop parts
-by its own key instead, it costs about 0.06 (a part's 0.0196 and the next ticket's 0.0434, m).
+The side pays the fee and nothing more: the ticket stands after the part, so no `replace` follows it (0.0434 KAS saved,
+m). Against closing all and entering half again (a second spread, about 0.06 KAS on 50 KAS, and the fees of a close and
+a match, PORTS-LIVE 3.5), a take-profit of half costs the side about 0.2 KAS where an Executor runs it. Where the side's
+own loop parts by its own key instead, it costs about 0.06 (a part's 0.0196 and, since its own act ends the ticket, the
+next ticket's 0.0434, m).
 
 ## 5. A position's birth (item 4)
 
@@ -649,9 +727,10 @@ the moving part the match writes.
 - **Merges.** A merge makes a fresh birth.
   - So a merge and a net back to the first position's leg does not bring back that position's dead ticket. That was the
     one way IR12-9 left open by acts of nobody's signature (EXIT-ONE 2.2: "merged and netted away").
-  - A merge ends both sides' tickets anyway, because the fixed part moves.
-- **Parts and steps** carry the birth. They move the fixed part, so the tickets end by the fixed part. No act regrows a
-  cut leg but a merge, which makes a fresh birth.
+  - A merge ends both sides' tickets by that fresh birth: the ticket binds no fixed part since the second writing of
+    section 4.
+- **Parts and steps** carry the birth. A ticket stands through them, but the side's own (its own statement writes its
+  time). No act regrows a cut leg but a merge, which makes a fresh birth, so a part-level that fired never fires again.
 - **The sort** (`docs/DESIGN-SORT-LIVE.md` 12.2). R carries P's birth, so X's ticket survives the out as that design
   wants. Q' carries Q's. The out writes two births, both live before. S1's rules are otherwise as written.
 - **The one book's first landing** (`docs/DESIGN-ONE-BOOK.md`, "As built, the corrections of review IR20"). An order's
@@ -667,7 +746,8 @@ the moving part the match writes.
   controls half the input of. That is about 2^64 hashes by the birthday bound: out of reach.
 - **Nobody states a birth.** The match and the merges compute it; every other script copies it as bytes. The
   counterparty's hand-over carries it, so the side's ticket stands through it (IR12-6). A merge by nobody's signature
-  makes a fresh one, which ends the tickets as the merge's new fixed part does already.
+  makes a fresh one, which ends the tickets: the birth is what tells one position's ticket from another's now that the
+  ticket binds no root (4.5).
 - **The harm it closes** (IR14-2): a ticket at one position's own levels executed on its twin. The harm was small at the
   market's levels and real at levels set by hand.
 - **Costs**:
@@ -813,7 +893,7 @@ second constructor value had it made a constant of the same bytes. A trial measu
 
 | Build | Items | Scripts | Touches no script of |
 |---|---|---|---|
-| **L**, the statement layout | 2 (the cut in the row, k, row k's trigger, several legs on the 183 form), 3 (the ticket's part), 4's binding | `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`, `KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind` (the trigger, `xn`, `h`), `KpfBiAnswerWithdraw`, `KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawBehind` | BIRTH |
+| **L**, the statement layout | 2 (the cut in the row, k, row k's trigger, several legs on the 183 form), 3 (the ticket's part), 4's binding | `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`, `KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind` (the trigger, `xn`, `h`), `KpfBiAnswerWithdraw`, `KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawBehind`, and since section 4's second writing `KpfResSettleBilateral` (a side behind's fee in cell c) | BIRTH |
 | **BIRTH** | 4 | `KpfOrderMatch`, `KpfOrderMatchBehind`, the four merges, `KpfBiNet`, `KpfBiNetHoldingFee` | L |
 | **STEP**, after L | 1, one leg behind a reserve and any legs on the 183 form | `KpfBiState`, `KpfBiAnswerWithdraw`, `KpfBiAnswerClose`, `KpfBiStateBehind`, `KpfBiAnswerWithdrawBehind`, `KpfBiAnswerCloseBehind` | LEGS |
 | **LEGS**, after L | 2 behind a reserve (cells a and b), 3's part of several legs | `KpfBiStateLegsBehind` (kind 2), `KpfBiApplyWithdrawLegsBehind` (new) | STEP |
@@ -844,15 +924,20 @@ second constructor value had it made a constant of the same bytes. A trial measu
   - A part of leg 2 of 3, applied, and a close after it, telescoping against a close alone to the sompi.
   - P1's and P2's tests turned to k = 1 and the notional share. The pins move by a sompi where quoteAt rounds, each said.
   - No statement shows a leg: a `form` of 201 bytes is refused, and IR19-1's case passes by construction.
-  - A ticket on leg 2 of a position of two markets fires on row 2's price and not on row 1's.
-  - A stop of the whole and a take of 5 units in one note: each fires its own statement. Executed by a stranger (no
+  - A ticket on leg 2 of a position of two markets fires on row 2's price and not on row 1's. A leg shown that is not
+    leg k, or a leg k of another identity, is refused.
+  - A stop of the whole and a keep of 5 units in one note: each fires its own statement. Executed by a stranger (no
     time), by the counterparty (its own), and by the side's key through the note (the side's).
+  - The ticket survives a stranger's part: its stop then closes what stays, and its keep cuts nothing again.
   - The fee is paid out of the side's margin at the apply. B is paid its margin on the cut units. The part is WRONG where
     B is below its line.
   - A late stranger's part is voided, its cut burned, the ticket standing.
   - On the 249 form, a part of the side in the position given back where the reserve fails, writing no time for a
     stranger. This is the give-back fix: the side's own close passes at the next grid time.
-  - `h` binds 138..156, k, uLo and uHi: a ticket a byte off in any is refused.
+  - On the 249 form, a side behind's part through its ticket, in cells a, b and c, the fee out of its reserve.
+  - The apply refuses a stood whole liquidation (flag 0) in both its entries.
+  - (D) retired: the counterparty's applied part leaves the side's time and ticket as they were.
+  - `h` binds 138..156, the terms, k, leg k's identity and the keeps: a ticket a byte off in any is refused.
   - The apply's stack 190 and the rest pinned.
 - **BIRTH**:
   - IR14-2's book: two births, the ticket refused on the twin, the tool's guard removed.
@@ -925,15 +1010,13 @@ Each is a plain question, with my recommendation.
      notional that stays.
    - Recommended: yes. It is one rule for one leg or six, and parts as built move by a sompi at most.
 7. **May a stop-loss or take-profit close part of your position, executed by anyone for its fee?**
-   - A unit count for each level, nothing out but the fee, the gain staying as margin.
-   - Recommended: yes.
-8. **May the ticket end when its part runs, so that your loop places the next?**
-   - Recommended: yes.
-   - The rest has no stop for 3 to 5 s with your loop online, and until it returns otherwise.
-   - The alternative, a second ticket written by the part itself, costs a second 1 KAS note and a new place in the
-     apply.
-9. **For a side behind a reserve, does a ticket still close only the whole?**
-   - Recommended: yes, for now. Its partial take-profit is its own loop's part, with no fee.
+   - Each level says how many units stay, nothing out but the fee, the gain staying as margin.
+   - Decided (9 December 2026): yes, with what stays rather than what is cut (section 4, second writing).
+8. **Does the ticket outlive its part, so that the rest keeps its stop with no gap?**
+   - Decided (9 December 2026): yes. The execution writes the note again. The ticket binds no units, entries or
+     margins. EXIT-ONE's (D) is retired, so that the counterparty's parts and marks leave it standing.
+9. **Does a side behind a reserve part through its ticket too?**
+   - Decided (9 December 2026): yes, in every cell, the fee out of its reserve at the apply.
 10. **Two rows of one market may still say two prices within the tolerance on the 183 form?**
     - Recommended: keep. The tool states one price a market and nets first. Holding the script to it would change the
       shared row answer.
