@@ -1753,7 +1753,7 @@ pub fn bid_place_cmd(a: &Args) -> R<()> {
     if a.has("fee-bps") && a.has("fee-a-unit") {
         return Err("--fee-bps N or --fee-a-unit KAS: the most fee once".into());
     }
-    let fee_most = crate::entrance::fee_bps_signed(a, true)?;
+    let fee_most = crate::entrance::fee_bps_backed(a)?;
     let net = network(a)?;
     let mut node = connect(a)?;
     let (l, reserve) = reserve_of(a, &mut node, net)?;
@@ -2047,7 +2047,7 @@ pub(crate) fn book_rows(a: &Args, reserve_file: &str, rows: &mut Vec<crate::entr
                         // (Who pays whom a day, and until when, as its taker would have it: docs/DESIGN-SWITCHES.md, B.5.)
                         let f = kpf_protocol::backed::fee_of_a(g);
                         let fee = (f != 0).then(|| format!("{} {} bp a day until DAA {}", if f > 0 { "pays" } else { "is paid" }, crate::entrance::bps_of(f.abs(), unit.clamp(0, i64::MAX as i128) as i64), kpf_protocol::backed::fee_end(g)));
-                        rows.push(crate::entrance::BookRow { ask: long, unit, units: g.size, reserve: Some(held.clone()), fee, what: format!("an offered position: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g)), landed: l.f.daa });
+                        rows.push(crate::entrance::BookRow { ask: long, unit, units: g.size, reserve: Some(held.clone()), fee, what: format!("an offered position: take it for {} KAS (it holds {} KAS of coins) and have the {}{}", fmt_kas(o.price as i128), fmt_kas(x.a_margin as i128), if long { "long" } else { "short" }, fee_text(g)), landed: l.f.daa, number: None, taker_fee: None });
                     }
                     _ => aside.push(format!("an offered position of {} leg(s) for {} KAS under {name}: not of one futures leg of this market", x.legs.len(), fmt_kas(o.price as i128))),
                 }
@@ -2067,7 +2067,7 @@ pub(crate) fn book_rows(a: &Args, reserve_file: &str, rows: &mut Vec<crate::entr
                     _ if b.upto > 0 => format!("no fee it pays; a fee paid to it counted to DAA {}", b.upto),
                     _ => "no fee it pays; a fee paid to it not counted".into(),
                 };
-                rows.push(crate::entrance::BookRow { ask: !long, unit: b.price as i128, units: b.left, reserve: Some(held.clone()), fee: Some(switch), what: format!("a bid holding {} KAS: hand a position of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" }), landed: l.f.daa });
+                rows.push(crate::entrance::BookRow { ask: !long, unit: b.price as i128, units: b.left, reserve: Some(held.clone()), fee: Some(switch), what: format!("a bid holding {} KAS: hand a position of a {} of one leg to it and be out{fee}", fmt_kas(l.f.amount as i128), if long { "long" } else { "short" }), landed: l.f.daa, number: None, taker_fee: None });
             }
             _ => {}
         }
@@ -2232,7 +2232,7 @@ pub fn trade_cmd(a: &Args, buy: bool) -> R<()> {
     only(a, &["small", "dir", "reserve", "market", "registry", "registry-unchecked", "units", "price", "at-market", "slippage", "position", "script", "scripts", "pay-max", "now", "into", "wait-for", "fee-bps"])?;
     // (docs/DESIGN-SWITCHES.md, Part C and B.5: `--fee-bps N` is the most a leg taken pays a day, N basis points of the
     // price a unit it is taken at; below nothing, the least it is paid; none, no leg with a fee is taken.)
-    let most = crate::entrance::fee_bps_signed(a, true)?;
+    let most = crate::entrance::fee_bps_backed(a)?;
     if most.is_some() && a.has("position") {
         return Err("--fee-bps is the most an order that opens pays a day: an order that closes (--position) hands its leg over and pays no fee from then".into());
     }

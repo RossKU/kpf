@@ -232,7 +232,7 @@ fn the_indexer_keeps_a_bilateral_registry_and_the_delegate_learns_from_it() {
     let cursor: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/cursor.json")).unwrap()).unwrap();
     assert_eq!(cursor["hash"], "c0", "it begins at the present");
     assert_eq!(files(&d2, "bilateral-anchor").len(), 4, "the four anchors");
-    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 71, "a copy of each of the 60 (59 before marks with both sides behind, 124 before 8 December 2026), two of KpfPriceCite, of KpfOrderMatchBehind, KpfResTakeLeg, KpfOrderMatchBehindFee and KpfResTakeLegFee (review IR10-1), four of KpfStmtDisputePoint and of KpfBiState (review IR3-4)");
+    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 64, "a copy of each of the 55 (60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026), two of KpfPriceCite, of KpfOrderMatchBehind and of KpfResTakeLeg (review IR10-1), four of KpfStmtDisputePoint and of KpfBiState (review IR3-4)");
     // The node after the chain, accepted in `c1`; a delegate of A, begun with no file, listening, with the Indexer on its
     // connection.
     let mut all = genesis_txs.clone();
@@ -397,7 +397,7 @@ fn an_order_the_indexer_read_is_on_the_book_and_met_by_buy() {
     assert!(!template(&of(&r2)), "no terms known here hash to the second's");
     // `book` from the Indexer's folder alone.
     let out = h.ok(&["book", "--dir", &d, "--market", &market, "--daa", "31100"]);
-    assert!(out.contains("a bilateral short order"), "{out}");
+    assert!(out.contains("an order of a side in the position, short"), "{out}");
     assert!(out.contains("beside the book: a short order at 10 KAS a unit") && out.contains("of terms not known here"), "{out}");
     // B's `buy` from the same folder: the first met, the second passed over and said.
     let (_, out) = h.build(&b, &["buy", "--dir", &d, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--lib", &lib.genesis, "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--scripts", &lib.dir, "--daa", "31100"]);
@@ -406,12 +406,12 @@ fn an_order_the_indexer_read_is_on_the_book_and_met_by_buy() {
     drop(h);
 }
 
-/// docs/DESIGN-SWITCHES.md, B.2 (b) and B.6, with the chain followed: two orders of a fee book read from the chain, each
-/// showing its terms' hash alone, and their match by the twin. A's long order of the book where the short pays 1 bp a
-/// day lands in `c1` (DAA 31,000), B's short order of it in `c2` (31,010): the Indexer, given the market's file, gives
-/// each order's file the book's 210 bytes (the market's books tried), and `book` from its folder says the fee. The match
-/// lands in `c3` (31,020): the Indexer rebuilds its position at its clock, the later landing as the chain read shows
-/// it (31,010), the very position the match wrote, and its trade with the book's `k`.
+/// One book a market (docs/DESIGN-ONE-BOOK.md) and docs/DESIGN-SWITCHES.md, B.6, with the chain followed: two orders of
+/// fee numbers read from the chain, each showing its terms' hash alone, and their match. A's long order asking 1 bp a
+/// day (its number -1) lands in `c1` (DAA 31,000), B's short willing to pay 1 bp in `c2` (31,010): the Indexer, given
+/// the market's file, gives each order's file the market's 201 bytes, and `book` from its folder says each number. The
+/// match lands in `c3` (31,020): the Indexer rebuilds its position at the two landings as the chain read shows them (the
+/// long rests, its fee written, counted from 31,010), the very position the match wrote, and its trade with the fee.
 #[test]
 fn a_fee_book_the_indexer_read_its_orders_and_its_match_at_its_clock() {
     let mut h = H::new("idx-fee");
@@ -421,7 +421,7 @@ fn a_fee_book_the_indexer_read_its_orders_and_its_match_at_its_clock() {
     let market = h.market("1", FEED, &committee, &[]);
     let lib = h.lib(&funder, 4);
     let place = h.obj(&lib.dir, "script-KpfOrderPlace", 30_050);
-    let fee_match = h.obj(&lib.dir, "script-KpfOrderMatchHoldingFee", 30_050);
+    let fee_match = h.obj(&lib.dir, "script-KpfOrderMatch", 30_050);
     let order = |h: &mut H, who: &str, way: &str, fee: &str, anchor: &str, script: &str| {
         h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", "10", "--price", "10", "--margin", "20", "--fee-bps", fee, "--anchor", anchor, "--registry", &lib.registry, "--script", script]).0
     };
@@ -451,10 +451,10 @@ fn a_fee_book_the_indexer_read_its_orders_and_its_match_at_its_clock() {
     assert_eq!(orders.len(), 2, "both orders read: {orders:?}");
     for f in &orders {
         let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
-        assert_eq!(v["template"].as_str().map(str::len), Some(420), "{f}: the fee book's 210 bytes, from the market's books");
+        assert_eq!(v["template"].as_str().map(str::len), Some(402), "{f}: the market's 201 bytes, one book");
     }
-    let out = h.ok(&["book", "--dir", &d, "--market", &market, "--daa", "31015"]);
-    assert!(out.contains("the fee book of 1.00 bp a day, the short pays"), "{out}");
+    let out = h.ok(&["book", "--dir", &d, "--market", &market, "--daa", "31015", "--fee-bps", "1"]);
+    assert!(out.contains("its fee number -1.00 bp a day") && out.contains("its fee number 1.00 bp a day"), "{out}");
     assert!(!out.contains("of terms not known here"), "{out}");
     // The match.
     all.push((m.clone(), 31_020));
@@ -469,7 +469,7 @@ fn a_fee_book_the_indexer_read_its_orders_and_its_match_at_its_clock() {
     let out = h.ok(&["show", "--object", &positions[0]]);
     assert!(out.contains("counted from DAA 31010"), "{out}");
     let trades = std::fs::read_to_string(format!("{d}/trades.jsonl")).unwrap();
-    assert!(trades.lines().count() == 1 && trades.contains("\"fee_k\":-100"), "{trades}");
+    assert!(trades.lines().count() == 1 && trades.contains("\"fee\":-100000"), "{trades}");
     drop(h);
 }
 

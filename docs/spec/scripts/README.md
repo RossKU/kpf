@@ -10,7 +10,7 @@ opens are `docs/spec/forms.md`.
 **The position with a switch a side** (249 bytes, `docs/DESIGN-RESERVE-EITHER-SIDE.md`; its layouts in `forms.md`, "A
 position with a switch a side"): one page a script or a group of twins, written from the scripts' headers and the paper
 on 5 December 2026 (each script's header names the paper, not its page). `KpfResOpenBilateral.md`;
-`KpfOrderPlaceBehind.md` (and the cancel); `KpfOrderMatchBehind.md` (and its fee twin); `KpfResTakeLeg.md` (the take of
+`KpfOrderPlace.md` (and the cancel; one book a market); `KpfOrderMatchBehind.md`; `KpfResTakeLeg.md` (the take of
 a match, its fee twin, the take of a hand-over); `KpfBiStateBehind.md` (and the twin of several legs);
 `KpfBiAnswerCloseBehind.md` (the end's two answers and the price's three); `KpfBiCloseBothBehind.md` (the close by both,
 its twin, the addition); `KpfBiMergeBehind.md` (the merges and the nets); `KpfResApplyLeftBilateral.md` (the three
@@ -18,7 +18,7 @@ payers); `KpfResWithdrawBilateral.md`; `KpfBiHandOverBehind.md` (and the taking 
 `KpfResCallPayBilateral.md` (the call by a fact, the pay, the sweep and the reserve brought back).
 
 **The 171-byte family** (side A always in the position, side B always behind a reserve: `KpfBacked*` but
-`KpfBackedDeposit`, `KpfRes*` but those of a switch a side (`KpfRes*Bilateral`, `KpfResTakeLeg`, `KpfResTakeLegFee`), `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
+`KpfBackedDeposit`, `KpfRes*` but those of a switch a side (`KpfRes*Bilateral`, `KpfResTakeLeg`), `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
 `KpfOfferCancel`) moved to `contracts/legacy/backed/` on 7 December 2026 by the founder's decision, ahead of porting
 its features to the form of 249 bytes. Its pages stay here as the record of the scripts as they were, and each says so
 at its top. `KpfBackedDeposit.md` and `KpfStmtState.md` are of live scripts (a reserve's addition, which the 249 form

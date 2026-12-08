@@ -1,4 +1,4 @@
-# KpfResTakeLeg, KpfResTakeLegFee
+# KpfResTakeLeg
 
 Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.4, 9.4 item 5, "The holding fee", "A hand-over and an offered side" and
 its corrections (T40-1); `docs/DESIGN-RESERVE-SOUND.md`, 4.1 (rebuild D); `docs/RESEARCH-RESERVE-EXPOSURE.md` and its
@@ -7,7 +7,9 @@ its corrections (T40-1); `docs/DESIGN-RESERVE-SOUND.md`, 4.1 (rebuild D); `docs/
 
 The one script that writes a leg into a reserve of this form: the reserve behind a side of a new position takes the leg
 in the same transaction that writes the position. **A reserve is spent only with its owner's leave** (RE-1): by its
-owner's order spent beside it (`KpfResTakeLeg`, `KpfResTakeLegFee`, at a match). (`KpfResTakeHandOver`, which took a
+owner's order spent beside it (`KpfResTakeLeg`, at a match; one book a market, `docs/DESIGN-ONE-BOOK.md`, merged its fee
+twin in: `take` is shown the leg's fee a unit and its clock, both nothing for a leg of no fee, whose leg it writes with
+no fee bytes; the order by its ten numbers, 90 bytes). (`KpfResTakeHandOver`, which took a
 side into a newcomer's reserve at a hand-over or a taking, is retired by rebuild D: a newcomer behind a reserve enters
 by a match.)
 
@@ -23,8 +25,8 @@ row's upper requirement at the leg's entry (5.5 % of its net and 3.13 % of its g
 other row's at what its legs were entered at (its last number `E`: the net's part `|net| x E / gross`, rounded up, at
 5.5 %, and `E` at 3.13 %, each sum over the rows rounded up once; above 3,000,000,000 units a row's net and gross are
 counted in a larger unit, the gross rounded down and the net up), or the leg asks its row no more. **The floors**
-(rebuild D): the leg's floor is what it was entered at at the terms' maintenance, 5 % at the least, rounded up (and,
-in the fee twin, thirty days of the fee where the side it backs pays it); what the reserve holds less what it owes
+(rebuild D): the leg's floor is what it was entered at at the terms' maintenance, 5 % at the least, rounded up (and
+thirty days of the fee where the leg has one and the side it backs pays it); what the reserve holds less what it owes
 covers its floors with this one (`F`, the ledger's 19..27), whatever the rows' gate says: a hedge too. What the
 reserve's output holds beyond its input is counted in what it holds, whoever brings it: coins its owner brings for a
 hedge's floor, or a taker for a take its reserve holds too little free for (review IR9-3: `either::take_shortfall` is the
@@ -59,7 +61,8 @@ goes to whoever takes it first, not to the owner's friend; but the coins still l
 spite, or with no other taker watching, still gives its free coins away through such a leg
 (`docs/DESIGN-RESERVE-SOUND.md`, 7.1, P4; `docs/RESEARCH-RESERVE-EXPOSURE.md`, 11).
 
-**Sizes and stack.** `KpfResTakeLeg` 3,612 bytes (3,603 before the corrections of review IR9, 3,499 before the
+**Sizes and stack.** `KpfResTakeLeg` 3,771 bytes since one book a market (the fee twin merged in), 166 of 244 at its
+deepest in `auditOB_one_book.rs`; before it 3,612 bytes (3,603 before the corrections of review IR9, 3,499 before the
 exposure rule, 3,365 before rebuild D, 2,425 before the gate over every row), 167 of 244 at its deepest in `exposure.rs`
 (166 before); `KpfResTakeLegFee` 3,765 (3,756, 3,656, 3,517, 2,573), 174 (170). The
 loop over the four rows, unrolled, is about 940 bytes of each. A library holds two copies of each take of a match (a

@@ -119,13 +119,22 @@ kept is a party whose role is to clear for others.
   the loop writes from the members' posts on chain (each member's loop posts its kept signature of the time a dispute
   asks: docs/RESEARCH-COMMITTEE-ONCHAIN.md, section 9), from signed prices it is given, or by hand; where members
   holding the quorum do not post, by nobody. Not run on testnet-10 yet (run W3).
-- A holding fee is built with both margins in the position, paid by either side (`--fee-bps N`: what this side pays a
-  day, below zero what it is paid), and merged and netted, and on the 249 form (`--fee-bps` of an order of tag 32),
-  with no end (thirty days of it are held where a reserve pays it; a mark settles it to its time, and the loop of the
-  side in the position marks a fee the reserve behind pays where the side's gain nears the leg's floor in that reserve or
-  the fee's clock nears the 1,000 days a statement counts; with both sides behind, the loop of the side paid the fee
-  marks it from the other side's reserve on the same trigger). With both margins in the position, a merge of
-  positions with a fee asks both signatures, and a position keeps the flag of a fee once it had one.
+- One book a market (the founder's decision of 8 December 2026: docs/DESIGN-ONE-BOOK.md): every order of a market, a
+  side in the position or behind its own reserve, with a holding fee or without, is of one form and crosses every other.
+  A holding fee is one signed number on each order (`--fee-bps N`, 0 by default: what this side pays a day, below zero
+  what it is paid; 500 bp at the most, a match writing a unit's fee of the market's limit over 200 at the most, and its
+  payer told the same a year above 10 bp); the order whose output landed first rests (the long at one DAA score) and its
+  number is the fee written, the other's the most it pays; a resting 0 writes a position of no fee, and a default order
+  pays nothing. `book` ranks by price alone and its taker filters by fee (`--fee-bps`, 0 by default). It is built in all
+  four cells, paid by either side, merged and netted, with no end (thirty days of it are held where a reserve pays it,
+  150 % of the notional at 500 bp; a mark settles it to its time, and the loop of the side in the position marks a fee
+  the reserve behind pays where the side's gain nears the leg's floor in that reserve or the fee's clock nears the 1,000
+  days a statement counts; with both sides behind, the loop of the side paid the fee marks it from the other side's
+  reserve on the same trigger). With both margins in the position, a merge of positions with a fee asks both signatures,
+  and a position keeps the flag of a fee once it had one. Not built: a part of an order keeps no first landing (what
+  rests is a new output, the younger against an order that landed before it), and the price is not fixed at the resting
+  order's limit (the sender picks it within both limits, SW-4); the tool places every crossing order at the level's
+  price and fee.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
   margin does not move between its positions but by a withdrawal and an addition of its own.
 - Not built for the library of the live forms at the command line: `fees sweep`, `fees pay` (they took the default

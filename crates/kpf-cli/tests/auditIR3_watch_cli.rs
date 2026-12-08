@@ -431,10 +431,10 @@ fn ir3_1_a_loop_without_the_registrys_folder_reads_a_lie_on_the_249_form_refused
     let (d, _) = h.build(&a, &["reserve", "open", "--form", "bilateral", "--market", &market, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
     chain.push(tx_in(&d));
     let ra = h.obj(&d, "either-reserve", 31_000);
-    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlaceBehind")]);
+    let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", "long", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[1], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
     chain.push(tx_in(&d));
     let long = h.obj(&d, "either-order", 31_000);
-    let place2 = h.obj(&d, "script-KpfOrderPlaceBehind", 31_000);
+    let place2 = h.obj(&d, "script-KpfOrderPlace", 31_000);
     let (d, _) = h.build(&b, &["order", "place", "--takes-behind", "--margin", "20", "--direction", "short", "--market", &market, "--units", "10", "--price", "10", "--anchor", &lib.anchors[2], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &place2]);
     chain.push(tx_in(&d));
     let short = h.obj(&d, "either-order", 31_000);

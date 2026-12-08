@@ -357,6 +357,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 
@@ -381,9 +382,9 @@ fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok(&format!("an order placed ({} {} {} {})", n, o.direction, o.left, o.margin), &b, &w.keys);
-    w.note_stack("KpfOrderPlaceBehind", &sg, 1);
+    w.note_stack("KpfOrderPlace", &sg, 1);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
 
@@ -657,7 +658,10 @@ fn winner_in_the_position() {
 }
 
 /// RE-3: the forms apart. A statement of this form shown a 183-byte moving part fails, and a bilateral statement shown a
-/// 249-byte one. A match of this form refuses an order of tag 26, and `KpfOrderMatch` one of tag 32.
+/// 249-byte one. One book a market (docs/DESIGN-ONE-BOOK.md): every order is of tag 32; a match of this form refuses an
+/// order shown with another's state, `KpfOrderMatch` an order that names a reserve; an order of a side in the position
+/// that faces a side in the position alone (direction 1, as an order of tag 26 was) is placed, and two orders of sides in
+/// the position, one facing either, meet at `KpfOrderMatch`.
 #[test]
 fn forms_apart() {
     let w = world();
@@ -673,7 +677,7 @@ fn forms_apart() {
     assert!(swapped_fails(&sg, 1, &mv, &mv[..183]), "KpfBiStateBehind refuses 183 bytes");
     // The bilateral position of the same keys: KpfBiState refuses 249 bytes.
     let t = w.tpl();
-    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let s26 = BilateralOrder { owner: xk(&w.b), direction: 2, ..l26 };
     let m = bilateral_match(&t, &l26, l26.value(), &s26, s26.value(), n, P10).unwrap();
     let pos183 = OLive { s: m.position.clone(), value: m.position.pot() as u64, id: Some(w.oid), op: op(405), daa: 6_000 };
@@ -684,23 +688,28 @@ fn forms_apart() {
     let mut mv249 = mv183.clone();
     mv249.extend(&mv[183..]);
     assert!(swapped_fails(&sg, 1, &mv183, &mv249), "KpfBiState refuses 249 bytes");
-    // The match of this form shown an order of tag 26 at its place: refused.
+    // The match of this form shown an order facing a side in the position alone (direction 1) at its place: refused.
     let (b, _) = match_built(&w, &long, &short, None, Some(&ob), n, P10);
-    let forged = set_object(&w, &b, 0, &BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }.hash());
-    refused_at("an order of tag 26 at a match of this form", &forged, &w.keys, 2);
-    // KpfOrderMatch shown orders of tag 32 at its places: refused.
+    let forged = set_object(&w, &b, 0, &BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }.hash());
+    refused_at("an order of direction 1 at a match of this form", &forged, &w.keys, 2);
+    // KpfOrderMatch shown an order that names a reserve at its place: refused.
     let l26 = OLive { s: l26, value: 20 * KAS as u64, id: Some(w.oid), op: op(407), daa: 6_000 };
     let s26 = OLive { s: s26, value: 20 * KAS as u64, id: Some(w.oid), op: op(408), daa: 6_000 };
     let f = coin(&w.f, 409);
     let (b, _) = tb::bilateral_match(&w.lib, &t, &l26, &s26, &w.script("KpfOrderMatch"), n, P10, w.payer(&w.f, &f)).unwrap();
-    ok("a match of tag 26", &b, &w.keys);
-    refused_at("orders of tag 32 at KpfOrderMatch", &set_object(&w, &b, 0, &long.s.hash()), &w.keys, 2);
-    // A side in the position whose order takes no side behind (direction 1) is refused at its placement.
+    ok("a match of two orders of sides in the position, of direction 1 and 2", &b, &w.keys);
+    refused_at("an order that names a reserve at KpfOrderMatch", &set_object(&w, &b, 1, &short.s.hash()), &w.keys, 2);
+    // A side in the position whose order faces a side in the position alone (direction 1) is placed.
     let o = EitherOrder { direction: 1, ..long.s };
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(410), daa: 6_000 };
     let f = coin(&w.a, 410);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), &o, &shown(&o.tpl), w.payer(&w.a, &f)).unwrap();
-    refused_at("a side in the position of direction 1 at its placement", &b, &w.keys, 1);
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), &o, &shown(&o.tpl), w.payer(&w.a, &f)).unwrap();
+    ok("a side in the position of direction 1 placed", &b, &w.keys);
+    // The order of a side in the position that may face either (21) meets another side in the position at KpfOrderMatch.
+    let l21 = OLive { s: long.s.in_position().expect("in the position"), ..l26 };
+    let (b, m) = tb::bilateral_match(&w.lib, &t, &OLive { op: op(411), ..l21 }, &OLive { op: op(412), ..s26 }, &w.script("KpfOrderMatch"), n, P10, w.payer(&w.f, &coin(&w.f, 413))).unwrap();
+    ok("an order facing either matched with a side in the position", &b, &w.keys);
+    assert_eq!(m.position.legs.len(), 1);
 }
 
 /// The payee rule with both behind: in full, into the winner's reserve with its leg; where the loser's reserve cannot
@@ -938,7 +947,11 @@ fn sizes_and_masses() {
     // (the exit's note, a key's own time alone written, the mark's raise D); KpfBiAnswerCloseBehind 2,871 to 2,958 and
     // KpfBiAnswerCloseLegsBehind 2,961 to 3,047 (a close by any key, the outputs shown, the line for another key);
     // KpfBiAnswerWithdrawBehind 2,504 to 2,589 (the raise).)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfOrderPlaceBehind", 948), ("KpfOrderCancelBehind", 1_457), ("KpfResTakeLeg", 3_612), ("KpfOrderMatchBehind", 4_173), ("KpfBiStateBehind", 3_994), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfResTakeLegFee", 3_765), ("KpfOrderMatchBehindFee", 4_312), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_139), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_115)];
+    // (One book a market, docs/DESIGN-ONE-BOOK.md: the placement and the cancel are the 183 family's, KpfOrderPlace
+    // and KpfOrderCancel; KpfResTakeLeg 3,612 and its fee twin 3,765 to 3,771; KpfOrderMatchBehind 4,173 and its fee
+    // twin 4,312 to 4,371; the fee's bound raised to 500 bp, 4,394. Marks with both sides behind: KpfResSettleBilateral, and KpfBiStateBehind,
+    // KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind as that change and parts on the 249 form left them.)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_394), ("KpfBiStateBehind", 3_994), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_020), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_139), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_115)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -998,7 +1011,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 60);
+    assert_eq!(names.len(), 55);
     assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
     let left = tb::lib_left_names();
     assert_eq!(left.len(), 65);
@@ -1006,26 +1019,28 @@ fn the_library_of_the_live_forms_without_the_171_family() {
         assert!(!names.contains(n), "{n} is out of the library");
         assert!(kpf_protocol::backed_artifacts::is_backed(n) || tb::LEFT_SHARED.contains(n), "{n}: of the 171 family, or one of the eight");
     }
-    let (said, g) = lib_pins(&names, 29, 11);
+    let (said, g) = lib_pins(&names, 28, 11);
     println!("the library of the live forms: {said:?}");
     assert_eq!(said, (LIB_29.to_string(), LIB_60.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
-    assert_eq!(g.outputs.len(), 72, "the change, 60 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    assert_eq!(g.outputs.len(), 65, "the change, 55 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
     assert!(tb::bilateral_lib_check(&g).is_ok());
     assert!(tb::lib_has_settle(&made) && tb::lib_has_either(&made));
-    // A library of the 59 written before the companion (8 December 2026) is read; it marks one side behind alone.
-    let b59: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::either_artifacts::SETTLE_BEHIND.contains(n)).collect();
-    assert_eq!(b59.len(), 59);
-    let (_, g59) = lib_pins(&b59, 29, 11);
-    assert!(tb::bilateral_lib_check(&g59).is_ok(), "a library of 59 is read");
-    let made59 = tb::bilateral_lib_scripts(&g59, 0);
-    assert!(!tb::lib_has_settle(&made59) && tb::lib_has_either(&made59));
-    // The tool's least copy: (60 + 12) x 4 x 10^12 / 450,000 is 6.4 KAS, 7 KAS a copy (13 KAS for the 124).
+    // A library of the 54 written before the companion (one book a market's, without the companion) is read; it marks
+    // one side behind alone.
+    let b54: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::either_artifacts::SETTLE_BEHIND.contains(n)).collect();
+    assert_eq!(b54.len(), 54);
+    let (_, g54) = lib_pins(&b54, 28, 11);
+    assert!(tb::bilateral_lib_check(&g54).is_ok(), "a library of 54 is read");
+    let made54 = tb::bilateral_lib_scripts(&g54, 0);
+    assert!(!tb::lib_has_settle(&made54) && tb::lib_has_either(&made54));
+    // The tool's least copy: (55 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.78 KAS, 6 KAS a copy (7 for the 60 of three
+    // books; 13 KAS for the 124).
     let least = tb::bilateral_lib_copy_least(1);
-    assert_eq!(least, 7 * KAS as u64);
-    let ((_, _, _, size, storage, _), _) = lib_pins(&names, 29, 7);
-    println!("at the least copy, 7 KAS: {size} bytes, storage mass {storage} of 500,000");
+    assert_eq!(least, 6 * KAS as u64);
+    let ((_, _, _, size, storage, _), _) = lib_pins(&names, 28, 6);
+    println!("at the least copy, 6 KAS: {size} bytes, storage mass {storage} of 500,000");
     assert_eq!((size, storage), LIB_GENESIS_AT_LEAST);
 }
 
@@ -1037,30 +1052,30 @@ fn the_library_of_the_live_forms_without_the_171_family() {
 #[test]
 fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
     let before = tb::bilateral_lib_names_before();
-    assert_eq!(before.len(), 124);
-    let (said, g) = lib_pins(&before, 94, 11);
+    assert_eq!(before.len(), 119);
+    let (said, g) = lib_pins(&before, 93, 11);
     println!("the library of the live forms written before: {said:?}");
     assert_eq!(said, (LIB_94.to_string(), LIB_124.to_string(), LIB_GENESIS_BEFORE.to_string(), LIB_GENESIS_BEFORE_SIZE, LIB_GENESIS_BEFORE_STORAGE, REGISTRY_GENESIS_BEFORE.to_string()));
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(tb::lib_has_left(&made) && tb::lib_has_either(&made) && !tb::lib_has_settle(&made));
-    assert_eq!(made.iter().map(|s| s.s).collect::<std::collections::BTreeSet<_>>().len(), 124);
-    assert!(tb::bilateral_lib_check(&g).is_ok(), "a library of 124 is read");
+    assert_eq!(made.iter().map(|s| s.s).collect::<std::collections::BTreeSet<_>>().len(), 119);
+    assert!(tb::bilateral_lib_check(&g).is_ok(), "a library of 119 is read");
     // One of 122, before the two of a mark.
     let mark = |n: &&str| kpf_protocol::either_artifacts::MARK_BEHIND.contains(n);
     let b122: Vec<&str> = before.iter().copied().filter(|n| !mark(n)).collect();
-    assert_eq!(b122.len(), 122);
-    let (_, g122) = lib_pins(&b122, 94, 11);
-    assert!(tb::bilateral_lib_check(&g122).is_ok(), "a library of 122 is read");
+    assert_eq!(b122.len(), 117);
+    let (_, g122) = lib_pins(&b122, 93, 11);
+    assert!(tb::bilateral_lib_check(&g122).is_ok(), "a library of 117 is read");
     // Some of the 65 and not all: refused, at the first one missing.
     for drop in ["KpfStmtState", "KpfResOpen", "KpfBidHitOffered"] {
         let some: Vec<&str> = before.iter().copied().filter(|n| *n != drop).collect();
-        let (_, gs) = lib_pins(&some, 94, 11);
+        let (_, gs) = lib_pins(&some, 93, 11);
         let e = tb::bilateral_lib_check(&gs).expect_err("some of the 65 and not all").to_string();
         assert!(e.contains(drop) && e.contains("8 December 2026"), "{e}");
     }
     let one: Vec<&str> = tb::bilateral_lib_names().into_iter().chain(["KpfResOpen"]).collect();
-    let (_, gs) = lib_pins(&one, 29, 11);
-    assert!(tb::bilateral_lib_check(&gs).is_err(), "the 59 and one of the 65");
+    let (_, gs) = lib_pins(&one, 28, 11);
+    assert!(tb::bilateral_lib_check(&gs).is_err(), "the 54 and one of the 65");
 }
 
 // (Taken at 68559d9, before the 171 family moved, and the 249 manifest, the 122 and the two ids again with the
@@ -1100,30 +1115,33 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // KpfBiApplyWithdrawBehind): the 249 manifest (it was 7dcc212f), all 59 (0e58c3a6), the genesis's id (234b143e) and
 // the registry's (d1696894), and of the 124 written before all 124 (5a39b195), the genesis's id (f316101a) and the
 // registry's (189f5931) move; the first 29 and the first 94, the genesis's size and storage mass do not.
-// Marks, step 3, both sides behind (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind": KpfBiStateBehind,
-// KpfBiAnswerWithdrawBehind and KpfBiApplyWithdrawBehind, which holds the address of the new KpfResSettleBilateral):
-// the 249 manifest (it was e8e6fec5), and of the 124 written before all 124 (fc4e643e), the genesis's id (7f9088bc) and
-// the registry's (40d6f3d3) move; its first 94, size and storage mass do not.
-// Parts on the 249 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)": KpfBiStateBehind,
-// KpfBiAnswerWithdrawBehind, KpfResSettleBilateral and KpfBiApplyWithdrawBehind): the 249 manifest (it was 9bcdae96), all
-// 60 (fc326812), the genesis's id (0aba21b9) and the registry's (1d1559c8), and of the 124 written before all 124
-// (ca5b1cd5), the genesis's id (3751e40b) and the registry's (e5ef43cf) move; the first 29, the first 94, the genesis's size
-// and storage mass do not.)
-const EITHER_MANIFEST: &str = "8aa0108b74f8bfa823cbd19b4c7735ec66945821957063c9919f7638cfd1777d";
+// One book a market (docs/DESIGN-ONE-BOOK.md: KpfOrderMatchBehind and KpfResTakeLeg merged with their fee twins, which
+// leave with KpfOrderPlaceBehind and KpfOrderCancelBehind), merged with marks, step 3, both sides behind
+// (docs/DESIGN-MARK-LIVE.md: KpfResSettleBilateral, KpfBiStateBehind, KpfBiAnswerWithdrawBehind, KpfBiApplyWithdrawBehind):
+// the 249 manifest (it was e8e6fec5; 9bcdae96 of marks alone, ef87f683 of one book alone, dc1f0c98 of the two). Merged
+// with parts on the 249 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)": KpfBiStateBehind,
+// KpfBiAnswerWithdrawBehind, KpfResSettleBilateral and KpfBiApplyWithdrawBehind; 8aa0108b of parts alone): 824d3b19.
+// The fee's bound raised to 500 bp a day (docs/DESIGN-ONE-BOOK.md, 14: KpfOrderMatchBehind).)
+const EITHER_MANIFEST: &str = "6a654763688db2c3c7925efa725597f8648fd872ecec14618e5eb53bb7982ef3";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
 // registry's (189f5931); the genesis's size and storage mass do not. Merged with the corrections of review IR15, all
 // 124, the genesis's id and the registry's move again. The corrections of review IR16 (KpfBiAnswerWithdraw) move the
 // first 94 (they were 345d8b6e), all 124 (fc4e643e), the genesis's id (7f9088bc) and the registry's (40d6f3d3).
-// Merged with marks step 3 (KpfResSettleBilateral and the three mark scripts), all 124, the genesis's id and the registry's
-// move again.)
-const LIB_94: &str = "a73f26a56f213020531cca64d55c06a809d591bec0b7909691654ce7fb6921f7";
-const LIB_124: &str = "dbd024efadaca1fd38e5aff389cfa9eabe2248f1026a65cc2245434d8d63b374";
-const LIB_GENESIS_BEFORE: &str = "7bbabae283b1078a28016e2ee34e5e144f2a73005d10689d85f001fe8a16a146";
-const LIB_GENESIS_BEFORE_SIZE: u64 = 12_011;
-const LIB_GENESIS_BEFORE_STORAGE: u64 = 490_874;
-const REGISTRY_GENESIS_BEFORE: &str = "5661935003b7e4c37da0e87f03a401d43968a98fe32569ec0f5893f04d88b538";
+// One book a market (docs/DESIGN-ONE-BOOK.md): the list written before is made of this build's lists, so it is 119
+// names (the five order scripts retired leave it; the companion of a mark is not of it) and its first 93; all of it
+// moves: the first 94 (a73f26a5) to the first 93, all 124 (ca5b1cd5, after marks step 3) to all 119, the genesis
+// (3751e40b, 12,011 bytes and 490,874 grams) and the registry (e5ef43cf). Merged with parts on the 249 form, all 119
+// (189fe861), the genesis (fae77526) and the registry (b9dfb9af) move again; the first 93, size and storage mass do not.
+// The fee's bound raised to 500 bp a day (KpfOrderPlace, KpfOrderMatch, KpfOrderMatchBehind) moves the first 93
+// (edc6e9cb), all 119 (9ccf6e55), the genesis (69d404f7) and the registry (e900d5b5); size and storage mass do not.)
+const LIB_94: &str = "a1d71d78bf2612c9de39c88d6c0d94c6929db5c11cb5e0f80d310201783e9462";
+const LIB_124: &str = "51c8bf9d3693672ddd9a663ca4e7d4e83a9c4c6a7480c13ace5a7ff731e51f9a";
+const LIB_GENESIS_BEFORE: &str = "c181b0baf5546e51ccec5b176319772fd97078c5886520b8cc35c7e09c96144b";
+const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
+const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
+const REGISTRY_GENESIS_BEFORE: &str = "5eefe8081c4ab5765ea64af33de6657887384e4f45dc76a982df97f78f6cdbf2";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1131,17 +1149,21 @@ const REGISTRY_GENESIS_BEFORE: &str = "5661935003b7e4c37da0e87f03a401d43968a98fe
 // Merged with the corrections of review IR15, all 59, the genesis's id and the registry's move again. The corrections of
 // review IR16 (KpfBiAnswerWithdraw) move the first 29 (they were 6cc2d2f4), all 59 (f64dab83), the genesis's id
 // (0ae77c5f) and the registry's (69bd4b49); the genesis's size and storage mass, at 11 KAS and at 7 KAS, do not.
-// Marks, step 3: the library holds 60, the companion of a mark with both sides behind among them; all 60 (all 59 were
-// b1a45cb2 after the corrections of review IR16), the genesis's id (dbae7d20), its size (6,356) and storage mass
-// (254,523 at 11 KAS; 399,981 at the least copy of 7 KAS) and the registry's id (b15f41dc) move; the first 29 do not.)
-const LIB_29: &str = "3bc45c9c8b7e99000550be9915605608417c1996ff35382bcbd186a10e8cce05";
-const LIB_60: &str = "bfe23f9d07f560f7152e2c499168284b3f394dc79f17b0517d6ec2542aa46666";
-const LIB_GENESIS: &str = "c0fcfbd966c75b7eb703c4aa46c7dce2159c8d501a44b5daff943185e04a8cfd";
-const LIB_GENESIS_SIZE: u64 = 6_443;
-const LIB_GENESIS_STORAGE: u64 = 258_159;
-const REGISTRY_GENESIS: &str = "6dd6160caf7d947ed4c67e28497921079efbe4b29a7e664d5032e2794cafb711";
-/// The genesis at the tool's least copy, 7 KAS: its size and storage mass.
-const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_443, 405_695);
+// One book a market (docs/DESIGN-ONE-BOOK.md), merged with marks step 3: 55 names, the first 28 (the ten shared and the
+// eighteen) before the 249 form's twenty-seven, the companion of a mark among them. The first 29 (3bc45c9c) to the first
+// 28, all 60 (fc326812) to all 55, the genesis (0aba21b9: 72 outputs, 6,443 bytes, 258,159 grams at 11 KAS; 405,695 at
+// the least copy of 7 KAS) to 65 outputs at the least copy of 6 KAS, and the registry (1d1559c8). Merged with parts on
+// the 249 form, all 55 (25ce1025), the genesis (0020e131) and the registry (c5de453d) move again; the first 28, size and
+// storage mass do not. The fee's bound raised to 500 bp a day moves the first 28 (1134cca5), all 55 (ce2ab17e), the
+// genesis (ed9f7462) and the registry (f0a7c3fd); size and storage mass, at 11 KAS and at 6 KAS, do not.)
+const LIB_29: &str = "69e6ba0b4c74b6b12e9055cb068532f1d7c3c97a02bd0b7a292e770691198184";
+const LIB_60: &str = "4ef22869ba4990debf80d1dcd624db0e2fcae150caf6f4ebf70a50c7f5843660";
+const LIB_GENESIS: &str = "28e299f3add9fb44a3b9a76a6fae3482eb30fbe7c1b914929b6c0893bc75f57e";
+const LIB_GENESIS_SIZE: u64 = 5_834;
+const LIB_GENESIS_STORAGE: u64 = 232_706;
+const REGISTRY_GENESIS: &str = "f8e6ee79c6c73b6f1041145d26d2da4a6a66f08f8ea350a89f7fd654ff96dfa4";
+/// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
+const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own
@@ -1155,8 +1177,10 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
 // KpfBiAnswerPriceHoldingFee and KpfOfferPlaceBilateral. It was ab923f5b. With the corrections of review IR14,
 // KpfBiState and KpfBiAnswerClose: it was 8d182135. With parts on the 183 form, KpfBiState and KpfBiAnswerWithdraw:
-// it was 19ca2d98. With the corrections of review IR16, KpfBiAnswerWithdraw: it was 89f8928b.)
-const BILATERAL_MANIFEST: &str = "d159e22c4b07fca96f25ee5402021361ea39fe0213a7b775fbeec2e29735a354";
+// it was 19ca2d98. With the corrections of review IR16, KpfBiAnswerWithdraw: it was 89f8928b. One book a market,
+// docs/DESIGN-ONE-BOOK.md: KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, and KpfOrderMatchHoldingFee retired: it was
+// d159e22c. The fee's bound raised to 500 bp a day, KpfOrderPlace and KpfOrderMatch: it was 5f1d52f8.)
+const BILATERAL_MANIFEST: &str = "e787a2b8ad320dde0d3dfee5542a42ffb2c8e2c6340624a78a098ec33d527df5";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
@@ -1415,22 +1439,18 @@ fn several_legs_merged_netted_and_ended() {
 
 // ---------------------------------------------------------------- the holding fee (docs/DESIGN-RESERVE-EITHER-SIDE.md, "The holding fee")
 
-/// The fee book of `k` hundredths of a basis point a day (above nothing the long pays) of the world's terms.
-fn ft(w: &W, k: i64) -> FeeTerms {
-    FeeTerms { terms: w.tpl(), k }
-}
-
 /// The two copies of the fee's take.
 fn fee_takes(w: &W) -> (LibScript, LibScript) {
-    let v: Vec<&LibScript> = w.scripts.iter().filter(|s| s.s == "KpfResTakeLegFee").collect();
-    assert_eq!(v.len(), 2, "the library holds two copies of KpfResTakeLegFee");
+    let v: Vec<&LibScript> = w.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").collect();
+    assert_eq!(v.len(), 2, "the library holds two copies of KpfResTakeLeg");
     (v[0].clone(), v[1].clone())
 }
 
-/// An order of the fee book `k`, landed at `daa` (its clock's part).
+/// An order whose side pays the leg's fee `k` (one book a market: the long `k`, the short `-k`, so that whoever rests
+/// `k` is written), landed at `daa` (its clock's part).
 #[allow(clippy::too_many_arguments)]
 fn place_fee(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64, k: i64, n: u32, daa: u64) -> OLive<EitherOrder> {
-    let o = EitherOrder { tpl: known(ft(w, k).bytes()), ..order(w, owner, r, way, units, limit, margin, true) };
+    let o = EitherOrder { fee: fee_k_of(way == 1, k), ..order(w, owner, r, way, units, limit, margin, true) };
     OLive { daa, ..place(w, &o, n) }
 }
 
@@ -1439,15 +1459,16 @@ fn match_fee_built(w: &W, k: i64, long: &OLive<EitherOrder>, short: &OLive<Eithe
     let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
     let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
     let f = coin(&w.f, 40);
-    eb::match_behind_fee(&w.lib, &ft(w, k), long, short, ba.as_ref(), bb.as_ref(), &w.script("KpfOrderMatchBehindFee"), n, x, w.payer(&w.f, &f))
+    let _ = k;
+    eb::match_behind(&w.lib, &w.tpl(), long, short, ba.as_ref(), bb.as_ref(), &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f))
 }
 
 fn enter_fee(w: &W, k: i64, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Opened>, b: Option<&Opened>, n: i64, x: i64) -> Entered {
     let (bt, mb) = match_fee_built(w, k, long, short, a, b, n, x).expect("a fee match");
     let sg = ok("a fee match", &bt, &w.keys);
-    w.note_stack("KpfOrderMatchBehindFee", &sg, 2);
-    for i in [4usize, 6].into_iter().filter(|i| *i < sg.tx.inputs.len() && sg.input_labels[*i] == "KpfResTakeLegFee") {
-        w.note_stack("KpfResTakeLegFee", &sg, i);
+    w.note_stack("KpfOrderMatchBehind", &sg, 2);
+    for i in [4usize, 6].into_iter().filter(|i| *i < sg.tx.inputs.len() && sg.input_labels[*i] == "KpfResTakeLeg") {
+        w.note_stack("KpfResTakeLeg", &sg, i);
     }
     let pos = find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000);
     let ra = mb.a.map(|r| find(w, &sg, &r.hash(), r, 6_000));
@@ -1464,7 +1485,7 @@ fn apply_fee(w: &W, r: &OLive<Reserve>, note: &OLive<EitherNote>, legs: &[kpf_pr
     (sg, a)
 }
 
-/// Each cell entered on a fee book (either payer) and ended by each side: the fee counted to the end's time in its rows
+/// Each cell entered with a fee (either payer) and ended by each side: the fee counted to the end's time in its rows
 /// and paid in its note, the bound of the fee a reserve pays in its basis from the take to the leaving, every reserve
 /// back to empty.
 #[test]
@@ -1521,7 +1542,7 @@ fn fee_gate_and_withdrawal() {
     let n = 10 * SC;
     let leg = w.tpl().leg(n, P10);
     let need = rate_up(worth(n, P10, SC), 500 + 50) + rate_up(worth(n, P10, SC), kpf_protocol::reserve::gross_rate_up(&terms()));
-    let day = HoldingFee { fee: ft(&w, 5_000).unit_at(P10).unwrap(), from: 0 }.day(&leg);
+    let day = HoldingFee { fee: unit_fee(P10, 5_000).unwrap(), from: 0 }.day(&leg);
     // A pays (long, a fee above nothing): its reserve holds the requirement and the bound less a sompi, then exactly.
     for (held, takes) in [(need + day * FEE_HELD_DAYS - 1, false), (need + day * FEE_HELD_DAYS, true)] {
         let oa = open(&w, &w.a, held, 4_600 + takes as u32 * 10);
@@ -1555,12 +1576,12 @@ fn fee_gate_and_withdrawal() {
             // Written as the model would with the gate passed: the engine refuses it at the take.
             let (t1, _) = fee_takes(&w);
             let ba = Behind { reserve: &oa.r, seed: oa.seed, row: 0, take: &t1 };
-            let m = either_match_fee(&ft(&w, 5_000), &long.s, long.value as i64, &short.s, short.value as i64, n, P10, 6_000).unwrap();
+            let m = either_match_at(&w.tpl(), &long.s, long.value as i64, &short.s, short.value as i64, n, P10, [long.daa as i64, short.daa as i64]).unwrap();
             let mut ra = oa.r.s;
             ra.rows[0] = kpf_protocol::reserve::ReserveRow::of(kpf_protocol::reserve::RowHead::of(&leg), n, n);
             ra.basis = worth(n, P10, SC) + day * FEE_HELD_DAYS;
             let f = coin(&w.f, 41);
-            let b = eb::match_built(&w.lib, &ft(&w, 5_000).bytes(), &long, &short, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), n, P10, &m, Some(&ra), None, Some((m.position.x.fee_of(0).unwrap().fee, 6_000)), w.payer(&w.f, &f)).unwrap();
+            let b = eb::match_built(&w.lib, &w.tpl().bytes(), &long, &short, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, P10, &m, Some(&ra), None, Some((m.position.x.fee_of(0).unwrap().fee, 6_000)), w.payer(&w.f, &f)).unwrap();
             refused_at("the gate of a fee the reserve pays", &b, &w.keys, 4);
         }
     }
@@ -1574,8 +1595,9 @@ fn fee_gate_and_withdrawal() {
     assert_eq!(kept(&rb.s).unwrap(), worth(n, w.tpl().price_max, SC) - worth(n, P10, SC), "a short keeps its units at the limit less its entry");
 }
 
-/// The forms apart: the no-fee match does not open an order of a fee book, nor the fee's match one of no fee; the no-fee
-/// payer cannot show a fee leg; the no-fee merge refuses a position under the flag.
+/// The forms apart, on one book (docs/DESIGN-ONE-BOOK.md): one match writes a fee leg where the resting order asks a fee
+/// and none where it asks none; the no-fee payer cannot show a fee leg; the no-fee merge refuses a position under the
+/// flag.
 #[test]
 fn fee_forms_apart() {
     let w = world();
@@ -1583,11 +1605,10 @@ fn fee_forms_apart() {
     let oa = open(&w, &w.a, 300 * KAS, 4_800);
     let long = place_fee(&w, &w.a, Some(&oa), 1, n, P10, 0, 5_000, 4_802, 6_000);
     let short = place_fee(&w, &w.b, None, 2, n, P10, 20 * KAS, 5_000, 4_803, 6_000);
-    assert!(either_match(&w.tpl(), &long.s, long.value as i64, &short.s, short.value as i64, n, P10).is_err(), "the no-fee match's model refuses a fee book's orders");
+    assert!(either_match(&w.tpl(), &long.s, long.value as i64, &short.s, short.value as i64, n, P10).is_ok_and(|m| m.position.x.has_fee() && m.position.flagged()), "orders with a fee: the match writes the resting order's fee");
     let plain_long = place(&w, &order(&w, &w.a, Some(&oa), 1, n, P10, 0, true), 4_804);
     let plain_short = place(&w, &order(&w, &w.b, None, 2, n, P10, 20 * KAS, true), 4_805);
-    assert!(match_fee_built(&w, 5_000, &plain_long, &plain_short, Some(&oa), None, n, P10).is_err(), "the fee match's model refuses orders of no fee");
-    // The no-fee match shown the fee book's 210 bytes: refused at the match (its terms are typed 201).
+    assert!(match_fee_built(&w, 5_000, &plain_long, &plain_short, Some(&oa), None, n, P10).is_ok_and(|(_, m)| !m.m.position.x.has_fee() && !m.m.position.flagged()), "orders of no fee: the match writes no fee");
     let e = enter_fee(&w, 5_000, &long, &short, Some(&oa), None, n, P10);
     assert!(e.pos.s.flagged() && e.pos.s.check().is_ok());
     // The end's note of a fee leg: the no-fee payer cannot open its root.
@@ -2119,7 +2140,7 @@ fn a_stranger_closes_a_called_reserves_positions() {
     let (b, m2) = eb::merge_behind(&w.lib, &ps[0], &ps[1], &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
     let sg = ok("two legs merged", &b, &w.keys);
     let mut forms: Vec<(OLive<Either>, i64)> = vec![(find(&w, &sg, &m2.hash(), m2, 6_000), SIDE_B)];
-    // R long on a fee book, the long paying; C short in the position.
+    // R long with a fee, the long paying; C short in the position.
     let long = place_fee(&w, &w.a, Some(&r), 1, n, P10, 0, 5_000, 9_312, 500);
     let short = place_fee(&w, &w.c, None, 2, n, P10, 30 * KAS, 5_000, 9_313, 495);
     let e = enter_fee(&w, 5_000, &long, &short, Some(&r), None, n, P10);

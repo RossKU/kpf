@@ -218,7 +218,7 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 /// landed at `daa` (the match stamps both times with it, made even: E).
 fn pos183(w: &W, units: i64, daa: u64, n: u32) -> OLive<Bilateral> {
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let m = bilateral_match(&t, &long, long.value(), &short, short.value(), units * SC, P10).expect("the model's match");
     let x = m.position.stamped(match_stamp(daa, daa));
@@ -498,7 +498,7 @@ fn a_dead_ticket_never_fires_again_even_when_bytes_recur_in(w: &W) {
     assert!(!forged_refused(&w, &p, &note, SIDE_A, STOP_LINE, 9_300, &w.f, FEE, 810).is_empty(), "the script refuses it");
     // A position of the same terms, legs and entries, born later at the engine's match: another stamp.
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let place = |o: &BilateralOrder, who: &Keypair, n: u32, daa: u64| {
         let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
@@ -611,14 +611,14 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 }
 
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, margin: i64) -> EitherOrder {
-    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 }
+    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 }
 }
 
 fn place_e(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     find(w, &ok(w, "an order placed", &b), &o.hash(), *o, 6_000)
 }
 
@@ -777,7 +777,7 @@ fn sizes_and_stacks() {
     point_zero_of_an_exit_in(&w);
     the_raise_answered_in(&w);
     the_legs_form_exit_in(&w);
-    let before: [(&str, usize); 16] = [("KpfBiState", 1_932), ("KpfBiStateBehind", 2_486), ("KpfBiStateLegsBehind", 2_183), ("KpfBiAnswerClose", 3_298), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPrice", 1_686), ("KpfBiAnswerPriceHoldingFee", 1_687), ("KpfStmtVoid", 1_643), ("KpfBiAnswerWithdraw", 2_189), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfOrderMatch", 3_061), ("KpfOrderMatchHoldingFee", 3_220), ("KpfOrderMatchBehind", 4_145), ("KpfOrderMatchBehindFee", 4_284), ("KpfOfferPlaceBilateral", 1_789)];
+    let before: [(&str, usize); 14] = [("KpfBiState", 1_932), ("KpfBiStateBehind", 2_486), ("KpfBiStateLegsBehind", 2_183), ("KpfBiAnswerClose", 3_298), ("KpfBiAnswerCloseBehind", 2_871), ("KpfBiAnswerCloseLegsBehind", 2_961), ("KpfBiAnswerPrice", 1_686), ("KpfBiAnswerPriceHoldingFee", 1_687), ("KpfStmtVoid", 1_643), ("KpfBiAnswerWithdraw", 2_189), ("KpfBiAnswerWithdrawBehind", 2_504), ("KpfOrderMatch", 3_061), ("KpfOrderMatchBehind", 4_145), ("KpfOfferPlaceBilateral", 1_789)];
     for (name, was) in before {
         let now = code_of(name).map(|c| c.len()).unwrap_or(0);
         println!("{name}: {was} -> {now} bytes ({:+}); deepest stack here {:?} of 244", now as i64 - was as i64, w.most.borrow().get(name));

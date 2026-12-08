@@ -106,9 +106,9 @@ impl W {
     fn script(&self, name: &str) -> LibScript {
         self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name}"))
     }
-    /// The two copies of a take (of the fee book's where `fee`).
-    fn takes(&self, fee: bool) -> (LibScript, LibScript) {
-        let name = if fee { "KpfResTakeLegFee" } else { "KpfResTakeLeg" };
+    /// The two copies of the take (one take of every order, one book a market: docs/DESIGN-ONE-BOOK.md).
+    fn takes(&self, _fee: bool) -> (LibScript, LibScript) {
+        let name = "KpfResTakeLeg";
         let v: Vec<&LibScript> = self.scripts.iter().filter(|s| s.s == name).collect();
         assert_eq!(v.len(), 2, "the library holds two copies of {name}");
         (v[0].clone(), v[1].clone())
@@ -268,6 +268,7 @@ fn order(tb: [u8; 32], owner: &Keypair, r: Option<&Opened>, way: i64, units: i64
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 
@@ -277,7 +278,7 @@ fn place(w: &W, o: &EitherOrder, daa: u64) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, daa)
 }
@@ -289,19 +290,18 @@ fn place(w: &W, o: &EitherOrder, daa: u64) -> OLive<EitherOrder> {
 #[allow(clippy::too_many_arguments)]
 fn both_at(w: &W, k: Option<i64>, ra: &Opened, la: &Keypair, rowa: usize, rb: &Opened, lb: &Keypair, rowb: usize, n: i64, x: i64) -> (OLive<Either>, Opened, Opened) {
     let (tb_, daa) = match k {
-        Some(k) => (known(FeeTerms { terms: w.tpl(), k }.bytes()), CLOCK as u64),
+        Some(_) => (known(w.tpl().bytes()), CLOCK as u64),
         None => (known(w.tpl().bytes()), 6_000),
     };
-    let long = place(w, &order(tb_, la, Some(ra), 1, n, x, 0), daa);
-    let short = place(w, &order(tb_, lb, Some(rb), 2, n, x, 0), daa);
+    // (One book a market: the long says the leg's fee k and the short -k, so that whoever rests k is written.)
+    let fk = k.unwrap_or(0);
+    let long = place(w, &EitherOrder { fee: fk, ..order(tb_, la, Some(ra), 1, n, x, 0) }, daa);
+    let short = place(w, &EitherOrder { fee: -fk, ..order(tb_, lb, Some(rb), 2, n, x, 0) }, daa);
     let (t1, t2) = w.takes(k.is_some());
     let ba = Behind { reserve: &ra.r, seed: ra.seed, row: rowa, take: &t1 };
     let bb = Behind { reserve: &rb.r, seed: rb.seed, row: rowb, take: &t2 };
     let f = coin(&w.f, w.k());
-    let (bt, mb) = match k {
-        Some(k) => eb::match_behind_fee(&w.lib, &FeeTerms { terms: w.tpl(), k }, &long, &short, Some(&ba), Some(&bb), &w.script("KpfOrderMatchBehindFee"), n, x, w.payer(&w.f, &f)),
-        None => eb::match_behind(&w.lib, &w.tpl(), &long, &short, Some(&ba), Some(&bb), &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f)),
-    }
+    let (bt, mb) = eb::match_behind(&w.lib, &w.tpl(), &long, &short, Some(&ba), Some(&bb), &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f))
     .expect("a match of two sides behind");
     let sg = ok("a match of two sides behind", &bt, &w.keys);
     let pos = find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000);

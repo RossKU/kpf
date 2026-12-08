@@ -8,12 +8,12 @@
 //!   the copy written again as long as every other, and the ready stranger's match on another copy lands at the rest's
 //!   end: the gift goes to whoever was ready, not to the owner's friend.
 //! - `ir10_2_*` (corrected, medium): an order behind a reserve is refunded by anyone at its expiry on the firm cancel's
-//!   terms (its reserve shown, 40 DAA unspent), so a match long after the expiry is a double spend; a fee book's order
+//!   terms (its reserve shown, 40 DAA unspent), so a match long after the expiry is a double spend; an order with a fee
 //!   expiring a day on is refunded then, and no leg is born with days of its fee due.
 //! - `ir10_3_*` (kept, low): a part filled starts the firm time again, so that what rests of a part is open its own
 //!   600 DAA before its owner may cancel it.
 //! - `ir10_4_*` (checked): the counter margin at exactly the maintenance leaves the taker liquidatable only beyond the
-//!   tolerance, not at once; the shortfall of a fee book's take (`take_shortfall`, `match_behind_fee_adding`) with
+//!   tolerance, not at once; the shortfall of a fee book's take (`take_shortfall`, `match_behind_adding`) with
 //!   remainders in every rounding is what the scripts take.
 //!
 //! The scaffolding is `auditIR9_exposure.rs`'s, copied (each test file of this crate is its own crate).
@@ -233,13 +233,13 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 
 /// `o`'s cancel by its owner `who` as the builder builds it (`checked`), or as the scripts are shown it whatever the
 /// builder says (a test's forgery): behind `r`, its firm end in a copy of its book's match beside the first copy of its
-/// book's take (review IR10-1); with no reserve, by `KpfOrderCancelBehind`.
+/// book's take (review IR10-1); with no reserve, by `KpfOrderCancel`.
 fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo], checked: bool) -> kpf_protocol::error::Result<OBuilt> {
     let terms = shown(&o.s.tpl);
-    let (m, t) = eb::book_scripts(&terms);
+    let (m, t) = eb::MATCH_BEHIND;
     let take = w.takes(t).0;
     let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
-    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancel") };
     if checked {
         eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
     } else {
@@ -248,14 +248,14 @@ fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Ke
 }
 
 /// `o`'s refund by `who`, as the builder builds it: behind `r` at its expiry, its firm end in a copy of its book's match
-/// beside the first copy of its book's take (review IR10-2); with no reserve, by `KpfOrderCancelBehind`. And the
+/// beside the first copy of its book's take (review IR10-2); with no reserve, by `KpfOrderCancel`. And the
 /// sender's part.
 fn refund_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo]) -> kpf_protocol::error::Result<(OBuilt, i64)> {
     let terms = shown(&o.s.tpl);
-    let (m, t) = eb::book_scripts(&terms);
+    let (m, t) = eb::MATCH_BEHIND;
     let take = w.takes(t).0;
     let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
-    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancel") };
     eb::refund_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
 }
 
@@ -289,6 +289,7 @@ fn order_of(tpl: &[u8], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -299,12 +300,12 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
 fn placement(w: &W, o: &EitherOrder, n: u32) -> OBuilt {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let f = coin(w.who_of(&o.owner), n);
-    eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(w.who_of(&o.owner), &f)).expect("a placement")
+    eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(w.who_of(&o.owner), &f)).expect("a placement")
 }
 /// `o` placed: it landed at `daa`.
 fn place_at(w: &W, o: &EitherOrder, n: u32, daa: u64) -> OLive<EitherOrder> {
     let sg = ok("an order placed", &placement(w, o, n), &w.keys);
-    w.stack_of("KpfOrderPlaceBehind", &sg);
+    w.stack_of("KpfOrderPlace", &sg);
     find(w, &sg, &o.hash(), *o, daa)
 }
 
@@ -518,7 +519,7 @@ fn jam(w: &W, of: &LibScript, k: u32, daa: u64) -> (OBuilt, OSigned, LibScript) 
 /// (P4: 96.52), A 30 (5.08), C nothing. The same where C spends the take's copy instead. Where C spends every copy of
 /// the match, nobody matches before 7,619, and then on the copies written again, C's match and D's alike: the jam is a
 /// delay of 2 s for everyone, not an edge (the first match the ledger takes lands, here D's). A match of a fee book is
-/// held the same (`KpfOrderMatchBehindFee`). Printed: what the jam costs, and what one match costs its sender.
+/// held the same (`KpfOrderMatchBehind`). Printed: what the jam costs, and what one match costs its sender.
 #[test]
 fn ir10_1_a_copy_spent_before_the_rest_ends_gives_no_edge() {
     let w = world();
@@ -608,19 +609,19 @@ fn ir10_1_a_copy_spent_before_the_rest_ends_gives_no_edge() {
     println!("every copy of the match spent at 7,599: no match lands before 7,619, and then C's and D's alike: a delay of 2 s for every taker, not an edge");
 
     // A fee book's match holds its copies the same.
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+    let ft_k: i64 = 5_000;
     let r2 = open(&w, &w.b, 300 * KAS, 900);
-    let fo = place_at(&w, &order_of(&ft.bytes(), &w.b, Some(&r2), 1, n, P10, 0), 901, 7_000);
-    let fd = place_at(&w, &order_of(&ft.bytes(), &w.d, None, 2, n, P10, 10 * KAS), 902, 6_500);
-    let (tf1, _) = w.takes("KpfResTakeLegFee");
+    let fo = place_at(&w, &EitherOrder { fee: fee_k_of(true, ft_k), ..order_of(&w.tpl().bytes(), &w.b, Some(&r2), 1, n, P10, 0) }, 901, 7_000);
+    let fd = place_at(&w, &EitherOrder { fee: fee_k_of(false, ft_k), ..order_of(&w.tpl().bytes(), &w.d, None, 2, n, P10, 10 * KAS) }, 902, 6_500);
+    let (tf1, _) = w.takes("KpfResTakeLeg");
     let fresh = LibScript { daa: 7_599, ..tf1.clone() };
-    for (what, mcopy, tcopy) in [("its match's copy", LibScript { daa: 7_599, ..w.script("KpfOrderMatchBehindFee") }, tf1.clone()), ("its take's copy", w.script("KpfOrderMatchBehindFee"), fresh)] {
+    for (what, mcopy, tcopy) in [("its match's copy", LibScript { daa: 7_599, ..w.script("KpfOrderMatchBehind") }, tf1.clone()), ("its take's copy", w.script("KpfOrderMatchBehind"), fresh)] {
         let bf = Behind { reserve: &r2.r, seed: r2.seed, row: 0, take: &tcopy };
         let f = coin(&w.f, 903);
-        let (b, _) = eb::match_behind_fee(&w.lib, &ft, &fo, &fd, Some(&bf), None, &mcopy, n, P10, w.payer(&w.f, &f)).expect("a fee match");
-        assert_eq!(b.tx.lock_time, 7_619, "a fee book's match, {what} landed at 7,599");
-        refused(&format!("a fee book's match at 7,600, {what} landed at 7,599"), &at_lock(&b, 7_600), &w.keys, input_of(&b, "KpfOrderMatchBehindFee"));
-        ok(&format!("a fee book's match at 7,619, {what} landed at 7,599"), &b, &w.keys);
+        let (b, _) = eb::match_behind(&w.lib, &w.tpl(), &fo, &fd, Some(&bf), None, &mcopy, n, P10, w.payer(&w.f, &f)).expect("a fee match");
+        assert_eq!(b.tx.lock_time, 7_619, "a match with a fee, {what} landed at 7,599");
+        refused(&format!("a match with a fee at 7,600, {what} landed at 7,599"), &at_lock(&b, 7_600), &w.keys, input_of(&b, "KpfOrderMatchBehind"));
+        ok(&format!("a match with a fee at 7,619, {what} landed at 7,599"), &b, &w.keys);
     }
 }
 
@@ -679,14 +680,13 @@ fn ir10_1_a_jam_of_the_copies_ends_in_no_cancel() {
     let end_stack = stack::deepest_at(&sg, 1).1;
     assert!(end_stack < 230, "the end's stack {end_stack}");
     println!("a jam of every copy of the match through 8,190: D's match valid from 8,210, B's cancel from 8,230; the firm end, its reserve and two copies shown: {} bytes, {} priority mass, {} KAS of fee, its deepest stack {end_stack} of 244", sg.mass.size, sg.mass.priority_mass, kas(sg.fee as i64));
-    // A take's copy of the other book: the builder refuses it (the script holds the take's address of its own book).
-    let ft = w.takes("KpfResTakeLegFee").0;
-    assert!(eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ft, terms: &terms }), &ms[1], w.payer(&w.b, &fc)).is_err(), "the builder holds the take to the book");
+    // A copy of another script in the take's place: the builder refuses it (the script holds the take's address).
+    assert!(eb::cancel_behind(&w.lib, &bo, Some(&eb::Firm { reserve: &r1.r, take: &ms[0], terms: &terms }), &ms[1], w.payer(&w.b, &fc)).is_err(), "the builder holds the take to KpfResTakeLeg");
 }
 
 // ---------------------------------------------------------------- IR10-2: an expired order behind a reserve
 
-/// CORRECTED (IR10-2, medium). `KpfOrderCancelBehind.refund` of an order that names a reserve and has an expiry passes
+/// CORRECTED (IR10-2, medium). `KpfOrderCancel.refund` of an order that names a reserve and has an expiry passes
 /// at that expiry on the firm cancel's terms: the reserve shown and written again as it was, its output 40 DAA unspent,
 /// no sooner than the firm time (the take holds the expiry 1,200 DAA after the landing at the least). B's order behind
 /// R, short 10 at 10, its expiry 8,200: D refunds it at 8,200 (8,199 refused), B is paid all it holds (its tip is
@@ -734,19 +734,19 @@ fn ir10_2_an_expired_order_behind_a_reserve_is_refunded_at_its_expiry() {
     ok("D's take at 8,210", &tb_, &w.keys);
 
     // A fee book's order, its expiry a day on: refunded then; the match two days on a double spend.
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+    let ft_k: i64 = 5_000;
     let r2 = open(&w, &w.b, 300 * KAS, k + 20);
-    let fo = place_at(&w, &EitherOrder { expiry: 7_000 + 864_000, ..order_of(&ft.bytes(), &w.b, Some(&r2), 1, n, P10, 0) }, k + 21, 7_000);
-    let dl = place_at(&w, &order_of(&ft.bytes(), &w.d, None, 2, n, P10, 10 * KAS), k + 22, 6_500);
+    let fo = place_at(&w, &EitherOrder { expiry: 7_000 + 864_000, fee: fee_k_of(true, ft_k), ..order_of(&w.tpl().bytes(), &w.b, Some(&r2), 1, n, P10, 0) }, k + 21, 7_000);
+    let dl = place_at(&w, &EitherOrder { fee: fee_k_of(false, ft_k), ..order_of(&w.tpl().bytes(), &w.d, None, 2, n, P10, 10 * KAS) }, k + 22, 6_500);
     let f = coin(&w.a, k + 23);
     let (fr, _) = refund_of(&w, &fo, Some(&r2.r), &w.a, &f).expect("the fee order's refund");
     assert_eq!(fr.tx.lock_time, 871_000);
     let mut ledger = Spent::new();
     ledger.land("the fee order refunded at its expiry, 871,000", &fr, &w.keys).expect("refunded");
-    let (t1, _) = w.takes("KpfResTakeLegFee");
+    let (t1, _) = w.takes("KpfResTakeLeg");
     let ba = Behind { reserve: &r2.r, seed: r2.seed, row: 0, take: &t1 };
     let f = coin(&w.f, k + 24);
-    let (fb, _) = eb::match_behind_fee(&w.lib, &ft, &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), n, P10, w.payer(&w.f, &f)).expect("a fee match past the order's expiry");
+    let (fb, _) = eb::match_behind(&w.lib, &w.tpl(), &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, P10, w.payer(&w.f, &f)).expect("a fee match past the order's expiry");
     let lost = ledger.land("the fee match at 1,735,000", &at_lock(&fb, 1_735_000), &w.keys).expect_err("the order was refunded");
     assert!(lost.contains("which a transaction that landed before it spent"), "{lost}");
 
@@ -837,23 +837,23 @@ fn ir10_4_the_maintenance_and_the_fee_shortfall_hold() {
     println!("a taker at the maintenance: not liquidated at 10 or 9.96, liquidated at 9.90");
 
     // The fee book's shortfall, R paying the fee (B long behind it).
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+    let ft_k: i64 = 5_000;
     let r0 = open(&w, &w.b, 18 * KAS, k + 10);
     let (_, r1) = facing(&w, &r0, 2, &w.a, 10 * KAS, n, P10, k + 11, 6_100);
     let (fn_, fx) = (7 * SC + 13, P10 + 3);
-    let fo = place_at(&w, &order_of(&ft.bytes(), &w.b, Some(&r1), 1, fn_, fx, 0), k + 20, 7_000);
-    let dl = place_at(&w, &order_of(&ft.bytes(), &w.d, None, 2, fn_, fx, 10 * KAS), k + 21, 6_500);
-    let m = either_match_fee(&ft, &fo.s, fo.value as i64, &dl.s, dl.value as i64, fn_, fx, 7_000).expect("the model's match");
+    let fo = place_at(&w, &EitherOrder { fee: fee_k_of(true, ft_k), ..order_of(&w.tpl().bytes(), &w.b, Some(&r1), 1, fn_, fx, 0) }, k + 20, 7_000);
+    let dl = place_at(&w, &EitherOrder { fee: fee_k_of(false, ft_k), ..order_of(&w.tpl().bytes(), &w.d, None, 2, fn_, fx, 10 * KAS) }, k + 21, 6_500);
+    let m = either_match_at(&w.tpl(), &fo.s, fo.value as i64, &dl.s, dl.value as i64, fn_, fx, [fo.daa as i64, dl.daa as i64]).expect("the model's match");
     let fee = m.position.x.fee_of(0);
-    let leg = ft.terms.leg(fn_, fx);
+    let leg = w.tpl().leg(fn_, fx);
     let added = take_shortfall(&r1.r.s, SIDE_A, &leg, fee.as_ref(), 0).expect("a shortfall the match can bring");
     println!("R holds {} free; the fee leg's floor and thirty days ask {} more", kas(r1.r.s.held - r1.r.s.owed - r1.r.s.floors()), kas(added));
     assert!(added > 0, "the floors bind");
-    let (t1, _) = w.takes("KpfResTakeLegFee");
+    let (t1, _) = w.takes("KpfResTakeLeg");
     let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &t1 };
     let f = coin(&w.f, k + 22);
-    assert!(eb::match_behind_fee_adding(&w.lib, &ft, &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), fn_, fx, added - 1, 0, w.payer(&w.f, &f)).is_err(), "a sompi less");
-    let (b, _) = eb::match_behind_fee_adding(&w.lib, &ft, &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), fn_, fx, added, 0, w.payer(&w.f, &f)).expect("the match bringing the shortfall");
+    assert!(eb::match_behind_adding(&w.lib, &w.tpl(), &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehind"), fn_, fx, added - 1, 0, w.payer(&w.f, &f)).is_err(), "a sompi less");
+    let (b, _) = eb::match_behind_adding(&w.lib, &w.tpl(), &fo, &dl, Some(&ba), None, &w.script("KpfOrderMatchBehind"), fn_, fx, added, 0, w.payer(&w.f, &f)).expect("the match bringing the shortfall");
     let sg = ok("the fee match bringing the shortfall", &b, &w.keys);
-    w.stack_of("KpfResTakeLegFee", &sg);
+    w.stack_of("KpfResTakeLeg", &sg);
 }

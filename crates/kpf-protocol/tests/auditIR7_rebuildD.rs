@@ -233,6 +233,7 @@ fn order_of(tpl: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64,
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -259,7 +260,7 @@ fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -571,20 +572,20 @@ fn d_floor_is_the_maintenance_where_higher() {
 fn d_fee_leg_floor_holds_thirty_days() {
     let w = world();
     for (rway, want, k) in [(1i64, 20 * KAS, 600u32), (2, 5 * KAS, 620)] {
-        let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+        let ft_k: i64 = 5_000;
         let r = open(&w, &w.b, 100 * KAS, k);
-        let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.b, Some(&r), rway, 10 * SC, P10, 0) }, k + 1) };
-        let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.a, None, 3 - rway, 10 * SC, P10, 30 * KAS) }, k + 2) };
+        let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { fee: fee_k_of(rway == 1, ft_k), ..order(&w, &w.b, Some(&r), rway, 10 * SC, P10, 0) }, k + 1) };
+        let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { fee: fee_k_of(3 - rway == 1, ft_k), ..order(&w, &w.a, None, 3 - rway, 10 * SC, P10, 30 * KAS) }, k + 2) };
         let (long, short) = if rway == 1 { (&ro, &fo) } else { (&fo, &ro) };
-        let (t1, _) = w.takes("KpfResTakeLegFee");
+        let (t1, _) = w.takes("KpfResTakeLeg");
         let bh = Behind { reserve: &r.r, seed: r.seed, row: 0, take: &t1 };
         let (ba, bb) = if rway == 1 { (Some(&bh), None) } else { (None, Some(&bh)) };
         let f = coin(&w.f, k + 3);
-        let (b, mb) = eb::match_behind_fee(&w.lib, &ft, long, short, ba, bb, &w.script("KpfOrderMatchBehindFee"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
+        let (b, mb) = eb::match_behind(&w.lib, &w.tpl(), long, short, ba, bb, &w.script("KpfOrderMatchBehind"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
         let after = if rway == 1 { mb.a } else { mb.b }.expect("R's take");
         assert_eq!(after.floors(), want, "R {} the fee: its floor", if rway == 1 { "pays" } else { "is paid" });
         let sg = ok("a fee leg taken", &b, &w.keys);
-        println!("KpfResTakeLegFee: {} bytes, stack {}", eb_len("KpfResTakeLegFee"), w.stack_of("KpfResTakeLegFee", &sg));
+        println!("KpfResTakeLegFee: {} bytes, stack {}", eb_len("KpfResTakeLeg"), w.stack_of("KpfResTakeLeg", &sg));
         refused("a fee take that writes no floor", &rewritten(&w, &b, &after.hash(), &after.with_floors(0).hash()), &w.keys, 4);
     }
 }
@@ -594,14 +595,14 @@ fn d_fee_leg_floor_holds_thirty_days() {
 #[test]
 fn d_fee_leg_received_has_the_plain_floor() {
     let w = world();
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+    let ft_k: i64 = 5_000;
     let r = open(&w, &w.b, 100 * KAS, 640);
-    let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.b, Some(&r), 2, 10 * SC, P10, 0) }, 641) };
-    let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.a, None, 1, 10 * SC, P10, 30 * KAS) }, 642) };
-    let (t1, _) = w.takes("KpfResTakeLegFee");
+    let ro = OLive { daa: 6_000, ..place(&w, &EitherOrder { fee: fee_k_of(false, ft_k), ..order(&w, &w.b, Some(&r), 2, 10 * SC, P10, 0) }, 641) };
+    let fo = OLive { daa: 6_000, ..place(&w, &EitherOrder { fee: fee_k_of(true, ft_k), ..order(&w, &w.a, None, 1, 10 * SC, P10, 30 * KAS) }, 642) };
+    let (t1, _) = w.takes("KpfResTakeLeg");
     let bb = Behind { reserve: &r.r, seed: r.seed, row: 0, take: &t1 };
     let f = coin(&w.f, 643);
-    let (b, mb) = eb::match_behind_fee(&w.lib, &ft, &fo, &ro, None, Some(&bb), &w.script("KpfOrderMatchBehindFee"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
+    let (b, mb) = eb::match_behind(&w.lib, &w.tpl(), &fo, &ro, None, Some(&bb), &w.script("KpfOrderMatchBehind"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
     let after = mb.b.expect("R's take");
     assert_eq!(after.floors(), 5 * KAS);
     refused("a received fee counted in the floor", &rewritten(&w, &b, &after.hash(), &after.with_floors(20 * KAS).hash()), &w.keys, 4);
@@ -815,16 +816,16 @@ fn d_strangers_net_is_senior() {
 #[test]
 fn d_fee_note_pays_its_floor_with_the_fee() {
     let w = world();
-    let ft = FeeTerms { terms: w.tpl(), k: 5_000 };
+    let ft_k: i64 = 5_000;
     let r0 = open(&w, &w.b, 35 * KAS, 1_300);
-    let ro = place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.b, Some(&r0), 1, 10 * SC, P10, 0) }, 1_301);
-    let fo = place(&w, &EitherOrder { tpl: known(ft.bytes()), ..order(&w, &w.a, None, 2, 10 * SC, P10, 30 * KAS) }, 1_302);
-    let (t1, _) = w.takes("KpfResTakeLegFee");
+    let ro = place(&w, &EitherOrder { fee: fee_k_of(true, ft_k), ..order(&w, &w.b, Some(&r0), 1, 10 * SC, P10, 0) }, 1_301);
+    let fo = place(&w, &EitherOrder { fee: fee_k_of(false, ft_k), ..order(&w, &w.a, None, 2, 10 * SC, P10, 30 * KAS) }, 1_302);
+    let (t1, _) = w.takes("KpfResTakeLeg");
     let ba = Behind { reserve: &r0.r, seed: r0.seed, row: 0, take: &t1 };
     let f = coin(&w.f, 1_303);
-    let (b, mb) = eb::match_behind_fee(&w.lib, &ft, &ro, &fo, Some(&ba), None, &w.script("KpfOrderMatchBehindFee"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
+    let (b, mb) = eb::match_behind(&w.lib, &w.tpl(), &ro, &fo, Some(&ba), None, &w.script("KpfOrderMatchBehind"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a fee match");
     let sg = ok("the fee leg", &b, &w.keys);
-    w.stack_of("KpfResTakeLegFee", &sg);
+    w.stack_of("KpfResTakeLeg", &sg);
     let pf = find(&w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000);
     let ra = mb.a.expect("R took the fee leg");
     let r1 = Opened { r: find(&w, &sg, &ra.hash(), ra, 6_000), seed: r0.seed };
@@ -1251,7 +1252,7 @@ fn d_sizes_and_stacks() {
     run.pay_all();
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
-    for name in ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfResTakeLegFee", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResCallPayBilateral", "KpfResWithdrawBilateral", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfOrderMatchBehind", "KpfOrderMatchBehindFee"] {
+    for name in ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResCallPayBilateral", "KpfResWithdrawBilateral", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
     for (name, d) in w.most.borrow().iter() {

@@ -231,13 +231,13 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 
 /// `o`'s cancel by its owner `who` as the builder builds it (`checked`), or as the scripts are shown it whatever the
 /// builder says (a test's forgery): behind `r`, its firm end in a copy of its book's match beside the first copy of its
-/// book's take (review IR10-1); with no reserve, by `KpfOrderCancelBehind`.
+/// book's take (review IR10-1); with no reserve, by `KpfOrderCancel`.
 fn cancel_of(w: &W, o: &OLive<EitherOrder>, r: Option<&OLive<Reserve>>, who: &Keypair, f: &[KeyUtxo], checked: bool) -> kpf_protocol::error::Result<OBuilt> {
     let terms = shown(&o.s.tpl);
-    let (m, t) = eb::book_scripts(&terms);
+    let (m, t) = eb::MATCH_BEHIND;
     let take = w.takes(t).0;
     let firm = r.map(|r| eb::Firm { reserve: r, take: &take, terms: &terms });
-    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancelBehind") };
+    let script = if r.is_some() { w.script(m) } else { w.script("KpfOrderCancel") };
     if checked {
         eb::cancel_behind(&w.lib, o, firm.as_ref(), &script, w.payer(who, f))
     } else {
@@ -275,6 +275,7 @@ fn order_of(tpl: &[u8], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -285,12 +286,12 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
 fn placement(w: &W, o: &EitherOrder, n: u32) -> OBuilt {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let f = coin(w.who_of(&o.owner), n);
-    eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(w.who_of(&o.owner), &f)).expect("a placement")
+    eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(w.who_of(&o.owner), &f)).expect("a placement")
 }
 /// `o` placed: it landed at `daa`.
 fn place_at(w: &W, o: &EitherOrder, n: u32, daa: u64) -> OLive<EitherOrder> {
     let sg = ok("an order placed", &placement(w, o, n), &w.keys);
-    w.stack_of("KpfOrderPlaceBehind", &sg);
+    w.stack_of("KpfOrderPlace", &sg);
     find(w, &sg, &o.hash(), *o, daa)
 }
 

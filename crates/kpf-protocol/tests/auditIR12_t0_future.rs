@@ -257,6 +257,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         margin_cap: 0,
         min_fill: 0,
         expiry: 0,
+        fee: 0,
     }
 }
 
@@ -280,7 +281,7 @@ fn place(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&o.owner);
     let f = coin(who, n);
-    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlaceBehind"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
+    let b = eb::place_behind(&w.lib, &anchor, &w.script("KpfOrderPlace"), o, &shown(&o.tpl), w.payer(who, &f)).expect("a placement");
     let sg = ok("an order placed", &b, &w.keys);
     find(w, &sg, &o.hash(), *o, 6_000)
 }
@@ -449,7 +450,7 @@ fn the_183_form_refuses_a_close_a_liquidation_and_a_withdrawal_dated_ahead() {
     let w = world();
     let n = 10 * SC;
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let m = bilateral_match(&t, &long, long.value(), &short, short.value(), n, P10).expect("the model's match");
     let pos = OLive { s: m.position.clone(), value: m.position.pot() as u64, id: Some(w.oid), op: op(8_400), daa: 6_000 };
@@ -578,7 +579,7 @@ fn every_builder_locks_a_statement_to_t0() {
     let n = 10 * SC;
     // The 183 form.
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0 };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let m = bilateral_match(&t, &long, long.value(), &short, short.value(), n, P10).expect("the model's match");
     let p183 = OLive { s: m.position.clone(), value: m.position.pot() as u64, id: Some(w.oid), op: op(8_700), daa: 6_000 };

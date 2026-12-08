@@ -9,7 +9,7 @@ use kaspa_consensus_core::tx::Transaction;
 use kaspa_consensus_core::Hash;
 use silverscript_abi::ArtifactValue;
 
-use crate::bilateral::{fee_leg_bytes, BilateralOffer, BilateralTerms, FeeTerms, HoldingFee, PosWithdraw, Pointed, Statement};
+use crate::bilateral::{fee_leg_bytes, BilateralOffer, BilateralTerms, HoldingFee, PosWithdraw, Pointed, Statement};
 use crate::bilateral_build::{copy_in, head, keep_out, point_args, point_ends, slot_in};
 use crate::cross::XLeg;
 use crate::either::*;
@@ -59,8 +59,8 @@ pub fn reserve_open_bilateral(lib: &[u8; 32], anchor: &Anchor, script: &LibScrip
     Ok((d.finish()?, reserve))
 }
 
-/// `KpfOrderPlaceBehind.place`: the owner places `o` through a bilateral anchor. Output 0 the order, 1 the copy, 2 the
-/// anchor again. `terms` are the order's terms whole (201 bytes, 210 of a fee book): an order that names a reserve shows
+/// `KpfOrderPlace.place`: the owner places `o` through a bilateral anchor. Output 0 the order, 1 the copy, 2 the
+/// anchor again. `terms` are the order's terms whole (201 bytes): an order that names a reserve shows
 /// them, so that anyone reads at once what it may be matched at (docs/RESEARCH-RESERVE-EXPOSURE.md); another shows
 /// their hash, and `terms` are not read. The model's other checks are not asked here: what the script refuses is
 /// refused when it is run.
@@ -81,9 +81,9 @@ pub fn place_behind_shown(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o
     let id = slot_in(&mut d, lib, anchor, &crate::bilateral::anchor_bilateral_hash(), 1, 0, "bilateral anchor", 0)?;
     let mut args = head(0);
     args.extend([bv(shown.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
-    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
+    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
     args.push(Arg::Sig(o.owner));
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderPlaceBehind", "place", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderPlace", "place", args)?;
     d.out(o.value() as u64, hash_spk(lib, &o.hash()), Some((0, id)), "order of tag 32", None);
     keep_out(&mut d, script, 1, lid)?;
     d.out(anchor.value, crate::bilateral_build::anchor_bilateral_spk(lib), Some((0, id)), "bilateral anchor", None);
@@ -92,10 +92,9 @@ pub fn place_behind_shown(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o
 }
 
 /// The firm end of an order that names a reserve (review IR10-1): what its cancel and its refund at the expiry run
-/// beside. Its reserve, shown and written again as it was; a copy of the take of the order's book, as a take of it runs
-/// one; and the order's terms whole (201 bytes, 210 of a fee book), which choose the book. The end runs in a copy of
-/// that book's match (`KpfOrderMatchBehind` or `KpfOrderMatchBehindFee`), whose own copy, the take's and the reserve
-/// each stood `2 x QUIET_DAA` unspent: a jam of what a take spends ends in no cancel and no refund.
+/// beside. Its reserve, shown and written again as it was; a copy of `KpfResTakeLeg`, as a take of it runs one; and the
+/// order's terms whole (201 bytes). The end runs in a copy of `KpfOrderMatchBehind`, whose own copy, the take's and the
+/// reserve each stood `2 x QUIET_DAA` unspent: a jam of what a take spends ends in no cancel and no refund.
 #[derive(Clone, Copy, Debug)]
 pub struct Firm<'a> {
     pub reserve: &'a OLive<Reserve>,
@@ -103,19 +102,13 @@ pub struct Firm<'a> {
     pub terms: &'a [u8],
 }
 
-/// The match and the take of the book whose terms are `terms` long: a fee book's are 210 bytes.
-pub fn book_scripts(terms: &[u8]) -> (&'static str, &'static str) {
-    if terms.len() == 210 {
-        ("KpfOrderMatchBehindFee", "KpfResTakeLegFee")
-    } else {
-        ("KpfOrderMatchBehind", "KpfResTakeLeg")
-    }
-}
+/// The match and the take of a side behind (one book a market: one of each, docs/DESIGN-ONE-BOOK.md, 5).
+pub const MATCH_BEHIND: (&str, &str) = ("KpfOrderMatchBehind", "KpfResTakeLeg");
 
 /// The cancel of an order of tag 32 by its owner; all it holds to the owner at output 0. An order of a side in the
-/// position is cancelled by `KpfOrderCancelBehind.cancel` (`script` a copy of it, `firm` none). An order that names a
-/// reserve is firm (reviews IR9-1 and IR10-1): `firm` holds its reserve, a copy of its book's take and its terms, and
-/// `script` is a copy of its book's match, which runs `end` (`firm_end`).
+/// position is cancelled by `KpfOrderCancel.cancel` (`script` a copy of it, `firm` none). An order that names a
+/// reserve is firm (reviews IR9-1 and IR10-1): `firm` holds its reserve, a copy of the take and its terms, and
+/// `script` is a copy of `KpfOrderMatchBehind`, which runs `end` (`firm_end`).
 pub fn cancel_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&Firm>, script: &LibScript, p: Payer) -> Result<OBuilt> {
     held_firm(order, firm)?;
     cancel_behind_as(lib, order, firm, script, p)
@@ -128,8 +121,8 @@ fn held_firm(order: &OLive<EitherOrder>, firm: Option<&Firm>) -> Result<()> {
         Some(f) if o.behind() && f.reserve.s.sid != o.sid => invalid("the reserve shown is not the one the order names"),
         Some(f) if o.behind() && f.reserve.s.owner != o.owner => invalid("the reserve shown is not of the order's owner"),
         Some(f) if o.behind() && crate::committee::blake2b(f.terms) != o.tpl => invalid("the terms shown are not the order's"),
-        Some(f) if o.behind() && f.take.s != book_scripts(f.terms).1 => invalid(format!("the copy of the take is not one of {}, the take of the order's book", book_scripts(f.terms).1)),
-        None if o.behind() => invalid("an order that names a reserve ends with that reserve shown beside it (its file: --reserve), a copy of its book's take (--take) and in a copy of its book's match (--script)"),
+        Some(f) if o.behind() && f.take.s != MATCH_BEHIND.1 => invalid(format!("the copy of the take is not one of {}", MATCH_BEHIND.1)),
+        None if o.behind() => invalid("an order that names a reserve ends with that reserve shown beside it (its file: --reserve), a copy of the take (--take) and in a copy of the match of a side behind (--script)"),
         Some(_) if !o.behind() => invalid("an order of a side in the position ends with no reserve shown"),
         _ => Ok(()),
     }
@@ -145,9 +138,9 @@ pub fn cancel_behind_as(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", 0)?;
     let mut args = head(0);
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
-    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
+    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
     args.push(Arg::Sig(o.owner));
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancelBehind", "cancel", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancel", "cancel", args)?;
     d.payout(order.value as i64, &o.owner, "the order, back to its owner");
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
@@ -162,13 +155,13 @@ fn refund_part(o: &EitherOrder, value: i64) -> i64 {
     ((o.tip / left) * u + ((o.tip % left) * u) / left).min(value - crate::reserve::NOTE_MIN).max(0)
 }
 
-/// The firm end of an order that names a reserve, in a copy `script` of its book's match (review IR10-1): its owner's
+/// The firm end of an order that names a reserve, in a copy `script` of `KpfOrderMatchBehind` (review IR10-1): its owner's
 /// cancel, or with `refund` (the sender's part) anyone's refund at its expiry. Input 0 the order, 1 the match's copy, 2
 /// the reserve, 3 the take's copy (its `release`); output 0 the owner, 1 and 3 the copies again, 2 the reserve as it
 /// was. The lock time is `refundable_from` or `firm_from` of the four landings.
 fn firm_end(lib: &[u8; 32], order: &OLive<EitherOrder>, f: &Firm, script: &LibScript, refund: Option<i64>, p: Payer) -> Result<OBuilt> {
     let o = &order.s;
-    let (mname, tname) = book_scripts(f.terms);
+    let (mname, tname) = MATCH_BEHIND;
     let r = f.reserve;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", 0)?;
@@ -195,8 +188,8 @@ fn firm_end(lib: &[u8; 32], order: &OLive<EitherOrder>, f: &Firm, script: &LibSc
 
 /// The refund of an order of tag 32 by anyone once its time came, the sender keeping one min fill's share of its tip
 /// (returned with the build), the owner paid the rest at output 0. An order that names a reserve and has an expiry is
-/// refunded at that expiry on the firm cancel's terms (review IR10-2): `firm` as for its cancel, `script` a copy of its
-/// book's match, the lock time `refundable_from`. With `firm` none, `KpfOrderCancelBehind.refund` (`script` a copy of
+/// refunded at that expiry on the firm cancel's terms (review IR10-2): `firm` as for its cancel, `script` a copy of
+/// `KpfOrderMatchBehind`, the lock time `refundable_from`. With `firm` none, `KpfOrderCancel.refund` (`script` a copy of
 /// it): an order of a side in the position with an expiry is refunded with a coin of the payer that landed at or after
 /// it; an order of no expiry, or one that names a reserve, once it stood ninety days (`IDLE_DAA`) unspent.
 pub fn refund_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&Firm>, script: &LibScript, p: Payer) -> Result<(OBuilt, i64)> {
@@ -219,10 +212,10 @@ pub fn refund_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&F
     slot_in(&mut d, lib, order, &o.hash(), 1, 0, "order of tag 32", if idle { crate::bilateral::IDLE_DAA as u64 } else { 0 })?;
     let mut args = head(if idle { crate::bilateral::IDLE_DAA } else { 0 });
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
-    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].map(iv));
+    args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
     // (The payer's first coin is input 2: the coin that landed at or after the expiry.)
     args.push(iv(2));
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancelBehind", "refund", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancel", "refund", args)?;
     d.payout(value - k, &o.owner, "the order, back to its owner");
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
@@ -250,77 +243,30 @@ pub struct MatchedBehind {
 /// `KpfOrderMatchBehind.match` with a `KpfResTakeLeg.take` for each side behind: the long order (input 0) and the short
 /// one (1) of `tpl` for `n` units at `x`; the match at input 2; then, for A behind, its reserve and its take, then the
 /// same for B. Under the orders' id, in order: the reserves, the position, the rests. A used-up order's owner is paid
-/// at its index.
+/// at its index. The fee is the resting order's, the one whose input landed first (`daa`; the long at one DAA score),
+/// counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3).
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let mut m = either_match(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
-    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
-    if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
-        return invalid("a reserve is shown for each side behind, and for no other");
-    }
-    exposed_both(&tpl.t, long, short)?;
-    let leg = tpl.leg(n, x);
-    let ra = a.map(|r| take(&r.reserve.s, crate::cross::SIDE_A, &leg, r.row)).transpose()?;
-    let rb = b.map(|r| take(&r.reserve.s, crate::cross::SIDE_B, &leg, r.row)).transpose()?;
-    let built = match_behind_as(lib, &tpl.bytes(), long, short, a, b, script, n, x, &m, ra.as_ref(), rb.as_ref(), p)?;
-    Ok((built, MatchedBehind { m, a: ra, b: rb }))
-}
-
-/// `KpfOrderMatchBehindFee.match` with a `KpfResTakeLegFee.take` for each side behind (`Behind.take` its copy): as
-/// `match_behind`, of two orders of the fee book `ft`; the fee is counted from the later of the two orders' landings
-/// (their inputs' DAA, as the script reads them).
-#[allow(clippy::too_many_arguments)]
-pub fn match_behind_fee(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let from = long.daa.max(short.daa) as i64;
-    let mut m = either_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
-    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
-    if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
-        return invalid("a reserve is shown for each side behind, and for no other");
-    }
-    exposed_both(&ft.terms.t, long, short)?;
-    let leg = ft.terms.leg(n, x);
-    let f = m.position.x.fee_of(0);
-    let ra = a.map(|r| take_fee(&r.reserve.s, crate::cross::SIDE_A, &leg, f.as_ref(), r.row)).transpose()?;
-    let rb = b.map(|r| take_fee(&r.reserve.s, crate::cross::SIDE_B, &leg, f.as_ref(), r.row)).transpose()?;
-    let fee = f.map(|f| (f.fee, f.from));
-    let built = match_built(lib, &ft.bytes(), long, short, a, b, script, n, x, &m, ra.as_ref(), rb.as_ref(), fee, p)?;
-    Ok((built, MatchedBehind { m, a: ra, b: rb }))
+    match_behind_adding(lib, tpl, long, short, a, b, script, n, x, 0, 0, p)
 }
 
 /// `match_behind` where the transaction brings `add_a` and `add_b` coins into the reserves behind A and B
-/// (`either::take_adding`): a hedge's floor (rebuild D, 4.1).
+/// (`either::take_adding`, with the leg's fee where it has one): a hedge's floor (rebuild D, 4.1), or what a take lacks
+/// that a taker brings (review IR9-3).
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let mut m = either_match(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x)?;
+    let mut m = either_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?;
     m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }
     exposed_both(&tpl.t, long, short)?;
     let leg = tpl.leg(n, x);
-    let ra = a.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_A, &leg, None, r.row, add_a)).transpose()?;
-    let rb = b.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_B, &leg, None, r.row, add_b)).transpose()?;
-    let built = match_behind_as(lib, &tpl.bytes(), long, short, a, b, script, n, x, &m, ra.as_ref(), rb.as_ref(), p)?;
-    Ok((built, MatchedBehind { m, a: ra, b: rb }))
-}
-
-/// `match_behind_fee` where the transaction brings `add_a` and `add_b` coins into the reserves behind A and B
-/// (`either::take_adding` with the fee): a taker that brings what a take of a fee book's order lacks (review IR9-3).
-#[allow(clippy::too_many_arguments)]
-pub fn match_behind_fee_adding(lib: &[u8; 32], ft: &FeeTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let from = long.daa.max(short.daa) as i64;
-    let mut m = either_match_fee(ft, &long.s, long.value as i64, &short.s, short.value as i64, n, x, from)?;
-    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
-    if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
-        return invalid("a reserve is shown for each side behind, and for no other");
-    }
-    exposed_both(&ft.terms.t, long, short)?;
-    let leg = ft.terms.leg(n, x);
     let f = m.position.x.fee_of(0);
     let ra = a.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_A, &leg, f.as_ref(), r.row, add_a)).transpose()?;
     let rb = b.map(|r| take_adding(&r.reserve.s, crate::cross::SIDE_B, &leg, f.as_ref(), r.row, add_b)).transpose()?;
     let fee = f.map(|f| (f.fee, f.from));
-    let built = match_built(lib, &ft.bytes(), long, short, a, b, script, n, x, &m, ra.as_ref(), rb.as_ref(), fee, p)?;
+    let built = match_built(lib, &tpl.bytes(), long, short, a, b, script, n, x, &m, ra.as_ref(), rb.as_ref(), fee, p)?;
     Ok((built, MatchedBehind { m, a: ra, b: rb }))
 }
 
@@ -337,11 +283,11 @@ pub fn match_behind_as(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, sh
     match_built(lib, tpl, long, short, a, b, script, n, x, m, ra, rb, None, p)
 }
 
-/// A match of either book: `fee` the leg's fee a unit a day and its clock (the fee's twins, whose take is shown them),
-/// or none.
+/// A match of a side behind: `fee` the leg's fee a unit a day and its clock, which each take is shown, or none (each take
+/// shown nothing for both).
 #[allow(clippy::too_many_arguments)]
 pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, m: &EitherMatched, ra: Option<&Reserve>, rb: Option<&Reserve>, fee: Option<(i64, i64)>, p: Payer) -> Result<OBuilt> {
-    let (mname, tname) = if fee.is_some() { ("KpfOrderMatchBehindFee", "KpfResTakeLegFee") } else { ("KpfOrderMatchBehind", "KpfResTakeLeg") };
+    let (mname, tname) = MATCH_BEHIND;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let idl = slot_in(&mut d, lib, long, &long.s.hash(), 2, 0, "long order", 0)?;
     slot_in(&mut d, lib, short, &short.s.hash(), 2, 1, "short order", 0)?;
@@ -367,9 +313,8 @@ pub fn match_built(lib: &[u8; 32], tpl: &[u8], long: &OLive<EitherOrder>, short:
         let who: Vec<u8> = [k as i64; 3].iter().flat_map(|w| sm8(*w)).collect();
         let mut targs = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(tpl.to_vec()), bv(r.reserve.s.rows_bytes()), bv(r.reserve.s.books_head()), bv(r.reserve.s.moving()), bv(r.seed.to_vec()), bv(m.position.moving())];
         targs.extend([iv(side), iv(r.row as i64), iv(jo), bv(order.numbers()), iv(n), iv(x)]);
-        if let Some((f, from)) = fee {
-            targs.extend([iv(f), iv(from)]);
-        }
+        let (f, from) = fee.unwrap_or((0, 0));
+        targs.extend([iv(f), iv(from)]);
         let (t, tlid) = copy_in(&mut d, lib, r.take, tname, "take", targs)?;
         d.lock(copies_quiet_from(&[r.take.daa as i64]).max(0) as u64);
         copies.push((t, r.take.clone(), tlid));

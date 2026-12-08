@@ -26,8 +26,10 @@ pub use crate::reserve::NOTE_MIN;
 pub const BILATERAL_MOVING_LEN: usize = 183;
 /// What two orders share: the terms, the leg's head, the three periods.
 pub const BILATERAL_TEMPLATE_LEN: usize = 201;
-/// The first tag of a bilateral order's state.
-pub const ORDER_TAG: i64 = 26;
+/// The tag of an order's state: one form for every order of a market's one book (docs/DESIGN-ONE-BOOK.md, 2), a side
+/// in the position (its reserve nothing) or behind a reserve. Tag 26, the bilateral order of a library written before 8
+/// December 2026, is retired.
+pub const ORDER_TAG: i64 = 32;
 /// An order of no expiry that stood unchanged this long (90 days at ten blocks a second) is refunded by anyone.
 pub const IDLE_DAA: i64 = 77_760_000;
 /// The least a used-up order pays back to its owner at its own index; below, the sender's.
@@ -210,14 +212,16 @@ impl BilateralTerms {
 
 // ---------------------------------------------------------------- an order
 
-/// A bilateral order: a user's margin and a tip for whoever moves it, waiting for the other side (2.1, with `keep` of
-/// review S4).
+/// An order of a side in the position on a market's one book (docs/DESIGN-ONE-BOOK.md): an order of tag 32 whose
+/// reserve is nothing (`either::EitherOrder` with `sid` nothing), a user's margin and a tip for whoever moves it,
+/// waiting for the other side (2.1, with `keep` of review S4), and its fee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BilateralOrder {
     /// The hash of its terms.
     pub tpl: [u8; 32],
     pub owner: [u8; 32],
-    /// `LONG` (1) or `SHORT` (2), or with the mark `WAY_LONG_MARKED` (11) or `WAY_SHORT_MARKED` (12).
+    /// `LONG` (1) or `SHORT` (2), facing a side in the position alone; 21 or 22, facing either; each 10 more with the
+    /// mark (`WAY_LONG_MARKED` 11, `WAY_SHORT_MARKED` 12, 31, 32).
     pub direction: i64,
     /// The units it still takes.
     pub left: i64,
@@ -236,6 +240,9 @@ pub struct BilateralOrder {
     pub min_fill: i64,
     /// The DAA from which anyone refunds it; 0: none.
     pub expiry: i64,
+    /// What its side pays the other a day, in hundredths of a basis point of the match's price a unit (below zero, what
+    /// it is paid), `FEE_K_MAX` at the most in size: resting, the fee it asks; crossing, the most it pays.
+    pub fee: i64,
 }
 
 /// What a match leaves of an order.
@@ -250,10 +257,21 @@ pub enum BilateralRest {
 }
 
 impl BilateralOrder {
-    /// The state: `blake2b(i9(26) + push(tpl) + push(owner) + way, left, limit, margin, tip, ask, keep, least, end)`.
-    /// CHOSEN BY THE BUILDER: `keep` stands right after `ask` (review S4 names the field, not its place).
+    /// The state, `KpfOrderPlace`'s of a side in the position: `blake2b(i9(32) + push(tpl) + push(owner) + push(32
+    /// zero bytes) + way, left, limit, margin, tip, ask, keep, least, end, fee)`. CHOSEN BY THE BUILDER: `keep` stands
+    /// right after `ask` (review S4 names the field, not its place).
     pub fn hash(&self) -> [u8; 32] {
-        blake2b(&[i9(ORDER_TAG), p33(&self.tpl), p33(&self.owner), i9(self.direction), i9(self.left), i9(self.price), i9(self.margin), i9(self.tip), i9(self.counter_margin), i9(self.margin_cap), i9(self.min_fill), i9(self.expiry)].concat())
+        blake2b(&[i9(ORDER_TAG), p33(&self.tpl), p33(&self.owner), p33(&[0; 32]), self.numbers()].concat())
+    }
+
+    /// Its ten numbers after its reserve, pushes of 8 bytes (90 bytes): what `KpfOrderMatch` is shown of it.
+    pub fn numbers(&self) -> Vec<u8> {
+        [self.direction, self.left, self.price, self.margin, self.tip, self.counter_margin, self.margin_cap, self.min_fill, self.expiry, self.fee].iter().flat_map(|v| i9(*v)).collect()
+    }
+
+    /// Whether it may face a side behind a reserve (21 or 22, 31 or 32).
+    pub fn takes_behind(&self) -> bool {
+        self.direction > 20
     }
 
     /// What a new order holds at the least: its margin and its tip, and a note's least.
@@ -264,8 +282,8 @@ impl BilateralOrder {
     /// The ranges a placement asks (2.2; margin and tip at most `MARGIN_MAX`: review S8). `KpfOrderMatch` asks every
     /// one again of both orders (review S2), all but the direction, which it reads from the order's state.
     pub fn check(&self) -> Result<()> {
-        if ![LONG, SHORT, WAY_LONG_MARKED, WAY_SHORT_MARKED].contains(&self.direction) {
-            return no("an order is long (1) or short (2), or with the mark long (11) or short (12)");
+        if ![LONG, SHORT, WAY_LONG_MARKED, WAY_SHORT_MARKED, 21, 22, 31, 32].contains(&self.direction) {
+            return no("an order is long (1) or short (2), or long (21) or short (22) where it may face a side behind, each 10 more with the mark");
         }
         self.ranges()
     }
@@ -277,12 +295,18 @@ impl BilateralOrder {
 
     /// Whether the order carries the mark: its position may be merged across markets (docs/DESIGN-STEP2-LEGS.md 3.1).
     pub fn marked(&self) -> bool {
-        self.direction > 10
+        (self.direction / 10) % 2 == 1
     }
 
-    /// The direction of `side_way` (1 or 2) with the mark or without.
+    /// The direction of `side_way` (1 or 2) with the mark or without, facing a side in the position alone.
     pub fn way_of(side_way: i64, marked: bool) -> i64 {
         side_way + if marked { 10 } else { 0 }
+    }
+
+    /// The direction of `side_way` with the mark or without, facing either (`faces_behind`: 20 more), as the tool
+    /// places by default (docs/DESIGN-ONE-BOOK.md, 8).
+    pub fn way_facing(side_way: i64, marked: bool, faces_behind: bool) -> i64 {
+        Self::way_of(side_way, marked) + if faces_behind { 20 } else { 0 }
     }
 
     fn ranges(&self) -> Result<()> {
@@ -293,11 +317,12 @@ impl BilateralOrder {
             && (0..=RATE_MAX).contains(&self.counter_margin)
             && (0..=RATE_MAX).contains(&self.margin_cap)
             && (0..=ORDER_SIZE_MAX).contains(&self.min_fill)
-            && (0..LOCK_TIME_THRESHOLD).contains(&self.expiry);
+            && (0..LOCK_TIME_THRESHOLD).contains(&self.expiry)
+            && (-FEE_K_MAX..=FEE_K_MAX).contains(&self.fee);
         if ok {
             Ok(())
         } else {
-            no("a bilateral order has 1 to 2,000,000,000 units left, a limit and a margin above zero, a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000 and an expiry below 500,000,000,000")
+            no("a bilateral order has 1 to 2,000,000,000 units left, a limit and a margin above zero, a margin and a tip of at most MARGIN_MAX, a counter margin and a margin cap of 0 to 10,000 basis points, a min fill of 0 to 2,000,000,000, an expiry below 500,000,000,000 and a fee of at most 50,000 hundredths of a basis point in size (500 bp a day)")
         }
     }
 
@@ -671,23 +696,41 @@ pub struct BilateralMatched {
 }
 
 /// `KpfOrderMatch`: a long order holding `long_value` and a short one holding `short_value`, of the template `tpl`,
-/// matched for `n` units at `x`. Refuses what the script refuses (3.2, row by row, with review S2, S4 and S8).
+/// matched for `n` units at `x`, the two orders' landings not known: taken as one DAA score, so the long rests (its fee
+/// is written) and a fee's clock is 0. Refuses what the script refuses (3.2, row by row, with review S2, S4 and S8).
 pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64) -> Result<BilateralMatched> {
-    match_of(tpl.hash(), tpl, None, long, long_value, short, short_value, n, x)
+    bilateral_match_at(tpl, long, long_value, short, short_value, n, x, [0, 0])
 }
 
-/// `KpfOrderMatchHoldingFee` (docs/DESIGN-SWITCHES.md, B.9, the first piece): two orders of the fee book `ft` matched
-/// as `bilateral_match` matches them, `from` the later of the two orders' landings. Beyond its twin: the leg an eighth
-/// of a leg's bound; the unit's fee `ft.unit_at(x)`, rounded down and never 0, the long's to pay where `k` is above
-/// zero; the leg of 129 bytes; the count `1 + MARK (2 + m)`.
+/// `KpfOrderMatch` of two orders that landed at `landed` (the long's, the short's), as the script reads them
+/// (docs/DESIGN-ONE-BOOK.md, 3 and 4): the order that landed first rests, the long at one DAA score, and the leg's fee
+/// is the one it asks (`fee_written`); where it is not 0, the leg is an eighth of a leg's bound, its unit's fee
+/// `unit_fee(x, k)` (rounded down, never 0), counted from the later landing, the leg of 129 bytes and the count
+/// `1 + MARK (2 + m)`. A fee of nothing writes a leg of no fee.
 #[allow(clippy::too_many_arguments)]
-pub fn bilateral_match_fee(ft: &FeeTerms, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64, from: i64) -> Result<BilateralMatched> {
-    match_of(ft.hash(), &ft.terms, Some((ft.k, from)), long, long_value, short, short_value, n, x)
+pub fn bilateral_match_at(tpl: &BilateralTerms, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64, landed: [i64; 2]) -> Result<BilateralMatched> {
+    match_of(tpl.hash(), tpl, landed, long, long_value, short, short_value, n, x)
+}
+
+/// The leg's fee `k` a match of a long order whose number is `long_fee` and a short one whose number is `short_fee`
+/// writes, the two having landed at `landed` (the long's, the short's; docs/DESIGN-ONE-BOOK.md, 3): the resting
+/// order's, the one that landed first, the long at one DAA score: the long's number, or the short's turned. Refused
+/// where the two numbers sum below nothing: the crossing order would pay more than it says.
+pub fn fee_written(long_fee: i64, short_fee: i64, landed: [i64; 2]) -> Result<i64> {
+    if long_fee + short_fee < 0 {
+        return no(format!("the two orders' fees do not meet: the long pays at most {long_fee} and the short at most {short_fee} hundredths of a basis point a day, which sum below nothing"));
+    }
+    Ok(if landed[1] < landed[0] { -short_fee } else { long_fee })
+}
+
+/// Whether the long order rests in a match of two orders that landed at `landed`: it landed first, or at one DAA score.
+pub fn long_rests(landed: [i64; 2]) -> bool {
+    landed[0] <= landed[1]
 }
 
 #[allow(clippy::too_many_arguments)]
-fn match_of(h: [u8; 32], tpl: &BilateralTerms, fee: Option<(i64, i64)>, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64) -> Result<BilateralMatched> {
-    // Row 2: one template, the long of way 1 (11 with the mark), the short of way 2 (12).
+fn match_of(h: [u8; 32], tpl: &BilateralTerms, landed: [i64; 2], long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64) -> Result<BilateralMatched> {
+    // Row 2: one template, the long of way 1 (11, 21 or 31), the short of way 2 (12, 22 or 32).
     if long.tpl != h || short.tpl != h {
         return no("the two orders are not of the same terms: they do not mean the same position");
     }
@@ -719,17 +762,16 @@ fn match_of(h: [u8; 32], tpl: &BilateralTerms, fee: Option<(i64, i64)>, long: &B
     if !tpl.leg_ok(n) {
         return no("the leg is beyond what is computed at its market's limit");
     }
-    // The fee (B.9, items 3 and 5 to 7): an eighth of the leg's bound, `k` 1 to 5,000 in size, the unit's fee never 0.
-    let fee = match fee {
-        None => None,
-        Some((k, from)) => {
-            if n / tpl.scale > (MARGIN_MAX / tpl.price_max - 1) / 8 {
-                return no("a leg with a holding fee is an eighth of a leg's bound at the most");
-            }
-            let ft = FeeTerms { terms: *tpl, k };
-            ft.check()?;
-            Some(HoldingFee { fee: ft.unit_at(x)?, from })
+    // The fee (docs/DESIGN-ONE-BOOK.md, 3 and 4): the resting order's; where it is not 0, an eighth of the leg's bound
+    // and the unit's fee never 0, counted from the later landing.
+    let k = fee_written(long.fee, short.fee, landed)?;
+    let fee = if k == 0 {
+        None
+    } else {
+        if n / tpl.scale > (MARGIN_MAX / tpl.price_max - 1) / 8 {
+            return no("a leg with a holding fee is an eighth of a leg's bound at the most");
         }
+        Some(HoldingFee { fee: unit_fee_held(x, k, tpl.price_max)?, from: landed[0].max(landed[1]) })
     };
     let mmr = tpl.t.mmr_bps;
     // Row 9.
@@ -868,7 +910,8 @@ impl BilateralObj {
         }
     }
 
-    /// Kind 26 an order (its terms' hash, the owner's key, nine pushed numbers); kind 27 a position (its 90
+    /// Kind 26 an order of a side in the position (its terms' hash, the owner's key, ten pushed numbers, the fee the
+    /// last; an order of a library written before 8 December 2026 has nine and is refused); kind 27 a position (its 90
     /// bytes of terms, a count of legs, 111 bytes a leg or 129 with a holding fee, the 183 bytes); kind 28 a bilateral
     /// anchor (nothing more);
     /// kind 29 a statement (the position as it binds it, the statement, what it says); kind 30 a statement disputed
@@ -877,7 +920,7 @@ impl BilateralObj {
     /// the gift and the expiry).
     pub fn encode(&self) -> Vec<u8> {
         match self {
-            BilateralObj::Order(o) => [vec![26], o.tpl.to_vec(), o.owner.to_vec(), [o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry].iter().flat_map(|v| i9(*v)).collect()].concat(),
+            BilateralObj::Order(o) => [vec![26], o.tpl.to_vec(), o.owner.to_vec(), o.numbers()].concat(),
             BilateralObj::Position(a) => [vec![27], position_bytes(a)].concat(),
             BilateralObj::Anchor => vec![ANCHOR_BILATERAL_TAG as u8],
             BilateralObj::Statement { on, st, said } => [vec![29], position_bytes(on), stated_bytes(st), said.clone()].concat(),
@@ -892,11 +935,14 @@ impl BilateralObj {
         let (kind, rest) = b.split_first().ok_or_else(|| bad("empty"))?;
         match kind {
             26 => {
-                if rest.len() != 64 + 81 || (0..9).any(|i| rest[64 + 9 * i] != 0x08) {
+                if rest.len() == 64 + 81 {
+                    return Err(bad("an order of a library written before 8 December 2026 (nine numbers, no fee: of tag 26): this build sends nothing for it; it is cancelled with the tool of its build (docs/DESIGN-ONE-BOOK.md, 9)"));
+                }
+                if rest.len() != 64 + 90 || (0..10).any(|i| rest[64 + 9 * i] != 0x08) {
                     return Err(bad("an order's length"));
                 }
                 let v = |i: usize| int8(&rest[64 + 9 * i + 1..64 + 9 * i + 9]);
-                let o = BilateralOrder { tpl: rest[..32].try_into().expect("32"), owner: rest[32..64].try_into().expect("32"), direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8) };
+                let o = BilateralOrder { tpl: rest[..32].try_into().expect("32"), owner: rest[32..64].try_into().expect("32"), direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8), fee: v(9) };
                 o.check()?;
                 Ok(BilateralObj::Order(o))
             }
@@ -2734,10 +2780,42 @@ impl Bilateral {
 
 /// The length of a bilateral leg with a holding fee: the 111 bytes, the fee a unit a day and `from`, each a push of 8.
 pub const FEE_LEG_LEN: usize = 129;
-/// The length of the terms of a fee book: the 201 bytes of the terms and the push of `k`.
-pub const FEE_TEMPLATE_LEN: usize = 210;
-/// The most `k` says in size, in hundredths of a basis point: 50 basis points a day, a two-hundredth of the price.
-pub const FEE_K_MAX: i64 = 5_000;
+/// The most a leg's `k`, and an order's fee, says in size, in hundredths of a basis point: 500 basis points a day, a
+/// twentieth of the price (the founder's word of 8 December 2026, so that a thin market can pay for liquidity; 50
+/// before). The unit's fee a match writes is held besides to the market's limit over `FEE_PM`, as every script that
+/// reads a fee leg holds it (`fee_leg_ok`): 500 basis points a day at a price a tenth of the limit or below
+/// (docs/DESIGN-ONE-BOOK.md, 14).
+pub const FEE_K_MAX: i64 = 50_000;
+/// A fee leg's unit fee is the market's limit over this at the most in size (`fee_leg_ok`, the matches, the row's and
+/// the net's twins): with a leg an eighth of a leg's bound, a day's fee of the leg is `MARGIN_MAX / 1,600` at the most.
+pub const FEE_PM: i64 = 200;
+
+/// The unit's fee `k` writes at the price `x` on a market whose limit is `price_max`, held to `FEE_PM`: refused where
+/// it is above the limit over 200 (500 basis points a day at a price above a tenth of the limit; at the limit itself,
+/// 50 at the most).
+pub fn unit_fee_held(x: i64, k: i64, price_max: i64) -> Result<i64> {
+    let u = unit_fee(x, k)?;
+    if price_max <= 0 || u.abs() > price_max / FEE_PM {
+        return no(format!("a fee of {} hundredths of a basis point a day at {x} sompi a unit is {} sompi a unit a day, above the market's limit over {FEE_PM} ({}): every script that reads a fee leg refuses it; at this price the fee is at most {} hundredths of a basis point", k.abs(), u.abs(), price_max / FEE_PM, max_fee_at(x, price_max)));
+    }
+    Ok(u)
+}
+
+/// The most fee, in hundredths of a basis point a day, a match at the price `x` writes on a market whose limit is
+/// `price_max`: `FEE_K_MAX`, and below it where the unit's fee would pass the limit over `FEE_PM`.
+pub fn max_fee_at(x: i64, price_max: i64) -> i64 {
+    if x <= 0 {
+        return FEE_K_MAX;
+    }
+    let lim = (price_max / FEE_PM) as i128;
+    // (The largest k whose split product at x stays within the limit over FEE_PM, at most FEE_K_MAX.)
+    let mut k = (((lim + 1) * 1_000_000 - 1) / x as i128).min(FEE_K_MAX as i128) as i64;
+    while k > 0 && unit_fee(x, k).map(|u| u.abs() > price_max / FEE_PM).unwrap_or(true) {
+        k -= 1;
+    }
+    k
+}
+
 /// The flag of a holding fee in a position's count (B.3): `n + MARK (FEE_FLAG + m)`.
 pub const FEE_FLAG: i64 = 2;
 /// The DAA of one tick of a fee: a thousandth of a day.
@@ -2877,62 +2955,29 @@ pub fn fee_row_judged(prev: &[u8; 32], l: &XLeg, f: &HoldingFee, before: &Row, r
     Some(*prev == before.g && row.a > 0 && row.a <= l.price_max && fee_leg_ok(l, f) && said && *row == fee_row_after(before, l, Some(f), row.a, leave.is_some(), t0))
 }
 
-/// The terms of a fee book (B.2 (b)): the 201 bytes of `BilateralTerms` and `k`, hundredths of a basis point of the
-/// match's price a unit a day, signed (above zero the long pays the short), 1 to 5,000 in size. Its 210 bytes are
-/// what both orders of the book hash; `KpfOrderMatch` (typed 201) opens no order of it, and its twin no order of 201.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct FeeTerms {
-    pub terms: BilateralTerms,
-    pub k: i64,
+/// The unit's fee a day of a leg whose fee is `k` (hundredths of a basis point of the match's price a unit a day, signed:
+/// above zero the long pays the short) at the price `x`: the split product `(x / 10^6) |k| + ((x % 10^6) |k|) / 10^6`,
+/// rounded down (never above `x / 20`), signed as `k`. Refused where `k` is out of its bounds or the fee is 0 (review
+/// SW-10: never raised to 1, never written as a leg of no fee the resting order did not ask).
+pub fn unit_fee(x: i64, k: i64) -> Result<i64> {
+    if k == 0 || k.abs() > FEE_K_MAX {
+        return no("a leg's fee is 0.01 to 500 basis points a day in size");
+    }
+    let a = k.abs();
+    let u = (x / 1_000_000) * a + ((x % 1_000_000) * a) / 1_000_000;
+    if u <= 0 {
+        return no("the fee rounds to no sompi a unit at this price: no leg is written with a fee of nothing");
+    }
+    Ok(if k > 0 { u } else { -u })
 }
 
-impl FeeTerms {
-    /// The 210 bytes: the 201, then `k` at 201..210 (its number at 202).
-    pub fn bytes(&self) -> Vec<u8> {
-        [self.terms.bytes(), i9(self.k)].concat()
-    }
-
-    pub fn hash(&self) -> [u8; 32] {
-        blake2b(&self.bytes())
-    }
-
-    /// `k`: never 0, and 5,000 at the most in size.
-    pub fn check(&self) -> Result<()> {
-        if self.k == 0 || self.k.abs() > FEE_K_MAX {
-            return no("a fee book's fee is 0.01 to 50 basis points a day in size: no book of a fee of nothing (that is the book of 201 bytes)");
-        }
-        Ok(())
-    }
-
-    /// Reads 210 bytes back, refusing anything that is not exactly the terms of a fee book.
-    pub fn from_bytes(b: &[u8]) -> Result<FeeTerms> {
-        if b.len() != FEE_TEMPLATE_LEN || b[201] != 0x08 {
-            return Err(Error::Decode("not the terms of a fee book: they are the 201 bytes and a push of the fee, 210 bytes".into()));
-        }
-        let ft = FeeTerms { terms: BilateralTerms::from_bytes(&b[..201])?, k: int8(&b[202..210]) };
-        ft.check()?;
-        Ok(ft)
-    }
-
-    /// The unit's fee a day at the price `x`: the split product `(x / 10^6) |k| + ((x % 10^6) |k|) / 10^6`, rounded
-    /// down (never above `x / 200`), signed as `k`. Refused where it is 0 (review SW-10: never raised to 1).
-    pub fn unit_at(&self, x: i64) -> Result<i64> {
-        let k = self.k.abs();
-        let u = (x / 1_000_000) * k + ((x % 1_000_000) * k) / 1_000_000;
-        if u <= 0 {
-            return no("the fee rounds to no sompi a unit at this price: no leg is written with a fee of nothing");
-        }
-        Ok(if self.k > 0 { u } else { -u })
-    }
-
-    /// The `k` of a side that says `--fee-bps` in hundredths of a basis point `h` (what it pays a day; below zero, what
-    /// it is paid): a long's `h`, a short's `-h`.
-    pub fn k_of(long: bool, h: i64) -> i64 {
-        if long {
-            h
-        } else {
-            -h
-        }
+/// The leg's `k` of a side that says `--fee-bps` in hundredths of a basis point `h` (what it pays a day; below zero,
+/// what it is paid): a long's `h`, a short's `-h`.
+pub fn fee_k_of(long: bool, h: i64) -> i64 {
+    if long {
+        h
+    } else {
+        -h
     }
 }
 

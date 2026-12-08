@@ -1,24 +1,34 @@
 pragma silverscript ^0.1.0;
 
-// KpfOrderCancel cancels an order for a bilateral position. Its owner cancels
-// it at any time, or anyone refunds it after its expiry for a part of its tip.
-// The owner is paid at the order's own index, and nothing stays under its id.
-// The order's state is as KpfOrderPlace writes it.
+// KpfOrderCancel cancels an order of a market's one book (tag 32) of a side
+// in the position. Its owner cancels it at any time, or anyone refunds it
+// after its expiry for a part of its tip. The owner is paid
+// at the order's own index, and nothing stays under its id. The order is the
+// one object of its id the transaction spends, so no reserve is spent beside
+// it (KpfResTakeLeg). An order that names a reserve is firm: its cancel and
+// its refund at its expiry run in a copy of KpfOrderMatchBehind, beside a
+// copy of the take and its reserve, each QUIET twice unspent, so that a jam of
+// what a take spends ends in neither (KpfOrderMatchBehind, review IR10-1);
+// here anyone refunds it only once it is IDLE_DAA old. The order's state is as
+// KpfOrderPlace writes it.
 //
 // Entries:
-//   cancel(who, ageb, slotLen, tpl, owner, direction, left, price, margin, tip,
-//          counterMargin, marginCap, minFill, expiry, s)
-//       The owner signs (s). It is paid all the order holds.
-//   refund(who, ageb, slotLen, tpl, owner, direction, left, price, margin, tip,
-//          counterMargin, marginCap, minFill, expiry, f)
-//       Anyone sends it. Input f landed at or after the expiry. An order of no
-//       expiry is IDLE_DAA old. The sender keeps one min fill's share of the
+//   cancel(who, ageb, slotLen, tpl, owner, sid, direction, left, price,
+//          margin, tip, counterMargin, marginCap, minFill, expiry, fee, s)
+//       The owner signs (s). It is paid all the order holds. It names no
+//       reserve.
+//   refund(who, ageb, slotLen, tpl, owner, sid, direction, left, price,
+//          margin, tip, counterMargin, marginCap, minFill, expiry, fee, f)
+//       Anyone sends it. Of an order that names no reserve, input f landed at
+//       or after the expiry. An order of no expiry, or one that names a
+//       reserve, is IDLE_DAA old. The sender keeps one min fill's share of the
 //       tip, and the owner is paid the rest, a note's least at the least.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// Reads: a bilateral order. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-BILATERAL-STEP1.md, 2.3 and 10.
+// Reads: an order of tag 32. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-ONE-BOOK.md, 5; docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.3
+// and 9.
 contract KpfOrderCancel(int init_version) {
     int version = init_version;
 
@@ -26,8 +36,8 @@ contract KpfOrderCancel(int init_version) {
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
     int constant STATE_AT = 2;
-    // The first tag of a bilateral order.
-    int constant ORDER_TAG = 26;
+    // The tag of an order of this form.
+    int constant ORDER_TAG = 32;
     // The least a note holds.
     int constant NOTE_MIN = 20000000;
     // The most units an order has, so that a share is computed without
@@ -84,12 +94,12 @@ contract KpfOrderCancel(int init_version) {
     }
 
     // The order at input j, held to the fields shown.
-    function orderAt(byte[24] who, int slotLen, byte[32] tpl, byte[32] owner, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry) : int {
+    function orderAt(byte[24] who, int slotLen, byte[32] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, int fee) : int {
         int j = int(byte[8](who.slice(0, 8)));
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
         byte[] rs = slotOf(j, slotLen);
-        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(ORDER_TAG) + p33(tpl) + p33(owner) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry)));
+        require(byte[32](rs.slice(STATE_AT, STATE_AT + 32)) == blake2b(i9(ORDER_TAG) + p33(tpl) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry) + i9(fee)));
         return j;
     }
 
@@ -103,13 +113,16 @@ contract KpfOrderCancel(int init_version) {
         require(tx.outputs[j].value >= v);
     }
 
-    entry cancel(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, sig s) {
+    entry cancel(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, int fee, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
         // One object. The three places name the same input, the order. Its
-        // state is built from the fields shown.
-        int j = orderAt(who, slotLen, tpl, owner, direction, left, price, margin, tip, counterMargin, marginCap, minFill, expiry);
+        // state is built from the fields shown. It names no reserve: one that
+        // does ends in a copy of KpfOrderMatchBehind.
+        int j = orderAt(who, slotLen, tpl, owner, sid, direction, left, price, margin, tip, counterMargin, marginCap, minFill, expiry, fee);
+        byte[] z8 = byte[](0 as byte[8]);
+        require(byte[](sid) == z8 + z8 + z8 + z8);
 
         // Who signs. The owner signs the whole transaction (s).
         signedBy(s, byte[](owner));
@@ -121,24 +134,26 @@ contract KpfOrderCancel(int init_version) {
         goesOn();
     }
 
-    entry refund(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, int f) {
+    entry refund(byte[24] who, byte[8] ageb, int slotLen, byte[32] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, int fee, int f) {
         require(version == 1);
         require(int(ageb) >= 0);
 
         // One object. The three places name the same input, the order. Its
         // state is built from the fields shown.
-        int j = orderAt(who, slotLen, tpl, owner, direction, left, price, margin, tip, counterMargin, marginCap, minFill, expiry);
+        int j = orderAt(who, slotLen, tpl, owner, sid, direction, left, price, margin, tip, counterMargin, marginCap, minFill, expiry, fee);
 
-        // The time. Where the order has an expiry, input f of the transaction
-        // landed at or after it. Where it has none, the order's input is
-        // IDLE_DAA old, which KpfObject holds it to.
-        if (expiry > 0) {
+        // The time. Where the order has an expiry and names no reserve, input
+        // f of the transaction landed at or after it. Else the order's input
+        // is IDLE_DAA old, which KpfObject holds it to: an order that names a
+        // reserve ends at its expiry in a copy of KpfOrderMatchBehind.
+        byte[] z8 = byte[](0 as byte[8]);
+        require(expiry >= 0);
+        if (expiry > 0 && byte[](sid) == z8 + z8 + z8 + z8) {
             require(expiry < LOCK_TIME_THRESHOLD);
             require(f >= 0);
             require(f < tx.inputs.length);
             require(OpTxInputDaaScore(f) >= expiry);
         } else {
-            require(expiry == 0);
             require(int(ageb) >= IDLE_DAA);
         }
 

@@ -145,13 +145,13 @@ fn ends_folders_and_networks() {
     std::fs::copy(h.obj(&d, "bilateral-order", 30_500), format!("{folder}/long2.json")).unwrap();
     let err = h.refused(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
     assert!(err.contains("holds 2 long bilateral orders: the tool picks none of them"), "{err}");
-    // Two that landed at one DAA: no price of the tool's own.
+    // Two that landed at one DAA: the long rests (one book a market, docs/DESIGN-ONE-BOOK.md, 3), at its limit.
     std::fs::remove_file(format!("{folder}/long2.json")).unwrap();
     let mut v: Value = serde_json::from_str(&std::fs::read_to_string(format!("{folder}/short.json")).unwrap()).unwrap();
     v["daa"] = json!(30_300);
     std::fs::write(format!("{folder}/short.json"), serde_json::to_string_pretty(&v).unwrap()).unwrap();
-    let err = h.refused(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
-    assert!(err.contains("both orders landed at DAA 30300: neither landed first"), "{err}");
+    let (_, out) = h.build(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000"]);
+    assert!(out.contains("the price: the long order's limit, 10 KAS (it landed first, at DAA 30300, the short at the same DAA: the long rests)") && out.contains("THE FEE: none: the long rests"), "{out}");
     let (_, out) = h.build(&funder, &["order", "match", "--dir", &folder, "--script", &m, "--daa", "31000", "--price", "10"]);
     assert!(out.contains("a bilateral position"), "{out}");
 }
@@ -215,7 +215,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("60 scripts"), "{out}");
+        assert!(out.contains("55 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         // (Then the three `library copy` transactions of the exit's scripts, which `library create` runs itself:
         // docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers".)
