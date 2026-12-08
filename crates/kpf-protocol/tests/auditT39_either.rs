@@ -587,16 +587,16 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 
 // ---------------------------------------------------------------- the library's genesis
 
-/// Item 6: the genesis of the library (59 names since 8 December 2026, nothing of the 171 family: the ten shared, the
-/// nineteen and the thirty; 70 copies at one copy each, four of the dispute and of KpfBiState since rebuild C, two of each
-/// of RACE_COPIES) at 11 and 12 KAS a copy, with and without the fee pool of a committee, and with one script more (a
-/// third copy of `KpfResTakeLeg` standing for a 60th), and the 124 of a library written before: its bytes and storage
-/// mass, against a block's 500,000.
+/// Item 6: the genesis of the library (60 names since marks with both sides behind, 59 since 8 December 2026, nothing of
+/// the 171 family: the ten shared, the nineteen and the thirty-one; 71 copies at one copy each, four of the dispute and
+/// of KpfBiState since rebuild C, two of each of RACE_COPIES) at 11 and 12 KAS a copy, with and without the fee pool of a
+/// committee, and with one script more (a third copy of `KpfResTakeLeg` standing for a 61st), and the 124 of a library
+/// written before: its bytes and storage mass, against a block's 500,000.
 #[test]
 fn library_genesis_masses() {
     let w = world();
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 59);
+    assert_eq!(names.len(), 60);
     let mut more = names.clone();
     more.push("KpfResTakeLeg");
     let before = tb::bilateral_lib_names_before();
@@ -604,7 +604,7 @@ fn library_genesis_masses() {
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 4_500, 6_000) }];
     let cmt = Some([0x53; 32]);
     let mut seen = vec![];
-    for (what, list, committee) in [("59", &names, None), ("59 and a fee pool", &names, cmt), ("60 and a fee pool", &more, cmt), ("60", &more, None), ("124, written before", &before, None), ("124 and a fee pool, written before", &before, cmt)] {
+    for (what, list, committee) in [("60", &names, None), ("60 and a fee pool", &names, cmt), ("61 and a fee pool", &more, cmt), ("61", &more, None), ("124, written before", &before, None), ("124 and a fee pool, written before", &before, cmt)] {
         for value in [11i64, 12] {
             let r = tb::bilateral_lib_genesis_of(list, 1, (value * KAS) as u64, committee, w.payer(&w.f, &funds));
             let at = r.map(|(g, _)| run(&g, &w.keys).map(|s| (s.tx.outputs.len(), s.mass.size, s.mass.storage)));
