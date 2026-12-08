@@ -8,7 +8,10 @@
 //! - `the_refusals`: a cut of all the units, of none, beyond what is above the floor, of a position with a side behind a
 //!   reserve (P2 not built), `--cut` of a close, and `--units` beside another way out.
 //! - `the_loop_applies_a_part_and_disputes_a_lied_one`: A's own loop applies its part once it stood; B's loop judges a
-//!   part at a lied price (10.5 where the feed reads 10) WRONG at its price and disputes it.
+//!   part at a lied price (10.5 where the feed reads 10) WRONG at its price and sends its dispute (review IR16-6).
+//! - `a_part_of_side_b_and_what_it_freed_of_a`: a part of side B's (review IR16-6), whose tool and apply say what a
+//!   false close of B's then stakes against A's whole margin (review IR16-2); A's own loop (job settle) withdraws what the
+//!   part freed of A's margin, 7.2 KAS, once the part is applied; a loop without the job says it as an alarm.
 //! - `the_indexer_rebuilds_the_position_after_a_part`: `registry sync` reads the part's statement and its apply from the
 //!   chain and writes the position after it, the leg cut and the counter margins scaled.
 
@@ -92,8 +95,12 @@ fn a_part_by_position_withdraw_and_position_exit() {
     assert!(out.contains("A PART") && out.contains("cuts the leg by 4 of its 10 units at 10.2 KAS; 6 units stay"), "{out}");
     assert!(out.contains("side A takes out 18.634 KAS (the most with this cut: 18.634 KAS); its floor on what stays: 3.366 KAS"), "{out}");
     assert!(out.contains("A's ask (B keeps) 5 to 3 KAS, B's ask (A keeps) 5 to 3 KAS"), "{out}");
-    assert!(out.contains("TICKETS: a part ends both sides' exit tickets") && out.contains("your own operation takes priority over your ticket") && out.contains("side B's (its time is raised"), "{out}");
+    assert!(out.contains("TICKETS: a part ends both sides' exit tickets") && out.contains("your own operation takes priority over your ticket") && out.contains("side B's when it is applied (its time is raised"), "{out}");
     assert!(out.contains("a part: the leg is cut by 4 of its 10 units, 6 stay"), "{out}");
+    // Review IR16-4: the stater's own offer ends when the part is stated, the other side's when it is applied.
+    assert!(out.contains("a standing offer of side A ends as its ticket does, when it is stated") && out.contains("one of side B when it is applied"), "{out}");
+    // Review IR16-2: what B's margin is left at, and what A's false close then stakes against it.
+    assert!(out.contains("THE OTHER SIDE'S MARGIN (review IR16-2)") && out.contains("not side B's margin (18 KAS stays): until side B withdraws what the part freed of it (7.2 KAS: its margin a unit kept), a false close of side A's stakes as little as 0.6732 KAS against it"), "{out}");
     let s1 = h.obj(&d, "bilateral-statement", 31_010);
     // The one exit: the same part.
     let (d, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--units", "4", "--price", "10.2", "--t0", "31000", "--force", "--script", &st]);
@@ -108,6 +115,7 @@ fn a_part_by_position_withdraw_and_position_exit() {
     // Applied: the position after the part.
     let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &s1, "--script", &h.obj(&lib.dir, "script-KpfStmtApply", 30_050)]);
     assert!(out.contains("applied as stated") && out.contains("a part: the leg goes on with 6 units from 10.2 KAS; the counter margins 3 and 3 KAS"), "{out}");
+    assert!(out.contains("NOTE (review IR16-2): a false close now stakes as little as 0.6732 KAS by side A against side B's whole 18 KAS") && out.contains("Side B withdraws what the part freed of its margin (7.2 KAS: its margin a unit kept) before side A may state again"), "{out}");
     let after = position_of(&h.obj(&d, "bilateral-position", 31_620));
     assert_eq!((after.legs[0].size, after.legs[0].entry), (6 * UNIT, 1_020_000_000));
     assert_eq!((after.a_margin, after.b_margin), (22 * KAS as i64 - 1_863_400_000, 18 * KAS as i64));
@@ -124,6 +132,12 @@ fn a_part_by_position_withdraw_and_position_exit() {
     assert!(out.contains("applied as stated"), "{out}");
     let after0 = position_of(&h.obj(&d, "bilateral-position", 31_620));
     assert_eq!((after0.a_margin, after0.b_margin, after0.legs[0].size), (22 * KAS as i64, 18 * KAS as i64, 6 * UNIT));
+    // Review IR16-5: with no --amount, where all above the floor on what stays is below the least payment, nothing is
+    // taken out. A cuts 1 of 10 at 8.455: its due 4.55 KAS, its floor on 9 units 4.5 (B's ask scaled), its line on the
+    // whole leg 3.80475.
+    let (_, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--units", "1", "--price", "8.455", "--t0", "31000", "--force", "--script", &st]);
+    assert!(out.contains("side A takes out nothing: what it would take out, 0.05 KAS, is below the least payment (0.1 KAS), and a part may take nothing out (review IR16-5)"), "{out}");
+    assert!(out.contains("side A takes out nothing: the position is the statement's one entry (the most with this cut: 0.05 KAS)") && !out.contains("entry 1"), "{out}");
 }
 
 /// What is refused before anything is signed: a cut of all 10 units (a close), of none, an amount above what is above the
@@ -143,6 +157,14 @@ fn the_refusals() {
     assert!(err.contains("--cut is 1 unit"), "{err}");
     let err = h.refused(&a, &["position", "exit", "--position", &pos, "--side", "a", "--units", "4", "--amount", "18.635", "--price", "10.2", "--t0", "31000", "--force", "--script", &st]);
     assert!(err.contains("takes out at most 18.634 KAS with this cut"), "{err}");
+    // Review IR16-1: A below its line on the whole leg at 8.3 (its due 3 KAS, its line 4.5 % of 83 KAS), by either command
+    // and a plain withdrawal alike.
+    for args in [&["position", "exit", "--position", &pos, "--side", "a", "--units", "4", "--amount", "0"][..], &["position", "withdraw", "--position", &pos, "--side", "a", "--cut", "9"][..], &["position", "withdraw", "--position", &pos, "--side", "a", "--amount", "0.1"][..]] {
+        let mut v = args.to_vec();
+        v.extend(["--price", "8.3", "--t0", "31000", "--force", "--script", &st]);
+        let err = h.refused(&a, &v);
+        assert!(err.contains("REFUSED: side A stands below its maintenance less the tolerance on the whole leg at 8.3 KAS (its due 3 KAS, its line 3.735 KAS): it is side B's to liquidate") && err.contains("IR16-1"), "{err}");
+    }
     let err = h.refused(&a, &["position", "close", "--position", &pos, "--side", "a", "--cut", "4", "--price", "10.2", "--t0", "31000", "--force", "--script", &st]);
     assert!(err.contains("--cut is of `position withdraw`"), "{err}");
     let err = h.refused(&a, &["position", "exit", "--position", &pos, "--side", "a", "--units", "4", "--stop", "9"]);
@@ -187,6 +209,13 @@ fn the_loop_applies_a_part_and_disputes_a_lied_one() {
     into(&wb, &lie, 31_010);
     let out = round(&h, &b, &wb, "31100");
     assert!(out.contains("WRONG: a withdrawal (kind 2) by side A of DAA 31000") && out.contains("(point 2)"), "{out}");
+    // Review IR16-6: the dispute is sent, not only judged: its transaction and the disputed statement are written.
+    let sent = h.objs_if(&format!("{wb}/dry-run"), "disputed bilateral statement");
+    assert_eq!(sent.len(), 1, "B's loop sends its dispute: {out}");
+    let BilateralObj::Pointed { q, .. } = obj_of(&sent[0]) else { panic!("a disputed statement") };
+    let BilateralObj::Statement { st: lied, .. } = obj_of(&lie) else { panic!("a statement") };
+    assert_eq!((q.point, q.st.hash()), (2, lied.hash()), "point 2 of the lied part");
+    assert!(!out.contains("not disputed:"), "{out}");
     // B's loop takes the right part of A's at 10.2 where the feed reads 10.2.
     std::fs::write(&feed, feed_line(31_000, 0)).unwrap();
     std::fs::write(&feed, format!("{}\n", json!({"tick": 31_000u64, "t": 1_700_000_000_000u64 + 3_100_000, "p": 10.2}))).unwrap();
@@ -195,6 +224,75 @@ fn the_loop_applies_a_part_and_disputes_a_lied_one() {
     into(&wc, &part, 31_010);
     let out = round(&h, &b, &wc, "31100");
     assert!(!out.contains("WRONG:"), "a right part is not disputed: {out}");
+}
+
+/// Review IR16-2 and IR16-6. B's part of 4 at 9.8 (B short wins: its due 22 KAS, its floor on 6 units 5.5 % of 58.8 KAS,
+/// 3.234): B takes out 18.766 KAS, A's 18 KAS stay, both asks scale to 3 KAS and B's next false close stakes 0.6468 KAS
+/// (twice 3.234 at 10 %). A's own loop sees the part stated (a round at 31,100), and once the position after it is read (a
+/// round at 31,700, a reading of 9.8 there) withdraws what the part freed of A's margin, 18 - ceil(18 x 6/10) = 7.2 KAS,
+/// at the reading moved against A by the spread, long before B's own time (33,601). A loop without the job settle says
+/// it, and sends nothing.
+#[test]
+fn a_part_of_side_b_and_what_it_freed_of_a() {
+    let mut h = H::new("p1-b");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12, &[]);
+    let st = h.obj(&lib.dir, "script-KpfBiState", 30_050);
+    let (pos, _) = one_183(&mut h, &lib, &market, &a, &b, &funder, 0);
+    let (d, out) = h.build(&b, &["position", "exit", "--position", &pos, "--side", "b", "--units", "4", "--price", "9.8", "--t0", "31000", "--force", "--script", &st]);
+    assert!(out.contains("A PART") && out.contains("side B takes out 18.766 KAS (the most with this cut: 18.766 KAS); its floor on what stays: 3.234 KAS"), "{out}");
+    assert!(out.contains("not side A's margin (18 KAS stays): until side A withdraws what the part freed of it (7.2 KAS: its margin a unit kept), a false close of side B's stakes as little as 0.6468 KAS against it"), "{out}");
+    let part = h.obj(&d, "bilateral-statement", 31_010);
+    let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &part, "--script", &h.obj(&lib.dir, "script-KpfStmtApply", 30_050)]);
+    assert!(out.contains("NOTE (review IR16-2): a false close now stakes as little as 0.6468 KAS by side B against side A's whole 18 KAS"), "{out}");
+    let after = h.obj(&d, "bilateral-position", 31_620);
+    let y = position_of(&after);
+    assert_eq!((y.a_margin, y.b_margin, y.legs[0].size), (18 * KAS as i64, 323_400_000, 6 * UNIT));
+    assert_eq!(y.part_freed(1, 4 * UNIT), 720_000_000);
+    let feed = h.p("feed.log");
+    // (A statement is made at a reading no older than 8 s of the wall's time: the reading of 31,700 is written anew
+    // before each round that may state.)
+    let line = |tick: u64, t: u64| format!("{}\n", json!({"tick": tick, "t": t, "p": 9.8}));
+    let fresh = || {
+        let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        std::fs::write(&feed, format!("{}{}", line(31_000, ms - 70_000), line(31_700, ms))).unwrap();
+    };
+    fresh();
+    let feed_arg = format!("{market}={feed}");
+    let coins = h.funding_at(1_000, 30_000);
+    let round = |h: &H, w: &str, daa: &str, jobs: &str| -> String {
+        h.ok(&["executor", "run", "--dir", w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", daa, "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", w, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", jobs])
+    };
+    for (k, jobs) in ["keep,watch,settle", "keep,watch"].into_iter().enumerate() {
+        let wa = h.p(&format!("loop-a{k}"));
+        std::fs::create_dir_all(&wa).unwrap();
+        // The part stated: judged right, kept.
+        let sp = into(&wa, &part, 31_010);
+        let out = round(&h, &wa, "31100", jobs);
+        assert!(!out.contains("WRONG:"), "B's part at the reading is right: {out}");
+        // Applied (the chain read): the position after it, the statement spent.
+        std::fs::remove_file(&sp).unwrap();
+        into(&wa, &after, 31_620);
+        fresh();
+        let out = round(&h, &wa, "31700", jobs);
+        if k == 0 {
+            assert!(out.contains("settle: a part of side B's (4 units cut) was applied") && out.contains("side A withdraws what the part freed of it, 7.2 KAS (its margin a unit kept), at 9.78824 KAS (grid time 31700), before side B may state again at DAA 33601"), "{out}");
+            assert!(out.contains("side A withdraws 7.2 KAS"), "{out}");
+            let sent = h.objs_if(&format!("{wa}/dry-run"), "bilateral statement");
+            assert_eq!(sent.len(), 1, "A's loop sends its withdrawal: {out}");
+            let BilateralObj::Statement { st, said, .. } = obj_of(&sent[0]) else { panic!("a statement") };
+            let tk = kpf_protocol::bilateral::PosWithdraw::read(&said).unwrap();
+            assert_eq!((st.kind, tk.side, tk.amount, tk.cut(), st.t0), (2, 1, 720_000_000, 0, 31_700));
+            // Done with: the next round sends nothing more.
+            fresh();
+            let out = round(&h, &wa, "31710", jobs);
+            assert!(!out.contains("settle: a part"), "{out}");
+        } else {
+            assert!(out.contains("a part of side B's (4 units cut) was applied") && out.contains("withdraw what the part freed of it (7.2 KAS: its margin a unit kept) before side B may state again, at DAA 33601"), "{out}");
+            assert!(h.objs_if(&format!("{wa}/dry-run"), "bilateral statement").is_empty(), "nothing sent without the job: {out}");
+        }
+    }
 }
 
 /// The Indexer (`registry sync`) of a folder that holds the position: a chain block with A's part, then one with its
