@@ -49,7 +49,8 @@ it, K its strike, x its premium a unit, D its day; n a leg's units and u the uni
    script changes.** **O2, a side behind a reserve**, needs a paper of its own; this page finds its counting rules (1.4).
 4. **The worst each adds** (c). A lied part on the 249 form nets its liar toward a lied close and never past it
    (break-even 0.792 with no cut, 0.830 with one unit of ten left; a lied close 0.833); on the 183 form a lied
-   withdrawal nets nothing without a cut and 4.69 KAS with one unit left, against a lied close's 10 (0.70 against 0.833).
+   withdrawal nets nothing without a cut, 4.69 KAS with one unit left and 5.26 at the most, with one base unit left,
+   against a lied close's 10 (0.70 and 0.725 against 0.833; review IR16-3).
    An option's holder brings little margin, so its statement's bond is small (break-even 0.973 against a writer's 15 KAS
    with 2 of its own) unless the match writes the writer's margin as the counter margin the holder keeps, which gives
    0.833 back with no margin locked. A written option behind a reserve counted at its strike floors an in-the-money call
@@ -381,7 +382,7 @@ behind takes nothing out; the cut lowers its reserve's floor by the piece's.
   second chain, and the position after written with the cut leg's chain, `blake2b(32 zero bytes + leg[0..85] + (n - u)
   + leg[93..103] + price)` (the statement holds a withdrawal's outputs to what its end computes: review T29-6).
   `KpfBiAnswerWithdraw` the same: the leg shown, the floor at the cut notional, the asks scaled, the other side not
-  below its line at the price, as built. One leg in this step.
+  below its line at the price, as built, nor the stater below its own (review IR16-1). One leg in this step.
 - **249 (P2).** The mark's three scripts with the cut: `KpfBiStateBehind` (kind 2 with a cut by either side, a side
   behind that lost included: its reserve then pays as R pays a mark), `KpfBiAnswerWithdrawBehind` (as on 183), and
   `KpfBiApplyWithdrawBehind` (the piece out of every reserve behind: the row's units and gross less u, what it was
@@ -431,7 +432,8 @@ take-profit of half) is not in this step: the note's `xn` would need the units.
 
   On the 183 form the most a withdrawal moves is what leaves the other side at its line at the lied price (10.5263:
   5.263 KAS). With no cut the liar leaves its floor (5.79), which the other side's liquidation takes back: it nets
-  nothing. With 5, 2 and 1 units left it nets 2.38, 4.11 and 4.69 (break-even 0.54, 0.67, 0.70), against a lied close's
+  nothing. With 5, 2 and 1 units left it nets 2.38, 4.11 and 4.69 (break-even 0.54, 0.67, 0.70), and at the most, with
+  one base unit left, 5.26 (0.725: review IR16-3), against a lied close's
   10 (0.833). **A cut moves a lied withdrawal or mark toward a lied close, never past it.**
 - **Races.** A part is a statement: while it stands the position is another object, as under a mark (MARK-LIVE 4.5); a
   liquidation and a part of one grid time race, the first stands. On the 249 form a take of R's order between the stood
@@ -458,8 +460,9 @@ bond (returned); the applier pays the apply.
   and its stack. Build it on the marks' merged scripts: the marks' step 2 is changing the same three now.
 - **Tickets.** A cut moves the fixed part, so it ends the stater's own ticket (its own act) and the other side's (EXIT-ONE
   2.2, (D): an applied withdrawal or mark of the counterparty ends it, at the cost of a statement and its bond, once per
-  2,601 DAA of the stater's time). Each loop renews its own in one `replace`. A standing sale of either side ends with it
-  (its note binds the legs).
+  2,601 DAA of the stater's time). Each loop renews its own in one `replace`. A standing sale of the stater's side ends
+  when the part is stated, as its ticket does, and one of the other side's when it is applied (its note binds the legs
+  and the offering side's time: review IR16-4).
 
 ### 3.7 Why a part sold is dropped
 
@@ -706,7 +709,8 @@ ticket). A ticket binds its side's `hu`, the position's fixed part and the side'
 |---|---|---|
 | the stater's own | ends when the part is stated, whatever becomes of it | its time is written into the position the statement binds, and every end gives that position back; applied, the fixed part changes too (the leg cut and entered again) |
 | the other side's | ends when the part is applied | its time is raised (2.2 (D)) and the fixed part changes; a part answered wrong, voided or lapsed gives back the position as bound, on which it stands |
-| an offered side of either | ends when the part is applied | its note binds the fixed part |
+| the stater's own offered side | ends when the part is stated, whatever becomes of it, as its ticket (review IR16-4) | its note binds the offering side's own time with the fixed part, and the stater's time is written into the position the statement binds |
+| the other side's offered side | ends when the part is applied | its note binds the fixed part and that side's time, which the apply raises |
 
 Each side's loop places its own ticket again at the levels it keeps (`DIR/exits.json`) once it reads the position after
 the part: a new fixed part is a new side in the loop's count, so this is a placement, not one of the three renewals in a
@@ -724,13 +728,15 @@ on what stays; undisputed, B liquidates what stays at 10.
 | 5 | 12.36842096 | 0 | 2.36842096 | 0.542 |
 | 2 | 14.10526306 | 0 | 4.10526306 | 0.672 |
 | 1 | 14.68421043 | 0 | 4.68421043 | 0.701 |
+| one base unit (review IR16-3) | 15.26315779 | 0 | 5.26315779 | 0.725 |
 | a lied close | | | 10 | 0.833 |
 
 The page's numbers above (2.38, 4.11, 4.69; 0.54, 0.67, 0.70) hold to the hundredth but the first, which as built is
 2.37; with no cut the liar does not net nothing but loses 0.53 KAS: its floor on the whole leg (5.79 KAS) is more than
 the lied gain (5.26), and B's liquidation at 10 leaves it nothing (the move, the liquidation's fee and the least payment
 take the floor). **A cut moves a lied withdrawal toward a lied close, never past it**: the
-most it nets is the gain at the other side's line less the liar's floor on what stays.
+most it nets is the gain at the other side's line less the liar's floor on what stays, which with one base unit left is
+a sompi: 5.26315779 KAS, break-even 0.725 (review IR16-3, stated, applied and ended at the engine).
 
 **Costs** (m, at the relay floor, `auditP1_part.rs`): a part's statement 4,987 bytes, 0.009974 KAS; its apply 2,691
 bytes, 0.005611 KAS; 0.002 KAS to each copy run: about 0.0196 KAS in all (3.5's estimate: 0.021). A statement on this
@@ -798,8 +804,8 @@ part read from the chain. Pins moved in `either_engine.rs`, `bilateral_fee.rs`, 
 
 1. **The other side's line is checked on the whole leg at the stated price, not on what stays.** A part that leaves the
    other side below its line on the whole leg is answered wrong (the stater liquidates instead), though what stays would
-   hold it. Recommended: keep; it is what holds a lied part to the gain at that line (4.68 KAS at the most here, against
-   a lied close's 10).
+   hold it. Recommended: keep; it is what holds a lied part to the gain at that line (5.26 KAS at the most here, with
+   one base unit left, break-even 0.725: review IR16-3; against a lied close's 10).
 2. **The counter margins above 2^31 units** are scaled through `k`, high by a part in 2^29 of the margin at the most, in
    the asker's favour. Recommended: keep; exact below 2^31, and a leg passes it only through a net.
 3. **A side's own part ends its own ticket even where the part does not stand** (its time is written into the position
@@ -812,3 +818,229 @@ part read from the chain. Pins moved in `either_engine.rs`, `bilateral_fee.rs`, 
    serves most).
 6. **The bond of a part** is a withdrawal's, twice the lesser margin before the cut at the rate. Recommended: keep; a
    lie is bounded by the whole leg (1 above), not by what stays.
+
+## As built, the corrections of review IR16
+
+Branch `par/ir16`, over `ab16909` (review IR16 on `b564d75`, parts on the 183 form merged with the corrections of review
+IR15). The review (docs/audit/REVIEW-IR16-parts-183.md) found two medium and four low; each is closed below. One script
+changed (`KpfBiAnswerWithdraw`), the model (`bilateral.rs`), the tool (`position withdraw`, `position exit --units`,
+`statement apply`), the loop (`bwatch.rs`, job settle) and the tests. No node was used. Where this section and the
+sections above differ, this section is the fact. Marks on numbers as at the top of this page; the book is section 3.4's
+(A long 10 at 10 against B, 10 KAS each, the maintenance 5 %, the tolerance 0.5 %, the bond rate 10 %, the dispute
+period 600 DAA, the max delay 100) unless said.
+
+### IR16-1 (medium): a side below its own line does not withdraw, nor part
+
+**The rule.** `KpfBiAnswerWithdraw` answers a withdrawal wrong where its stater stands below its own line on the whole
+leg at the prices stated: its due below the maintenance less the tolerance of its notional, rounded up, with what it
+keeps whole less what the pot (where it is A) or A's margin (where it is B) could not pay it. That is the liquidation's
+own test of that side (`KpfBiAnswerClose`), so a side the other side may liquidate does not withdraw; decision 1
+applied to the stater, the mirror of the other side's line, which the answer already held. The model the same
+(`Bilateral::below_line`, `line_at`; `take_end_right`, `take_cut`), and `position withdraw` and `position exit --units`
+refuse it before anything is signed, saying the side's due and its line.
+
+**A plain withdrawal has no such hole, and its verdicts do not change.** A withdrawal with no cut takes out a payment
+(`KpfBiState` refuses one of nothing, P1's `the_cuts_edges`), and the floor (the maintenance and the tolerance, at or
+above the line) is held to the side's due: a side below its line has its floor at its due, so any payment is wrong by
+the floor. The new test is the same verdict there. Only a part, whose amount may be nothing, needed it.
+
+**Numbers** (m, `auditIR16_part.rs`, `ir16_1_a_side_below_its_line_is_answered_wrong`). At 9.05 A's due is 0.5 KAS
+and its line 4.0725. As built its part of 9 units with nothing out was RIGHT and then held B's liquidation off (A closed
+alone for its 0.5 KAS); now the model refuses it, B's loop at the committee's 9.05 disputes its point 0, and it is
+answered WRONG at the engine (RIGHT refused); B's liquidation of A at 9.05 stands, A paid nothing, B 19.5475 KAS and the
+fee 0.4525. A plain withdrawal of 0.1 KAS by A there is WRONG, as before. The line exactly, at the engine, each side's
+part of 9 units with nothing out:
+
+| Side | At its line | RIGHT there | A sompi of price past it | WRONG there |
+|---|---|---|---|---|
+| A (long) | 9.42408377 (its due 4.2408377 KAS, its line to the sompi) | yes | 9.42408376 | yes |
+| B (short) | 10.52631578 (its due 4.7368422 KAS, its line 4.73684211) | yes | 10.52631579 | yes |
+
+**What else the review found the right statement did.** It held the liquidation off for the statement's life, and let
+a losing side end the winner's tickets with no margin to spare. Both need a side not below its line now. A side between
+its line and its floor (the dead band, 1 % of the notional at these terms) may still part with nothing out: nobody may
+liquidate it there, and a part is how it reduces its leg (the goal's fifth row). Its statement holds the position for
+its life, as any statement of a side with margin does, and ends the other side's tickets at the cost of a statement
+and its bond, once per 2,601 DAA of its time (2.2 (D), as any withdrawal of the counterparty's). The close's own rule
+(the maintenance and the tolerance) would refuse the dead band too: question 1 below.
+
+### IR16-2 (medium): the other side withdraws what the part freed, before the stater may state again
+
+**Not changed: the bond.** A part scales both counter margins, the floor of each side's bond (T29-7, T29-12), and the
+stater may take its margin down to its floor on what stays; the other side's margin stays whole. So after A's honest
+part of 9 units at 10 taking out all above its floor (9.45 KAS), A's next statement stakes 0.2 KAS, as built.
+
+**Built: said, and withdrawn.**
+
+- `position exit --units` and `position withdraw --cut` say, before signing, the other side's margin that stays, what
+  the part frees of it and the bond the stater's next false close stakes against it (`THE OTHER SIDE'S MARGIN`).
+  `statement apply` of a part says both sides' bonds against the other's margin, what the side that did not part may
+  withdraw, and by when (the stater's time).
+- The loop keeps each part of the counterparty's it sees stated on a watched position (its state's `parts`). Once the
+  position it writes is in the folder, the side's own loop, job settle (on by default where the loop holds the keys),
+  withdraws what the part freed of the side's margin (`Bilateral::part_freed`: the margin less its share of what
+  stays, `ceil(m (n - u) / n)`, so that the side keeps the margin it had a unit), no more than what is above its floor
+  there, at its feed's newest grid reading moved against it by the spread (as a liquidation's), held to `--bond-max`.
+  A loop without the job or the key (a delegate) says it as an alarm, with the amount and the time.
+- **The window.** The part's statement writes the stater's time `t0 + 2,601`; the other side's time is raised to `t0`
+  and 2 (its parity kept). The part is applied from `t0 + 600`; the withdrawal is stated at the next grid time after the
+  loop reads the position, and while it stands nobody else states on the position. In the book: the part at 6,500,
+  applied from 7,100, B's withdrawal at 7,200, A's own time 9,101 (its grid time 9,200): about 2,000 DAA, 200 s, from
+  the apply to land it.
+
+**Why what the part freed, and not all above the floor** (the review's words). A part does not change the ratio of the
+other side's margin to the leg; withdrawing what it freed brings back the ratio of before the part, so the break-even of
+the stater's next false close is no higher than before it, or than after a plain withdrawal of the stater's (each bond
+and each take scale with the leg). All above the floor would bring it lower still but leave the side 1 % of the
+notional above its line (5.5 % against 4.5 %), for the counterparty's liquidation, by an act the side did not choose.
+Question 2 below.
+
+**Numbers** (m, `ir16_2_the_other_side_withdraws_what_the_part_freed`, every step at the engine):
+
+| A's next false close (at 20), taking B's margin | A's margin | B's margin | Bond | Break-even |
+|---|---|---|---|---|
+| on the position as matched | 10 | 10 | 2 KAS | 0.833 |
+| after a plain withdrawal of all above A's floor at 10 | 5.5 | 10 | 1.1 KAS | 0.901 |
+| after A's part of 9 units, as built | 0.55 | 10 | 0.2 KAS | 0.980 |
+| after the part and B's withdrawal of what it freed (9 KAS) | 0.55 | 1 | 0.2 KAS | **0.833** |
+
+At the command line (m, `parts_cli.rs`, `a_part_of_side_b_and_what_it_freed_of_a`; 20 KAS each): B's part of 4 at 9.8
+takes out 18.766 KAS; A's 18 KAS stay and B's next false close stakes 0.6468 KAS; A's own loop withdraws 7.2 KAS at
+9.78824 (the reading of 9.8 moved against A by 12 basis points) at 31,700, B's time being 33,601.
+
+**The bond floored by the other side's margin: weighed, not built.** In `KpfBiState` it is cheap: the lesser margin
+replaced by the other side's, 3,147 → 3,096 bytes (m, compiled). It would give every statement a break-even of 0.833
+against the other side's whole margin, after a part or a net alike. Not built, because it changes the rule the bond is
+built on (review T29: what a side adds to its own margin moves no bond, so that neither side is asked more than twice
+the rate of its own margin to state or to dispute): the other side could raise the stater's bond at will by an addition
+(B adds 90 KAS to its 10; A's close, withdrawal or liquidation of B then stakes 20 KAS where it staked 2), holding off a
+side's own close and liquidation, and it moves every statement's bond and every pin of them, not only after a part.
+Review T32-5's lasting answer, step 4's bond (a share of what a statement pays its stater beyond its margin), serves
+nets and parts alike: question 3 below.
+
+### IR16-3 (low): the most a lied part nets
+
+The page's numbers are corrected in place (section 0, 3.4, P1's table and its decision 1): a lied part that leaves one
+base unit nets 5.26315779 KAS, the gain at B's line less a sompi (break-even 0.725), not 4.68; never past a lied close's
+10 (0.833). The whole table is now run at the engine (m, `ir16_3_the_lied_part_table_at_the_engine_to_one_base_unit`):
+each row's part stated and applied, what stays liquidated by B at the truth, what A is paid read from the transactions.
+
+| Left | A takes out | Back | Net | Break-even |
+|---|---|---|---|---|
+| 5 units | 12.36842096 | 0 | 2.36842096 | 0.542 |
+| 2 units | 14.10526306 | 0 | 4.10526306 | 0.672 |
+| 1 unit | 14.68421043 | 0 | 4.68421043 | 0.701 |
+| 1 base unit | 15.26315779 | 0 | 5.26315779 | 0.725 |
+
+### IR16-4 (low): which offered side ends when
+
+The ticket table of "As built, parts on the 183 form (P1)" and 3.6 are corrected in place: the stater's own offered side
+ends when the part is stated, whatever becomes of it, as its ticket does (its note binds the offering side's own time,
+which the statement writes into the position it binds); the other side's when the part is applied. The tool's
+`TICKETS` line says the same.
+
+### IR16-5 (low): the default amount below the least payment
+
+With no `--amount` (all above the floor on what stays, or that less `--leave`), where that is above nothing and below
+0.1 KAS, `position exit --units` and `position withdraw --cut` take nothing out and say so, where they were refused (m,
+`parts_cli.rs`: A cuts 1 of 10 at 8.455, 20 KAS each, its due 4.55 KAS and its floor on 9 units 4.5: 0.05 KAS is no
+payment; the part with nothing out is stated). `--amount` below the least and above nothing is still refused. The
+review's own book (4 of 10 at 9.31) is now refused for IR16-1: A stands below its line there (its due 3.1, its line
+4.1895); in the model the case is A's 1 of 10 at 9.47 (all above its floor 0.01235 KAS), m,
+`ir16_5_below_the_least_the_part_takes_nothing_out`.
+
+### IR16-6 (low): the tests
+
+| Asked | Done |
+|---|---|
+| a part of side B | `ir16_checked_a_part_by_side_b_at_its_floor` (engine, kept); `parts_cli.rs`, `a_part_of_side_b_and_what_it_freed_of_a` (the tool, its apply, the other side's loop) |
+| a part of a side below its line | `ir16_1_a_side_below_its_line_is_answered_wrong` (engine: the review's book and each side's line to the sompi); `parts_cli.rs`, `the_refusals` (the tool refuses it by either command, and a plain withdrawal) |
+| the bond after a part | `ir16_2_the_other_side_withdraws_what_the_part_freed` (engine) |
+| the loop sending a dispute | `the_loop_applies_a_part_and_disputes_a_lied_one`: the disputed statement it sends is written, point 2 of the lied part |
+| the lied-part table at the engine to one base unit | `ir16_3_the_lied_part_table_at_the_engine_to_one_base_unit` |
+| a fee leg refused at the engine | `ir16_6_a_part_of_a_fee_leg_is_refused_by_kpf_bi_state`: a position of one fee leg from `bilateral_match_fee`; the cut said with the form of 201 bytes refused by `KpfBiState`, its plain withdrawal taken |
+| the stacks pinned exactly | `sizes_and_stacks_p1` and `ir16_sizes_and_stacks`, `assert_eq` |
+
+### Bytes and stacks
+
+| Script | Bytes before → after | The review's estimate | Deepest stack before → after (of 244; budget 230) |
+|---|---|---|---|
+| `KpfBiAnswerWithdraw` | 2,820 → 2,894 (+74) | +40 | 120 → 121 |
+| `KpfBiState` | 3,147 (unchanged) | | 122 (unchanged) |
+| `KpfStmtApply` | 1,579 (unchanged) | | 71 |
+
+The first writing, the stater's test in an `if` of its own beside the other side's, was 2,953: a variable reassigned
+inside an `if` costs the bindings above it, and `ok` is deep; the two tests share one `if` now. Of the +74, 35 are the
+clamp of what the stater keeps whole, which no live leg uses (no option leg is written on the live forms); kept so that
+the test is exactly the liquidation's. An answer of a withdrawal's end is 74 bytes longer, 0.000148 KAS at the relay
+floor; a statement does not change.
+
+### The pins
+
+`either_engine.rs`, from the fresh compile (`cargo run -p kpf-artifacts -- check`: pinned artifacts match a fresh
+compile):
+
+| Pin | Old | New |
+|---|---|---|
+| the 183 manifest | 89f8928b | d159e22c |
+| the live library's first 29 | 6cc2d2f4 | 3bc45c9c |
+| all 59 | f64dab83 | b1a45cb2 |
+| its genesis's id | 0ae77c5f | dbae7d20 |
+| its registry's id | 69bd4b49 | b15f41dc |
+| the library written before: its first 94 | 345d8b6e | a73f26a5 |
+| all 124 | fc4e643e | dcbabd08 |
+| its genesis's id | 7f9088bc | a061aee8 |
+| its registry's id | 40d6f3d3 | b308a912 |
+| `KpfBiAnswerWithdraw`'s size among the fourteen and step 2's five (`bilateral_fee.rs`, `bilateral_legs.rs`, `bilateral_step2.rs`) | 2,820 | 2,894 |
+| the deepest stacks (`auditP1_part.rs`, `auditIR16_part.rs`; bounded by 230 before, now `assert_eq`) | | `KpfBiState` 122, `KpfBiAnswerWithdraw` 121, `KpfStmtApply` 71 |
+
+Unchanged: the 249 manifest (`e8e6fec5`), the default library's (`a240b3ef`), the 171 family's (`c13cce4d`), and a late
+round's fees (`bilateral_step2.rs`: `KpfBiState`, which a statement carries, did not change). **The genesis** does not
+move in size or mass (an output holds a script's hash): 71 outputs, 6,356 bytes, 254,523 grams of a block's 500,000 at
+the fixtures' 11 KAS a copy, 399,981 at the tool's least copy, which stays 7 KAS; the library written before, 12,011
+bytes and 490,874 grams.
+
+### Tests
+
+- `crates/kpf-protocol/tests/auditIR16_part.rs`, 8 tests (it had 6, four AS BUILT and two Checked): the four AS BUILT
+  turned into tests of the corrected behaviour (`ir16_1_a_side_below_its_line_is_answered_wrong`,
+  `ir16_2_the_other_side_withdraws_what_the_part_freed`, `ir16_3_the_lied_part_table_at_the_engine_to_one_base_unit`,
+  `ir16_5_below_the_least_the_part_takes_nothing_out`), `ir16_6_a_part_of_a_fee_leg_is_refused_by_kpf_bi_state` and
+  `ir16_sizes_and_stacks` new, the two Checked kept. 8 passed:
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR16_part`.
+- `crates/kpf-protocol/tests/auditP1_part.rs`: `sizes_and_stacks_p1` pins the stacks exactly. 9 passed:
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditP1_part`.
+- `crates/kpf-cli/tests/parts_cli.rs`, 5 tests (it had 4): the told lines (IR16-2, IR16-4) and the default amount below
+  the least (IR16-5) in `a_part_by_position_withdraw_and_position_exit`; a side below its line refused by either command
+  and a plain withdrawal (IR16-1) in `the_refusals`; the loop's dispute sent in
+  `the_loop_applies_a_part_and_disputes_a_lied_one`; `a_part_of_side_b_and_what_it_freed_of_a` new. 5 passed:
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test parts_cli`.
+- Pins moved in `either_engine.rs` (29 passed), `bilateral_step2.rs` (35), `bilateral_fee.rs` (7) and `bilateral_legs.rs`
+  (36).
+- Every default test binary of the two crates, one at a time, each crate's library and each of its tests as
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p <crate> --test <name>`: `kpf-protocol` 84 binaries, 767 tests; `kpf-cli`
+  39 binaries, 241 tests; all passed (1,008 tests).
+
+### For P2
+
+A part on the 249 form (`KpfBiAnswerWithdrawBehind`, not built) carries the stater's line as here: its floor is held
+to the due as this answer's was (`if (floor > due)`), so a part with nothing taken out by a side in the position below
+its line would be right there too. A mark with no cut is not this case: it takes nothing out only where the side won
+at least the least a settle takes, and it moves no exposure. The bond after a part, and the other side's withdrawal of
+what the part freed where that side is in the position, carry over the same way.
+
+### What the founder decides (each with the recommendation taken here)
+
+1. **The stater's line, or the close's rule.** A part is answered wrong where its stater is below its maintenance less
+   the tolerance (the line, as built), not where it is below the maintenance and the tolerance (the rule a close alone
+   is held to). Recommended: the line. Between the two nobody may liquidate the side, and a part is how it reduces its
+   leg; what the dead band keeps is that its statement holds the position for its life and ends the other side's
+   tickets once per 2,601 DAA of its time, as any statement does. The close's rule would cost about the same bytes (e).
+2. **What the other side's loop withdraws after a part: what the part freed** (its margin a unit kept), not all above
+   its floor (the review's words). Recommended: what the part freed; it brings the break-even back to what it was
+   before the part, and leaves the side's own cushion where it put it. The rest is the side's to withdraw by hand.
+3. **The bond floored by the other side's margin is not built** (3,096 bytes, cheaper than as built, but an addition
+   of one side's would raise the other's bond at will). Recommended: not built; review T32-5's step 4 bond is the
+   lasting answer for nets and parts alike.
+4. **The withdrawal rides on the job settle**, on by default for the participant's own loop and never a delegate's (it
+   is a statement of the side's own key). Recommended: keep; a delegate alarms with the amount and the time.
