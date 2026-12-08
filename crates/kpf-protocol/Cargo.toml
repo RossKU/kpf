@@ -580,5 +580,9 @@ name = "auditM2_fee_mark"
 path = "tests/auditM2_fee_mark.rs"
 
 [[test]]
+name = "auditP1_part"
+path = "tests/auditP1_part.rs"
+
+[[test]]
 name = "auditIR15_fee_mark"
 path = "tests/auditIR15_fee_mark.rs"

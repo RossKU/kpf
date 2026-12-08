@@ -4,7 +4,9 @@ pragma silverscript ^0.1.0;
 // (kind 2), a liquidation (kind 3) or a close (kind 4). The stater says what
 // the position becomes and why. Of a withdrawal, the outputs are held to what
 // its end computes from its last row, so that a withdrawal nobody disputes
-// writes no other state. Nothing else stated is computed here. A key's own
+// writes no other state. A withdrawal may cut the position's one leg by u of
+// its n units, 1 to n - 1: a part (docs/DESIGN-PORTS-LIVE.md, 3.3). Nothing
+// else stated is computed here. A key's own
 // time is written into the position the statement binds, so it stays whatever
 // becomes of the statement. A point of it is disputed (KpfStmtDisputePoint) and
 // answered, it is applied (KpfStmtApply), or it is voided as late
@@ -33,7 +35,9 @@ pragma silverscript ^0.1.0;
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a bilateral position, its moving part of 183 bytes. `form` is its
-// terms and the root of its legs, 122 bytes. Layouts: docs/spec/forms.md.
+// terms and the root of its legs, 122 bytes; or its terms and its one leg,
+// 201 bytes, whose chain is the root (a part shows its leg so).
+// Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
 // Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10.
 // Rationale: docs/spec/scripts/KpfBiState.md.
@@ -85,6 +89,12 @@ contract KpfBiState(int init_version) {
     // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // 32 zero bytes: what a chain of legs folds from.
+    function z32() : byte[] {
+        byte[] z = byte[](0 as byte[8]);
+        return z + z + z + z;
     }
 
     // The number of 8 bytes at `at` in b.
@@ -164,9 +174,15 @@ contract KpfBiState(int init_version) {
         require(kind <= 4);
 
         // The form. The position is shown by its terms and the root of its
-        // legs, which close its fixed part.
-        require(form.length == 122);
-        require(blake2b(form.slice(0, 90) + byte[](0x20) + form.slice(90, 122)) == fixed);
+        // legs, which close its fixed part; or by its terms and its one leg,
+        // whose chain from 32 zero bytes is the root.
+        int fl = form.length;
+        byte[] root = form.slice(90, fl);
+        if (fl != 122) {
+            require(fl == 201);
+            root = byte[](blake2b(z32() + root));
+        }
+        require(blake2b(form.slice(0, 90) + byte[](0x20) + root) == fixed);
 
         // The time. The statement's time t0 is not below zero, and it is below
         // LOCK_TIME_THRESHOLD. It is a time of the price grid. It has come:
@@ -261,11 +277,6 @@ contract KpfBiState(int init_version) {
             nn = 1;
         }
 
-        // A withdrawal of something. The amount withdrawn is a payment.
-        if (kind == 2) {
-            require(int(byte[8](said.slice(8, 16))) >= PAY_MIN);
-        }
-
         // The outputs. `outs` is one to four entries of 41 bytes.
         require(outs.length >= 41);
         require(outs.length <= 164);
@@ -321,8 +332,15 @@ contract KpfBiState(int init_version) {
         // parity kept, and 2 more, so that a side's time only rises and an
         // exit note of the other side that this ends never fits again
         // (docs/DESIGN-EXIT-ONE.md, 2.2 (D)). The second is the amount to the
-        // stater. A withdrawal names no leg. A liquidation's and a close's
-        // first entry is a payment, as the position ends.
+        // stater, a payment. A withdrawal names no leg. A liquidation's and a
+        // close's first entry is a payment, as the position ends.
+        //
+        // A part (docs/DESIGN-PORTS-LIVE.md, 3.3). Where B's units of `said`
+        // (108..116) are u, not nothing, the withdrawal cuts the one leg the
+        // form shows by u of its n units, 1 to n - 1: the leg goes on with n - u
+        // units at the price of the last row, each counter margin is scaled to
+        // (n - u) / n rounded up, and the amount may be nothing, the position
+        // then the one entry.
         if (kind == 2) {
             int oAt = ATIME_AT + BTIME_AT - timeAt;
             int ot = iAt(mv, oAt);
@@ -343,7 +361,37 @@ contract KpfBiState(int init_version) {
             }
             require(am >= 0);
             require(bm >= 0);
-            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + after.slice(0, 67) + byte[](am as byte[8]) + byte[](0x08) + byte[](bm as byte[8]) + after.slice(84, 183))) + byte[]((held - amount) as byte[8]) + byte[](0x01) + byte[](stater) + byte[](amount as byte[8]));
+            // The amount is a payment, the second entry (each entry pays at
+            // least PAY_MIN), or of a part nothing, and no entry is written.
+            int u = iAt(said, 108);
+            int pl = 41;
+            if (amount == 0) {
+                require(u != 0);
+                pl = 0;
+            }
+            byte[] h = row.slice(80, 112);
+            int ca = iAt(mv, AKEEP_AT);
+            int cb = iAt(mv, BKEEP_AT);
+            if (u != 0) {
+                // The leg is form[90..201]: its size at 175, its direction and
+                // the push of its entry at 183..193. The cut leg's chain is the
+                // position's second chain after the part.
+                require(fl == 201);
+                int n = iAt(form, 175);
+                require(u > 0);
+                require(u < n);
+                // The counter margins. Above 2^31 units, n and n - u are first
+                // divided by k, n down and n - u up (no more than n), so that a
+                // margin scaled is never below (n - u) / n of it, nor above it.
+                int k = n / 2147483648 + 1;
+                int nk = n / k;
+                int mk = (n - u + k - 1) / k;
+                if (mk > nk) { mk = nk; }
+                h = byte[](blake2b(z32() + form.slice(90, 175) + byte[]((n - u) as byte[8]) + form.slice(183, 193) + row.slice(0, 8)));
+                ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
+                cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
+            }
+            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + h)) + after.slice(0, 67) + byte[](am as byte[8]) + byte[](0x08) + byte[](bm as byte[8]) + after.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 183))) + byte[]((held - amount) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl));
         } else {
             require(outs.slice(0, 1) == byte[](0x01));
         }
