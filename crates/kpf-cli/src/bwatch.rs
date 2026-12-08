@@ -3287,11 +3287,43 @@ fn ask_judged(w: &Watch, en: &Entry, pos: &crate::exit_cmds::Pos, me: i64, v: &V
     let x = pos.x();
     let key = x.key_of(me).ok_or("a side")?;
     let part: kpf_protocol::oracle_build::OPartial = serde_json::from_value(v["partial"].clone()).map_err(|e| format!("not read: {e}"))?;
-    if part.open.iter().any(|(_, k)| *k != key) || part.open_sigs.iter().any(|(_, _, k)| *k != key) || (part.open.is_empty() && part.open_sigs.is_empty()) {
-        return Err("it waits for another key's signature than yours, or for none".into());
+    // (What the participant's key signs is bounded before anything is judged: `key sign` signs every open plain input
+    // and every open signature of its key over the whole transaction. A close by both is funded by the user alone, so
+    // the participant signs no coin; its key signs inside one copy of the close's script, which spends this position
+    // and nothing else of the registry. Anything else could pay the participant out of its own coins, or close another
+    // of its positions with the user, its payouts counted against this one's due.)
+    if !part.open.is_empty() {
+        return Err("it asks your key to sign a plain coin: a close by both is funded by the user alone, and your key signs no coin of yours in it".into());
     }
-    if !part.tx.inputs.iter().any(|i| i.previous_outpoint == en.l.f.op) {
+    if part.tx.inputs.len() != part.entries.len() {
+        return Err("its inputs and their entries do not match".into());
+    }
+    let user = x.key_of(3 - me).ok_or("a side")?;
+    let script = match pos {
+        Pos::Two(_) => "KpfBiCloseBoth",
+        Pos::Either(p) => p.named("KpfBiCloseBothBehind"),
+    };
+    let script_spk = tb::bilateral_script_spk(script).map_err(|e| e.to_string())?;
+    let (mut at_position, mut copies) = (vec![], vec![]);
+    for (i, (inp, en_i)) in part.tx.inputs.iter().zip(&part.entries).enumerate() {
+        if inp.previous_outpoint == en.l.f.op {
+            at_position.push(i);
+        } else if en_i.script_public_key == script_spk && en_i.covenant_id.map(|c| c.as_bytes()) == Some(en.l.lib) {
+            copies.push(i);
+        } else if kpf_protocol::tx::p2pk_key(&en_i.script_public_key) == Some(user) && en_i.covenant_id.is_none() {
+            // (The user's coins: its funding.)
+        } else {
+            return Err(format!("its input {i} is neither this position, a copy of {script}, nor a coin of the user's: a close by both spends nothing else"));
+        }
+    }
+    if at_position.is_empty() {
         return Err("it spends the position as it stood before, not as it stands now (dead)".into());
+    }
+    if copies.len() != 1 {
+        return Err(format!("it spends {} copies of {script}: a close by both of one position runs one", copies.len()));
+    }
+    if part.open_sigs.is_empty() || part.open_sigs.iter().any(|(i, _, k)| *i != copies[0] || *k != key) {
+        return Err(format!("it waits for a signature other than your key's inside its one copy of {script}"));
     }
     let mut prices = vec![];
     let mut t0 = i64::MAX;

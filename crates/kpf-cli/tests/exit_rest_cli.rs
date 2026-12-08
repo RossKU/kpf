@@ -6,6 +6,8 @@
 //!   partly signed goes on chain in the payload of its carrier, which a rebuild makes spend the previous partial's coin;
 //!   B's loop (job close-both) signs the latest at its own reading within `--pay-bps`, says the earlier one dead, and
 //!   refuses one below its terms.
+//! - `a_partial_that_asks_more_of_the_participants_key_is_refused`: a partial that puts a coin of B's among its inputs,
+//!   or that closes a second position of B's with the first, is refused and nothing is signed.
 //! - `the_counterpartys_loop_never_signs_where_a_reserve_owes_a_gain` (`KpfBiCloseBothBehind` 7-12): on the 249 form, B
 //!   behind its reserve signs at a reading where nothing is owed by a reserve, and refuses at one where its reserve owes.
 //! - `a_sides_time_past_the_present_is_a_lock` (review IR12-1, point 3): `show` and the loop's alarms report a side's time
@@ -25,9 +27,15 @@ use std::process::Command;
 use std::rc::Rc;
 use std::time::Duration;
 
-use kaspa_consensus_core::tx::Transaction;
+use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
+use kaspa_consensus_core::Hash;
+use kpf_cli::files::ObjFile;
 use kpf_cli::node::{load_reset, set_test_wire, Wire};
-use kpf_protocol::bilateral::BilateralObj;
+use kpf_protocol::bilateral::{Bilateral, BilateralObj};
+use kpf_protocol::bilateral_build as tb;
+use kpf_protocol::oracle_build::{OLive, OPartial};
+use kpf_protocol::thin_build::{self as thb, Payer};
+use kpf_protocol::tx::{KeyUtxo, MIN_FEE_RATE};
 use kpf_protocol::exit::{AskNote, ExitNote};
 use kpf_protocol::network::{spk_address, Network};
 use serde_json::{json, Value};
@@ -162,6 +170,97 @@ fn the_counterpartys_loop_signs_the_latest_partial_within_its_terms() {
     // A delegate holds no key of B's: the job is not its.
     let (ok, _, err) = h.run(&["executor", "run", "--dir", &wb, "--watch-for", &b, "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &wb, "--feed-log", &at_10_1, "--jobs", "close-both"]);
     assert!(!ok && err.contains("signs a close by both"), "{err}");
+}
+
+/// The job close-both bounds what the participant's key signs (the coordinator's finding on the first build). (a) A's
+/// partial puts a coin of B's among its inputs, left to B's key, and sends it to A's change while it pays B its due and
+/// the terms out of the position: refused, nothing signed. (b) A's two honest partials, of two positions between A and B,
+/// spliced into one transaction whose payouts to B sum both: refused, nothing signed.
+#[test]
+fn a_partial_that_asks_more_of_the_participants_key_is_refused() {
+    let mut h = H::new("rest-both-more");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12, &[]);
+    let (ps, _) = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let both = h.obj(&lib.dir, "script-KpfBiCloseBoth", 30_050);
+    let BilateralObj::Position(x) = obj_of(&ps[0]) else { panic!("a position") };
+    let lib_id = kpf_protocol::error::hex32(read(&ps[0])["library"].as_str().unwrap()).unwrap();
+    let live_of = |f: &str| {
+        let o = ObjFile::load(f).unwrap();
+        (o.amount, Some(o.covenant_id), o.op, o.daa.unwrap_or(0))
+    };
+    let (value, id, op, daa) = live_of(&ps[0]);
+    let pos = OLive { s: x.clone(), value, id, op, daa };
+    let (value, id, op, daa) = live_of(&both);
+    let script = OLive { s: "KpfBiCloseBoth", value, id, op, daa };
+    let coin = |key: [u8; 32], n: u8, kas: u64| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: Hash::from_bytes([n; 32]), index: 0 }, amount: kas * KAS, daa: 30_000, key };
+    let wb = h.p("loop-b");
+    std::fs::create_dir_all(&wb).unwrap();
+    into(&wb, &ps[0], 30_600);
+    into(&wb, &ps[1], 30_600);
+    let partial_file = |name: &str, part: &OPartial, coin: &KeyUtxo| {
+        let v = json!({"format": "kpf-two-partial/1", "title": "position exit --ask-counterparty", "network": "testnet-10", "library": kpf_protocol::error::to_hex(&lib_id), "partial": serde_json::to_value(part).unwrap(), "states": [kpf_protocol::error::to_hex(&BilateralObj::Position(x.clone()).encode())], "coin": {"txid": coin.outpoint.transaction_id.to_string(), "index": coin.outpoint.index}, "carrier_spends": [], "position": kpf_protocol::error::to_hex(&x.hash()), "counterparty": kpf_protocol::error::to_hex(&x.b_key)});
+        let f = format!("{wb}/exit-ask-{name}.json");
+        std::fs::write(&f, serde_json::to_string_pretty(&v).unwrap()).unwrap();
+        f
+    };
+    let coins = h.funding_at(1_000, 30_000);
+    let at_10_1 = feed(&h, &market, "feed-10-1.log", 31_100, 10.1);
+    let run = |h: &H, feed_arg: &str| h.ok(&["executor", "run", "--dir", &wb, "--keys", &b, "--key", &b, "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &wb, "--feed-log", feed_arg, "--jobs", "close-both"]);
+    // (a) B's coin of 100 KAS among the inputs, left to B's key, its coins to A's change; B paid 19.0505 KAS, its due at
+    // 10.1 and the terms, out of the position.
+    let funds = vec![coin(x.a_key, 0xa1, 1), coin(x.b_key, 0xb1, 100)];
+    let keys = kpf_cli::keys::keyset(&[a.as_str()]).unwrap();
+    let to_b = 1_905_050_000;
+    let (part, _) = thb::sign_apart(
+        &|f| {
+            let sw = OLive { s: Bilateral { a_key: f(pos.s.a_key), b_key: f(pos.s.b_key), ..pos.s.clone() }, ..pos.clone() };
+            tb::bilateral_close_both(&lib_id, &sw, &script, x.pot() - to_b, to_b, Payer { funds: &thb::swap_funds(&funds, f), change_to: f(x.a_key), rate: MIN_FEE_RATE })
+        },
+        &keys,
+    )
+    .unwrap();
+    assert!(part.open.iter().any(|(_, k)| *k == x.b_key), "B's coin is left to B's key");
+    let fa = partial_file("coin", &part, &funds[0]);
+    let out = run(&h, &at_10_1);
+    assert!(out.lines().any(|l| l.contains(&name_of(&fa)) && l.contains("is NOT signed: it asks your key to sign a plain coin")) && !out.contains("== key sign"), "{out}");
+    std::fs::remove_file(&fa).unwrap();
+    // (b) Two honest partials of A's, of the two positions, at 10.2 (B paid 18.051 and 18.2459 KAS), spliced into one.
+    let mut parts = vec![];
+    for (k, pf) in ps.iter().enumerate() {
+        let od = h.p(&format!("asks{k}"));
+        let fund = h.funding_at(1_000, 0);
+        h.ok(&["position", "exit", "--position", pf, "--side", "a", "--ask-counterparty", "--price", "10.2", "--script", &both, "--funder", &a, "--funding", &fund, "--out-dir", &od]);
+        let part: OPartial = serde_json::from_value(read(&partial_in(&od))["partial"].clone()).unwrap();
+        parts.push(part);
+    }
+    let (p, q) = (&parts[0], &parts[1]);
+    let n = p.tx.inputs.len();
+    let mut tx = p.tx.clone();
+    tx.inputs.extend(q.tx.inputs.iter().cloned());
+    tx.outputs.extend(q.tx.outputs.iter().cloned());
+    tx.finalize();
+    let spliced = OPartial {
+        tx,
+        entries: [p.entries.clone(), q.entries.clone()].concat(),
+        open: vec![],
+        input_labels: [p.input_labels.clone(), q.input_labels.clone()].concat(),
+        output_labels: [p.output_labels.clone(), q.output_labels.clone()].concat(),
+        created: vec![],
+        open_sigs: [p.open_sigs.clone(), q.open_sigs.iter().map(|(i, at, k)| (i + n, *at, *k)).collect()].concat(),
+    };
+    let paid: u64 = spliced.tx.outputs.iter().filter(|o| kpf_protocol::tx::p2pk_key(&o.script_public_key) == Some(x.b_key)).map(|o| o.value).sum();
+    assert!(paid > 3_600_000_000, "the payouts to B of both positions, against one position's due of 19 KAS: {paid}");
+    let fb = partial_file("two", &spliced, &funds[0]);
+    let out = run(&h, &at_10_1);
+    assert!(out.lines().any(|l| l.contains(&name_of(&fb)) && l.contains("is NOT signed: its input") && l.contains("is neither this position, a copy of KpfBiCloseBoth, nor a coin of the user's")) && !out.contains("== key sign"), "{out}");
+    // (The honest partial of the first position alone is still signed, at B's reading of 10.2: its due 18 KAS and
+    // 0.051 more.)
+    let fc = partial_file("one", p, &funds[0]);
+    std::fs::remove_file(&fb).unwrap();
+    let out = run(&h, &feed(&h, &market, "feed-10-2.log", 31_100, 10.2));
+    assert!(out.lines().any(|l| l.contains(&name_of(&fc)) && l.contains("signed last")) && out.contains("== key sign"), "{out}");
 }
 
 /// On the 249 form, B behind its reserve: A's partial at 10 (no reserve owes) signed by B's loop at its reading of 10;

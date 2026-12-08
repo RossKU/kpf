@@ -998,13 +998,22 @@ other side's is not. It takes the partials of that position from the folder, mat
 
 1. **The latest alone** (IR12-7). A partial whose coin another partial's carrier spent is dead: it is said so and
    moved to the folder's `spent/`. The live one is judged.
-2. **Its terms.** The partial must spend the position as the folder holds it now, and wait for no signature but the
+2. **What the participant's key signs is bounded first** (found by the coordinator in the first build). `key sign`
+   signs every input left to its key and every signature of its key that a script waits for, over the whole
+   transaction. So the job refuses a partial that:
+   - leaves any plain coin to a key (a close by both is funded by the user alone: it could otherwise take a coin of
+     the participant's);
+   - spends anything but this position, one copy of its close's script (`KpfBiCloseBoth`, or the 249 form's
+     `KpfBiCloseBothBehind` or `KpfBiCloseBothLegsBehind`) and the user's coins (it could otherwise close a second
+     position of the participant's, its payouts counted against this one's due);
+   - waits for a signature of the participant's anywhere but in that one copy.
+3. **Its terms.** The partial must spend the position as the folder holds it now, and wait for no signature but the
    participant's. The loop's newest reading of each leg's market must be within the max delay. The partial must pay the
    participant at least its due at that reading and `--pay-bps` of the notional more (5 basis points unless said).
-3. **Never where a reserve owes a gain** (`KpfBiCloseBothBehind` 7-12). On the 249 form, a partial is refused where, at
+4. **Never where a reserve owes a gain** (`KpfBiCloseBothBehind` 7-12). On the 249 form, a partial is refused where, at
    the loop's reading, a reserve would owe a gain. For a side behind its reserve, what the close's note brings that
    reserve counts as its payout.
-4. **Landed by `key sign`.** The whole transaction runs in the engine before anything is sent. With a node, its inputs
+5. **Landed by `key sign`.** The whole transaction runs in the engine before anything is sent. With a node, its inputs
    are looked up there, so a partial whose coin or position is gone is refused there too.
 
 ### A side's time as a lock (IR12-1, point 3)
@@ -1061,7 +1070,7 @@ once.
 
 ### Tests
 
-- **At the command line,** `crates/kpf-cli/tests/exit_rest_cli.rs` (5 tests):
+- **At the command line,** `crates/kpf-cli/tests/exit_rest_cli.rs` (6 tests):
   - **The latest partial within the terms (183).**
     - A's partial is carried in its carrier's payload and read back whole.
     - A's rebuild's carrier spends the first partial's coin, and the rebuild is funded by the coin the first carrier
@@ -1070,6 +1079,10 @@ once.
       due of 19 and 5 basis points of 101 KAS.
     - It refuses the same partial with `--pay-bps 6`, and at its reading of 10.05, where its due is 19.5.
     - A delegate's loop refuses the job.
+  - **What the participant's key signs.** A partial with a coin of B's among its inputs (paying B its due and the
+    terms out of the position, B's coin to A's change) is refused, nothing signed. So is one that splices A's two
+    honest partials of two positions into one transaction, paying B 36.30 KAS in all against one position's due of 19.
+    The honest partial alone is still signed.
   - **Never where a reserve owes a gain (249).** B, behind its reserve, signs A's partial at its reading of 10 and
     refuses it at 12.
   - **The lock.** A side's time written 71,601 DAA past the present is said by `show --daa` and by the loop's alarm,
@@ -1090,12 +1103,13 @@ once.
   - `auditIR14_cli.rs`, `ir14_6_the_creator_is_told_and_the_loop_alarms`: it runs with `--no-copies`.
   - The library helpers of `bilateral_cli.rs`, `bilateral2_cli.rs` and `either_cli.rs`: `library create` writes five
     transactions (the genesis, the registry and the three copies), not two.
-- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test exit_rest_cli`: 5 passed;
+- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test exit_rest_cli`: 6 passed;
   `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test exit_cli`: 7 passed;
   `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR14_cli`: 6 passed.
 - **The default run:** 1,135 passed, 0 failed (143 binaries). The first run found 13, all in the library helpers of
   `bilateral_cli`, `bilateral2_cli` and `either_cli`, which counted two transactions. They were mended, and those three
-  binaries were run again: 14 passed.
+  binaries were run again: 14 passed. With the bound on what the participant's key signs (one test more), these were
+  run again: `exit_rest_cli` 6, `exit_cli` 7 and `auditIR14_cli` 6 passed, and the tool's unit tests 75.
 
 ### What is still not built
 
