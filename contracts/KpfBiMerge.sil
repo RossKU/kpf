@@ -25,8 +25,8 @@ pragma silverscript ^0.1.0;
 // Where the second position's keys stand the other way round, it is read
 // turned: its sides swapped and each leg's direction turned. The one position
 // has the first's keys and periods, the first's legs and then the second's,
-// each margin and each counter margin summed, no price promised, the counts
-// summed and the mark, and the later of each side's time, odd where either was.
+// each margin and each counter margin summed, a birth of the two births, the
+// counts summed and the mark, and each side's later time, odd where either was.
 // Nothing is done on it at will for two max delays after either position
 // landed.
 // Reads: two bilateral positions, their moving parts of 183 bytes.
@@ -252,10 +252,14 @@ contract KpfBiMerge(int init_version) {
 
         // The one position. It is the output of the id at the first's object:
         // the first's keys, the sums, the position cooldown, the first's
-        // periods, no price promised, the count and the mark, and each side's
+        // periods, the birth, the count and the mark, and each side's
         // later time. It holds at least what both held.
+        // The birth. The one position's two numbers at 139 and 148 are the
+        // first 16 bytes of the hash of the two births: a fresh birth, which
+        // no ticket or offer of either position fits.
+        byte[] bh = byte[](blake2b(m1.slice(138, 156) + m2.slice(138, 156)));
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + MARK * mk) + i9(later(ta, ua)) + i9(later(tbs, ub)))) + r1.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + byte[](0x08) + bh.slice(0, 8) + byte[](0x08) + bh.slice(8, 16) + i9(n1 + n2 + MARK * mk) + i9(later(ta, ua)) + i9(later(tbs, ub)))) + r1.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value);
 
         // The copy goes on.

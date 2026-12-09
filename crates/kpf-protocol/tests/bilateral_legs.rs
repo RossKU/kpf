@@ -356,7 +356,7 @@ fn merge_two() {
         assert_eq!(one.legs, [a1.legs.clone(), o.legs.clone()].concat());
         assert_eq!((one.a_margin, one.b_margin), (a1.a_margin + o.a_margin, a1.b_margin + o.b_margin), "the margins summed");
         assert_eq!((one.a_counter_margin, one.b_counter_margin), (a1.a_counter_margin + o.a_counter_margin, a1.b_counter_margin + o.b_counter_margin), "the counter margins summed");
-        assert_eq!((one.a_price, one.b_price, one.count), (0, MARGIN_MAX, 2), "nothing promised; two legs, no mark");
+        assert_eq!((one.birth, one.count), (merge_birth(&a1.birth, &a2.birth), 2), "a birth of the two births; two legs, no mark");
         assert_eq!((one.cooldown, one.a_cooldown, one.b_cooldown), (6_050 + 2 * LATE, 0, 0), "two max delays after the later landing");
         if (a2.a_key, a2.b_key) != (a1.a_key, a1.b_key) {
             assert_eq!(o.legs[0].dir, 3 - a2.legs[0].dir, "a turned leg's way turned");
@@ -491,7 +491,7 @@ fn net_two() {
     assert_eq!(after.legs[0].size, 6 * SC, "the larger less the smaller's size");
     assert_eq!(after.legs[0].entry, P10, "at its own entry");
     assert_eq!(after.a_margin - one.a_margin, 4 * KAS, "A sold 4 at 11 bought at 10");
-    assert_eq!((after.a_price, after.b_price), (promised(true, P10, after.a_counter_margin, 6 * SC, SC, w.m1.p.price_max), promised(false, P10, after.b_counter_margin, 6 * SC, SC, w.m1.p.price_max)), "the prices promised written again of one leg");
+    assert_eq!(after.birth, one.birth, "the birth carried, of one leg left too");
     // A merge: two of the same way.
     let y1 = w.ab(3, P10, false);
     let y2 = w.ab(4, P10 * 105 / 100, false);
@@ -649,7 +649,7 @@ fn merge_legs_and_markets() {
             ok("two markets, both marked", &b, &w.keys);
             assert_eq!(o.count, 2 + MARK, "the mark kept");
         } else {
-            let o = Bilateral { legs: vec![a.legs[0], b2.legs[0]], count: 2 + if m1 { MARK } else { 0 }, a_margin: a.a_margin + b2.a_margin, b_margin: a.b_margin + b2.b_margin, a_counter_margin: a.a_counter_margin + b2.a_counter_margin, b_counter_margin: a.b_counter_margin + b2.b_counter_margin, a_price: 0, b_price: MARGIN_MAX, cooldown: 6_000 + 2 * LATE, ..a.clone() };
+            let o = Bilateral { legs: vec![a.legs[0], b2.legs[0]], count: 2 + if m1 { MARK } else { 0 }, a_margin: a.a_margin + b2.a_margin, b_margin: a.b_margin + b2.b_margin, a_counter_margin: a.a_counter_margin + b2.a_counter_margin, b_counter_margin: a.b_counter_margin + b2.b_counter_margin, birth: merge_birth(&a.birth, &b2.birth), cooldown: 6_000 + 2 * LATE, ..a.clone() };
             refused_at("two markets short of both marks", &merge_as(&w, &la, &lb, &o, la.value + lb.value, 3, false, 512 + 3 * k as u32, 6_300), &w.keys, 2);
         }
     }
@@ -661,11 +661,14 @@ fn net_as(w: &W, x: &OLive<Bilateral>, ia: usize, ib: usize, ep: i64, net: &Bila
     tb::bilateral_net_as(&w.lib, x, &w.script("KpfBiNet"), ia, ib, ep, net, f, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
 }
 
-/// A position of the legs `legs` between A and B written by hand (what a merge writes: nothing promised, the count
-/// of its legs), A and B with `am` and `bm`, the counter margins `c` each.
+/// The birth of a position written by hand (`by_hand`): any 16 bytes, these.
+const HAND_BIRTH: Birth = [0x5a; 16];
+
+/// A position of the legs `legs` between A and B written by hand (as a merge writes it: the count of its legs, a
+/// birth of its own), A and B with `am` and `bm`, the counter margins `c` each.
 fn by_hand(w: &W, legs: Vec<XLeg>, am: i64, bm: i64, c: i64) -> Bilateral {
     let x = w.ab(1, P10, false);
-    Bilateral { count: legs.len() as i64, legs, a_margin: am, b_margin: bm, a_counter_margin: c, b_counter_margin: c, a_price: 0, b_price: MARGIN_MAX, ..x }
+    Bilateral { count: legs.len() as i64, legs, a_margin: am, b_margin: bm, a_counter_margin: c, b_counter_margin: c, birth: HAND_BIRTH, ..x }
 }
 
 /// 3.3's refusals at their edges: legs of two heads, a way that is no futures leg's, `ia = ib`, `ib` past the count,
@@ -693,7 +696,7 @@ fn net_refused() {
     ok("a set-off", &good, &w.keys);
     let BilateralNet::Goes(after) = &net else { panic!("goes on") };
     assert_eq!((after.a_margin, after.b_margin, after.legs.len(), after.count), (22 * KAS, 18 * KAS, 2, 2));
-    assert_eq!((after.a_price, after.b_price), (0, MARGIN_MAX), "two legs left: the sentinel (the review's L5)");
+    assert_eq!(after.birth, HAND_BIRTH, "two legs left: the birth carried");
     assert_eq!(after.legs[0], XLeg { size: 2 * SC, ..s.legs[1] }, "the larger less the smaller, at its own place and entry");
     for (ia, ib) in [(0usize, 0usize), (1, 0), (0, 3), (2, 3)] {
         assert!(s.net(ls.value as i64, ia, ib, 0, 6_000, 6_200, false).is_err());
@@ -825,11 +828,10 @@ fn net_counter_margins() {
     assert_eq!((thin_before.bond_of(SIDE_A), thin_a.bond_of(SIDE_A)), (19 * KAS / 10, NOTE_MIN), "a loser at its counter margin stakes 1.9 KAS before and the least bond, 0.2 KAS, after");
 }
 
-/// The review's L5: a net that leaves one leg writes the two prices promised again, from that leg's entry and the
-/// counter margins, as a match writes them, A's on the side where A gains (A short: below the entry); one that leaves
-/// several carries the sentinel (0 and MARGIN_MAX). Taken at the engine; a price a unit off refused.
+/// A net carries the position's birth, of one leg left or of several (docs/DESIGN-LAYOUT-W3.md, 5: the prices promised
+/// that the review's L5 had a net write again are retired). Taken at the engine; the birth a byte off refused.
 #[test]
-fn net_promised() {
+fn net_carries_the_birth() {
     let w = world();
     let l = |m: &CMarket, size: i64, dir: i64, entry: i64| XLeg { size, dir, entry, ..w.tpl(m).leg(1, 1) };
     for (k, dir) in [LONG, SHORT].into_iter().enumerate() {
@@ -838,19 +840,14 @@ fn net_promised() {
         let (b, net) = w.net(&lx, 0, 1, 0, false, 721 + 2 * k as u32, 6_200).expect("a set-off");
         ok("one leg left", &b, &w.keys);
         let BilateralNet::Goes(after) = net else { panic!("goes on") };
-        let pm = w.m1.p.price_max;
-        let (pa, pb) = if dir == LONG {
-            (promised(true, P10, after.a_counter_margin, 3 * SC, SC, pm), promised(false, P10, after.b_counter_margin, 3 * SC, SC, pm))
-        } else {
-            (promised(false, P10, after.a_counter_margin, 3 * SC, SC, pm), promised(true, P10, after.b_counter_margin, 3 * SC, SC, pm))
-        };
-        assert_eq!((after.a_price, after.b_price), (pa, pb), "A {}", if dir == LONG { "long" } else { "short" });
-        for d in [-1, 1] {
-            let bad = Bilateral { a_price: after.a_price + d, ..after.clone() };
-            refused_at("a price promised a unit off", &set_spk(&w, &b, 0, &bad.hash()), &w.keys, 1);
+        assert_eq!(after.birth, HAND_BIRTH, "A {}: the birth carried", if dir == LONG { "long" } else { "short" });
+        for k in [0usize, 7, 8, 15] {
+            let mut bad = after.clone();
+            bad.birth[k] ^= 1;
+            refused_at("the birth a byte off", &set_spk(&w, &b, 0, &bad.hash()), &w.keys, 1);
         }
     }
-    // Three legs, one cancelled whole: two left, the sentinel carried.
+    // Three legs, one cancelled whole: one leg of another market left, the birth carried.
     let x = by_hand(&w, vec![l(&w.m1, 2 * SC, LONG, P10), l(&w.m1, 2 * SC, SHORT, P10), l(&w.m2, SC, LONG, P10)], 20 * KAS, 20 * KAS, KAS);
     let x = Bilateral { count: 3 + MARK, ..x };
     let lx = w.at(&x, 730);
@@ -858,15 +855,14 @@ fn net_promised() {
     ok("a pair cancelled whole, one leg of another market left", &b, &w.keys);
     let BilateralNet::Goes(after) = net else { panic!("goes on") };
     assert_eq!((after.legs.len(), after.count), (1, 1 + MARK), "the mark kept");
-    let pm = w.m2.p.price_max;
-    assert_eq!((after.a_price, after.b_price), (promised(true, P10, after.a_counter_margin, SC, SC, pm), promised(false, P10, after.b_counter_margin, SC, SC, pm)), "of the one leg left, of its own market");
+    assert_eq!(after.birth, HAND_BIRTH, "of the one leg left, of its own market");
     let x4 = by_hand(&w, vec![l(&w.m1, 2 * SC, LONG, P10), l(&w.m1, SC, SHORT, P10), l(&w.m2, SC, LONG, P10)], 20 * KAS, 20 * KAS, KAS);
     let x4 = Bilateral { count: 3 + MARK, ..x4 };
     let l4 = w.at(&x4, 732);
     let (b, net) = w.net(&l4, 0, 1, 0, false, 733, 6_200).expect("a set-off");
     ok("two legs left", &b, &w.keys);
     let BilateralNet::Goes(after) = net else { panic!("goes on") };
-    assert_eq!((after.a_price, after.b_price, after.legs.len()), (0, MARGIN_MAX, 2), "several: the sentinel");
+    assert_eq!((after.birth, after.legs.len()), (HAND_BIRTH, 2), "several: the birth carried");
 }
 
 /// The review's L3 and T32-3: a merge and a net by nobody, or by one side's key alone, show an input that landed two
@@ -1222,8 +1218,7 @@ fn would_merge(x1: &OLive<Bilateral>, x2: &OLive<Bilateral>) -> Bilateral {
         cooldown: a.cooldown.max(b.cooldown).max(x1.daa as i64 + late2).max(x2.daa as i64 + late2),
         a_counter_margin: a.a_counter_margin + o.a_counter_margin,
         b_counter_margin: a.b_counter_margin + o.b_counter_margin,
-        a_price: 0,
-        b_price: MARGIN_MAX,
+        birth: merge_birth(&a.birth, &b.birth),
         count: a.legs_n() + o.legs_n() + MARK * (a.count / MARK),
         a_cooldown: later_time(a.a_cooldown, o.a_cooldown),
         b_cooldown: later_time(a.b_cooldown, o.b_cooldown),
@@ -1262,7 +1257,7 @@ fn merge_random() {
         if got {
             taken += 1;
             if i % 4 == 0 {
-                for bad in [Bilateral { a_margin: out.a_margin + 1, ..out.clone() }, Bilateral { cooldown: out.cooldown - 1, ..out.clone() }, Bilateral { b_counter_margin: out.b_counter_margin - 1, ..out.clone() }, Bilateral { count: out.count + MARK, ..out.clone() }, Bilateral { a_price: 1, ..out.clone() }] {
+                for bad in [Bilateral { a_margin: out.a_margin + 1, ..out.clone() }, Bilateral { cooldown: out.cooldown - 1, ..out.clone() }, Bilateral { b_counter_margin: out.b_counter_margin - 1, ..out.clone() }, Bilateral { count: out.count + MARK, ..out.clone() }, Bilateral { birth: { let mut b = out.birth; b[0] ^= 1; b }, ..out.clone() }] {
                     refused_at(&format!("case {i}: the output changed"), &set_spk(&w, &b, 0, &bad.hash()), &w.keys, 2);
                 }
             }
@@ -1678,7 +1673,7 @@ fn legs_story_take_then_sell() {
     ok("netted by both", &nb, &w.keys);
     let BilateralNet::Goes(fin) = net else { panic!("goes on") };
     assert_eq!((fin.legs.len(), fin.legs[0].size, fin.legs[0].entry, fin.legs[0].dir), (1, 4 * SC, P10 * 11 / 10, LONG), "one leg of 4 at the entry the withdrawal struck");
-    assert_ne!((fin.a_price, fin.b_price), (0, MARGIN_MAX), "one leg: prices promised");
+    assert_eq!(fin.birth, one.birth, "one leg left: the merge's birth carried");
     println!("L1: after a withdrawal, A's two positions merged and netted by both signatures: A {} KAS, B {} KAS, one leg of 4", kas(fin.a_margin), kas(fin.b_margin));
 }
 
@@ -1832,7 +1827,7 @@ fn legs_match_mark() {
             m
         });
         // (Both side times the later landing of the two orders, made even, as the match writes them: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
-        let m = BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)), ..m };
+        let m = BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)).born(match_birth(&l.op, &s.op)), ..m };
         let b = tb::bilateral_match_as(&w.lib, &t2.bytes(), &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, &m, w.payer(&w.f, &coin(&w.f, 1_722))).expect("built");
         assert_eq!(accepted(&b, &w.keys), taken, "a period of {period}");
     }
@@ -1864,7 +1859,7 @@ fn two3_library() {
     println!("at 5 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 5 KAS a copy the genesis of 59 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[1_000, 3_029, 1_603, 549, 420, 3_418, 3_094, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603)");
+    assert_eq!(&sizes[..14], &[1_000, 2_973, 1_603, 549, 420, 3_418, 3_094, 3_505, 1_703, 701, 2_454, 3_418, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603; a position's birth, docs/DESIGN-LAYOUT-W3.md 5: KpfOrderMatch 2,973, KpfBiMerge 2,454, KpfBiNet 3,418)");
     // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)
     let args = [("KpfOrderPlace", "place", 17), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
@@ -2046,12 +2041,10 @@ fn legs_sizes_and_stack() {
 }
 
 
-/// A hazard the builder found (`net_promise_overflow`), corrected (review T32-4): the prices promised of a net that
-/// leaves one leg are computed by the match's formula, `(c % z) scale`, which passes 64 bits where the leg left is above
-/// `2^63 / scale` units of size and the counter margin's remainder is above `(2^63 - 1) / scale`. There nothing is promised (A's
-/// 0 and B's `MARGIN_MAX`, the sentinel of several legs) and the net is taken; a remainder at that bound is promised a
-/// price; a counter margin of whole units past the limit moves the price to its end, with no product. Model and engine, at the
-/// bound and a sompi past it.
+/// The hazard of review T32-4 is gone with the prices promised (docs/DESIGN-LAYOUT-W3.md, 5): a net that leaves one leg
+/// above `2^63 / scale` units with a counter margin's remainder above `(2^63 - 1) / scale` computed them past 64 bits. The
+/// net now carries the birth at every such counter margin, at the bound and a sompi past it, by the model and the
+/// engine; another birth refused.
 #[test]
 fn net_promise_overflow() {
     let w = world();
@@ -2063,11 +2056,11 @@ fn net_promise_overflow() {
         let ep = x.net_entry(0, 1).expect("an entry");
         let r = x.net(x.pot(), 0, 1, ep, 6_000, 6_200, false);
         let Ok(BilateralNet::Goes(y)) = &r else { panic!("size {size}, counter margin {counter_margin}: taken, one leg left: {r:?}") };
-        assert_eq!((y.a_price, y.b_price) == (0, MARGIN_MAX), none, "size {size}, counter margin {counter_margin}: nothing promised where the remainder passes 64 bits");
+        assert_eq!(y.birth, HAND_BIRTH, "size {size}, counter margin {counter_margin} (the remainder past 64 bits: {none}): the birth carried");
         let lx = w.at(&x, 2_300 + k as u32);
         assert!(accepted(&net_as(&w, &lx, 0, 1, ep, &BilateralNet::Goes(y.clone()), 2, false, 2_310 + k as u32, 6_200), &w.keys), "the engine: size {size}, counter margin {counter_margin}");
-        // The other promise refused: the sentinel where a price is promised, and a price where the sentinel is.
-        let other = if none { Bilateral { a_price: y.a_price.max(1), b_price: 1, ..y.clone() } } else { Bilateral { a_price: 0, b_price: MARGIN_MAX, ..y.clone() } };
-        refused_at("the other promise", &net_as(&w, &lx, 0, 1, ep, &BilateralNet::Goes(other), 2, false, 2_320 + k as u32, 6_200), &w.keys, 1);
+        // Another birth refused.
+        let other = Bilateral { birth: BIRTH_NONE, ..y.clone() };
+        refused_at("another birth", &net_as(&w, &lx, 0, 1, ep, &BilateralNet::Goes(other), 2, false, 2_320 + k as u32, 6_200), &w.keys, 1);
     }
 }

@@ -25,7 +25,8 @@ pragma silverscript ^0.1.0;
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// The position keeps the flag, also where no leg with a fee is left.
+// The position keeps the flag, also where no leg with a fee is left, and its
+// birth.
 // Reads: a bilateral position, its moving part of 183 bytes.
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-SWITCHES.md, B.4, and its section on the net's twin.
@@ -45,8 +46,6 @@ contract KpfBiNetHoldingFee(int init_version) {
     int constant PAY_MIN = 10000000;
     // The divisor of the notional that keeps a share's product within 64 bits.
     int constant SHARE_UNIT = 562949953421312;
-    // The most a number of 64 bits holds.
-    int constant INT_MAX = 9223372036854775807;
     // A leg is 111 bytes, and 129 with its fee and its clock.
     int constant LEG = 111;
     int constant FEE_LEG = 129;
@@ -379,12 +378,11 @@ contract KpfBiNetHoldingFee(int init_version) {
 
         // The chains. `g` is the chain of the legs as they stand and `g2` of
         // the legs after, the pair replaced by what stands at their places.
-        // `left` is their number, and `one` the last of them. `wt` is what
-        // every leg is worth at its entry.
+        // `left` is their number. `wt` is what every leg is worth at its
+        // entry.
         byte[] z8 = byte[](0 as byte[8]);
         byte[32] g = byte[32](z8 + z8 + z8 + z8);
         byte[32] g2 = g;
-        byte[] one = na;
         int wt = 0;
         int left = 0;
         at = 0;
@@ -402,7 +400,6 @@ contract KpfBiNetHoldingFee(int init_version) {
                 if (x == ib) { px = nb; }
                 if (px.length > 0) {
                     g2 = blake2b(byte[](g2) + px);
-                    one = px;
                     left = left + 1;
                 }
             }
@@ -475,54 +472,14 @@ contract KpfBiNetHoldingFee(int init_version) {
                 cb = cut(cb, s);
             }
 
-            // The prices promised. Of one leg left, `one`, A's is its entry
-            // moved by what A's counter margin covers of its units toward where
-            // A gains, at most its limit and not below zero, and B's the other
-            // way. A cover of whole units past the limit moves the price past
-            // it. Where a cover's remainder times the scale would pass 64 bits,
-            // nothing is promised, as of several legs. Of several they are as
-            // they were.
-            int pa = iAt(mv, 139);
-            int pb = iAt(mv, 148);
-            if (left == 1) {
-                int x0 = iAt(one, 103);
-                int z = iAt(one, 85);
-                int sc1 = iAt(one, 67);
-                int l1 = iAt(one, 76);
-                int top = l1 / sc1;
-                int big = INT_MAX / sc1;
-                int none = 0;
-                int da = l1 + 1;
-                int db = l1 + 1;
-                if (ca / z <= top) {
-                    if (ca % z > big) { none = 1; } else { da = (ca / z) * sc1 + ((ca % z) * sc1) / z; }
-                }
-                if (cb / z <= top) {
-                    if (cb % z > big) { none = 1; } else { db = (cb / z) * sc1 + ((cb % z) * sc1) / z; }
-                }
-                if (iAt(one, 94) == 2) {
-                    da = 0 - da;
-                    db = 0 - db;
-                }
-                pa = x0 + da;
-                pb = x0 - db;
-                if (pa > l1) { pa = l1; }
-                if (pa < 0) { pa = 0; }
-                if (pb > l1) { pb = l1; }
-                if (pb < 0) { pb = 0; }
-                if (none == 1) {
-                    pa = 0;
-                    pb = MARGIN_MAX;
-                }
-            }
-
             // The position goes on. One object stays under its id, with the
             // chain `g2`, the margins, the position cooldown, the counter
-            // margins, the prices, the count of legs left with the mark and
-            // the flag. The rest is as it was. It holds at least what it held.
+            // margins, the count of legs left with the mark and the flag. The
+            // rest, its birth among it, is as it was. It holds at least what it
+            // held.
             require(OpCovOutputCount(id) == 1);
             int c = OpCovOutputIdx(id, 0);
-            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g2))) + mv.slice(0, 66) + i9(am) + i9(bm) + i9(will) + mv.slice(93, 120) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(left + MARK * k) + mv.slice(165, 183))) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g2))) + mv.slice(0, 66) + i9(am) + i9(bm) + i9(will) + mv.slice(93, 120) + i9(ca) + i9(cb) + mv.slice(138, 156) + i9(left + MARK * k) + mv.slice(165, 183))) + rs.slice(STATE_AT + 32, slotLen))));
             require(tx.outputs[c].value >= tx.inputs[j].value);
         }
 

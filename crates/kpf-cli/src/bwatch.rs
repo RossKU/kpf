@@ -3683,9 +3683,10 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
 /// fee written is its number, counted from the later of the outputs' landings (docs/DESIGN-ONE-BOOK.md, 3, and the
 /// corrections of review IR20), and each side's time is that landing made even (the stamp of docs/DESIGN-EXIT-ONE.md,
 /// 2.2 (E)); what rests of each order carries its first landing. `None` where they are not known: the position is
-/// written with no time, which fits no output of a match. Each order is taken as holding plenty: what it held decides
-/// only what rests of it holds, an output's value.
-pub(crate) fn match_made(p: &[Vec<u8>], at: Option<[i64; 2]>) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+/// written with no time, which fits no output of a match. Its birth is of the two orders' outpoints, which `tx` spends
+/// (`match_birth_of`; docs/DESIGN-LAYOUT-W3.md, 5). Each order is taken as holding plenty: what it held decides only
+/// what rests of it holds, an output's value.
+pub(crate) fn match_made(tx: &Transaction, p: &[Vec<u8>], at: Option<[i64; 2]>) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
     use kpf_protocol::bilateral::BilateralRest;
     use kpf_protocol::either::EitherOrder;
     if p.len() < 10 {
@@ -3702,6 +3703,7 @@ pub(crate) fn match_made(p: &[Vec<u8>], at: Option<[i64; 2]>) -> Option<(crate::
         Some([a, b]) => m.position.stamped(kpf_protocol::bilateral::match_stamp(a.max(b).max(0) as u64, 0)),
         None => m.position,
     };
+    let position = position.born(match_birth_of(tx, p)?);
     let mut v = vec![BilateralObj::Position(position)];
     for r in [m.long, m.short] {
         if let BilateralRest::Order(o, _) = r {
@@ -3709,6 +3711,14 @@ pub(crate) fn match_made(p: &[Vec<u8>], at: Option<[i64; 2]>) -> Option<(crate::
         }
     }
     Some((book, v))
+}
+
+/// The birth a match writes (`KpfOrderMatch`, `KpfOrderMatchBehind`: `bilateral::match_birth`), of the outpoints of the
+/// two orders `tx` spends at the places its arguments `p` name (the first: the long order's input, then the short's).
+pub(crate) fn match_birth_of(tx: &Transaction, p: &[Vec<u8>]) -> Option<kpf_protocol::bilateral::Birth> {
+    let w = p.first().filter(|w| w.len() == 24)?;
+    let op = |at: usize| -> Option<kaspa_consensus_core::tx::TransactionOutpoint> { Some(tx.inputs.get(usize::try_from(kpf_protocol::state::int8(&w[at..at + 8])).ok()?)?.previous_outpoint) };
+    Some(kpf_protocol::bilateral::match_birth(&op(0)?, &op(8)?))
 }
 
 /// The landings of the two orders a match spent (its arguments `p`; the first names their inputs): each
@@ -3744,7 +3754,7 @@ pub(crate) fn match_found(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known
     // known.)
     let (a, sides) = match known {
         [Some(a), Some(b)] => {
-            let (book, v) = match_made(p, Some([a, b]))?;
+            let (book, v) = match_made(tx, p, Some([a, b]))?;
             if fits(&v) {
                 return Some((book, v));
             }
@@ -3759,7 +3769,7 @@ pub(crate) fn match_found(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known
         let mut tried: Vec<BilateralObj> = vec![];
         // (The other at the same DAA score, before it, then after it: the position then counts from it.)
         for u in [a, a - 1, a + 1] {
-            let Some((book, v)) = match_made(p, Some(at(u))) else { continue };
+            let Some((book, v)) = match_made(tx, p, Some(at(u))) else { continue };
             if fits(&v) {
                 return Some(kept((book, v)));
             }
@@ -3784,7 +3794,7 @@ pub(crate) fn match_found(tx: &Transaction, p: &[Vec<u8>], lib: &[u8; 32], known
                 }
                 y = y.stamped(kpf_protocol::bilateral::match_stamp(from as u64, 0));
                 if spks.contains(&hash_spk(lib, &y.hash())) {
-                    return match_made(p, Some(at(from))).map(kept);
+                    return match_made(tx, p, Some(at(from))).map(kept);
                 }
             }
         }

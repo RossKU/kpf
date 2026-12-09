@@ -195,8 +195,8 @@ The other side is told from the stater by the keys shown: A's at 34..66 and B's 
 `B_KEY_AT`: after the fixed part's push and each key's push byte). The stater is side A's key or side B's,
 and the other's margin is raised; a stater that is neither is refused, which no statement of `KpfBiState`
 is (it holds the stater to the side's key). The margin raised breaks nothing that reads the position after:
-the note of an offered side hashes the position with both margins zeroed, so a note stands; the prices
-promised, the counter margins, the cooldowns and the position cooldown are as shown; the pot is what the
+the note of an offered side hashes the position with both margins zeroed, so a note stands; the birth,
+the counter margins, the cooldowns and the position cooldown are as shown; the pot is what the
 position holds, as before; a later statement's bond is of the lesser margin and may rise with it; and every
 later end, withdrawal and liquidation reads the margin as it now is (tested at the engine).
 

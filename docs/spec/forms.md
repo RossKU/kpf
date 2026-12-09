@@ -92,7 +92,7 @@ margins and entries moved, `KpfBiMerge` two of them as one and `KpfBiNet` with t
 script of the default build's library takes it.
 
 Its moving part is 183 bytes: the 138 of a position (84..93 the position cooldown, as a reserve-backed position
-has it), then the two prices promised, the count of legs and each side's cooldown. The form is the length:
+has it), then the position's birth, the count of legs and each side's cooldown. The form is the length:
 138, 171, 180 (171 marked for an entry) and 183 are told apart by it and by nothing else.
 
 | Bytes | At | What | The match writes |
@@ -107,8 +107,8 @@ has it), then the two prices promised, the count of legs and each side's cooldow
 | 111..120 | 112 | the bond rate | from the terms |
 | 120..129 | 121 | A's ask: the counter margin B keeps in a withdrawal | A's counter margin |
 | 129..138 | 130 | B's ask: the counter margin A keeps in a withdrawal | B's counter margin |
-| 138..147 | 139 | A's price: up to it A was promised that B is not bust (of one leg; nothing promised of several: 0) | A's price |
-| 147..156 | 148 | B's price: down to it B was promised that A is not bust (of several legs: `MARGIN_MAX`) | B's price |
+| 138..147 | 139 | the birth's first 8 bytes (below) | the first 8 bytes of `blake2b` of the two orders' outpoints |
+| 147..156 | 148 | the birth's last 8 bytes | the next 8 of that hash |
 | 156..165 | 157 | the count of legs, 1 to 6, and 1,000 more with the mark (below) | 1, or 1,001 where both orders carry the mark |
 | 165..174 | 166 | A's side cooldown: before it A states nothing and A's side is handed over to nobody | 0 |
 | 174..183 | 175 | B's side cooldown | 0 |
@@ -138,11 +138,14 @@ only where both orders are; `KpfBiMerge` writes the sum of the two counts and th
 a mark where none was. Without the mark a position's legs are of one market (each merge by nobody holds the
 second's legs to the first's last leg's market).
 
-**The prices promised of several legs.** A position a merge writes promises nothing: A's price 0 and B's
-`MARGIN_MAX` (the sentinel). A net that leaves one leg writes the two prices again from that leg's entry and the
-counter margins as a match writes them, each on the side of the entry where its side gains (A short: A's below the
-entry), or the sentinel where a counter margin's remainder over the leg's size times its scale would pass 64 bits (review
-T32-4); one that leaves several carries them. No script reads them in this step.
+**The birth** (`docs/DESIGN-LAYOUT-W3.md`, 5: where the prices promised stood, which no script read). Two numbers of 8
+bytes with their pushes, 16 bytes: a match (`KpfOrderMatch`, `KpfOrderMatchBehind`) writes the first 16 bytes of
+`blake2b(txid(long) + index(long) + txid(short) + index(short))` of its two orders' inputs, each index as 8 bytes
+little-endian; a merge (the four) the first 16 bytes of `blake2b` of the first position's 18 bytes at 138..156 and then
+the second's. Every other script carries the bytes as they are (a net, a hand-over, an offer taken, an addition, a
+statement and its ends, a void, an apply, a part). An outpoint is spent once, so no two positions are born alike: an
+offered side's note binds them with the moving part, and an exit note's `h` binds them (`docs/DESIGN-LAYOUT-W3.md`, 4.2).
+No script reads them as numbers.
 
 "At" is where a number's 8 bytes begin. Its fixed part is a reserve-backed position's (below); the match
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer
@@ -326,7 +329,7 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
 | 66..84 | 67, 76 | A's and B's margins; nothing for a side behind |
 | 84..120 | 85, 94, 103, 112 | the position cooldown, the max delay, the dispute period, the bond rate |
 | 120..138 | 121, 130 | A's and B's asks: the counter margin each asked of the other (the bond reads it where a side is behind; a statement's bond also takes what its note asks of a reserve not the stater's own, at the bond rate: rebuild B, E2; no more than that reserve holds where the statement shows it: rebuild C, review IR4-5) |
-| 138..156 | 139, 148 | the prices promised: always the sentinels, 0 for A and `MARGIN_MAX` for B |
+| 138..156 | 139, 148 | the birth, as of 183 bytes: of the match's two orders' outpoints, or of a merge's two births |
 | 156..165 | 157 | the count: `n + 1000 m + 2000 f + 10000 kA + 20000 kB` (below) |
 | 165..183 | 166, 175 | A's and B's side cooldowns |
 | 183..216 | | `push(sid A)`: the reserve behind side A, or 32 zero bytes where A is in the position |

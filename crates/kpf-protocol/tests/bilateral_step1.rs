@@ -256,8 +256,7 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
         bond_bps: t.bond_bps,
         a_counter_margin: ca,
         b_counter_margin: cb,
-        a_price: promised(true, x, ca, n, t.scale, t.price_max),
-        b_price: promised(false, x, cb, n, t.scale, t.price_max),
+        birth: BIRTH_NONE,
         count: 1,
         a_cooldown: 0,
         b_cooldown: 0,
@@ -289,22 +288,23 @@ fn matched(w: &W, t: &BilateralTerms, l: &OLive<BilateralOrder>, s: &OLive<Bilat
     tb::bilateral_match(&w.lib, t, l, s, &w.script("KpfOrderMatch"), n, x, w.payer(&w.f, &coin(w, &w.f, 7))).unwrap_or_else(|e| panic!("the match: {e}"))
 }
 /// The match of `m` written as given, its position with both side times the later landing of the two orders, made
-/// even, as the script writes them (docs/DESIGN-EXIT-ONE.md, 2.2 (E)), so that what a test forges is refused for what it
-/// forges and not for the times.
+/// even, as the script writes them (docs/DESIGN-EXIT-ONE.md, 2.2 (E)), and its birth of the two orders' outpoints
+/// (docs/DESIGN-LAYOUT-W3.md, 5), so that what a test forges is refused for what it forges and not for the times.
 fn forced(w: &W, tb: &[u8], l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: i64, m: &BilateralMatched) -> OBuilt {
     let m = stamped(m, l, s);
     bilateral_match_as(&w.lib, tb, l, s, &w.script("KpfOrderMatch"), n, x, &m, w.payer(&w.f, &coin(w, &w.f, 7))).unwrap_or_else(|e| panic!("the forced match: {e}"))
 }
-/// `m` with both side times as a match of `l` and `s` writes them (`match_stamp`).
+/// `m` with both side times and the birth as a match of `l` and `s` writes them (`match_stamp`, `match_birth`).
 fn stamped(m: &BilateralMatched, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>) -> BilateralMatched {
-    BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m.clone() }
+    BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)).born(kpf_protocol::bilateral::match_birth(&l.op, &s.op)).born(match_birth(&l.op, &s.op)), ..m.clone() }
 }
 
 /// A bilateral position as a match of the base case writes it, live under the registry's id.
 fn position(w: &W) -> OLive<Bilateral> {
     let (t, l, s) = pair(w);
     let m = bilateral_match_model(&t, &l, &s);
-    OLive { s: m.position.clone(), value: m.position.pot() as u64, id: Some(w.rid), op: op(301), daa: 6_000 }
+    let x = m.position.born(match_birth(&l.op, &s.op));
+    OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.rid), op: op(301), daa: 6_000 }
 }
 fn bilateral_match_model(t: &BilateralTerms, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>) -> BilateralMatched {
     kpf_protocol::bilateral::bilateral_match(t, &l.s, l.value as i64, &s.s, s.value as i64, l.s.left, P10).expect("the model's match")
@@ -330,8 +330,6 @@ fn bilateral_layout() {
         (112, a.bond_bps),
         (121, a.a_counter_margin),
         (130, a.b_counter_margin),
-        (139, a.a_price),
-        (148, a.b_price),
         (157, 1),
         (166, 0),
         (175, 0),
@@ -340,6 +338,9 @@ fn bilateral_layout() {
         assert_eq!(mv[i - 1], 0x08, "a push before {i}");
         assert_eq!(at(i), v, "the number at {i}");
     }
+    // (The birth, where the prices promised were: two pushes of 8 bytes, docs/DESIGN-LAYOUT-W3.md, 5.)
+    assert_ne!(a.birth, BIRTH_NONE);
+    assert_eq!((mv[138], &mv[139..147], mv[147], &mv[148..156]), (0x08, &a.birth[..8], 0x08, &a.birth[8..]), "the birth at 139 and 148");
     let back = Bilateral::from_parts(&a.terms(), a.legs.clone(), &mv).expect("read back");
     assert_eq!(back, a);
     let enc = BilateralObj::Position(a.clone()).encode();
@@ -835,7 +836,7 @@ fn bilateral_match_whole() {
     assert_eq!(wth, 100 * KAS);
     assert_eq!((a.a_key, a.b_key, a.a_margin, a.b_margin), (xk(&w.a), xk(&w.b), 20 * KAS, 20 * KAS));
     assert_eq!((a.a_counter_margin, a.b_counter_margin), (5 * KAS, 5 * KAS), "an ask of 0 is the maintenance, 5 %");
-    assert_eq!((a.a_price, a.b_price), (P10 + P10 / 20, P10 - P10 / 20));
+    assert_eq!(a.birth, match_birth(&l.op, &s.op), "the birth: the first 16 bytes of the hash of the two orders' outpoints");
     // (Each side's time the later landing of the two orders, made even: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
     assert_eq!((a.count, a.cooldown, a.a_cooldown, a.b_cooldown), (1, 0, 6_000, 6_000));
     assert_eq!(a.legs, vec![t.leg(10 * SC, P10)]);
@@ -1201,8 +1202,7 @@ impl Xs {
 
 /// 600 random pairs at scales 1, 100 and 10^8, the price the resting long's limit but now and then (review IR20): the
 /// script takes what the model takes and refuses what it refuses;
-/// each match taken, its position a sompi short, is refused. Of each position: the loss from x to each price promised
-/// is at most its counter margin, and a price unit further it is more.
+/// each match taken, its position a sompi short, is refused.
 #[test]
 fn bilateral_match_random() {
     let w = world();
@@ -1264,17 +1264,6 @@ fn bilateral_match_random() {
                 taken += 1;
                 let ao = (0..b.tx.outputs.len()).find(|k| b.tx.outputs[*k].script_public_key == hash_spk(&w.lib, &stamped(m, &l, &s).position.hash())).expect("the position");
                 refused_at(&format!("case {i}: the position a sompi short"), &set_value(&b, ao, b.tx.outputs[ao].value - 1), &w.keys, 2);
-                let a = &m.position;
-                for (c, p, long_side) in [(a.a_counter_margin, a.a_price, true), (a.b_counter_margin, a.b_price, false)] {
-                    let d = (p - x).abs();
-                    assert!((n as i128) * (d as i128) <= (c as i128) * (scale as i128), "case {i}: the price promised is one the counter margin covers");
-                    let loss = if long_side { worth(n, p, scale) - worth(n, x, scale) } else { worth(n, x, scale) - worth(n, p, scale) };
-                    assert!(loss <= c, "case {i}: a loss of {loss} at the price promised, a counter margin of {c}");
-                    let capped = if long_side { p == pm } else { p == 0 };
-                    if !capped {
-                        assert!((n as i128) * (d as i128 + 1) > (c as i128) * (scale as i128), "case {i}: a price unit further passes the counter margin");
-                    }
-                }
             }
             (Err(_), Err(No::Engine(f, _))) => {
                 assert!(f.contains(&2), "case {i}: refused, but not by the match");
@@ -1303,7 +1292,7 @@ fn bilateral_match_edges() {
     let s = live(&w, BilateralOrder { counter_margin: 10_000, margin_cap: 10_000, ..BilateralOrder { tpl: t.hash(), owner: xk(&w.b), direction: SHORT, left: n, price: 1, margin: wn, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 } }, wn, 221);
     let (b, m) = matched(&w, &t, &l, &s, n, pm);
     assert_eq!((m.position.a_counter_margin, m.position.b_counter_margin), (wn, wn), "an ask of 100 % is the worth");
-    assert_eq!((m.position.a_price, m.position.b_price), (pm, 0), "covered to the end of the market");
+    assert_eq!(m.position.birth, match_birth(&l.op, &s.op), "its birth, at the edges too");
     ok("at the edges", &b, &w.keys);
     // One past each edge: the model refuses, and so does the script.
     let t2 = BilateralTerms { price_max: pm + 1, ..t };
@@ -1358,7 +1347,7 @@ fn bilateral_deposit() {
     refused_at("side 3", &with_arg(&b, 1, 5, iv(3)), &w.keys, 1);
     refused_at("the time a block off", &set_spk(&b, 0, state(&Bilateral { cooldown: next.cooldown + 1, ..next.clone() })), &w.keys, 1);
     refused_at("the time a block early", &set_spk(&b, 0, state(&Bilateral { cooldown: next.cooldown - 1, ..next.clone() })), &w.keys, 1);
-    for x in [Bilateral { a_counter_margin: next.a_counter_margin + 1, ..next.clone() }, Bilateral { b_price: next.b_price - 1, ..next.clone() }, Bilateral { a_margin: next.a_margin + 1, ..next.clone() }, Bilateral { count: 2, ..next.clone() }] {
+    for x in [Bilateral { a_counter_margin: next.a_counter_margin + 1, ..next.clone() }, Bilateral { birth: { let mut b = next.birth; b[15] ^= 1; b }, ..next.clone() }, Bilateral { a_margin: next.a_margin + 1, ..next.clone() }, Bilateral { count: 2, ..next.clone() }] {
         refused_at("another number touched", &set_spk(&b, 0, state(&x)), &w.keys, 1);
     }
     refused_at("a sompi short", &set_value(&b, 0, pos.value + KAS as u64 - 1), &w.keys, 1);
@@ -1520,8 +1509,9 @@ fn bilateral_library() {
     // (`KpfOrderMatch` 3,089 since the exit's rebuild: each side's time stamped, docs/DESIGN-EXIT-ONE.md 2.2 (E).)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: `KpfOrderPlace` 985 (the order of tag 32, its reserve and its fee),
     // `KpfOrderMatch` 2,887 (two orders of tag 32, the fee of the resting one, held to the limit over 200; 2,864 at 50 bp), `KpfOrderCancel` 1,513.
-    // The corrections of review IR20: `KpfOrderPlace` 1,000, `KpfOrderMatch` 3,029, `KpfOrderCancel` 1,603.)
-    assert_eq!(sizes, [1_000, 3_029, 1_603, 549, 420], "the compiled sizes");
+    // The corrections of review IR20: `KpfOrderPlace` 1,000, `KpfOrderMatch` 3,029, `KpfOrderCancel` 1,603. A position's
+    // birth, docs/DESIGN-LAYOUT-W3.md 5: `KpfOrderMatch` 2,973, the prices promised no more computed.)
+    assert_eq!(sizes, [1_000, 2_973, 1_603, 549, 420], "the compiled sizes");
     for &n in &BILATERAL[..5] {
         assert_eq!(kpf_protocol::bilateral_artifacts::manifest().contracts[n].script_len, code_of(n).expect("pinned").len());
         assert_eq!(&code_of(n).expect("pinned")[..10], &[0x6b, 0x08, 1, 0, 0, 0, 0, 0, 0, 0], "{n} begins as KpfLibCopy asks");
@@ -1616,8 +1606,9 @@ fn bilateral_sizes() {
     // match 4,487, two orders of ten numbers in 10 arguments where 25 were. The fee's bound raised to 500 bp a day: a
     // placement 2,071, a match 4,510, the two scripts 2 and 23 bytes more. The corrections of review IR20: a placement
     // 2,084 (KpfOrderPlace writes the first landing, nothing), a match 4,670 (two orders of eleven numbers, their first
-    // landings read and carried into what rests, the price held to the resting order's limit).)
-    assert_eq!(sizes, [2_084, 4_670, 1_580, 1_593]);
+    // landings read and carried into what rests, the price held to the resting order's limit). A position's birth,
+    // docs/DESIGN-LAYOUT-W3.md 5: a match 4,614, the script 56 bytes less.)
+    assert_eq!(sizes, [2_084, 4_614, 1_580, 1_593]);
     // At the scripts' least: a position and two rests of a note's least each.
     let lo = order(&t, xk(&w.a), LONG, 2, P10 / 10_000, NOTE_MIN, 0);
     let so = order(&t, xk(&w.b), SHORT, 2, P10 / 10_000, NOTE_MIN, 0);

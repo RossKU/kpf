@@ -49,7 +49,7 @@ fn a_bilateral_position_at_the_command_line() {
     let err = h.refused(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--daa", "45000"]);
     assert!(err.contains("REFUSED: the long order ended at DAA 40000"), "{err}");
     let (d, out) = h.build(&funder, &["order", "match", "--long", &long, "--short", &short, "--script", &m, "--past-expiry"]);
-    assert!(out.contains("the long order's limit, 10 KAS (the long rests: it landed first, at DAA 30100") && out.contains("the prices promised 10.5 and 9.5"), "{out}");
+    assert!(out.contains("the long order's limit, 10 KAS (the long rests: it landed first, at DAA 30100") && out.contains("its birth ") && out.contains("(of the two orders' outpoints)"), "{out}");
     let position = h.obj(&d, "bilateral-position", 45_100);
     // C adds 1 KAS to B's side.
     let (d, out) = h.build(&c, &["position", "deposit", "--position", &position, "--side", "b", "--amount", "1", "--script", &script(&h, "KpfBiDeposit")]);

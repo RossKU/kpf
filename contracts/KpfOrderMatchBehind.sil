@@ -4,55 +4,32 @@ pragma silverscript ^0.1.0;
 // 32) into a position of one futures leg in which a side, or both, is behind a
 // reserve, with a holding fee or without. Nobody signs. The long order's owner
 // is A and the short's B. A side in the position brings its share of margin,
-// at least the counter margin the other asked. A side behind brings no margin
-// and one least. For each side behind, the reserve that backs it takes the leg
-// in this transaction, by a copy of KpfResTakeLeg that checks the reserve's
-// gate and the order's leave. The orders' terms are 201 bytes, as for
-// KpfOrderMatch. The fee and the price are KpfOrderMatch's: the order that
-// landed first rests, the long at one DAA score, by each order's first landing
-// (what rests of an order carries the landing of the order it is a part of);
-// the leg's fee is the one it asks and the price its limit; the other's
-// number is the most it pays. A fee of nothing writes a leg of no fee;
-// another, the leg of 129 bytes (its fee a unit a day, the price times the fee
-// over a million rounded down and never nothing, counted from the later of the
-// two orders' own landings), on a market whose limit is PRICE_CAP or below,
-// and the count carries the flag 2 MARK.
-// This copy and each take's stood QUIET unspent, as the reserve did: whoever
-// spends a copy just before the rest ends, and builds its own match on the
-// copy written again, waits QUIET with every other taker, who sees that spend
-// land. And an order behind a reserve, firm, ends here: its owner's cancel and
-// anyone's refund at its expiry run in a copy of this script beside a copy of
-// the take and its reserve, each QUIET twice unspent, so that whoever spends
-// every copy of what a take runs, to hold the takes back, holds this end back
-// too, and once it stops every take may land QUIET before the end may
-// (docs/RESEARCH-RESERVE-EXPOSURE.md, "As built, the corrections of review
-// IR10").
+// at least the counter margin the other asked. A side behind brings a least,
+// and the reserve behind it takes the leg in this transaction, by a copy of
+// KpfResTakeLeg that checks the reserve's gate and the order's leave. The
+// fee, the price and the birth are KpfOrderMatch's.
+// This copy and each take's stood QUIET unspent, as the reserve did. A firm
+// order behind a reserve ends here too, beside a copy of the take and its
+// reserve, each QUIET twice unspent, so that every take may land first.
 //
 // Entries:
 //   match(who, ageb, slotLen, tpl, lk, lsid, lf, sk, ssid, sf, n, x, ta, tb)
-//       Anyone sends it. The long order is at who[0] and the short one at
-//       who[1]. `lk` and `lsid` are the long's owner and reserve, and `lf` its
-//       eleven numbers after the reserve, pushes of 8 bytes. The same for the
-//       short. Units n are matched at the price x, the resting order's limit.
-//       `ta` and `tb` are the inputs of the takes for A and for B, read where
-//       that side is behind.
+//       Anyone sends it: the long order at who[0], the short at who[1]. `lk`,
+//       `lsid` and `lf` are the long's owner, reserve and eleven numbers, the
+//       same for the short. Units n are matched at the price x, the resting
+//       order's limit. `ta` and `tb` are the takes for A and for B.
 //   end(who, ageb, slotLen, tpl, owner, sid, f, rshown, s)
-//       The firm end of an order of these terms that names a reserve: the
-//       order at who[0], its reserve at who[1] (`rshown` its 32 fixed bytes
-//       and its 171), a copy of the take at who[2]; no sooner than REST and
-//       OPEN after the order landed and QUIET twice after the reserve, this
-//       copy and the take's did. Its owner signs (s) and is paid all the
-//       order holds (a cancel); or s is nothing, and from the order's expiry
-//       anyone sends it, keeping one min fill's share of the tip, the owner
-//       paid the rest, a note's least at the least (a refund).
+//       The firm end of an order that names a reserve, at who[0], its reserve
+//       at who[1] and a copy of the take at who[2]: a cancel its owner signs
+//       (s), or from its expiry anyone's refund, keeping one min fill's share
+//       of the tip.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// Reads: two orders of tag 32. Writes: the reserves first, by their takes,
-// then the position, its moving part of 249 bytes, then what rests of each
-// order. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-ONE-BOOK.md, 3 to 5; docs/DESIGN-RESERVE-EITHER-SIDE.md,
-// 3.4 and 9.
+// Writes: the reserves by their takes, then the position, its moving part of
+// 249 bytes, then what rests of each order. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-ONE-BOOK.md, 3 to 5, docs/DESIGN-LAYOUT-W3.md, 5, and
+// docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.4 and 9.
 contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     int version = init_version;
 
@@ -187,9 +164,9 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     }
 
     // The take of a side behind. Input t pays to TAKE_SPK and is of this
-    // library, and it stood QUIET unspent. Its signature script begins with its places, and its first
-    // place names an input of the orders' id that is neither order: the
-    // reserve it takes. That input is returned.
+    // library, and it stood QUIET unspent. Its signature script begins with
+    // its places, and its first place names an input of the orders' id that is
+    // neither order: the reserve it takes. That input is returned.
     function takeAt(int t, byte[32] id, int j1, int j2) : int {
         require(t >= 0);
         require(t < tx.inputs.length);
@@ -214,7 +191,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         require(checkSig(s, pubkey(byte[32](key))));
     }
 
-    // The firm end of an order that names a reserve (review IR10-1). The
+    // The firm end of an order that names a reserve. The
     // order is at the first place: of these terms and its eleven numbers f,
     // naming the reserve sid of its owner. Its reserve is at the second: its
     // state is the one its object carries, of the owner, of a dispute period
@@ -521,7 +498,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         // The position. It is the output of the id after the reserves, with
         // one leg, A long n at x, with its fee and clock where it has a fee,
         // and the two ids after the 183 bytes of a bilateral position. It holds
-        // the margins and a least a side behind. Nothing is promised in it. Its
+        // the margins and a least a side behind. Its
         // count is one leg, the mark where both orders carry it, the flag of a
         // holding fee where it has one, and each side's switch of what it
         // faces. An order rests where it has units left.
@@ -532,23 +509,22 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         require(OpCovOutputCount(id) == nb + 1 + lr + sr);
         {
             int ao = OpCovOutputIdx(id, nb);
-            // Each side's time is the later landing of the two orders, made even
-            // (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): a past time, which holds back only
-            // a statement dated before it, and even, as a side that never stated
-            // has it, so that merges take it. A side's exit note binds its time, so
-            // that a position of the same terms born later never fits an old one.
-            // The fee is counted from the later landing itself. Both are of the
-            // two orders' own outputs, not their first landings.
+            // Each side's time is the later landing of the two orders' own
+            // outputs, not their first landings, made even: a past time, which
+            // holds back only a statement dated before it, and even, as a side
+            // that never stated has it, so that merges take it. The fee is
+            // counted from the later landing itself.
             int from = OpTxInputDaaScore(j1);
             if (OpTxInputDaaScore(j2) > from) { from = OpTxInputDaaScore(j2); }
             int ts = from + from % 2;
             byte[] lg = z32 + t.slice(90, 174) + i9(n) + i9(1) + i9(x);
             int flag = 0;
             if (k != 0) {
-                // The fee a unit a day is x times k over FEE_SCALE, rounded down
-                // and not nothing, below zero where k is, and the market's limit
-                // over FEE_PM at the most in size: a fee of 500 basis points a day
-                // is written at a price a tenth of the limit or below.
+                // The fee a unit a day is x times k over FEE_SCALE, rounded
+                // down and not nothing, below zero where k is, and the market's
+                // limit over FEE_PM at the most in size: a fee of 500 basis
+                // points a day is written at a price a tenth of the limit or
+                // below.
                 int ak = k;
                 if (k < 0) { ak = 0 - k; }
                 int fee = (x / FEE_SCALE) * ak + ((x % FEE_SCALE) * ak) / FEE_SCALE;
@@ -559,16 +535,20 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
                 flag = FEE_FLAG;
             }
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(lg)));
-            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(1 + MARK * (flag + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(ts) + i9(ts) + p33(lsid) + p33(ssid);
+            // The birth. The position's two numbers at 139 and 148 are the
+            // first 16 bytes of the hash of the two orders' outpoints. An
+            // outpoint is spent once, so no other position is born of them.
+            byte[] bh = byte[](blake2b(byte[](OpOutpointTxId(j1)) + byte[](OpOutpointIndex(j1) as byte[8]) + byte[](OpOutpointTxId(j2)) + byte[](OpOutpointIndex(j2) as byte[8])));
+            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + byte[](0x08) + bh.slice(0, 8) + byte[](0x08) + bh.slice(8, 16) + i9(1 + MARK * (flag + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(ts) + i9(ts) + p33(lsid) + p33(ssid);
             require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + mv), slotLen));
             require(tx.outputs[ao].value >= am + bm + BEHIND_LEAST * nb);
         }
 
         // The long order. It brings its share of margin, or a least behind,
         // and its share of the tip. What rests of it is the next output of the
-        // id, carrying its first landing, holding a note's least or more, a side
-        // behind keeping a least in its margin. Used up, what it held beyond is paid to its owner at its
-        // index from PAY_MIN.
+        // id, carrying its first landing, holding a note's least or more, a
+        // side behind keeping a least in its margin. Used up, what it held
+        // beyond is paid to its owner at its index from PAY_MIN.
         {
             int lb = BEHIND_LEAST;
             if (ba == 0) { lb = am; }

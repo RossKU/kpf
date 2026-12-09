@@ -14,7 +14,8 @@
 //! - `ir14_1_the_fee_out_of_the_sides_share_on_249` (IR14-1): on the 249 form the fee comes out of the side's own share:
 //!   the due of a side in the position; of a side behind, what its end's note brings its reserve; both behind, the
 //!   winner's note asks the fee less. Point 0 of each is answered RIGHT, WRONG refused, and the stop applied.
-//! - `ir14_2_one_ticket_fits_two_positions_of_one_stamp` (IR14-2): the engine as it stays; the tool guards it.
+//! - `ir14_2_one_ticket_fits_two_positions_of_one_stamp` (IR14-2): two births (build BIRTH); the ticket fits the twin
+//!   until its `h` binds them (build L), refused after.
 //! - `ir14_3_half_the_tolerance_proves_the_crossing` (IR12-3 closed), `ir14_4_the_binding_holds` (IR12-6, IR12-9 closed).
 //! - `ir14_5_ticket_transactions_rank_with_the_floor` (IR14-5): tickets of 1 KAS weigh 40,000 grams; nine fit one
 //!   `placeMany`; a placement, a replace, a cancel and an exit each pay every mass the mempool ranks them by, so each
@@ -395,11 +396,11 @@ fn ir14_1_the_counterpartys_late_execution_costs_it_in(w: &W) {
 
 // ---------------------------------------------------------------- IR14-2
 
-/// IR14-2 at the engine, as it stays (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review IR14": nothing a
-/// script reads tells two such positions apart without a mark of its birth in the position's bytes, which every script
-/// that reads the two layouts would read; the tool guards it, `auditIR14_cli`): A's two orders landed at 7,001 and
-/// 7,002, matched with B's and with C's (landed before), give two positions stamped 7,002 whose fixed parts are alike;
-/// A's ticket of the one is executed on the other.
+/// IR14-2 at the engine: A's two orders landed at 7,001 and 7,002, matched with B's and with C's (landed before), give two
+/// positions stamped 7,002 whose fixed parts are alike. Their births (docs/DESIGN-LAYOUT-W3.md, 5, build BIRTH: the
+/// first 16 bytes of the hash of each match's two orders' outpoints, at 138..156) are two. Where the ticket's `h` binds
+/// 138..156 (build L), A's ticket of the one is refused on the other (`auditBR_birth`); until then it is executed there,
+/// as it was. The tool's guard of IR14-2 is gone with the birth.
 #[test]
 fn ir14_2_one_ticket_fits_two_positions_of_one_stamp() {
     let w = world();
@@ -423,7 +424,14 @@ fn ir14_2_one_ticket_fits_two_positions_of_one_stamp() {
     assert_eq!((p1.s.a_cooldown, p2.s.a_cooldown), (7_002, 7_002), "at the engine: two landings, one stamp");
     assert_ne!(p1.s.b_key, p2.s.b_key, "two counterparties");
     assert_eq!(p1.s.fixed_hash(), p2.s.fixed_hash(), "the fixed part binds no key");
+    assert_ne!(p1.s.birth, p2.s.birth, "two matches, two births");
     let n1 = ticket(&w, &p1.s, SIDE_A, STOP, FEE, 410);
+    if kpf_protocol::exit::hu_183(&p1.s, SIDE_A).unwrap() != kpf_protocol::exit::hu_183(&p1.s.born([0x5a; 16]), SIDE_A).unwrap() {
+        // (Build L: the ticket's h binds the birth.)
+        assert!(!n1.s.of_183(&p2.s), "the ticket of the position against B no longer fits the position against C");
+        assert!(exit183(&w, &p2, &n1, SIDE_A, STOP_LINE, 7_100, &w.f, 411).is_err(), "refused by the model");
+        return;
+    }
     assert!(n1.s.of_183(&p2.s), "at the engine: the ticket of the position against B fits the position against C");
     let (b, st, _, _) = exit183(&w, &p2, &n1, SIDE_A, STOP_LINE, 7_100, &w.f, 411).expect("a stranger executes it on the other position");
     ok(&w, "at the engine: P1's ticket executed on P2", &b);

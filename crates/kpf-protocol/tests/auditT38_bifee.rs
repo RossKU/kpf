@@ -460,7 +460,7 @@ fn t38a_an_order_of_no_fee_and_one_of_a_fee_meet_on_one_book_engine() {
     ok("the short paying 1 bp resting, the long of no fee crossing", &b, &w.keys);
     assert_eq!(m.position.fee_of(0).map(|f| f.fee), Some(unit_fee(P10, -100).unwrap()), "the short pays the 1 bp it said");
     let mut none = bilateral_match(&t, &BilateralOrder { fee: 0, ..l.s }, l.value as i64, &BilateralOrder { fee: 0, ..s.s }, s.value as i64, 4 * SC, P10).expect("the model of no fee");
-    none.position = none.position.stamped(match_stamp(l.daa, s.daa));
+    none.position = none.position.stamped(match_stamp(l.daa, s.daa)).born(match_birth(&l.op, &s.op));
     if let BilateralRest::Order(o, _) = &mut none.short {
         o.fee = 100;
     }

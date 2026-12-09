@@ -27,7 +27,7 @@ end gives no match built on the copy written again an edge: it waits with every 
 spend land.
 
 **What is written.** The reserves first (by their takes), then the position at the id's output `nb`: the 183 bytes of
-a bilateral position with the margins, nothing promised (the sentinels), the count `1 + 1000 m + 2000 f + 10000 kA +
+a bilateral position with the margins, the birth of the two orders' outpoints (`KpfOrderMatch`'s), the count `1 + 1000 m + 2000 f + 10000 kA +
 20000 kB` (`m` 1 where both orders carry the mark, `f` 1 where the leg has a fee, `kA`/`kB` where A's/B's order takes a side
 behind), then each side's reserve id; it holds the margins and a least a side behind. Then what rests of each order.
 A leg with a fee carries it (the price's split product by `k`, never nothing and the market's

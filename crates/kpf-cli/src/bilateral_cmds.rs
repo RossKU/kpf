@@ -1248,7 +1248,7 @@ pub fn match_cmd(a: &Args) -> R<()> {
         println!("a holding fee of {} sompi a unit a day ({} KAS a day): the {} pays the {}; counted from DAA {} (the later order's landing{})", f.fee.abs(), fmt_kas(f.day(&m.position.legs[0]) as i128), if f.fee > 0 { "long (A)" } else { "short (B)" }, if f.fee > 0 { "short (B)" } else { "long (A)" }, f.from, now.map(|t| format!(", {} DAA before this match", t - f.from)).unwrap_or_default());
     }
     println!("{}", if m.position.marked() { "the position is MARKED (both orders were): it may be merged across markets" } else { "the position is of this market alone (an order was not marked)" });
-    println!("a bilateral position: A long {} units at {} KAS, notional {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); the prices promised {} and {}", fmt_kas(n as i128 * 100_000_000 / tpl.terms.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), fmt_kas(m.position.a_price as i128), fmt_kas(m.position.b_price as i128));
+    println!("a bilateral position: A long {} units at {} KAS, notional {} KAS; A's margin {}, B's {}; the counter margins {} (B keeps) and {} (A keeps); its birth {} (of the two orders' outpoints)", fmt_kas(n as i128 * 100_000_000 / tpl.terms.scale as i128), fmt_kas(x as i128), fmt_kas(w as i128), fmt_kas(m.position.a_margin as i128), fmt_kas(m.position.b_margin as i128), fmt_kas(m.position.a_counter_margin as i128), fmt_kas(m.position.b_counter_margin as i128), to_hex(&m.position.birth));
     sent(a, "order match", &sg, net, &mut node, &ll.lib, &made)
 }
 
@@ -2921,7 +2921,7 @@ pub fn merge_cmd(a: &Args) -> R<()> {
         tb::bilateral_merge(&lib, &sw(&s1), &sw(&s2), &script, by, Payer { funds: &thb::swap_funds(&fu, f), change_to: f(fk), rate: r }).map(|t| t.0).map_err(e)
     };
     println!("one bilateral position of {} legs ({}): {}", one.legs_n(), if one.marked() { "marked: of any markets" } else { "of one market" }, legs_line(&one));
-    println!("A's margin {} KAS, B's {} KAS; the counter margins {} (B keeps) and {} (A keeps); nothing promised; the position cooldown is DAA {}; {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), fmt_kas(one.a_counter_margin as i128), fmt_kas(one.b_counter_margin as i128), one.cooldown, by.word());
+    println!("A's margin {} KAS, B's {} KAS; the counter margins {} (B keeps) and {} (A keeps); a fresh birth {} (of the two positions' births: no ticket or offer of either fits it); the position cooldown is DAA {}; {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), fmt_kas(one.a_counter_margin as i128), fmt_kas(one.b_counter_margin as i128), to_hex(&one.birth), one.cooldown, by.word());
     if by != By::Both {
         println!("unless both sign, nothing merges or nets it before two max delays ({} DAA) after it lands", 2 * one.t.late_daa);
     }
@@ -2967,7 +2967,7 @@ fn merge_fee_cmd(a: &Args, net: Network, node: &mut N, (l1, x1): (Loaded, Bilate
         println!("{line}");
     }
     println!("WHAT THE MERGE DOES TO A PAYER (docs/DESIGN-SWITCHES.md, B.7 row 9): the one position is liquidated as a whole: the payer's margin of both carries its fee, so its liquidation comes later and more fee is paid before it; its fee is the largest leg's; and a leg of no fee is liquidated with it. --apart keeps a fee position on a key of its own");
-    println!("A's margin {} KAS, B's {} KAS; nothing promised; the position cooldown is DAA {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), one.cooldown);
+    println!("A's margin {} KAS, B's {} KAS; a fresh birth {} (of the two positions' births); the position cooldown is DAA {}", fmt_kas(one.a_margin as i128), fmt_kas(one.b_margin as i128), to_hex(&one.birth), one.cooldown);
     let made = [Made2::Obj(0, BilateralObj::Position(one.clone()), None), Made2::Script(2, "KpfBiMergeHoldingFee")];
     sent_or_partial(a, "position merge", &mk, &keys, net, node, &lib, &made, &[BilateralObj::Position(x1), BilateralObj::Position(x2), BilateralObj::Position(one)])
 }
@@ -3051,10 +3051,7 @@ pub fn net_cmd(a: &Args) -> R<()> {
     let mut take: Option<(Bilateral, i64, i64, Vec<i64>)> = None;
     match &result {
         kpf_protocol::bilateral::BilateralNet::Goes(y) => {
-            println!("the position goes on with {} legs: {}; A's margin {} KAS, B's {} KAS; the counter margins {} and {} KAS (were {} and {}); the prices promised {} and {}", y.legs_n(), legs_line(y), fmt_kas(y.a_margin as i128), fmt_kas(y.b_margin as i128), fmt_kas(y.a_counter_margin as i128), fmt_kas(y.b_counter_margin as i128), fmt_kas(x.a_counter_margin as i128), fmt_kas(x.b_counter_margin as i128), fmt_kas(y.a_price as i128), fmt_kas(y.b_price as i128));
-            if y.legs.len() == 1 && (y.a_price, y.b_price) == (0, kpf_protocol::cross::MARGIN_MAX) {
-                println!("NOTE: nothing is promised of the leg left: a price promised of it would pass 64 bits (review T32-4), and going out of the middle refuses such a position");
-            }
+            println!("the position goes on with {} legs: {}; A's margin {} KAS, B's {} KAS; the counter margins {} and {} KAS (were {} and {}); its birth carried", y.legs_n(), legs_line(y), fmt_kas(y.a_margin as i128), fmt_kas(y.b_margin as i128), fmt_kas(y.a_counter_margin as i128), fmt_kas(y.b_counter_margin as i128), fmt_kas(x.a_counter_margin as i128), fmt_kas(x.b_counter_margin as i128));
             made.insert(0, Made2::Obj(0, BilateralObj::Position(y.clone()), None));
             states.push(BilateralObj::Position(y.clone()));
             if la.dir != lb.dir {
@@ -3175,7 +3172,7 @@ fn net_fee_cmd(a: &Args, net: Network, node: &mut N, l: Loaded, x: Bilateral) ->
     let mut states = vec![BilateralObj::Position(x.clone())];
     match &result {
         kpf_protocol::bilateral::BilateralNet::Goes(y) => {
-            println!("the position goes on with {} legs: {}; A's margin {} KAS, B's {} KAS; the counter margins {} and {} KAS (were {} and {}); the prices promised {} and {}", y.legs_n(), legs_line(y), fmt_kas(y.a_margin as i128), fmt_kas(y.b_margin as i128), fmt_kas(y.a_counter_margin as i128), fmt_kas(y.b_counter_margin as i128), fmt_kas(x.a_counter_margin as i128), fmt_kas(x.b_counter_margin as i128), fmt_kas(y.a_price as i128), fmt_kas(y.b_price as i128));
+            println!("the position goes on with {} legs: {}; A's margin {} KAS, B's {} KAS; the counter margins {} and {} KAS (were {} and {}); its birth carried", y.legs_n(), legs_line(y), fmt_kas(y.a_margin as i128), fmt_kas(y.b_margin as i128), fmt_kas(y.a_counter_margin as i128), fmt_kas(y.b_counter_margin as i128), fmt_kas(x.a_counter_margin as i128), fmt_kas(x.b_counter_margin as i128));
             for line in fee_lines(y, None) {
                 println!("{line}");
             }
@@ -3598,11 +3595,7 @@ fn show_offered(x: &Bilateral, o: &BilateralOffer, note_held: i64, net: Network)
         println!("  leg {}: you {way} {} at {} KAS (market {})", i + 1, crate::args::fmt_units(l.size as i128, l.scale as i128), fmt_kas(l.entry as i128), &to_hex(&l.market)[..16]);
     }
     println!("  the side's margin {} KAS (the note read {} KAS), the stayer's {} KAS; the counter margin asked of the side {} KAS (your withdrawal floor), of the stayer {} KAS", fmt_kas(m as i128), fmt_kas(o.base as i128), fmt_kas(om as i128), fmt_kas(x.counter_margin_of(side) as i128), fmt_kas(x.counter_margin_of(other) as i128));
-    if (x.a_price, x.b_price) == kpf_protocol::bilateral::PROMISED_NONE {
-        println!("  the prices promised: none (the sentinel of several legs)");
-    } else {
-        println!("  the prices promised: A's {} KAS, B's {} KAS", fmt_kas(x.a_price as i128), fmt_kas(x.b_price as i128));
-    }
+    println!("  the position's birth {} (an offer binds it: it fits no other position)", to_hex(&x.birth));
     let t = x.time_of(side).unwrap_or(0);
     println!("  the side's cooldown DAA {t}{}; the stayer's DAA {}", if t % 2 != 0 { " (ODD: its holder stated; your key alone never merges or nets this position: warning 2 is inherited)" } else { "" }, x.time_of(other).unwrap_or(0));
     println!("  the dispute period {} DAA, the max delay {} DAA, the bond rate {} basis points; the note holds {} KAS, of which the gift {} KAS is yours", x.dispute_period, x.t.late_daa, x.bond_bps, fmt_kas(note_held as i128), fmt_kas(o.gift as i128));
@@ -3957,7 +3950,7 @@ pub(crate) fn book_rows(a: &Args, rows: &mut Vec<crate::entrance::BookRow>, asid
 }
 
 /// `show` of a bilateral object's file (docs/DESIGN-SWITCHES.md, A.4): of a position its legs, both margins and
-/// counter margins, both side cooldowns and their parity and the prices promised; of an order, an offered side, an
+/// counter margins, both side cooldowns and their parity and its birth; of an order, an offered side, an
 /// anchor and a statement what it says; of a statement with `--prices P[,P...]` (one a leg), its first wrong point.
 pub fn show_cmd(a: &Args) -> R<()> {
     a.only(&["object", "node", "network", "prices", "daa", "position"])?;
@@ -3991,11 +3984,7 @@ pub fn show_cmd(a: &Args) -> R<()> {
         if at_now.is_none() {
             println!("  (a side's time is read as a lock against the present: give --daa NOW or --node URL)");
         }
-        if (x.a_price, x.b_price) == kpf_protocol::bilateral::PROMISED_NONE {
-            println!("  the prices promised: none (the sentinel of several legs)");
-        } else {
-            println!("  the prices promised: A's {} KAS, B's {} KAS (read by no script){}", fmt_kas(x.a_price as i128), fmt_kas(x.b_price as i128), if x.has_fee() { ", and the fee owed: at the price promised a payer's loss is the counter margin and the fee owed" } else { "" });
-        }
+        println!("  its birth {} (of the match that made it, or of a merge: a ticket or an offer of it fits no other position)", to_hex(&x.birth));
         println!("  {}; the dispute period {} DAA, the max delay {} DAA, the bond rate {} basis points; the pot {} KAS", if x.marked() { "MARKED (merged across markets)" } else { "of its market alone" }, x.dispute_period, x.t.late_daa, x.bond_bps, fmt_kas(x.pot() as i128));
     };
     match &l.obj {

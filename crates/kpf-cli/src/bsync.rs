@@ -468,7 +468,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             "KpfOrderMatchBehind" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
                 let known = order_landings(tx, &p, &held, walked);
-                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known).filter(|(_, v)| !cands.contains(&v[0])) {
+                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known, crate::bwatch::match_birth_of(tx, &p)).filter(|(_, v)| !cands.contains(&v[0])) {
                     matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0), fee_written_of(&v)));
                     cands.extend(v);
                 }

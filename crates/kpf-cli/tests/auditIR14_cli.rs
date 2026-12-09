@@ -7,9 +7,8 @@
 //!   writes a ticket whose fee is what a late execution costs a stranger there (0.1 KAS), says so, refuses 0.2, and
 //!   holds 1 KAS of the user's coins; the loop places none while the ticket stands, renews a side's ticket three times
 //!   in a row at the most, then alarms and places none.
-//! - `ir14_2_a_ticket_on_twins_takes_the_markets_levels` (IR14-2): two positions of the folder whose side bytes are
-//!   alike (stamped at one DAA); a ticket of one at levels other than the market's kept is refused (it would close the
-//!   other at them), taken with `--force` or at the market's levels.
+//! - `ir14_2_a_ticket_on_twins_takes_the_markets_levels` (IR14-2): two positions of the folder stamped at one DAA have
+//!   two births (docs/DESIGN-LAYOUT-W3.md, 5), so the tool's guard is gone: a ticket of either is placed at any levels.
 //! - `ir14_3_a_ticket_under_the_counterpartys_statement_is_kept` (IR14-3): B's own close stands on the position; A's
 //!   loop keeps A's ticket (it fits the position that statement binds) and places none beside it.
 //! - `ir14_4_a_rebuild_reads_the_previous_partial_back` (IR14-4): a second `--ask-counterparty` with neither `--previous`
@@ -133,7 +132,8 @@ fn ir14_1_a_small_sides_ticket_and_its_renewals() {
     assert!(out.contains("(renewal 1 of 3 in a row)"), "the count starts again: {out}");
 }
 
-/// IR14-2 at the command line: the tool's guard.
+/// IR14-2 at the command line, after the birth (docs/DESIGN-LAYOUT-W3.md, 5): the two positions' births differ, so the
+/// tool's guard is gone. A ticket of either at levels other than the market's is placed, and nothing is said of twins.
 #[test]
 fn ir14_2_a_ticket_on_twins_takes_the_markets_levels() {
     let mut h = H::new("ir14-twins");
@@ -149,7 +149,8 @@ fn ir14_2_a_ticket_on_twins_takes_the_markets_levels() {
     let (p1, p2) = (into(&w, &p1, 30_600), into(&w, &p2, 30_600));
     let (BilateralObj::Position(x1), BilateralObj::Position(x2)) = (obj_of(&p1), obj_of(&p2)) else { panic!("positions") };
     assert_ne!(x1.hash(), x2.hash());
-    assert_eq!(kpf_protocol::exit::hu_183(&x1, 1).unwrap(), kpf_protocol::exit::hu_183(&x2, 1).unwrap(), "the twins' side bytes are alike");
+    assert_eq!((x1.fixed_hash(), x1.a_cooldown), (x2.fixed_hash(), x2.a_cooldown), "the fixed part and A's time alike: one stamp");
+    assert_ne!(x1.birth, x2.birth, "two births, of two matches' outpoints");
     let ticket = |h: &mut H, pos: &str, stop: &str, k: usize, more: &[&str]| -> (bool, String) {
         let fund = h.funding_at(100_000, 0);
         let od = h.p(&format!("twin{k}"));
@@ -158,16 +159,12 @@ fn ir14_2_a_ticket_on_twins_takes_the_markets_levels() {
         let (ok, out, err) = h.run(&args);
         (ok, format!("{out}{err}"))
     };
-    // No levels kept: the first ticket's become the market's, said.
+    // The first ticket's levels become the market's; a ticket of the other position at other levels is placed too, with
+    // no word of twins and no --force.
     let (ok, out) = ticket(&mut h, &p1, "9.3", 6, &[]);
-    assert!(ok && out.contains("side A's bytes alike") && out.contains("review IR14-2"), "{out}");
-    // Other levels on the twin: refused; at the market's levels, or with --force, taken.
+    assert!(ok && !out.contains("alike") && !out.contains("IR14-2"), "{out}");
     let (ok, out) = ticket(&mut h, &p2, "9.6", 7, &[]);
-    assert!(!ok && out.contains("REFUSED") && out.contains("would close the other position at them"), "{out}");
-    let (ok, out) = ticket(&mut h, &p2, "9.3", 8, &[]);
-    assert!(ok && out.contains("at the market's levels they are alike"), "{out}");
-    let (ok, out) = ticket(&mut h, &p2, "9.6", 9, &["--force"]);
-    assert!(ok && out.contains("(--force)"), "{out}");
+    assert!(ok && !out.contains("REFUSED") && !out.contains("alike"), "{out}");
 }
 
 /// IR14-3 corrected.

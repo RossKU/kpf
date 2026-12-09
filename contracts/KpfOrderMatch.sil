@@ -3,41 +3,33 @@ pragma silverscript ^0.1.0;
 // KpfOrderMatch matches two crossing orders of a market's one book, both of a
 // side in the position, into a bilateral position of one futures leg, with a
 // holding fee or without. Nobody signs. The long order's owner is A and the
-// short's B. Each order brings its share of margin, and each side's margin is
-// at least the counter margin the other asked. What is left of an order is
-// written again. An order of direction 11 or 12, or 31 or 32, carries the
-// mark, and the position is marked where both orders are: it may be merged
-// with others of the two across markets. The orders' terms are 201 bytes:
-//   - the ten terms, then the leg's market, committee, scale and price limit
-//   - the max delay, the dispute period and the bond rate of the position
-// The fee and the price. Each order says what its side pays a day. The order
-// that landed first rests, the long at one DAA score: its number is the fee it
-// asks, and the leg's fee is that, and its limit is the price. The other's
-// number is the most it pays (the two sum to nothing or more), and its limit
-// the worst price it takes. An order's landing is its first: what rests of an
-// order after a match carries the landing of the order it is a part of, so a
-// match in parts, or a part filled by anyone, changes neither which order rests
-// nor its fee nor its price. A fee of nothing writes a leg of no fee; another, a
-// leg of 129 bytes, the 111 of a leg, its fee a unit a day and the time it is
-// counted from, the later of the two orders' own landings, and the count
-// carries the flag 2 MARK. A leg with a fee is written only on a market whose
-// limit is PRICE_CAP or below, so that every sum its fee enters stays within
-// 64 bits (docs/DESIGN-ONE-BOOK.md, 14).
+// short's B. Each order brings its share of margin, at least the counter
+// margin the other asked, and what is left of it is written again. Where both
+// orders carry the mark, 11 or 12 or 31 or 32, the position is marked: it may
+// be merged with others of the two across markets. The orders' terms are 201
+// bytes: the ten terms, the leg's market, committee, scale and price limit,
+// and the position's three periods.
+// The fee and the price. The order that landed first rests, the long at one
+// DAA score, by first landings: what rests of an order carries the landing of
+// the order it is a part of. Its number is the leg's fee and its limit the
+// price. The other's are the most it pays and the worst price it takes. A fee
+// of nothing writes a leg of no fee, another a leg of 129 bytes counted from
+// the later of the orders' own landings, under the flag 2 MARK, on a market
+// whose limit is PRICE_CAP or below. The birth: the two outpoints' hash.
 //
 // Entries:
 //   match(who, ageb, slotLen, tpl, lk, lf, sk, sf, n, x)
-//       Anyone sends it. The long order is at who[0] and the short one at
-//       who[1]. `lk` is the long's owner and `lf` its eleven numbers after
-//       its reserve of nothing, pushes of 8 bytes; `sk` and `sf` the short's.
-//       Units n are matched at the price x, the resting order's limit. The
-//       tips' shares are the sender's.
+//       Anyone sends it: the long order at who[0], the short at who[1]. `lk`
+//       is the long's owner and `lf` its eleven numbers, `sk` and `sf` the
+//       short's. Units n are matched at the price x, the resting order's
+//       limit. The tips' shares are the sender's.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: two orders of tag 32 that name no reserve. Writes: a bilateral
 // position, its moving part of 183 bytes, and what rests of each order.
 // Layouts: docs/spec/forms.md. Design: docs/DESIGN-ONE-BOOK.md, 3 to 5, and
-// docs/DESIGN-BILATERAL-STEP1.md, 3 and 10.
+// docs/DESIGN-LAYOUT-W3.md, 5.
 contract KpfOrderMatch(int init_version) {
     int version = init_version;
 
@@ -171,8 +163,8 @@ contract KpfOrderMatch(int init_version) {
         byte[] r1 = slotOf(j1, slotLen);
 
         // The orders. Both are of the terms shown, of a side in the position,
-        // and of two keys. Each block below keeps what it uses to itself, within
-        // the stack's room.
+        // and of two keys. Each block below keeps what it uses to itself,
+        // within the stack's room.
         byte[] t = byte[](tpl);
         byte[32] th = blake2b(t);
         byte[] l = byte[](lf);
@@ -293,9 +285,9 @@ contract KpfOrderMatch(int init_version) {
             require(int(byte[8](t.slice(BOND_AT, BOND_AT + 8))) <= BPS);
         }
 
-        // The shares. Each order brings n of what is left of its margin, rounded
-        // down, and all of it at the last unit. The pot is a note's least or
-        // more.
+        // The shares. Each order brings n of what is left of its margin,
+        // rounded down, and all of it at the last unit. The pot is a note's
+        // least or more.
         int am = (lm / ll) * n + ((lm % ll) * n) / ll;
         int bm = (sm / sl) * n + ((sm % sl) * n) / sl;
         require(am > 0);
@@ -340,20 +332,11 @@ contract KpfOrderMatch(int init_version) {
         require(OpCovOutputCount(id) == 1 + lr + sr);
         {
             int ao = OpCovOutputIdx(id, 0);
-            // The prices promised. A's price is x moved up by what B's counter
-            // margin covers of n, rounded down, and at most the market's limit.
-            // B's is x moved down by what A's covers, and not below zero.
-            int pa = x + (ca / n) * sc + ((ca % n) * sc) / n;
-            if (pa > pm) { pa = pm; }
-            int pb = x - (cb / n) * sc - ((cb % n) * sc) / n;
-            if (pb < 0) { pb = 0; }
-            // Each side's time is the later landing of the two orders, made even
-            // (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): a past time, which holds back only
-            // a statement dated before it, and even, as a side that never stated
-            // has it, so that merges take it. A side's exit note binds its time, so
-            // that a position of the same terms born later never fits an old one.
-            // The fee is counted from the later landing itself. Both are of the
-            // two orders' own outputs, not their first landings.
+            // Each side's time is the later landing of the two orders' own
+            // outputs, not their first landings, made even: a past time, which
+            // holds back only a statement dated before it, and even, as a side
+            // that never stated has it, so that merges take it. The fee is
+            // counted from the later landing itself.
             int from = OpTxInputDaaScore(j1);
             if (OpTxInputDaaScore(j2) > from) { from = OpTxInputDaaScore(j2); }
             int ts = from + from % 2;
@@ -361,10 +344,11 @@ contract KpfOrderMatch(int init_version) {
             byte[] lg = z8 + z8 + z8 + z8 + t.slice(90, 174) + i9(n) + i9(1) + i9(x);
             int flag = 0;
             if (k != 0) {
-                // The fee a unit a day is x times k over FEE_SCALE, rounded down
-                // and not nothing, below zero where k is, and the market's limit
-                // over FEE_PM at the most in size: a fee of 500 basis points a day
-                // is written at a price a tenth of the limit or below.
+                // The fee a unit a day is x times k over FEE_SCALE, rounded
+                // down and not nothing, below zero where k is, and the market's
+                // limit over FEE_PM at the most in size: a fee of 500 basis
+                // points a day is written at a price a tenth of the limit or
+                // below.
                 int ak = k;
                 if (k < 0) { ak = 0 - k; }
                 int fee = (x / FEE_SCALE) * ak + ((x % FEE_SCALE) * ak) / FEE_SCALE;
@@ -376,7 +360,11 @@ contract KpfOrderMatch(int init_version) {
             }
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(lg)));
             int g = ((ld / 10) % 2) * ((sd / 10) % 2);
-            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + i9(pa) + i9(pb) + i9(1 + MARK * (flag + g)) + i9(ts) + i9(ts)), slotLen));
+            // The birth. The position's two numbers at 139 and 148 are the
+            // first 16 bytes of the hash of the two orders' outpoints. An
+            // outpoint is spent once, so no other position is born of them.
+            byte[] bh = byte[](blake2b(byte[](OpOutpointTxId(j1)) + byte[](OpOutpointIndex(j1) as byte[8]) + byte[](OpOutpointTxId(j2)) + byte[](OpOutpointIndex(j2) as byte[8])));
+            require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + byte[](0x08) + bh.slice(0, 8) + byte[](0x08) + bh.slice(8, 16) + i9(1 + MARK * (flag + g)) + i9(ts) + i9(ts)), slotLen));
             require(tx.outputs[ao].value >= am + bm);
         }
 

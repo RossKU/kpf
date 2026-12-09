@@ -458,8 +458,8 @@ fn ob_7_every_line_a_sompi_off_refused() {
         ("B's margin", Box::new(|x: &mut BilateralMatched| x.position.b_margin -= 1)),
         ("A's counter margin", Box::new(|x: &mut BilateralMatched| x.position.a_counter_margin += 1)),
         ("B's counter margin", Box::new(|x: &mut BilateralMatched| x.position.b_counter_margin -= 1)),
-        ("A's price promised", Box::new(|x: &mut BilateralMatched| x.position.a_price += 1)),
-        ("B's price promised", Box::new(|x: &mut BilateralMatched| x.position.b_price -= 1)),
+        ("the birth's first byte", Box::new(|x: &mut BilateralMatched| x.position.birth[0] ^= 1)),
+        ("the birth's last byte", Box::new(|x: &mut BilateralMatched| x.position.birth[15] ^= 1)),
         ("the fee a unit", Box::new(move |x: &mut BilateralMatched| x.position.fees = vec![Some(HoldingFee { fee: f.fee + 1, from: f.from })])),
         ("the fee's clock", Box::new(move |x: &mut BilateralMatched| x.position.fees = vec![Some(HoldingFee { fee: f.fee, from: f.from - 1 })])),
         ("the count", Box::new(|x: &mut BilateralMatched| x.position.count += 1)),
@@ -576,7 +576,8 @@ fn ob_9_the_fee_bound_of_500_bp_a_day_and_one_past_it() {
 fn ob_8_sizes_and_stacks() {
     let w = world();
     let len = |n: &str| tb::code_of(n).map(|c| c.len()).unwrap_or(0);
-    let sizes = [("KpfOrderPlace", 1_000), ("KpfOrderCancel", 1_603), ("KpfOrderMatch", 3_029), ("KpfOrderMatchBehind", 4_530), ("KpfResTakeLeg", 3_771)];
+    // (A position's birth, docs/DESIGN-LAYOUT-W3.md 5: KpfOrderMatch 3,029 to 2,973, KpfOrderMatchBehind 4,530 to 4,541.)
+    let sizes = [("KpfOrderPlace", 1_000), ("KpfOrderCancel", 1_603), ("KpfOrderMatch", 2_973), ("KpfOrderMatchBehind", 4_541), ("KpfResTakeLeg", 3_771)];
     for (n, b) in sizes {
         assert_eq!(len(n), b, "{n}'s bytes");
     }
@@ -625,8 +626,9 @@ fn ob_8_sizes_and_stacks() {
     // (Pinned as measured: the ten of three books asked 71 (KpfOrderPlaceBehind), 119 (KpfOrderMatch, 25 arguments),
     // 129 (KpfOrderMatchBehind) and 167 and 174 (the two takes). The corrections of review IR20 (the first landing, the
     // price at the resting order's limit): KpfOrderCancel 83 to 87, KpfOrderMatch 91 to 93, KpfOrderMatchBehind 115 to
-    // 117, KpfOrderPlace 74 to 76; the take 166 on these paths, 169 where it reads other rows: auditIR20_one_book.)
-    let pinned = [("KpfOrderCancel", 87), ("KpfOrderMatch", 93), ("KpfOrderMatchBehind", 117), ("KpfOrderPlace", 76), ("KpfResTakeLeg", 166)];
+    // 117, KpfOrderPlace 74 to 76; the take 166 on these paths, 169 where it reads other rows: auditIR20_one_book. A
+    // position's birth, docs/DESIGN-LAYOUT-W3.md 5: KpfOrderMatch 93 to 88, KpfOrderMatchBehind 117 to 114.)
+    let pinned = [("KpfOrderCancel", 87), ("KpfOrderMatch", 88), ("KpfOrderMatchBehind", 114), ("KpfOrderPlace", 76), ("KpfResTakeLeg", 166)];
     for (n, d) in pinned {
         assert_eq!(most.get(n).copied(), Some(d), "{n}'s deepest stack");
     }

@@ -282,7 +282,7 @@ fn ir20_1_a_split_match_keeps_the_resting_shorts_number_and_limit() {
     assert!(m183(&w, &lr, &sr, 9 * SC, xl, 16).is_err(), "the long's limit on the nine: refused by the model");
     // (Forged: the long's 3 bp at its limit, the position a long resting would write; and the long's 3 bp at the short's limit.)
     let forged = bilateral_match_at(&w.tpl(), &unfirst(&lr), lr.value as i64, &unfirst(&sr), sr.value as i64, 9 * SC, xl, [6_200, 6_200]).expect("the position a resting long would write");
-    let forged = BilateralMatched { position: forged.position.stamped(match_stamp(6_200, 6_200)), ..forged };
+    let forged = BilateralMatched { position: forged.position.stamped(match_stamp(6_200, 6_200)).born(match_birth(&lr.op, &sr.op)), ..forged };
     refused("the crossing long's number and limit on the nine", &m183_as(&w, &lr, &sr, 9 * SC, xl, &forged, 16), &w.keys);
     let mut asked = m2.clone();
     asked.position.fees = vec![Some(HoldingFee { fee: unit_fee(P10, 300).unwrap(), from: f2.from })];
@@ -344,7 +344,7 @@ fn ir20_7_a_tie_through_real_matches() {
     ok("the nine at a tie of first landings: the long rests", &b2, &w.keys);
     assert_eq!((m2.position.fee_of(0).map(|f| f.fee), m2.position.legs[0].entry), (Some(unit_fee(xl, 300).unwrap()), xl));
     let forged = bilateral_match_at(&w.tpl(), &unfirst(&lr), lr.value as i64, &unfirst(&sr), sr.value as i64, 9 * SC, P10, [6_201, 6_200]).expect("the position a resting short would write");
-    let forged = BilateralMatched { position: forged.position.stamped(match_stamp(6_200, 6_200)), ..forged };
+    let forged = BilateralMatched { position: forged.position.stamped(match_stamp(6_200, 6_200)).born(match_birth(&lr.op, &sr.op)), ..forged };
     refused("the short's number and limit at a tie", &m183_as(&w, &lr, &sr, 9 * SC, P10, &forged, 35), &w.keys);
     println!("IR20-7: a tie of placements and a tie of first landings after a part: the long rests both times");
 }
@@ -368,7 +368,7 @@ fn ir20_3_the_price_is_the_resting_orders_limit() {
     let why = m183(&w, &ls, &ss, n, xl, 44).err().expect("at the long's limit: refused by the model").to_string();
     assert!(why.contains("the resting order's limit"), "{why}");
     let forged = bilateral_match_at(&w.tpl(), &ls.s, ls.value as i64, &ss.s, ss.value as i64, n, xl, [5_999, 6_000]).expect("the position at 10.10");
-    let forged = BilateralMatched { position: forged.position.stamped(match_stamp(6_100, 6_000)), ..forged };
+    let forged = BilateralMatched { position: forged.position.stamped(match_stamp(6_100, 6_000)).born(match_birth(&ls.op, &ss.op)), ..forged };
     refused("at 10.10, the sender's pick", &m183_as(&w, &ls, &ss, n, xl, &forged, 44), &w.keys);
     println!("IR20-3: the price is the resting order's limit, its unit's fee {} KAS a day; the sender's pick of 10.10 refused ({why})", kas(m_lo.position.fee_of(0).unwrap().fee));
 }
@@ -541,9 +541,10 @@ fn ir20_checked_stacks_on_deeper_paths() {
         println!("checked: the take's deepest stack, {what}: {d}");
     }
     // (Pinned, of 244: no other row read 166; one, two or three other rows read 169, with a fee the reserve pays too; both
-    // sides behind 166. The match of a side behind 117 at its deepest here.)
+    // sides behind 166. The match of a side behind 117 at its deepest here; 114 with a position's birth,
+    // docs/DESIGN-LAYOUT-W3.md 5.)
     assert_eq!(paths.iter().map(|p| p.1).collect::<Vec<_>>(), vec![166, 169, 169, 169, 166], "the take's stack on each path");
-    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(117));
+    assert_eq!(w.most.borrow().get("KpfOrderMatchBehind").copied(), Some(114));
     let most = w.most.borrow().clone();
     println!("checked: the deepest stacks over these paths, of 244: {most:?}; the take reading three other rows {deep}");
     for (name, d) in &most {

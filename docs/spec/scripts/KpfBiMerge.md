@@ -35,7 +35,7 @@ respends a position once in two max delays at the most; both together at will).
 **What is written.** The first's keys and periods; the legs' chain going on from the first's with the second's legs
 (turned where it is); the margins and counter margins summed (the second's sides swapped where turned); the position cooldown
 the later of both and of each position's landing and TWO max delays (L3: a stater has a max delay and more between
-two respends); no price promised (A's 0, B's `MARGIN_MAX`); the count `n1 + n2 + 1000 m`; each side's cooldown the
+two respends); a fresh birth, the first 16 bytes of `blake2b` of the two births (`docs/DESIGN-LAYOUT-W3.md`, 5); the count `n1 + n2 + 1000 m`; each side's cooldown the
 later of its two, made odd where either was (a stater's cooldown stays a stater's). It holds at least what both held.
 The copy goes on.
 

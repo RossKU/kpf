@@ -352,6 +352,79 @@ fn the_indexer_follows_a_reorganization_of_the_newest_block_and_of_the_one_befor
     drop(h);
 }
 
+/// A position's birth read from the chain (docs/DESIGN-LAYOUT-W3.md, 5): two matches of A and B (`c1`, DAA 31,000) and
+/// their merge by nobody's signature (`c2`, 31,100), built at the command line. The Indexer rebuilds each match's
+/// position with the birth of its two orders' outpoints, the match's first two inputs, and the merge's with the birth
+/// of the two births: each the very position the tool wrote, the two matches' spent, the merge's standing.
+#[test]
+fn the_indexer_rebuilds_births_from_matches_and_a_merge() {
+    use kpf_protocol::bilateral::{match_birth, merge_birth, BilateralObj};
+    let mut h = H::new("idx-birth");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let genesis = h.p("committee.json");
+    h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &genesis]);
+    let market = h.market("1", FEED, &genesis, &[]);
+    let lib = h.lib(&funder, 4);
+    let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (mut place, mut mat, merge) = (script(&h, "KpfOrderPlace"), script(&h, "KpfOrderMatch"), script(&h, "KpfBiMerge"));
+    let (mut first, mut matches, mut positions) = (vec![], vec![], vec![]);
+    for k in 0..2 {
+        let mut orders = vec![];
+        for (j, (who, way)) in [(&a, "long"), (&b, "short")].into_iter().enumerate() {
+            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", if k == 0 { "10" } else { "4" }, "--price", "10", "--margin", "20", "--anchor", &lib.anchors[2 * k + j], "--registry", &lib.registry, "--script", &place]);
+            first.push(tx_in(&dd));
+            orders.push(h.obj(&dd, "bilateral-order", 31_000));
+            place = h.obj(&dd, "script-KpfOrderPlace", 31_000);
+        }
+        let (dd, _) = h.build(&funder, &["order", "match", "--long", &orders[0], "--short", &orders[1], "--script", &mat, "--price", "10", "--daa", "30500"]);
+        matches.push(tx_in(&dd));
+        first.push(tx_in(&dd));
+        positions.push(h.obj(&dd, "bilateral-position", 31_000));
+        mat = h.obj(&dd, "script-KpfOrderMatch", 31_000);
+    }
+    let (dd, _) = h.build_at(&funder, 31_100, &["position", "merge", "--position", &positions[0], "--with", &positions[1], "--script", &merge]);
+    let merged_tx = tx_in(&dd);
+    let merged = h.obj(&dd, "bilateral-position", 31_100);
+    let position_of = |f: &str| -> kpf_protocol::bilateral::Bilateral {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+        let BilateralObj::Position(x) = BilateralObj::decode(&kpf_protocol::error::from_hex(v["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("{f}: a position") };
+        x
+    };
+    // (Each match's birth is of its long order's outpoint and its short's: its first two inputs.)
+    let births: Vec<_> = matches.iter().map(|t| match_birth(&t.inputs[0].previous_outpoint, &t.inputs[1].previous_outpoint)).collect();
+    assert_eq!((position_of(&positions[0]).birth, position_of(&positions[1]).birth), (births[0], births[1]), "the tool writes each match's birth");
+    assert_eq!(position_of(&merged).birth, merge_birth(&births[0], &births[1]), "and the merge's, of the two");
+    // The Indexer, from the present, then the chain.
+    let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+        (kpf_protocol::tx::tx_from_rpc_json(&v["transaction"]).unwrap(), 30_050)
+    }).collect();
+    let d = h.p("registry");
+    let sync = |d: &str| -> Vec<String> { ["registry", "sync", "--dir", d, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect() };
+    run_args(sync(&d), Rc::new(RefCell::new(Shared { daa: 30_900, end: 30_910, sink: "c0".into(), outputs: standing(&genesis_txs), chain: BTreeMap::new(), blocks: BTreeMap::new() }))).unwrap();
+    let mut all = genesis_txs.clone();
+    all.extend(first.iter().map(|t| (t.clone(), 31_000)));
+    all.push((merged_tx.clone(), 31_100));
+    let mut blocks = BTreeMap::new();
+    block(&mut blocks, "c1", 31_000, &first);
+    block(&mut blocks, "c2", 31_100, std::slice::from_ref(&merged_tx));
+    let read = answer(&[("c1", first.as_slice()), ("c2", std::slice::from_ref(&merged_tx))], &[]);
+    run_args(sync(&d), Rc::new(RefCell::new(Shared { daa: 31_110, end: 31_120, sink: "c2".into(), outputs: standing(&all), chain: [("c0".to_string(), read)].into_iter().collect(), blocks }))).unwrap();
+    let redeem = |f: &str| ObjFile::load(f).unwrap().redeem;
+    let standing_now = files(&d, "bilateral-position");
+    assert_eq!(standing_now.len(), 1, "the merge's position stands: {standing_now:?}");
+    assert_eq!(redeem(&standing_now[0]), redeem(&merged), "rebuilt: the very position the merge wrote");
+    assert_eq!(position_of(&standing_now[0]).birth, merge_birth(&births[0], &births[1]), "its birth, of the two births");
+    let spent = files(&format!("{d}/spent"), "bilateral-position");
+    assert_eq!(spent.len(), 2, "the two matches' positions, spent by the merge: {spent:?}");
+    let mut got: Vec<_> = spent.iter().map(|f| position_of(f).birth).collect();
+    let mut want = births.clone();
+    got.sort();
+    want.sort();
+    assert_eq!(got, want, "each match's position rebuilt with the birth of its orders' outpoints");
+    drop(h);
+}
+
 /// Live run 36, second part, its second defect: an order read from the chain shows its terms' hash alone, and its file
 /// had no `template`, so `book` and `buy` did not see it. A's two resting short orders, one of the tool's terms and one
 /// of a dispute period of 700 DAA, read by an Indexer that is given the market's file (`--market`) and holds no key: the
@@ -666,7 +739,11 @@ impl H {
         path
     }
     fn build(&mut self, funder: &str, args: &[&str]) -> (String, String) {
-        let fund = self.funding_at(100_000, 0);
+        self.build_at(funder, 0, args)
+    }
+    /// `build` funded by a coin that landed at `daa`.
+    fn build_at(&mut self, funder: &str, daa: u64, args: &[&str]) -> (String, String) {
+        let fund = self.funding_at(100_000, daa);
         self.n += 1;
         let out = self.p(&format!("out{}", self.n));
         let mut a: Vec<&str> = args.to_vec();

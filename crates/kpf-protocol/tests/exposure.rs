@@ -310,8 +310,9 @@ fn match_shown(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: 
     let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
     let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
     let mut m = either_match(&tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x).expect("the model's match");
-    // (Both side times the later landing of the two orders, made even, as the match writes them: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
-    m.position.x = m.position.x.stamped(kpf_protocol::bilateral::match_stamp(long.daa, short.daa));
+    // (Both side times the later landing of the two orders, made even, as the match writes them: docs/DESIGN-EXIT-ONE.md, 2.2 (E);
+    // its birth of the two orders' outpoints: docs/DESIGN-LAYOUT-W3.md, 5.)
+    m.position.x = m.position.x.stamped(kpf_protocol::bilateral::match_stamp(long.daa, short.daa)).born(match_birth(&long.op, &short.op));
     let leg = tpl.leg(n, x);
     let ra = a.map(|o| take(&o.r.s, SIDE_A, &leg, 0).expect("A's take"));
     let rb = b.map(|o| take(&o.r.s, SIDE_B, &leg, 0).expect("B's take"));
@@ -869,7 +870,7 @@ fn x_sizes_and_stacks() {
     for name in ["KpfOrderPlace", "KpfResTakeLeg", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
-    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (1_000, 3_771, 4_530), "the pinned sizes (one book a market: one take, one match; the corrections of review IR20)");
+    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (1_000, 3_771, 4_541), "the pinned sizes (one book a market: one take, one match; the corrections of review IR20; a position's birth, docs/DESIGN-LAYOUT-W3.md 5)");
     assert_eq!(eb_len("KpfOrderCancel"), 1_603, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);

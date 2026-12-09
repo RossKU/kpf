@@ -51,8 +51,9 @@ fn seed_of(sid: &[u8; 32], items: &[&Loaded]) -> [u8; 32] {
 /// both limits are the price, whose number the take's fee is: the long where both fit. What rests of an order carries
 /// its first landing: of an order that carried none, its output's landing, guessed where it is not known (such a rest
 /// then fits no output). Each order is taken as holding plenty: what it held decides only what a rest holds, an output's
-/// value.
-pub(crate) fn match_made(p: &[Vec<u8>], shown: Option<(i64, i64)>, known: [Option<i64>; 2]) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
+/// value. The position's birth is `birth`, of the two orders' outpoints (`bwatch::match_birth_of`), where the transaction
+/// is read; else none (the take shows the position whole: `taken_position`).
+pub(crate) fn match_made(p: &[Vec<u8>], shown: Option<(i64, i64)>, known: [Option<i64>; 2], birth: Option<kpf_protocol::bilateral::Birth>) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
     if p.len() < 14 {
         return None;
     }
@@ -84,7 +85,10 @@ pub(crate) fn match_made(p: &[Vec<u8>], shown: Option<(i64, i64)>, known: [Optio
             landed[1] = f[0] - 1;
         }
     }
-    let m = ei::either_match_at(&tpl, &long, plenty, &short, plenty, n, x, landed).ok()?;
+    let mut m = ei::either_match_at(&tpl, &long, plenty, &short, plenty, n, x, landed).ok()?;
+    if let Some(b) = birth {
+        m.position.x = m.position.x.born(b);
+    }
     let mut v = vec![either(EitherObj::Position(m.position))];
     for r in [m.long_rest, m.short_rest] {
         if let EitherRest::Order(o, _) = r {
@@ -238,7 +242,7 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
                 }
             }
         }
-        "KpfOrderMatchBehind" => v.extend(match_made(p, None, [None, None]).map(|(_, x)| x).unwrap_or_default()),
+        "KpfOrderMatchBehind" => v.extend(match_made(p, None, [None, None], None).map(|(_, x)| x).unwrap_or_default()),
         "KpfResTakeLeg" if p.len() >= 17 => {
             if let (Ok(tpl), Some(seed), Some(side), Some(r), Some(n), Some(x), Some(fee), Some(from), Some(terms)) = (BilateralTerms::from_bytes(&p[3]), b32(&p[7]), num(&p[9]), num(&p[10]), num(&p[13]), num(&p[14]), num(&p[15]), num(&p[16]), p[3].get(..90)) {
                 // (The leg's fee and clock the match wrote, shown to the take: none where the fee is nothing.)
@@ -305,7 +309,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         let shown = fee_clock(tx);
         for i in &tx.inputs {
             match spender_of(tx, &i.previous_outpoint) {
-                Some((n, p)) if n == "KpfOrderMatchBehind" => v.extend(match_made(&p, shown, crate::bwatch::order_landings(tx, &p, &items, &[])).map(|(_, x)| x).unwrap_or_default()),
+                Some((n, p)) if n == "KpfOrderMatchBehind" => v.extend(match_made(&p, shown, crate::bwatch::order_landings(tx, &p, &items, &[]), crate::bwatch::match_birth_of(tx, &p)).map(|(_, x)| x).unwrap_or_default()),
                 Some((n, p)) if n == "KpfResTakeLeg" => v.extend(from_args(n, &p, &i.previous_outpoint, &items)),
                 _ => {}
             }
@@ -451,7 +455,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfOrderMatchBehind") {
                 let mut items = vec![l];
                 items.extend(others.iter().copied());
-                v.extend(match_made(p, fee_clock(tx), crate::bwatch::order_landings(tx, p, &items, &[])).map(|(_, x)| x).unwrap_or_default());
+                v.extend(match_made(p, fee_clock(tx), crate::bwatch::order_landings(tx, p, &items, &[]), crate::bwatch::match_birth_of(tx, p)).map(|(_, x)| x).unwrap_or_default());
             }
             // (The position as the match wrote it, stamped: the takes beside it show its moving part whole.)
             if name == "KpfOrderMatchBehind" {

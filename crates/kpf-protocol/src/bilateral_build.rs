@@ -425,7 +425,7 @@ pub fn bilateral_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_match(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<BilateralOrder>, short: &OLive<BilateralOrder>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, BilateralMatched)> {
     let mut m = crate::bilateral::bilateral_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?;
-    m.position = m.position.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
+    m.position = m.position.stamped(crate::bilateral::match_stamp(long.daa, short.daa)).born(crate::bilateral::match_birth(&long.op, &short.op));
     let b = bilateral_match_as(lib, &tpl.bytes(), long, short, script, n, x, &m, p)?;
     Ok((b, m))
 }

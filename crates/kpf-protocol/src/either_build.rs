@@ -256,7 +256,7 @@ pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrd
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
     let mut m = either_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?;
-    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
+    m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa)).born(crate::bilateral::match_birth(&long.op, &short.op));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
     }

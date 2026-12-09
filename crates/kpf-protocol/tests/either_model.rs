@@ -159,7 +159,8 @@ fn layout() {
     assert_eq!(&mv[217..249], &[0u8; 32][..], "B in the position: 32 zero bytes at 217");
     assert_eq!(m.position.x.a_margin, 0, "a side behind has no margin");
     assert_eq!(m.position.x.count, 1 + K_A + K_B, "the count: one leg, both orders taking a side behind");
-    assert_eq!((m.position.x.a_price, m.position.x.b_price), (0, MARGIN_MAX), "nothing promised where a side is behind");
+    assert_eq!(m.position.x.birth, kpf_protocol::bilateral::BIRTH_NONE, "the model writes no birth: the match's inputs are not known here (the builder writes them)");
+    assert_eq!((mv[138], mv[147]), (0x08, 0x08), "the birth's two pushes at 138 and 147");
     assert_eq!(m.value, 20 * KAS + BEHIND_LEAST, "B's margin and A's least");
     m.position.check().expect("the form's rules");
 }

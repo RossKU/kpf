@@ -42,10 +42,10 @@ tolerance: a position entered at the maintenance is not liquidated at its own en
 says the most counter margin its owner is held to (`keep`, review S4): the other's ask, or the maintenance,
 is at most its keep, or the maintenance where that is more.
 
-**The prices promised.** `d = floor(c scale / n)` of a counter margin `c`: A's price is `x + d`, at most
-the market's limit; B's is `x - d`, not below zero. Rounded toward the counter margin: the loss at the
-price promised is at most the counter margin, and a price unit further it may be more. The paper's reviewer
-kept this rounding (the paper's section 9, question 3).
+**The birth** (`docs/DESIGN-LAYOUT-W3.md`, 5). The first 16 bytes of `blake2b` of the long order's outpoint and
+then the short's (each the transaction id and the index as 8 bytes), at 139 and 148 as two numbers, where the prices
+promised stood (no script read them; their arithmetic is out). An outpoint is spent once, so no two matches write one
+birth, and neither participant chooses both halves.
 
 **What rests.** An order with units left is written again with `left - n`, `margin - am`,
 `tip - lf` and the rest as it was, holding what it held less its shares, a note's least or more. A

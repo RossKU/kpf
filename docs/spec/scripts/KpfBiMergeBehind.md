@@ -5,7 +5,7 @@ built)"; `docs/DESIGN-STEP2-LEGS.md` 3.2 and 3.3 for the bilateral rules they fo
 
 **The merge.** Two positions of 249 bytes of the same two keys, the same two reserves and the same terms made one (the
 second read turned where its keys stand the other way round: sides, reserves and legs turned), no more than six legs.
-The legs stand side by side; the margins (nothing for a side behind) and the counter margins sum; nothing is promised;
+The legs stand side by side; the margins (nothing for a side behind) and the counter margins sum; the birth is of the two births;
 a side takes a side behind in the one position where it did in both. **The marks are equal**: without the mark the
 legs are of one market, with it of any (every order behind both let its position be merged across markets). Who signs,
 and when, as `KpfBiMerge`: nobody, one side's key, or both; unless both sign, two max delays after a position that
