@@ -186,19 +186,16 @@ fn grid_after(t: i64) -> i64 {
 
 /// A position of 183 bytes from the model's match (A long 10 at 10, its orders landed at 6,000), its legs replaced by
 /// `legs` (units, direction, entry, market), the margins `am` and `bm`, the count marked where `marked`: what a merge of
-/// positions of these legs writes, the prices promised of several legs the sentinels.
+/// positions of these legs writes (its births the match's: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
 fn pos_legs(w: &W, legs: &[(i64, i64, i64, [u8; 32])], am: i64, bm: i64, marked: bool, n: u32) -> OLive<Bilateral> {
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, margin: bm, ..long };
     let m = bilateral_match(&t, &long, long.value(), &short, short.value(), 10 * SC, P10).expect("the model's match");
     let mut x = m.position.stamped(match_stamp(6_000, 6_000));
     let l0 = x.legs[0];
     x.legs = legs.iter().map(|&(u, d, e, mk)| XLeg { size: u, dir: d, entry: e, market: mk, ..l0 }).collect();
     x.count = legs.len() as i64 + if marked { MARK } else { 0 };
-    if legs.len() > 1 {
-        (x.a_price, x.b_price) = (0, MARGIN_MAX);
-    }
     x.check().expect("a position of these legs");
     OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(n), daa: 6_000 }
 }
@@ -323,7 +320,7 @@ fn a_cut_row_is_wrong_at_its_edges() {
     assert_eq!(refused(&w, &b), vec![1], "KpfBiState refuses a cut of leg 4 of 3");
     // A fee leg: a position of one leg with a holding fee, its part's row RIGHT; its chain a unit off WRONG.
     let t = w.tpl();
-    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000, first: 0 };
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000, first: 0, seed: [0; 8] };
     let sh = BilateralOrder { owner: xk(&w.b), direction: 2, fee: -5_000, ..lo };
     for (k, (cut_rows, want)) in [(u, true), (u + 1, false)].into_iter().enumerate() {
         let m = bilateral_match_at(&t, &lo, lo.value(), &sh, sh.value(), 10 * SC, P10, [6_000, 6_000]).expect("a fee match");
@@ -616,14 +613,14 @@ fn the_tickets_h_binds_each_field() {
     let b = tb::bilateral_state_exit(&w.lib, &pos, &nt, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.f, &f)).expect("built");
     ok(&w, "the honest note", &b);
     // B's birth another: A's ticket stands, and a stranger parts through it; A's birth another: dead.
-    let xb = Bilateral { b_price: x.b_price - 1, ..x.clone() };
+    let xb = Bilateral { birth: [x.birth[0], *b"B, other"], ..x.clone() };
     assert!(xb.moving()[138..147] == x.moving()[138..147] && xb.moving()[147..156] != x.moving()[147..156]);
     assert!(nt.s.of_183(&xb), "the model: B's birth is not A's ticket's");
     let pb = OLive { s: xb.clone(), value: pos.value, id: Some(w.oid), op: op(8_200), daa: 6_000 };
     let f = coin(&w.f, 8_201);
     let (b, ..) = tb::bilateral_ticket_part(&w.lib, &pb, &nt, &w.script("KpfBiState"), SIDE_A, &[TAKE_AT], T0, xk(&w.f), w.payer(&w.f, &f)).expect("a part where B's birth differs");
     ok(&w, "a stranger's part through A's ticket, B's birth another", &b);
-    let xa = Bilateral { a_price: x.a_price + 1, ..x.clone() };
+    let xa = Bilateral { birth: [*b"A, other", x.birth[1]], ..x.clone() };
     assert!(!nt.s.of_183(&xa), "the model: A's birth another, A's ticket is dead");
 }
 

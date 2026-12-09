@@ -42,10 +42,14 @@ tolerance: a position entered at the maintenance is not liquidated at its own en
 says the most counter margin its owner is held to (`keep`, review S4): the other's ask, or the maintenance,
 is at most its keep, or the maintenance where that is more.
 
-**The prices promised.** `d = floor(c scale / n)` of a counter margin `c`: A's price is `x + d`, at most
-the market's limit; B's is `x - d`, not below zero. Rounded toward the counter margin: the loss at the
-price promised is at most the counter margin, and a price unit further it may be more. The paper's reviewer
-kept this rounding (the paper's section 9, question 3).
+**The births** (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"). Each side's is the first 8 bytes of `blake2b(push8(seed) + push8(landing))` of that side's
+order: `seed` its twelfth number (`l[99..108]`, the owner's, or the birth that left it) and `landing` its input's
+`OpTxInputDaaScore`. A's is written at 138..147 and B's at 147..156, each after its push, and what rests of each order
+carries its side's birth as its seed (`i9(e1) + push8(birth)` after the first landing). Only the owner chose what goes
+into the hash first, and a landing is consensus's, one an output, so nobody else steers a side's birth; the chain keeps
+two fills of one order apart where both land at one DAA score (the mergeset case). Two positions of one stamp (review
+IR14-2) are told apart by a ticket's `h` and an offered side's note. The prices promised they replace (`x` moved by
+what each counter margin covers) were read by no script.
 
 **What rests.** An order with units left is written again with `left - n`, `margin - am`,
 `tip - lf` and the rest as it was, holding what it held less its shares, a note's least or more. A
@@ -88,4 +92,6 @@ own way stays 1 (A long).
 at the most.
 
 **The stack.** With 25 arguments it compiled at its first writing (the compiler refuses past 244); a run asked 119
-places at the most. 3,061 bytes compiled (2,996 before); a match of two marked orders with one rest is 4,636 bytes.
+places at the most. 3,061 bytes compiled (2,996 before); a match of two marked orders with one rest is 4,636 bytes. Since
+build BIRTH 3,022 bytes (3,029 before it) and 93 of 244: the orders of twelve numbers and each side's birth in place of
+the prices promised (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").

@@ -35,8 +35,11 @@ respends a position once in two max delays at the most; both together at will).
 **What is written.** The first's keys and periods; the legs' chain going on from the first's with the second's legs
 (turned where it is); the margins and counter margins summed (the second's sides swapped where turned); the position cooldown
 the later of both and of each position's landing and TWO max delays (L3: a stater has a max delay and more between
-two respends); no price promised (A's 0, B's `MARGIN_MAX`); the count `n1 + n2 + 1000 m`; each side's cooldown the
-later of its two, made odd where either was (a stater's cooldown stays a stater's). It holds at least what both held.
+two respends); each side's birth, nothing hashed: that side's 9 bytes of the position whose time for that side is later, the first's
+on a tie, the second's read at its place, 9 bytes on or back where it is turned (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": a side's ticket follows
+the position it acted on last); the count `n1 + n2 + 1000 m`; each side's cooldown the later of its two, made odd where
+either was (a stater's cooldown stays a stater's), and 2 more where that side signs: the side's own act ends its
+tickets. It holds at least what both held.
 The copy goes on.
 
 **No row of leg checks** (the review's "Sizes"): every leg was written by a match or a net within its bound; a
@@ -47,6 +50,7 @@ position a lie wrote has its stater's cooldown odd and is merged by both keys al
 200,000 random pairs). **The limit**: a lie nobody disputes on the merged position takes all the two hold under
 that key in it (`merge_lie`).
 
-**Sizes and stack.** 2,445 bytes compiled (2,336 before review T32, 2,403 before its second round), 12 arguments. A merge of two positions of one
+**Sizes and stack.** 2,559 bytes compiled since build BIRTH, each side's birth and time chosen (2,445 before it, 2,336 before review T32, 2,403 before its
+second round), 12 arguments. A merge of two positions of one
 leg is 4,330 bytes, of three legs and one 4,330, of one and three legs 4,553 (the second's legs are shown). The most
 stack a run asked: 172 of 244.

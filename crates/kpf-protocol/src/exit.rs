@@ -505,7 +505,8 @@ mod tests {
         let n = ExitNote { hu: [7; 32], key: [9; 32], side: 2, lo: 900, hi: 1_100, after: 123_400, expiry: 0, fee: 20_000_000, k: 1, keep_lo: 0, keep_hi: 0 };
         assert_eq!(ExitNote::of_offer(&n.offer()), Some(n));
         assert_eq!(n.xn()[16..24], to[24..]);
-        assert_eq!(n.xn()[32..], 20_000_000i64.to_le_bytes());
+        assert_eq!(n.xn()[32..40], 20_000_000i64.to_le_bytes());
+        assert_eq!(n.xn()[40..48], 1i64.to_le_bytes(), "k, then the two keeps");
         // (The fee bound: 0.1 KAS from the least bond to 0.5 KAS of bond, then a quarter of the bond less 0.1.)
         assert_eq!(fee_cap(20_000_000), 10_000_000);
         assert_eq!(fee_cap(40_000_000), 10_000_000);

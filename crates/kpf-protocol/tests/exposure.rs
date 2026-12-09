@@ -271,6 +271,7 @@ fn order_of(tpl: &[u8], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -309,7 +310,7 @@ fn match_shown(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: 
     let (t1, t2) = w.takes("KpfResTakeLeg");
     let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
     let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
-    let mut m = either_match(&tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x).expect("the model's match");
+    let mut m = either_match(&tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x).expect("the model's match").born([long.s.seed, short.s.seed], [long.daa as i64, short.daa as i64]);
     // (Both side times the later landing of the two orders, made even, as the match writes them: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
     m.position.x = m.position.x.stamped(kpf_protocol::bilateral::match_stamp(long.daa, short.daa));
     let leg = tpl.leg(n, x);
@@ -869,8 +870,8 @@ fn x_sizes_and_stacks() {
     for name in ["KpfOrderPlace", "KpfResTakeLeg", "KpfOrderMatchBehind"] {
         println!("{name}: {} bytes", eb_len(name));
     }
-    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (1_000, 3_771, 4_530), "the pinned sizes (one book a market: one take, one match; the corrections of review IR20)");
-    assert_eq!(eb_len("KpfOrderCancel"), 1_603, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
+    assert_eq!((eb_len("KpfOrderPlace"), eb_len("KpfResTakeLeg"), eb_len("KpfOrderMatchBehind")), (1_018, 3_771, 4_594), "the pinned sizes (one book a market: one take, one match; the corrections of review IR20; build BIRTH: the order's seed, and the match behind writes each side's birth)");
+    assert_eq!(eb_len("KpfOrderCancel"), 1_647, "the cancel of an order of a side in the position: the firm end of one behind a reserve runs in a copy of its book's match (review IR10-1)");
     println!("the library's genesis: storage mass {} of a block's 500,000", w.genesis_storage);
     assert!(w.genesis_storage < 500_000);
     for (name, d) in w.most.borrow().iter() {

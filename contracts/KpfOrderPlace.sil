@@ -20,12 +20,16 @@ pragma silverscript ^0.1.0;
 //   - its first landing: nothing here, where the order's own output lands
 //     first; a match writes into what rests of an order the landing of the
 //     order it is a part of (KpfOrderMatch)
+//   - its seed: the owner's, any 8 bytes. A match makes its side's birth of
+//     the seed and the landing of the order it fills, and writes that birth
+//     into what rests as its seed (docs/DESIGN-LAYOUT-W3.md, "As built,
+//     build BIRTH")
 // A side behind brings no margin. Its margin holds a least for each position
 // it may still enter.
 //
 // Entries:
 //   place(who, ageb, slotLen, tpl, owner, sid, direction, left, price, margin,
-//         tip, counterMargin, marginCap, minFill, expiry, fee, s)
+//         tip, counterMargin, marginCap, minFill, expiry, fee, seed, s)
 //       The owner signs (s). The anchor is written again, and the order.
 //       `tpl` is the terms whole, or their hash (32 bytes) where `sid` is
 //       nothing.
@@ -119,7 +123,7 @@ contract KpfOrderPlace(int init_version) {
         require(tx.outputs[o1].value >= tx.inputs[j].value);
     }
 
-    entry place(byte[24] who, byte[8] ageb, int slotLen, byte[] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, int fee, sig s) {
+    entry place(byte[24] who, byte[8] ageb, int slotLen, byte[] tpl, byte[32] owner, byte[32] sid, int direction, int left, int price, int margin, int tip, int counterMargin, int marginCap, int minFill, int expiry, int fee, byte[8] seed, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -187,7 +191,7 @@ contract KpfOrderPlace(int init_version) {
         // the least. What it holds beyond is its owner's.
         int v = margin + tip;
         if (v < NOTE_MIN) { v = NOTE_MIN; }
-        enters(j, rs, slotLen, blake2b(i9(ORDER_TAG) + p33(byte[32](th)) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry) + i9(fee) + i9(0)), v);
+        enters(j, rs, slotLen, blake2b(i9(ORDER_TAG) + p33(byte[32](th)) + p33(owner) + p33(sid) + i9(direction) + i9(left) + i9(price) + i9(margin) + i9(tip) + i9(counterMargin) + i9(marginCap) + i9(minFill) + i9(expiry) + i9(fee) + i9(0) + byte[](0x08) + byte[](seed)), v);
 
         // The copy goes on.
         goesOn();

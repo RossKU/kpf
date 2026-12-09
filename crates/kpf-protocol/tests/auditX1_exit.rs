@@ -17,7 +17,8 @@
 //!   position exactly as it was, nothing of the note in it, and the ticket stands and executes again; every bond is the
 //!   rule's (IR12-2, IR14-1).
 //! - `the_counterpartys_hand_over_leaves_the_ticket_alive` (IR12-6) and `each_operation_on_the_users_side_kills_it`: the
-//!   user's hand-over, its statement that comes back, a merge, a withdrawal of either side.
+//!   user's hand-over, its statement that comes back, a merge it signs (one by nobody leaves the ticket standing), a
+//!   withdrawal of either side.
 //! - `a_dead_ticket_never_fires_again_even_when_bytes_recur` (IR12-9): the counterparty's withdrawals back at the old
 //!   entry (D); a position of the same terms, legs and entries born later (E, at the engine's match).
 //! - `every_line_a_sompi_off_is_refused`: the two levels, the time, the fee's entry, the note of another side.
@@ -218,7 +219,7 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 /// landed at `daa` (the match stamps both times with it, made even: E).
 fn pos183(w: &W, units: i64, daa: u64, n: u32) -> OLive<Bilateral> {
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let m = bilateral_match(&t, &long, long.value(), &short, short.value(), units * SC, P10).expect("the model's match");
     let x = m.position.stamped(match_stamp(daa, daa));
@@ -470,10 +471,16 @@ fn each_operation_on_the_users_side_kills_it_in(w: &W) {
     assert_eq!(st.outs.list()[0].to, after_b.hash(), "the model's position after is the one the statement writes");
     assert_eq!(after_b.a_cooldown, x.a_cooldown, "B's withdrawal leaves A's time as it was");
     assert!(note.s.of_183(&after_b), "B's withdrawal applied: A's ticket stands");
-    // A merge (by nobody's signature): another fixed part.
+    // A merge by nobody's signature leaves the ticket standing: A's birth and time are the first's on a tie, and the ticket
+    // follows its leg (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"). A merge A signs is A's own act: A's time 2
+    // more, the ticket dead.
     let pos2 = pos183(&w, 9, 6_000, 750);
-    let merged = Bilateral::merge(&Shown { x, held: pos.value as i64, landed: 6_000 }, &Shown { x: &pos2.s, held: pos2.value as i64, landed: 6_000 }, 6_400, By::Nobody).expect("a merge");
-    dead(&merged, "a merge", 760);
+    let (s1, s2) = (Shown { x, held: pos.value as i64, landed: 6_000 }, Shown { x: &pos2.s, held: pos2.value as i64, landed: 6_000 });
+    let merged = Bilateral::merge(&s1, &s2, 6_400, By::Nobody).expect("a merge by nobody");
+    assert!(note.s.on_183(&merged).is_some(), "a merge by nobody: A's ticket follows its position");
+    let merged_a = Bilateral::merge(&s1, &s2, 6_400, By::A).expect("a merge A signs");
+    assert_eq!(merged_a.a_cooldown, x.a_cooldown + 2, "A signs: A's time 2 more");
+    dead(&merged_a, "a merge A signs", 760);
 }
 
 #[test]
@@ -503,7 +510,7 @@ fn a_dead_ticket_never_fires_again_even_when_bytes_recur_in(w: &W) {
     assert!(!forged_refused(&w, &p, &note, SIDE_A, STOP_LINE, 9_300.max(z2.a_cooldown / 100 * 100 + 100), &w.f, FEE, 810).is_empty(), "the script refuses it");
     // A position of the same terms, legs and entries, born later at the engine's match: another stamp.
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let place = |o: &BilateralOrder, who: &Keypair, n: u32, daa: u64| {
         let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
@@ -616,7 +623,7 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 }
 
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, margin: i64) -> EitherOrder {
-    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
+    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] }
 }
 
 fn place_e(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {

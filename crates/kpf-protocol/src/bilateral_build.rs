@@ -398,6 +398,7 @@ pub(crate) fn landed_at_or_after(time: i64, object_daa: u64, funds: &[KeyUtxo], 
 fn order_fields(o: &BilateralOrder) -> Vec<Arg> {
     let mut v = vec![bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(vec![0; 32])];
     v.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
+    v.push(bv(o.seed.to_vec()));
     v
 }
 
@@ -417,7 +418,8 @@ pub fn bilateral_place(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o: &
 
 /// `KpfOrderMatch.match`: whoever pays matches the long order (input 0) and the short one (input 1) of `tpl` for `n`
 /// units at `x`; the script is input 2. The fee is the resting order's, the one whose input landed first (`daa`; the
-/// long at one DAA score), counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3). Under the orders' id: the position,
+/// long at one DAA score), counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3); each side's birth is of its order's
+/// seed and landing (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"). Under the orders' id: the position,
 /// then what rests of the long order, then
 /// of the short one. A used-up order's owner is paid at its own index (outputs 0 and 1) from `PAY_MIN`; the
 /// outputs of the id fill those places where nobody is paid there, and the copy goes on at output 2. The tips'

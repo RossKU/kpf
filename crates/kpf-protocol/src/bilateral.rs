@@ -14,6 +14,7 @@
 //! words, told apart by the length of the moving part the position hashes). Its scripts are in no library of the default
 //! build (review S1): `library create --form bilateral` writes the library that holds them.
 
+
 use crate::committee::blake2b;
 use crate::cross::{Cross, XLeg, XTerms, MARGIN_MAX, SIDE_A, SIDE_B};
 use crate::error::{Error, Result};
@@ -47,8 +48,17 @@ pub const BILATERAL_DISPUTE_MIN: i64 = 600;
 /// review's L8: 3 and 4 are a leg's option codes elsewhere).
 pub const WAY_LONG_MARKED: i64 = 11;
 pub const WAY_SHORT_MARKED: i64 = 12;
-/// The prices promised of a position of several legs: nothing promised (A's 0, B's `MARGIN_MAX`; the review's L5).
-pub const PROMISED_NONE: (i64, i64) = (0, MARGIN_MAX);
+/// A side's birth (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"), in place of the prices promised that no script
+/// read: 8 bytes, A's at 139..147 of the moving part and B's at 148..156, each after its push (`birth_bytes`). A match
+/// writes each side's of that side's order (`side_birth`: its seed and the landing of its output), and what rests of
+/// the order carries it as its seed; a merge takes each side's from the position where that side's time is later
+/// (`merged_side`); every other script copies both. Two positions of one stamp so have other births, and a ticket's
+/// `h` that binds its side's bytes fits one of them alone.
+pub type Birth = [u8; 8];
+
+/// An order's seed, its twelfth number: 8 bytes its owner chooses (the tool draws them at random), or, in what rests of
+/// an order after a match, the birth of its side in that match.
+pub type Seed = [u8; 8];
 
 /// Where the moving part has each number (where the number's 8 bytes begin, after its push byte).
 pub mod at {
@@ -62,8 +72,9 @@ pub mod at {
     pub const BOND: usize = 112;
     pub const A_COUNTER_MARGIN: usize = 121;
     pub const B_COUNTER_MARGIN: usize = 130;
-    pub const A_PRICE: usize = 139;
-    pub const B_PRICE: usize = 148;
+    /// Each side's birth (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+    pub const A_BIRTH: usize = 139;
+    pub const B_BIRTH: usize = 148;
     pub const COUNT: usize = 157;
     pub const A_TIME: usize = 166;
     pub const B_TIME: usize = 175;
@@ -110,15 +121,39 @@ pub fn counter_margin(w: i64, ask: i64, mmr: i64) -> i64 {
     rate_up(w, ask.max(mmr))
 }
 
-/// The price a counter margin `c` promises over `n` units from `x`: `d = floor(c scale / n)`; the long's (A's) is `x + d`,
-/// at most the market's limit; the short's (B's) is `x - d`, not below zero (3.3; rounded toward the counter margin).
-pub fn promised(long_side: bool, x: i64, c: i64, n: i64, scale: i64, price_max: i64) -> i64 {
-    let d = (c / n) * scale + ((c % n) * scale) / n;
-    if long_side {
-        (x + d).min(price_max)
-    } else {
-        (x - d).max(0)
-    }
+/// The two sides' births as the moving part writes them at 138..156: A's and B's, each after its push, 18 bytes.
+pub fn birth_bytes(b: &[Birth; 2]) -> Vec<u8> {
+    [&[0x08][..], &b[0][..], &[0x08][..], &b[1][..]].concat()
+}
+
+/// The birth a match writes for a side (`KpfOrderMatch`, `KpfOrderMatchBehind`): the first 8 bytes of `blake2b` of
+/// the seed of that side's order and the landing of the order's own output, the one being filled, each a number after
+/// its push. Only the order's owner chooses a seed; what rests of an order carries this birth as its seed, so no two
+/// fills of one order are born alike, at one landing or not.
+pub fn side_birth(seed: &Seed, landing: i64) -> Birth {
+    let h = blake2b(&[&[0x08][..], &seed[..], &i9(landing)].concat());
+    h[..8].try_into().expect("8")
+}
+
+/// A side's birth and time as the four merges write them: of `first` and `second` (each the side's birth and time on
+/// one position), the birth of the one whose time is later, the first's on a tie, so that the side's tickets on it
+/// stand; the later time, odd where either was (`later_time`), and 2 more where the side signs the merge, its own act
+/// ending its tickets. A merge hashes nothing: a merger picks no birth that was not there.
+pub fn merged_side(first: (Birth, i64), second: (Birth, i64), signs: bool) -> Result<(Birth, i64)> {
+    let b = if second.1 > first.1 { second.0 } else { first.0 };
+    let t = later_time(first.1, second.1);
+    let t = if signs { t.checked_add(2).ok_or_else(|| Error::Invalid("the time overflows".into()))? } else { t };
+    Ok((b, t))
+}
+
+/// A birth said in words: its 16 hex digits.
+pub fn birth_hex(b: &Birth) -> String {
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// Both sides' births said in words: A's, then B's.
+pub fn births_hex(b: &[Birth; 2]) -> String {
+    format!("A {}, B {}", birth_hex(&b[0]), birth_hex(&b[1]))
 }
 
 /// `n / left` of `v`, rounded down; all of it at `n = left` (`KpfTMatch.share`).
@@ -247,6 +282,9 @@ pub struct BilateralOrder {
     /// what rests of an order after a match carries the landing of the order it is a part of. Which of two orders rests,
     /// and so the fee and the price written, is by first landings (`first_landing`).
     pub first: i64,
+    /// Its seed, the twelfth number (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"): its owner's, or, in what rests
+    /// of an order, its side's birth in the match that left it (`side_birth`).
+    pub seed: Seed,
 }
 
 /// What a match leaves of an order.
@@ -268,9 +306,11 @@ impl BilateralOrder {
         blake2b(&[i9(ORDER_TAG), p33(&self.tpl), p33(&self.owner), p33(&[0; 32]), self.numbers()].concat())
     }
 
-    /// Its eleven numbers after its reserve, pushes of 8 bytes (99 bytes): what `KpfOrderMatch` is shown of it.
+    /// Its twelve numbers after its reserve, pushes of 8 bytes (108 bytes): what `KpfOrderMatch` is shown of it. The
+    /// twelfth, its seed, is 8 bytes as they are.
     pub fn numbers(&self) -> Vec<u8> {
-        [self.direction, self.left, self.price, self.margin, self.tip, self.counter_margin, self.margin_cap, self.min_fill, self.expiry, self.fee, self.first].iter().flat_map(|v| i9(*v)).collect()
+        let v: Vec<u8> = [self.direction, self.left, self.price, self.margin, self.tip, self.counter_margin, self.margin_cap, self.min_fill, self.expiry, self.fee, self.first].iter().flat_map(|v| i9(*v)).collect();
+        [v, vec![0x08], self.seed.to_vec()].concat()
     }
 
     /// Whether it may face a side behind a reserve (21 or 22, 31 or 32).
@@ -410,10 +450,10 @@ pub struct Bilateral {
     pub a_counter_margin: i64,
     /// B's ask: the counter margin A keeps in a withdrawal (at 130).
     pub b_counter_margin: i64,
-    /// A's price: up to it A was promised B is not bust.
-    pub a_price: i64,
-    /// B's price: down to it B was promised A is not bust.
-    pub b_price: i64,
+    /// Each side's birth, A's and B's (139..147 and 148..156; docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"): of
+    /// that side's order in the match (`side_birth`), or of the position a merge took it from (`merged_side`); every
+    /// other operation carries both.
+    pub birth: [Birth; 2],
     /// The count of legs as the moving part has it: the number of legs, `MARK` more where the position may be merged
     /// across markets (`legs_n`, `marked`), and `2 MARK` more where a leg carries a holding fee (`flagged`).
     pub count: i64,
@@ -509,8 +549,7 @@ impl Bilateral {
             i9(self.bond_bps),
             i9(self.a_counter_margin),
             i9(self.b_counter_margin),
-            i9(self.a_price),
-            i9(self.b_price),
+            birth_bytes(&self.birth),
             i9(self.count),
             i9(self.a_cooldown),
             i9(self.b_cooldown),
@@ -591,9 +630,9 @@ impl Bilateral {
         if self.a_key == self.b_key {
             return bad("its two keys are one: a position of one owner is no bilateral position");
         }
-        let nonneg = [self.a_counter_margin, self.b_counter_margin, self.a_price, self.b_price];
+        let nonneg = [self.a_counter_margin, self.b_counter_margin];
         if nonneg.iter().any(|v| *v < 0) || [self.cooldown, self.a_cooldown, self.b_cooldown].iter().any(|v| !(0..LOCK_TIME_THRESHOLD).contains(v)) {
-            return bad("a counter margin or a price is below zero, or a time is out of range");
+            return bad("a counter margin is below zero, or a time is out of range");
         }
         Ok(())
     }
@@ -635,8 +674,7 @@ impl Bilateral {
             bond_bps: v(at::BOND),
             a_counter_margin: v(at::A_COUNTER_MARGIN),
             b_counter_margin: v(at::B_COUNTER_MARGIN),
-            a_price: v(at::A_PRICE),
-            b_price: v(at::B_PRICE),
+            birth: [moving[at::A_BIRTH..at::A_BIRTH + 8].try_into().expect("8"), moving[at::B_BIRTH..at::B_BIRTH + 8].try_into().expect("8")],
             count: v(at::COUNT),
             a_cooldown: v(at::A_TIME),
             b_cooldown: v(at::B_TIME),
@@ -703,6 +741,7 @@ pub struct BilateralMatched {
 /// `KpfOrderMatch`: a long order holding `long_value` and a short one holding `short_value`, of the template `tpl`,
 /// matched for `n` units at `x`, the two orders' landings not known: taken as one DAA score, so the long rests where
 /// neither carries a first landing (its fee and its limit are written) and a fee's clock is 0. Refuses what the script refuses (3.2, row by row, with review S2, S4 and S8).
+/// Each side's birth is of its order's seed and the landing taken (`side_birth`).
 pub fn bilateral_match(tpl: &BilateralTerms, long: &BilateralOrder, long_value: i64, short: &BilateralOrder, short_value: i64, n: i64, x: i64) -> Result<BilateralMatched> {
     bilateral_match_at(tpl, long, long_value, short, short_value, n, x, [0, 0])
 }
@@ -746,10 +785,11 @@ pub fn first_landing(first: i64, own: i64) -> i64 {
     }
 }
 
-/// What a match leaves of an order, carrying the first landing `first` where something of it rests.
-fn rest_first(r: BilateralRest, first: i64) -> BilateralRest {
+/// What a match leaves of an order, carrying the first landing `first` and, as its seed, its side's birth `seed`
+/// where something of it rests.
+fn rest_first(r: BilateralRest, first: i64, seed: Seed) -> BilateralRest {
     match r {
-        BilateralRest::Order(o, v) => BilateralRest::Order(BilateralOrder { first, ..o }, v),
+        BilateralRest::Order(o, v) => BilateralRest::Order(BilateralOrder { first, seed, ..o }, v),
         r => r,
     }
 }
@@ -819,10 +859,13 @@ fn match_of(h: [u8; 32], tpl: &BilateralTerms, landed: [i64; 2], long: &Bilatera
         Some(HoldingFee { fee: unit_fee_held(x, k, tpl.price_max)?, from: landed[0].max(landed[1]) })
     };
     let mmr = tpl.t.mmr_bps;
-    // Row 9: what rests of each order carries its first landing.
+    // Each side's birth: of its order's seed and the landing of its output (docs/DESIGN-LAYOUT-W3.md, "As built, build
+    // BIRTH").
+    let birth = [side_birth(&long.seed, landed[0]), side_birth(&short.seed, landed[1])];
+    // Row 9: what rests of each order carries its first landing, and its side's birth as its seed.
     let (am, lf, lrest) = long.filled(long_value, n)?;
     let (bm, sf, srest) = short.filled(short_value, n)?;
-    let (lrest, srest) = (rest_first(lrest, first[0]), rest_first(srest, first[1]));
+    let (lrest, srest) = (rest_first(lrest, first[0], birth[0]), rest_first(srest, first[1], birth[1]));
     // Row 10.
     if am <= 0 || bm <= 0 {
         return no("a share of margin would be nothing: the units matched are too few");
@@ -852,8 +895,7 @@ fn match_of(h: [u8; 32], tpl: &BilateralTerms, landed: [i64; 2], long: &Bilatera
         bond_bps: tpl.bond_bps,
         a_counter_margin: ca,
         b_counter_margin: cb,
-        a_price: promised(true, x, ca, n, tpl.scale, tpl.price_max),
-        b_price: promised(false, x, cb, n, tpl.scale, tpl.price_max),
+        birth,
         count: 1 + if long.marked() && short.marked() { MARK } else { 0 } + if fee.is_some() { FEE_FLAG * MARK } else { 0 },
         a_cooldown: 0,
         b_cooldown: 0,
@@ -861,6 +903,23 @@ fn match_of(h: [u8; 32], tpl: &BilateralTerms, landed: [i64; 2], long: &Bilatera
     };
     position.check()?;
     Ok(BilateralMatched { position, tips: lf + sf, long: lrest, short: srest })
+}
+
+impl BilateralMatched {
+    /// The match as the script writes it where its two orders, of the seeds `seeds` (the long's, the short's), landed at
+    /// `landed`: each side's birth (`side_birth`), carried as its seed by what rests of its order. For a match the
+    /// model made with its landings not known (`bilateral_match`); nothing else is moved.
+    pub fn born(mut self, seeds: [Seed; 2], landed: [i64; 2]) -> BilateralMatched {
+        let b = [side_birth(&seeds[0], landed[0]), side_birth(&seeds[1], landed[1])];
+        self.position.birth = b;
+        let seeded = |r: BilateralRest, seed: Seed| match r {
+            BilateralRest::Order(o, v) => BilateralRest::Order(BilateralOrder { seed, ..o }, v),
+            r => r,
+        };
+        self.long = seeded(self.long, b[0]);
+        self.short = seeded(self.short, b[1]);
+        self
+    }
 }
 
 /// `KpfOrderMatch`'s `g`: 1 where the long order carries the mark, 2 where the short does, 3 where both do.
@@ -987,11 +1046,14 @@ impl BilateralObj {
                 if rest.len() == 64 + 90 {
                     return Err(bad(ORDER_TEN_NUMBERS));
                 }
-                if rest.len() != 64 + 99 || (0..11).any(|i| rest[64 + 9 * i] != 0x08) {
+                if rest.len() == 64 + 99 {
+                    return Err(bad(ORDER_ELEVEN_NUMBERS));
+                }
+                if rest.len() != 64 + 108 || (0..12).any(|i| rest[64 + 9 * i] != 0x08) {
                     return Err(bad("an order's length"));
                 }
                 let v = |i: usize| int8(&rest[64 + 9 * i + 1..64 + 9 * i + 9]);
-                let o = BilateralOrder { tpl: rest[..32].try_into().expect("32"), owner: rest[32..64].try_into().expect("32"), direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8), fee: v(9), first: v(10) };
+                let o = BilateralOrder { tpl: rest[..32].try_into().expect("32"), owner: rest[32..64].try_into().expect("32"), direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8), fee: v(9), first: v(10), seed: rest[64 + 100..64 + 108].try_into().expect("8") };
                 o.check()?;
                 Ok(BilateralObj::Order(o))
             }
@@ -2658,8 +2720,9 @@ pub(crate) fn stated_read(b: &[u8]) -> Option<(Statement, usize)> {
 // times (the review's L1); each moves the position cooldown two max delays on (L3), and unless both sign it is sent two
 // max delays after each position landed (T32-3). The first position of a merge is shown by its last leg and the chain
 // before it (the review's "Sizes"); the legs of one market, or both positions marked, the marks equal (L9). A net
-// scales the counter margins by the share of notional at entries that cancels (R7) and writes the prices promised again where
-// it leaves one leg (L5), or the sentinel where that would pass 64 bits (T32-4).
+// scales the counter margins by the share of notional at entries that cancels (R7) and carries both sides' births; a
+// merge takes each side's birth from the position where that side's time is later (docs/DESIGN-LAYOUT-W3.md, "As built,
+// build BIRTH": the prices promised of L5 and T32-4 are retired).
 
 /// The chain of `legs` from `g` (`g_i = blake2b(g_(i-1) + leg_i)`).
 pub fn chain_of(g: [u8; 32], legs: &[XLeg]) -> [u8; 32] {
@@ -2738,19 +2801,18 @@ pub struct Shown<'a> {
 }
 
 impl Bilateral {
-    /// The position read the other way round (`KpfBiMerge`'s turn): its keys, margins, counter margins, prices and sides'
-    /// times swapped, and each leg's direction turned (3 - way).
+    /// The position read the other way round (`KpfBiMerge`'s turn): its keys, margins, counter margins, sides' times
+    /// and births swapped, and each leg's direction turned (3 - way).
     pub fn turned(&self) -> Bilateral {
         Bilateral {
             legs: self.legs.iter().map(|l| XLeg { dir: 3 - l.dir, ..*l }).collect(),
+            birth: [self.birth[1], self.birth[0]],
             a_key: self.b_key,
             b_key: self.a_key,
             a_margin: self.b_margin,
             b_margin: self.a_margin,
             a_counter_margin: self.b_counter_margin,
             b_counter_margin: self.a_counter_margin,
-            a_price: self.b_price,
-            b_price: self.a_price,
             a_cooldown: self.b_cooldown,
             b_cooldown: self.a_cooldown,
             ..self.clone()
@@ -2827,10 +2889,12 @@ pub fn merge_refusal(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -
 impl Bilateral {
     /// `KpfBiMerge`: `x1` and `x2` made one (docs/DESIGN-STEP2-LEGS.md 3.2 as its review leaves it). The position is
     /// at the first's slot: the first's keys and periods, the first's legs and then the second's (turned where its keys
-    /// stand the other way round), each margin and each counter margin summed, nothing promised (`PROMISED_NONE`), the counts
-    /// summed and the mark, each side's later time (odd where either was), and the position cooldown the later of both and
-    /// of each landing and two max delays. `by`: who signs (`merge_refusal`).
+    /// stand the other way round), each margin and each counter margin summed, the counts summed and the mark, each
+    /// side's birth and time (`merged_side`: the birth where its time is later, the later time, 2 more where it signs),
+    /// and the position cooldown the later of both and of each landing and two max delays. `by`: who signs
+    /// (`merge_refusal`).
     pub fn merge(x1: &Shown, x2: &Shown, f_landed: i64, by: impl Into<By>) -> Result<Bilateral> {
+        let by = by.into();
         if let Some(why) = merge_refusal(x1, x2, f_landed, by) {
             return no(format!("KpfBiMerge refuses it: {why}"));
         }
@@ -2843,6 +2907,9 @@ impl Bilateral {
         // (Each leg keeps its holding fee and its clock, the turn changing no byte of it: docs/DESIGN-SWITCHES.md, B.2.)
         let fees: Vec<Option<HoldingFee>> = (0..a.legs.len()).map(|i| a.fee_of(i)).chain((0..o.legs.len()).map(|i| o.fee_of(i))).collect();
         let fees = if fees.iter().any(|f| f.is_some()) { fees } else { vec![] };
+        // Each side's birth and time (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+        let ya = merged_side((a.birth[0], a.a_cooldown), (o.birth[0], o.a_cooldown), by.a_signs())?;
+        let yb = merged_side((a.birth[1], a.b_cooldown), (o.birth[1], o.b_cooldown), by.b_signs())?;
         Ok(Bilateral {
             legs,
             fees,
@@ -2851,11 +2918,10 @@ impl Bilateral {
             cooldown: will,
             a_counter_margin: a.a_counter_margin.checked_add(o.a_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
             b_counter_margin: a.b_counter_margin.checked_add(o.b_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
-            a_price: PROMISED_NONE.0,
-            b_price: PROMISED_NONE.1,
+            birth: [ya.0, yb.0],
             count: a.legs_n() + o.legs_n() + MARK * (a.count / MARK),
-            a_cooldown: later_time(a.a_cooldown, o.a_cooldown),
-            b_cooldown: later_time(a.b_cooldown, o.b_cooldown),
+            a_cooldown: ya.1,
+            b_cooldown: yb.1,
             ..a.clone()
         })
     }
@@ -3022,40 +3088,7 @@ impl Bilateral {
             return Ok(BilateralNet::Ends { pay_a: am, pay_b: bm });
         }
         let (ca, cb) = (scaled(self.a_counter_margin, cancel, wt), scaled(self.b_counter_margin, cancel, wt));
-        let (mut pa, mut pb) = (self.a_price, self.b_price);
-        if after.len() == 1 {
-            // (Review T32-4: a cover of whole units past the limit moves the price past it with no product; where a
-            // cover's remainder times the scale would pass 64 bits, nothing is promised, the sentinel of several legs.
-            // What else would pass 64 bits does so only of a leg out of its bound: the script fails, and so this.)
-            let l = after[0];
-            let over = || Error::Invalid("KpfBiNet refuses it: the prices promised overflow (a leg out of its bound)".into());
-            if l.scale <= 0 || l.size <= 0 {
-                return bad("a leg left of no size or scale");
-            }
-            let (top, big) = (l.price_max / l.scale, i64::MAX / l.scale);
-            let past = l.price_max.checked_add(1).ok_or_else(over)?;
-            let mut none = false;
-            let mut cover = |c: i64| -> Result<i64> {
-                if c / l.size > top {
-                    return Ok(past);
-                }
-                if c % l.size > big {
-                    none = true;
-                    return Ok(past);
-                }
-                (c / l.size).checked_mul(l.scale).and_then(|v| v.checked_add(((c % l.size) * l.scale) / l.size)).ok_or_else(over)
-            };
-            let (mut da, mut db) = (cover(ca)?, cover(cb)?);
-            if l.dir == SHORT {
-                (da, db) = (-da, -db);
-            }
-            pa = l.entry.checked_add(da).ok_or_else(over)?.clamp(0, l.price_max);
-            pb = l.entry.checked_sub(db).ok_or_else(over)?.clamp(0, l.price_max);
-            if none {
-                (pa, pb) = PROMISED_NONE;
-            }
-        }
-        Ok(BilateralNet::Goes(Bilateral { count: after.len() as i64 + MARK * (self.count / MARK), legs: after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, ..self.clone() }))
+        Ok(BilateralNet::Goes(Bilateral { count: after.len() as i64 + MARK * (self.count / MARK), legs: after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, ..self.clone() }))
     }
 
     /// The pairs a tool nets in this position, in its order (the paper's 3.3: opposite directions first, then the same direction,
@@ -3374,6 +3407,10 @@ pub fn fee_cap_refused(price_max: i64) -> String {
 /// What an order's file of ten numbers is refused with: of a library written before the first landing was carried.
 pub const ORDER_TEN_NUMBERS: &str = "an order of a library written before 9 December 2026 (ten numbers, no first landing): this build sends nothing for it; it is cancelled with the tool of its build (docs/DESIGN-ONE-BOOK.md, \"As built, the corrections of review IR20\")";
 
+/// An order of eleven numbers, written before its seed (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"): no library
+/// of this build reads it.
+pub const ORDER_ELEVEN_NUMBERS: &str = "an order of a library written before its seed (eleven numbers, no seed): this build sends nothing for it; it is cancelled with the tool of its build (docs/DESIGN-LAYOUT-W3.md, \"As built, build BIRTH\")";
+
 /// The unit's fee `k` writes at the price `x` on a market whose limit is `price_max`, held to `FEE_PM`: refused where
 /// it is above the limit over 200 (500 basis points a day at a price above a tenth of the limit; at the limit itself,
 /// 50 at the most).
@@ -3639,7 +3676,8 @@ pub fn merge_fee_refusal(x1: &Shown, x2: &Shown, f_landed: i64) -> Option<&'stat
 impl Bilateral {
     /// `KpfBiMergeHoldingFee`: `x1` and `x2` made one, both sides signing: as `merge`, each leg keeping its fee and its clock
     /// (the turn flips a leg's direction and keeps its fee, so the same key pays), the count with the mark and the flag,
-    /// and the position cooldown the later of both and of each landing and two max delays.
+    /// each side's birth and time as `merged_side` writes them for a side that signs (2 more: both sign), and the
+    /// position cooldown the later of both and of each landing and two max delays.
     pub fn merge_fee(x1: &Shown, x2: &Shown, f_landed: i64) -> Result<Bilateral> {
         if let Some(why) = merge_fee_refusal(x1, x2, f_landed) {
             return no(format!("KpfBiMergeHoldingFee refuses it: {why}"));
@@ -3652,6 +3690,9 @@ impl Bilateral {
         legs.extend(o.legs.iter().copied());
         let fees: Vec<Option<HoldingFee>> = (0..a.legs.len()).map(|i| a.fee_of(i)).chain((0..o.legs.len()).map(|i| o.fee_of(i))).collect();
         let fees = if fees.iter().any(|f| f.is_some()) { fees } else { vec![] };
+        // Each side's birth and time (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+        let ya = merged_side((a.birth[0], a.a_cooldown), (o.birth[0], o.a_cooldown), true)?;
+        let yb = merged_side((a.birth[1], a.b_cooldown), (o.birth[1], o.b_cooldown), true)?;
         Ok(Bilateral {
             legs,
             fees,
@@ -3660,11 +3701,10 @@ impl Bilateral {
             cooldown: will,
             a_counter_margin: a.a_counter_margin.checked_add(o.a_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
             b_counter_margin: a.b_counter_margin.checked_add(o.b_counter_margin).ok_or_else(|| Error::Invalid("a counter margin overflows".into()))?,
-            a_price: PROMISED_NONE.0,
-            b_price: PROMISED_NONE.1,
+            birth: [ya.0, yb.0],
             count: a.legs_n() + o.legs_n() + MARK * ((a.count / MARK) % 2 + FEE_FLAG),
-            a_cooldown: later_time(a.a_cooldown, o.a_cooldown),
-            b_cooldown: later_time(a.b_cooldown, o.b_cooldown),
+            a_cooldown: ya.1,
+            b_cooldown: yb.1,
             ..a.clone()
         })
     }
@@ -3896,42 +3936,10 @@ impl Bilateral {
             return Ok((BilateralNet::Ends { pay_a: am, pay_b: bm }, fees));
         }
         let (ca, cb) = (scaled(self.a_counter_margin, cancel, wt), scaled(self.b_counter_margin, cancel, wt));
-        let (mut pa, mut pb) = (self.a_price, self.b_price);
-        if after.len() == 1 {
-            // (As `net`: a cover of whole units past the limit moves the price past it; nothing is promised where a
-            // cover's remainder times the scale would pass 64 bits.)
-            let l = after[0].0;
-            let over = || Error::Invalid("KpfBiNetHoldingFee refuses it: the prices promised overflow (a leg out of its bound)".into());
-            if l.scale <= 0 || l.size <= 0 {
-                return bad("a leg left of no size or scale");
-            }
-            let (top, big) = (l.price_max / l.scale, i64::MAX / l.scale);
-            let past = l.price_max.checked_add(1).ok_or_else(over)?;
-            let mut none = false;
-            let mut cover = |c: i64| -> Result<i64> {
-                if c / l.size > top {
-                    return Ok(past);
-                }
-                if c % l.size > big {
-                    none = true;
-                    return Ok(past);
-                }
-                (c / l.size).checked_mul(l.scale).and_then(|v| v.checked_add(((c % l.size) * l.scale) / l.size)).ok_or_else(over)
-            };
-            let (mut da, mut db) = (cover(ca)?, cover(cb)?);
-            if l.dir == SHORT {
-                (da, db) = (-da, -db);
-            }
-            pa = l.entry.checked_add(da).ok_or_else(over)?.clamp(0, l.price_max);
-            pb = l.entry.checked_sub(db).ok_or_else(over)?.clamp(0, l.price_max);
-            if none {
-                (pa, pb) = PROMISED_NONE;
-            }
-        }
         let legs: Vec<XLeg> = after.iter().map(|(l, _)| *l).collect();
         let fees_after: Vec<Option<HoldingFee>> = after.iter().map(|(_, f)| *f).collect();
         let fees_after = if fees_after.iter().any(|f| f.is_some()) { fees_after } else { vec![] };
-        Ok((BilateralNet::Goes(Bilateral { count: legs.len() as i64 + MARK * (self.count / MARK), legs, fees: fees_after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, ..self.clone() }), fees))
+        Ok((BilateralNet::Goes(Bilateral { count: legs.len() as i64 + MARK * (self.count / MARK), legs, fees: fees_after, a_margin: am, b_margin: bm, cooldown: will, a_counter_margin: ca, b_counter_margin: cb, ..self.clone() }), fees))
     }
 
     /// The pairs a tool nets in a position with a holding fee, as `net_pair`, with the time a pair's cancelled units

@@ -62,6 +62,7 @@ fn order(t: &BilateralTerms, owner: u8, r: Option<&Reserve>, way: i64, units: i6
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 
@@ -159,7 +160,19 @@ fn layout() {
     assert_eq!(&mv[217..249], &[0u8; 32][..], "B in the position: 32 zero bytes at 217");
     assert_eq!(m.position.x.a_margin, 0, "a side behind has no margin");
     assert_eq!(m.position.x.count, 1 + K_A + K_B, "the count: one leg, both orders taking a side behind");
-    assert_eq!((m.position.x.a_price, m.position.x.b_price), (0, MARGIN_MAX), "nothing promised where a side is behind");
+    // (The births, docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": each side's of its order's seed and its output's
+    // landing, here not known and taken as nothing; a side behind is born of its own order alike.)
+    use kpf_protocol::bilateral::side_birth;
+    assert_eq!(m.position.x.birth, [side_birth(&long.seed, 0), side_birth(&short.seed, 0)], "each side's of its order's seed and landing");
+    let born = m.clone().born([long.seed, short.seed], [7_001, 7_002]);
+    assert_eq!(born.position.x.birth, [side_birth(&long.seed, 7_001), side_birth(&short.seed, 7_002)], "at the landings known");
+    let h = kpf_protocol::committee::blake2b(&[&[0x08u8][..], &long.seed[..], &[0x08], &kpf_protocol::state::sm8(7_001)].concat());
+    assert_eq!(born.position.x.birth[0][..], h[..8], "A's: the first 8 bytes of blake2b of its seed and its landing, each a pushed number");
+    let reseeded = kpf_protocol::either::EitherOrder { seed: *b"another ", ..long };
+    let m2 = either_match(&t, &reseeded, reseeded.value(), &short, short.value(), 10 * SC, P10).expect("the same match, A's seed another");
+    assert_eq!(m2.position.x.birth[1], m.position.x.birth[1], "A's seed moves B's birth not");
+    assert_ne!(m2.position.x.birth[0], m.position.x.birth[0], "A's seed moves A's birth");
+    assert_eq!(&born.position.moving()[138..156], &kpf_protocol::bilateral::birth_bytes(&born.position.x.birth)[..], "at 138..156, two pushed numbers");
     assert_eq!(m.value, 20 * KAS + BEHIND_LEAST, "B's margin and A's least");
     m.position.check().expect("the form's rules");
 }

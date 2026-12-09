@@ -221,16 +221,13 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 /// margins `am` and `bm`, its legs replaced by `legs` where given (units, direction, entry), each side's time the match's.
 fn pos183(w: &W, legs: &[(i64, i64, i64)], am: i64, bm: i64) -> OLive<Bilateral> {
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let short = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let m = bilateral_match(&t, &long, long.value(), &short, short.value(), 10 * SC, P10).expect("the model's match");
     let mut x = m.position.stamped(match_stamp(6_000, 6_000));
     let l0 = x.legs[0];
     x.legs = legs.iter().map(|&(u, d, e)| XLeg { size: u, dir: d, entry: e, ..l0 }).collect();
     x.count = legs.len() as i64;
-    if legs.len() > 1 {
-        (x.a_price, x.b_price) = PROMISED_NONE;
-    }
     (x.a_margin, x.b_margin) = (am, bm);
     x.check().expect("a position of these legs");
     OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(w.k()), daa: 6_000 }
@@ -692,6 +689,7 @@ fn order(tpl: [u8; 32], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 

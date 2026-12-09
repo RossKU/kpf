@@ -14,7 +14,9 @@
 //! - `ir14_1_the_fee_out_of_the_sides_share_on_249` (IR14-1): on the 249 form the fee comes out of the side's own share:
 //!   the due of a side in the position; of a side behind, what its end's note brings its reserve; both behind, the
 //!   winner's note asks the fee less. Point 0 of each is answered RIGHT, WRONG refused, and the stop applied.
-//! - `ir14_2_one_ticket_fits_two_positions_of_one_stamp` (IR14-2): the engine as it stays; the tool guards it.
+//! - `ir14_2_one_ticket_fits_two_positions_of_one_stamp` (IR14-2): closed by the birth (docs/DESIGN-LAYOUT-W3.md, "As
+//!   built, build BIRTH"): A's two positions of one stamp have two births of A; the engine takes A's ticket on the twin
+//!   exactly where `exit::hu_183` says it fits, which is never once build L's `h` binds A's bytes 138..147.
 //! - `ir14_3_half_the_tolerance_proves_the_crossing` (IR12-3 closed), `ir14_4_the_binding_holds` (IR12-6, IR12-9 closed).
 //! - `ir14_5_ticket_transactions_rank_with_the_floor` (IR14-5): tickets of 1 KAS weigh 40,000 grams; nine fit one
 //!   `placeMany`; a placement, a replace, a cancel and an exit each pay every mass the mempool ranks them by, so each
@@ -209,7 +211,7 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 /// each, its orders landed at `daa` (both times stamped with it, made even: E).
 fn pos_m(w: &W, long: &Keypair, short: &Keypair, units: i64, margin: i64, daa: u64, n: u32) -> OLive<Bilateral> {
     let t = w.tpl();
-    let lo = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let sh = BilateralOrder { owner: xk(short), direction: 2, ..lo };
     let m = bilateral_match(&t, &lo, lo.value(), &sh, sh.value(), units, P10).expect("the model's match");
     let x = m.position.stamped(match_stamp(daa, daa));
@@ -395,16 +397,34 @@ fn ir14_1_the_counterpartys_late_execution_costs_it_in(w: &W) {
 
 // ---------------------------------------------------------------- IR14-2
 
-/// IR14-2 at the engine, as it stays (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review IR14": nothing a
-/// script reads tells two such positions apart without a mark of its birth in the position's bytes, which every script
-/// that reads the two layouts would read; the tool guards it, `auditIR14_cli`): A's two orders landed at 7,001 and
-/// 7,002, matched with B's and with C's (landed before), give two positions stamped 7,002 whose fixed parts are alike;
-/// A's ticket of the one is executed on the other.
+/// Whether A's ticket's `h` (`exit::hu_183`) binds A's birth: build L's binding of the owner's side's 9 bytes, 138..147
+/// for A (docs/DESIGN-LAYOUT-W3.md, 4.2 and "As built, build BIRTH"), which `KpfBiState` checks with it. Before L lands,
+/// `hu` and the state script bind the fixed part and the side's time alone; after, the side's birth too.
+fn h_binds_birth(x: &Bilateral) -> bool {
+    exit::hu_183(&Bilateral { birth: [[0xb1; 8], x.birth[1]], ..x.clone() }, SIDE_A).unwrap() != exit::hu_183(&Bilateral { birth: [[0xb2; 8], x.birth[1]], ..x.clone() }, SIDE_A).unwrap()
+}
+
+/// A stranger's execution of `note` on `pos` at `a`, dated `t0`, at the engine: the statement a note of `pos` would make,
+/// `note` itself shown. Whether the engine takes it.
+fn executed_on(w: &W, pos: &OLive<Bilateral>, note: &OLive<ExitNote>, a: i64, t0: i64, n: u32) -> bool {
+    let fitted = ExitNote { hu: exit::hu_183(&pos.s, note.s.side).unwrap(), ..note.s };
+    let (st, tk, _) = pos.s.exit_by(note.s.side, &[a], t0, pos.value as i64, xk(&w.f), &fitted).expect("an exit of a note that fits");
+    let f = coin(&w.f, n);
+    let b = tb::bilateral_state_exit(&w.lib, pos, note, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.f, &f)).expect("built");
+    refused(w, &b).is_empty()
+}
+
+/// IR14-2 at the engine, closed by the birth (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"): A's two orders landed
+/// at 7,001 and 7,002, matched with B's and with C's (landed before), give two positions stamped 7,002 whose fixed parts
+/// are alike; A's birth on each is of its order's seed and that order's landing, so they differ. A ticket's `h` binds
+/// its side's birth (build L, 4.2): A's ticket of the one is refused on the other. The engine is held to the tool's `exit::hu_183` either way (it
+/// takes the ticket on the twin exactly where `hu` says it fits), and `hu` leaves the birth out only until build L's
+/// binding lands; with it, neither ticket fits the other position.
 #[test]
 fn ir14_2_one_ticket_fits_two_positions_of_one_stamp() {
     let w = world();
     let t = w.tpl();
-    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let short_b = BilateralOrder { owner: xk(&w.b), direction: 2, ..long };
     let short_c = BilateralOrder { owner: xk(&w.c), direction: 2, ..long };
     let place = |o: &BilateralOrder, who: &Keypair, n: u32, daa: u64| {
@@ -416,22 +436,25 @@ fn ir14_2_one_ticket_fits_two_positions_of_one_stamp() {
     let matched = |l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: u32| {
         let f = coin(&w.f, n);
         let (bm, m) = tb::bilateral_match(&w.lib, &t, l, s, &w.script("KpfOrderMatch"), 10 * SC, P10, w.payer(&w.f, &f)).expect("a match");
-        find(&w, &ok(&w, "a match", &bm), &m.position.hash(), m.position.clone(), 7_010)
+        (find(&w, &ok(&w, "a match", &bm), &m.position.hash(), m.position.clone(), 7_010), [kpf_protocol::bilateral::side_birth(&l.s.seed, l.daa as i64), kpf_protocol::bilateral::side_birth(&s.s.seed, s.daa as i64)])
     };
-    let p1 = matched(&place(&long, &w.a, 400, 7_001), &place(&short_b, &w.b, 401, 6_900), 402);
-    let p2 = matched(&place(&long, &w.a, 403, 7_002), &place(&short_c, &w.c, 404, 6_950), 405);
+    let (p1, b1) = matched(&place(&long, &w.a, 400, 7_001), &place(&short_b, &w.b, 401, 6_900), 402);
+    let (p2, b2) = matched(&place(&long, &w.a, 403, 7_002), &place(&short_c, &w.c, 404, 6_950), 405);
     assert_eq!((p1.s.a_cooldown, p2.s.a_cooldown), (7_002, 7_002), "at the engine: two landings, one stamp");
     assert_ne!(p1.s.b_key, p2.s.b_key, "two counterparties");
     assert_eq!(p1.s.fixed_hash(), p2.s.fixed_hash(), "the fixed part binds no key");
+    assert_eq!((p1.s.birth, p2.s.birth), (b1, b2), "each side's birth: of its order's seed and landing");
+    assert_ne!(b1[0], b2[0], "A's two births: the chain tells the two apart");
+    let binds = h_binds_birth(&p1.s);
+    assert!(binds, "build L, merged: a ticket's `h` binds its side's birth");
     let n1 = ticket(&w, &p1.s, SIDE_A, STOP, FEE, 410);
-    assert!(n1.s.of_183(&p2.s), "at the engine: the ticket of the position against B fits the position against C");
-    let (b, st, _, _) = exit183(&w, &p2, &n1, SIDE_A, STOP_LINE, 7_100, &w.f, 411).expect("a stranger executes it on the other position");
-    ok(&w, "at the engine: P1's ticket executed on P2", &b);
-    assert_eq!(st.position, p2.s.hash());
-    // Both tickets stand on both positions: each executes either, and a ticket moved on one (`--replace` of P1's) leaves
-    // the other (P2's, at the old levels) live on P1.
-    let n2 = ticket(&w, &p2.s, SIDE_A, 930_000_000, FEE, 412);
-    assert!(n2.s.of_183(&p1.s), "P2's ticket at 9.30 is live on P1 too");
+    assert_eq!(n1.s.of_183(&p2.s), !binds, "the tool: the ticket of the position against B fits the one against C exactly where `hu` leaves the birth out");
+    assert_eq!(executed_on(&w, &p2, &n1, STOP_LINE, 7_100, 411), n1.s.of_183(&p2.s), "the engine: P1's ticket on P2 as the tool says");
+    assert!(executed_on(&w, &p1, &n1, STOP_LINE, 7_100, 412), "P1's ticket on P1 executes");
+    // P2's ticket at 9.30 on P1, the same.
+    let n2 = ticket(&w, &p2.s, SIDE_A, 930_000_000, FEE, 413);
+    assert_eq!(n2.s.of_183(&p1.s), !binds, "P2's ticket at 9.30 lives on P1 exactly where `hu` leaves the birth out");
+    println!("IR14-2: two births {} and {}; the ticket's `h` binds them: {binds} (build L's binding)", kpf_protocol::bilateral::births_hex(&b1), kpf_protocol::bilateral::births_hex(&b2));
 }
 
 // ---------------------------------------------------------------- IR12-3
@@ -631,7 +654,7 @@ fn shown(h: &[u8; 32]) -> Vec<u8> {
 }
 
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, margin: i64) -> EitherOrder {
-    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
+    EitherOrder { tpl: known(w.tpl().bytes()), owner: xk(owner), sid: r.map(|o| o.r.s.sid).unwrap_or(NONE), direction: way + TAKES_BEHIND, left: units, price: P10, margin: if r.is_some() { margin.max(BEHIND_LEAST) } else { margin }, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] }
 }
 
 fn place_e(w: &W, o: &EitherOrder, n: u32) -> OLive<EitherOrder> {

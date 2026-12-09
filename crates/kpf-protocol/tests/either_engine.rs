@@ -252,6 +252,21 @@ fn set_object(w: &W, b: &OBuilt, i: usize, h: &[u8; 32]) -> OBuilt {
     c
 }
 /// An input more: an object of the state `h` under `id`, named by input `l` at place `k`.
+/// `b` with its output `i` paying to the object of the state `h` (a forgery of what it writes).
+/// Each side's birth a merge of `a` and `b` writes (`b` read turned where its keys stand the other way round, its
+/// births with its sides): the birth of the position where that side's time is later, the first's on a tie
+/// (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+fn merged_births(a: &Bilateral, b: &Bilateral) -> [Birth; 2] {
+    let o = if (b.a_key, b.b_key) == (a.a_key, a.b_key) { b.clone() } else { Bilateral { birth: [b.birth[1], b.birth[0]], a_cooldown: b.b_cooldown, b_cooldown: b.a_cooldown, ..b.clone() } };
+    [if o.a_cooldown > a.a_cooldown { o.birth[0] } else { a.birth[0] }, if o.b_cooldown > a.b_cooldown { o.birth[1] } else { a.birth[1] }]
+}
+
+fn set_out(w: &W, b: &OBuilt, i: usize, h: &[u8; 32]) -> OBuilt {
+    let mut c = b.clone();
+    c.tx.outputs[i].script_public_key = hash_spk(&w.lib, h);
+    c
+}
+
 fn push_in(w: &W, b: &OBuilt, h: &[u8; 32], value: u64, n: u32, l: i64, k: i64) -> OBuilt {
     let mut c = b.clone();
     let redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, h);
@@ -359,6 +374,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 
@@ -678,7 +694,7 @@ fn forms_apart() {
     assert!(swapped_fails(&sg, 1, &mv, &mv[..183]), "KpfBiStateBehind refuses 183 bytes");
     // The bilateral position of the same keys: KpfBiState refuses 249 bytes.
     let t = w.tpl();
-    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let s26 = BilateralOrder { owner: xk(&w.b), direction: 2, ..l26 };
     let m = bilateral_match(&t, &l26, l26.value(), &s26, s26.value(), n, P10).unwrap();
     let pos183 = OLive { s: m.position.clone(), value: m.position.pot() as u64, id: Some(w.oid), op: op(405), daa: 6_000 };
@@ -691,7 +707,7 @@ fn forms_apart() {
     assert!(swapped_fails(&sg, 1, &mv183, &mv249), "KpfBiState refuses 249 bytes");
     // The match of this form shown an order facing a side in the position alone (direction 1) at its place: refused.
     let (b, _) = match_built(&w, &long, &short, None, Some(&ob), n, P10);
-    let forged = set_object(&w, &b, 0, &BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }.hash());
+    let forged = set_object(&w, &b, 0, &BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: P10, margin: 20 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] }.hash());
     refused_at("an order of direction 1 at a match of this form", &forged, &w.keys, 2);
     // KpfOrderMatch shown an order that names a reserve at its place: refused.
     let l26 = OLive { s: l26, value: 20 * KAS as u64, id: Some(w.oid), op: op(407), daa: 6_000 };
@@ -956,9 +972,11 @@ fn sizes_and_masses() {
     // corrections of review IR20: KpfOrderMatchBehind 4,530, KpfResTakeLeg 3,771 (its order shown in 99 bytes). The
     // statement layout, build L (docs/DESIGN-LAYOUT-W3.md): KpfBiStateBehind 4,276 to 4,375, KpfBiStateLegsBehind 3,148 to
     // 3,402, KpfBiAnswerWithdrawBehind 3,281 to 3,227, KpfResSettleBilateral 2,672 to 2,747, KpfBiApplyWithdrawBehind 6,163
-    // to 6,678. Build STEP (docs/DESIGN-LAYOUT-W3.md, 2): KpfBiStateBehind 4,375 to 4,531, KpfBiAnswerCloseBehind 3,438 to
+    // to 6,678. Build BIRTH, docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": KpfOrderMatchBehind 4,594,
+    // KpfBiMergeBehind 3,091, KpfBiMergeHoldingFeeBehind 3,174; KpfResTakeLeg reads the order's twelve numbers in the same
+    // 3,771. Build STEP (docs/DESIGN-LAYOUT-W3.md, 2): KpfBiStateBehind 4,375 to 4,531, KpfBiAnswerCloseBehind 3,438 to
     // 3,819, KpfBiAnswerWithdrawBehind 3,227 to 4,322.)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_530), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_402), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_970), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_111), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_402), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_091), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_174), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1134,9 +1152,11 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // (docs/DESIGN-ONE-BOOK.md, "As built, the corrections of review IR20": KpfOrderMatchBehind and KpfResTakeLeg; bed9728c
 // of IR20 alone), merged. The statement layout, build L (docs/DESIGN-LAYOUT-W3.md, "As built, build L":
 // KpfBiStateBehind, KpfBiStateLegsBehind, KpfBiAnswerWithdrawBehind, KpfBiApplyWithdrawBehind, KpfResSettleBilateral): it
-// was b6626945. Build STEP (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP": KpfBiStateBehind,
-// KpfBiAnswerWithdrawBehind, KpfBiAnswerCloseBehind): it was edfd79ec.)
-const EITHER_MANIFEST: &str = "95abadad96b30f504c18d457cd5f70c8ee7d279d9bcab0840855535ffc672868";
+// was b6626945. Build BIRTH (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": KpfOrderMatchBehind, KpfResTakeLeg,
+// KpfBiMergeBehind and KpfBiMergeHoldingFeeBehind), merged with build L. Build STEP (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP":
+// KpfBiStateBehind, KpfBiAnswerWithdrawBehind, KpfBiAnswerCloseBehind), merged with them: it was b28bab1d (95abadad
+// of STEP alone, edfd79ec before it).)
+const EITHER_MANIFEST: &str = "c69ceab8ea441d45a4ad51daa36812bc54d969918d89fcfbe1604ebf7b8a5bbb";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1156,14 +1176,16 @@ const EITHER_MANIFEST: &str = "95abadad96b30f504c18d457cd5f70c8ee7d279d9bcab0840
 // d572072b, cdf2207c) and the registry (5eefe808; 24704b5e, b0b6c086); size and storage mass do not. The statement
 // layout, build L (KpfStmtAnswerRow, KpfBiAnswerRowHoldingFee, KpfBiState, KpfBiAnswerWithdraw and five of the 249 form)
 // moves the first 93 (b86dc19e), all 119 (735fb354), the genesis (9505198e) and the registry (686dfe46); size and storage
-// mass do not. Build STEP (KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose and three of the 249 form) moves the first 93
-// (a3cfe5e8), all 119 (96767bb3), the genesis (d21a174c) and the registry (e1f3d36d); size and storage mass do not.)
-const LIB_94: &str = "d1f67d95d4364e9ae1031dd69d7384c2c329864169f6b494a9475eac8eb32f0c";
-const LIB_124: &str = "d8a5b2839ead9caa699e22efcb9af73f725286c13d810357ed05fb271934c95f";
-const LIB_GENESIS_BEFORE: &str = "60b1bdd0ea2d8faa7b5f34b2c225f905b2bf772defb23c97cc318f7c79274a2b";
+// mass do not. Build BIRTH (the writers of the births and the scripts of the order's seed), merged with it, moves them
+// again. Build STEP (KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose and three of the 249 form), merged with them,
+// moves the first 93 (e394dc78; d1f67d95 of STEP alone), all 119 (e3f458e8; d8a5b283), the genesis (90f00621;
+// 60b1bdd0) and the registry (ee8d1c01; b3057417); size and storage mass do not.)
+const LIB_94: &str = "aa78c64456b49bde0e34b22229ccaa0052addd8b81c245a2d6938ad605f07ac5";
+const LIB_124: &str = "58aaec0af5093db551b062d8e258427d88aee0be86e338d4c73ba1ad682b5c21";
+const LIB_GENESIS_BEFORE: &str = "e944f664890e8f58b0768b397d4b4034d45aa1d3d87add998127404b56393343";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "b30574170286800f15a9d165d134082d5c2d2cbf46a382b60bcc0393be81a145";
+const REGISTRY_GENESIS_BEFORE: &str = "7a7eef8b1294573d58d4e29856aaa344bf8f2572d2011b3bdde1f1bba64f9b99";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1183,14 +1205,16 @@ const REGISTRY_GENESIS_BEFORE: &str = "b30574170286800f15a9d165d134082d5c2d2cbf4
 // 3c8a6bd6), the genesis (28e299f3; 99e42d5b, 593e36de) and the registry (f8e6ee79; bdcfac99, 122e67e6); size and
 // storage mass, at 11 KAS and at 6 KAS, do not. The statement layout, build L (docs/DESIGN-LAYOUT-W3.md, "As built,
 // build L") moves the first 28 (1439d972), all 55 (26618ea4), the genesis (f80daec7) and the registry (ee9f56ac); size
-// and storage mass, at 11 KAS and at 6 KAS, do not. Build STEP moves the first 28 (860a83b4), all 55 (3e52d3c2), the
-// genesis (e41744bb) and the registry (72f6f522); size and storage mass, at 11 KAS and at 6 KAS, do not.)
-const LIB_29: &str = "c95ec9dfb461257c58d1b6acc4aeae84c639566e2c3a21c6e8a2e6a99b9f476f";
-const LIB_60: &str = "cbb2f80fcfb6763adee46d8e377de06e3ddef71de6bc5372d1a1921a5efb20a2";
-const LIB_GENESIS: &str = "5c2c4e45d18b395221e4cf906af4f23426642f815c08b640dbd1b2366524a2b3";
+// and storage mass, at 11 KAS and at 6 KAS, do not. Build BIRTH (the writers of the births and the scripts of the seed),
+// merged with it, moves them again. Build STEP, merged with them, moves the first 28 (97b625b7; c95ec9df of STEP
+// alone), all 55 (1053e37b; cbb2f80f), the genesis (9f2200d6; 5c2c4e45) and the registry (43794f7a; 98b7bca1); size and
+// storage mass do not.)
+const LIB_29: &str = "d9d5288078293e4fa4d544e790678959e8535dc472ddcfd19ff9930337649d7d";
+const LIB_60: &str = "d21e13c46be6dc2d8aa2c6800f1595548ac947a84af69f651fc822f5a5a7373e";
+const LIB_GENESIS: &str = "a88a6d39b637572624254879628fedcacc5d659dc622a5b3466b19bb1b2582ea";
 const LIB_GENESIS_SIZE: u64 = 5_834;
 const LIB_GENESIS_STORAGE: u64 = 232_706;
-const REGISTRY_GENESIS: &str = "98b7bca1b4fb72f2ba5d8cb8e87c687c8a6d46cd4ed7508e9b207a67ba76f078";
+const REGISTRY_GENESIS: &str = "b2160719341739029ce4026c0eb07438a5e2f961c4c6ab03354214bb8ff5c121";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
 
@@ -1213,9 +1237,11 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // d159e22c. The fee's bound raised to 500 bp a day, KpfOrderPlace and KpfOrderMatch: it was 5f1d52f8. The corrections
 // of review IR19 (KpfBiState and KpfBiAnswerWithdraw; ce4296bb merged with the one book, 322db3ea of IR19 alone) and of
 // review IR20 (KpfOrderPlace, KpfOrderCancel and KpfOrderMatch; 2c48d6f2 of IR20 alone), merged: it was e787a2b8. The
-// statement layout, build L (KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerRowHoldingFee): it was 37d4a1a9. Build STEP
-// (KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose): it was c3caca5c.)
-const BILATERAL_MANIFEST: &str = "9e97b5595fa39e84d3d26c6f27b46bc8f4d330e68367d60f9a8e630c9af3793b";
+// statement layout, build L (KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerRowHoldingFee), and build BIRTH
+// (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": KpfOrderPlace, KpfOrderCancel, KpfOrderMatch, KpfBiMerge,
+// KpfBiMergeHoldingFee, KpfBiNet and KpfBiNetHoldingFee), merged: it was 37d4a1a9. Build STEP (KpfBiState,
+// KpfBiAnswerWithdraw, KpfBiAnswerClose), merged with them: it was d3d4cd85 (9e97b559 of STEP alone, c3caca5c before it).)
+const BILATERAL_MANIFEST: &str = "a8894726e9d29ae3860881188e738bc8569ab49cd60bc214c29eea71d371cf39";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
@@ -1364,22 +1390,31 @@ fn several_legs_merged_netted_and_ended() {
     let u = |k: i64| k * SC;
     let (p10, p11, p12) = (P10, P10 * 11 / 10, P10 * 12 / 10);
     let oa = open(&w, &w.a, 300 * KAS, 1_200);
-    let l1 = place(&w, &order(&w, &w.a, Some(&oa), 1, u(10), p10, 0, true), 1_201);
-    let s1 = place(&w, &order(&w, &w.b, None, 2, u(10), p10, 30 * KAS, true), 1_202);
+    // (Each order of a seed of its own, as the tool draws them: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH".)
+    let seeded = |o: EitherOrder, k: u8| EitherOrder { seed: [k; 8], ..o };
+    let l1 = place(&w, &seeded(order(&w, &w.a, Some(&oa), 1, u(10), p10, 0, true), 1), 1_201);
+    let s1 = place(&w, &seeded(order(&w, &w.b, None, 2, u(10), p10, 30 * KAS, true), 2), 1_202);
     let e1 = enter(&w, &l1, &s1, Some(&oa), None, u(10), p10);
     let o2 = Opened { r: e1.ra.clone().unwrap(), seed: oa.seed };
-    let l2 = place(&w, &order(&w, &w.a, Some(&o2), 1, u(5), p11, 0, true), 1_203);
-    let s2 = place(&w, &order(&w, &w.b, None, 2, u(5), p11, 20 * KAS, true), 1_204);
+    let l2 = place(&w, &seeded(order(&w, &w.a, Some(&o2), 1, u(5), p11, 0, true), 3), 1_203);
+    let s2 = place(&w, &seeded(order(&w, &w.b, None, 2, u(5), p11, 20 * KAS, true), 4), 1_204);
     let e2 = enter(&w, &l2, &s2, Some(&o2), None, u(5), p11);
     let o3 = Opened { r: e2.ra.clone().unwrap(), seed: oa.seed };
-    let l3 = place(&w, &order(&w, &w.b, None, 1, u(8), p12, 30 * KAS, true), 1_205);
-    let s3 = place(&w, &order(&w, &w.a, Some(&o3), 2, u(8), p12, 0, true), 1_206);
+    let l3 = place(&w, &seeded(order(&w, &w.b, None, 1, u(8), p12, 30 * KAS, true), 5), 1_205);
+    let s3 = place(&w, &seeded(order(&w, &w.a, Some(&o3), 2, u(8), p12, 0, true), 6), 1_206);
     let e3 = enter(&w, &l3, &s3, None, Some(&o3), u(8), p12);
     let r = e3.rb.clone().unwrap();
     assert_eq!((r.s.rows[0].net, r.s.rows[0].gross), (u(7), u(23)), "each leg in A's row");
     // The merge of the first two, by nobody: one position of two legs, A's second least back.
     let f = coin(&w.f, 1_210);
     let (b, m12) = eb::merge_behind(&w.lib, &e1.pos, &e2.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
+    // (The births, docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": each side's of its order's seed and landing; the
+    // merge's each side's of the position where that side's time is later, the first's on a tie; a byte off refused.)
+    assert_ne!(e1.pos.s.x.birth, e2.pos.s.x.birth, "two matches, two births");
+    assert_eq!(m12.x.birth, merged_births(&e1.pos.s.x, &e2.pos.s.x), "KpfBiMergeBehind: each side's birth from the later");
+    let mut bad = m12.clone();
+    bad.x.birth[0][5] ^= 1;
+    refused_at("KpfBiMergeBehind: the birth a byte off", &set_out(&w, &b, 0, &bad.hash()), &w.keys, 1);
     let sg = ok("two positions merged", &b, &w.keys);
     w.note_stack("KpfBiMergeBehind", &sg, 1);
     assert_eq!((m12.x.legs.len(), m12.x.b_margin, m12.x.a_margin), (2, 50 * KAS, 0));
@@ -1394,6 +1429,7 @@ fn several_legs_merged_netted_and_ended() {
     w.note_stack("KpfBiMergeBehind", &sg, 1);
     assert_eq!((m3.x.legs.len(), m3.x.legs[2].dir, m3.x.b_margin), (3, kpf_protocol::state::SHORT, 80 * KAS));
     let p3 = find(&w, &sg, &m3.hash(), m3.clone(), 6_500);
+    assert_eq!(m3.x.birth, merged_births(&p12m.s.x, &e3.pos.s.x), "the second read turned: its births with its sides");
     // A forged merge: a position of another reserve's id refused.
     let mut bad = m12.clone();
     bad.x.b_margin += 1;
@@ -1406,6 +1442,7 @@ fn several_legs_merged_netted_and_ended() {
     let sg = ok("two legs set off", &b, &w.keys);
     w.note_stack("KpfBiNetBehind", &sg, 1);
     assert_eq!((note.asked, least, after.x.b_margin, after.x.legs.len()), (0, NOTE_MIN + 16 * KAS, 64 * KAS, 2));
+    assert_eq!(after.x.birth, p3.s.x.birth, "KpfBiNetBehind carries the birth");
     assert!(m3.netted(p3.value as i64, 0, 1, 6_500, 6_800, By::Nobody).is_err(), "two long legs are not set off");
     let pn = find(&w, &sg, &after.hash(), after.clone(), 6_900);
     let nn = find(&w, &sg, &note.hash(), note, 6_900);
@@ -1611,7 +1648,7 @@ fn fee_gate_and_withdrawal() {
             // Written as the model would with the gate passed: the engine refuses it at the take.
             let (t1, _) = fee_takes(&w);
             let ba = Behind { reserve: &oa.r, seed: oa.seed, row: 0, take: &t1 };
-            let m = either_match_at(&w.tpl(), &long.s, long.value as i64, &short.s, short.value as i64, n, P10, [long.daa as i64, short.daa as i64]).unwrap();
+            let m = either_match_at(&w.tpl(), &long.s, long.value as i64, &short.s, short.value as i64, n, P10, [long.daa as i64, short.daa as i64]).unwrap().born([long.s.seed, short.s.seed], [long.daa as i64, short.daa as i64]);
             let mut ra = oa.r.s;
             ra.rows[0] = kpf_protocol::reserve::ReserveRow::of(kpf_protocol::reserve::RowHead::of(&leg), n, n);
             ra.basis = worth(n, P10, SC) + day * FEE_HELD_DAYS;
@@ -1659,6 +1696,10 @@ fn fee_forms_apart() {
     let f = coin(&w.f, 4_820);
     assert!(eb::merge_behind(&w.lib, &p1, &e2.pos, &w.script("KpfBiMergeBehind"), By::Both, w.payer(&w.f, &f)).is_err(), "the no-fee merge's model refuses the flag");
     let (b, one) = eb::merge_behind_fee(&w.lib, &p1, &e2.pos, &w.script("KpfBiMergeHoldingFeeBehind"), w.payer(&w.f, &f)).expect("the fee merge");
+    assert_eq!(one.x.birth, merged_births(&p1.s.x, &e2.pos.s.x), "KpfBiMergeHoldingFeeBehind: each side's birth from the later");
+    let mut bad = one.clone();
+    bad.x.birth[1][7] ^= 1;
+    refused_at("KpfBiMergeHoldingFeeBehind: the birth a byte off", &set_out(&w, &b, 0, &bad.hash()), &w.keys, 1);
     let sg = ok("two fee positions merged by both keys", &b, &w.keys);
     w.note_stack("KpfBiMergeHoldingFeeBehind", &sg, 1);
     assert_eq!(one.x.legs.len(), 2);
@@ -1696,6 +1737,7 @@ fn fee_net_rows_and_prices() {
     let sn = ok("a fee net", &b, &w.keys);
     w.note_stack("KpfBiNetHoldingFeeBehind", &sn, 1);
     assert_eq!(after.x.legs.len(), 1);
+    assert_eq!(after.x.birth, pos.s.x.birth, "KpfBiNetHoldingFeeBehind carries the birth");
     let nl = find(&w, &sn, &note.hash(), note, 6_300);
     assert_eq!(nl.value, least as u64);
     let pieces = pos.s.net_pieces(0, 1).unwrap();

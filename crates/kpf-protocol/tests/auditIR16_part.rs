@@ -197,7 +197,7 @@ fn paid_to(sg: &OSigned, key: &[u8; 32]) -> i64 {
 /// at 6,000 (both times stamped with it).
 fn pos_m(w: &W, units: i64, margin: i64, n: u32) -> OLive<Bilateral> {
     let t = w.tpl();
-    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: units, price: P10, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let sh = BilateralOrder { owner: xk(&w.b), direction: 2, ..lo };
     let m = bilateral_match(&t, &lo, lo.value(), &sh, sh.value(), units, P10).expect("the model's match");
     let x = m.position.stamped(match_stamp(6_000, 6_000));
@@ -555,7 +555,7 @@ fn ir16_5_below_the_least_the_part_takes_nothing_out() {
 #[test]
 fn ir16_6_a_part_of_a_fee_leg_is_made() {
     let w = world();
-    let lo = BilateralOrder { tpl: w.tpl().hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000, first: 0 };
+    let lo = BilateralOrder { tpl: w.tpl().hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000, first: 0, seed: [0; 8] };
     let sh = BilateralOrder { owner: xk(&w.b), direction: 2, fee: -5_000, ..lo };
     let m = bilateral_match_at(&w.tpl(), &lo, lo.value(), &sh, sh.value(), 10 * SC, P10, [6_000, 6_000]).expect("a fee match");
     let x = m.position.stamped(match_stamp(6_000, 6_000));

@@ -43,7 +43,7 @@ fn seed_of(sid: &[u8; 32], items: &[&Loaded]) -> [u8; 32] {
     }).unwrap_or([0; 32])
 }
 
-/// What `KpfOrderMatchBehind` made, from its arguments (the terms' 201 bytes, each order's key, reserve and eleven
+/// What `KpfOrderMatchBehind` made, from its arguments (the terms' 201 bytes, each order's key, reserve and twelve
 /// numbers, the units, the price), the fee and clock its takes show (`fee_clock`; none where no take is read) and the
 /// landings of the two orders' outputs where they are known (`bwatch::order_landings`): the position and what rests of
 /// each order. The resting order is the one whose first landing is the earlier, where both landings are known
@@ -51,7 +51,8 @@ fn seed_of(sid: &[u8; 32], items: &[&Loaded]) -> [u8; 32] {
 /// both limits are the price, whose number the take's fee is: the long where both fit. What rests of an order carries
 /// its first landing: of an order that carried none, its output's landing, guessed where it is not known (such a rest
 /// then fits no output). Each order is taken as holding plenty: what it held decides only what a rest holds, an output's
-/// value.
+/// value. Each side's birth is of its order's seed and its output's landing (docs/DESIGN-LAYOUT-W3.md, "As built, build
+/// BIRTH"), guessed where it is not known (such a position then fits no output).
 pub(crate) fn match_made(p: &[Vec<u8>], shown: Option<(i64, i64)>, known: [Option<i64>; 2]) -> Option<(crate::bilateral_cmds::Book, Vec<BilateralObj>)> {
     if p.len() < 14 {
         return None;
@@ -224,13 +225,13 @@ pub(crate) fn from_args(name: &str, p: &[Vec<u8>], op: &TransactionOutpoint, ite
                 v.push(either(EitherObj::Reserve { r, seed }));
             }
         }
-        "KpfOrderPlace" if p.len() >= 16 => {
+        "KpfOrderPlace" if p.len() >= 17 => {
             let n: Vec<Option<i64>> = (6..16).map(|i| num(&p[i])).collect();
             // (The exposure rule: an order behind a reserve shows its terms whole, which the state holds the hash of;
             // another shows the hash.)
             let tpl = if p[3].len() == 32 { b32(&p[3]) } else { Some(kpf_protocol::committee::blake2b(&p[3])) };
-            if let (Some(tpl), Some(owner), Some(sid), Some(n)) = (tpl, b32(&p[4]), b32(&p[5]), n.into_iter().collect::<Option<Vec<i64>>>()) {
-                let o = EitherOrder { tpl, owner, sid, direction: n[0], left: n[1], price: n[2], margin: n[3], tip: n[4], counter_margin: n[5], margin_cap: n[6], min_fill: n[7], expiry: n[8], fee: n[9], first: 0 };
+            if let (Some(tpl), Some(owner), Some(sid), Some(n), Ok(seed)) = (tpl, b32(&p[4]), b32(&p[5]), n.into_iter().collect::<Option<Vec<i64>>>(), <[u8; 8]>::try_from(&p[16][..])) {
+                let o = EitherOrder { tpl, owner, sid, direction: n[0], left: n[1], price: n[2], margin: n[3], tip: n[4], counter_margin: n[5], margin_cap: n[6], min_fill: n[7], expiry: n[8], fee: n[9], first: 0, seed };
                 // (An order of a side in the position is `order place`'s, a bilateral order's file: the bilateral reader
                 // writes it. This form's are those that name a reserve.)
                 if o.check().is_ok() && o.behind() {
@@ -281,7 +282,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
     let args_of = |want: &str| args.filter(|_| name == want || name == want.replace("Behind", "LegsBehind") || name == want.replace("ApplyLeftBilateral", "ApplyLeftManyBilateral") || name == want.replace("ApplyLeftBilateral", "ApplyLeftFeeBilateral"));
     let mut v = vec![];
     // (A merge of two positions of several legs: the one position of any two the folder holds, as KpfBiMergeBehind
-    // writes it; the transaction's outputs say which.)
+    // writes it, by each who-signs (a signer's time is 2 more); the transaction's outputs say which.)
     if name == "KpfBiMergeBehind" || name == "KpfBiMergeHoldingFeeBehind" {
         let ps: Vec<(&Either, i64, i64)> = std::iter::once(l).chain(others.iter().copied()).filter_map(|x| match &x.obj {
             BilateralObj::Either(EitherObj::Position(p)) => Some((p, x.f.amount as i64, x.f.daa.unwrap_or(0) as i64)),
@@ -290,8 +291,8 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         for (i, a) in ps.iter().enumerate() {
             for (k, b) in ps.iter().enumerate() {
                 if i != k {
-                    let one = if name == "KpfBiMergeBehind" { Either::merged(a.0, a.1, a.2, b.0, b.1, b.2, i64::MAX, ei::By::Both) } else { Either::merged_fee(a.0, a.1, a.2, b.0, b.1, b.2, i64::MAX) };
-                    if let Ok((one, _)) = one {
+                    let ones = if name == "KpfBiMergeBehind" { [ei::By::Nobody, ei::By::A, ei::By::B, ei::By::Both].map(|by| Either::merged(a.0, a.1, a.2, b.0, b.1, b.2, i64::MAX, by)).to_vec() } else { vec![Either::merged_fee(a.0, a.1, a.2, b.0, b.1, b.2, i64::MAX)] };
+                    for (one, _) in ones.into_iter().flatten() {
                         v.push(either(EitherObj::Position(one)));
                     }
                 }
@@ -2160,7 +2161,7 @@ pub(super) fn takes(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<K
         };
         let how = if pl.n == o.left { "at its own limit, to take it".to_string() } else { "at its own limit, to take as much of it as --take-budget covers".to_string() };
         let ca = kpf_protocol::bilateral::rate_up(kpf_protocol::bilateral::worth(pl.n, pl.q, t.scale), o.counter_margin.max(t.t.mmr_bps));
-        let mine = EitherOrder { tpl: o.tpl, owner: me, sid: ei::NONE, direction: (3 - o.side_way()) + ei::TAKES_BEHIND + ei::ORDER_MARK, left: pl.n, price: pl.q, margin: ca, tip: 0, counter_margin: 0, margin_cap: o.counter_margin.max(t.t.mmr_bps), min_fill: 0, expiry: 0, fee: crate::bilateral_cmds::taker_pays(o.fee), first: 0 };
+        let mine = EitherOrder { tpl: o.tpl, owner: me, sid: ei::NONE, direction: (3 - o.side_way()) + ei::TAKES_BEHIND + ei::ORDER_MARK, left: pl.n, price: pl.q, margin: ca, tip: 0, counter_margin: 0, margin_cap: o.counter_margin.max(t.t.mmr_bps), min_fill: 0, expiry: 0, fee: crate::bilateral_cmds::taker_pays(o.fee), first: 0, seed: crate::bilateral_cmds::fresh_seed() };
         if let Err(x) = mine.check() {
             alarms.push(format!("{said}: your crossing order is not placed: {x}"));
             continue;
@@ -2277,7 +2278,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 20 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 20 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let id = Hash::from_bytes([0x84; 32]);
@@ -2372,7 +2373,7 @@ mod tests {
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let n = 10 * 100_000_000;
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 20 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 20 * KAS, n, P10).expect("a match").position;
         let r = ei::take(&r0, SIDE_A, &tpl.leg(n, P10), 0).expect("A's reserve takes the leg");
@@ -2435,7 +2436,7 @@ mod tests {
         let ra0 = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let rb0 = ei::reserve_opened(terms, xk(&b), 300 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
         let n = 10 * 100_000_000;
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let short = EitherOrder { owner: xk(&b), sid: rb0.sid, direction: 22, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, n, P10).expect("a match").position;
         assert!(x.mark_both());
@@ -2501,7 +2502,7 @@ mod tests {
         let ra0 = ei::reserve_opened(terms, xk(&a), 200 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let rb0 = ei::reserve_opened(terms, xk(&b), 200 * KAS, 1_000).seeded(&[0x32; 32], &tpl.committee);
         let n = 10 * 100_000_000;
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: ra0.sid, direction: 21, left: n, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let short = EitherOrder { owner: xk(&b), sid: rb0.sid, direction: 22, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, n, P10).expect("a match").position;
         assert!(x.mark_both());
@@ -2593,7 +2594,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let order = |owner: [u8; 32], sid: [u8; 32], direction: i64, margin: i64, n: i64, x: i64| EitherOrder { tpl: tpl.hash(), owner, sid, direction, left: n, price: x, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let order = |owner: [u8; 32], sid: [u8; 32], direction: i64, margin: i64, n: i64, x: i64| EitherOrder { tpl: tpl.hash(), owner, sid, direction, left: n, price: x, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let (u, p12) = (100_000_000i64, P10 * 12 / 10);
         let x1 = ei::either_match(&tpl, &order(xk(&a), r.sid, 21, ei::BEHIND_LEAST, 10 * u, P10), ei::BEHIND_LEAST, &order(xk(&b), ei::NONE, 22, 30 * KAS, 10 * u, P10), 30 * KAS, 10 * u, P10).expect("a match").position;
         let x2 = ei::either_match(&tpl, &order(xk(&b), ei::NONE, 21, 30 * KAS, 8 * u, p12), 30 * KAS, &order(xk(&a), r.sid, 22, ei::BEHIND_LEAST, 8 * u, p12), ei::BEHIND_LEAST, 8 * u, p12).expect("a match").position;
@@ -2639,7 +2640,7 @@ mod tests {
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
         let rb = ei::reserve_opened(terms, xk(&b), 300 * KAS, 1_000).seeded(&[0x33; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let short = EitherOrder { owner: xk(&b), sid: rb.sid, direction: 22, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, ei::BEHIND_LEAST, 10 * 100_000_000, P10).expect("a match").position;
         let id = Hash::from_bytes([0x84; 32]);
@@ -2696,7 +2697,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 12 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 30 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 30 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let r1 = ei::take(&r, SIDE_A, &x.x.legs[0], 0).expect("the take");
@@ -2768,7 +2769,7 @@ mod tests {
         let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
         let tpl = BilateralTerms { t: terms, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
         let r = ei::reserve_opened(terms, xk(&a), 300 * KAS, 1_000).seeded(&[0x31; 32], &tpl.committee);
-        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let long = EitherOrder { tpl: tpl.hash(), owner: xk(&a), sid: r.sid, direction: 21, left: 10 * 100_000_000, price: P10, margin: ei::BEHIND_LEAST, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let short = EitherOrder { owner: xk(&b), sid: ei::NONE, direction: 22, margin: 20 * KAS, ..long };
         let x = ei::either_match(&tpl, &long, ei::BEHIND_LEAST, &short, 20 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let (st, tk, e) = x.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[P10], T0, x.pot()).expect("B's close");

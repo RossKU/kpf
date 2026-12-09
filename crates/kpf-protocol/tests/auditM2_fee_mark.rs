@@ -260,6 +260,7 @@ fn order(tb: [u8; 32], owner: &Keypair, r: Option<&Opened>, way: i64, units: i64
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 

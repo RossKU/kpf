@@ -104,7 +104,7 @@ impl W {
     }
     fn two(&self, units: i64, x: i64, am: i64, bm: i64) -> Bilateral {
         let t = self.tpl();
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let s = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: bm, ..l };
         // (docs/DESIGN-STEP2-LEGS.md: a template's dispute period is 600 at the least. The statements here keep the
         // period of 50 they were written of: a position written by hand, which no match writes now.)
@@ -446,7 +446,7 @@ fn t29_unwatched_false_statements() {
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()), "this position and nothing else");
     // (B's time as it was after A's applied withdrawal: EXIT-ONE's (D), which raised it, retired by the statement layout,
     // docs/DESIGN-LAYOUT-W3.md 4.1.)
-    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.a_price, after.b_price), (10 * KAS, x.a_key, x.b_key, x.b_cooldown, x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price));
+    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.birth), (10 * KAS, x.a_key, x.b_key, x.b_cooldown, x.a_counter_margin, x.b_counter_margin, x.birth));
     assert_eq!(paid_to(&sg, &x.a_key) - st.bond, ftk.amount, "10 KAS of B's moved to A by the price, and taken out");
     // Kind 4 by A, kind 3 by B (on A, who stands well above its maintenance).
     let (st, tk) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, p, 0, &[(x.a_key, held)], T0, held, x.a_key);
@@ -760,7 +760,7 @@ fn t29_hand_over() {
     assert_eq!(paid_to(&sg0, &x.a_key), 0, "the leaver's price is the tool's alone");
     // Other objects in the position's place.
     let (st, tk) = x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, pos.value as i64).unwrap();
-    let order = BilateralOrder { tpl: w.tpl().hash(), owner: x.a_key, direction: LONG, left: SC, price: P10, margin: 40 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let order = BilateralOrder { tpl: w.tpl().hash(), owner: x.a_key, direction: LONG, left: SC, price: P10, margin: 40 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let builds = [
         ("KpfBiDeposit", tb::bilateral_deposit(&w.lib, &pos, &w.script("KpfBiDeposit"), SIDE_B, KAS, w.payer(&w.b, &coin(&w.b, 472))).unwrap().0),
         ("KpfBiHandOver", b.clone()),
@@ -983,7 +983,7 @@ fn random_bilateral(w: &W, r: &mut Sm) -> Option<Bilateral> {
     let (ea, eb) = (r.range(0, 50 * KAS), r.range(0, 50 * KAS));
     let am = counter_margin(wth, sa, 500) + r.pick(&[0, 1, ea]);
     let bm = counter_margin(wth, la, 500) + r.pick(&[0, 1, eb]);
-    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * SC, price: x, margin, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * SC, price: x, margin, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     bilateral_match(&t, &mk(xk(&w.a), LONG, la, am), am.max(NOTE_MIN), &mk(xk(&w.b), SHORT, sa, bm), bm.max(NOTE_MIN), units * SC, x).ok().map(|m| Bilateral { dispute_period: STATED_DAA, ..m.position })
 }
 
@@ -1242,7 +1242,7 @@ fn t29_random_pass() {
             // (Since several legs the time written keeps the parity of the side's: docs/DESIGN-STEP2-LEGS.md, L1.)
             let w2 = mine.1.max(landed as i64 + 100);
             assert_eq!(mine.0, w2 + (w2 - mine.1) % 2, "case {i}: the side's time written");
-            assert_eq!((next.a_counter_margin, next.b_counter_margin, next.a_price, next.b_price, theirs.0, next.cooldown, next.a_margin, next.b_margin), (x.a_counter_margin, x.b_counter_margin, x.a_price, x.b_price, theirs.1, x.cooldown, x.a_margin, x.b_margin));
+            assert_eq!((next.a_counter_margin, next.b_counter_margin, next.birth, theirs.0, next.cooldown, next.a_margin, next.b_margin), (x.a_counter_margin, x.b_counter_margin, x.birth, theirs.1, x.cooldown, x.a_margin, x.b_margin));
         } else {
             refused += 1;
         }

@@ -23,8 +23,9 @@ pragma silverscript ^0.1.0;
 // Where the second's keys stand the other way round it is read turned, each
 // leg's direction turned and its fee kept: the long pays where the fee is above
 // zero, so the same key pays. The one position has the first's keys and
-// periods, the legs side by side, the sums, no price promised, the count with
-// the mark and the flag, and each side's later time.
+// periods, the legs side by side, the sums, the count with the mark and the
+// flag, and each side's birth and time from the position where that time is
+// later, the first's on a tie, the time 2 more: both sign.
 // Reads: two bilateral positions. Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-SWITCHES.md, B.3, B.4 and B.10 row 5.
 contract KpfBiMergeHoldingFee(int init_version) {
@@ -240,12 +241,26 @@ contract KpfBiMergeHoldingFee(int init_version) {
         if (w1 > will) { will = w1; }
         if (w2 > will) { will = w2; }
 
+        // The births and the times. Each side takes its birth from the
+        // position whose time for that side is later, the first on a tie.
+        // So its tickets on that position stand. Nothing is hashed, and a
+        // merger picks no birth that was not there. Its time is the later of
+        // the two, odd where either was. It is 2 more for each side, as
+        // both sign and their own act ends their tickets
+        // (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+        byte[] wa = m1.slice(138, 147);
+        if (ua > ta) { wa = m2.slice(138 + o, 147 + o); }
+        byte[] wb = m1.slice(147, 156);
+        if (ub > tbs) { wb = m2.slice(147 - o, 156 - o); }
+        int ya = later(ta, ua) + 2;
+        int yb = later(tbs, ub) + 2;
+
         // The one position. It is the output of the id at the first's object:
         // the first's keys, the sums, the position cooldown, the first's
-        // periods, no price promised, the count with the mark and the flag,
+        // periods, each side's birth, the count with the mark and the flag,
         // and each side's later time. It holds at least what both held.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + MARK * (mk + FEE_FLAG)) + i9(later(ta, ua)) + i9(later(tbs, ub)))) + r1.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + wa + wb + i9(n1 + n2 + MARK * (mk + FEE_FLAG)) + i9(ya) + i9(yb))) + r1.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value);
 
         // The copy goes on.

@@ -98,8 +98,7 @@ impl W {
             bond_bps: t.bond_bps,
             a_counter_margin: KAS,
             b_counter_margin: KAS,
-            a_price: PROMISED_NONE.0,
-            b_price: PROMISED_NONE.1,
+            birth: [*b"a fee ne", *b"t's pos."],
             count: legs.len() as i64 + MARK * FEE_FLAG,
             a_cooldown: 0,
             b_cooldown: 0,
@@ -206,6 +205,12 @@ fn net_twin_against_the_model_engine() {
                 match &net {
                     BilateralNet::Ends { .. } => ends += 1,
                     BilateralNet::Goes(next) => {
+                        // (Both births carried, docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"; a byte off refused.)
+                        assert_eq!(next.birth, y.birth, "case {n}: KpfBiNetHoldingFee carries the births");
+                        let mut nb = next.birth;
+                        nb[(n as usize % 16) / 8][n as usize % 8] ^= 1;
+                        let bad = tb::bilateral_net_fee_as(&w.lib, &pos, &script, ia, ib, ep, fp, t, &BilateralNet::Goes(Bilateral { birth: nb, ..next.clone() }), f, by, w.payer(&funds)).unwrap();
+                        assert!(accepted(&bad, &w.keys).is_none(), "case {n}: the birth a byte off taken");
                         let off = Bilateral { a_margin: next.a_margin + 1, b_margin: next.b_margin - 1, ..next.clone() };
                         let bad = tb::bilateral_net_fee_as(&w.lib, &pos, &script, ia, ib, ep, fp, t, &BilateralNet::Goes(off), f, by, w.payer(&funds)).unwrap();
                         assert!(accepted(&bad, &w.keys).is_none(), "case {n}: a margin a sompi off taken");

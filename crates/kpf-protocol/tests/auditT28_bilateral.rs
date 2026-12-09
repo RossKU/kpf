@@ -74,7 +74,7 @@ fn tpl() -> BilateralTerms {
     BilateralTerms { t: terms(500, 100), market: [0xd1; 32], committee: [0xd2; 32], scale: SC, price_max: 100_000_000_000_000, dispute_period: 600, bond_bps: 1_000 }
 }
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, left: i64, limit: i64, margin: i64, tip: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, direction: way, left, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left, price: limit, margin, tip, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] }
 }
 fn live<T>(w: &W, s: T, value: i64, n: u32) -> OLive<T> {
     OLive { s, value: value as u64, id: Some(w.rid), op: op(n), daa: 6_000 }
@@ -151,6 +151,12 @@ impl Xs {
     }
 }
 
+/// A side's birth as the match computes it: the first 8 bytes of `blake2b` of the seed and the landing, each a pushed
+/// number of 8 bytes.
+fn born_at(seed: &[u8; 8], landing: i64) -> Birth {
+    kpf_protocol::committee::blake2b(&[&[0x08u8][..], &seed[..], &[0x08], &landing.to_le_bytes()].concat())[..8].try_into().unwrap()
+}
+
 /// What KpfOrderMatch writes of two orders, whatever it refuses (computed here independently of the model's code).
 fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i64, n: i64, x: i64) -> BilateralMatched {
     let sh = |v: i64, left: i64| (v / left) * n + ((v % left) * n) / left;
@@ -160,13 +166,12 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
     let up = |r: i64| (wv / 10_000) * r + ((wv % 10_000) * r + 9_999) / 10_000;
     let (qa, qb) = (l.counter_margin.max(t.t.mmr_bps), s.counter_margin.max(t.t.mmr_bps));
     let (ca, cb) = (up(qa), up(qb));
-    let pa = (x + (ca / n) * sc + ((ca % n) * sc) / n).min(t.price_max);
-    let pb = (x - (cb / n) * sc - ((cb % n) * sc) / n).max(0);
-    let position = Bilateral { t: t.t, legs: vec![t.leg(n, x)], a_key: l.owner, b_key: s.owner, a_margin: am, b_margin: bm, cooldown: 0, dispute_period: t.dispute_period, bond_bps: t.bond_bps, a_counter_margin: ca, b_counter_margin: cb, a_price: pa, b_price: pb, count: 1, a_cooldown: 0, b_cooldown: 0, fees: vec![] };
+    let position = Bilateral { t: t.t, legs: vec![t.leg(n, x)], a_key: l.owner, b_key: s.owner, a_margin: am, b_margin: bm, cooldown: 0, dispute_period: t.dispute_period, bond_bps: t.bond_bps, a_counter_margin: ca, b_counter_margin: cb, birth: [born_at(&l.seed, 6_000), born_at(&s.seed, 6_000)], count: 1, a_cooldown: 0, b_cooldown: 0, fees: vec![] };
     let rest = |o: &BilateralOrder, v: i64, m: i64, f: i64| {
         if o.left - n > 0 {
-            // (What rests carries its order's first landing: both landed at 6,000. Review IR20-1.)
-            BilateralRest::Order(BilateralOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, first: if o.first > 0 { o.first } else { 6_000 }, ..*o }, v - m - f)
+            // (What rests carries its order's first landing, and its side's birth as its seed: both landed at 6,000. Review
+            // IR20-1; docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH".)
+            BilateralRest::Order(BilateralOrder { left: o.left - n, margin: o.margin - m, tip: o.tip - f, first: if o.first > 0 { o.first } else { 6_000 }, seed: born_at(&o.seed, 6_000), ..*o }, v - m - f)
         } else if v - m - f >= PAY_MIN {
             BilateralRest::Back(v - m - f)
         } else {
@@ -178,8 +183,10 @@ fn raw(t: &BilateralTerms, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: 
 
 fn forced(w: &W, tbytes: &[u8], l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>, n: i64, x: i64, m: &BilateralMatched) -> Result<OBuilt, String> {
     let c = vec![fund(xk(&w.f), 7, 6_000)];
-    // (The match writes each side's time as the later landing of the two orders, made even: docs/DESIGN-EXIT-ONE.md, 2.2 (E).)
-    let m = BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m.clone() };
+    // (The match writes each side's time as the later landing of the two orders, made even: docs/DESIGN-EXIT-ONE.md, 2.2 (E);
+    // and each side's birth of its order's seed and landing: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH".)
+    let m = m.clone().born([l.s.seed, s.s.seed], [l.daa as i64, s.daa as i64]);
+    let m = BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m };
     bilateral_match_as(&w.lib, tbytes, l, s, &w.script("KpfOrderMatch"), n, x, &m, w.payer(&c)).map_err(|e| e.to_string())
 }
 
@@ -244,8 +251,8 @@ fn t28_match_random() {
         let lleast = if r.one_in(2) { 0 } else { r.range(1, ll) };
         let sleast = if r.one_in(2) { 0 } else { r.range(1, sl) };
         let lend = if r.one_in(3) { r.range(1, 499_999_999_999) } else { 0 };
-        let mut lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: ll, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lkeep, min_fill: lleast, expiry: lend, fee: 0, first: 0 };
-        let mut so = BilateralOrder { tpl: t.hash(), owner: if r.one_in(40) { xk(&w.a) } else { xk(&w.b) }, direction: SHORT, left: sl, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: skeep, min_fill: sleast, expiry: 0, fee: 0, first: 0 };
+        let mut lo = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: LONG, left: ll, price: lp, margin: lm, tip: lt, counter_margin: la, margin_cap: lkeep, min_fill: lleast, expiry: lend, fee: 0, first: 0, seed: [0; 8] };
+        let mut so = BilateralOrder { tpl: t.hash(), owner: if r.one_in(40) { xk(&w.a) } else { xk(&w.b) }, direction: SHORT, left: sl, price: sp, margin: sm, tip: st, counter_margin: sa, margin_cap: skeep, min_fill: sleast, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         if r.one_in(10) {
             lo = forge(&lo, &mut r);
         }
@@ -292,7 +299,7 @@ fn t28_match_random() {
                 taken += 1;
                 // A sompi short anywhere an owner is paid or kept: refused by the match.
                 let find = |h: &[u8; 32]| sg.tx.outputs.iter().position(|o| o.script_public_key == hash_spk(&w.lib, h)).expect("written");
-                let mut shorts = vec![find(&mm.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)).hash())];
+                let mut shorts = vec![find(&mm.clone().born([l.s.seed, s.s.seed], [l.daa as i64, s.daa as i64]).position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)).hash())];
                 for q in [&mm.long, &mm.short] {
                     if let BilateralRest::Order(o, _) = q {
                         shorts.push(find(&o.hash()));
@@ -427,7 +434,7 @@ fn t28_add_random() {
         let t = BilateralTerms { t: terms(500, late), ..base_t };
         let (am, bm) = if r.one_in(5) { (MARGIN_MAX - r.below(3 * KAS), r.range(0, 50 * KAS)) } else { (r.range(KAS, 50 * KAS), r.range(KAS, 50 * KAS)) };
         let at_will = if r.one_in(3) { 0 } else { r.range(0, 20_000) };
-        let a = Bilateral { t: t.t, legs: vec![t.leg(10 * SC, P10)], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: am, b_margin: bm, cooldown: at_will, dispute_period: 600, bond_bps: 1_000, a_counter_margin: 5 * KAS, b_counter_margin: 5 * KAS, a_price: P10 + P10 / 20, b_price: P10 - P10 / 20, count: 1, a_cooldown: 0, b_cooldown: 0, fees: vec![] };
+        let a = Bilateral { t: t.t, legs: vec![t.leg(10 * SC, P10)], a_key: xk(&w.a), b_key: xk(&w.b), a_margin: am, b_margin: bm, cooldown: at_will, dispute_period: 600, bond_bps: 1_000, a_counter_margin: 5 * KAS, b_counter_margin: 5 * KAS, birth: [[0; 8]; 2], count: 1, a_cooldown: 0, b_cooldown: 0, fees: vec![] };
         let landed = r.range(1_000, 20_000) as u64;
         let value = (am.min(100 * KAS) + bm) as u64;
         let pos = OLive { s: a.clone(), value, id: Some(w.rid), op: op(5_000 + i), daa: landed };
@@ -696,7 +703,7 @@ fn t28_template_push_bytes() {
     let l = live(&w, BilateralOrder { tpl: h, ..order(&t, xk(&w.a), LONG, 10 * SC, P10, 20 * KAS, 0) }, 20 * KAS, 9_001);
     let s = live(&w, BilateralOrder { tpl: h, ..order(&t, xk(&w.b), SHORT, 10 * SC, P10, 20 * KAS, 0) }, 20 * KAS, 9_002);
     let m = raw(&t, &l.s, l.value as i64, &s.s, s.value as i64, 10 * SC, P10);
-    let m = BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m };
+    let m = BilateralMatched { position: m.position.stamped(kpf_protocol::bilateral::match_stamp(l.daa, s.daa)), ..m }.born([l.s.seed, s.s.seed], [l.daa as i64, s.daa as i64]);
     let b = forced(&w, &tb_, &l, &s, 10 * SC, P10, &m).expect("built");
     // The position as the script writes it: the fixed part of the template's bytes as they are.
     let leg = [tb_[90..174].to_vec(), [8u8].to_vec(), sm8(10 * SC).to_vec(), [8u8].to_vec(), sm8(1).to_vec(), [8u8].to_vec(), sm8(P10).to_vec()].concat();

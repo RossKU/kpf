@@ -83,6 +83,9 @@ pub struct EitherOrder {
     /// Its first landing (review IR20-1): 0 where the order is its placement's own output; what rests of an order after
     /// a match carries the landing of the order it is a part of (`bilateral::first_landing`).
     pub first: i64,
+    /// Its seed, the twelfth number: its owner's, or, in what rests of an order, its side's birth in the match that left
+    /// it (`bilateral::side_birth`).
+    pub seed: crate::bilateral::Seed,
 }
 
 /// What a match leaves of an order.
@@ -97,20 +100,22 @@ pub enum EitherRest {
 }
 
 impl EitherOrder {
-    /// The eleven numbers after the `sid`, pushes of 8 bytes: what the match and the take are shown of it (99 bytes).
+    /// The twelve numbers after the `sid`, pushes of 8 bytes: what the match and the take are shown of it (108 bytes).
+    /// The twelfth, its seed, is 8 bytes as they are.
     pub fn numbers(&self) -> Vec<u8> {
-        [self.direction, self.left, self.price, self.margin, self.tip, self.counter_margin, self.margin_cap, self.min_fill, self.expiry, self.fee, self.first].iter().flat_map(|v| i9(*v)).collect()
+        let v: Vec<u8> = [self.direction, self.left, self.price, self.margin, self.tip, self.counter_margin, self.margin_cap, self.min_fill, self.expiry, self.fee, self.first].iter().flat_map(|v| i9(*v)).collect();
+        [v, vec![0x08], self.seed.to_vec()].concat()
     }
 
     /// The order of a side in the position `o` as an order of this form: the same state.
     pub fn of_side(o: &crate::bilateral::BilateralOrder) -> EitherOrder {
-        EitherOrder { tpl: o.tpl, owner: o.owner, sid: NONE, direction: o.direction, left: o.left, price: o.price, margin: o.margin, tip: o.tip, counter_margin: o.counter_margin, margin_cap: o.margin_cap, min_fill: o.min_fill, expiry: o.expiry, fee: o.fee, first: o.first }
+        EitherOrder { tpl: o.tpl, owner: o.owner, sid: NONE, direction: o.direction, left: o.left, price: o.price, margin: o.margin, tip: o.tip, counter_margin: o.counter_margin, margin_cap: o.margin_cap, min_fill: o.min_fill, expiry: o.expiry, fee: o.fee, first: o.first, seed: o.seed }
     }
 
     /// This order as an order of a side in the position, where it names no reserve: the same state, which
     /// `KpfOrderMatch` opens beside another such.
     pub fn in_position(&self) -> Option<crate::bilateral::BilateralOrder> {
-        (!self.behind()).then_some(crate::bilateral::BilateralOrder { tpl: self.tpl, owner: self.owner, direction: self.direction, left: self.left, price: self.price, margin: self.margin, tip: self.tip, counter_margin: self.counter_margin, margin_cap: self.margin_cap, min_fill: self.min_fill, expiry: self.expiry, fee: self.fee, first: self.first })
+        (!self.behind()).then_some(crate::bilateral::BilateralOrder { tpl: self.tpl, owner: self.owner, direction: self.direction, left: self.left, price: self.price, margin: self.margin, tip: self.tip, counter_margin: self.counter_margin, margin_cap: self.margin_cap, min_fill: self.min_fill, expiry: self.expiry, fee: self.fee, first: self.first, seed: self.seed })
     }
 
     pub fn hash(&self) -> [u8; 32] {
@@ -377,8 +382,7 @@ impl Either {
             bond_bps: v(m + 112),
             a_counter_margin: v(m + 121),
             b_counter_margin: v(m + 130),
-            a_price: v(m + 139),
-            b_price: v(m + 148),
+            birth: [b[m + 139..m + 147].try_into().expect("8"), b[m + 148..m + 156].try_into().expect("8")],
             count: v(m + 157),
             a_cooldown: v(m + 166),
             b_cooldown: v(m + 175),
@@ -424,13 +428,13 @@ pub fn fee_mask_of(fees: &[Option<HoldingFee>]) -> i64 {
 }
 
 impl EitherOrder {
-    /// An order read back from its terms' hash, its owner, its reserve and its ten numbers (90 bytes).
+    /// An order read back from its terms' hash, its owner, its reserve and its twelve numbers (108 bytes).
     pub fn from_parts(tpl: [u8; 32], owner: [u8; 32], sid: [u8; 32], numbers: &[u8]) -> Result<EitherOrder> {
-        if numbers.len() != 99 || (0..11).any(|i| numbers[9 * i] != 0x08) {
-            return no("an order's eleven numbers are eleven pushes of 8 bytes");
+        if numbers.len() != 108 || (0..12).any(|i| numbers[9 * i] != 0x08) {
+            return no("an order's twelve numbers are twelve pushes of 8 bytes");
         }
         let v = |i: usize| crate::state::int8(&numbers[9 * i + 1..9 * i + 9]);
-        Ok(EitherOrder { tpl, owner, sid, direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8), fee: v(9), first: v(10) })
+        Ok(EitherOrder { tpl, owner, sid, direction: v(0), left: v(1), price: v(2), margin: v(3), tip: v(4), counter_margin: v(5), margin_cap: v(6), min_fill: v(7), expiry: v(8), fee: v(9), first: v(10), seed: numbers[100..108].try_into().expect("8") })
     }
 }
 
@@ -446,9 +450,26 @@ pub struct EitherMatched {
     pub tips: i64,
 }
 
+impl EitherMatched {
+    /// The match as `KpfOrderMatchBehind` writes it where its two orders, of the seeds `seeds` (the long's, the
+    /// short's), landed at `landed`: each side's birth (`bilateral::side_birth`), carried as its seed by what rests of
+    /// its order. For a match the model made with its landings not known (`either_match`); nothing else is moved.
+    pub fn born(mut self, seeds: [crate::bilateral::Seed; 2], landed: [i64; 2]) -> EitherMatched {
+        let b = [crate::bilateral::side_birth(&seeds[0], landed[0]), crate::bilateral::side_birth(&seeds[1], landed[1])];
+        self.position.x.birth = b;
+        let seeded = |r: EitherRest, seed: crate::bilateral::Seed| match r {
+            EitherRest::Order(o, v) => EitherRest::Order(EitherOrder { seed, ..o }, v),
+            r => r,
+        };
+        self.long_rest = seeded(self.long_rest, b[0]);
+        self.short_rest = seeded(self.short_rest, b[1]);
+        self
+    }
+}
+
 /// `KpfOrderMatchBehind`: the long order and the short one (each with what its output holds) of the terms `tpl`
 /// matched for `n` units at `x`, their landings not known: taken as one DAA score (the long rests where neither carries
-/// a first landing, a fee's clock 0).
+/// a first landing, a fee's clock 0); each side's birth is of its order's seed and that landing.
 /// Refused as the script refuses it. The reserves' takes are `take`, one a side behind.
 pub fn either_match(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short: &EitherOrder, sv: i64, n: i64, x: i64) -> Result<EitherMatched> {
     either_match_at(tpl, long, lv, short, sv, n, x, [0, 0])
@@ -519,11 +540,14 @@ pub fn either_match_at(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short:
     };
     let (am, lf, long_rest) = long.filled(lv, n)?;
     let (bm, sf, short_rest) = short.filled(sv, n)?;
-    let carry = |r: EitherRest, first: i64| match r {
-        EitherRest::Order(o, v) => EitherRest::Order(EitherOrder { first, ..o }, v),
+    // Each side's birth, of its order's seed and the landing of its output; what rests of an order carries it as its
+    // seed, beside its first landing (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+    let birth = [crate::bilateral::side_birth(&long.seed, landed[0]), crate::bilateral::side_birth(&short.seed, landed[1])];
+    let carry = |r: EitherRest, first: i64, seed: crate::bilateral::Seed| match r {
+        EitherRest::Order(o, v) => EitherRest::Order(EitherOrder { first, seed, ..o }, v),
         r => r,
     };
-    let (long_rest, short_rest) = (carry(long_rest, first[0]), carry(short_rest, first[1]));
+    let (long_rest, short_rest) = (carry(long_rest, first[0], birth[0]), carry(short_rest, first[1], birth[1]));
     let (am, bm) = (if long.behind() { 0 } else { am }, if short.behind() { 0 } else { bm });
     if (!long.behind() && am <= 0) || (!short.behind() && bm <= 0) {
         return no("a side in the position brings a share of margin above nothing");
@@ -552,8 +576,7 @@ pub fn either_match_at(tpl: &BilateralTerms, long: &EitherOrder, lv: i64, short:
         bond_bps: tpl.bond_bps,
         a_counter_margin: ca,
         b_counter_margin: cb,
-        a_price: 0,
-        b_price: MARGIN_MAX,
+        birth,
         count,
         a_cooldown: 0,
         b_cooldown: 0,
@@ -3141,7 +3164,10 @@ impl EitherObj {
                 if rest.len() == 96 + 90 {
                     return Err(bad(crate::bilateral::ORDER_TEN_NUMBERS));
                 }
-                if rest.len() != 96 + 99 {
+                if rest.len() == 96 + 99 {
+                    return Err(bad(crate::bilateral::ORDER_ELEVEN_NUMBERS));
+                }
+                if rest.len() != 96 + 108 {
                     return Err(bad("an order's length"));
                 }
                 let o = EitherOrder::from_parts(k(0), k(32), k(64), &rest[96..])?;

@@ -5,7 +5,9 @@ built)"; `docs/DESIGN-STEP2-LEGS.md` 3.2 and 3.3 for the bilateral rules they fo
 
 **The merge.** Two positions of 249 bytes of the same two keys, the same two reserves and the same terms made one (the
 second read turned where its keys stand the other way round: sides, reserves and legs turned), no more than six legs.
-The legs stand side by side; the margins (nothing for a side behind) and the counter margins sum; nothing is promised;
+The legs stand side by side; the margins (nothing for a side behind) and the counter margins sum; each side's birth and time
+are taken from the position where that side's time is later (as `KpfBiMerge`; 2 more where the side signs, both for
+`KpfBiMergeHoldingFeeBehind`);
 a side takes a side behind in the one position where it did in both. **The marks are equal**: without the mark the
 legs are of one market, with it of any (every order behind both let its position be merged across markets). Who signs,
 and when, as `KpfBiMerge`: nobody, one side's key, or both; unless both sign, two max delays after a position that
@@ -24,5 +26,7 @@ units that cancel at the net by `KpfBiNetHoldingFee`'s rules. Legs of two market
 **Rounding.** A short leg leaves a basis rounded up (review T40-2): a net leaves a basis high by a sompi a piece at
 most, never low; a fee's bound by thirty sompi a piece at most.
 
-**Sizes and stack.** `KpfBiMergeBehind` 2,970 bytes, 188 of 244; `KpfBiMergeHoldingFeeBehind` 3,111, 197;
+**Sizes and stack.** Since build BIRTH, `KpfBiMergeBehind` 3,091 bytes and `KpfBiMergeHoldingFeeBehind` 3,174 (each
+side's birth and time from the later: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"); before it, `KpfBiMergeBehind` 2,970 bytes, 188 of 244;
+`KpfBiMergeHoldingFeeBehind` 3,111, 197;
 `KpfBiNetBehind` 2,869, 143; `KpfBiNetHoldingFeeBehind` 4,547, 153.

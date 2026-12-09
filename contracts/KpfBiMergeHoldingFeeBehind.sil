@@ -292,14 +292,28 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
             }
         }
 
+        // The births and the times. Each side takes its birth from the
+        // position whose time for that side is later, the first on a tie.
+        // So its tickets on that position stand. Nothing is hashed, and a
+        // merger picks no birth that was not there. Its time is the later of
+        // the two, odd where either was. It is 2 more for each side, as
+        // both sign and their own act ends their tickets
+        // (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+        byte[] wa = m1.slice(138, 147);
+        if (ua > ta) { wa = m2.slice(138 + o, 147 + o); }
+        byte[] wb = m1.slice(147, 156);
+        if (ub > tbs) { wb = m2.slice(147 - o, 156 - o); }
+        int ya = later(ta, ua) + 2;
+        int yb = later(tbs, ub) + 2;
+
         // The one position. It is the output of the id at the first's object:
         // the fixed part of several legs, the first's keys, the sums, the
-        // position cooldown, the first's periods, no price promised, the count
+        // position cooldown, the first's periods, each side's birth, the count
         // with the flag and the sides that take a side behind, each side's
         // later time, and the first's reserves. It holds what both held but
         // the leasts paid back.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g) + i9(LEGS_TAG))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + i9(0) + i9(MARGIN_MAX) + i9(n1 + n2 + MARK * (FEE_FLAG + mk) + K_A * (ka + 2 * kb)) + i9(later(ta, ua)) + i9(later(tbs, ub)) + m1.slice(183, 249))) + r1.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g) + i9(LEGS_TAG))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + wa + wb + i9(n1 + n2 + MARK * (FEE_FLAG + mk) + K_A * (ka + 2 * kb)) + i9(ya) + i9(yb) + m1.slice(183, 249))) + r1.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value - BEHIND_LEAST * nb);
 
         // The copy goes on.

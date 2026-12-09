@@ -28,20 +28,17 @@ BPS)`, rounded toward the side that asked it. A merge moves none. The price of t
 close then stakes less; the tool offers each side its surplus after an offset, and with `--withdraw-surplus` withdraws the
 funder's side's in the same pass (review T32-5).
 
-**The prices promised (L5).** Where one leg is left they are written again from its entry and the counter margins after,
-as a match writes them, each on the side of the entry where its side gains (A short: A's below), within the leg's
-own limit and not below zero; where several are left they are as they were (the sentinel of a merge). Since review
-T32-4: a counter margin whose whole units over the leg's size are past `limit / scale` moves its price to the limit's end
-with no product (as the clamp would); where a counter margin's remainder times the scale would pass 64 bits
-(`c % z > (2^63 - 1) / scale`), nothing is promised, A's 0 and B's `MARGIN_MAX`, and the net is taken (it was
-refused: the 49th merge of the largest fill at the testnet's scale). A novation refuses the sentinel.
+**The births.** Carried, bytes 138..156 as they were (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"). The prices promised of the review's
+L5, written again where one leg was left, and their hazard at the scale's top (T32-4) are retired with them: a net
+computes no price.
 
 **What is written.** The chain of the legs after, the margins after, the position cooldown the later of it and the
-position's landing and TWO max delays (L3), the bytes 93..120 as they were, the counter margins and the prices as above,
+position's landing and TWO max delays (L3), the bytes 93..120 as they were, the counter margins as above, both births as they were,
 the count of legs left with the mark as it was, the side cooldowns as they were. It holds at least what it held.
 
 **Rounding.** `m` is exact at the entries; at any other price each side's worth before and after differs by a sompi
 at most (`net_random`, 8,000 cases at 40 prices).
 
-**Sizes and stack.** 3,843 bytes compiled (3,660 before review T32, 3,837 before its second round), 12 arguments. A net of two or three legs is
+**Sizes and stack.** 3,418 bytes compiled since build BIRTH (3,843 before it, 3,660 before review T32, 3,837 before its
+second round), 12 arguments. A net of two or three legs is
 5,280 to 5,392 bytes, of six 5,725; one that ends the position 5,297 to 5,349. The most stack a run asked: 148 of 244.
