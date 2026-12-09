@@ -235,6 +235,7 @@ fn order_of(tpl: &BilateralTerms, owner: &Keypair, r: Option<&Opened>, way: i64,
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -500,7 +501,7 @@ fn d_take_beyond_free_coins_refused() {
     // At the script: the take as written with the floor counted but R short of it.
     let ro = place(&w, &order(&w, &w.b, Some(&r), 2, 12 * SC / 10, p100, 0), 309);
     let fo = place(&w, &order(&w, &w.w, None, 1, 12 * SC / 10, p100, 10 * KAS), 310);
-    let m = either_match(&w.tpl(), &fo.s, fo.value as i64, &ro.s, ro.value as i64, 12 * SC / 10, p100).unwrap().born(&fo.op, &ro.op);
+    let m = either_match(&w.tpl(), &fo.s, fo.value as i64, &ro.s, ro.value as i64, 12 * SC / 10, p100).unwrap().born([fo.s.seed, ro.s.seed], [fo.daa as i64, ro.daa as i64]);
     let mut forged = r.r.s;
     let row = forged.rows[0];
     forged.rows[0] = kpf_protocol::reserve::ReserveRow { net: row.net - 12 * SC / 10, gross: row.gross + 12 * SC / 10, entered: row.entered + 120 * KAS, ..row };

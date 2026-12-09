@@ -25,8 +25,10 @@ pragma silverscript ^0.1.0;
 // Where the second position's keys stand the other way round, it is read
 // turned: its sides swapped and each leg's direction turned. The one position
 // has the first's keys and periods, the first's legs and then the second's,
-// each margin and each counter margin summed, the births hashed, the counts
-// summed and the mark, and the later of each side's time, odd where either was.
+// each margin and each counter margin summed, the counts summed and the mark,
+// and each side's birth from the position where its time is later, the
+// first's on a tie, with the later time, odd where either was, and 2 more
+// where that side signs.
 // Nothing is done on it at will for two max delays after either position
 // landed.
 // Reads: two bilateral positions, their moving parts of 183 bytes.
@@ -250,18 +252,28 @@ contract KpfBiMerge(int init_version) {
         if (w1 > will) { will = w1; }
         if (w2 > will) { will = w2; }
 
-        // The birth: the first 16 bytes of the hash of the two positions'
-        // births, the first's 18 bytes at 138 to 156 and then the second's,
-        // written as two numbers with their pushes. A merge makes a fresh
-        // one, so a net back to the legs of either is not that position again.
-        byte[] bh = byte[](blake2b(m1.slice(138, 156) + m2.slice(138, 156)));
+        // The births and the times. Each side takes its birth from the
+        // position whose time for that side is later, the first on a tie.
+        // So its tickets on that position stand. Nothing is hashed, and a
+        // merger picks no birth that was not there. Its time is the later of
+        // the two, odd where either was. It is 2 more where that side
+        // signs, as its own act ends its tickets (docs/DESIGN-LAYOUT-W3.md,
+        // "As built, build BIRTH").
+        byte[] wa = m1.slice(138, 147);
+        if (ua > ta) { wa = m2.slice(138 + o, 147 + o); }
+        byte[] wb = m1.slice(147, 156);
+        if (ub > tbs) { wb = m2.slice(147 - o, 156 - o); }
+        int ya = later(ta, ua);
+        int yb = later(tbs, ub);
+        if (s1[64] == SIGHASH_ALL) { ya = ya + 2; }
+        if (s2[64] == SIGHASH_ALL) { yb = yb + 2; }
 
         // The one position. It is the output of the id at the first's object:
         // the first's keys, the sums, the position cooldown, the first's
-        // periods, the births hashed, the count and the mark, and each side's
+        // periods, each side's birth, the count and the mark, and each side's
         // later time. It holds at least what both held.
         int c = OpCovOutputIdx(id, 0);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + byte[](0x08) + bh.slice(0, 8) + byte[](0x08) + bh.slice(8, 16) + i9(n1 + n2 + MARK * mk) + i9(later(ta, ua)) + i9(later(tbs, ub)))) + r1.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(g))) + m1.slice(0, 66) + i9(am) + i9(bm) + i9(will) + m1.slice(93, 120) + i9(ca) + i9(cb) + wa + wb + i9(n1 + n2 + MARK * mk) + i9(ya) + i9(yb))) + r1.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= tx.inputs[j1].value + tx.inputs[j2].value);
 
         // The copy goes on.

@@ -59,6 +59,14 @@ impl LegFee {
 
 /// The model's match of two orders with the fee of `ft` (the long `k`, the short `-k`), both landed at `from`.
 #[allow(clippy::too_many_arguments)]
+/// Each side's birth a merge of `a` and `b` writes (`b` read turned where its keys stand the other way round, its
+/// births with its sides): the birth of the position where that side's time is later, the first's on a tie
+/// (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+fn merged_births(a: &Bilateral, b: &Bilateral) -> [Birth; 2] {
+    let o = if (b.a_key, b.b_key) == (a.a_key, a.b_key) { b.clone() } else { Bilateral { birth: [b.birth[1], b.birth[0]], a_cooldown: b.b_cooldown, b_cooldown: b.a_cooldown, ..b.clone() } };
+    [if o.a_cooldown > a.a_cooldown { o.birth[0] } else { a.birth[0] }, if o.b_cooldown > a.b_cooldown { o.birth[1] } else { a.birth[1] }]
+}
+
 fn bilateral_match_fee(ft: &LegFee, l: &BilateralOrder, lv: i64, s: &BilateralOrder, sv: i64, n: i64, x: i64, from: i64) -> kpf_protocol::error::Result<BilateralMatched> {
     bilateral_match_at(&ft.terms, l, lv, s, sv, n, x, [from, from])
 }
@@ -147,7 +155,7 @@ impl W {
     /// `ld` and `sd`.
     #[allow(clippy::too_many_arguments)]
     fn orders(&self, h: [u8; 32], units: i64, x: i64, lm: i64, sm: i64, ld: u64, sd: u64, n: u32) -> (OLive<BilateralOrder>, OLive<BilateralOrder>) {
-        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let so = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: sm, ..lo };
         (OLive { s: lo, value: lo.value() as u64, id: Some(self.oid), op: op(n), daa: ld }, OLive { s: so, value: so.value() as u64, id: Some(self.oid), op: op(n + 1), daa: sd })
     }
@@ -329,8 +337,8 @@ fn note(most: &mut BTreeMap<&'static str, usize>, name: &'static str, sg: &OSign
 /// The model's match `m` as a match writes it: both side times the later landing of the two orders, made even
 /// (docs/DESIGN-EXIT-ONE.md, 2.2 (E)).
 fn stamped(m: &BilateralMatched, l: &OLive<BilateralOrder>, s: &OLive<BilateralOrder>) -> BilateralMatched {
-    // (And the birth of the two orders' outpoints: docs/DESIGN-LAYOUT-W3.md, 5.)
-    BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)), ..m.clone() }.born(&l.op, &s.op)
+    // (And each side's birth of its order's seed and landing: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH".)
+    BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)), ..m.clone() }.born([l.s.seed, s.s.seed], [l.daa as i64, s.daa as i64])
 }
 
 /// What a match of two orders with the fee of `ft` would write of `l` and `s` whatever the match refuses: the model's
@@ -431,9 +439,9 @@ fn fee_library_of_94() {
     let (g91, _) = bilateral_lib_genesis_of(&names, 1, 9 * KAS as u64, None, w.payer(&w.f, &funds)).expect("a library of 93 without one");
     assert!(bilateral_lib_check(&ok("a library of 93 without one", &g91, &w.keys).tx).unwrap_err().to_string().contains("KpfBiAnswerPriceHoldingFee"));
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[1_000, 2_973, 1_603, 549, 420, 3_418, 3_094, 3_505, 1_703, 701, 2_454, 3_418, 8_241, 1_196], "the fourteen as they are pinned (build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderMatch 3,029 to 2,973, KpfBiMerge 2,445 to 2,454, KpfBiNet 3,843 to 3,418; KpfBiAnswerPrice 1,599 to 1,686: the one-sided price check, docs/DESIGN-IR-CORRECTIONS.md E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,061 to 3,089, KpfBiState 1,932 to 2,822, KpfBiAnswerWithdraw 2,189 to 2,273, KpfBiAnswerClose 3,298 to 3,307, KpfBiAnswerPrice 1,686 to 1,703, KpfOfferPlaceBilateral 1,789 to 8,241; the corrections of review IR14: KpfBiState 2,822 to 2,804, KpfBiAnswerClose 3,307 to 3,505; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16, docs/DESIGN-PORTS-LIVE.md: KpfBiAnswerWithdraw 2,820 to 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 854 to 985, KpfOrderMatch 3,089 to 2,864, KpfOrderCancel 1,370 to 1,513; the corrections of review IR19, docs/DESIGN-PORTS-LIVE.md: KpfBiState 3,147 to 3,418, KpfBiAnswerWithdraw 2,894 to 3,094; the corrections of review IR20, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 987 to 1,000, KpfOrderMatch 2,887 to 3,029, KpfOrderCancel 1,513 to 1,603)");
+    assert_eq!(&sizes[..14], &[1_018, 3_022, 1_647, 549, 420, 3_418, 3_094, 3_505, 1_703, 701, 2_559, 3_418, 8_241, 1_196], "the fourteen as they are pinned (build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderPlace 1,000 to 1,018, KpfOrderMatch 3,029 to 3,022, KpfOrderCancel 1,603 to 1,647, KpfBiMerge 2,445 to 2,559, KpfBiNet 3,843 to 3,418; KpfBiAnswerPrice 1,599 to 1,686: the one-sided price check, docs/DESIGN-IR-CORRECTIONS.md E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,061 to 3,089, KpfBiState 1,932 to 2,822, KpfBiAnswerWithdraw 2,189 to 2,273, KpfBiAnswerClose 3,298 to 3,307, KpfBiAnswerPrice 1,686 to 1,703, KpfOfferPlaceBilateral 1,789 to 8,241; the corrections of review IR14: KpfBiState 2,822 to 2,804, KpfBiAnswerClose 3,307 to 3,505; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16, docs/DESIGN-PORTS-LIVE.md: KpfBiAnswerWithdraw 2,820 to 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 854 to 985, KpfOrderMatch 3,089 to 2,864, KpfOrderCancel 1,370 to 1,513; the corrections of review IR19, docs/DESIGN-PORTS-LIVE.md: KpfBiState 3,147 to 3,418, KpfBiAnswerWithdraw 2,894 to 3,094; the corrections of review IR20, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 987 to 1,000, KpfOrderMatch 2,887 to 3,029, KpfOrderCancel 1,513 to 1,603)");
     println!("the four twins' bytes: {:?}", &sizes[14..]);
-    assert_eq!(&sizes[14..], &[2_978, 1_704, 2_608, 6_285], "the four twins as pinned (build BIRTH: KpfBiMergeHoldingFee 2,599 to 2,608, KpfBiNetHoldingFee 6,902 to 6,285; one book a market, docs/DESIGN-ONE-BOOK.md: the match's twin merged into KpfOrderMatch, 3,248 and 3,089 to 2,864; KpfBiAnswerPriceHoldingFee 1,600 to 1,687 by the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatchHoldingFee 3,220 to 3,248, KpfBiAnswerPriceHoldingFee 1,687 to 1,704; the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
+    assert_eq!(&sizes[14..], &[2_978, 1_704, 2_658, 6_285], "the four twins as pinned (build BIRTH: KpfBiMergeHoldingFee 2,599 to 2,658, KpfBiNetHoldingFee 6,902 to 6,285; one book a market, docs/DESIGN-ONE-BOOK.md: the match's twin merged into KpfOrderMatch, 3,248 and 3,089 to 2,864; KpfBiAnswerPriceHoldingFee 1,600 to 1,687 by the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatchHoldingFee 3,220 to 3,248, KpfBiAnswerPriceHoldingFee 1,687 to 1,704; the paper's estimates: about 3,200, 2,600 to 2,900, about 1,600, about 2,650, about 4,350; the row's twin 2,894 before its entry's and limit's bounds)");
     let merge = kpf_protocol::bilateral_artifacts::base("KpfBiMergeHoldingFee").expect("pinned");
     assert_eq!(merge.contracts.values().next().expect("one").entries["merge"].params.len(), 13, "KpfBiMergeHoldingFee.merge: 13 arguments");
     let net = kpf_protocol::bilateral_artifacts::base("KpfBiNetHoldingFee").expect("pinned");
@@ -815,7 +823,7 @@ fn fee_flag_at_the_built_merge_and_net() {
     let (l, s) = w.orders(t.hash(), 10, P10, 20 * KAS, 20 * KAS, 0, 0, 0);
     let plain = bilateral_match(&t, &l.s, l.value as i64, &s.s, s.value as i64, 4 * SC, P10).unwrap().position;
     // A flagged position whose last leg has no fee: the fee leg is in the chain before it, which KpfBiMerge does not open.
-    let two = |mark: i64, flag: bool| Bilateral { legs: vec![fee.legs[0], plain.legs[0]], fees: vec![fee.fees[0], None], count: 2 + MARK * (mark + if flag { FEE_FLAG } else { 0 }), a_margin: fee.a_margin + plain.a_margin, b_margin: fee.b_margin + plain.b_margin, birth: merge_birth(&fee.birth, &plain.birth), ..fee.clone() };
+    let two = |mark: i64, flag: bool| Bilateral { legs: vec![fee.legs[0], plain.legs[0]], fees: vec![fee.fees[0], None], count: 2 + MARK * (mark + if flag { FEE_FLAG } else { 0 }), a_margin: fee.a_margin + plain.a_margin, b_margin: fee.b_margin + plain.b_margin, birth: merged_births(&fee, &plain), ..fee.clone() };
     let mut n = 5_000u32;
     for mark in [0i64, 1] {
         let other = |flag: bool| Bilateral { count: 1 + MARK * (mark + if flag { FEE_FLAG } else { 0 }), ..plain.clone() };
@@ -833,7 +841,7 @@ fn fee_flag_at_the_built_merge_and_net() {
             let shown2 = Shown { x: &x2, held: x2.pot(), landed: 6_000 };
             assert_eq!(merge_refusal(&shown1, &shown2, 7_000, false).is_none(), taken, "{what}, mark {mark}: the model");
             // What KpfBiMerge would write: the legs side by side, the margins summed, the counts summed with the first's mark.
-            let out = Bilateral { legs: [x1.legs.clone(), x2.legs.clone()].concat(), fees: (0..x1.legs.len()).map(|i| x1.fee_of(i)).chain((0..x2.legs.len()).map(|i| x2.fee_of(i))).collect(), a_margin: x1.a_margin + x2.a_margin, b_margin: x1.b_margin + x2.b_margin, cooldown: 6_200, a_counter_margin: x1.a_counter_margin + x2.a_counter_margin, b_counter_margin: x1.b_counter_margin + x2.b_counter_margin, birth: merge_birth(&x1.birth, &x2.birth), count: x1.legs_n() + x2.legs_n() + MARK * (x1.count / MARK), ..x1.clone() };
+            let out = Bilateral { legs: [x1.legs.clone(), x2.legs.clone()].concat(), fees: (0..x1.legs.len()).map(|i| x1.fee_of(i)).chain((0..x2.legs.len()).map(|i| x2.fee_of(i))).collect(), a_margin: x1.a_margin + x2.a_margin, b_margin: x1.b_margin + x2.b_margin, cooldown: 6_200, a_counter_margin: x1.a_counter_margin + x2.a_counter_margin, b_counter_margin: x1.b_counter_margin + x2.b_counter_margin, birth: merged_births(&x1, &x2), count: x1.legs_n() + x2.legs_n() + MARK * (x1.count / MARK), ..x1.clone() };
             let b = tb::bilateral_merge_as(&w.lib, &l1, &l2, &w.script("KpfBiMerge"), &out, l1.value + l2.value, 3, false, w.payer(&w.f, &[fund_at(xk(&w.f), n + 2, 7_000)])).expect("built");
             if taken {
                 ok(&format!("{what}, mark {mark}: KpfBiMerge takes it"), &b, &w.keys);
@@ -926,10 +934,14 @@ fn fee_merge_twin() {
     let three_in = merged[2].clone();
     let (l1, l2) = (w.at(&three_in, 7_120), w.at(&plain, 7_121));
     let (b, three) = tb::bilateral_merge_fee(&w.lib, &l1, &l2, &script, w.payer(&w.f, &[fund_at(xk(&w.f), 7_122, 7_000)])).expect("a third leg");
-    // (The birth, docs/DESIGN-LAYOUT-W3.md, 5: the two births hashed, the first's first; a byte off refused.)
-    assert_eq!(three.birth, merge_birth(&three_in.birth, &plain.birth), "KpfBiMergeHoldingFee: the births hashed");
+    // (Each side's birth from the position where that side's time is later, the first's on a tie, and its time 2 more:
+    // both sign. docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"; a byte off refused.)
+    let o = if (plain.a_key, plain.b_key) == (three_in.a_key, three_in.b_key) { plain.clone() } else { plain.turned() };
+    let pick = |x: i64, y: i64, a: Birth, b: Birth| if y > x { b } else { a };
+    assert_eq!(three.birth, [pick(three_in.a_cooldown, o.a_cooldown, three_in.birth[0], o.birth[0]), pick(three_in.b_cooldown, o.b_cooldown, three_in.birth[1], o.birth[1])], "KpfBiMergeHoldingFee: each side's birth from the later");
+    assert_eq!((three.a_cooldown, three.b_cooldown), (later_time(three_in.a_cooldown, o.a_cooldown) + 2, later_time(three_in.b_cooldown, o.b_cooldown) + 2), "KpfBiMergeHoldingFee: both sign, each side's time 2 more");
     let mut bad = three.birth;
-    bad[9] ^= 1;
+    bad[1][1] ^= 1;
     refused_at("KpfBiMergeHoldingFee: the birth a byte off", &set_spk(&w, &b, 0, &Bilateral { birth: bad, ..three.clone() }.hash()), &w.keys, 2);
     let sg = ok("a merged fee position and one of no fee", &b, &w.keys);
     note(&mut most, "KpfBiMergeHoldingFee", &sg, 2);

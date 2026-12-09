@@ -277,6 +277,7 @@ fn order_of(tpl: &[u8], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -315,7 +316,7 @@ fn match_shown(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: 
     let (t1, t2) = w.takes("KpfResTakeLeg");
     let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
     let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
-    let m = either_match(&tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x).expect("the model's match").born(&long.op, &short.op);
+    let m = either_match(&tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x).expect("the model's match").born([long.s.seed, short.s.seed], [long.daa as i64, short.daa as i64]);
     let leg = tpl.leg(n, x);
     let ra = a.map(|o| take(&o.r.s, SIDE_A, &leg, 0).expect("A's take"));
     let rb = b.map(|o| take(&o.r.s, SIDE_B, &leg, 0).expect("B's take"));
@@ -574,7 +575,7 @@ fn ir9_3_a_stranger_brings_the_shortfall_and_takes_it() {
     // Shown to the scripts with nothing added: refused at the take.
     let mut plain = take_adding(&r1.r.s, SIDE_A, &leg, None, 0, added).unwrap();
     plain.held -= added;
-    let m = either_match(&tpl, &bo.s, bo.value as i64, &dl.s, dl.value as i64, n, x).unwrap().born(&bo.op, &dl.op);
+    let m = either_match(&tpl, &bo.s, bo.value as i64, &dl.s, dl.value as i64, n, x).unwrap().born([bo.s.seed, dl.s.seed], [bo.daa as i64, dl.daa as i64]);
     let (t1, _) = w.takes("KpfResTakeLeg");
     let ba = Behind { reserve: &r1.r, seed: r1.seed, row: 0, take: &t1 };
     let f = coin(&w.f, k + 14);

@@ -561,8 +561,9 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
             println!("WARNING: {msg} (--force)");
         }
     }
-    // (Review IR14-2 is closed on chain: two positions of one stamp have two births (docs/DESIGN-LAYOUT-W3.md, 5), which a
-    // ticket's `h` binds, so a ticket of one is refused on the other. The tool's guard of twins left with it.)
+    // (Review IR14-2 is closed on chain: a side's two positions of one stamp have two births of that side
+    // (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"), which its ticket's `h` binds, so a ticket of one is refused on the other. The
+    // tool's guard of twins left with it.)
     let lib = l.lib;
     let mut script = bc::script_in(a, &lib, "KpfOfferPlaceBilateral", &mut node, net)?;
     let mut fu = fu;

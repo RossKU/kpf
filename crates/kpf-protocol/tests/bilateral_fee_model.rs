@@ -52,7 +52,7 @@ fn fee_order(f: &LegFee, owner: u8, way: i64, units: i64, limit: i64, margin: i6
     BilateralOrder { fee: fee_k_of(way % 10 == LONG, f.k), ..order(f.terms.hash(), owner, way, units, limit, margin) }
 }
 fn order(h: [u8; 32], owner: u8, way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
-    BilateralOrder { tpl: h, owner: [owner; 32], direction: way, left: units * SC, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
+    BilateralOrder { tpl: h, owner: [owner; 32], direction: way, left: units * SC, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] }
 }
 /// A long by key 1 against a short by key 2 of the book of `k`: `units` at `x`, A bringing `am` and B `bm`, `from` the
 /// later landing.
@@ -78,7 +78,7 @@ impl Rng {
 // ============================================================================ the template, the unit, the leg
 
 /// One book a market (docs/DESIGN-ONE-BOOK.md): every order hashes the 201 bytes of the terms and says its fee as its
-/// tenth number, at 82 of its 99 (`numbers`; the first landing the eleventh, at 91), read back by `EitherOrder::from_parts`; two orders that differ only in
+/// tenth number, at 82 of its 108 (`numbers`; the first landing the eleventh, at 91; the seed the twelfth, at 100), read back by `EitherOrder::from_parts`; two orders that differ only in
 /// their fee are two states; a fee above 50,000 in size refused (500 bp a day; docs/DESIGN-ONE-BOOK.md, 14); `--fee-bps N` (two decimals) to the leg's k = 100 N: a
 /// long's +, a short's -.
 #[test]
@@ -86,9 +86,10 @@ fn fee_order_number() {
     for k in [0, 1, 100, -100, 5_000, -5_000, 50_000, -50_000] {
         let o = fee_order(&ft(k), 1, LONG, 4, P10, 20 * KAS);
         let b = o.numbers();
-        assert_eq!(b.len(), 99);
+        assert_eq!(b.len(), 108);
         assert_eq!((b[81], int8(&b[82..90])), (0x08, k));
         assert_eq!((b[90], int8(&b[91..99])), (0x08, 0), "its first landing, the eleventh number: nothing at its placement");
+        assert_eq!((b[99], &b[100..108]), (0x08, &o.seed[..]), "its seed, the twelfth number (docs/DESIGN-LAYOUT-W3.md, \"As built, build BIRTH\")");
         assert_eq!(o.tpl, tpl().hash(), "the terms are the 201 bytes whatever the fee");
         o.check().expect("a fee within its bounds");
         let e = kpf_protocol::either::EitherOrder::from_parts(o.tpl, o.owner, [0; 32], &b).expect("read back");

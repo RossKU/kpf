@@ -32,9 +32,10 @@
 //! A match is rebuilt at its two orders' landings (one book a market, docs/DESIGN-ONE-BOOK.md: the one that landed first
 //! rests and its fee is written, counted from the later): each order's the DAA score of the chain block that accepted
 //! the transaction that wrote it, as the walk reads it, else its file's (which the walk wrote). An order older than the
-//! chain read is searched for, a day on from the other's. A match of a side behind shows its fee and clock to its takes.
-//! A match's position is born of its two orders' outpoints, which the transaction's inputs show (`bwatch::match_ops`), and
-//! a merge's of the births of the two positions it spent, which the folder holds (docs/DESIGN-LAYOUT-W3.md, 5).
+//! chain read is searched for, a day on from the other's and a day before it. A match of a side behind shows its fee and
+//! clock to its takes. Each side of a match's position is born of its order's seed, which the match's arguments show,
+//! and its order's landing; a merge's side takes the birth of the position where that side's time is later, which the
+//! folder holds (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -342,14 +343,14 @@ fn walk(node: &mut N, f: &Folder, st: &Store, stood: &HashSet<TransactionOutpoin
 
 /// An order of a side in the position placed through an anchor, from `KpfOrderPlace.place`'s arguments
 /// (`either_build::place_behind_shown`): the terms' hash, the owner, its reserve of nothing, the direction and the ten
-/// numbers, the fee the last (docs/DESIGN-ONE-BOOK.md, 2). An order that names a reserve is this form's
-/// (`bwatch_either::from_args`).
+/// numbers, the fee the last, then its seed (docs/DESIGN-ONE-BOOK.md, 2; docs/DESIGN-LAYOUT-W3.md, "As built, build
+/// BIRTH"). An order that names a reserve is this form's (`bwatch_either::from_args`).
 fn order_placed(p: &[Vec<u8>]) -> Option<BilateralOrder> {
-    if p.len() < 16 || p[5] != [0u8; 32] {
+    if p.len() < 17 || p[5] != [0u8; 32] {
         return None;
     }
     let n = |j: usize| num(&p[j]);
-    Some(BilateralOrder { tpl: <[u8; 32]>::try_from(&p[3][..]).ok()?, owner: <[u8; 32]>::try_from(&p[4][..]).ok()?, direction: n(6)?, left: n(7)?, price: n(8)?, margin: n(9)?, tip: n(10)?, counter_margin: n(11)?, margin_cap: n(12)?, min_fill: n(13)?, expiry: n(14)?, fee: n(15)?, first: 0 })
+    Some(BilateralOrder { tpl: <[u8; 32]>::try_from(&p[3][..]).ok()?, owner: <[u8; 32]>::try_from(&p[4][..]).ok()?, direction: n(6)?, left: n(7)?, price: n(8)?, margin: n(9)?, tip: n(10)?, counter_margin: n(11)?, margin_cap: n(12)?, min_fill: n(13)?, expiry: n(14)?, fee: n(15)?, first: 0, seed: <[u8; 8]>::try_from(&p[16][..]).ok()? })
 }
 
 /// The fee a unit a day a match wrote (its position the first of `v`): nothing where its leg has none.
@@ -432,7 +433,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             "KpfOrderMatchBehind" => {
                 let held: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
                 let known = order_landings(tx, &p, &held, walked);
-                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known, crate::bwatch::match_ops(tx, &p)).filter(|(_, v)| !cands.contains(&v[0])) {
+                if let Some((tpl, v)) = crate::bwatch::either_match_made(&p, crate::bwatch::either_fee_clock(tx), known).filter(|(_, v)| !cands.contains(&v[0])) {
                     matches.push((tpl, num(&p[10]).unwrap_or(0), num(&p[11]).unwrap_or(0), fee_written_of(&v)));
                     cands.extend(v);
                 }

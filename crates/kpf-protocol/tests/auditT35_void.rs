@@ -92,7 +92,7 @@ impl W {
     /// dispute period 600, bond 10 % of twice the lesser margin).
     fn pos(&self, long: &Keypair, short: &Keypair, units: i64, x: i64, lm: i64, sm: i64) -> Bilateral {
         let t = self.tpl();
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: LONG, left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: LONG, left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let s = BilateralOrder { owner: xk(short), direction: SHORT, margin: sm, ..l };
         bilateral_match(&t, &l, lm, &s, sm, units * SC, x).expect("the model's match").position
     }
@@ -590,10 +590,11 @@ fn t35_window_rounds() {
     // B's time is B's: B states at once, A's statement having moved nothing of B's.
     let (sb, tkb) = on.s.take(SIDE_B, KAS, &[P10], t + 300, on.value as i64).unwrap();
     w.stated(&on, &sb, &tkb.said(), (t + 401) as u64, 62);
-    // No step lowers a side's time: a merge takes the later; a hand-over the later of it and its landing and a max delay.
+    // No step lowers a side's time: a merge takes the later, 2 more for a side that signs (docs/DESIGN-LAYOUT-W3.md, "As
+    // built, build BIRTH"); a hand-over the later of it and its landing and a max delay.
     let fresh = w.pos(&w.a, &w.b, 1, P10, 2 * KAS, 2 * KAS);
     let merged = Bilateral::merge(&Shown { x: &on.s, held: on.value as i64, landed: on.daa as i64 }, &Shown { x: &fresh, held: fresh.pot(), landed: 6_000 }, i64::MAX, By::Both).unwrap();
-    assert_eq!(merged.a_cooldown, on.s.a_cooldown);
+    assert_eq!(merged.a_cooldown, on.s.a_cooldown + 2, "the later, and 2 more: both sign");
     let handed = on.s.passed(SIDE_A, xk(&w.f), on.daa as i64, on.s.a_cooldown, on.value as i64).unwrap();
     assert!(handed.a_cooldown >= on.s.a_cooldown);
     // The most refunded late rounds of one side in 36,000 DAA, greedily: the first at its window's edge, each next of

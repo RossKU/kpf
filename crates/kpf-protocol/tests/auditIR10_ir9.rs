@@ -291,6 +291,7 @@ fn order_of(tpl: &[u8], owner: &Keypair, r: Option<&Opened>, way: i64, units: i6
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit: i64, margin: i64) -> EitherOrder {
@@ -329,7 +330,7 @@ fn match_shown(w: &W, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: 
     let (t1, t2) = w.takes("KpfResTakeLeg");
     let ba = a.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: &t1 });
     let bb = b.map(|o| Behind { reserve: &o.r, seed: o.seed, row: 0, take: if a.is_some() { &t2 } else { &t1 } });
-    let m = either_match(&tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x).expect("the model's match").born(&long.op, &short.op);
+    let m = either_match(&tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x).expect("the model's match").born([long.s.seed, short.s.seed], [long.daa as i64, short.daa as i64]);
     let leg = tpl.leg(n, x);
     let ra = a.map(|o| take(&o.r.s, SIDE_A, &leg, 0).expect("A's take"));
     let rb = b.map(|o| take(&o.r.s, SIDE_B, &leg, 0).expect("B's take"));

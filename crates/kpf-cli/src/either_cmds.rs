@@ -564,7 +564,7 @@ fn place(a: &Args, buy: Option<bool>) -> R<Vec<String>> {
             }
         }
     };
-    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 } + if marked { ORDER_MARK } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry, fee: fee_h, first: 0 };
+    let o = EitherOrder { tpl: book.hash(), owner: fk, sid: reserve.as_ref().map(|r| r.1.sid).unwrap_or(NONE), direction: way + if takes { TAKES_BEHIND } else { 0 } + if marked { ORDER_MARK } else { 0 }, left, price: price(a, "price")?, margin, tip, counter_margin: int_or(a, "counter-margin-bps", 0)?, margin_cap: int_or(a, "margin-cap-bps", 0)?, min_fill, expiry, fee: fee_h, first: 0, seed: crate::bilateral_cmds::fresh_seed() };
     o.check().map_err(e)?;
     if marked {
         println!("MARKED: its position may be merged with others of the same two keys and reserves in every market whose orders were marked too (--market-only keeps it to this market)");

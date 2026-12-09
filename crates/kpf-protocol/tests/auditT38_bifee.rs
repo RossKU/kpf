@@ -107,7 +107,7 @@ impl W {
     /// Two orders of the book `h` (A long, B short), `units` each at `x`, landed at `ld` and `sd`.
     #[allow(clippy::too_many_arguments)]
     fn orders(&self, h: [u8; 32], units: i64, x: i64, lm: i64, sm: i64, ld: u64, sd: u64, n: u32) -> (OLive<BilateralOrder>, OLive<BilateralOrder>) {
-        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let lo = BilateralOrder { tpl: h, owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: lm, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let so = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: sm, ..lo };
         (OLive { s: lo, value: lo.value() as u64, id: Some(self.oid), op: op(n), daa: ld }, OLive { s: so, value: so.value() as u64, id: Some(self.oid), op: op(n + 1), daa: sd })
     }
@@ -461,7 +461,7 @@ fn t38a_an_order_of_no_fee_and_one_of_a_fee_meet_on_one_book_engine() {
     assert_eq!(m.position.fee_of(0).map(|f| f.fee), Some(unit_fee(P10, -100).unwrap()), "the short pays the 1 bp it said");
     let mut none = bilateral_match(&t, &BilateralOrder { fee: 0, ..l.s }, l.value as i64, &BilateralOrder { fee: 0, ..s.s }, s.value as i64, 4 * SC, P10).expect("the model of no fee");
     none.position = none.position.stamped(match_stamp(l.daa, s.daa));
-    let mut none = none.born(&l.op, &s.op);
+    let mut none = none.born([l.s.seed, s.s.seed], [l.daa as i64, s.daa as i64]);
     if let BilateralRest::Order(o, _) = &mut none.short {
         o.fee = 100;
     }

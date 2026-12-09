@@ -104,7 +104,7 @@ impl W {
     }
     fn two(&self, units: i64, x: i64, am: i64, bm: i64) -> Bilateral {
         let t = self.tpl();
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(&self.a), direction: LONG, left: units * SC, price: x, margin: am, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let s = BilateralOrder { owner: xk(&self.b), direction: SHORT, margin: bm, ..l };
         // (docs/DESIGN-STEP2-LEGS.md: a template's dispute period is 600 at the least. The statements here keep the
         // period of 50 they were written of: a position written by hand, which no match writes now.)
@@ -758,7 +758,7 @@ fn t29_hand_over() {
     assert_eq!(paid_to(&sg0, &x.a_key), 0, "the leaver's price is the tool's alone");
     // Other objects in the position's place.
     let (st, tk) = x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, pos.value as i64).unwrap();
-    let order = BilateralOrder { tpl: w.tpl().hash(), owner: x.a_key, direction: LONG, left: SC, price: P10, margin: 40 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let order = BilateralOrder { tpl: w.tpl().hash(), owner: x.a_key, direction: LONG, left: SC, price: P10, margin: 40 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let builds = [
         ("KpfBiDeposit", tb::bilateral_deposit(&w.lib, &pos, &w.script("KpfBiDeposit"), SIDE_B, KAS, w.payer(&w.b, &coin(&w.b, 472))).unwrap().0),
         ("KpfBiHandOver", b.clone()),
@@ -981,7 +981,7 @@ fn random_bilateral(w: &W, r: &mut Sm) -> Option<Bilateral> {
     let (ea, eb) = (r.range(0, 50 * KAS), r.range(0, 50 * KAS));
     let am = counter_margin(wth, sa, 500) + r.pick(&[0, 1, ea]);
     let bm = counter_margin(wth, la, 500) + r.pick(&[0, 1, eb]);
-    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * SC, price: x, margin, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let mk = |owner: [u8; 32], way: i64, ask: i64, margin: i64| BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * SC, price: x, margin, tip: 0, counter_margin: ask, margin_cap: 10_000, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     bilateral_match(&t, &mk(xk(&w.a), LONG, la, am), am.max(NOTE_MIN), &mk(xk(&w.b), SHORT, sa, bm), bm.max(NOTE_MIN), units * SC, x).ok().map(|m| Bilateral { dispute_period: STATED_DAA, ..m.position })
 }
 

@@ -7,8 +7,9 @@
 //!   writes a ticket whose fee is what a late execution costs a stranger there (0.1 KAS), says so, refuses 0.2, and
 //!   holds 1 KAS of the user's coins; the loop places none while the ticket stands, renews a side's ticket three times
 //!   in a row at the most, then alarms and places none.
-//! - `ir14_2_a_ticket_on_twins_takes_the_markets_levels` (IR14-2, closed by the birth: docs/DESIGN-LAYOUT-W3.md, 5): two
-//!   positions of the folder stamped at one DAA have two births, which a ticket's `h` binds; the tool's guard of twins is
+//! - `ir14_2_a_ticket_on_twins_takes_the_markets_levels` (IR14-2, closed by the birth: docs/DESIGN-LAYOUT-W3.md, "As
+//!   built, build BIRTH"): two positions of the folder stamped at one DAA have two births of A, which A's ticket's `h`
+//!   binds; the tool's guard of twins is
 //!   gone, so a ticket of either at any levels is placed with nothing said of the other.
 //! - `ir14_3_a_ticket_under_the_counterpartys_statement_is_kept` (IR14-3): B's own close stands on the position; A's
 //!   loop keeps A's ticket (it fits the position that statement binds) and places none beside it.
@@ -133,8 +134,8 @@ fn ir14_1_a_small_sides_ticket_and_its_renewals() {
     assert!(out.contains("(renewal 1 of 3 in a row)"), "the count starts again: {out}");
 }
 
-/// IR14-2 at the command line, closed by the birth (docs/DESIGN-LAYOUT-W3.md, 5): A against B and A against C, both
-/// matches stamped 30,200, alike terms and legs, have two births (each of its two orders' outpoints). The tool's guard of
+/// IR14-2 at the command line, closed by the birth (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"): A against B and A against C, both
+/// matches stamped 30,200, alike terms and legs, have two births of A (each of its order's seed and landing). The tool's guard of
 /// twins (`position exit --dir` refusing other levels than the market's on a twin) is gone: each position's ticket at its
 /// own levels is placed, and nothing is said of the other.
 #[test]
@@ -151,9 +152,9 @@ fn ir14_2_a_ticket_on_twins_takes_the_markets_levels() {
     let (p1, p2) = (into(&w, &p1, 30_600), into(&w, &p2, 30_600));
     let (BilateralObj::Position(x1), BilateralObj::Position(x2)) = (obj_of(&p1), obj_of(&p2)) else { panic!("positions") };
     assert_eq!((x1.a_cooldown, x2.a_cooldown, x1.fixed_hash()), (x2.a_cooldown, x1.a_cooldown, x2.fixed_hash()), "one stamp, one fixed part");
-    assert_ne!(x1.birth, x2.birth, "two births: the chain tells the two apart");
+    assert_ne!(x1.birth[0], x2.birth[0], "A's two births: the chain tells the two apart");
     let shown = h.ok(&["show", "--object", &p1]);
-    assert!(shown.contains(&format!("its birth: {}", kpf_protocol::bilateral::birth_hex(&x1.birth))), "the position's birth shown: {shown}");
+    assert!(shown.contains(&format!("its births: {}", kpf_protocol::bilateral::births_hex(&x1.birth))), "the position's births shown: {shown}");
     let ticket = |h: &mut H, pos: &str, stop: &str, k: usize| -> (bool, String) {
         let fund = h.funding_at(100_000, 0);
         let od = h.p(&format!("twin{k}"));

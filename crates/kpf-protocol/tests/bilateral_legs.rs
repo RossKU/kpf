@@ -96,7 +96,7 @@ impl W {
     #[allow(clippy::too_many_arguments)]
     fn matched(&self, m: &CMarket, long: &Keypair, short: &Keypair, units: i64, x: i64, lm: i64, sm: i64, marked: bool) -> Bilateral {
         let t = self.tpl(m);
-        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+        let l = BilateralOrder { tpl: t.hash(), owner: xk(long), direction: BilateralOrder::way_of(LONG, marked), left: units * SC, price: x, margin: lm, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
         let s = BilateralOrder { owner: xk(short), direction: BilateralOrder::way_of(SHORT, marked), margin: sm, ..l };
         bilateral_match(&t, &l, lm.max(NOTE_MIN), &s, sm.max(NOTE_MIN), units * SC, x).expect("the model's match").position
     }
@@ -327,7 +327,8 @@ fn shown(x: &OLive<Bilateral>) -> Shown<'_> {
 
 /// 3.2's table to the sompi: two positions of one market of A and B, the second the same way round and turned
 /// (B long against A), and both of them the other way round: the one position at the first's slot, its legs the
-/// first's then the second's (turned), the margins and counter margins summed, the births hashed, the count summed, the time
+/// first's then the second's (turned), the margins and counter margins summed, each side's birth the first's (both times
+/// nothing: a tie), the count summed, the time
 /// at will two max delays after the later landing (the review's L3), the coin shown landed then (T32-3). Its size and
 /// its stack are printed.
 #[test]
@@ -356,7 +357,8 @@ fn merge_two() {
         assert_eq!(one.legs, [a1.legs.clone(), o.legs.clone()].concat());
         assert_eq!((one.a_margin, one.b_margin), (a1.a_margin + o.a_margin, a1.b_margin + o.b_margin), "the margins summed");
         assert_eq!((one.a_counter_margin, one.b_counter_margin), (a1.a_counter_margin + o.a_counter_margin, a1.b_counter_margin + o.b_counter_margin), "the counter margins summed");
-        assert_eq!((one.birth, one.count), (merge_birth(&a1.birth, &a2.birth), 2), "the births hashed; two legs, no mark");
+        assert_eq!((one.birth, one.count), (a1.birth, 2), "each side's birth the first's, both times nothing (a tie); two legs, no mark");
+        assert_eq!(one.birth, merged_births(a1, a2), "the births a merge writes");
         assert_eq!((one.cooldown, one.a_cooldown, one.b_cooldown), (6_050 + 2 * LATE, 0, 0), "two max delays after the later landing");
         if (a2.a_key, a2.b_key) != (a1.a_key, a1.b_key) {
             assert_eq!(o.legs[0].dir, 3 - a2.legs[0].dir, "a turned leg's way turned");
@@ -397,7 +399,7 @@ fn merge_times_parity() {
             let (stater, other) = if place % 2 == 0 { (By::A, By::B) } else { (By::B, By::A) };
             for (by, taken) in [(stater, even), (other, true)] {
                 assert_eq!(Bilateral::merge(&shown(&l1), &shown(&l2), 6_200, by).is_ok(), taken, "the model, {by:?} alone, a time of {t} at place {place}");
-                let out = Bilateral::merge(&shown(&l1), &shown(&l2), 6_200, true).expect("as both would write it");
+                let out = signed_by(&Bilateral::merge(&shown(&l1), &shown(&l2), 6_200, true).expect("as both would write it"), by);
                 let b = merge_as(&w, &l1, &l2, &out, l1.value + l2.value, 3, by, 204 + 10 * k as u32, 6_200);
                 assert_eq!(accepted(&b, &w.keys), taken, "{by:?} alone, a time of {t} at place {place}");
             }
@@ -442,7 +444,7 @@ fn legs_one_side() {
         let out = Bilateral::merge(&shown(&l1), &shown(&l2), 6_300, true).expect("by both, any times");
         for (j, (by, taken)) in [(By::Nobody, !b_odd && a2 % 2 == 0), (By::A, a_alone), (By::B, !b_odd), (By::Both, true)].into_iter().enumerate() {
             assert_eq!(Bilateral::merge(&shown(&l1), &shown(&l2), 6_300, by).is_ok(), taken, "case {k}: the model, {by:?}");
-            let b = merge_as(&w, &l1, &l2, &out, l1.value + l2.value, 3, by, 3_002 + 20 * k as u32 + j as u32, 6_300);
+            let b = merge_as(&w, &l1, &l2, &signed_by(&out, by), l1.value + l2.value, 3, by, 3_002 + 20 * k as u32 + j as u32, 6_300);
             assert_eq!(accepted(&b, &w.keys), taken, "case {k}: the engine, {by:?}");
             if by == By::A && taken {
                 refused_at("A's place signed by B's key", &with_arg(&b, 2, 10, Arg::Sig(xk(&w.b))), &w.keys, 2);
@@ -649,7 +651,7 @@ fn merge_legs_and_markets() {
             ok("two markets, both marked", &b, &w.keys);
             assert_eq!(o.count, 2 + MARK, "the mark kept");
         } else {
-            let o = Bilateral { legs: vec![a.legs[0], b2.legs[0]], count: 2 + if m1 { MARK } else { 0 }, a_margin: a.a_margin + b2.a_margin, b_margin: a.b_margin + b2.b_margin, a_counter_margin: a.a_counter_margin + b2.a_counter_margin, b_counter_margin: a.b_counter_margin + b2.b_counter_margin, birth: merge_birth(&a.birth, &b2.birth), cooldown: 6_000 + 2 * LATE, ..a.clone() };
+            let o = Bilateral { legs: vec![a.legs[0], b2.legs[0]], count: 2 + if m1 { MARK } else { 0 }, a_margin: a.a_margin + b2.a_margin, b_margin: a.b_margin + b2.b_margin, a_counter_margin: a.a_counter_margin + b2.a_counter_margin, b_counter_margin: a.b_counter_margin + b2.b_counter_margin, birth: merged_births(&a, &b2), cooldown: 6_000 + 2 * LATE, ..a.clone() };
             refused_at("two markets short of both marks", &merge_as(&w, &la, &lb, &o, la.value + lb.value, 3, false, 512 + 3 * k as u32, 6_300), &w.keys, 2);
         }
     }
@@ -661,14 +663,28 @@ fn net_as(w: &W, x: &OLive<Bilateral>, ia: usize, ib: usize, ep: i64, net: &Bila
     tb::bilateral_net_as(&w.lib, x, &w.script("KpfBiNet"), ia, ib, ep, net, f, both, w.payer(&w.f, &[fund_at(xk(&w.f), n, daa)])).expect("built")
 }
 
-/// The birth of a position written by hand (`by_hand`): 16 bytes that are no match's and no merge's.
-const HAND_BIRTH: Birth = *b"a birth by hand.";
+/// The births of a position written by hand (`by_hand`): A's and B's, 8 bytes each, no match's.
+const HAND_BIRTH: [Birth; 2] = [*b"a birth ", *b"by hand."];
 
-/// A birth a byte off: its byte `k` turned.
-fn birth_off(b: Birth, k: usize) -> Birth {
+/// Births a byte off: byte `k` of the 16 (A's 8, then B's) turned.
+fn birth_off(b: [Birth; 2], k: usize) -> [Birth; 2] {
     let mut b = b;
-    b[k] ^= 1;
+    b[k / 8][k % 8] ^= 1;
     b
+}
+
+/// What a merge signed `by` writes, of what both would write: each side's time 2 less where that side does not sign
+/// (the merge raises a signer's time by 2: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+fn signed_by(both: &Bilateral, by: By) -> Bilateral {
+    Bilateral { a_cooldown: both.a_cooldown - if by.a_signs() { 0 } else { 2 }, b_cooldown: both.b_cooldown - if by.b_signs() { 0 } else { 2 }, ..both.clone() }
+}
+
+/// Each side's birth a merge of `a` and `b` writes (`b` read turned where its keys stand the other way round, its
+/// births swapped with its sides): the birth of the position where that side's time is later, the first's on a tie
+/// (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+fn merged_births(a: &Bilateral, b: &Bilateral) -> [Birth; 2] {
+    let o = if (b.a_key, b.b_key) == (a.a_key, a.b_key) { b.clone() } else { Bilateral { birth: [b.birth[1], b.birth[0]], a_cooldown: b.b_cooldown, b_cooldown: b.a_cooldown, ..b.clone() } };
+    [if o.a_cooldown > a.a_cooldown { o.birth[0] } else { a.birth[0] }, if o.b_cooldown > a.b_cooldown { o.birth[1] } else { a.birth[1] }]
 }
 
 /// A position of the legs `legs` between A and B written by hand (what a merge writes: a birth of its own, the count
@@ -1227,7 +1243,7 @@ fn would_merge(x1: &OLive<Bilateral>, x2: &OLive<Bilateral>) -> Bilateral {
         cooldown: a.cooldown.max(b.cooldown).max(x1.daa as i64 + late2).max(x2.daa as i64 + late2),
         a_counter_margin: a.a_counter_margin + o.a_counter_margin,
         b_counter_margin: a.b_counter_margin + o.b_counter_margin,
-        birth: merge_birth(&a.birth, &b.birth),
+        birth: merged_births(a, b),
         count: a.legs_n() + o.legs_n() + MARK * (a.count / MARK),
         a_cooldown: later_time(a.a_cooldown, o.a_cooldown),
         b_cooldown: later_time(a.b_cooldown, o.b_cooldown),
@@ -1635,7 +1651,7 @@ fn legs_parity_readers() {
     assert!(Bilateral::merge(&shown(&next), &shown(&ly), rule + 1, false).is_err(), "by nobody: A stated");
     let (b, one) = w.merge(&next, &ly, true, 1_204, rule as u64 + 1).expect("by both");
     ok("merged by both", &b, &w.keys);
-    assert_eq!(one.a_cooldown, rule + 1, "the stater's time kept odd");
+    assert_eq!(one.a_cooldown, rule + 1 + 2, "the stater's time kept odd, and 2 more: A signs (docs/DESIGN-LAYOUT-W3.md, \"As built, build BIRTH\")");
     let lone = w.live(&one, one.pot(), 7_100, 1_205);
     assert!(one.net(lone.value as i64, 0, 1, one.net_entry(0, 1).unwrap(), 7_100, 7_500, false).is_err(), "by nobody");
     let (b, _) = w.net(&lone, 0, 1, one.net_entry(0, 1).unwrap(), true, 1_206, 7_500).expect("by both");
@@ -1682,7 +1698,8 @@ fn legs_story_take_then_sell() {
     ok("netted by both", &nb, &w.keys);
     let BilateralNet::Goes(fin) = net else { panic!("goes on") };
     assert_eq!((fin.legs.len(), fin.legs[0].size, fin.legs[0].entry, fin.legs[0].dir), (1, 4 * SC, P10 * 11 / 10, LONG), "one leg of 4 at the entry the withdrawal struck");
-    assert_eq!(fin.birth, merge_birth(&after.birth, &sell.birth), "one leg: the merge's birth, carried by the net");
+    assert_eq!(fin.birth, merged_births(&after, &sell), "one leg: the merge's births (A's from the position A stated on, its time the later), carried by the net");
+    assert_eq!(fin.birth[0], after.birth[0], "A's birth from the position A stated on");
     println!("L1: after a withdrawal, A's two positions merged and netted by both signatures: A {} KAS, B {} KAS, one leg of 4", kas(fin.a_margin), kas(fin.b_margin));
 }
 
@@ -1745,7 +1762,7 @@ fn merge_after_pass() {
 // ============================================================================ the mark at the order and the match
 
 fn order(t: &BilateralTerms, owner: [u8; 32], way: i64, units: i64, limit: i64, margin: i64) -> BilateralOrder {
-    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 }
+    BilateralOrder { tpl: t.hash(), owner, direction: way, left: units * t.scale, price: limit, margin, tip: KAS / 10, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] }
 }
 
 /// 3.1 with the review's L8: an order's ways 1, 2, 11 and 12 placed; 0, 3, 4, 5, 10 and 13 refused by `KpfOrderPlace` (its
@@ -1836,8 +1853,8 @@ fn legs_match_mark() {
             m
         });
         // (Both side times the later landing of the two orders, made even, as the match writes them: docs/DESIGN-EXIT-ONE.md, 2.2 (E);
-        // the birth of the two orders' outpoints: docs/DESIGN-LAYOUT-W3.md, 5.)
-        let m = BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)), ..m }.born(&l.op, &s.op);
+        // each side's birth of its order's seed and landing: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH".)
+        let m = BilateralMatched { position: m.position.stamped(match_stamp(l.daa, s.daa)), ..m }.born([l.s.seed, s.s.seed], [l.daa as i64, s.daa as i64]);
         let b = tb::bilateral_match_as(&w.lib, &t2.bytes(), &l, &s, &w.script("KpfOrderMatch"), 4 * SC, P10, &m, w.payer(&w.f, &coin(&w.f, 1_722))).expect("built");
         assert_eq!(accepted(&b, &w.keys), taken, "a period of {period}");
     }
@@ -1869,9 +1886,9 @@ fn two3_library() {
     println!("at 5 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 5 KAS a copy the genesis of 59 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[1_000, 2_973, 1_603, 549, 420, 3_418, 3_094, 3_505, 1_703, 701, 2_454, 3_418, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603; build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderMatch 2,973, KpfBiMerge 2,454, KpfBiNet 3,418)");
+    assert_eq!(&sizes[..14], &[1_018, 3_022, 1_647, 549, 420, 3_418, 3_094, 3_505, 1_703, 701, 2_559, 3_418, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603; build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderMatch 2,973, KpfBiMerge 2,454, KpfBiNet 3,418)");
     // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)
-    let args = [("KpfOrderPlace", "place", 17), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
+    let args = [("KpfOrderPlace", "place", 18), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");

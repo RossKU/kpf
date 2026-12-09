@@ -277,6 +277,7 @@ fn order(w: &W, owner: &Keypair, r: Option<&Opened>, way: i64, units: i64, limit
         expiry: 0,
         fee: 0,
         first: 0,
+        seed: [0; 8],
     }
 }
 
@@ -480,7 +481,7 @@ fn e4_the_gate_reads_every_row() {
     let fake = take(&Reserve { held: 1_000 * KAS, ..r1.r.s }, SIDE_B, &leg2, 1).unwrap();
     let fake = Reserve { held: r1.r.s.held, ..fake };
     assert_eq!((fake.floors(), fake.held), (10 * KAS, 10 * KAS), "the floors of both legs fit what R holds: the gate alone refuses the take");
-    let m = either_match(&t2, &long2.s, long2.value as i64, &short2.s, short2.value as i64, n, P10).unwrap().born(&long2.op, &short2.op);
+    let m = either_match(&t2, &long2.s, long2.value as i64, &short2.s, short2.value as i64, n, P10).unwrap().born([long2.s.seed, short2.s.seed], [long2.daa as i64, short2.daa as i64]);
     let (t1, _) = w.takes();
     let bb = Behind { reserve: &r1.r, seed: r1.seed, row: 1, take: &t1 };
     let f = coin(&w.f, 9_006);
@@ -826,7 +827,7 @@ fn ir4_4_a_sompi_beyond_the_spread_is_wrong() {
     // The form of both margins (P183), entered at 1,000 sompi so that a close at the committee's 1,001 is no liquidation.
     let n = 10 * SC;
     let t = w.tpl();
-    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: 1_000, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
+    let l26 = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: n, price: 1_000, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
     let s26 = BilateralOrder { owner: xk(&w.b), direction: 2, ..l26 };
     let x = bilateral_match(&t, &l26, l26.value(), &s26, s26.value(), n, 1_000).expect("the model's match").position;
     let p183 = OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(9_750), daa: 6_000 };

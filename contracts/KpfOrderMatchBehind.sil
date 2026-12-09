@@ -16,10 +16,12 @@ pragma silverscript ^0.1.0;
 // another, the leg of 129 bytes (its fee a unit a day, the price times the fee
 // over a million rounded down and never nothing, counted from the later of the
 // two orders' own landings), on a market whose limit is PRICE_CAP or below,
-// and the count carries the flag 2 MARK. The position is born of the two
-// orders it spends, as KpfOrderMatch writes it: its birth, at 138 to 156 of
-// its moving part, is the first 16 bytes of the hash of their two outpoints
-// (docs/DESIGN-LAYOUT-W3.md, 5).
+// and the count carries the flag 2 MARK. Each side is born of its own order,
+// as KpfOrderMatch writes it: its birth, A's at 138 to 147 of the moving part
+// and B's at 147 to 156, is the first 8 bytes of the hash of that order's seed
+// and the landing of that order's own output, and what rests of the order
+// carries it as its seed. A side behind is born of its order alike; no
+// reserve is read for it (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
 // This copy and each take's stood QUIET unspent, as the reserve did: whoever
 // spends a copy just before the rest ends, and builds its own match on the
 // copy written again, waits QUIET with every other taker, who sees that spend
@@ -35,7 +37,7 @@ pragma silverscript ^0.1.0;
 //   match(who, ageb, slotLen, tpl, lk, lsid, lf, sk, ssid, sf, n, x, ta, tb)
 //       Anyone sends it. The long order is at who[0] and the short one at
 //       who[1]. `lk` and `lsid` are the long's owner and reserve, and `lf` its
-//       eleven numbers after the reserve, pushes of 8 bytes. The same for the
+//       twelve numbers after the reserve, pushes of 8 bytes. The same for the
 //       short. Units n are matched at the price x, the resting order's limit.
 //       `ta` and `tb` are the inputs of the takes for A and for B, read where
 //       that side is behind.
@@ -160,7 +162,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         return byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](h) + rs.slice(STATE_AT + 32, slotLen)));
     }
 
-    // An order's state, as KpfOrderPlace writes it. `f` is its eleven numbers
+    // An order's state, as KpfOrderPlace writes it. `f` is its twelve numbers
     // after its reserve.
     function orderHash(byte[32] th, byte[32] owner, byte[32] sid, byte[] f) : byte[32] {
         return blake2b(i9(ORDER_TAG) + p33(th) + p33(owner) + p33(sid) + f);
@@ -218,7 +220,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     }
 
     // The firm end of an order that names a reserve (review IR10-1). The
-    // order is at the first place: of these terms and its eleven numbers f,
+    // order is at the first place: of these terms and its twelve numbers f,
     // naming the reserve sid of its owner. Its reserve is at the second: its
     // state is the one its object carries, of the owner, of a dispute period
     // of nothing and of the id sid; it is written again as it was, the one
@@ -226,7 +228,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
     // written again. The order stood REST and OPEN, the reserve, this copy
     // and the take's QUIET twice, and the lock time is e at the least.
     // Returns the order's input.
-    function firmEnd(byte[24] who, int slotLen, byte[201] tpl, byte[32] owner, byte[32] sid, byte[99] f, byte[203] rshown, int e) : int {
+    function firmEnd(byte[24] who, int slotLen, byte[201] tpl, byte[32] owner, byte[32] sid, byte[108] f, byte[203] rshown, int e) : int {
         int j = int(byte[8](who.slice(0, 8)));
         int r = int(byte[8](who.slice(8, 16)));
         int t = int(byte[8](who.slice(16, 24)));
@@ -275,7 +277,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         return j;
     }
 
-    entry end(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] owner, byte[32] sid, byte[99] f, byte[203] rshown, byte[] s) {
+    entry end(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] owner, byte[32] sid, byte[108] f, byte[203] rshown, byte[] s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -317,7 +319,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         goesOn();
     }
 
-    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, byte[32] lsid, byte[99] lf, byte[32] sk, byte[32] ssid, byte[99] sf, int n, int x, int ta, int tb) {
+    entry match(byte[24] who, byte[8] ageb, int slotLen, byte[201] tpl, byte[32] lk, byte[32] lsid, byte[108] lf, byte[32] sk, byte[32] ssid, byte[108] sf, int n, int x, int ta, int tb) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -524,11 +526,15 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
         // The position. It is the output of the id after the reserves, with
         // one leg, A long n at x, with its fee and clock where it has a fee,
         // and the two ids after the 183 bytes of a bilateral position. It holds
-        // the margins and a least a side behind. Its birth is of the two
-        // orders' outpoints, as KpfOrderMatch writes it. Its count is one leg,
-        // the mark where both orders carry it, the flag of a holding fee where
-        // it has one, and each side's switch of what it faces. An order rests
-        // where it has units left.
+        // the margins and a least a side behind. Its count is one leg, the mark
+        // where both orders carry it, the flag of a holding fee where it has
+        // one, and each side's switch of what it faces. An order rests where it
+        // has units left. Each side's birth is the first 8 bytes of the hash of
+        // its order's seed and the landing of its order's own output, the one
+        // being filled, as KpfOrderMatch writes it; its rest carries it as its
+        // seed.
+        byte[] hl = byte[](blake2b(l.slice(99, 108) + i9(OpTxInputDaaScore(j1))));
+        byte[] hs = byte[](blake2b(s.slice(99, 108) + i9(OpTxInputDaaScore(j2))));
         int lr = 0;
         if (ll - n > 0) { lr = 1; }
         int sr = 0;
@@ -563,19 +569,16 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
                 flag = FEE_FLAG;
             }
             byte[32] fixed = blake2b(t.slice(0, 90) + p33(blake2b(lg)));
-            // The birth: the first 16 bytes of the hash of the two orders'
-            // outpoints, the long's first, each its id and its index in 8
-            // bytes, written as two numbers with their pushes.
-            byte[] bh = byte[](blake2b(byte[](OpOutpointTxId(j1)) + byte[](OpOutpointIndex(j1) as byte[8]) + byte[](OpOutpointTxId(j2)) + byte[](OpOutpointIndex(j2) as byte[8])));
-            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + byte[](0x08) + bh.slice(0, 8) + byte[](0x08) + bh.slice(8, 16) + i9(1 + MARK * (flag + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(ts) + i9(ts) + p33(lsid) + p33(ssid);
+            byte[] mv = p33(lk) + p33(sk) + i9(am) + i9(bm) + i9(0) + t.slice(174, 201) + i9(ca) + i9(cb) + byte[](0x08) + hl.slice(0, 8) + byte[](0x08) + hs.slice(0, 8) + i9(1 + MARK * (flag + ((ld / 10) % 2) * ((sd / 10) % 2)) + K_A * (ld / 21) + K_B * (sd / 22)) + i9(ts) + i9(ts) + p33(lsid) + p33(ssid);
             require(tx.outputs[ao].scriptPubKey == spkOf(r1, blake2b(p33(fixed) + mv), slotLen));
             require(tx.outputs[ao].value >= am + bm + BEHIND_LEAST * nb);
         }
 
         // The long order. It brings its share of margin, or a least behind,
         // and its share of the tip. What rests of it is the next output of the
-        // id, carrying its first landing, holding a note's least or more, a side
-        // behind keeping a least in its margin. Used up, what it held beyond is paid to its owner at its
+        // id, carrying its first landing and, as its seed, its side's birth,
+        // holding a note's least or more, a side behind keeping a least in its
+        // margin. Used up, what it held beyond is paid to its owner at its
         // index from PAY_MIN.
         {
             int lb = BEHIND_LEAST;
@@ -587,7 +590,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
                 int lo = OpCovOutputIdx(id, nb + 1);
                 require(lv >= NOTE_MIN);
                 require(lm - lb >= ba * BEHIND_LEAST);
-                require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, lsid, i9(ld) + i9(ll - n) + l.slice(18, 27) + i9(lm - lb) + i9(lt0 - lt) + l.slice(45, 90) + i9(e1)), slotLen));
+                require(tx.outputs[lo].scriptPubKey == spkOf(r1, orderHash(th, lk, lsid, i9(ld) + i9(ll - n) + l.slice(18, 27) + i9(lm - lb) + i9(lt0 - lt) + l.slice(45, 90) + i9(e1) + byte[](0x08) + hl.slice(0, 8)), slotLen));
                 require(tx.outputs[lo].value >= lv);
             } else {
                 if (lv >= PAY_MIN) {
@@ -608,7 +611,7 @@ contract KpfOrderMatchBehind(byte[37] TAKE_SPK, int init_version) {
                 int so = OpCovOutputIdx(id, nb + 1 + lr);
                 require(sv >= NOTE_MIN);
                 require(sm - sb >= bb * BEHIND_LEAST);
-                require(tx.outputs[so].scriptPubKey == spkOf(r1, orderHash(th, sk, ssid, i9(sd) + i9(sl - n) + s.slice(18, 27) + i9(sm - sb) + i9(st0 - st) + s.slice(45, 90) + i9(e2)), slotLen));
+                require(tx.outputs[so].scriptPubKey == spkOf(r1, orderHash(th, sk, ssid, i9(sd) + i9(sl - n) + s.slice(18, 27) + i9(sm - sb) + i9(st0 - st) + s.slice(45, 90) + i9(e2) + byte[](0x08) + hs.slice(0, 8)), slotLen));
                 require(tx.outputs[so].value >= sv);
             } else {
                 if (sv >= PAY_MIN) {

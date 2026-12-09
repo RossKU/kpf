@@ -82,6 +82,7 @@ pub fn place_behind_shown(lib: &[u8; 32], anchor: &Anchor, script: &LibScript, o
     let mut args = head(0);
     args.extend([bv(shown.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
     args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee].map(iv));
+    args.push(bv(o.seed.to_vec()));
     args.push(Arg::Sig(o.owner));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderPlace", "place", args)?;
     d.out(o.value() as u64, hash_spk(lib, &o.hash()), Some((0, id)), "order of tag 32", None);
@@ -139,6 +140,7 @@ pub fn cancel_behind_as(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option
     let mut args = head(0);
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
     args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
+    args.push(bv(o.seed.to_vec()));
     args.push(Arg::Sig(o.owner));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancel", "cancel", args)?;
     d.payout(order.value as i64, &o.owner, "the order, back to its owner");
@@ -213,6 +215,7 @@ pub fn refund_behind(lib: &[u8; 32], order: &OLive<EitherOrder>, firm: Option<&F
     let mut args = head(if idle { crate::bilateral::IDLE_DAA } else { 0 });
     args.extend([bv(o.tpl.to_vec()), bv(o.owner.to_vec()), bv(o.sid.to_vec())]);
     args.extend([o.direction, o.left, o.price, o.margin, o.tip, o.counter_margin, o.margin_cap, o.min_fill, o.expiry, o.fee, o.first].map(iv));
+    args.push(bv(o.seed.to_vec()));
     // (The payer's first coin is input 2: the coin that landed at or after the expiry.)
     args.push(iv(2));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfOrderCancel", "refund", args)?;
@@ -244,8 +247,8 @@ pub struct MatchedBehind {
 /// one (1) of `tpl` for `n` units at `x`; the match at input 2; then, for A behind, its reserve and its take, then the
 /// same for B. Under the orders' id, in order: the reserves, the position, the rests. A used-up order's owner is paid
 /// at its index. The fee is the resting order's, the one whose input landed first (`daa`; the long at one DAA score),
-/// counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3). The position's birth is of the two orders' outpoints
-/// (docs/DESIGN-LAYOUT-W3.md, 5).
+/// counted from the later landing (docs/DESIGN-ONE-BOOK.md, 3). Each side's birth is of its order's seed and landing
+/// (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
     match_behind_adding(lib, tpl, long, short, a, b, script, n, x, 0, 0, p)
@@ -256,7 +259,7 @@ pub fn match_behind(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrd
 /// that a taker brings (review IR9-3).
 #[allow(clippy::too_many_arguments)]
 pub fn match_behind_adding(lib: &[u8; 32], tpl: &BilateralTerms, long: &OLive<EitherOrder>, short: &OLive<EitherOrder>, a: Option<&Behind>, b: Option<&Behind>, script: &LibScript, n: i64, x: i64, add_a: i64, add_b: i64, p: Payer) -> Result<(OBuilt, MatchedBehind)> {
-    let mut m = either_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?.born(&long.op, &short.op);
+    let mut m = either_match_at(tpl, &long.s, long.value as i64, &short.s, short.value as i64, n, x, [long.daa as i64, short.daa as i64])?;
     m.position.x = m.position.x.stamped(crate::bilateral::match_stamp(long.daa, short.daa));
     if m.position.behind(crate::cross::SIDE_A) != a.is_some() || m.position.behind(crate::cross::SIDE_B) != b.is_some() {
         return invalid("a reserve is shown for each side behind, and for no other");
