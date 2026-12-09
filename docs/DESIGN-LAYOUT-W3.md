@@ -1631,3 +1631,169 @@ page of `KpfBiStateBehind` (both paragraphs kept) and this page (LEGS's section,
 of one leg; LEGS's dispatch to several legs (`mark_refusal_by`, `mark_end_right_at`, the tag of `mark_outs`) is reached
 only by more than one, so neither changes the other's paths. `KpfBiAnswerWithdrawBehind` (this build's) reads a step's
 row k by `said`'s 100..108, so STEP-LEGS's step of several legs answers there unchanged.
+
+## As built, build STEP-LEGS (10 December 2026)
+
+Built at a worktree of `af967c6` (builds BIRTH, L, LEGS and STEP), with no node, the last build of section 9.1 before
+run W3. The founder approved this page and its recommendations; decisions 1 to 5 are built here for several legs behind
+a reserve (cells a and b), on the rule build STEP set: a whole liquidation names its largest leg at 16..24, and its
+refusal is exact, at all that leg's units but one. Where this section and the design above differ, this section is the
+fact. `docs/PRINCIPLES.md` holds over this section. Marks: **(m)** measured.
+
+### What was built
+
+- **The step (2.2), of several legs.** `KpfBiStateLegsBehind` takes a liquidation that names no leg (16..24 nothing) as
+  `KpfBiStateBehind` takes one of one leg: the mark's branch, of the side in the position stated by the side behind (the
+  other side's key), a row a leg. It cuts any leg k (1 to n, `said`'s 100..108) by u above nothing, its piece read at row
+  k's price by the scale said; its amount, the fee, is any amount; the least of a part's piece (0.2 KAS and the
+  tolerance's share) holds kind 2 alone. Its one output, flag 3, writes the side's time raised (D) and the stater's
+  `t0 + max delay + dispute period + 1`, made odd, both in one expression (`ri`, as `KpfBiStateBehind`); the `after`
+  slice is gone. A liquidation that names a leg is of the whole (the note's branch, as before).
+- **Its end and its apply, unchanged.** `KpfBiAnswerWithdrawBehind` (build STEP) answers the step: the side below its line
+  on the whole, the fee the liquidation rate of the piece at row k's price, the rule at u and not at u - 1 on the
+  position's notional and what the side keeps whole. `KpfBiApplyWithdrawLegsBehind` (build LEGS) applies it: the side's
+  loss into the reserve behind (the receiving one), every leg entered again at its row's price, the piece out of leg
+  k's row, the fee and the bond to the stater; given back where the reserve is called or its test fails, the stater's
+  time written again as `t0 + 701`.
+- **The whole (2.1), of several legs.** `KpfBiAnswerCloseLegsBehind` names the largest leg of a liquidation as
+  `KpfBiAnswerClose` does (`kl`: the first row whose leg added the most to either side's notional, over the six rows a
+  position may have); a close names none. A liquidation naming another leg, or none, is WRONG. Where a step of that leg
+  could be applied, the answer refuses the whole (WRONG) where the rule holds at all the leg's units but one, `w1` at row
+  `kl`'s price by the scale the row answer holds at 91..99: `mine - liq(w1) >= rate_up(w_s - w1, mmr + g) + e_s`, one
+  rule with the one-leg answer's. It `require`s that the statement says no cut, so it answers no step either way.
+- **Where a step could be applied** (departure 1). The answer of a liquidation of four legs at the most is shown the
+  position's legs (`legs` and their fees' `mask`, two arguments after `ob`, as the apply is shown them), which must fold
+  to the root, and reads each leg's market (its first 33 bytes, the reserve row's key): the refusal holds only where no
+  two legs are of one market. Of five or six legs, or two legs of one market, a whole is RIGHT whatever a step's
+  arithmetic says.
+- **The model** (`either.rs`, `either_legs.rs`). `Either::end_named` (the leg an end names: the one leg, a liquidation's
+  largest of several, a close's none), `steppable_legs` (`apt`), `step_least_leg` (the least cut of leg k; `step_least`
+  is it of k 1); `ended_said` refuses a whole of several legs as the answer does, `ended_whole` is public (a test forges a
+  whole from it); `ends_by` and `end_note` name the largest leg of a liquidation and leave it (`leave`, the head and
+  units its row answer holds), and say where a step stands instead; `state_refusal` takes a step of several legs (`step_refusal_by`
+  of one to six legs); `step_next` writes a step of several legs from `mark_next_legs_said`. In `either_legs.rs`:
+  `legs_behind_one` (two to six legs, one side behind: what the scripts judge), `stepped_legs_by` (the step of leg k)
+  and `stepped_at` (of one leg `stepped_by`, of several the largest leg's); `mark_applied_legs` writes a step's times.
+- **The builders** (`either_build.rs`): `step_behind_at` (a price a leg, the largest leg), `step_legs_behind` (leg k);
+  `answer_close_behind` shows the legs and their mask to the twin of several legs.
+- **The tool.** `position liquidate` of a position of two to four legs behind a reserve states the step of its largest
+  leg where one restores (`--leg K`: that leg's, refused where no step of it restores), saying the leg, the cut, the fee,
+  what the reserve is paid and the stater's time; else the whole, naming its largest leg. `statement apply` applies a
+  step with `KpfBiApplyWithdrawLegsBehind`; `statement answer` answers its end by `KpfBiAnswerWithdrawBehind`, a whole's
+  by `KpfBiAnswerCloseLegsBehind` with the legs shown.
+- **The loop and the Indexer** (`bwatch_either.rs`). The liquidation duty is due where the whole or a step of one leg or
+  of several (`stepped_at`) is; it states it through `position liquidate`. The chain reader writes, from a step of several
+  legs and from its apply's arguments (the kind at 7), the position the step writes (`step_next`: the side's time
+  raised, the stater's `t0 + 701`), and given back; a mark of several legs as before. So `registry sync` rebuilds the
+  position and the reserve after a step of several legs.
+
+### Departures, and why
+
+1. **The refusal is tested only where a step could be applied**, and the answer is shown the legs for that. Section 9.2
+   says "WRONG where a step of its largest leg restores". The apply takes four legs at the most, each in a row of its
+   own, and the 249 form does not join two legs of one market and one direction (`KpfBiNetBehind` sets off opposite
+   legs alone): every position of several legs without the mark is of one market. Refused there, such a position below
+   its line would be neither stepped nor liquidated, which section 9.1 names as what this build must not leave. So the
+   answer reads the legs' markets, and the model and the tool (`steppable_legs`) the same.
+2. **`KpfBiAnswerCloseLegsBehind` is 5,422 bytes, 1,883 more** (the design gave no figure for this build; the one-leg
+   answer's change was +351). By trials (m): the loop over six rows that finds the largest leg, about +900 (the one-leg
+   answer reads its one row); the legs folded and their markets compared, about +600; the refusal and the `require` of
+   no cut, about +350. A first writing was 5,820; reading a row's 16 bytes once and keeping the three markets before a
+   leg in a window of 99 bytes saved 398. Its deepest stack is 129 (124 before), 101 below the budget.
+3. **The model judges five and six legs as the scripts do.** `KpfBiStateLegsBehind` and `KpfBiAnswerWithdrawBehind` read
+   no reserve and take a mark or a step of up to six legs; only the apply holds four. Build LEGS's model judged two to
+   four alone (`markable_legs`), so a loop would have disputed a statement of five legs that its answer finds right. The
+   judgment (`mark_next_legs_said`, `step_next`, `mark_end_right_legs`, `step_end_right_at`) now takes two to six
+   (`legs_behind_one`); the tool still states none of five or six (`markable_legs`), and the apply gives them back.
+4. **The tool's step is of the largest leg**, the leg the whole names and the answer tests; `--leg K` states another,
+   the stater's choice (2.1: "any leg"). A step of a smaller leg restores less often, and its least cut is larger.
+5. **Kind 3's amount and least, as of one leg.** The fee is any amount, no least of the piece: a step is never refused
+   for a small fee or piece, so a side below its line is always stepped or liquidated (build STEP's departures 3 and 4).
+
+### Scripts (m)
+
+Compiled bytes; the deepest stack by the compiler's own analysis (section 8's method: the entry padded with unused
+`int` arguments until refused; it gives 123 and 124 on the scripts before) and at the engine.
+
+| Script | Bytes before → after | Stack before → after, of 244 (compiler) | At the engine |
+|---|---|---|---|
+| `KpfBiStateLegsBehind` | 4,481 → 4,662 (+181) | 123 → 126 | 126 over `layout_legs`'s ticket's part; 124 over `layout_step_legs`'s steps |
+| `KpfBiAnswerCloseLegsBehind` | 3,539 → 5,422 (+1,883) | 124 → 129 | 129 over `layout_step_legs`'s wholes |
+| `KpfBiApplyWithdrawLegsBehind` | 14,611 (unchanged) | 195 (unchanged) | 190 where a step is applied |
+
+The library's deepest stays `KpfBiApplyWithdrawLegsBehind`'s 195, 35 below the budget of 230.
+
+Transactions (m, `layout_step_legs::sizes_stacks_and_masses_step_legs`): a step of four legs stated 7,370 bytes
+(transient mass 29,480), applied 18,051 (72,204); the answer of a whole of three legs, its legs shown, 7,738 (30,952).
+A mark of four legs stated is 7,374 bytes (7,193 before this build).
+
+### Pins, old to new (m)
+
+| What | Before (build STEP) | After | Where |
+|---|---|---|---|
+| The 249 manifest | `0126c5f1` | `c660a5e8` | `either_engine` |
+| The default, 183 and 171 manifests | `d6c50ffd`, `e06b6494`, `c13cce4d` | unchanged | |
+| The live library (56): first 28, all 56 | `13b504be`, `192fd2db` | `13b504be`, `35759af4` | `either_engine` |
+| Its genesis at 11 KAS a copy; its registry | `da90ce08`; `e2fab461` | `b899bad6`; `e834e67b` | `either_engine` |
+| Its size and storage mass, at 11 KAS and at the least copy of 6 KAS | 5,921 bytes, 236,342 and 433,291 grams | unchanged | `either_engine` |
+| A library written before (119): first 93, all 119 | `b784ce45`, `2e4e4b4c` | `b784ce45`, `247860ab` | `either_engine` |
+| Its genesis; its registry | `529234dd`; `4c35ee89` | `aa321644`; `2886a2af` (11,402 bytes, 465,419 grams, unchanged) | `either_engine` |
+| `KpfBiStateLegsBehind`'s, `KpfBiAnswerCloseLegsBehind`'s bytes | 4,481, 3,539 | 4,662, 5,422 | `either_engine`, `layout_legs`, `layout_step_legs` |
+| `KpfBiStateLegsBehind`'s deepest stack at the engine | 123 | 126 | `layout_legs` |
+| Build STEP-LEGS's stacks and masses | | the tables above | `layout_step_legs` |
+
+The genesis's size and storage mass do not move (its outputs hold the scripts' hashes), so the least copy stays 6 KAS.
+`cargo run --release -q -p kpf-artifacts -- check`: "pinned artifacts match a fresh compile".
+
+### Tests (section 9.2's line)
+
+- `crates/kpf-protocol/tests/layout_step_legs.rs`, at the engine, 8 tests:
+  - `steps_of_two_to_four_legs`: of 2, 3 and 4 legs of as many markets, B behind and A behind, a fee leg among them,
+    the side in the position below its line after a move of 1.7 % against it: the step of the largest leg (the
+    tool's) and of the last other leg whose step restores (`step_legs_behind`), each the least, its fee the liquidation
+    rate of the piece, its end right; of three legs point 0 and every row answered RIGHT (the other verdict refused);
+    applied: leg k cut, every leg entered at its row's price, leg k's row less the piece and every other row whole, the
+    side's loss into the reserve, the reserve holding its floors, the fee and the bond to the side behind's key, the
+    side's time `t0 + 2`, the stater's `t0 + 701`;
+  - `the_least_and_its_neighbours`: of three legs, the step of leg 2 by u RIGHT, by u + 1, u - 1 and with the fee a
+    sompi off WRONG, each stated as `KpfBiStateLegsBehind` takes it;
+  - `a_whole_of_several_legs`: at 2 % the whole WRONG (the model refuses it and states the step), at 8 % RIGHT, naming
+    leg 3 WRONG; the edge at 256 basis points of the move, the whole WRONG at 255 and RIGHT at 256; a liquidation naming
+    no leg and cutting nothing refused by the statement;
+  - `no_step_could_be_applied`: two legs of one market and five legs, where a step's arithmetic restores: the tool
+    refuses the step and states the whole, answered RIGHT; the same two legs in two markets WRONG; the legs shown with
+    their mask a bit off refused by the answer;
+  - `the_answers_keep_to_their_kinds`: the close answer refuses a step of several legs, either verdict; the tool
+    answers no whole by the withdrawal answer;
+  - `given_back_where_the_reserve_is_called`: the step stood and given back, the reserve as it was, the stater's time
+    `t0 + 701`, the side's as it was, the bond back;
+  - `random_books_step_or_end`: 3,000 random books of 2 to 4 legs, cells a and b, fee legs, margins 3 to 12 % of the
+    notional, each leg moved 0 to 15 % against the side: 466 above the line, 378 steps (each the least of the largest
+    leg, the whole refused, its end right; all 378 applied, every reserve holding its floors), 2,156 wholes (each naming
+    the largest leg, no step restoring); ten stated and applied at the engine, the script's outputs the model's;
+  - `sizes_stacks_and_masses_step_legs`: the pins above.
+- `crates/kpf-cli/tests/parts_behind_cli.rs::a_step_of_two_markets_and_the_indexer`: B behind R in two markets, A in
+  the position, merged; at 7.50 and 21.60 `position liquidate` by B's key states the step of the largest leg (`--leg K`
+  the other, a leg not there refused); `statement apply` with `KpfBiApplyWithdrawLegsBehind` (the leg cut by the least,
+  A's 33 KAS loss into R, R's row of that market less the piece, B's time `t0 + 701`); at 6.00 the whole, naming its
+  largest leg; `registry sync` reading the step and its apply from a chain writes that position and that reserve.
+- Turned: `layout_legs` (the statement's bytes and stack), `either_engine` (the pins above), and at the command line
+  `either_watch_cli::the_loop_liquidates_at_a_price_a_market`: A's loop, which liquidated B's position of two markets
+  whole at 12.9844 and 19.976, now states the step of its largest leg there (a cut of the first market's leg brings B
+  to its floor), through `position liquidate`.
+- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test layout_step_legs` and
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test parts_behind_cli`.
+- **The default run** (`cargo test --release --workspace --no-fail-fast`): 165 `test result` lines, 1,289 passed and 1
+  failed, 0 ignored; the one was `either_watch_cli::the_loop_liquidates_at_a_price_a_market`, which still asked the
+  whole where the step now stands (turned above). `either_watch_cli` run again after it was turned: 9 passed, 0 failed.
+  With it, **1,290 passed, 0 failed** (STEP's 1,281, `layout_step_legs`'s eight and the CLI test). `cargo run --release
+  -q -p kpf-artifacts -- check`: "pinned artifacts match a fresh compile". `python tools/check-words.py`: 0. `python
+  tools/check-sil-comments.py`: 18 scripts with errors (19 before; `KpfBiAnswerCloseLegsBehind`'s review id gone).
+
+### What is not built
+
+- Several legs with both sides behind (cell c) have no liquidation (a side behind is never liquidated); five or six
+  legs, or two legs of one market, behind a reserve are liquidated whole, or netted first (decision 5).
+- The loop's job settle of a fee leg in a position of several legs (build LEGS, departure 9).
+- No node was used: nothing of this was sent to testnet-10 (run W3), where the step's apply of four legs, 18,051 bytes,
+  is first relayed or not.

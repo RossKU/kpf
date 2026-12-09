@@ -63,17 +63,28 @@ kept is a party whose role is to clear for others.
   founder's decision, ahead of porting its features to the 249 form: every command and flag of it is refused, and no
   loop or reader follows it (docs/DESIGN-RESERVE-SOUND.md, "As built, the 171 family to legacy"). Options, token legs
   and bids are not built on the live forms until rebuilt on the 249 form. Parts are built on both forms (a part is
-  the side's own withdrawal (183) or mark (249) that cuts its one leg by at least the least, from the one exit, `position
-  exit --units N`, and pays the other side, where it is in the position, its margin on the cut units: review IR19):
-  with both margins in the position, one leg, no holding fee (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form
-  (P1)"); with a side behind a reserve, one leg, with a holding fee or without, in all three cells, every reserve behind
-  taking the piece out at the new entry ("As built, parts on the 249 form (P2)"); of several legs not, and parts sold to a
-  newcomer are dropped for good; marks are built in their first three steps
-  (one leg, with a holding fee or without, one side behind or both: docs/DESIGN-MARK-LIVE.md, "As built, step 1", "As
-  built, step 2: fee legs" and "As built, step 3: both sides behind"; with both behind, only in a library that holds
-  `KpfResSettleBilateral`, so not in one written before it); several legs are not. A library of the live forms written before 8 December
-  2026 holds the family's fifty-seven scripts, which no command spends; it is still read (docs/DESIGN-RESERVE-SOUND.md,
-  "As built, the live library without the 171 family").
+  the side's own withdrawal (183) or mark (249) that cuts one leg k by at least the least, from the one exit, `position
+  exit --units N --leg K`, and pays the other side, where it is in the position, its margin on the cut notional: review
+  IR19; the cut is written in leg k's row, docs/DESIGN-LAYOUT-W3.md, "As built, build L"): with both margins in the
+  position, of any leg of one to six, with a holding fee or without (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the
+  183 form (P1)", and build L); with a side behind a reserve, of one leg, with a holding fee or without, in all three
+  cells, every reserve behind taking the piece out at the new entry ("As built, parts on the 249 form (P2)"), and of a
+  leg of two to four, each of its own market, one side behind ("As built, build LEGS"); a ticket closes a part of its
+  leg k at a level, executed by anyone for its fee, where its side is in the position (build L, and LEGS of several legs;
+  a side behind keeps tickets of the whole), and parts sold to a newcomer are dropped for good; marks are built in their
+  first three steps (one leg, with a holding fee or without, one side behind or both: docs/DESIGN-MARK-LIVE.md, "As
+  built, step 1", "As built, step 2: fee legs" and "As built, step 3: both sides behind"; with both behind, only in a
+  library that holds `KpfResSettleBilateral`, so not in one written before it), and of two to four legs, each of its own
+  market, one side behind, each leg entered again at its own market's price in the position and in the reserve's row
+  of that market (build LEGS); several legs with both sides behind, five or six legs, or two legs of one market behind a
+  reserve are not (closed whole, or netted first). A side in the position below its line is cut back in steps
+  (docs/DESIGN-LAYOUT-W3.md, 2, builds STEP and STEP-LEGS): the other side's key states the least cut of one leg that
+  brings it to its floor on what stays, for the liquidation fee on the cut notional, on the 183 form of any leg, behind
+  a reserve of the one leg or of a leg of two to four each of its own market (`position liquidate`, the largest leg, or
+  `--leg K`), the reserve behind taking the piece out; the whole is liquidated only where no step of its largest leg
+  restores, or none could be applied (five or six legs, or two legs of one market, behind a reserve). A library of the
+  live forms written before 8 December 2026 holds the family's fifty-seven scripts, which no command spends; it is still
+  read (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 - The 249 form is the shape's entry and end, uncalled, with part payments to a key: it is entered by a match (a side
   behind a reserve only through its own order that stood a minute in the clear, which anyone may take first, the
   reserve's output and the copies of the scripts its match runs 2 s untouched, the order firm two minutes and refunded
@@ -109,9 +120,10 @@ kept is a party whose role is to clear for others.
   holds when the statement lands (a side's own close that asks it more than the position holds shows it, spending its
   output and writing it again: no script reads an output it does not spend); coins that come into that reserve before
   the note is applied may pay the note more than its bond counted, and anyone's close of a called reserve's side whose
-  note asks the other side's reserve stakes the whole ask. Not built on it: a
-  withdrawal from the position other than a mark of one leg (a withdrawal of the whole, `position withdraw` and
-  `position mark`) or a part of one leg (the same with `--cut`); at the command line, a refund, a lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
+  note asks the other side's reserve stakes the whole ask. Not built on it: a withdrawal from the position other than a
+  mark (a withdrawal of the whole, `position withdraw` and `position mark`) or a part (the same with `--cut`, and
+  `--leg K` of several legs), of one leg or of two to four each of its own market; at the command line, a refund, a
+  lapse and a dismiss (the loop sends them). The loop, the watch and the Indexer follow it (a lie disputed, a
   statement that stood applied, its note applied to its reserve, the owner's addition; a liquidation at a price a
   market, each a reading of the one grid time; a note that calls its reserve applied, that reserve's positions closed
   by the loops of its owner, its counterparties and its claimants, who judge the closes of its positions (a claimant's

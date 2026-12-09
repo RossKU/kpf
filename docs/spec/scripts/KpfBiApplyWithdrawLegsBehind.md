@@ -6,7 +6,9 @@ its "As built" sections; `docs/DESIGN-LAYOUT-W3.md`, "As built, build L").
 
 `KpfBiApplyWithdrawBehind` of a position of 249 bytes of two to four legs, one side behind its reserve (cells a and b).
 Its statement is `KpfBiStateLegsBehind` of kind 2 (a mark, a part, or a ticket's part), whose one output is flag 3, the
-position after computed from the last row; or, for build STEP-LEGS, kind 3 with a cut. It is applied with the reserve
+position after computed from the last row; or kind 3 with a cut, a step (build STEP-LEGS: its amount the fee, paid to
+the stater with its bond; the side's loss into the reserve; the stater's time given back as of one leg). It is applied
+with the reserve
 behind in one transaction, or the position is given back. Both sides behind of several legs is not built: its apply
 would show two reserves and weigh near a block's transient mass (section 3.3).
 

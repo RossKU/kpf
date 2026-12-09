@@ -81,3 +81,12 @@ reserve behind at the apply, which takes the piece out at the new entry; no leas
 is the position after with the side's time raised (D) and the stater's `t0`, the max delay, a dispute period and one,
 made odd; A's and B's times written in one expression, no `after` slice built. `KpfBiAnswerWithdrawBehind` answers its
 end. 4,603 bytes (4,420 before build STEP); its deepest stack by the compiler's analysis 123 (120 before) of 244.
+
+**Kind 3 of several legs that names no leg: a step** (docs/DESIGN-LAYOUT-W3.md, 2; "As built, build STEP-LEGS").
+`KpfBiStateLegsBehind` takes it as `KpfBiStateBehind` takes a step of one leg: the mark's branch, of the side in the
+position stated by the side behind, a row a leg; it cuts any leg k (1 to n, `said`'s 100..108) by u above nothing, its
+piece at row k's price; its amount, the fee, any amount; no least of the piece; the side's time raised and the stater's
+`t0`, the max delay, a dispute period and one, made odd, in one expression. A liquidation that names a leg (16..24) is
+of the whole (its note); it names its largest, which `KpfBiAnswerCloseLegsBehind` holds. `KpfBiAnswerWithdrawBehind`
+answers the step's end (row k read by 100..108); `KpfBiApplyWithdrawLegsBehind` applies it, as built by LEGS. 4,481 to
+4,662 bytes; its deepest stack 123 to 126 of 244 (the compiler's analysis, and at the engine over a ticket's part).

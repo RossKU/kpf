@@ -698,7 +698,8 @@ fn random_books_hold_their_floors_in(w: &W, books: usize, engine_every: usize) {
 /// 230), over the paths of four legs with A behind (a mark and parts, a fee leg among them, the reserve's test run: 190
 /// at the most), the marks given back after the reserve's test fails (the deepest, 195) and the ticket's part (the
 /// engine's log of every opcode of a script this large is slow: the rest of the file runs without it; the compiler's own
-/// analysis of every path, the entry padded until refused, gives the same 195 and 123); and the masses of the
+/// analysis of every path, the entry padded until refused, gives the same 195 and 126, 123 before build STEP-LEGS);
+/// and the masses of the
 /// transactions of four legs and of the ticket's part measured.
 #[test]
 fn sizes_stacks_and_masses_legs() {
@@ -722,9 +723,11 @@ fn sizes_stacks_and_masses_legs() {
     // (Build LEGS's pins: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS". The paper's trial of the apply was 12,786
     // bytes and 195.)
     assert_eq!(tb::code_of("KpfBiApplyWithdrawLegsBehind").unwrap().len(), 14_611, "KpfBiApplyWithdrawLegsBehind's bytes");
-    assert_eq!(tb::code_of("KpfBiStateLegsBehind").unwrap().len(), 4_481, "KpfBiStateLegsBehind's bytes (3,366 before build LEGS)");
+    // (Build STEP-LEGS, docs/DESIGN-LAYOUT-W3.md, "As built, build STEP-LEGS": the statement's step of several legs,
+    // 4,481 bytes and 123 before it; the ticket's part reaches its deepest.)
+    assert_eq!(tb::code_of("KpfBiStateLegsBehind").unwrap().len(), 4_662, "KpfBiStateLegsBehind's bytes (3,366 before build LEGS, 4,481 before build STEP-LEGS)");
     assert_eq!(most.get("KpfBiApplyWithdrawLegsBehind"), Some(&195), "the apply's deepest stack");
-    assert_eq!(most.get("KpfBiStateLegsBehind"), Some(&123), "the statement's deepest stack (133 before build LEGS)");
+    assert_eq!(most.get("KpfBiStateLegsBehind"), Some(&126), "the statement's deepest stack (133 before build LEGS, 123 before build STEP-LEGS)");
     // (The heaviest: the apply of four legs with one reserve, a part by the side behind paying the side in the position:
     // 18,146 bytes, transient mass 72,584 of a standard transaction's 100,000.)
     assert_eq!(heaviest, (18_146, 72_584), "the heaviest transaction's bytes and transient mass");

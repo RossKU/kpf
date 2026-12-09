@@ -630,3 +630,7 @@ path = "tests/layout_legs.rs"
 [[test]]
 name = "layout_step"
 path = "tests/layout_step.rs"
+
+[[test]]
+name = "layout_step_legs"
+path = "tests/layout_step_legs.rs"

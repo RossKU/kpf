@@ -23,7 +23,18 @@ where a step of it would bring the side to its floor: with `v` all the leg's uni
 below nothing where A is long) and `w1` their notional at the row's price by the scale at 91..99, where `mine` less the
 liquidation rate of `w1` stands at or above `rate_up(w_s - w1, mmr + g) + e_s`. A scale of nothing or less is wrong. A
 statement that names no leg and says units at 108..116 is a step, which `KpfBiAnswerWithdrawBehind` answers: it is not
-answered here (`require`d). The twin of several legs is build STEP-LEGS's, unchanged.
+answered here (`require`d).
+
+**A step instead (several legs; "As built, build STEP-LEGS").** `KpfBiAnswerCloseLegsBehind` answers the same rule of
+the leg a liquidation names: its largest, the first row whose leg added the most to either side's notional over the
+trace (`kl`, as `KpfBiAnswerClose` finds it); a close names none. A liquidation naming another leg, or none, is WRONG.
+The refusal is tested only where a step of that leg could be applied: four legs at the most, no two of one market
+(`KpfBiApplyWithdrawLegsBehind` holds each leg in a row of its own of the reserve). For that the answer of a
+liquidation of four legs at the most is shown the position's legs (`legs`, `mask`: leg i of 129 bytes where bit i is
+set, else 111; two arguments after `ob`), which must fold to the root, and reads each leg's market (its first 33 bytes);
+where two share one, or there are five or six legs, a whole that a step's arithmetic would refuse is RIGHT, since no
+step of it could be applied. `w1` is read at row `kl`'s price. A statement that says a cut, a step, is not answered
+here (`require`d).
 
 **The prices (even points).** `KpfBiAnswerPrice` of a position of 249 bytes, typed 249 and read only to hash it, the
 citation's address a constant (`CITE_SPK`). Row i's price is answered against leg i's committee and market: a position
@@ -36,7 +47,8 @@ whatever side the statement names (so B's key stating anyone's close of A is hel
 stater that is neither side's key is held to the citation's spread on both sides. Anyone's close is stated at the
 committee's own price of that time.
 
-**Sizes and stack.** `KpfBiAnswerCloseBehind` 3,789 bytes (3,438 before build STEP), 121 of 244 (as before); `KpfBiAnswerCloseLegsBehind` 2,961, 121;
+**Sizes and stack.** `KpfBiAnswerCloseBehind` 3,789 bytes (3,438 before build STEP), 121 of 244 (as before);
+`KpfBiAnswerCloseLegsBehind` 5,422 (3,539 before build STEP-LEGS), 129 (124);
 `KpfBiAnswerPriceBehind` 1,703 (1,686 before rebuild C; 1,599 before E5), 113 (113; 111);
 `KpfBiAnswerPriceLegsBehind` 1,716 (1,699; 1,612), 115 (115; 113); `KpfBiAnswerPriceHoldingFeeBehind` 1,740 (1,723;
 1,636), 114 (114; 112).

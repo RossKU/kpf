@@ -503,6 +503,12 @@ pub fn answer_close_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     // (`ob`: the outputs shown, so that the answer reads an exit's last entry: docs/DESIGN-EXIT-ONE.md, 2.3.)
     args.push(bv(c.outs.bytes()));
+    // (Of several legs, the legs and their fees' mask: `KpfBiAnswerCloseLegsBehind` folds them where a liquidation's
+    // step of four legs at the most could be applied, each of its own market, build STEP-LEGS.)
+    if on.x.legs.len() >= 2 {
+        args.push(bv((0..on.x.legs.len()).flat_map(|i| on.x.leg_bytes_at(i)).collect()));
+        args.push(iv(fee_mask_of(&(0..on.x.legs.len()).map(|i| on.x.fee_of(i)).collect::<Vec<_>>())));
+    }
     let (_, lid) = copy_in(&mut d, lib, script, on.named("KpfBiAnswerCloseBehind"), "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
@@ -534,6 +540,25 @@ pub fn part_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript,
 #[allow(clippy::too_many_arguments)]
 pub fn step_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, a: i64, t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
     let (st, tk, m) = position.s.stepped_by(side, a, t0, position.value as i64)?;
+    Ok((state_behind(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), p)?, st, tk, m))
+}
+
+/// A step at a price a leg (docs/DESIGN-LAYOUT-W3.md, 2; build STEP-LEGS): of one leg `step_behind`; of two to four
+/// legs, each of its own market, one side behind, `KpfBiStateLegsBehind.state` of the liquidation of `side` that cuts the
+/// largest leg by the least units that bring `side` to its floor, at the prices `a` of `t0` (the model's
+/// `Either::stepped_at`), which `KpfBiApplyWithdrawLegsBehind` applies with the reserve behind. `script` is the state
+/// script of the position's form. Output 0 the statement, 1 the copy.
+#[allow(clippy::too_many_arguments)]
+pub fn step_behind_at(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.stepped_at(side, a, t0, position.value as i64)?;
+    Ok((state_behind(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), p)?, st, tk, m))
+}
+
+/// `step_behind_at` of leg `k` (1 to the legs) of a position of several legs (`Either::stepped_legs_by`), any leg the
+/// stater chooses (docs/DESIGN-LAYOUT-W3.md, 2.1).
+#[allow(clippy::too_many_arguments)]
+pub fn step_legs_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, k: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.stepped_legs_by(side, k, a, t0, position.value as i64)?;
     Ok((state_behind(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), p)?, st, tk, m))
 }
 

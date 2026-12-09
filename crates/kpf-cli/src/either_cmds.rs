@@ -78,7 +78,9 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    answered WRONG). --reserve R: by the side's own key, the reserve its note asks, so that the bond
                    counts no more of the ask than R holds (review IR4-5); without that key, anyone's close of a side
                    behind its called reserve R, judged for the funder: a funder that is neither side's key is held to
-                   the committee's spread on both sides (review IR4-2), so state the committee's own price
+                   the committee's spread on both sides (review IR4-2), so state the committee's own price. A liquidation
+                   is a step where a cut of a leg brings the side to its floor (docs/DESIGN-LAYOUT-W3.md 2): of the one
+                   leg, or of several (two to four, each of its own market) the largest, or --leg K that one
   position deposit --position P --side a|b --amount KAS   anyone adds to the margin of a side in the position
   position withdraw --position P --side a|b --amount KAS --price X --t0 T [--reserve R] [--shade]   a mark (kind 2,
                    docs/DESIGN-MARK-LIVE.md, step 1) by the side in the position: its gain or loss settled, the leg
@@ -958,7 +960,7 @@ fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
 }
 
 fn state(a: &Args, kind: i64) -> R<()> {
-    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "feed-log", "no-wait"])?;
+    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "feed-log", "no-wait", "leg"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
@@ -988,13 +990,28 @@ fn state(a: &Args, kind: i64) -> R<()> {
         println!("E5: a price in the stater's favour beyond the committee's spread (at most {g_most} basis points) is answered WRONG and loses the bond; your reading and the committee's may part by 15.5. --shade moves each price {g_most} basis points against the stater");
     }
     let x = xs[0];
-    // (A step, docs/DESIGN-LAYOUT-W3.md 2: where cutting the one leg brings the side in the position to its floor, the
-    // whole is answered wrong, and the liquidation is the least cut, a mark of the side stated by the side behind.)
-    if kind == KIND_POSITION_LIQUIDATE && xs.len() == 1 && own_key.is_some() && p.stepped_by(side, x, t0, g.f.amount as i64).is_ok() {
+    // (A step, docs/DESIGN-LAYOUT-W3.md 2: where cutting a leg brings the side in the position to its floor, the whole
+    // is answered wrong, and the liquidation is the least cut, a mark of the side stated by the side behind: of the one
+    // leg, or of several the largest, the leg the whole would name (build STEP-LEGS).)
+    // (--leg K: the step of that leg, of a position of several legs; the stater chooses any leg.)
+    let leg = int_or(a, "leg", 0)?;
+    if leg != 0 && (kind != KIND_POSITION_LIQUIDATE || p.x.legs.len() < 2) {
+        return Err("REFUSED: --leg K names the leg a step of a position of several legs cuts (`position liquidate`)".into());
+    }
+    if leg != 0 {
+        if let Err(x) = p.stepped_legs_by(side, leg, &xs, t0, g.f.amount as i64) {
+            return Err(format!("REFUSED: no step of leg {leg}: {x}"));
+        }
+    }
+    if kind == KIND_POSITION_LIQUIDATE && own_key.is_some() && (leg != 0 || p.stepped_at(side, &xs, t0, g.f.amount as i64).is_ok()) {
         let pos = g.live(p.clone());
-        let (b, st, tk, m) = eb::step_behind(&g.lib, &pos, &s, side, x, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
-        let l = &p.x.legs[0];
-        println!("A STEP (docs/DESIGN-LAYOUT-W3.md 2): side {} stands below its line at {} KAS; cutting the leg by {} of its {} units brings it to its floor on what stays, so the whole is not liquidated: the leg is cut by the least that does, and the position goes on. The fee {} KAS, out of its margin, is paid to side {}'s key with its bond at the apply; its loss of {} KAS goes into side {}'s reserve, and the piece leaves that reserve at the new entry. Its bond {} KAS; side {} states again from DAA {} once it stands", if side == SIDE_A { "A" } else { "B" }, fmt_kas(x as i128), fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_kas(tk.amount as i128), if side == SIDE_A { "B" } else { "A" }, fmt_kas((-m.gain).max(0) as i128), if side == SIDE_A { "B" } else { "A" }, fmt_kas(st.bond as i128), if side == SIDE_A { "B" } else { "A" }, kpf_protocol::bilateral::step_time(t0, p.x.t.late_daa, p.x.dispute_period));
+        let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+        let (b, st, tk, m) = if leg != 0 { eb::step_legs_behind(&g.lib, &pos, &s, side, leg, &xs, t0, pay) } else { eb::step_behind_at(&g.lib, &pos, &s, side, &xs, t0, pay) }.map_err(e)?;
+        let k = tk.cut_of().map(|c| c.k).unwrap_or(1);
+        let l = &p.x.legs[(k - 1).max(0) as usize];
+        let at = if xs.len() == 1 { format!("{} KAS", fmt_kas(x as i128)) } else { xs.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", ") };
+        let leg = if xs.len() == 1 { "the leg".to_string() } else if leg != 0 { format!("leg {k} of {}", xs.len()) } else { format!("leg {k} of {}, the largest,", xs.len()) };
+        println!("A STEP (docs/DESIGN-LAYOUT-W3.md 2): side {} stands below its line at {at}; cutting {leg} by {} of its {} units brings it to its floor on what stays, so the whole is not liquidated: the leg is cut by the least that does, and the position goes on. The fee {} KAS, out of its margin, is paid to side {}'s key with its bond at the apply; its loss of {} KAS goes into side {}'s reserve, and the piece leaves that reserve at the new entry. Its bond {} KAS; side {} states again from DAA {} once it stands", if side == SIDE_A { "A" } else { "B" }, fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_kas(tk.amount as i128), if side == SIDE_A { "B" } else { "A" }, fmt_kas((-m.gain).max(0) as i128), if side == SIDE_A { "B" } else { "A" }, fmt_kas(st.bond as i128), if side == SIDE_A { "B" } else { "A" }, kpf_protocol::bilateral::step_time(t0, p.x.t.late_daa, p.x.dispute_period));
         let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
         let on = p.bound(kind, side, t0);
         return done(a, "statement (a step)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, NO_NOTE)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ());

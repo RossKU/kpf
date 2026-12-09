@@ -19,6 +19,10 @@
 //! - `the_indexer_rebuilds_the_position_and_the_reserve_after_a_part`: `registry sync` reads the part's statement and
 //!   its apply from the chain and writes the position after it (the leg cut, the counter margins scaled) and the
 //!   reserve after it (the piece out).
+//! - `a_step_of_two_markets_and_the_indexer` (build STEP-LEGS, docs/DESIGN-LAYOUT-W3.md): `position liquidate` of a
+//!   position of two markets behind a reserve states the step of its largest leg (`--leg K` another), applied with the
+//!   reserve; where no cut restores, the whole naming its largest leg; `registry sync` writes the step's position and
+//!   reserve.
 
 #![allow(dead_code)]
 
@@ -430,6 +434,111 @@ fn a_part_of_two_markets_and_the_indexer() {
     assert!(ps.iter().any(|p| *p == after), "the position after the part is written: {:?}", ps.iter().map(|p| p.x.legs.iter().map(|l| l.size).collect::<Vec<_>>()).collect::<Vec<_>>());
     let rs: Vec<Reserve> = h.objs_if(&d2, "either-reserve").iter().map(|f| reserve_of(f)).collect();
     assert!(rs.iter().any(|x| *x == ra), "the reserve after the part is written: {:?}", rs.iter().map(|x| (x.rows[0].gross, x.rows[1].gross, x.floors())).collect::<Vec<_>>());
+}
+
+/// A step of several legs behind a reserve at the command line (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP-LEGS"):
+/// the position of two markets of `a_part_of_two_markets_and_the_indexer` (B behind R short 10 at 10 and long 5 at 20,
+/// A in the position with 40 KAS), the first market at 7.50 and the second at 21.60: A stands below its line on the
+/// whole, and a cut of the second market's leg, the largest, brings it to its floor. `position liquidate` by B's key
+/// states the step of that leg (told: the leg, the cut, the fee, the stater's time), by `KpfBiStateLegsBehind`, and
+/// with `--leg K` the step of the other leg, the stater's choice;
+/// `statement apply` applies it with R: the leg cut by the least, A's loss into R, R's row of that market less the
+/// piece, B's time `t0 + 701`. At 6.00 and 21.60 no cut restores A: `position liquidate` states the whole, naming its
+/// largest leg. `registry sync` reads the step and its apply from the chain and writes the position and the reserve
+/// after it.
+#[test]
+fn a_step_of_two_markets_and_the_indexer() {
+    let mut h = H::new("step-legs");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let m1 = h.market("market.json", "feed.txt", FEED);
+    let m2 = h.market("market2.json", "feed2.txt", &FEED.replace("example underlying", "another underlying"));
+    let lib = h.lib(&funder, 12, &["--no-copies"]);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let mut txs = vec![];
+    let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &m1, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    txs.push(tx_in(&d));
+    let mut r = h.obj(&d, "either-reserve", 30_100);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let mut pos = vec![];
+    for (k, (market, way_b, units, price)) in [(&m1, "short", "10", "10"), (&m2, "long", "5", "20")].into_iter().enumerate() {
+        let way_a = if way_b == "long" { "short" } else { "long" };
+        let (d, _) = h.build(&b, &["order", "place", "--reserve", &r, "--direction", way_b, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        txs.push(tx_in(&d));
+        let ob = h.obj(&d, "either-order", 30_200);
+        let (d, _) = h.build(&a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
+        txs.push(tx_in(&d));
+        let oa = h.obj(&d, "either-order", 30_200);
+        let (l, sh) = if way_a == "long" { (oa, ob) } else { (ob, oa) };
+        let (d, _) = h.build(&funder, &["order", "match", "--long", &l, "--short", &sh, "--reserve", &r, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+        txs.push(tx_in(&d));
+        r = h.obj(&d, "either-reserve", 31_000);
+        pos.push(h.obj(&d, "either-position", 31_000));
+    }
+    let (d, _) = h.build_at(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")], 31_100);
+    txs.push(tx_in(&d));
+    let p12 = h.obj(&d, "either-position", 31_200);
+    let x = position_of(&p12);
+    let r0 = reserve_of(&r);
+    // (A long 10 at 10 falls to 7.50; A short 5 at 20 rises to 21.60: A's loss 33 KAS of its 40.)
+    let price_of = |x: &Either, long: &str, short: &str| x.x.legs.iter().map(|l| if l.size == 10 * UNIT { long.to_string() } else { short.to_string() }).collect::<Vec<_>>().join(",");
+    let k = x.x.legs.iter().position(|l| l.size == 5 * UNIT).unwrap() + 1;
+    let script = s(&h, "KpfBiStateLegsBehind");
+    let ps = price_of(&x, "7.50", "21.60");
+    let (d, out) = h.build(&b, &["position", "liquidate", "--position", &p12, "--side", "a", "--prices", &ps, "--t0", "31500", "--script", &script]);
+    assert!(out.contains("A STEP") && out.contains(&format!("leg {k} of 2, the largest")), "{out}");
+    let step_tx = tx_in(&d);
+    let step = h.obj(&d, "either-statement", 31_510);
+    let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &step, "--reserve", &r, "--script", &h.obj(&lib.dir, "script-KpfBiApplyWithdrawLegsBehind", 30_050)]);
+    assert!(out.contains("applied: 2 legs entered again at their rows' prices") && out.contains("is paid 33 KAS"), "{out}");
+    let apply_tx = tx_in(&d);
+    let after = position_of(&h.obj(&d, "either-position", 32_200));
+    let a_px: Vec<i64> = x.x.legs.iter().map(|l| if l.size == 10 * UNIT { 750_000_000 } else { 2_160_000_000 }).collect();
+    let u = x.x.legs[k - 1].size - after.x.legs[k - 1].size;
+    assert_eq!(Some(u), x.step_least_leg(1, k as i64, &x.x.trace_at(&a_px, 31_500)), "the leg cut by the least");
+    assert!(u > 0 && u < 5 * UNIT, "a part of the leg: {u}");
+    let fee = kpf_protocol::bilateral::liq_of(x.x.cut_k(k as i64, u).worth_at(a_px[k - 1]).unwrap(), x.x.t.liq_fee_bps);
+    assert_eq!(after.x.a_margin, 7 * KAS as i64 - fee, "A keeps its margin less its loss and the fee");
+    assert_eq!(after.x.b_cooldown, kpf_protocol::bilateral::step_time(31_500, x.x.t.late_daa, x.x.dispute_period), "B's time t0 + the max delay + a period + 1, made odd");
+    let ra = reserve_of(&h.obj(&d, "either-reserve", 32_200));
+    let row = |rs: &Reserve, size: i64| rs.rows.iter().position(|w| w.gross == size).unwrap();
+    assert_eq!(ra.rows[row(&r0, 5 * UNIT)].gross, 5 * UNIT - u, "R's row of the second market less the piece");
+    assert_eq!(ra.held, r0.held + 33 * KAS as i64, "A's loss into R");
+    // The step of the other leg, the stater's choice (`--leg K`), told; a leg not there refused.
+    let ko = (3 - k).to_string();
+    let (_, out) = h.build(&b, &["position", "liquidate", "--position", &p12, "--side", "a", "--prices", &ps, "--t0", "31500", "--leg", &ko, "--script", &script]);
+    assert!(out.contains("A STEP") && out.contains(&format!("leg {ko} of 2 by")), "{out}");
+    let err = h.refused(&b, &["position", "liquidate", "--position", &p12, "--side", "a", "--prices", &ps, "--t0", "31500", "--leg", "3", "--script", &script]);
+    assert!(err.contains("no step of leg 3"), "{err}");
+    // The whole where no cut restores A: named its largest leg.
+    let (d, out) = h.build(&b, &["position", "liquidate", "--position", &p12, "--side", "a", "--prices", &price_of(&x, "6.00", "21.60"), "--t0", "31500", "--script", &script]);
+    assert!(!out.contains("A STEP") && out.contains("the end at"), "{out}");
+    let BilateralObj::Either(EitherObj::Statement { said, .. }) = obj_of(&h.obj(&d, "either-statement", 31_510)) else { panic!("a statement") };
+    assert_eq!(kpf_protocol::bilateral::PosWithdraw::read(&said).unwrap().skip, k as i64, "the whole names its largest leg");
+    // The Indexer.
+    let d2 = h.p("registry");
+    std::fs::create_dir_all(&d2).unwrap();
+    into(&d2, &p12, 31_200);
+    into(&d2, &r, 31_000);
+    let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
+    let mut all = genesis_txs.clone();
+    all.extend(txs.iter().map(|t| (t.clone(), 31_200)));
+    let sync: Vec<String> = ["registry", "sync", "--dir", &d2, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();
+    let st0 = Rc::new(RefCell::new(Shared { daa: 31_250, end: 31_260, sink: "c0".into(), outputs: standing(&all), chain: BTreeMap::new(), blocks: BTreeMap::new() }));
+    run_args(sync.clone(), st0).unwrap();
+    all.push((step_tx.clone(), 31_510));
+    let mut blocks = BTreeMap::new();
+    block(&mut blocks, "c1", 31_510, std::slice::from_ref(&step_tx));
+    let st1 = Rc::new(RefCell::new(Shared { daa: 31_600, end: 31_610, sink: "c1".into(), outputs: standing(&all), chain: [("c0".to_string(), answer(&[("c1", std::slice::from_ref(&step_tx))], &[]))].into_iter().collect(), blocks: blocks.clone() }));
+    run_args(sync.clone(), st1).unwrap();
+    assert_eq!(h.objs_if(&d2, "either-statement").len(), 1, "the step's statement is written");
+    all.push((apply_tx.clone(), 32_120));
+    block(&mut blocks, "c2", 32_120, std::slice::from_ref(&apply_tx));
+    let st2 = Rc::new(RefCell::new(Shared { daa: 32_200, end: 32_210, sink: "c2".into(), outputs: standing(&all), chain: [("c1".to_string(), answer(&[("c2", std::slice::from_ref(&apply_tx))], &[]))].into_iter().collect(), blocks }));
+    run_args(sync, st2).unwrap();
+    let ps: Vec<Either> = h.objs_if(&d2, "either-position").iter().map(|f| position_of(f)).collect();
+    assert!(ps.iter().any(|p| *p == after), "the position after the step is written: {:?}", ps.iter().map(|p| p.x.legs.iter().map(|l| l.size).collect::<Vec<_>>()).collect::<Vec<_>>());
+    let rs: Vec<Reserve> = h.objs_if(&d2, "either-reserve").iter().map(|f| reserve_of(f)).collect();
+    assert!(rs.iter().any(|x| *x == ra), "the reserve after the step is written: {:?}", rs.iter().map(|x| (x.rows[0].gross, x.rows[1].gross, x.floors())).collect::<Vec<_>>());
 }
 
 // ------------------------------------------------------------------------------------------- the Indexer's node

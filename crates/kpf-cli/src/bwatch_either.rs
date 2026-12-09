@@ -377,10 +377,10 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             // behind: docs/DESIGN-LAYOUT-W3.md 2.)
             if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW || st.outs.is_mark() {
                 if let Some(tk) = PosWithdraw::read(said) {
-                    let next = if st.kind == kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE { on.step_next(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0) } else { on.mark_next_part(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0) };
+                    // (A step of one leg or of several, build STEP-LEGS: `step_next`; a mark of several legs, build LEGS,
+                    // docs/DESIGN-LAYOUT-W3.md 3.3.)
+                    let next = if st.kind == kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE { on.step_next(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0) } else if on.x.legs.len() >= 2 { on.mark_next_legs(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0) } else { on.mark_next_part(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0) };
                     v.extend(next.map(|m| either(EitherObj::Position(m.next))));
-                    // (Several legs: build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
-                    v.extend(on.mark_next_legs(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0).map(|m| either(EitherObj::Position(m.next))));
                     v.push(either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))));
                 }
                 if name == "KpfBiApplyWithdrawBehind" || name == "KpfBiApplyWithdrawLegsBehind" {
@@ -548,7 +548,9 @@ fn mark_applied_legs_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
         return v;
     }
     let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[6].clone()].concat()), PosWithdraw::read(&p[9]), num(&p[8]), num(&p[14])) else { return v };
-    v.extend(on.mark_next_legs(tk.side, tk.amount, tk.cut_of(), &tk.rows, held, t0).map(|m| either(EitherObj::Position(m.next))));
+    // (A step of several legs, kind 3 at 7, writes the side's time raised and its stater's: build STEP-LEGS.)
+    let step = num(&p[7]) == Some(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE);
+    v.extend(if step { on.step_next(tk.side, tk.amount, tk.cut_of(), &tk.rows, held, t0) } else { on.mark_next_legs(tk.side, tk.amount, tk.cut_of(), &tk.rows, held, t0) }.map(|m| either(EitherObj::Position(m.next))));
     v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
     let (Some(rs), Some(code), Some((_, q))) = (ei::reserve_of_parts(&p[15], &p[16], &p[17], &p[18]), num(&p[19]), on.mark_sides()) else { return v };
     let seed = seed_of(&rs.sid, items);
@@ -1487,8 +1489,9 @@ fn liquidation_due(w: &Watch, p: &Either, held: i64, now: i64) -> R<Option<Due>>
     if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(mine).unwrap_or(0) {
         return Ok(None);
     }
-    // (A step where cutting the leg brings the side to its floor, else the whole: docs/DESIGN-LAYOUT-W3.md 2.)
-    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, held).is_err() && (prices.len() != 1 || p.stepped_by(other, prices[0], t0, held).is_err()) {
+    // (A step where cutting a leg brings the side to its floor, of one leg or of the largest of several, else the whole:
+    // docs/DESIGN-LAYOUT-W3.md 2, builds STEP and STEP-LEGS.)
+    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, held).is_err() && p.stepped_at(other, &prices, t0, held).is_err() {
         return Ok(None);
     }
     Ok(Some((mine, other, t0, price, prices)))

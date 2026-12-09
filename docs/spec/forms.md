@@ -462,6 +462,21 @@ entries and the fees' bounds). Otherwise, and where the last row does not state 
 cut names no leg or not 1 to its size less one, the position is given back as of one leg; one grid step after it
 could first be applied, anyone gives it back (`back`), paid 0.1 KAS of the bond.
 
+**A step of several legs** (docs/DESIGN-LAYOUT-W3.md, 2 and "As built, build STEP-LEGS"): a liquidation (kind 3) of the
+side in the position of such a position, stated by the side behind's key, whose `said` names no leg (16..24 nothing)
+and cuts any leg k (91..99 its scale, 100..108 k, 108..116 u above nothing): `KpfBiStateLegsBehind` takes it as the
+mark of the side by the side behind, a row a leg, its amount the liquidation fee on the piece at row k's price (any
+amount, no least of the piece), its one output flag 3 (the position after with the side's margin moved by its gain at
+the last row and less the fee, both counter margins scaled to `(nt - w) / nt`, the side's time raised and the stater's
+`t0 + max delay + dispute period + 1`, made odd). `KpfBiAnswerWithdrawBehind` answers its end (the side below its line
+on the whole; at u its due less the fee at its floor on what stays, and not at u - 1); `KpfBiApplyWithdrawLegsBehind`
+applies it with the reserve behind (the side's loss into it, the piece out of leg k's row, the fee and the bond to the
+stater), or gives it back. A liquidation of the whole of such a position names its largest leg at 16..24 (the first row
+whose leg added the most to either side's notional; its head at 24..108 and its units at 108..116, which the row answer
+holds); `KpfBiAnswerCloseLegsBehind`, shown the legs (`legs` and their fees' mask, folding to the root) where they are
+four at the most, finds it WRONG where no two legs are of one market and a cut of all the named leg's units but one,
+`w1` at its row's price, leaves the side's due less the liquidation fee on `w1` at `rate_up(w_s - w1, mmr + g) + e_s`.
+
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
 coins brought to a reserve, and for a claim (rebuild D) its floor (the floors of the legs whose note wrote it), 1 where
