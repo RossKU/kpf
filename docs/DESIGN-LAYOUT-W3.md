@@ -4,7 +4,8 @@ Status: a design on paper by one protocol designer, at branch `par/alayout` from
 artifact or pin of the repository changed. To measure stacks, trial scripts were compiled in a scratch copy outside the
 repository and not kept (section 8 says how to rebuild them). `docs/PRINCIPLES.md` holds over this page. Builds BIRTH
 (item 4's writers) and L (items 2 and 3 and item 4's binding) are built since, and merged: "As built, build BIRTH",
-"As built, build L" and "Merged, BIRTH and L", at the end.
+"As built, build L" and "Merged, BIRTH and L", at the end. Build LEGS (item 2 behind a reserve, item 3's part of
+several legs) follows them: "As built, build LEGS".
 
 The founder approved this plan. Five things would each force a rewrite of live scripts if they came later, so their
 bytes are decided here in one design. Items 1 to 4 are built before run W3. Item 5 only has its layout reserved now.
@@ -997,7 +998,8 @@ Run each build's tests alone, then every binary of the two crates one at a time,
 - **Every byte and stack** marked (e) on this page. The two applies and the merges are measured trials, not the scripts.
   A build may land elsewhere, as P1 landed at 1.4 to 1.6 times its reading.
 - **Whether a node relays** an apply of four legs (about 16,000 bytes) at the floor fee. The heaviest relayed so far is
-  15,514.
+  15,514. (Answered in "As built, build LEGS": 17,249 bytes, within every limit of the node's release by more than ten
+  times.)
 - **How often steps fire on testnet-10**, and whether the other side's loop is online when they should.
 - **Whether a step's fee pays the stater on small positions**: below about 20 KAS of notional on the 183 form, and 37
   behind a reserve, it does not (c).

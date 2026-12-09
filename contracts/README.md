@@ -58,16 +58,17 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   - The library of a bilateral registry (`library create --form bilateral`) is the 75 operations every library
     wrote first (the 18 of no one family and the 171-byte family's 57), the 19 of both margins in the position and
     the 30 of a switch a side: 124 (since 8 December 2026 the 10 shared scripts a live object reaches, the 18 and the
-    26 of one book a market: 54), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
+    26 of one book a market: 54; 55 with the companion of a mark with both sides behind, and 56 since build LEGS with
+    the apply of a mark of several legs, `KpfBiApplyWithdrawLegsBehind`), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
     behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and three more of each of `KpfStmtDisputePoint` and
-    `KpfBiState` (64 outputs, 6 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
+    `KpfBiState` (66 outputs, 6 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
     was the 171-byte family's: `library create` with no form is refused.
 - **`artifacts/`**: what each script compiles to, with `manifest.json` (a script's source, its hash,
   its length) and `SHA256SUMS`. The engine and the tool read these, never a source. They are generated:
   `cargo run -p kpf-artifacts -- write` after any change, `-- check` to see that they match. The 19
-  of both margins in the position have theirs in `artifacts/bilateral/`, the 30 of a switch a side in
+  of both margins in the position have theirs in `artifacts/bilateral/`, the 28 of a switch a side in
   `artifacts/either/`, the committee's four in `artifacts/committee/` and the 171-byte family's 57 in
   `legacy/artifacts/backed/`, each with a manifest and `SHA256SUMS` of its own.
 - **The committee: the 4 scripts of `committee/`.** They are in use, and they are to be audited with
@@ -166,7 +167,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiMergeHoldingFee.sil` | 2,658 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
 | `KpfBiNetHoldingFee.sil` | 6,285 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
 
-### A switch a side (31)
+### A switch a side (28)
 
 | Script | Bytes | What it is |
 |---|---|---|
@@ -180,7 +181,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfResWithdrawBilateral.sil` | 2,024 | KpfResWithdrawBilateral pays coins of a reserve of a bilateral registry to its owner, at once and by no statement, while it owes nothing; `back` uncalls a called reserve that holds what its claims ask and its floors. |
 | `KpfBiDepositBehind.sil` | 589 | KpfBiDepositBehind adds coins to the margin of a side in the position of a position of 249 bytes. |
 | `KpfBiCloseBothBehind.sil` | 776 | KpfBiCloseBothBehind ends a position of 249 bytes as its two sides sign. |
-| `KpfBiStateLegsBehind.sil` | 3,402 | KpfBiStateLegsBehind states the end of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiStateLegsBehind.sil` | 4,421 | KpfBiStateLegsBehind states a change of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a mark (kind 2, a withdrawal of the whole, of one side behind and the other in the position), a liquidation (kind 3) or a close (kind 4). A mark is of two to four legs, a row a leg, its one output flag 3; a part cuts leg k, written in row k's second chain (docs/DESIGN-LAYOUT-W3.md, 3.1 and 3.3); anyone states a part of leg k or a close through the side's exit note, a side behind taking the ticket's fee only so (4.1); with both sides behind it states no mark (not built: the founder's decision 5). |
 | `KpfBiAnswerCloseLegsBehind.sil` | 3,539 | KpfBiAnswerCloseLegsBehind answers the point 0 of a statement that ends a position of 249 bytes of several legs, a side or both behind a reserve; a close of a side behind whoever states it. |
 | `KpfBiAnswerPriceLegsBehind.sil` | 1,716 | KpfBiAnswerPriceLegsBehind answers a point 2i of a statement on a position of 249 bytes of several legs, a side or both behind a reserve. |
 | `KpfBiCloseBothLegsBehind.sil` | 790 | KpfBiCloseBothLegsBehind ends a position of 249 bytes of several legs as its two sides sign. |
@@ -197,6 +198,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiAnswerWithdrawBehind.sil` | 3,227 | KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2, a withdrawal of the whole) on a position of 249 bytes, one side in the position and the other behind its reserve, or both behind their own reserves (then the side said is behind, takes nothing out, and nothing moves in the position: the apply moves the gain between the reserves). Of a part, the cut is read from `said` and the rows (one a leg), the floor on the notional that stays (docs/DESIGN-LAYOUT-W3.md, 3.1). |
 | `KpfResSettleBilateral.sil` | 2,747 | KpfResSettleBilateral writes the receiving reserve of a mark (kind 2) on a position of 249 bytes whose both sides are behind their own reserves. It acts beside KpfBiApplyWithdrawBehind, deciding by the state that script writes, never by an output's value (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"); of a part, the piece out of it as out of the paying one; of a ticket's part of its side, the fee out of it (docs/DESIGN-LAYOUT-W3.md, 4.1). |
 | `KpfBiApplyWithdrawBehind.sil` | 6,678 | KpfBiApplyWithdrawBehind applies a mark (kind 2) that stood on a position of 249 bytes, one side behind its reserve, with that reserve in one transaction, or gives the position back. The leg's new entry goes in the position and in the reserve's row together, the reserve paying only from free coins; given back, the stater's time is written where the statement wrote it (none for a stranger's: docs/DESIGN-LAYOUT-W3.md, 2.3); one grid step after it could first be applied, anyone gives it back, paid from the stater's bond. A statement whose first entry is not flag 3 is neither applied nor given back. Where both sides are behind, KpfResSettleBilateral, whose address it holds, writes the receiving reserve beside it. Of a part, the piece leaves the reserve as a payer takes a leg out at the new entry; of a ticket's part of the reserve's side, the fee is paid out of it. |
+| `KpfBiApplyWithdrawLegsBehind.sil` | 13,694 | KpfBiApplyWithdrawLegsBehind applies a mark (kind 2) that stood on a position of 249 bytes of two to four legs, one side behind its reserve and the other in the position (cells a and b), with that reserve in one transaction, or gives the position back. Each leg is held to its own row of the reserve, its market's (one leg a market), and entered again at its row's price there and in the position together; the reserve pays only from free coins, the same relative move kept free for every other row it keeps (docs/DESIGN-LAYOUT-W3.md, 3.3); of a part, the piece of leg k leaves its row as a payer takes a leg out; of a ticket's part of the reserve's side, the fee is paid out of it; given back as `KpfBiApplyWithdrawBehind` gives back, and by `back` one grid step after it could first be applied. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 
