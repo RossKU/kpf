@@ -757,7 +757,8 @@ fn ir15_2_the_loop_rule_run_over_600_days() {
 /// 2 (review IR15, Checked 8), 183 after the corrections of review IR15, and 185 since step 3 (both sides behind: the
 /// cell read, the companion held at its input; docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"), on
 /// these paths of one side behind as on the paths of both (`auditM3_both_behind.rs`).
-const APPLY_STACK: usize = 185;
+// (193 since build L (docs/DESIGN-LAYOUT-W3.md: the kind as an argument, the cut read in the row's second chain, the give-back's time at either side; 185 before).)
+const APPLY_STACK: usize = 193;
 
 /// IR15-5: the apply's deepest stack, on its deepest paths: a fee mark beyond the leg's floor applied (the other row's
 /// loop and the move of IR15-1), the same given back by the test, a fee mark within the floor applied, a mark of a leg

@@ -138,7 +138,7 @@ fn a_part_by_either_side_with_one_behind() {
     let (_, out) = h.build(&b, &["position", "mark", "--position", &pos, "--cut", "4", "--price", "9", "--t0", "31000", "--reserve", &r2, "--script", &st]);
     assert!(out.contains("side B is behind its reserve: it takes nothing out"), "{out}");
     assert!(out.contains("THE OTHER SIDE'S MARGIN (review IR19-2): side A's margin scales with the leg as the counter margins do: 6 KAS stay and 4 KAS are paid to its key when the part is applied") && out.contains("so a false close of side B's stakes 0.6 KAS against what stays, as before the part; side A states nothing for it"), "{out}");
-    assert!(out.contains("THE LEAST A PART CUTS (review IR19-3): the tolerance's share of the leg (0.05 units) and a piece worth 0.2 KAS at the price"), "{out}");
+    assert!(out.contains("THE LEAST A PART CUTS (docs/DESIGN-LAYOUT-W3.md, 3.1): the tolerance's share of the position's notional at the price (0.45 KAS) and a piece worth 0.2 KAS at the price"), "{out}");
     let (_, out) = h.build(&b, &["position", "exit", "--position", &pos, "--side", "b", "--units", "4", "--price", "9", "--t0", "31000", "--reserve", &r2, "--script", &st]);
     assert!(out.contains("`position mark --cut`") && out.contains("side B cuts the leg by 4"), "{out}");
 }

@@ -1,19 +1,13 @@
 pragma silverscript ^0.1.0;
 
 // KpfBiState states a change of a bilateral position, with a bond: a withdrawal
-// (kind 2), a liquidation (kind 3) or a close (kind 4). The stater says what
-// the position becomes and why. Of a withdrawal, the outputs are held to what
-// its end computes from its last row, so that a withdrawal nobody disputes
-// writes no other state. A withdrawal may cut the position's one leg by u of
-// its n units, 1 to n - 1: a part (docs/DESIGN-PORTS-LIVE.md, 3.3). Nothing
-// else stated is computed here. A key's own
-// time is written into the position the statement binds, so it stays whatever
-// becomes of the statement. A point of it is disputed (KpfStmtDisputePoint) and
-// answered, it is applied (KpfStmtApply), or it is voided as late
-// (KpfStmtVoid). A close of a side may be stated by anyone who spends that
-// side's exit note, where its trigger holds (docs/DESIGN-EXIT-ONE.md, 2.3).
-// The note is written again as it was: an execution takes nothing of its
-// coins, and what becomes of the statement moves none of them.
+// (kind 2), a liquidation (kind 3) or a close (kind 4). Of a withdrawal, the
+// outputs are held to what its end computes from its last row. A withdrawal
+// may cut one leg k by u of its units: a part, the cut written in the leg's
+// row (docs/DESIGN-LAYOUT-W3.md, 3). A key's own time is written into the
+// position the statement binds. A side's ticket (docs/DESIGN-EXIT-ONE.md, 2.3)
+// is executed by anyone: a close, or a part of its leg, at a price of row k
+// past a level by half the tolerance, or a close at or after its time.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
@@ -21,26 +15,21 @@ pragma silverscript ^0.1.0;
 //       The stater signs (s). For kinds 2 and 4 it is the key of the side said,
 //       and for kind 3 the other side's key. t0 is a multiple of 100 DAA.
 //       `said` and `outs` are shown, and the statement keeps their hashes.
-//       Where the second and third places of `who` name an input that is not
-//       the position, it is the side's exit note (an offer note of tag 31 to
-//       EXIT_MARK and a time), shown by `xn` (its low and high levels, its
-//       time, its expiry and its gift, the fee, 8 bytes each): a close (kind
-//       4) of that side, stated by any key, at a price past a level by half
-//       the tolerance or at or after the time. The fee is the last entry of
-//       `outs`, to the stater, paid out of the side's own due when the close
-//       is applied (KpfBiAnswerClose). The note is written again under the
-//       id, as it was. The side's own key writes the side's time, the other
-//       side's key its own, and a stranger none.
+//       Where the second and third places of `who` name another input, it is
+//       the side's ticket: an offer note of tag 31 to EXIT_MARK and a time,
+//       shown by `xn` (its levels, time, expiry, fee, leg k and each level's
+//       units, 8 bytes each). Any key states through it. The fee is the last
+//       entry of a close, or a part's amount, to the stater. The note is
+//       written again as it was. The side's own key writes the side's time,
+//       the other side's key its own, and a stranger none.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: a bilateral position, its moving part of 183 bytes. `form` is its
-// terms and the root of its legs, 122 bytes; or its terms and its one leg,
-// 201 bytes, whose chain is the root (a part shows its leg so).
+// terms and the root of its legs, 122 bytes.
 // Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
 // Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10.
-// Rationale: docs/spec/scripts/KpfBiState.md.
 contract KpfBiState(int init_version) {
     int version = init_version;
 
@@ -57,8 +46,8 @@ contract KpfBiState(int init_version) {
     // The least a payment of a statement pays. Below it an output is no
     // output a block takes beside the others.
     int constant PAY_MIN = 10000000;
-    // The least a part's piece is worth (review IR19-3): the least a mark of
-    // the 249 form settles (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
+    // The least a part's piece is worth: the least a mark of the 249 form
+    // settles (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
     int constant SETTLE_LEAST = 20000000;
     // The least a position holds, and the least bond. Half a bond is then a
     // payment.
@@ -92,12 +81,6 @@ contract KpfBiState(int init_version) {
     // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
-    }
-
-    // 32 zero bytes: what a chain of legs folds from.
-    function z32() : byte[] {
-        byte[] z = byte[](0 as byte[8]);
-        return z + z + z + z;
     }
 
     // The number of 8 bytes at `at` in b.
@@ -157,7 +140,7 @@ contract KpfBiState(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[183] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, byte[] form, byte[40] xn, sig s) {
+    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[183] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, byte[122] form, byte[64] xn, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -177,15 +160,9 @@ contract KpfBiState(int init_version) {
         require(kind <= 4);
 
         // The form. The position is shown by its terms and the root of its
-        // legs, which close its fixed part; or by its terms and its one leg,
-        // whose chain from 32 zero bytes is the root.
-        int fl = form.length;
-        byte[] root = form.slice(90, fl);
-        if (fl != 122) {
-            require(fl == 201);
-            root = byte[](blake2b(z32() + root));
-        }
-        require(blake2b(form.slice(0, 90) + byte[](0x20) + root) == fixed);
+        // legs, which close its fixed part.
+        byte[] fm = byte[](form);
+        require(blake2b(fm.slice(0, 90) + byte[](0x20) + fm.slice(90, 122)) == fixed);
 
         // The time. The statement's time t0 is not below zero, and it is below
         // LOCK_TIME_THRESHOLD. It is a time of the price grid. It has come:
@@ -234,29 +211,43 @@ contract KpfBiState(int init_version) {
         if (jn == j) {
             require(mv.slice(keyAt, keyAt + 32) == byte[](stater));
         } else {
-            // An exit (docs/DESIGN-EXIT-ONE.md, 2.3). A close of the side, its
-            // exit note at the second place, an object of the position's
-            // script under the position's id: a note of tag 31 whose `h` is
-            // the side's (the fixed part and the side's own time), whose key
-            // is the side's, whose gift is the fee, to EXIT_MARK and its time.
-            // The side's time holds it as it holds the side's own close.
-            require(kind == 4);
+            // A ticket (docs/DESIGN-EXIT-ONE.md, 2.3). The side's exit note at
+            // the second place, an object of the position's script under the
+            // position's id: a note of tag 31 whose `h` is the side's (the
+            // fixed part, the side's own time, the birth at 138..156, its leg
+            // k and each level's units), whose key is the side's, whose gift
+            // is the fee, to EXIT_MARK and its time. The side's time holds it
+            // as it holds the side's own statement.
+            require(kind != 3);
             require(OpInputCovenantId(jn) == OpInputCovenantId(j));
             byte[] xb = byte[](xn);
-            require(tx.inputs[jn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(OFFER_TAG) + p33(blake2b(p33(fixed) + mv.slice(timeAt - 1, timeAt + 8))) + mv.slice(keyAt - 1, keyAt + 32) + i9(side) + byte[](0x08) + xb.slice(0, 8) + byte[](0x08) + xb.slice(8, 16) + byte[](0x08) + xb.slice(32, 40) + byte[](0x20) + byte[](EXIT_MARK) + xb.slice(16, 24) + byte[](0x08) + xb.slice(24, 32))) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.inputs[jn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(OFFER_TAG) + p33(blake2b(p33(fixed) + mv.slice(timeAt - 1, timeAt + 8) + mv.slice(138, 156) + byte[](0x08) + xb.slice(40, 48) + byte[](0x08) + xb.slice(48, 56) + byte[](0x08) + xb.slice(56, 64))) + mv.slice(keyAt - 1, keyAt + 32) + i9(side) + byte[](0x08) + xb.slice(0, 8) + byte[](0x08) + xb.slice(8, 16) + byte[](0x08) + xb.slice(32, 40) + byte[](0x20) + byte[](EXIT_MARK) + xb.slice(16, 24) + byte[](0x08) + xb.slice(24, 32))) + rs.slice(STATE_AT + 32, slotLen))));
 
-            // The trigger. The first row's price is at or below the low level
-            // by half the tolerance g, or at or above the high one by as
-            // much, or t0 is at or after the note's time; a level or a time
-            // of nothing is none. A product past 64 bits fails: no trigger.
-            int q = iAt(form, G_AT) / 2;
-            int a = iAt(said, 116) * BPS;
+            // The trigger. Row k's price is at or below the low level by half
+            // the tolerance g, or at or above the high one by as much, or t0
+            // is at or after the note's time; a level or a time of nothing is
+            // none. A product past 64 bits fails: no trigger. A level that
+            // fires closes its units: nothing is the whole, a close, else a
+            // part of leg k by them, its amount the fee. The time closes the
+            // whole. Where two fire, either is right. The units a statement
+            // cuts are 108..116 where no leg leaves, else nothing.
+            int ux = 0;
+            if (iAt(said, 16) == 0) { ux = iAt(said, 108); }
+            require((kind == 4) == (ux == 0));
+            int kx = iAt(xb, 40);
+            require(kx >= 1);
+            int q = iAt(fm, G_AT) / 2;
+            int a = iAt(said, 4 + 112 * kx) * BPS;
             int ok = 0;
             int af = iAt(xb, 16);
-            if (af > 0 && t0 >= af) { ok = 1; }
-            if (iAt(xb, 0) > 0 && a <= iAt(xb, 0) * (BPS - q)) { ok = 1; }
-            if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q)) { ok = 1; }
+            if (af > 0 && t0 >= af && ux == 0) { ok = 1; }
+            if (iAt(xb, 0) > 0 && a <= iAt(xb, 0) * (BPS - q) && ux == iAt(xb, 48)) { ok = 1; }
+            if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q) && ux == iAt(xb, 56)) { ok = 1; }
             require(ok == 1);
+            if (kind == 2) {
+                require(iAt(said, 100) == kx);
+                require(iAt(said, 8) == iAt(xb, 32));
+            }
 
             // Who states. The side's own key writes the side's time. The
             // other side's key states at or after its own time and writes it.
@@ -270,13 +261,15 @@ contract KpfBiState(int init_version) {
                 }
             }
 
-            // The fee. The note's gift is the last entry of `outs`, to the
-            // stater, paid out of the side's own due when the close is applied
-            // (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review
-            // IR14"). The statement holds the position's coins alone, and the
-            // note is written again: a void, a wrong answer or a lapse gives
-            // back the position as it was, and the note its user's.
-            require(outs.slice(outs.length - 41, outs.length) == byte[](0x01) + byte[](stater) + xb.slice(32, 40));
+            // The fee. Of a close, the note's gift is the last entry of `outs`,
+            // to the stater, paid out of the side's own due when the close is
+            // applied; of a part, it is the amount. The statement holds the
+            // position's coins alone, and the note is written again: a void, a
+            // wrong answer or a lapse gives back the position as it was, and
+            // the note its user's.
+            if (kind == 4) {
+                require(outs.slice(outs.length - 41, outs.length) == byte[](0x01) + byte[](stater) + xb.slice(32, 40));
+            }
             nn = 1;
         }
 
@@ -328,30 +321,32 @@ contract KpfBiState(int init_version) {
         }
 
         // A withdrawal's outputs. They are those its end holds it to. The first
-        // is the position as the statement binds it, its leg at the price of
-        // the last row and A's gain there moved to A's margin, the amount out
-        // of the side's margin, no margin below zero, holding the amount less,
-        // and the other side's time raised: to the later of it and t0, its
-        // parity kept, and 2 more, so that a side's time only rises and an
-        // exit note of the other side that this ends never fits again
-        // (docs/DESIGN-EXIT-ONE.md, 2.2 (D)). The second is the amount to the
-        // stater, a payment. A withdrawal names no leg. A liquidation's and a
-        // close's first entry is a payment, as the position ends.
+        // is the position as the statement binds it, its legs as the last
+        // row's second chain has them and A's gain there moved to A's margin,
+        // the amount out of the side's margin, no margin below zero, holding
+        // the amount less, and the other side's time as the statement binds it
+        // raised: to the later of it and t0, its parity kept, and 2 more, so
+        // that a side's time only rises and an exit note of the other side
+        // that this ends never fits again (docs/DESIGN-EXIT-ONE.md, 2.2 (D)).
+        // The second is the amount to the stater, a payment. A withdrawal
+        // names no leg. A liquidation's and a close's first entry is a
+        // payment, as the position ends.
         //
-        // A part (docs/DESIGN-PORTS-LIVE.md, 3.3). Where B's units of `said`
-        // (108..116) are u, not nothing, the withdrawal cuts the one leg the
-        // form shows by u of its n units, 1 to n - 1: the leg goes on with n - u
-        // units at the price of the last row, each counter margin is scaled to
-        // (n - u) / n rounded up, and the amount may be nothing, the position
-        // then the one entry. The piece is at least the tolerance's share of
-        // the leg (u at least n g / 10,000) and worth 0.2 KAS at that price,
-        // rounded down (review IR19-3). The other side's margin is scaled the
-        // same: the rest, `f`, is paid to its key, the last entry, where it is
-        // a payment and the position keeps a note's least, else it stays
-        // (review IR19-2).
+        // A part (docs/DESIGN-LAYOUT-W3.md, 3.1). Where `said` has u at
+        // 108..116, not nothing, the withdrawal cuts leg k (100..108), whose
+        // scale it says at 91..99, by u units: the row answers hold the
+        // scale and u to the leg and write the cut leg in row k's second
+        // chain. `w` is the piece's notional at row k's price, rounded down,
+        // and `nt` the position's at the last row. Each counter margin is
+        // scaled to (nt - w) / nt rounded up, and the amount may be nothing,
+        // the position then the one entry. The piece is at least the
+        // tolerance's share of the notional and worth 0.2 KAS. The other
+        // side's margin is scaled the same: the rest, `f`, is paid to its key,
+        // the last entry, where it is a payment and the position keeps a
+        // note's least, else it stays.
         if (kind == 2) {
             int oAt = ATIME_AT + BTIME_AT - timeAt;
-            int ot = iAt(mv, oAt);
+            int ot = iAt(bound, oAt);
             int rt = t0;
             if (ot > rt) { rt = ot; }
             if ((rt - ot) % 2 != 0) { rt = rt + 1; }
@@ -377,38 +372,36 @@ contract KpfBiState(int init_version) {
                 require(u != 0);
                 pl = 0;
             }
-            byte[] h = row.slice(80, 112);
             int ca = iAt(mv, AKEEP_AT);
             int cb = iAt(mv, BKEEP_AT);
             int f = 0;
             if (u != 0) {
-                // The leg is form[90..201]: its size at 175, its direction and
-                // the push of its entry at 183..193. The cut leg's chain is the
-                // position's second chain after the part.
-                require(fl == 201);
-                int n = iAt(form, 175);
                 require(u > 0);
-                require(u < n);
-                // The counter margins. Above 2^31 units, n and n - u are first
-                // divided by k, n down and n - u up (no more than n), so that a
-                // margin scaled is never below (n - u) / n of it, nor above it.
-                int k = n / 2147483648 + 1;
-                int nk = n / k;
-                int mk = (n - u + k - 1) / k;
+                int sc = iAt(said, 91);
+                int x = iAt(said, 4 + 112 * iAt(said, 100));
+                require(iAt(said, 100) >= 1);
+                int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+                int nt = iAt(row, 16);
+                int g = iAt(fm, G_AT);
+                require(w < nt);
+                require(w >= SETTLE_LEAST);
+                require(w >= (nt / BPS) * g + ((nt % BPS) * g + BPS - 1) / BPS);
+                // The counter margins. Above 2^31 sompi, nt and nt - w are
+                // first divided by k, nt down and nt - w up (no more than nt),
+                // so that a margin scaled is never below (nt - w) / nt of it,
+                // nor above it.
+                int k = nt / 2147483648 + 1;
+                int nk = nt / k;
+                int mk = (nt - w + k - 1) / k;
                 if (mk > nk) { mk = nk; }
-                h = byte[](blake2b(z32() + form.slice(90, 175) + byte[]((n - u) as byte[8]) + form.slice(183, 193) + row.slice(0, 8)));
                 ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
                 cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
-                int sc = iAt(form, 157);
-                int x = iAt(row, 0);
-                require(u * BPS >= n * iAt(form, G_AT));
-                require((u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc >= SETTLE_LEAST);
                 int mo = bm * (2 - side) + am * (side - 1);
                 f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
                 if (f > am + bm - NOTE_MIN) { f = am + bm - NOTE_MIN; }
                 if (f < PAY_MIN) { f = 0; }
             }
-            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + h)) + after.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + after.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(35 - keyAt, 67 - keyAt) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
+            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(fm.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + after.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + after.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + after.slice(138, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(35 - keyAt, 67 - keyAt) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
         } else {
             require(outs.slice(0, 1) == byte[](0x01));
         }

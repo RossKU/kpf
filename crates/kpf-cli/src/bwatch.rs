@@ -2898,7 +2898,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     // (Review IR14-3: the positions standing statements and disputed points bind. A ticket that fits one is the
     // ticket of a position that comes back where the statement does not stand: kept, and the side given no other.)
     let pending: Vec<(&Entry, Pos)> = all.iter().filter_map(|en| bound_of(&en.l.obj).map(|p| (en, p))).collect();
-    let tickets: Vec<(&Entry, ExitNote)> = all.iter().filter_map(|en| if let BilateralObj::Offer(o) = &en.l.obj { ExitNote::of_offer(o).map(|n| (en, n)) } else { None }).collect();
+    let tickets: Vec<(&Entry, ExitNote)> = all.iter().filter_map(|en| xc::note_of(&en.l).map(|n| (en, n))).collect();
     let levels = xc::levels_read(&w.dir);
     let base = ["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"];
     let mine = |k: &[u8; 32]| w.me.contains(k) && w.keys.has(k);
@@ -2922,10 +2922,8 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             continue;
         }
         let x = pos.x();
-        let Some(first) = x.legs.first() else { continue };
-        if x.legs.iter().any(|l| l.market != first.market) && (n.lo > 0 || n.hi > 0) {
-            continue;
-        }
+        // (The leg the ticket reads, docs/DESIGN-LAYOUT-W3.md 3.2: its market's reading.)
+        let Some(first) = x.legs.get((n.k - 1).max(0) as usize) else { continue };
         let Some((t0, p, log)) = newest(w, &first.market) else { continue };
         // (A reading older than the max delay states nothing; nothing is stated before the side's time.)
         if now - t0 > x.t.late_daa || t0 < x.time_of(n.side).unwrap_or(0) {
@@ -2968,7 +2966,9 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
         // (Through the ticket, one transaction: by your own key at your reading moved against you; or, the funder another
         // key, by the funder at the price another key's execution states.)
         let (s, _) = spread_known(w, first, x.t.g_bps);
-        let through = if w.funder == n.key { n.trigger_met(own, t0, x.t.g_bps).then_some(own) } else { xc::executed_at(n, p, t0, x.t.g_bps, s) };
+        let through = if w.funder == n.key { n.fired_units(own, t0, x.t.g_bps).map(|_| own) } else { xc::executed_at(n, p, t0, x.t.g_bps, s) };
+        // (A level that closes units is never closed whole by the loop: through the ticket, or not yet.)
+        let parts = (n.lo > 0 && n.u_lo > 0) || (n.hi > 0 && n.u_hi > 0);
         if let Some(at) = through {
             println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): closed through it at {} KAS, one transaction{}", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128), fmt_kas(at as i128), if w.funder == n.key { " by your own key" } else { ", the funder stating it (its fee to the funder)" });
             match xc::execute_other(&w.a.with_only(&base), &ten.path, &pen.path, at, t0, script) {
@@ -2978,6 +2978,10 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 }
                 Err(x) => failed.push(format!("the close of {} through its ticket {} was not sent: {x}", pen.path, ten.path)),
             }
+            continue;
+        }
+        if parts {
+            println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): a level of it closes units, which only its execution does: stated once the reading is past its line", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128));
             continue;
         }
         println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): your own close, at once", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128));
@@ -3066,11 +3070,13 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             }
             let Some(long) = xc::side_long(x, side) else { continue };
             let Some(lv) = levels.iter().find(|l| l.market == x.legs[0].market && l.long == long) else { continue };
-            let Ok(hu) = pos.hu(side) else { continue };
+            // (What each level closes: the units kept, of leg 1, the whole where the leg is not larger: docs/DESIGN-LAYOUT-W3.md 4.)
+            let closes = lv.closes(long, x.legs[0].size, pos.behind(side));
+            let Ok(hu) = pos.hu(side, &closes) else { continue };
             let (lo, hi) = kpf_protocol::exit::levels(long, (lv.stop > 0).then_some(lv.stop), (lv.take > 0).then_some(lv.take));
             // (The fee the levels keep, within the tool's bound of this position's bond: review IR14-1.)
             let cap = if pos.behind(side) { kpf_protocol::exit::fee_cap(x.bond_of(side)).min(kpf_protocol::exit::BEHIND_FEE_MAX) } else { kpf_protocol::exit::fee_cap(x.bond_of(side)) };
-            let n = ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(cap) };
+            let n = ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(cap), k: closes.k, u_lo: closes.u_lo, u_hi: closes.u_hi };
             if n.check(lv.coins).is_err() {
                 failed.push(format!("the folder's levels of side {} of {} make no ticket", side_word(side), pen.path));
                 continue;
@@ -3534,10 +3540,8 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
                         // statement holds the position's coins alone and the note is written again (review IR14-1).)
                         let noted = p[0].len() == 24 && p[0][8..16] != p[0][0..8];
                         if noted {
-                            if let (Ok(hu), Some(key)) = (kpf_protocol::exit::hu_183(x, tk.side), x.key_of(tk.side)) {
-                                if let Some(n) = kpf_protocol::exit::ExitNote::from_xn(hu, key, tk.side, &p[11]) {
-                                    cands.push(BilateralObj::Offer(n.offer()));
-                                }
+                            if let Some(n) = kpf_protocol::exit::ExitNote::from_xn_183(x, tk.side, &p[11]) {
+                                cands.push(BilateralObj::Offer(n.offer()));
                             }
                         }
                         let on = x.bound_by(kind, tk.side, t0, &stater_key);
@@ -4933,7 +4937,7 @@ mod tests {
         let x = bilateral_match(&tpl, &l, 10 * KAS, &sh, 10 * KAS, 10 * 100_000_000, P10).expect("a match").position;
         let id = Hash::from_bytes([0x85; 32]);
         let p_on = OLive { value: x.pot() as u64, s: x.clone(), id: Some(id), op: op(800), daa: 6_000 };
-        let n = kpf_protocol::exit::ExitNote { hu: kpf_protocol::exit::hu_183(&x, SIDE_A).expect("A's side"), key: xk(&a), side: SIDE_A, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee: 20_000_000 };
+        let n = kpf_protocol::exit::ExitNote { hu: kpf_protocol::exit::hu_183(&x, SIDE_A, &kpf_protocol::exit::Closes::WHOLE).expect("A's side"), key: xk(&a), side: SIDE_A, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee: 20_000_000, k: 1, u_lo: 0, u_hi: 0 };
         let n_on = OLive { value: 100_000_000, s: n, id: Some(id), op: op(801), daa: 6_000 };
         let (bx, st, _, _) = tb::bilateral_exit(&lib, &p_on, &n_on, &script("KpfBiState"), SIDE_A, &[957_600_000], T0, xk(&f), Payer { funds: &[coin(xk(&f), 2)], change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a stranger's exit");
         let sg = bx.sign(&keys).expect("signed");

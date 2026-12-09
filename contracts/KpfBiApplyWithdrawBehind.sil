@@ -1,55 +1,35 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiApplyWithdrawBehind applies a mark (kind 2) that stood on a position of
-// 249 bytes, one side behind its reserve, with that reserve in one transaction,
-// or gives the position back. Applied, the leg is entered again at the price
-// stated in the position and in the reserve's row together. The reserve's held
-// and basis move by its side's gain, its row's entries by the leg's, its floors
-// to the new entry. A leg with a holding fee also pays its fee to the mark's
-// time: the reserve's held alone moves by it, its basis and its floors keep the
-// fee's bound, and the leg's clock moves by the whole ticks counted. A reserve
-// that pays does so only where it is not called and, after it, holds its floors
-// and free the same price move for every other row it keeps, of either side,
-// and for the rest of the leg's own row on the leg's side; where its whole
-// loss passes the leg's floor, the move is that loss less the lesser of the
-// fee's bound and the floor's part of the entry, where that is the larger.
-// Otherwise the position is given back with the stater's time at the first
-// time it could surely have been applied, made odd, and the reserve as it
-// was. One grid step after it could first be applied, anyone gives it back,
-// paid from the stater's bond. Where both sides are behind their own
-// reserves, the reserve shown here is the one that pays, and the one paid is
-// written by KpfResSettleBilateral beside this script, whose address it
-// holds; that script decides by the position this one writes. A part (a mark
-// that cuts the leg by u units, docs/DESIGN-PORTS-LIVE.md, 3.3) takes the
-// piece out of the reserve as a payer takes a leg out at the new entry, its
-// floor among it, and the test counts the leg's floor at n - u units; where
-// its stater is behind, the side in the position is paid what the statement's
-// second entry says, its margin on the cut units (review IR19-2).
+// KpfBiApplyWithdrawBehind applies a mark (kind 2, or 3 with a cut) that
+// stood on a position of 249 bytes, one side behind its reserve, with that
+// reserve in one transaction, or gives the position back. Applied, the leg is
+// entered again at the price stated in the position and in the reserve's row
+// together, its floors and held moved, a cut piece leaving the reserve at the
+// new entry (docs/DESIGN-LAYOUT-W3.md, 3). A reserve that pays does so only
+// where it is not called and, after it, holds its floors and free the same
+// price move for every other row it keeps. Otherwise the position is given
+// back, the time the statement wrote made the first time it could surely have
+// been applied, and the reserve as it was. Anyone gives it back one grid step
+// after that. Where both sides are behind, KpfResSettleBilateral, whose
+// address this holds, writes the reserve paid.
 //
 // Entries:
-//   apply(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
-//         stater, maxDelay, held, rterms, rows, gbook, rmoving, r, t)
+//   apply(who, ageb, slotLen, terms, leg, moving, kind, t0, said, outs,
+//         bond, stater, maxDelay, held, rterms, rows, gbook, rmoving, r, t)
 //       Anyone, and nobody signs. `who` names the statement and the reserve.
 //       `terms`, `leg` and `moving` are the position as the statement binds
-//       it, its leg of 111 bytes, or of 129 with its holding fee and its
-//       clock; the reserve is shown by its terms, rows, ledger and moving
-//       part, and `r` is the leg's row. Applied, or given back where the reserve
-//       does not pay or the row does not say the leg's move. Where both sides
-//       are behind, `t` is the input of KpfResSettleBilateral, which names
-//       the receiving reserve; it is not read otherwise.
-//   back(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
-//        stater, maxDelay, held, ender)
-//       Anyone, and nobody signs, one grid step after the statement could
-//       first be applied: the position given back, `ender` paid ENDER_PAY of
-//       the bond. No reserve is shown.
+//       it, its leg of 111 or 129 bytes; the reserve is shown by its terms,
+//       rows, ledger and moving part, and `r` is the leg's row. Where both
+//       sides are behind, `t` is the input of KpfResSettleBilateral.
+//   back(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
+//        bond, stater, maxDelay, held, ender)
+//       Anyone, one grid step after the statement could first be applied:
+//       the position given back, `ender` paid ENDER_PAY of the bond.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// State: a statement of kind 2 (KpfBiStateBehind), whose first output is flag
-// 3, and of a part by a side behind a payment after it where it has one.
-// Reads: a reserve of a bilateral registry. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.6 and 3.8; of a part,
-// docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)".
+// State: a statement (KpfBiStateBehind) whose first output is flag 3.
+// Design: docs/DESIGN-MARK-LIVE.md, 3.5, 3.6 and 3.8.
 contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
     int version = init_version;
 
@@ -109,12 +89,15 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
     }
 
     // The statement. The object at input j holds the mark the arguments name,
-    // of the position `position`, and it stood: it landed at its time t0 or
-    // later, within the max delay, and a dispute period has passed since,
-    // read from the lock time, unless it stands again late (KpfStmtApply's
-    // tests). What it returns is the first time it could be applied.
-    function stood(int j, byte[] rs, byte[32] position, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : int {
-        require(blake2b(i9(CHANGE_TAG) + p33(position) + i9(2) + i9(t0) + p33(blake2b(said)) + p33(blake2b(outs)) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+    // of the position `position`, of kind 2 or 3 and whose first output is
+    // flag 3, and it stood: it landed at its time t0 or later, within the max
+    // delay, and a dispute period has passed since, read from the lock time,
+    // unless it stands again late (KpfStmtApply's tests). What it returns is
+    // the first time it could be applied.
+    function stood(int j, byte[] rs, byte[32] position, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : int {
+        require(kind == 2 || kind == 3);
+        require(outs.slice(0, 1) == byte[](0x03));
+        require(blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(blake2b(outs)) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         int landed = OpTxInputDaaScore(j);
         require(landed >= t0);
         require(landed - t0 <= maxDelay);
@@ -126,16 +109,21 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         return first;
     }
 
-    // The position given back: as the statement binds it, with the stater's
-    // time written again as t0, the max delay, a dispute period and one more,
-    // made odd. It is the first output of the id, holding what
-    // the position held.
-    function givenBack(int c, byte[] rs, int slotLen, byte[] tb, byte[32] root, byte[] mv, int side, int t0, int held) {
-        require(side == 1 || side == 2);
-        int w = t0 + iAt(mv, 94) + iAt(mv, 103) + 1;
+    // The position given back: as the statement binds it, the time the
+    // statement wrote (t0, twice its max delay and two dispute periods, and
+    // one more) written again, at either side that holds it, as t0, the max
+    // delay, a dispute period and one more, made odd. A statement of a key
+    // that is no side's wrote none, and none is written. It is the first
+    // output of the id, holding what the position held.
+    function givenBack(int c, byte[] rs, int slotLen, byte[] tb, byte[32] root, byte[] mv, int t0, int held) {
+        int d = iAt(mv, 94) + iAt(mv, 103);
+        int w = t0 + d + 1;
         if (w % 2 == 0) { w = w + 1; }
-        int at = ATIME_AT + 9 * (side - 1);
-        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(root))) + mv.slice(0, at) + byte[](w as byte[8]) + mv.slice(at + 8, 249))) + rs.slice(STATE_AT + 32, slotLen))));
+        int wr = t0 + 2 * (d + iAt(mv, 103)) + 1;
+        byte[] m = mv;
+        if (iAt(mv, ATIME_AT) == wr) { m = mv.slice(0, ATIME_AT) + byte[](w as byte[8]) + mv.slice(ATIME_AT + 8, 249); }
+        if (iAt(mv, ATIME_AT + 9) == wr) { m = m.slice(0, ATIME_AT + 9) + byte[](w as byte[8]) + m.slice(ATIME_AT + 17, 249); }
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(root))) + m)) + rs.slice(STATE_AT + 32, slotLen))));
         require(tx.outputs[c].value >= held);
     }
 
@@ -150,7 +138,7 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] leg, byte[249] moving, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[90] rterms, byte[420] rows, byte[69] gbook, byte[171] rmoving, int r, int t) {
+    entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] leg, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[90] rterms, byte[420] rows, byte[69] gbook, byte[171] rmoving, int r, int t) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -173,7 +161,7 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         byte[32] root = blake2b(z32 + lg);
-        stood(j, rs, blake2b(p33(blake2b(tb + p33(root))) + mv), t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
+        stood(j, rs, blake2b(p33(blake2b(tb + p33(root))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
 
         // What is stated: the side, the amount, one row (the price and A's
         // gain). One side is behind (`q`) and the other in the position; or
@@ -277,12 +265,14 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
             }
 
             // Whole. The row states that gain, A's, and the leg at its new
-            // entry and clock in its second chain; the reserve is not called;
-            // it holds what it owes and its floors after it, the leg's at its
-            // new entry (its floor out rounded down, in rounded up; the fee's
-            // bound kept).
-            if (e2 <= 0 || iAt(said, 124) != ga + gf) { whole = 0; }
-            if (byte[32](said.slice(196, 228)) != blake2b(z32 + lg.slice(0, 103) + said.slice(116, 124) + tail)) { whole = 0; }
+            // entry and clock in its second chain, cut by the units `said`
+            // says at 108..116, nothing to the leg's size less one; the
+            // reserve is not called; it holds what it owes and its floors
+            // after it, the leg's at its new entry (its floor out rounded
+            // down, in rounded up; the fee's bound kept).
+            int cu = iAt(said, 108);
+            if (e2 <= 0 || iAt(said, 124) != ga + gf || cu < 0 || cu >= size) { whole = 0; }
+            if (byte[32](said.slice(196, 228)) != blake2b(z32 + lg.slice(0, 85) + byte[]((size - cu) as byte[8]) + lg.slice(93, 103) + said.slice(116, 124) + tail)) { whole = 0; }
 
             // Both behind: the reserve shown is the one that pays (or the gain
             // is nothing), where the row states the leg's move.
@@ -297,11 +287,11 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         if (fl < 0) { fl = 0; }
         fl = fl + (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
         {
-            // A part (docs/DESIGN-PORTS-LIVE.md, 3.3): `cut` units of the
-            // leg (said's 108..116; nothing where none, and KpfBiStateBehind
-            // states 1 to n - 1: a row that does not say the leg's move gives
-            // the part back) leave the reserve as a payer takes a leg out at
-            // the new entry. `wu` is the piece's notional at the price
+            // A cut (docs/DESIGN-LAYOUT-W3.md, 3.1): `cut` units of the leg
+            // (said's 108..116; nothing where none, and a cut the row's second
+            // chain does not say, or not below the leg's size, gives the mark
+            // back) leave the reserve as a payer takes a leg out at the new
+            // entry. `wu` is the piece's notional at the price
             // stated, rounded down, and `bu` its fee's bound where this
             // reserve pays the fee. Its floor leaves the floors, rounded down;
             // the row's units and gross lose it, its entries its notional (the
@@ -349,7 +339,7 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         // own move, its whole loss the move; so G is then the larger of its
         // loss by the price and its whole loss less the lesser of the bound
         // and the floor's part of the entry, and a mark pays no more, and no
-        // sooner, than a close (review IR15-1).
+        // sooner, than a close.
         if (whole == 1 && gq < 0) {
             int u = size;
             if ((q == 1) != (dir == DIR_LONG)) { u = 0 - size; }
@@ -429,7 +419,7 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         } else {
             // Given back. The reserve written again as it was, and the bond to
             // the stater: no fault of its own.
-            givenBack(c0, rs, slotLen, tb, root, mv, side, t0, held);
+            givenBack(c0, rs, slotLen, tb, root, mv, t0, held);
             require(tx.outputs[c1].scriptPubKey == tx.inputs[k].scriptPubKey);
             require(tx.outputs[c1].value >= tx.inputs[k].value);
             require(tx.outputs[pm].value >= bond);
@@ -437,7 +427,7 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         goesOn();
     }
 
-    entry back(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[32] ender) {
+    entry back(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[32] ender) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -452,9 +442,8 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         // it open beyond that.
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
-        int first = stood(j, rs, blake2b(p33(blake2b(tb + p33(root))) + mv), t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
+        int first = stood(j, rs, blake2b(p33(blake2b(tb + p33(root))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
         require(tx.daa >= first + GRID);
-        require(said.length >= 8);
 
         // The position given back, the only object of the id; the stater has
         // its bond less ENDER_PAY at the last output, and the ender ENDER_PAY
@@ -462,7 +451,7 @@ contract KpfBiApplyWithdrawBehind(byte[37] SETTLE_SPK, int init_version) {
         byte[32] id = OpInputCovenantId(j);
         require(OpCovInputCount(id) == 1);
         require(OpCovOutputCount(id) == 1);
-        givenBack(OpCovOutputIdx(id, 0), rs, slotLen, tb, root, mv, iAt(said, 0), t0, held);
+        givenBack(OpCovOutputIdx(id, 0), rs, slotLen, tb, root, mv, t0, held);
         require(bond >= ENDER_PAY + ENDER_PAY);
         int m = tx.outputs.length - 1 - 4 * j;
         require(m - 1 >= tx.inputs.length);

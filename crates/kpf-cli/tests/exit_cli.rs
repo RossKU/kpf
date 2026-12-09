@@ -132,7 +132,7 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     let t = h.obj(&d, "offered-side", 31_010);
     let n = note_of(&t);
     let BilateralObj::Position(x) = obj_of(&p0) else { panic!() };
-    assert_eq!(n.hu, exit::hu_183(&x, 1).unwrap(), "the ticket binds the user's side");
+    assert_eq!(n.hu, exit::hu_183(&x, 1, &kpf_protocol::exit::Closes::WHOLE).unwrap(), "the ticket binds the user's side");
     assert_eq!((n.key, n.side, n.lo, n.hi, n.after, n.expiry), (x.a_key, 1, 960_000_000, 1_100_000_000, 0, 0));
     let BilateralObj::Offer(o) = obj_of(&t) else { panic!() };
     assert!(exit::is_exit_to(&o.to) && o.gift == 20_000_000, "the fee, its gift: 0.2 KAS by default");
@@ -179,7 +179,7 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     let (d, _) = h.build(&b, &["position", "exit", "--position", &pos, "--side", "b", "--stop", "10.4", "--daa", "31000", "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--script", &place]);
     let n = note_of(&h.obj(&d, "offered-side", 31_010));
     let Some(BilateralObj::Either(kpf_protocol::either::EitherObj::Position(e))) = Some(obj_of(&pos)) else { panic!() };
-    assert_eq!(n.hu, exit::hu_249(&e, 2).unwrap());
+    assert_eq!(n.hu, exit::hu_249(&e, 2, &kpf_protocol::exit::Closes::WHOLE).unwrap());
     assert_eq!((n.lo, n.hi), (0, 1_040_000_000));
 }
 
@@ -282,7 +282,7 @@ fn the_loop_executes_its_own_ticket_and_spends_dead_ones() {
     assert!(out.contains("has no live ticket: one at the market's long levels kept in exits.json") && out.contains("is dead") && out.matches("== position exit: tickets replaced in one transaction").count() == 1, "{out}");
     let BilateralObj::Position(x1) = obj_of(&p1) else { panic!() };
     let made: Vec<ExitNote> = std::fs::read_dir(format!("{w2}/dry-run")).unwrap().map(|e| e.unwrap().path().display().to_string()).filter(|p| p.ends_with("-offered-side.json")).map(|p| note_of(&p)).collect();
-    assert!(made.iter().any(|n| n.hu == exit::hu_183(&x1, 1).unwrap() && n.lo == 940_000_000 && n.hi == 1_100_000_000), "the new ticket at the folder's levels: {made:?}");
+    assert!(made.iter().any(|n| n.hu == exit::hu_183(&x1, 1, &kpf_protocol::exit::Closes::WHOLE).unwrap() && n.lo == 940_000_000 && n.hi == 1_100_000_000), "the new ticket at the folder's levels: {made:?}");
     // (The default jobs of the participant's own loop include exits.)
     let out = h.ok(&["executor", "run", "--dir", &w2, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "30700", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w2, "--feed-log", &feed_arg]);
     assert!(out.contains("jobs keep,watch,take,exits"), "{out}");
@@ -341,6 +341,40 @@ fn another_keys_ticket_is_executed_by_an_executors_loop_and_paid_at_the_apply() 
     assert_eq!(st.outs.list().last().map(|o| (o.to, o.value)), Some((st.stater_key, 20_000_000)), "the fee's entry to C on 249");
 }
 
+/// A ticket that closes a part (docs/DESIGN-LAYOUT-W3.md, 4): A long 10 at 10 (183), its ticket a stop of the whole at
+/// 9.6 and a take of 5 units at 10.5 (`--take-units 5`). The told lines say what it closes; its `h` binds leg 1 and the
+/// units, and the placement's payload says them, so the ticket's file keeps them. C executes the take at 10.53 by hand:
+/// a part of 5 units through the ticket, its amount the fee to C, no time written; the note written again keeps how it
+/// closes. Refused: `--take-units` without `--take`, and units of the whole leg.
+#[test]
+fn a_ticket_closes_a_part_of_its_leg() {
+    let mut h = H::new("exit-part");
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let ps = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let place = s(&h, "KpfOfferPlaceBilateral");
+    let (d, out) = h.build(&a, &["position", "exit", "--position", &ps[0], "--side", "a", "--stop", "9.6", "--take", "10.5", "--take-units", "5", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
+    assert!(out.contains("WHAT IT CLOSES") && out.contains("the low level closes the whole, the high level 5 units"), "{out}");
+    let t = h.obj(&d, "offered-side", 31_010);
+    assert_eq!(read(&t)["closes"], json!([1, 0, 5 * SOMPI]), "the file keeps how it closes, from the placement's payload");
+    let BilateralObj::Position(x) = obj_of(&ps[0]) else { panic!() };
+    assert_eq!(note_of(&t).hu, exit::hu_183(&x, 1, &exit::Closes { k: 1, u_lo: 0, u_hi: 5 * SOMPI }).unwrap(), "h binds the leg and the units");
+    // C executes the take's part at 10.53 (at or above 10.5262).
+    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &ps[0], "--price", "10.53", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    assert!(out.contains("a part of side A through its ticket") && out.contains("a key of neither side: it writes no time") && out.contains("== position exit --execute (a ticket's part)"), "{out}");
+    let BilateralObj::Statement { on, st, said } = obj_of(&h.obj(&d, "bilateral-statement", 31_110)) else { panic!() };
+    assert_eq!(on.hash(), x.hash(), "a stranger writes no time");
+    assert_eq!(kpf_protocol::bilateral::PosWithdraw::read(&said).unwrap().cut(), 5 * SOMPI, "the part's units");
+    assert_eq!((st.outs.list()[1].to, st.outs.list()[1].value), (st.stater_key, 20_000_000), "the fee, the part's amount, to C");
+    assert_eq!(read(&h.obj(&d, "offered-side", 31_110))["closes"], json!([1, 0, 5 * SOMPI]), "the note written again keeps how it closes");
+    let err = h.refused(&a, &["position", "exit", "--position", &ps[1], "--side", "a", "--stop", "9.6", "--take-units", "5", "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry, "--script", &place]);
+    assert!(err.contains("--take-units with --take"), "{err}");
+    let err = h.refused(&a, &["position", "exit", "--position", &ps[1], "--side", "a", "--take", "10.5", "--take-units", "9", "--daa", "31000", "--anchor", &lib.anchors[8], "--registry", &lib.registry, "--script", &place]);
+    assert!(err.contains("a level closes 1 base unit to the leg's units less one"), "{err}");
+}
+
 /// The 183 watch judges a price by the stater's key (docs/DESIGN-EXIT-ONE.md 2.5): B, the counterparty, executes A's stop
 /// at 40 basis points below A's loop's reading, in B's own favour (B is short). Judged by the side said (A's) it stood
 /// within the tolerance and the margin (66 basis points); judged for B, beyond the most spread and the margin (28), A's
@@ -382,7 +416,7 @@ fn a_match_stamps_its_sides_times() {
     let BilateralObj::Position(x1) = obj_of(&ps[1]) else { panic!() };
     assert_eq!((x0.a_cooldown, x0.b_cooldown), (30_200, 30_200), "the orders landed at 30,100 and 30,200");
     assert_eq!((x1.a_cooldown, x1.b_cooldown), (30_400, 30_400), "the orders landed at 30,300 and 30,400");
-    assert_ne!(exit::hu_183(&x0, 1).unwrap(), exit::hu_183(&x1, 1).unwrap());
+    assert_ne!(exit::hu_183(&x0, 1, &kpf_protocol::exit::Closes::WHOLE).unwrap(), exit::hu_183(&x1, 1, &kpf_protocol::exit::Closes::WHOLE).unwrap());
 }
 
 /// The name of a file, without its folder.

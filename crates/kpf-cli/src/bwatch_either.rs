@@ -376,7 +376,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             // its apply; docs/DESIGN-MARK-LIVE.md.)
             if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW {
                 if let Some(tk) = PosWithdraw::read(said) {
-                    v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held).map(|m| either(EitherObj::Position(m.next))));
+                    v.extend(on.mark_next_part(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0).map(|m| either(EitherObj::Position(m.next))));
                     v.push(either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))));
                 }
                 if name == "KpfBiApplyWithdrawBehind" {
@@ -477,13 +477,15 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
 /// marked and given back, and the reserve after the mark (`either::mark_test`) and as it was, its seed the folder's.
 fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let mut v = vec![];
-    if p.len() < 18 || p[5].len() != 249 || p[7].len() != 228 {
+    // (The apply's arguments since build L, docs/DESIGN-LAYOUT-W3.md: the kind at 6, so t0 at 7, `said` at 8, `held` at
+    // 13, the reserve's parts at 14..18 and its row at 18.)
+    if p.len() < 19 || p[5].len() != 249 || p[8].len() != 228 {
         return v;
     }
-    let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[7]), num(&p[6]), num(&p[12])) else { return v };
-    v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, held).map(|m| either(EitherObj::Position(m.next))));
+    let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[8]), num(&p[7]), num(&p[13])) else { return v };
+    v.extend(on.mark_next_part(tk.side, tk.amount, tk.cut_of(), &tk.rows, held, t0).map(|m| either(EitherObj::Position(m.next))));
     v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
-    let (Some(rs), Some(row), Some(r)) = (ei::reserve_of_parts(&p[13], &p[14], &p[15], &p[16]), tk.rows.first(), num(&p[17])) else { return v };
+    let (Some(rs), Some(row), Some(r)) = (ei::reserve_of_parts(&p[14], &p[15], &p[16], &p[17]), tk.rows.first(), num(&p[18])) else { return v };
     // (One side behind: that side's reserve; both behind: the side of the reserve shown, the one that pays.)
     let Some(q) = (match on.mark_sides() {
         Some((_, q)) => Some(q),
@@ -554,7 +556,7 @@ fn ticket_again(x: &Either, p: &[Vec<u8>]) -> Option<BilateralObj> {
         return None;
     }
     let side = PosWithdraw::read(p.get(7)?)?.side;
-    let n = kpf_protocol::exit::ExitNote::from_xn(kpf_protocol::exit::hu_249(x, side).ok()?, x.x.key_of(side)?, side, p.get(15)?)?;
+    let n = kpf_protocol::exit::ExitNote::from_xn_249(x, side, p.get(15)?)?;
     Some(BilateralObj::Offer(n.offer()))
 }
 
@@ -1088,7 +1090,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 // ---- 2, 3, 4: the end answered: the other side's wrong end (half its bond), the loop's own right one
                 // (review IR1-2 a: its funder's statements too), and (item 9) the other side's right end, its statement
                 // right whole, that a key not the loop's disputes (its own key holding the position off).
-                let right = on.end_right(st.kind, &tk, &st.stater_key, &st.outs, st.held);
+                let right = on.end_right_at(st.kind, &tk, &st.stater_key, &st.outs, st.held, st.t0);
                 if allow(right) {
                     if right && !mine {
                         println!("a right end of the other side's is disputed by {} ({}): answered RIGHT (item 9)", if q.disputer == st.stater_key { "its own key, which holds the position off" } else { "another key" }, en.path);

@@ -6,24 +6,22 @@ pragma silverscript ^0.1.0;
 // stater is the side's key, the amount is a payment, no margin falls below
 // zero, the side keeps its floor, neither side is below its maintenance less
 // the tolerance (not the other side, which the stater liquidates instead, nor
-// the stater, which is the other side's to liquidate: review IR16-1), and
-// `outs` is exactly the position after the withdrawal and the amount to the
-// stater. A part (docs/DESIGN-PORTS-LIVE.md, 3.3) cuts the one leg by u of its
-// n units: the side's floor is of the n - u units at the price stated, each
-// counter margin is scaled to (n - u) / n rounded up, the leg goes on with
-// n - u units at that price, and the amount may be nothing. The other side's
-// margin is scaled the same, the rest paid to its key where it is a payment
-// (review IR19-2).
+// the stater, which is the other side's to liquidate), and `outs` is exactly
+// the position after the withdrawal and the amount to the stater. A part cuts
+// leg k by u units (docs/DESIGN-LAYOUT-W3.md, 3.1): the side's floor is of the
+// notional that stays, each counter margin is scaled to that notional's share
+// rounded up, the legs go on as the last row's second chain has them, and the
+// amount may be nothing. The other side's margin is scaled the same, the rest
+// paid to its key where it is a payment. A part stated by another key is a
+// ticket's: its amount is the fee to the stater.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
 //          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
 //          verdict)
 //       Anyone, and nobody signs. `at` is the point answered, and it is 0.
-//       `root` is the root of the legs, 32 bytes, or the one leg, 111 bytes,
-//       whose chain is the root: a part is answered with its leg shown.
-//       The verdict is 1 where the end is right and 0 where it is wrong. The
-//       dispute ends as `ends` says.
+//       `root` is the root of the legs. The verdict is 1 where the end is
+//       right and 0 where it is wrong. The dispute ends as `ends` says.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -68,12 +66,6 @@ contract KpfBiAnswerWithdraw(int init_version) {
     // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
-    }
-
-    // 32 zero bytes: what a chain of legs folds from.
-    function z32() : byte[] {
-        byte[] z = byte[](0 as byte[8]);
-        return z + z + z + z;
     }
 
     // The object at input j. Its redeem script is the last slotLen bytes of the
@@ -158,18 +150,13 @@ contract KpfBiAnswerWithdraw(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] root, byte[183] moving, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
         // The position. It is a bilateral position, 183 bytes by its type. The
         // position is hashed from the terms, the root of the legs and the
-        // moving part. The root is shown, or the one leg whose chain it is.
+        // moving part.
         byte[] mv = byte[](moving);
         byte[] tb = byte[](terms);
-        byte[] rt = root;
-        if (root.length != 32) {
-            require(root.length == 111);
-            rt = byte[](blake2b(z32() + root));
-        }
-        byte[32] position = blake2b(p33(blake2b(tb + byte[](0x20) + rt)) + mv);
+        byte[32] position = blake2b(p33(blake2b(tb + p33(root))) + mv);
 
         require(version == 1);
         require(int(ageb) >= 0);
@@ -180,8 +167,8 @@ contract KpfBiAnswerWithdraw(int init_version) {
 
         // What is stated. `said` is shown as it was stated: the side, the
         // amount and the leg left out, 8 bytes each. Then come 92 bytes of a
-        // leg's market and units, which a withdrawal leaves empty. Then comes
-        // the trace.
+        // leg's market and units, which a withdrawal leaves empty but for the
+        // cut. Then comes the trace.
         require(said.length >= 116);
         int side = int(byte[8](said.slice(0, 8)));
         int amount = int(byte[8](said.slice(8, 16)));
@@ -236,7 +223,7 @@ contract KpfBiAnswerWithdraw(int init_version) {
         int ok = 1;
         if (n < 1) { ok = 0; }
         if (skip != 0) { ok = 0; }
-        if (row.slice(48, 80) != rt) { ok = 0; }
+        if (row.slice(48, 80) != byte[](root)) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
         if (int(byte[8](mv.slice(157, 165))) % MARK != n) { ok = 0; }
@@ -253,44 +240,38 @@ contract KpfBiAnswerWithdraw(int init_version) {
         if (due > pot) { due = pot; }
         if (held < pot) { ok = 0; }
 
-        // A part (docs/DESIGN-PORTS-LIVE.md, 3.3). B's units of `said`
-        // (108..116) are the cut u, nothing where none. KpfBiState stated it
-        // only with the position's one leg shown, of n units at 85..93, and u
-        // 1 to n - 1: the leg is shown here too, its chain the root. Of what
-        // stays, n - u units, at the price stated (at the leg's limit where it
-        // is above it: that row is answered wrong by KpfStmtAnswerRow): the
-        // notional the side is asked the maintenance of, the cut leg's chain,
-        // and the counter margins at 121 and 130 scaled to (n - u) / n rounded
-        // up, as KpfBiState scales them; the other side's margin too, the
-        // rest, `f`, paid to its key where it is a payment and the position
-        // keeps a note's least (review IR19-2).
+        // A part (docs/DESIGN-LAYOUT-W3.md, 3.1). `said` has the cut u at
+        // 108..116, nothing where none, of leg k at 100..108, whose scale it
+        // says at 91..99: KpfBiState stated u above nothing and a row k, and
+        // the row answers hold the scale and u to the leg. `wu` is the piece's
+        // notional at row k's price, rounded down, and `nt` the position's at
+        // the last row. Of what stays, the notional the side is asked the
+        // maintenance of is its own less `wu`, and the counter margins at 121
+        // and 130 are scaled to (nt - wu) / nt rounded up, as KpfBiState
+        // scales them; the other side's margin too, the rest, `f`, paid to
+        // its key where it is a payment and the position keeps a note's least.
+        // The legs go on as the last row's second chain has them.
         // (A statement that names a leg is wrong above, and its units are that
         // leg's, not a cut: KpfBiState states no such withdrawal.)
         int u = int(byte[8](said.slice(108, 116)));
         if (skip != 0) { u = 0; }
-        byte[] h = row.slice(80, 112);
         int ca = int(byte[8](mv.slice(121, 129)));
         int cb = int(byte[8](mv.slice(130, 138)));
         int w = worth;
         int f = 0;
         if (u != 0) {
-            require(root.length == 111);
-            int nu = int(byte[8](root.slice(85, 93)));
-            require(u > 0);
-            require(u < nu);
-            int lim = int(byte[8](root.slice(76, 84)));
-            int x = int(byte[8](row.slice(0, 8)));
-            if (x > lim) { x = lim; }
-            int sc = int(byte[8](root.slice(67, 75)));
-            int k = nu / 2147483648 + 1;
-            int nk = nu / k;
-            int mk = (nu - u + k - 1) / k;
+            int kl = int(byte[8](said.slice(100, 108)));
+            int x = int(byte[8](said.slice(4 + 112 * kl, 12 + 112 * kl)));
+            int sc = int(byte[8](said.slice(91, 99)));
+            int wu = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+            int nt = int(byte[8](row.slice(16, 24)));
+            int k = nt / 2147483648 + 1;
+            int nk = nt / k;
+            int mk = (nt - wu + k - 1) / k;
             if (mk > nk) { mk = nk; }
-            int m = nu - u;
-            h = byte[](blake2b(z32() + root.slice(0, 85) + byte[](m as byte[8]) + root.slice(93, 103) + row.slice(0, 8)));
             ca = (ca / nk) * mk + ((ca % nk) * mk + nk - 1) / nk;
             cb = (cb / nk) * mk + ((cb % nk) * mk + nk - 1) / nk;
-            w = (m / sc) * x + (m % sc) * (x / sc) + ((m % sc) * (x % sc)) / sc;
+            w = worth - wu;
             int mo = bm * (2 - side) + am * (side - 1);
             f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
             if (f > pot - amount - NOTE_MIN) { f = pot - amount - NOTE_MIN; }
@@ -325,10 +306,11 @@ contract KpfBiAnswerWithdraw(int init_version) {
         if (ask > floor) { floor = ask; }
         if (floor > due) { floor = due; }
 
-        // The withdrawal. The stater is the side's key, and the amount is a
-        // payment, or nothing in a part. No margin is below zero once the
-        // amount is out, and the side keeps its floor.
-        if (key != byte[](stater)) { ok = 0; }
+        // The withdrawal. The stater is the side's key, or of a part a key
+        // through the side's ticket, and the amount is a payment, or nothing
+        // in a part. No margin is below zero once the amount is out, and the
+        // side keeps its floor.
+        if (key != byte[](stater) && u == 0) { ok = 0; }
         if (amount < PAY_MIN) {
             if (amount != 0 || u == 0) { ok = 0; }
         }
@@ -354,7 +336,7 @@ contract KpfBiAnswerWithdraw(int init_version) {
         int lo = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) - int(byte[8](tb.slice(G_AT, G_AT + 8)));
         if (lo < 0) { lo = 0; }
 
-        // The stater (review IR16-1). A side below its own maintenance less
+        // The stater. A side below its own maintenance less
         // the tolerance on the whole leg at the prices stated is the other
         // side's to liquidate, and its withdrawal is wrong: a part, which may
         // take nothing out, too. What it keeps whole is less what the pot
@@ -371,20 +353,20 @@ contract KpfBiAnswerWithdraw(int init_version) {
         // price stated and those margins, the rest of it as it is bound, the
         // stater's time among it and the other side's raised, holding the
         // amount less, and the amount to the stater where it is something. Of
-        // a part, the leg is cut and the counter margins scaled, and the other
-        // side's margin, `f` to its key after the amount where it is something.
+        // a part, the counter margins scaled, and the other side's margin,
+        // `f` to its key after the amount where it is something.
         if (ok == 1) {
-            // The other side's time raised: to the later of it and t0, its parity
-            // kept, and 2 more, so that a side's time only rises and an exit note
-            // of the other side that the withdrawal ends never fits again
-            // (docs/DESIGN-EXIT-ONE.md, 2.2 (D)).
+            // The other side's time raised: to the later of it and t0, its
+            // parity kept, and 2 more, so that a side's time only rises and an
+            // exit note of the other side that the withdrawal ends never fits
+            // again (docs/DESIGN-EXIT-ONE.md, 2.2 (D)).
             int oAt = 166 + 9 * (2 - side);
             int ot = int(byte[8](mv.slice(oAt, oAt + 8)));
             int tr = t0;
             if (ot > tr) { tr = ot; }
             if ((tr - ot) % 2 != 0) { tr = tr + 1; }
             byte[] mw = mv.slice(0, oAt) + byte[]((tr + 2) as byte[8]) + mv.slice(oAt + 8, 183);
-            byte[] due2 = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + h)) + mw.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + mw.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + mw.slice(138, 183))) + byte[]((held - amount - f) as byte[8]);
+            byte[] due2 = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(80, 112))) + mw.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + mw.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + mw.slice(138, 183))) + byte[]((held - amount - f) as byte[8]);
             int pl = 41;
             if (amount == 0) { pl = 0; }
             due2 = due2 + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1)));

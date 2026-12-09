@@ -227,7 +227,7 @@ fn pos183(w: &W, units: i64, daa: u64, n: u32) -> OLive<Bilateral> {
 
 /// The side's exit note of `x` of the fee `fee`, placed by its key through an anchor and holding `TICKET`.
 fn ticket(w: &W, x: &Bilateral, side: i64, lo: i64, hi: i64, after: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi, after, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_183(x, side, &exit::Closes::WHOLE).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi, after, expiry: 0, fee, k: 1, u_lo: 0, u_hi: 0 };
     placed(w, note, TICKET, n)
 }
 
@@ -550,7 +550,7 @@ fn every_line_a_sompi_off_is_refused_in(w: &W) {
     assert!(exit183(&w, &pos, &both, SIDE_B, STOP_LINE, T0, by, 919).is_err());
     assert!(!forged_refused(&w, &pos, &both, SIDE_B, 1_030_000_000, T0, by, FEE, 920).is_empty(), "A's note on B's close");
     // A note one DAA off A's time (another hu): refused.
-    let off = OLive { s: ExitNote { hu: blake2b(&[&[0x20u8][..], &x.fixed_hash()[..], &[0x08], &kpf_protocol::state::sm8(x.a_cooldown + 1)].concat()), ..both.s }, ..both.clone() };
+    let off = OLive { s: ExitNote { hu: exit::hu_183(&Bilateral { a_cooldown: x.a_cooldown + 1, ..x.clone() }, SIDE_A, &exit::Closes::WHOLE).unwrap(), ..both.s }, ..both.clone() };
     let off = placed(&w, off.s, TICKET, 921);
     assert!(!forged_refused(&w, &pos, &off, SIDE_A, STOP_LINE, T0, by, FEE, 922).is_empty(), "a note of A's time a DAA off");
     // The exit's own fields are those a placement takes: no take of a note to the mark passes (its `to` signs).
@@ -640,7 +640,7 @@ fn p249(w: &W, n: u32) -> (OLive<Either>, OLive<Reserve>) {
 }
 
 fn ticket249(w: &W, e: &Either, side: i64, lo: i64, hi: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_249(e, side, &exit::Closes::WHOLE).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee, k: 1, u_lo: 0, u_hi: 0 };
     placed(w, note, TICKET, n)
 }
 
@@ -707,7 +707,7 @@ fn replace_and_place_many_in(w: &W) {
     // nine fit a block's 500,000 grams in one placeMany. Each ticket transaction pays every mass the mempool ranks it by
     // (`FeeMode::Priority`): its storage mass at the relay floor's rate.
     let xs: Vec<OLive<Bilateral>> = (0..9).map(|i| pos183(&w, 10 + i, 6_000, 1_400 + i as u32)).collect();
-    let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE }.offer(), v)).collect() };
+    let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (ExitNote { hu: exit::hu_183(&p.s, SIDE_A, &exit::Closes::WHOLE).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE , k: 1, u_lo: 0, u_hi: 0 }.offer(), v)).collect() };
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(1_420), daa: 6_000 };
     let f = coin(&w.a, 1_421);
     let small = tickets(40_000_000);

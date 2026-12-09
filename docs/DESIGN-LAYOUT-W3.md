@@ -1101,3 +1101,156 @@ The genesis's size and storage mass do not move (its outputs hold the scripts' h
   conditional branches of `auditBR_birth` (`br_1`, `br_4`) and `auditIR14_exit::ir14_2_...` take the refusal side; the
   pins of both builds' manifests and libraries are taken again from the merged compile.
 - No node was used: nothing of this was sent to testnet-10 (run W3).
+
+## As built, build L (9 December 2026)
+
+Built at a worktree of `cd124d0`, with no node, in parallel with build BIRTH, then rebased onto BIRTH's `bd0b146`
+(section 9.1: L is the second of the pair). The founder approved this page and its recommendations. Where this section
+and the design above differ, this section is the fact. `docs/PRINCIPLES.md` holds over this section. Marks: **(m)**
+measured.
+
+### What was built
+
+- **The cut in the row (3.1).** Where `said`'s 16..24 is nothing, 91..99 is the cut leg's scale, 100..108 its place k
+  and 108..116 the units u. `KpfStmtAnswerRow` and `KpfBiAnswerRowHoldingFee` apply it at row k: the scale said is the
+  leg's and 0 < u < the leg's size, else row k is WRONG; the second chain is the chain before, the leg's first 85 bytes,
+  `size - u`, the leg's 93..103 and the row's price (a fee leg's tail after it). The row's sums stay those of the whole
+  leg.
+- **No statement shows a leg.** `KpfBiState` and `KpfBiStateBehind` take `form` as `byte[122]`, the terms and the root;
+  `KpfBiAnswerWithdraw` takes the root. P1's and P2's leg forms and chains are gone. Every state script, end answer and
+  apply takes the position after from the last row's second chain.
+- **The notional share.** The state scripts read the piece `w = quoteAt(u, scale, row k's price)` and the position's
+  notional `nt` (the last row's, A's) and hold `w < nt`, `w` 0.2 KAS or more and `w x 10,000 >= nt g`. Both counter
+  margins, and the other side's margin of IR19-2, scale by `(nt - w) / nt` rounded up. Above 2^31 sompi both are first
+  divided by `k = nt / 2^31 + 1` (`nt` down, `nt - w` up, held to no more than `nt`'s), so no product passes 64 bits.
+  The end answers judge the stater's floor on its notional less `w` and its ask scaled the same.
+- **Several legs on the 183 form (3.3).** A part of any leg k is built, of a fee leg too: P1's refusal of both in the
+  model and the tool (`cut_refusal`) is gone. `KpfBiAnswerWithdrawBehind` takes the fixed part of several legs (tag 34)
+  and a count of legs, for LEGS.
+- **The ticket's part (4).** `xn` is 64 bytes (low, high, after, expiry, fee, k, uLo, uHi). `h` is
+  `blake2b(push(fixed) + i9(T) [+ push(sid)] + moving[138..156] + i9(k) + i9(uLo) + i9(uHi))`, so it binds BIRTH's
+  birth. The trigger reads row k's price. A level that fires with units states a part (kind 2) of leg k by them, its
+  amount the ticket's fee; with nothing, or the time, a close (kind 4). `KpfBiState` takes both; `KpfBiStateBehind`
+  takes the part for a side in the position only (a side behind keeps whole-only tickets, decision 9);
+  `KpfBiStateLegsBehind` takes the close only (the part there is LEGS's). The end answers take a kind 2 of a key that is
+  not the side's own as a ticket's part: u above nothing, and on the 249 form the side in the position. Who writes which
+  time is as 4.1 says.
+- **The apply on the 249 form.** `KpfBiApplyWithdrawBehind` is shown the kind (2, or 3 for STEP) and holds the
+  statement's outputs to the flag 3, which only a mark writes. It reads the cut in the row's second chain (`size - u`)
+  and gives the mark back, not applies it, where the cut said is below nothing or not below the size. Given back, the
+  position is the one the statement bound with the time it wrote, at either side, written again as `t0`, the max delay,
+  a dispute period and one, made odd; a stranger wrote none, and none is written.
+- **The model and builders.** `thin.rs` (`Cut`, `row_after_cut`, `row_judged_cut`), `bilateral.rs`, `either.rs`,
+  `exit.rs` (`Closes`, `hu_183` and `hu_249` with the closes, `ExitNote` with k, uLo and uHi, `xn` of 64 bytes) and the
+  three builders follow the layout.
+- **The tool.**
+  - `position withdraw --cut N --leg K` and `position exit --units N --leg K` state a part of leg K (1 by default);
+    `position mark --cut N` one of the leg on the 249 form. The told lines give the least on the notional.
+  - `position exit --stop S --take T --stop-units N --take-units M --leg K` places a ticket whose levels close those
+    units of leg K; "WHAT IT CLOSES" says which. `--execute` of a ticket states a part where the fired level closes
+    units (the fee to the executor), a close otherwise.
+  - The loop's `exits` job executes another key's part ticket at its line; its own-ticket path states the part through
+    the ticket and never closes the whole for a level that closes units. It places tickets again from the folder's
+    levels with their units. The Indexer reads each ticket's closes.
+
+### Departures, and why
+
+1. **A ticket's closes are said in the placement's payload.** `h` binds k, uLo and uHi, but the note's state does not
+   show them, so a stranger's loop could not rebuild `h` to execute the part. The transaction that places tickets
+   carries `kpf ticket 1` and, a ticket, its `h`, k, uLo and uHi (56 bytes), where any closes other than the whole of
+   leg 1; an execution's `xn` shows them again. The tool keeps them in the ticket's file as `"closes": [k, uLo, uHi]`.
+   No script reads the payload: a payload that lies names an `h` that is no note's, and the part is refused.
+2. **The apply's stack is 193, not 190** (m, the compiler's analysis by section 8's method, and at the engine). The code
+   built differs from the trial: the kind is an argument after `moving` in both entries, and the give-back checks both
+   times in one function. It is 37 below the budget. Its bytes are 6,517 (the trial 6,578).
+3. **`KpfBiStateLegsBehind` grew 218 bytes (estimated +80).** Its trigger reads k from `xn` and row k's price, its `h`
+   binds the birth and the closes, and it refuses a ticket that closes units. Its stack did not move.
+4. **A form of 201 bytes is refused before the engine.** The script reads the form's 122 bytes, which must hash to the
+   position's fixed part, and the tool's signer refuses any other length ("`form` expects 122 bytes"). Section 9.2's
+   test asserts that refusal. IR19-1's case is closed by construction, as 3.1 said.
+5. **Parts move pins by a sompi, as 3.1 said.** Review IR16's table pays B 378,947,375 and 426,315,797 (each a sompi
+   less). P1's and P2's edge cases are rewritten on the notional.
+6. **The model judges an end at the stater's time.** The models' end judgment (`wrong_point`, and the verdicts the
+   builders give the row answers) took the cut-blind trace and, for a side's key, the wrong time. They now read the cut
+   (`row_judged_cut`) and judge at the time the statement wrote for its stater (`end_t0`: a side's key's written time,
+   a stranger's t0).
+7. **The statement's transaction is 319 bytes longer** (`KpfBiState` 295, `xn` 24): a late round costs 63,800 sompi
+   more (`bilateral_step2.rs`).
+8. **The comments.** Every `.sil` touched passes `tools/check-sil-comments.py`; the scripts that fail it are 21, not
+   BIRTH's 27 (six of the eight failed it before).
+
+### Scripts (m)
+
+Compiled bytes; the deepest stack by the compiler's own analysis (section 8's method: the entry padded with unused
+`int` arguments until refused, every path; it gives 113, 153, 134, 120, 133, 122, 114 and 185 on the scripts before).
+
+| Script | Bytes before → after | 3.4's estimate (mine) | Stack before → after, of 244 | 3.4's estimate |
+|---|---|---|---|---|
+| `KpfStmtAnswerRow` | 2,694 → 2,955 (+261) | +150 | 113 → 113 | about 118 |
+| `KpfBiAnswerRowHoldingFee` | 2,978 → 3,337 (+359) | +150 | 153 → 159 | about 158 |
+| `KpfBiState` | 3,418 → 3,713 (+295) | +150 | 134 → 138 | about 140 |
+| `KpfBiStateBehind` | 4,276 → 4,420 (+144) | +150 | 120 → 120 | about 126 |
+| `KpfBiStateLegsBehind` | 3,148 → 3,366 (+218) | +80 | 133 → 133 | about 136 |
+| `KpfBiAnswerWithdraw` | 3,094 → 2,946 (−148) | about 0 | 122 → 122 | about 124 |
+| `KpfBiAnswerWithdrawBehind` | 3,281 → 3,159 (−122) | +100 | 114 → 116 | about 118 |
+| `KpfBiApplyWithdrawBehind` (`apply`; `back` 109) | 6,163 → 6,517 (+354) | 6,578 (m) | 185 → 193 | 190 (m) |
+
+Every one is within four times its estimate. The apply's 193 is the deepest of build L; with BIRTH, the library's
+deepest is `KpfBiMergeHoldingFeeBehind`'s 194, 36 below the budget of 230. LEGS's apply (195, m) stays the deepest
+planned.
+
+### Pins, old to new (m)
+
+| What | BIRTH | After L | L alone, over `cd124d0` |
+|---|---|---|---|
+| The default manifest (`KpfStmtAnswerRow`) | `a240b3ef` | `d6c50ffd` | `d6c50ffd` |
+| The 183 manifest | `7a370251` | `21390a97` | `8a897085` |
+| The 249 manifest | `8ff4484b` | `2e913107` | `60b24282` |
+| The live library (55): first 28, all 55 | `9e24af45`, `8f6ea5c4` | `eadea11d`, `50a29e3a` | `bf0dd11a`, `dec2bb94` |
+| Its genesis; its registry | `27f20c86`; `9e5734c0` | `360e7625`; `c5f8e521` | `c78d1a29`; `bab8dff3` |
+| A library written before (119): first 93, all 119 | `09712378`, `b66a712b` | `fdbc4c6f`, `c1254fa2` | `ed2b5017`, `22215f41` |
+| Its genesis; its registry | `a0ef78d5`; `892bcfea` | `ff5a14f9`; `ddd62f6c` | `0892f217`; `5d901dcc` |
+
+All in `either_engine.rs`, each named in its comment. The 171 manifest (`c13cce4d`), the genesis's sizes and storage
+masses (5,834 bytes and 232,706 grams; 11,402 and 465,419 written before) and the least copy (6 KAS) do not move.
+
+Sizes moved in `bilateral_fee.rs`, `bilateral_legs.rs`, `either_engine.rs`, `auditM1`, `auditM2`, `auditM3`,
+`auditIR16`, `auditP2` and `auditIR19`, and the late rounds' fees in `bilateral_step2.rs`. The apply's stack pin is 193
+in `auditIR15`, `auditIR17`, `auditM3`, `auditP2` and `auditIR19`; the end's (`KpfBiAnswerWithdrawBehind`) 116 in
+`auditP2` and `auditIR19`; `KpfBiState`'s 138 in `auditP1` and `auditIR16`. The apply's time argument is its twentieth
+(19) in `auditIR17` and `auditIR19`: the kind is its seventh.
+
+### Tests (section 9.2's list)
+
+- `crates/kpf-protocol/tests/layout_l.rs`, at the engine, each case also run on one world by `sizes_and_stacks_l`:
+  - the cut at row k of two to six legs, each row RIGHT and WRONG at its edges (the scale a unit off, u nothing, u the
+    size, the chain's size a unit off, a cut naming a row not there);
+  - a part of leg 2 of 3, applied, then a close, telescoping against a close alone to the sompi;
+  - no statement shows a leg (the form of 201 bytes refused);
+  - a ticket on leg 2 of two markets fires on row 2's price, not row 1's;
+  - a stop of the whole and a take of 5 units in one note, executed by a stranger, the counterparty and the side's key,
+    each writing its time as 4.1 says; the stranger's applied (the fee and its bond to it, B its margin on the cut
+    notional, 7.35 KAS); a close at the take and a part at the stop refused;
+  - a ticket's part with the other side below its line answered WRONG;
+  - a late stranger's part voided, the ticket standing;
+  - `h` binds the birth (each of its numbers a bit off), k, uLo and uHi: a ticket off in any refused;
+  - on the 249 form, a part given back where the reserve fails, writing no time for a stranger.
+- `crates/kpf-cli/tests/exit_cli.rs::a_ticket_closes_a_part_of_its_leg`: placed with `--take-units 5`, the file's
+  closes read from the payload, executed by a stranger as a part (the fee its amount, no time written), refusals.
+- Turned: P1's and P2's tests (k 1, the notional share and its least, the cut chain in the random books), `auditIR16`,
+  `auditIR19`, `auditX1_exit`, `auditIR14_exit`, `auditIR14_cli`, `exit_cli`, `parts_cli`, `parts_behind_cli`,
+  `auditIR20_one_book` (a part of a fee leg on 183 is built).
+- After the rebase, BIRTH's conditional branches take the refusal side: `auditBR_birth`'s `ExitNote` literal and `hu`
+  calls follow L's fields, and `auditIR14_exit::ir14_2_...`'s check of the binding too. `layout_l`'s `h` case puts
+  BIRTH's birth a bit off (`Bilateral::born`) where it put the prices promised a unit off.
+- **BIRTH's refusal branch, run for the first time, asked one correction.** `auditBR_birth`'s `stop_refused` stated A's
+  stop at `T0` (6,500), but `br_1`'s twins are stamped 7,002, and `KpfBiState` takes no close before the side's own
+  time: "taken on P1" failed for that, not for the birth. It now states at `T0` or at the first grid time at or after
+  both sides' times (7,100 there; 6,500 elsewhere, as before).
+- **The default run** (`cargo test --release --workspace --no-fail-fast`, after the rebase): 162 `test result` lines,
+  1,260 passed, 2 failed, 0 ignored. The two were `auditBR_birth`'s `br_1` and `br_7` (which runs `br_1`), above.
+  `auditBR_birth` run again after the correction: 7 passed, 0 failed, "IR14-2 closed: two births, the ticket's h binds
+  them, P1's ticket refused on P2". With it, **1,262 passed, 0 failed**. No other binary depends on that file.
+  `cargo run --release -q -p kpf-artifacts -- check`: "pinned artifacts match a fresh compile".
+  `python tools/check-words.py`: 0. `python tools/check-sil-comments.py`: 21 scripts with errors.
+- No node was used: nothing of this was sent to testnet-10 (run W3).

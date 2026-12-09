@@ -955,8 +955,9 @@ fn sizes_and_masses() {
     // corrections of review IR19: those three, 4,276, 3,281 and 6,163, and KpfResWithdrawBilateral 2,024. The
     // corrections of review IR20: KpfOrderMatchBehind 4,530, KpfResTakeLeg 3,771 (its order shown in 99 bytes). A
     // position's birth, docs/DESIGN-LAYOUT-W3.md 5: KpfOrderMatchBehind 4,541, KpfBiMergeBehind 2,979,
-    // KpfBiMergeHoldingFeeBehind 3,119.)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_541), ("KpfBiStateBehind", 4_276), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_148), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_979), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_119), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_281), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_163)];
+    // KpfBiMergeHoldingFeeBehind 3,119. Build L, docs/DESIGN-LAYOUT-W3.md: KpfBiStateBehind
+    // 4,420, KpfBiStateLegsBehind 3,366 (3,148 before), KpfBiAnswerWithdrawBehind 3,159, KpfBiApplyWithdrawBehind 6,517.)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_541), ("KpfBiStateBehind", 4_420), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_366), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 2_979), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_119), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_159), ("KpfResSettleBilateral", 2_672), ("KpfBiApplyWithdrawBehind", 6_517)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1131,8 +1132,10 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // KpfResWithdrawBilateral; 8cc31cdb merged with the one book, 7c58355b of IR19 alone) and of review IR20
 // (docs/DESIGN-ONE-BOOK.md, "As built, the corrections of review IR20": KpfOrderMatchBehind and KpfResTakeLeg; bed9728c
 // of IR20 alone), merged. A position's birth (docs/DESIGN-LAYOUT-W3.md 5, build BIRTH: KpfOrderMatchBehind,
-// KpfBiMergeBehind and KpfBiMergeHoldingFeeBehind): it was b6626945.)
-const EITHER_MANIFEST: &str = "8ff4484b32c6605e7cc1c0780112a32a4a371d0178befd43c73217f7fc4096f7";
+// KpfBiMergeBehind and KpfBiMergeHoldingFeeBehind): it was b6626945. Build L, the statement layout
+// (docs/DESIGN-LAYOUT-W3.md, "As built, build L": KpfBiStateBehind, KpfBiStateLegsBehind, KpfBiAnswerWithdrawBehind,
+// KpfBiApplyWithdrawBehind): it was 8ff4484b.)
+const EITHER_MANIFEST: &str = "2e913107e946e6dc280db2bb0b819d922cd450d82eb19192e1827515c669120b";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1151,13 +1154,15 @@ const EITHER_MANIFEST: &str = "8ff4484b32c6605e7cc1c0780112a32a4a371d0178befd43c
 // (a1d71d78; b76a43b6 of IR19, 8d3d0bfb of IR20), all 119 (51c8bf9d; 4b5b0082, 576a1a32), the genesis (c181b0ba;
 // d572072b, cdf2207c) and the registry (5eefe808; 24704b5e, b0b6c086); size and storage mass do not. A position's
 // birth (build BIRTH: the two matches, the four merges, the two nets) moves the first 93 (b86dc19e), all 119
-// (735fb354), the genesis (9505198e) and the registry (686dfe46); size and storage mass do not.)
-const LIB_94: &str = "09712378c1cd46d9020bd8d5d383c8aa34732beb33570495e3cdf4006cbed52b";
-const LIB_124: &str = "b66a712be3831716e393807b9d0dd13f42641db4fd41518e542c4c16e3684023";
-const LIB_GENESIS_BEFORE: &str = "a0ef78d5d7342f6759a6cf6fb0fb6c0da871371b367a804ffb6b73890c013546";
+// (735fb354), the genesis (9505198e) and the registry (686dfe46); size and storage mass do not. Build L, the
+// statement layout (docs/DESIGN-LAYOUT-W3.md, "As built, build L": eight scripts), moves the first 93 (09712378), all
+// 119 (b66a712b), the genesis (a0ef78d5) and the registry (892bcfea); size and storage mass do not.)
+const LIB_94: &str = "fdbc4c6fdc2cddd906fd2b7a25276f394e7f74b93118e13cf0df72535865f9bc";
+const LIB_124: &str = "c1254fa297b322ddeeeaf86271394d613a9f98a19b5d7a2bf15285273db5621b";
+const LIB_GENESIS_BEFORE: &str = "ff5a14f92c596ad618eaf6ec27ceded283b7be65655e502664fe1be66fa51842";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "892bcfeab97bb4ee25093beb568e8514c511d010f64ad7b57f091ca9efe48d39";
+const REGISTRY_GENESIS_BEFORE: &str = "ddd62f6cdb47291f5daa0ca9c93ad51c86e5718eb438d00cc0ab83454e74d5a9";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1177,13 +1182,15 @@ const REGISTRY_GENESIS_BEFORE: &str = "892bcfeab97bb4ee25093beb568e8514c511d010f
 // 3c8a6bd6), the genesis (28e299f3; 99e42d5b, 593e36de) and the registry (f8e6ee79; bdcfac99, 122e67e6); size and
 // storage mass, at 11 KAS and at 6 KAS, do not. A position's birth (build BIRTH) moves the first 28 (1439d972), all 55
 // (26618ea4), the genesis (f80daec7) and the registry (ee9f56ac); size and storage mass, at 11 KAS and at 6 KAS, do
-// not.)
-const LIB_29: &str = "9e24af4508d3756ed8486e75cd1181876580ff0cc86953dbf3b63c91f86902b0";
-const LIB_60: &str = "8f6ea5c48baa9b0119e5f34d3c33d5445c61fce9c6f45564332a6c4d3e27e8f3";
-const LIB_GENESIS: &str = "27f20c86ffbbb7dc9da15c3b87ff12281daa833a1b084f28a55f3014e8119819";
+// not. Build L, the statement layout (docs/DESIGN-LAYOUT-W3.md, "As built, build L": eight scripts), moves the first
+// 28 (9e24af45), all 55 (8f6ea5c4), the genesis (27f20c86) and the registry (9e5734c0); size and storage mass, at 11 KAS
+// and at 6 KAS, do not.)
+const LIB_29: &str = "eadea11d79423992f64e6bc04e21c897589a177c3fe64fa214a87256f1dc2470";
+const LIB_60: &str = "50a29e3a1054d0a0c8dff9dba8cd316d46fc89c59a29fd0fd7db1906f1204b84";
+const LIB_GENESIS: &str = "360e76252110d74578a20dd47da90de61ab41ed103c5f964bfa1d4acc0b3b147";
 const LIB_GENESIS_SIZE: u64 = 5_834;
 const LIB_GENESIS_STORAGE: u64 = 232_706;
-const REGISTRY_GENESIS: &str = "9e5734c0d1ae8bdeccc71ea0c43b4d9c296d5358973ebd9b80d8875b360c6e75";
+const REGISTRY_GENESIS: &str = "c5f8e521ede671ec3452b00760896afdb2bc31b81b4590a41bf91d0c0641a225";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
 
@@ -1192,8 +1199,9 @@ const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
 // manifest is the second line here. With P_PRICE, KpfStmtDisputePoint moves the default manifest: it was 40f188d6. With
 // the live t0 fix, KpfStmtState: it was 11a84c86. With the corrections of review IR13, the three library scripts that read
 // an epoch table: it was c0a8f498 (IR13 alone: 378fff29). With the exit's rebuild (docs/DESIGN-EXIT-ONE.md, "As built"),
-// KpfStmtVoid, which voids a late statement of a key of neither side on 183 bytes too: it was 26004ef0.)
-const DEFAULT_MANIFEST: &str = "a240b3ef53a78928a08db809d1a3b1c3c2b27ca5192c7f3e887a61afbe7c37b6";
+// KpfStmtVoid, which voids a late statement of a key of neither side on 183 bytes too: it was 26004ef0. With build L
+// (docs/DESIGN-LAYOUT-W3.md, "As built, build L"), KpfStmtAnswerRow, which applies the cut at row k: it was a240b3ef.)
+const DEFAULT_MANIFEST: &str = "d6c50ffd8bffdaef3dab1a94dee83c74a746977d96149464c98d3eb8b6fbb5ec";
 const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e8d16fc3f5e95488";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
@@ -1205,8 +1213,10 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // of review IR19 (KpfBiState and KpfBiAnswerWithdraw; ce4296bb merged with the one book, 322db3ea of IR19 alone) and of
 // review IR20 (KpfOrderPlace, KpfOrderCancel and KpfOrderMatch; 2c48d6f2 of IR20 alone), merged: it was e787a2b8.
 // A position's birth (docs/DESIGN-LAYOUT-W3.md 5, build BIRTH: KpfOrderMatch, KpfBiMerge, KpfBiNet,
-// KpfBiMergeHoldingFee and KpfBiNetHoldingFee): it was 37d4a1a9.)
-const BILATERAL_MANIFEST: &str = "7a370251971dc3dee835d524b37eea5e047807e37a566267f58bc4f715ee0269";
+// KpfBiMergeHoldingFee and KpfBiNetHoldingFee): it was 37d4a1a9. Build L, the statement layout
+// (docs/DESIGN-LAYOUT-W3.md, "As built, build L": KpfBiState, KpfBiAnswerWithdraw and KpfBiAnswerRowHoldingFee): it
+// was 7a370251.)
+const BILATERAL_MANIFEST: &str = "21390a97b8c1ee1958ee708fc35891f33def9b9c59c661853f533523e8529d17";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

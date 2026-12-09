@@ -70,13 +70,16 @@ const BUDGET: usize = 230;
 /// The four scripts' bytes after parts on this form (P2) and the part's payment and least (review IR19-2, IR19-3: the
 /// first three 3,994, 3,139 and 6,115 before them), and the deepest stack each asked over this file's runs (the
 /// statement's 118 and the end's 113 before them; the apply's and the companion's unchanged).
-const STATE_LEN: usize = 4_276;
-const ANSWER_LEN: usize = 3_281;
-const APPLY_LEN: usize = 6_163;
+// (Since build L, docs/DESIGN-LAYOUT-W3.md: they were 4,276, 3,281 and 6,163.)
+const STATE_LEN: usize = 4_420;
+const ANSWER_LEN: usize = 3_159;
+const APPLY_LEN: usize = 6_517;
 const SETTLE_LEN: usize = 2_672;
 const STATE_STACK: usize = 120;
-const ANSWER_STACK: usize = 114;
-const APPLY_STACK: usize = 185;
+// (116 since build L, docs/DESIGN-LAYOUT-W3.md: the end takes the root and the fixed part of several legs; it was 114.)
+const ANSWER_STACK: usize = 116;
+// (193 since build L (docs/DESIGN-LAYOUT-W3.md: the kind as an argument, the cut read in the row's second chain, the give-back's time at either side; 185 before).)
+const APPLY_STACK: usize = 193;
 const SETTLE_STACK: usize = 153;
 
 fn kp(seed: u8) -> Keypair {
@@ -538,7 +541,13 @@ fn disputed(w: &W, s: &Stated, by: &Keypair, point: i64) -> OLive<Pointed> {
 fn forged(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, amount: i64, u: i64, rows: Vec<Row>, t0: i64, show: bool) -> (OBuilt, Stated) {
     let p = &pos.s;
     let held = pos.value as i64;
-    let tk = PosWithdraw::of_cut(side, amount, rows, u);
+    // (The cut written in the row's second chain, docs/DESIGN-LAYOUT-W3.md 3.1: of the one leg, k 1.)
+    let c = (u != 0).then(|| p.x.cut_k(1, u));
+    let mut rows = rows;
+    if let (Some(c), Some(r0)) = (c, rows.first().copied()) {
+        rows[0].h = p.x.trace_cut_at(&[r0.a], t0, Some(c))[0].h;
+    }
+    let tk = PosWithdraw::of_cut(side, amount, rows, c);
     let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
     let (_, q) = p.mark_parties(side).expect("a mark's parties");
     let m = on.mark_next_cut(side, amount, u, &tk.rows, held).unwrap_or(Marked { next: on.clone(), value: held, behind: q, gain: 0, amount, cut: u, paid: 0 });
@@ -903,7 +912,8 @@ fn the_cuts_edges() {
         assert_eq!(af.pos.s.x.legs[0].size, n - u);
         assert_eq!(af.r(SIDE_B).s.rows[0].gross, n - u);
         floors_kept(&af.r(SIDE_B).s);
-        assert_eq!(af.pos.s.x.b_counter_margin, cut_scaled(pos.s.x.b_counter_margin, n, u), "scaled up");
+        let (wu, nt) = part_notional(&s.tk.rows, &pos.s.x.cut_k(1, u)).expect("the notionals");
+        assert_eq!(af.pos.s.x.b_counter_margin, cut_scaled(pos.s.x.b_counter_margin, nt, wu), "scaled up to the notional that stays");
     }
     let r0 = open(&w, &w.b, 100 * KAS);
     let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
@@ -911,7 +921,7 @@ fn the_cuts_edges() {
     // position holds), refused by `KpfBiStateBehind` for the least alone, the least itself taken.
     for u in [least - 1, 1] {
         let e = pos.s.parted_by(SIDE_A, 0, u, x, T0, pos.value as i64, Some(&r.r.s)).expect_err("below the least");
-        assert!(e.to_string().contains("IR19-3"), "{u}: {e}");
+        assert!(e.to_string().contains("at least"), "{u}: {e}");
         let rows = pos.s.x.trace_without_at(&[x], 0, T0);
         let (b, _) = forged(&w, &pos, &[&r.r], SIDE_A, 0, u, rows, T0, true);
         refused(&format!("KpfBiStateBehind of a cut of {u} of {n}, below the least"), &b, &w.keys);
@@ -929,10 +939,11 @@ fn the_cuts_edges() {
     let (b, s) = forged(&w, &pos, &[&r.r], SIDE_A, 0, 4 * SC, rows, T0, true);
     ok("a part as the builder writes it (R shown: it asks R 20, beyond what the position holds)", &b, &w.keys);
     // (The form is the statement's eleventh argument: the terms and the leg, here the terms and the root.)
-    let root_form = [s.on.x.terms(), s.on.x.legs_root().to_vec()].concat();
-    refused("a part whose form shows the root, not the leg", &with_arg(&b, 1, 10, bv(&root_form)), &w.keys);
+    let leg_form = [s.on.x.terms(), s.on.x.leg_bytes_at(0)].concat();
+    let e = with_arg(&b, 1, 10, bv(&leg_form)).sign(&w.keys).err().expect("a part whose form shows the leg, not the root (docs/DESIGN-LAYOUT-W3.md, 3.1: no statement shows a leg): refused");
+    assert!(e.to_string().contains("`form` expects 122 bytes"), "refused at signing, the form typed the terms and the root: {e}");
     // A part's statement read as a mark (no cut said): its outputs are a part's, not a mark's.
-    let b2 = eb::state_behind_shown(&w.lib, &pos, &w.script("KpfBiStateBehind"), &s.st.s, &PosWithdraw::of_cut(SIDE_A, 0, s.tk.rows.clone(), 0).said(), s.m.behind, 20 * KAS, Some(&r.r), w.payer(&w.a, &coin(&w.a, w.k()))).expect("built");
+    let b2 = eb::state_behind_shown(&w.lib, &pos, &w.script("KpfBiStateBehind"), &s.st.s, &PosWithdraw::of_cut(SIDE_A, 0, s.tk.rows.clone(), None).said(), s.m.behind, 20 * KAS, Some(&r.r), w.payer(&w.a, &coin(&w.a, w.k()))).expect("built");
     refused("a mark whose said cuts nothing, its outputs a part's", &b2, &w.keys);
     // Ask scaling: 7 KAS of 10 units, 3 cut: 4.9 exactly; above 2^31 units the split's rounding (P1's rule).
     assert_eq!(cut_scaled(7 * KAS, n, 3 * SC), 49 * KAS / 10);
@@ -1155,6 +1166,11 @@ fn random_books_keep_their_floors() {
         let next_leg = match &fee {
             Some(f) => fee_leg_bytes(&XLeg { entry: e2, ..l }, Some(&f.paid_to(&l, t0).1)),
             None => kpf_protocol::thin::leg_bytes(&XLeg { entry: e2, ..l }),
+        };
+        // (The part's row carries the cut in its second chain since build L, docs/DESIGN-LAYOUT-W3.md 3.1.)
+        let next_leg = match &fee {
+            Some(f) => fee_leg_bytes(&XLeg { entry: e2, size: size - u, ..l }, Some(&f.paid_to(&l, t0).1)),
+            None => kpf_protocol::thin::leg_bytes(&XLeg { entry: e2, size: size - u, ..l }),
         };
         let h = blake2b(&[&[0u8; 32][..], &next_leg].concat());
         let (r, wr) = (rs[(qr - 1) as usize], rs[(qw - 1) as usize]);

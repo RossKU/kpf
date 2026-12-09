@@ -1131,7 +1131,8 @@ fn part_cut(a: &Args, p: &Either) -> R<i64> {
 fn part_told_behind(p: &Either, side: i64, u: i64, amount: i64, most: i64, x: i64, t0: i64, held: i64, rs: &[(&Reserve, &Reserve)]) {
     let l = &p.x.legs[0];
     let units = |v: i64| fmt_units(v as i128, l.scale as i128);
-    let rows = p.x.trace_without_at(&[x], 0, t0);
+    // (The cut written in the row, docs/DESIGN-LAYOUT-W3.md 3.1.)
+    let rows = p.x.trace_cut_at(&[x], t0, (u != 0).then(|| p.x.cut_k(1, u)));
     let Some(row) = rows.first() else { return };
     println!("A PART (docs/DESIGN-PORTS-LIVE.md 3.3, \"As built, parts on the 249 form (P2)\"): side {} cuts the leg by {} of its {} units at {} KAS; {} units stay, entered again at that price. The whole leg's gain to it is settled where each side keeps its margin, as a mark settles it (A's gain {} KAS); the cut units leave every reserve behind at the new entry and move no coin of their own", side_word(side), units(u), units(l.size), fmt_kas(x as i128), units(l.size - u), fmt_kas(row.gain as i128));
     if p.behind(side) {
@@ -1139,7 +1140,8 @@ fn part_told_behind(p: &Either, side: i64, u: i64, amount: i64, most: i64, x: i6
     } else {
         println!("side {} takes out {} (the most with this cut: {} KAS); its floor on what stays: {} KAS (the maintenance and the tolerance of what stays at the price, or the counter margin side {} asked of it scaled to what stays, where that is more)", side_word(side), if amount == 0 { "nothing".to_string() } else { format!("{} KAS", fmt_kas(amount as i128)) }, fmt_kas(most as i128), fmt_kas(p.mark_floor(side, row, u) as i128), side_word(3 - side));
     }
-    let (ca, cb) = p.x.cut_asks(u);
+    let cut_rows = p.x.trace_cut_at(&[x], t0, Some(p.x.cut_k(1, u)));
+    let (ca, cb) = kpf_protocol::bilateral::part_notional(&cut_rows, &p.x.cut_k(1, u)).map(|(w, nt)| p.x.cut_asks(nt, w)).unwrap_or((p.x.a_counter_margin, p.x.b_counter_margin));
     println!("the counter margins scale to what stays, rounded up: A's ask (B keeps) {} to {} KAS, B's ask (A keeps) {} to {} KAS", fmt_kas(p.x.a_counter_margin as i128), fmt_kas(ca as i128), fmt_kas(p.x.b_counter_margin as i128), fmt_kas(cb as i128));
     let ri = |r: &Reserve| r.rows.iter().take(kpf_protocol::reserve::RESERVE_ROWS).position(|z| z.head() == kpf_protocol::reserve::RowHead::of(l)).unwrap_or(0);
     for (before, after) in rs {
@@ -1156,7 +1158,7 @@ fn part_told_behind(p: &Either, side: i64, u: i64, amount: i64, most: i64, x: i6
             println!("THE OTHER SIDE'S MARGIN (review IR19-2): side {}'s margin scales with the leg as the counter margins do: {} KAS stay{} (its margin a unit kept; below 0.1 KAS it stays), so a false close of side {}'s stakes {} KAS against what stays, as before the part; side {} states nothing for it", side_word(other), fmt_kas(m.next.margin_of(other) as i128), if m.paid > 0 { format!(" and {} KAS are paid to its key when the part is applied", fmt_kas(m.paid as i128)) } else { String::new() }, side_word(side), fmt_kas(bond as i128), side_word(other));
         }
     }
-    println!("THE LEAST A PART CUTS (review IR19-3): the tolerance's share of the leg ({} units) and a piece worth 0.2 KAS at the price", units((l.size as i128 * p.x.t.g_bps as i128 + 9_999).div_euclid(10_000) as i64));
+    println!("THE LEAST A PART CUTS (docs/DESIGN-LAYOUT-W3.md, 3.1): the tolerance's share of the position's notional at the price ({} KAS) and a piece worth 0.2 KAS at the price", fmt_kas((row.wa as i128 * p.x.t.g_bps as i128 + 9_999).div_euclid(10_000)));
 }
 
 /// `position mark` (a side behind its reserve, which takes nothing out) and `position withdraw` of this form (a side in
@@ -1250,7 +1252,7 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
     if r.sid != p.sid_of(back) {
         return Err("REFUSED: --reserve is not the reserve behind the side behind".into());
     }
-    let rows = p.x.trace_without_at(&[x], 0, t0);
+    let rows = p.x.trace_cut_at(&[x], t0, (cut != 0).then(|| p.x.cut_k(1, cut)));
     let row = rows.first().ok_or("a row")?;
     let ri = r.rows.iter().take(kpf_protocol::reserve::RESERVE_ROWS).position(|w| w.head() == kpf_protocol::reserve::RowHead::of(&p.x.legs[0])).ok_or("the reserve has no row of the leg's market: it is not the reserve that took it")?;
     let after = match mark_test_cut(&r, back, &p.x.legs[0], p.x.fee_of(0).as_ref(), t0, ri, x, row.gain, &row.h, cut) {
@@ -1420,7 +1422,7 @@ fn mark_both_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
     let [ra, rb] = reserves_both(a, a.need("position")?, p, node, net)?;
     let l = p.x.legs[0];
     let f = p.x.fee_of(0);
-    let rows = p.x.trace_without_at(&[x], 0, t0);
+    let rows = p.x.trace_cut_at(&[x], t0, (cut != 0).then(|| p.x.cut_k(1, cut)));
     let row = *rows.first().ok_or("a row")?;
     let (_, ga) = kpf_protocol::either::mark_gain(&l, f.as_ref(), t0, x);
     let mine = if side == SIDE_A { ga } else { -ga };
@@ -2283,7 +2285,11 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     // (Review IR5-3 of an exit: the note's reserve, not the stater's own, asked beyond the position's own bound and what
     // it holds, is shown, so that the bond counts no more than that reserve holds.)
     let base = p.x.a_margin.min(p.x.b_margin).max(p.x.counter_margin_of(side));
-    let shows = p.end_note(KIND_POSITION_CLOSE, side, &xs, t0, held).ok().filter(|n| p.x.key_of(n.side) != Some(fk) && n.asked > base && n.asked > held).map(|n| n.side);
+    // (A level that closes units: the part of the side's leg through the ticket, docs/DESIGN-LAYOUT-W3.md 4; its reserve
+    // shown where the gain it asks is beyond what the position holds, as a mark's.)
+    let ak = xs.get((note.s.k - 1).max(0) as usize).copied().unwrap_or(0);
+    let units = note.s.fired_units(ak, t0, p.x.t.g_bps).ok_or_else(|| format!("REFUSED: the ticket's trigger does not hold at {} KAS (leg {}'s price) and DAA {t0}", fmt_kas(ak as i128), note.s.k))?;
+    let shows = if units != 0 { p.mark_shows(side, ak, t0, held) } else { p.end_note(KIND_POSITION_CLOSE, side, &xs, t0, held).ok().filter(|n| p.x.key_of(n.side) != Some(fk) && n.asked > base && n.asked > held).map(|n| n.side) };
     let mut shown_file = a.get("reserve").map(String::from);
     if shown_file.is_none() {
         if let Some(ns) = shows {
@@ -2297,6 +2303,19 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     };
     let pos = g.live(p.clone());
     let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
+    if units != 0 {
+        let (b, st, tk, _) = eb::exit_part_behind(&g.lib, &pos, note, &s, side, units, ak, t0, fk, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+        println!("a part of side {} through its ticket at {} KAS, leg 1 cut by {} base units; the ticket's fee {} KAS is the part's amount, paid to you with your bond at the apply; the rest of the gain stays in the side's margin; its bond {} KAS; the ticket is written again as it was, and the part ends it once applied", if side == SIDE_A { "A" } else { "B" }, fmt_kas(ak as i128), units, fmt_kas(note.s.fee as i128), fmt_kas(st.bond as i128));
+        let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+        let on = p.bound_by(KIND_POSITION_WITHDRAW, side, t0, &fk);
+        let mut made = vec![Made::Statement(0, st, tk.said(), on, NO_NOTE)];
+        if let Some((_, r, seed)) = shown {
+            let at = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())).ok_or("the reserve again")?;
+            made.push(Made::Reserve(at, r, seed));
+        }
+        let nat = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &note.s.hash())).ok_or("the ticket again")?;
+        return done(a, "position exit --execute (a ticket's part)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, p.named("KpfBiStateBehind")), Made2::Obj(nat, BilateralObj::Offer(note.s.offer()), None)]).map(|_| ());
+    }
     let (b, st, tk, en) = eb::exit_behind(&g.lib, &pos, note, &s, side, &xs, t0, fk, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
     let who = if p.x.key_of(side) == Some(fk) { "your own key: it writes your side's time" } else if p.x.key_of(3 - side) == Some(fk) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
     println!("an exit of side {} at {} KAS through its ticket, stated by {} ({who}); the note asks {} KAS; its bond {} KAS, back at the apply; the ticket's fee {} KAS, out of the side's own share, paid to you when the close is applied, and on no other end; the ticket is written again as it was", if side == SIDE_A { "A" } else { "B" }, fmt_kas(xs[0] as i128), kpf_protocol::network::p2pk_address(&fk, net), fmt_kas(en.note.asked as i128), fmt_kas(st.bond as i128), fmt_kas(note.s.fee as i128));

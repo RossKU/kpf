@@ -748,6 +748,12 @@ pub(crate) fn write_bilateral(tx: &Transaction, made: &[Made2], lib: &[u8; 32], 
                 if let BilateralObj::Either(x) = o {
                     crate::either_cmds::file_fields(x, &mut v);
                 }
+                // (A ticket: how it closes, from the transaction that wrote it, docs/DESIGN-LAYOUT-W3.md 4.)
+                if let BilateralObj::Offer(n) = o {
+                    if let Some(c) = kpf_protocol::exit::is_exit_to(&n.to).then(|| crate::exit_cmds::closes_in_tx(tx, &n.h)).flatten().filter(|c| *c != kpf_protocol::exit::Closes::WHOLE) {
+                        v["closes"] = serde_json::json!([c.k, c.u_lo, c.u_hi]);
+                    }
+                }
                 (*i, o.kind().replace(' ', "-"), v)
             }
             Made2::Script(i, n) => {
@@ -1987,9 +1993,9 @@ fn show_stated(on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: Option<
     let stater = stater_of(st.kind, tk.side);
     println!("{} on side {}, stated by side {} at the price {} KAS of DAA {}; bond {} KAS", kind_word(st.kind), side_word(tk.side), side_word(stater), tk.rows.last().map(|r| fmt_kas(r.a as i128)).unwrap_or_default(), st.t0, fmt_kas(st.bond as i128));
     println!("side {}'s cooldown is written into the position it binds: it states nothing of a time before DAA {}, whatever becomes of this statement (docs/DESIGN-BILATERAL-STEP2.md 10, U2)", side_word(stater), on.time_of(stater).unwrap_or(0));
-    if st.kind == KIND_POSITION_WITHDRAW && tk.cut() != 0 {
-        if let Some(l) = on.legs.first() {
-            println!("a part: the leg is cut by {} of its {} units, {} stay (docs/DESIGN-PORTS-LIVE.md 3.3)", fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_units((l.size - tk.cut()) as i128, l.scale as i128));
+    if let Some(c) = tk.cut_of().filter(|_| st.kind == KIND_POSITION_WITHDRAW) {
+        if let Some(l) = usize::try_from(c.k - 1).ok().and_then(|i| on.legs.get(i)) {
+            println!("a part: {} is cut by {} of its {} units, {} stay (docs/DESIGN-LAYOUT-W3.md 3.1)", if on.legs.len() == 1 { "the leg".to_string() } else { format!("leg {}", c.k) }, fmt_units(c.u as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_units((l.size - c.u) as i128, l.scale as i128));
         }
     }
     for (i, o) in st.outs.list().iter().enumerate() {
@@ -2004,9 +2010,9 @@ fn show_stated(on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: Option<
     }
 }
 
-/// The units `--cut` says of a part (docs/DESIGN-PORTS-LIVE.md, 3.3), 0 where it is not said: of `position withdraw` alone,
-/// of the position's one leg (with no holding fee), 1 to n - 1 of its n units, read as `--units` of an order (decimal units
-/// of the market's scale, or base units with the suffix `s`).
+/// The units `--cut` says of a part (docs/DESIGN-LAYOUT-W3.md, 3.1), 0 where it is not said: of `position withdraw` alone,
+/// of leg `--leg K` (1 by default), with a holding fee or without, 1 to n - 1 of its n units, read as `--units` of an
+/// order (decimal units of the market's scale, or base units with the suffix `s`).
 pub(crate) fn part_units(a: &Args, kind: i64, x: &Bilateral) -> R<i64> {
     if !a.has("cut") {
         return Ok(0);
@@ -2014,11 +2020,9 @@ pub(crate) fn part_units(a: &Args, kind: i64, x: &Bilateral) -> R<i64> {
     if kind != KIND_POSITION_WITHDRAW {
         return Err("--cut is of `position withdraw` (a part: `position exit --units N`)".into());
     }
-    let Some(l) = x.legs.first() else { return Err("the position has no leg".into()) };
+    let k = crate::exit_cmds::leg_of(a, x)?;
+    let l = &x.legs[(k - 1) as usize];
     let u = parse_amount(a.need("cut")?, l.scale).map_err(|m| format!("--cut: {m}"))?;
-    if x.legs.len() != 1 || x.has_fee() {
-        return Err(format!("REFUSED: a part cuts the one leg of a position of one leg with no holding fee (docs/DESIGN-PORTS-LIVE.md, 3.3); this one has {} leg(s){}: close it whole (`position exit --now`), or net its legs first. Nothing is sent", x.legs.len(), if x.has_fee() { " with a holding fee" } else { "" }));
-    }
     if u >= l.size {
         return Err(format!("REFUSED: a cut of all the leg's {} units is a close: `position exit --now`. Nothing is sent", fmt_units(l.size as i128, l.scale as i128)));
     }
@@ -2041,15 +2045,17 @@ pub(crate) fn tickets_ended(side: i64, part: bool) -> String {
 
 /// What a part tells before it is signed (docs/DESIGN-PORTS-LIVE.md, 3.3): the units cut and kept, what is taken out and
 /// the most, the floor on what stays, the counter margins scaled, the tickets it ends.
-fn part_told(x: &Bilateral, side: i64, u: i64, amount: i64, max: i64, prices: &[i64], t0: i64) {
-    let l = &x.legs[0];
-    let after = x.trace_at(prices, t0).last().and_then(|_| x.bound(KIND_POSITION_WITHDRAW, side, t0).took_cut_at(side, amount, u, &x.trace_at(prices, t0), t0));
+#[allow(clippy::too_many_arguments)]
+fn part_told(x: &Bilateral, side: i64, k: i64, u: i64, amount: i64, max: i64, prices: &[i64], t0: i64) {
+    let l = &x.legs[(k - 1) as usize];
+    let cut = Some(x.cut_k(k, u));
+    let rows = x.trace_cut_at(prices, t0, cut);
+    let after = x.bound(KIND_POSITION_WITHDRAW, side, t0).took_part_at(side, amount, cut, &rows, t0);
     let units = |v: i64| fmt_units(v as i128, l.scale as i128);
-    let rows = x.trace_at(prices, t0);
-    let floor = rows.last().map(|r| x.floor_cut(side, r, u)).unwrap_or(0);
-    let (ca, cb) = x.cut_asks(u);
-    let paid = x.bound(KIND_POSITION_WITHDRAW, side, t0).part_pays(side, amount, u, &rows);
-    println!("A PART (docs/DESIGN-PORTS-LIVE.md 3.3): side {} cuts the leg by {} of its {} units at {} KAS; {} units stay, entered again at that price, and each side's gain to it is settled in its margin. The cut units leave at the new entry: they move no coin of their own", side_word(side), units(u), units(l.size), fmt_kas(prices[0] as i128), units(l.size - u));
+    let floor = x.floor_part(side, &rows, cut);
+    let (ca, cb) = cut.and_then(|c| kpf_protocol::bilateral::part_notional(&rows, &c)).map(|(w, nt)| x.cut_asks(nt, w)).unwrap_or((x.a_counter_margin, x.b_counter_margin));
+    let paid = x.bound(KIND_POSITION_WITHDRAW, side, t0).part_pays_cut(side, amount, cut, &rows);
+    println!("A PART (docs/DESIGN-LAYOUT-W3.md 3.1): side {} cuts leg {k} by {} of its {} units at {} KAS; {} units stay, entered again at that price, every leg entered again at its price, and each side's gain to it is settled in its margin. The cut units leave at the new entry: they move no coin of their own", side_word(side), units(u), units(l.size), fmt_kas(prices[(k - 1) as usize] as i128), units(l.size - u));
     println!("side {} takes out {} (the most with this cut: {} KAS); its floor on what stays: {} KAS (the maintenance and the tolerance of what stays at the price, or the counter margin side {} asked of it scaled to what stays, where that is more)", side_word(side), if amount == 0 && paid == 0 { "nothing: the position is the statement's one entry".to_string() } else if amount == 0 { "nothing".to_string() } else { format!("{} KAS", fmt_kas(amount as i128)) }, fmt_kas(max as i128), fmt_kas(floor as i128), side_word(3 - side));
     println!("the counter margins scale to what stays, rounded up: A's ask (B keeps) {} to {} KAS, B's ask (A keeps) {} to {} KAS", fmt_kas(x.a_counter_margin as i128), fmt_kas(ca as i128), fmt_kas(x.b_counter_margin as i128), fmt_kas(cb as i128));
     println!("{}", tickets_ended(side, true));
@@ -2057,19 +2063,20 @@ fn part_told(x: &Bilateral, side: i64, u: i64, amount: i64, max: i64, prices: &[
         let other = 3 - side;
         println!("THE OTHER SIDE'S MARGIN (review IR19-2): side {}'s margin scales with the leg as the counter margins do: {} KAS stay{} (its margin a unit kept; below 0.1 KAS it stays), so a false close of side {}'s stakes {} KAS against what stays, as before the part; side {} states nothing for it", side_word(other), fmt_kas(y.margin_of(other) as i128), if paid > 0 { format!(" and {} KAS are paid to its key when the part is applied", fmt_kas(paid as i128)) } else { String::new() }, side_word(side), fmt_kas(y.bond_of(side) as i128), side_word(other));
     }
-    println!("THE LEAST A PART CUTS (review IR19-3): the tolerance's share of the leg ({} units) and a piece worth 0.2 KAS at the price", units((l.size as i128 * x.t.g_bps as i128 + 9_999).div_euclid(10_000) as i64));
+    println!("THE LEAST A PART CUTS (docs/DESIGN-LAYOUT-W3.md, 3.1): the tolerance's share of the position's notional at the prices ({} KAS) and a piece worth 0.2 KAS at its price", fmt_kas(rows.last().map(|r| (r.wa as i128 * x.t.g_bps as i128 + 9_999).div_euclid(10_000)).unwrap_or(0)));
 }
 
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
 /// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "leave", "cut", "price", "t0", "script", "force", "no-wait"])?;
+    let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "price", "t0", "script", "force", "no-wait"])?;
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     one_market_log(a, &x)?;
     let side = side_of(a.need("side")?)?;
     // (A part, docs/DESIGN-PORTS-LIVE.md 3.3: `--cut UNITS` of the position's one leg, 1 to n - 1, as `--units` of an order.)
     let cut = part_units(a, kind, &x)?;
+    let k = if cut != 0 { crate::exit_cmds::leg_of(a, &x)? } else { 1 };
     let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
     // (The feed's reading a typed price is held to: of the statement's grid time, where its time is the feed's; of
     // the last reading, where `--t0` is said.)
@@ -2110,7 +2117,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     }
     let (b, st, tk) = match kind {
         KIND_POSITION_WITHDRAW if cut != 0 => {
-            let max = x.take_max_cut_at(side, &prices, t0, cut);
+            let max = x.take_max_part_at(side, &prices, t0, Some(x.cut_k(k, cut)));
             let mut amount = if a.has("amount") { price(a, "amount")? } else { (max - if a.has("leave") { price(a, "leave")? } else { 0 }).max(0) };
             // (Review IR16-5: what the tool would take out of itself, all above the floor on what stays or that less
             // --leave, below the least payment: a part takes nothing out then.)
@@ -2118,11 +2125,11 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
                 println!("side {} takes out nothing: what it would take out, {} KAS, is below the least payment (0.1 KAS), and a part may take nothing out (review IR16-5)", side_word(side), fmt_kas(amount as i128));
                 amount = 0;
             }
-            part_told(&x, side, cut, amount, max, &prices, t0);
+            part_told(&x, side, k, cut, amount, max, &prices, t0);
             if amount > max {
                 return Err(format!("REFUSED: side {} takes out at most {} KAS with this cut at {} KAS (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(max as i128), fmt_kas(p as i128), fmt_kas(amount as i128)));
             }
-            tb::bilateral_part(&l.lib, &pos, &script, side, amount, cut, &prices, t0, pay).map_err(e)?
+            tb::bilateral_part_k(&l.lib, &pos, &script, side, amount, k, cut, &prices, t0, pay).map_err(e)?
         }
         KIND_POSITION_WITHDRAW => {
             let max = x.take_max_at(side, &prices, t0);

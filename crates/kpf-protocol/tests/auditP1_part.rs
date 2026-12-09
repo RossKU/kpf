@@ -211,6 +211,19 @@ fn pos_m(w: &W, units: i64, margin: i64, n: u32) -> OLive<Bilateral> {
     OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(n), daa: 6_000 }
 }
 
+/// What a part of `u` units of the first leg says, its trace cut at row 1 (docs/DESIGN-LAYOUT-W3.md, 3.1): `u` 0 is a
+/// withdrawal that cuts nothing.
+fn part_tk(x: &Bilateral, side: i64, amount: i64, a: &[i64], t0: i64, u: i64) -> PosWithdraw {
+    let c = (u != 0).then(|| x.cut_k(1, u));
+    PosWithdraw::of_cut(side, amount, x.trace_cut_at(a, t0, c), c)
+}
+
+/// The least of a part of `u` units of the leg `l` at the price `x`, of a position of that one leg: the notional rule
+/// (docs/DESIGN-LAYOUT-W3.md, 3.1).
+fn least_refused(l: &XLeg, u: i64, x: i64, g: i64) -> bool {
+    part_least_refusal(worth(u, x, l.scale), worth(l.size, x, l.scale), g).is_some()
+}
+
 /// A part by `side` of `u` units at `p` and `t0`, taking out `amount`; stated (its stater's key signs), as the tool builds it.
 #[allow(clippy::too_many_arguments)]
 fn part(w: &W, pos: &OLive<Bilateral>, side: i64, amount: i64, u: i64, p: i64, t0: i64, n: u32) -> (OSigned, Statement, PosWithdraw) {
@@ -400,7 +413,7 @@ fn every_line_of_the_end_a_sompi_off_is_refused_in(w: &W) {
     let most = pos.s.take_max_cut_at(SIDE_A, &[p1], T0, u);
     for (k, (amt, want)) in [(most, true), (most + 1, false)].into_iter().enumerate() {
         let k = 240 + 10 * k as u32;
-        let tk = PosWithdraw::of_cut(SIDE_A, amt, pos.s.trace_at(&[p1], T0), u);
+        let tk = part_tk(&pos.s, SIDE_A, amt, &[p1], T0, u);
         let outs = Outs::read(&take_outs_of(&pos.s, SIDE_A, T0, &tk.said(), &xk(&w.a), held).expect("KpfBiState's outputs")).expect("entries");
         let st = Statement { position: on.hash(), dispute_period: pos.s.dispute_period, max_delay: pos.s.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0: T0, arg: tk.arg(), outs, bond: pos.s.bond_of(SIDE_A), stater_key: xk(&w.a), held };
         assert!(change_refusal(&pos.s, KIND_POSITION_WITHDRAW, T0, &tk.said(), &outs.bytes(), &xk(&w.a), held).is_none(), "KpfBiState's rule takes it");
@@ -421,9 +434,8 @@ fn every_line_of_the_end_a_sompi_off_is_refused_in(w: &W) {
         let fc = coin(&w.c, k + 3);
         let (forced, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &fc), Some(!want)).expect("built");
         assert!(!refused(w, &forced).is_empty(), "the other verdict is refused");
-        // The answer is shown the leg of a part, and the root of a withdrawal with no cut.
-        assert_eq!(on.root_shown(&tk).len(), 111);
-        assert_eq!(on.root_shown(&PosWithdraw { leave: None, ..tk.clone() }), on.legs_root().to_vec());
+        // The answer is shown the root, a part's too: the cut is written in the row (docs/DESIGN-LAYOUT-W3.md, 3.1).
+        assert_eq!(on.root_shown(&tk), on.legs_root().to_vec());
     }
 }
 
@@ -451,9 +463,9 @@ fn the_cuts_edges_in(w: &W) {
     let held = pos.value as i64;
     // The least in the model: the tolerance's share, and (at a lower price) the piece's worth of 0.2 KAS.
     let l = pos.s.legs[0];
-    assert!(part_least_refusal(&l, least, p1, terms().g_bps).is_none() && part_least_refusal(&l, least - 1, p1, terms().g_bps).is_some());
+    assert!(!least_refused(&l, least, p1, terms().g_bps) && least_refused(&l, least - 1, p1, terms().g_bps));
     assert_eq!(worth(least, px(200), l.scale), PART_LEAST / 2, "at 2 KAS a unit the least share is worth 0.1 KAS");
-    assert!(part_least_refusal(&l, 2 * least - 1, px(200), terms().g_bps).is_some() && part_least_refusal(&l, 2 * least, px(200), terms().g_bps).is_none(), "there the least is the 0.2 KAS piece: 10,000,000 base units");
+    assert!(least_refused(&l, 2 * least - 1, px(200), terms().g_bps) && !least_refused(&l, 2 * least, px(200), terms().g_bps), "there the least is the 0.2 KAS piece: 10,000,000 base units");
     // u = 0: a withdrawal as built; nothing out with no cut, refused.
     let (st0, tk0) = pos.s.take_cut(SIDE_A, KAS, 0, &[p1], T0, held).expect("a plain withdrawal");
     assert_eq!((tk0.cut(), tk0.leave), (0, None), "no cut is said");
@@ -461,7 +473,7 @@ fn the_cuts_edges_in(w: &W) {
     assert!(state_refused(w, &pos, &st0, &tk0.said(), 301).is_empty(), "a plain withdrawal is taken");
     assert!(pos.s.take_cut(SIDE_A, 0, 0, &[p1], T0, held).is_err(), "nothing out and no cut: refused by the model");
     let on = pos.s.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
-    let tkz = PosWithdraw::of_cut(SIDE_A, 0, pos.s.trace_at(&[p1], T0), 0);
+    let tkz = PosWithdraw::of_cut(SIDE_A, 0, pos.s.trace_at(&[p1], T0), None);
     let after = on.took_at(SIDE_A, 0, &tkz.rows, T0).unwrap();
     let stz = Statement { arg: tkz.arg(), outs: outs_of(&pos.s, SIDE_A, &after, held, 0, 0), ..st0 };
     assert_eq!(state_refused(w, &pos, &stz, &tkz.said(), 302), vec![1], "KpfBiState refuses a withdrawal of nothing with no cut");
@@ -470,16 +482,19 @@ fn the_cuts_edges_in(w: &W) {
         let k = 310 + 10 * k as u32;
         let pos = pos_m(w, n, 10 * KAS, k);
         let (sg, st, tk) = part(w, &pos, SIDE_A, 0, u, p1, T0, k + 1);
-        // B's margin after A's gain is 8 KAS; what it is paid of it on the cut units.
-        let f = if u == least { 0 } else { 8 * KAS - 1 };
-        assert_eq!(f, part_paid(8 * KAS, n, u), "B's margin on the cut units: below 0.1 KAS it stays");
+        // B's margin after A's gain is 8 KAS; what it is paid of it on the cut notional (docs/DESIGN-LAYOUT-W3.md, 3.1:
+        // the share of the notional that stays, its split above 2^31 sompi keeping 2 sompi of n - 1 where the units kept 1).
+        let c = pos.s.cut_k(1, u);
+        let (wu, nt) = part_notional(&pos.s.trace_cut_at(&[p1], T0, Some(c)), &c).expect("the notionals");
+        let f = if u == least { 0 } else { 8 * KAS - 2 };
+        assert_eq!(f, part_paid(8 * KAS, nt, wu), "B's margin on the cut notional: below 0.1 KAS it stays");
         assert_eq!(st.outs.list().len(), if f == 0 { 1 } else { 2 }, "nothing taken out: the position, and B's payment where there is one");
         let sa = apply(w, &nth(&sg, 0, st.clone(), LANDED), k + 2);
         assert_eq!(paid_to(&sa, &xk(&w.a)), st.bond, "A: its bond alone");
         assert_eq!(paid_to(&sa, &xk(&w.b)), f, "B: its margin on the cut units");
         let after = pos.s.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).after_of(&tk, T0).unwrap();
         assert_eq!(after.legs[0].size, n - u);
-        let want = cut_scaled(5 * KAS, n, u);
+        let want = cut_scaled(5 * KAS, nt, wu);
         assert_eq!((after.a_counter_margin, after.b_counter_margin), (want, want));
         assert_eq!(want, if u == least { 497_500_000 } else { 1 }, "the least leaves 99.5 % of the ask (4.975 KAS); n - 1 leaves 1 sompi");
         assert_eq!((after.a_margin, after.b_margin), (12 * KAS, 8 * KAS - f), "A's gain settled, nothing out; B keeps its share");
@@ -490,18 +505,18 @@ fn the_cuts_edges_in(w: &W) {
     for (k, u) in [least - 1, 1].into_iter().enumerate() {
         let k = 330 + k as u32;
         let e = pos.s.take_cut(SIDE_A, 0, u, &[p1], T0, held).expect_err("below the least");
-        assert!(e.to_string().contains("IR19-3"), "{u}: {e}");
-        let tk = PosWithdraw::of_cut(SIDE_A, 0, pos.s.trace_at(&[p1], T0), u);
+        assert!(e.to_string().contains("at least"), "{u}: {e}");
+        let tk = part_tk(&pos.s, SIDE_A, 0, &[p1], T0, u);
         let outs = Outs::read(&take_outs_of(&pos.s, SIDE_A, T0, &tk.said(), &xk(&w.a), held).expect("KpfBiState's outputs")).expect("entries");
         let st = Statement { arg: tk.arg(), outs, ..st0 };
-        assert!(change_refusal(&pos.s, KIND_POSITION_WITHDRAW, T0, &tk.said(), &outs.bytes(), &xk(&w.a), held).is_some_and(|why| why.contains("IR19-3")), "{u}: the model's rule");
+        assert!(change_refusal(&pos.s, KIND_POSITION_WITHDRAW, T0, &tk.said(), &outs.bytes(), &xk(&w.a), held).is_some_and(|why| why.contains("at least")), "{u}: the model's rule");
         assert_eq!(state_refused(w, &pos, &st, &tk.said(), k), vec![1], "{u}: KpfBiState refuses a part below the least");
     }
     // u = n and u = -1: refused. The would-be outputs (the leg of 0 or n + 1 units) are forged from the arithmetic.
     for (k, u) in [n, -1].into_iter().enumerate() {
         let k = 340 + k as u32;
         assert!(pos.s.take_cut(SIDE_A, KAS, u, &[p1], T0, held).is_err(), "{u}: refused by the model");
-        let tk = PosWithdraw::of_cut(SIDE_A, KAS, pos.s.trace_at(&[p1], T0), u);
+        let tk = part_tk(&pos.s, SIDE_A, KAS, &[p1], T0, u);
         let mut y = on.took_at(SIDE_A, KAS, &tk.rows, T0).unwrap();
         y.legs[0].size = n - u;
         let st = Statement { arg: tk.arg(), outs: outs_of(&pos.s, SIDE_A, &y, held - KAS, KAS, 0), ..st0 };
@@ -619,7 +634,7 @@ fn the_other_side_not_below_its_line_in(w: &W) {
         let pos = pos_m(w, n, 10 * KAS, k);
         let held = pos.value as i64;
         let on = pos.s.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
-        let tk = PosWithdraw::of_cut(SIDE_A, KAS, pos.s.trace_at(&[p], T0), u);
+        let tk = part_tk(&pos.s, SIDE_A, KAS, &[p], T0, u);
         assert_eq!(on.leaves_liquidated(SIDE_A, tk.rows.last().unwrap()), !want);
         assert_eq!(pos.s.take_cut(SIDE_A, KAS, u, &[p], T0, held).is_ok(), want, "the model makes it where B stands at its line");
         let outs = Outs::read(&take_outs_of(&pos.s, SIDE_A, T0, &tk.said(), &xk(&w.a), held).unwrap()).unwrap();
@@ -642,8 +657,9 @@ fn the_other_side_not_below_its_line_in(w: &W) {
 
 // ---------------------------------------------------------------- no one leg
 
-/// A part cuts the one leg of a position of one leg with no holding fee: of two legs, or of a fee leg, the model refuses
-/// it, and `KpfBiState` refuses the cut said with the root shown (it asks the one leg, 201 bytes of form).
+/// A part of a position of two legs, or of a fee leg, is a part since the cut is written in the row
+/// (docs/DESIGN-LAYOUT-W3.md, 3.3): the model makes it; the cut said beside the outputs of a plain withdrawal (the counter
+/// margins unscaled) is refused by `KpfBiState`, which is shown the root alone, 122 bytes of form.
 #[test]
 fn a_part_of_no_one_leg_is_refused() {
     let w = world();
@@ -655,22 +671,21 @@ fn a_part_of_no_one_leg_is_refused() {
     let two = OLive { s: two.clone(), value: two.pot() as u64, id: Some(w.oid), op: op(701), daa: 6_000 };
     let held = two.value as i64;
     let prices = [px(1_020), px(1_020)];
-    let e = two.s.take_cut(SIDE_A, KAS, SC, &prices, T0, held).expect_err("two legs");
-    assert!(e.to_string().contains("one leg"), "{e}");
-    // Forged: the cut said, the outputs of the plain withdrawal (the form shown is the root: no one leg to show).
+    let (st2, _) = two.s.take_cut(SIDE_A, KAS, SC, &prices, T0, held).expect("a part of leg 1 of two");
+    assert!(state_refused(&w, &two, &st2, &part_tk(&two.s, SIDE_A, KAS, &prices, T0, SC).said(), 703).is_empty(), "KpfBiState takes a part of leg 1 of two");
+    // Forged: the cut said, the outputs of the plain withdrawal (the counter margins unscaled).
     let (st, tk) = two.s.take(SIDE_A, KAS, &prices, T0, held).expect("a plain withdrawal of two legs");
-    let cut = PosWithdraw::of_cut(SIDE_A, KAS, tk.rows.clone(), SC);
-    assert_eq!(two.s.form_for(KIND_POSITION_WITHDRAW, &cut.said()).len(), 122, "the root: no one leg");
+    let cut = PosWithdraw::of_cut(SIDE_A, KAS, tk.rows.clone(), Some(two.s.cut_k(1, SC)));
+    assert_eq!(two.s.form_for(KIND_POSITION_WITHDRAW, &cut.said()).len(), 122, "the root: no statement shows a leg");
     let stc = Statement { arg: cut.arg(), ..st };
-    assert_eq!(state_refused(&w, &two, &stc, &cut.said(), 702), vec![1], "KpfBiState refuses a cut it is not shown one leg of");
-    // A fee leg: refused by the model (its leg is 129 bytes).
+    assert_eq!(state_refused(&w, &two, &stc, &cut.said(), 702), vec![1], "KpfBiState refuses a cut whose outputs are not scaled");
+    // A fee leg: a part of it is one (its row answer writes the cut).
     let mut fee = pos.s.clone();
     fee.fees = vec![Some(HoldingFee { fee: 1_000, from: 6_000 })];
     fee.count += 2 * MARK;
     if fee.check().is_ok() {
-        assert!(fee.cut_refusal(SC).is_some(), "a fee leg is no part's");
+        assert!(fee.cut_refusal(SC).is_none(), "a fee leg is cut as any futures leg");
     }
-    assert!(fee.take_cut(SIDE_A, KAS, SC, &[px(1_020)], T0, held).is_err());
 }
 
 // ---------------------------------------------------------------- 3.4: a lied part
@@ -732,7 +747,9 @@ fn a_lied_part_nets_toward_a_lied_close_never_past_it() {
 /// world, pinned exactly (review IR16-6; of 244, the project's budget 230). `KpfStmtApply`, which applies a part as any
 /// withdrawal (the other side's payment one more entry), is unchanged. With the other side's payment and the part's least
 /// (review IR19-2, IR19-3) `KpfBiState` is 3,418 bytes (3,147 before them) and its deepest stack here 134 (122 before);
-/// `KpfBiAnswerWithdraw` 3,094 bytes (2,894) and 122 (121; 120 before the stater's line of review IR16-1).
+/// `KpfBiAnswerWithdraw` 3,094 bytes (2,894) and 122 (121; 120 before the stater's line of review IR16-1). Build L
+/// (docs/DESIGN-LAYOUT-W3.md: the cut in the row, the notional share, the ticket's part): `KpfBiState` 3,713 bytes and
+/// 138, `KpfBiAnswerWithdraw` 2,946 bytes and 122.
 #[test]
 fn sizes_and_stacks_p1() {
     let w = world();
@@ -753,7 +770,7 @@ fn sizes_and_stacks_p1() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }
     let most = w.most.borrow();
-    assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied(), most.get("KpfStmtApply").copied()), (Some(134), Some(122), Some(71)), "the deepest stacks of this file's paths (review IR16-6: pinned; 122 and 121 before review IR19-2 and IR19-3; KpfBiAnswerWithdraw 120 before the stater's line of review IR16-1)");
+    assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied(), most.get("KpfStmtApply").copied()), (Some(138), Some(122), Some(71)), "the deepest stacks of this file's paths (review IR16-6: pinned; KpfBiState 134 before the cut in the row, docs/DESIGN-LAYOUT-W3.md; 122 and 121 before review IR19-2 and IR19-3; KpfBiAnswerWithdraw 120 before the stater's line of review IR16-1)");
 }
 
 #[allow(unused)]

@@ -1191,9 +1191,10 @@ fn two2_void_deliberate_rounds() {
     // 0.994046. The corrections of review IR14: the statement's script 18 bytes shorter, 0.00002 KAS less: 2.019028 and
     // 0.994026. Parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: the statement's script 343 bytes longer, 0.000686 KAS
     // more: 2.019714 and 0.994712. The corrections of review IR19: the statement's script 271 bytes longer, 0.000542 KAS
-    // more: 2.020256 and 0.995254.)
-    const AHEAD_ROUND: i64 = 202_025_600;
-    const LATE_ROUND: i64 = 99_525_400;
+    // more: 2.020256 and 0.995254. Build L, docs/DESIGN-LAYOUT-W3.md: the statement's script 295 bytes longer and its `xn`
+    // 24, 0.000638 KAS more: 2.020894 and 0.995892.)
+    const AHEAD_ROUND: i64 = 202_089_400;
+    const LATE_ROUND: i64 = 99_589_200;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1221,8 +1222,8 @@ fn two2_void_the_other_side() {
     // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
     // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more; the corrections of review IR19: 271 bytes longer,
-    // 54,200 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_525_200;
+    // 54,200 sompi more; build L, docs/DESIGN-LAYOUT-W3.md: 319 bytes longer, 63,800 sompi more.)
+    const SMALL_LATE_ROUND: i64 = 4_589_000;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1368,8 +1369,8 @@ fn two2_void_the_quarter_in_the_margin() {
     // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each; the
     // corrections of review IR14: 18 bytes shorter, 2,000 sompi less each; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more each; the corrections of review IR19: 271 bytes
-    // longer, 54,200 sompi more each.)
-    const OWN_ROUNDS: [i64; 3] = [4_525_200, 53_775_400, 99_525_400];
+    // longer, 54,200 sompi more each; build L, docs/DESIGN-LAYOUT-W3.md: 319 bytes longer, 63,800 sompi more each.)
+    const OWN_ROUNDS: [i64; 3] = [4_589_000, 53_839_200, 99_589_200];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -2026,7 +2027,7 @@ fn two2_library() {
     // 2,189 to 2,273, the other side's time raised; KpfBiAnswerClose 3,298 to 3,307 and one argument more, `ob`;
     // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key. The corrections of review IR14: KpfBiState 2,822 to
     // 2,804, the exit note written again and its fee its gift; KpfBiAnswerClose 3,307 to 3,505, the fee out of the side's due.)
-    assert_eq!(sizes, [3_418, 3_094, 3_505, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894)");
+    assert_eq!(sizes, [3_713, 2_946, 3_505, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894)");
     let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");

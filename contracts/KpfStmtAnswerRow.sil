@@ -5,9 +5,10 @@ pragma silverscript ^0.1.0;
 // price is above zero and within the market's limit, its sums are the sums
 // before with the leg's gain and notional at that price, and its second chain
 // is the one before with the leg at that entry, or the one before as it is
-// where the statement leaves that leg out. A point beyond the trace is of
-// nothing. It is answered right here, without a leg, and its disputer loses its
-// bond.
+// where the statement leaves that leg out. Where the statement cuts the leg of
+// row i, the leg goes on in the second chain with its units less the cut
+// (docs/DESIGN-LAYOUT-W3.md, 3.1). A point beyond the trace is of nothing. It
+// is answered right here, without a leg, and its disputer loses its bond.
 //
 // Entries:
 //   answer(who, ageb, slotLen, position, kind, t0, said, outs, bond, stater,
@@ -159,7 +160,9 @@ contract KpfStmtAnswerRow(int init_version) {
         // What is stated. `said` is shown as it was stated: the side, the
         // amount and the leg left out, 8 bytes each. Then come that leg's
         // market (its first 84 bytes) and side B's units in it, for the ledger
-        // note of a leg that leaves a reserve-backed position. Then comes the
+        // note of a leg that leaves a reserve-backed position. Where no leg
+        // leaves, 91..116 is the cut instead: the cut leg's scale, its place
+        // k and the units u it is cut by, nothing where none. Then comes the
         // trace.
         int at0 = 116;
         // A reserve-backed position's own kinds, 7 to 9, say two numbers and a
@@ -333,15 +336,29 @@ contract KpfStmtAnswerRow(int init_version) {
                 if (int(byte[8](row.slice(32, 40))) != int(byte[8](before.slice(32, 40))) + xa) { ok = 0; }
                 if (int(byte[8](row.slice(40, 48))) != int(byte[8](before.slice(40, 48))) + xb) { ok = 0; }
 
+                // The cut. Where no leg leaves and the statement names this
+                // row's leg at 100..108, the leg goes on cut by u, 108..116: u
+                // is 1 to the leg's size less one, and the scale said at
+                // 91..99 is the leg's, else the row is wrong.
+                int left = size;
+                if (skip == 0) {
+                    if (int(byte[8](said.slice(100, 108))) == i) {
+                        int u = int(byte[8](said.slice(108, 116)));
+                        if (u <= 0 || u >= size) { ok = 0; }
+                        if (said.slice(91, 99) != lg.slice(67, 75)) { ok = 0; }
+                        left = size - u;
+                    }
+                }
+
                 // The second chain. It is the chain before with the leg at its
-                // new entry, or the chain before as it is where the statement
-                // leaves this leg out. The leg that the statement leaves out
-                // leaves, and the chain passes it by.
+                // new entry, cut where it is cut, or the chain before as it is
+                // where the statement leaves this leg out. The leg that the
+                // statement leaves out leaves, and the chain passes it by.
                 byte[32] h = byte[32](before.slice(80, 112));
                 int stays = 1;
                 if (i == skip) { stays = 0; }
                 if (stays == 1) {
-                    h = blake2b(before.slice(80, 112) + lg.slice(0, 103) + row.slice(0, 8));
+                    h = blake2b(before.slice(80, 112) + lg.slice(0, 85) + byte[](left as byte[8]) + lg.slice(93, 103) + row.slice(0, 8));
                 }
                 if (h != byte[32](row.slice(80, 112))) { ok = 0; }
             }

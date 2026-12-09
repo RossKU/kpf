@@ -576,8 +576,7 @@ fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
     let (mut lines, mut listed, mut live, mut dead) = (vec![], vec![], 0, 0);
     let kas = |v: i64| crate::args::fmt_kas(v as i128);
     for (p, l) in &f.items {
-        let BilateralObj::Offer(o) = &l.obj else { continue };
-        let Some(n) = ExitNote::of_offer(o) else { continue };
+        let Some(n) = crate::exit_cmds::note_of(l) else { continue };
         let on = positions.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, false)).or_else(|| bound.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, true)));
         let g = on.map(|(_, x, _)| x.x().t.g_bps);
         let (lf, hf) = g.map(|g| exit::fills_at(n.lo, n.hi, g)).unwrap_or((None, None));
@@ -593,6 +592,9 @@ fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
             "high_fires_at": hf,
             "after": n.after,
             "fee": n.fee,
+            "leg": n.k,
+            "low_units": n.u_lo,
+            "high_units": n.u_hi,
             "coins": l.f.amount,
             "expiry": n.expiry,
             "state": match on { Some((_, _, false)) => "live", Some((_, _, true)) => "live under a statement", None => "dead" },

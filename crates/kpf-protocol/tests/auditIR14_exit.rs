@@ -229,7 +229,7 @@ fn placed(w: &W, note: ExitNote, value: i64, n: u32) -> OLive<ExitNote> {
 
 /// The side's exit note of `x` of the fee `fee`, placed by its key through an anchor and holding `TICKET`.
 fn ticket(w: &W, x: &Bilateral, side: i64, lo: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi: 0, after: 0, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_183(x, side, &exit::Closes::WHOLE).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi: 0, after: 0, expiry: 0, fee, k: 1, u_lo: 0, u_hi: 0 };
     placed(w, note, TICKET, n)
 }
 
@@ -426,7 +426,7 @@ fn ir14_2_one_ticket_fits_two_positions_of_one_stamp() {
     assert_eq!(p1.s.fixed_hash(), p2.s.fixed_hash(), "the fixed part binds no key");
     assert_ne!(p1.s.birth, p2.s.birth, "two matches, two births");
     let n1 = ticket(&w, &p1.s, SIDE_A, STOP, FEE, 410);
-    if kpf_protocol::exit::hu_183(&p1.s, SIDE_A).unwrap() != kpf_protocol::exit::hu_183(&p1.s.born([0x5a; 16]), SIDE_A).unwrap() {
+    if kpf_protocol::exit::hu_183(&p1.s, SIDE_A, &kpf_protocol::exit::Closes::WHOLE).unwrap() != kpf_protocol::exit::hu_183(&p1.s.born([0x5a; 16]), SIDE_A, &kpf_protocol::exit::Closes::WHOLE).unwrap() {
         // (Build L: the ticket's h binds the birth.)
         assert!(!n1.s.of_183(&p2.s), "the ticket of the position against B no longer fits the position against C");
         assert!(exit183(&w, &p2, &n1, SIDE_A, STOP_LINE, 7_100, &w.f, 411).is_err(), "refused by the model");
@@ -569,7 +569,7 @@ fn ir14_5_ticket_transactions_rank_with_the_floor() {
 fn ir14_5_ticket_transactions_rank_with_the_floor_in(w: &W) {
     let script = w.script("KpfOfferPlaceBilateral");
     let xs: Vec<OLive<Bilateral>> = (0..9).map(|i| pos_m(w, &w.a, &w.b, (10 + i) * SC, 10 * KAS, 6_000, 700 + i as u32)).collect();
-    let note_of = |p: &OLive<Bilateral>| ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE };
+    let note_of = |p: &OLive<Bilateral>| ExitNote { hu: exit::hu_183(&p.s, SIDE_A, &exit::Closes::WHOLE).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE , k: 1, u_lo: 0, u_hi: 0 };
     let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (note_of(p).offer(), v)).collect() };
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(720), daa: 6_000 };
     let f = coin(&w.a, 721);
@@ -671,7 +671,7 @@ fn ticket249(w: &W, e: &Either, side: i64, lo: i64, fee: i64, n: u32) -> OLive<E
 }
 
 fn ticket249_at(w: &W, e: &Either, side: i64, lo: i64, hi: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_249(e, side, &exit::Closes::WHOLE).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee, k: 1, u_lo: 0, u_hi: 0 };
     placed(w, note, TICKET, n)
 }
 

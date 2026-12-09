@@ -55,13 +55,16 @@ const DAY: i64 = 1_000 * FEE_TICK;
 const BUDGET: usize = 230;
 /// The four scripts' bytes after the corrections of review IR19, and the deepest stack each asked over this file's runs
 /// (P2's: 3,994, 3,139, 6,115 and 2,672 bytes; 118, 113, 185 and 153 items).
-const STATE_LEN: usize = 4_276;
-const ANSWER_LEN: usize = 3_281;
-const APPLY_LEN: usize = 6_163;
+// (Since build L, docs/DESIGN-LAYOUT-W3.md: 4,420, 3,159 and 6,517; they were 4,276, 3,281 and 6,163.)
+const STATE_LEN: usize = 4_420;
+const ANSWER_LEN: usize = 3_159;
+const APPLY_LEN: usize = 6_517;
 const SETTLE_LEN: usize = 2_672;
 const STATE_STACK: usize = 120;
-const ANSWER_STACK: usize = 114;
-const APPLY_STACK: usize = 185;
+// (116 since build L, docs/DESIGN-LAYOUT-W3.md: the end takes the root and the fixed part of several legs; it was 114.)
+const ANSWER_STACK: usize = 116;
+// (193 since build L (docs/DESIGN-LAYOUT-W3.md: the kind as an argument, the cut read in the row's second chain, the give-back's time at either side; 185 before).)
+const APPLY_STACK: usize = 193;
 const SETTLE_STACK: usize = 153;
 /// `KpfResWithdrawBilateral`'s deepest stack where no row keeps a unit (review IR19-4).
 const RW_STACK: usize = 50;
@@ -511,7 +514,13 @@ fn disputed(w: &W, s: &Stated, by: &Keypair, point: i64) -> OLive<Pointed> {
 fn forged(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, amount: i64, u: i64, rows: Vec<Row>, t0: i64, show: bool) -> (OBuilt, Stated) {
     let p = &pos.s;
     let held = pos.value as i64;
-    let tk = PosWithdraw::of_cut(side, amount, rows, u);
+    // (The cut written in the row's second chain, docs/DESIGN-LAYOUT-W3.md 3.1: of the one leg, k 1.)
+    let c = (u != 0).then(|| p.x.cut_k(1, u));
+    let mut rows = rows;
+    if let (Some(c), Some(r0)) = (c, rows.first().copied()) {
+        rows[0].h = p.x.trace_cut_at(&[r0.a], t0, Some(c))[0].h;
+    }
+    let tk = PosWithdraw::of_cut(side, amount, rows, c);
     let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
     let (_, q) = p.mark_parties(side).expect("a mark's parties");
     let m = on.mark_next_cut(side, amount, u, &tk.rows, held).unwrap_or(Marked { next: on.clone(), value: held, behind: q, gain: 0, amount, cut: u, paid: 0 });
@@ -543,10 +552,11 @@ use kpf_protocol::thin::Outs;
 
 /// The inputs of the apply of both reserves (`either_build::apply_mark_both_as`): 0 the statement, 1 the apply's copy, 2
 /// the paying reserve, 3 the companion's copy, 4 the receiving reserve. The apply's `who` is its argument 0 and `t` its
-/// argument 18; the companion's `who` its argument 0 and `j` its argument 13.
+/// argument 19 (18 before build L, docs/DESIGN-LAYOUT-W3.md: the kind is the apply's seventh argument); the companion's
+/// `who` its argument 0 and `j` its argument 13.
 const APPLY: usize = 1;
 const SETTLE: usize = 3;
-const T_AT: usize = 18;
+const T_AT: usize = 19;
 const J_AT: usize = 13;
 
 /// The inputs the engine refuses in the signed transaction of `b` (none where it is taken).
@@ -626,7 +636,8 @@ fn ir19_1_a_close_with_its_leg_for_a_form_is_refused() {
     let (b0, st, tk, e) = eb::end_behind_at(&w.lib, &pos, &script, KIND_POSITION_CLOSE, SIDE_B, &[x], T0, w.payer(&w.b, &f)).expect("B's close");
     ok("B's close as the builder writes it (the terms and the root)", &b0, &w.keys);
     assert_eq!((e.note.side, e.note.asked, e.note.root), (SIDE_B, 20 * KAS, pos.s.x.legs_root()), "B's note asks R 20 for A");
-    refused("B's close, its honest note, shown the leg", &with_arg(&b0, 1, 10, bv(&form)), &w.keys);
+    // (Since build L the form is typed 122 bytes: a form of 201 is refused as the transaction is signed.)
+    assert!(with_arg(&b0, 1, 10, bv(&form)).sign(&w.keys).is_err(), "B's close, its honest note, shown the leg");
     // The note with the leg's first 32 bytes for its root, as the form of 201 bytes wrote it before: refused either way.
     let mut bad = [0u8; 32];
     bad.copy_from_slice(&leg[..32]);
@@ -637,7 +648,7 @@ fn ir19_1_a_close_with_its_leg_for_a_form_is_refused() {
     let f = coin(&w.b, w.k());
     let b1 = eb::state_behind_note(&w.lib, &pos, &script, &st2, &tk.said(), e.note.side, e.note.asked, None, None, w.payer(&w.b, &f)).expect("built");
     refused("that note with the form of 122 bytes (the terms and the root)", &b1, &w.keys);
-    refused("that note with the form of 201 bytes (the terms and the leg): review IR19-1", &with_arg(&b1, 1, 10, bv(&form)), &w.keys);
+    assert!(with_arg(&b1, 1, 10, bv(&form)).sign(&w.keys).is_err(), "that note with the form of 201 bytes (the terms and the leg): review IR19-1");
     // A's own close at 12 (A won; its note asks R): shown the leg, refused.
     let shows = pos.s.end_shows(KIND_POSITION_CLOSE, SIDE_A, &[x], T0, held);
     let f = coin(&w.a, w.k());
@@ -647,18 +658,17 @@ fn ir19_1_a_close_with_its_leg_for_a_form_is_refused() {
     }
     .expect("A's close");
     ok("A's close as the builder writes it", &ba, &w.keys);
-    refused("A's close shown the leg", &with_arg(&ba, 1, 10, bv(&form)), &w.keys);
+    assert!(with_arg(&ba, 1, 10, bv(&form)).sign(&w.keys).is_err(), "A's close shown the leg");
     // A's plain mark at 12 (no cut): shown the leg, refused; A's part: shown the leg, taken.
     let shown = pos.s.mark_shows(SIDE_A, x, T0, held).map(|_| &r.r);
     let f = coin(&w.a, w.k());
     let (bm, ..) = eb::part_behind(&w.lib, &pos, &script, SIDE_A, 0, 0, x, T0, shown, w.payer(&w.a, &f)).expect("A's plain mark");
     ok("A's plain mark as the builder writes it (the root)", &bm, &w.keys);
-    refused("A's plain mark shown the leg", &with_arg(&bm, 1, 10, bv(&form)), &w.keys);
+    assert!(with_arg(&bm, 1, 10, bv(&form)).sign(&w.keys).is_err(), "A's plain mark shown the leg");
     let f = coin(&w.a, w.k());
     let (bp, ..) = eb::part_behind(&w.lib, &pos, &script, SIDE_A, 0, 4 * SC, x, T0, shown, w.payer(&w.a, &f)).expect("A's part");
-    ok("A's part as the builder writes it (the leg)", &bp, &w.keys);
-    let root_form = [pos.s.x.terms(), pos.s.x.legs_root().to_vec()].concat();
-    refused("A's part shown the root", &with_arg(&bp, 1, 10, bv(&root_form)), &w.keys);
+    ok("A's part as the builder writes it (the root: the cut is in the row, docs/DESIGN-LAYOUT-W3.md 3.1)", &bp, &w.keys);
+    assert!(with_arg(&bp, 1, 10, bv(&form)).sign(&w.keys).is_err(), "A's part shown the leg");
 }
 
 // ---------------------------------------------------------------- IR19-3
@@ -709,8 +719,9 @@ fn ir19_3_a_part_below_the_least_is_refused() {
     // The 0.2 KAS: at 1 KAS a unit, the tolerance's share (0.05 of a unit) is worth 0.05 KAS: the least is 0.2 of a unit.
     let l = pos.s.x.legs[0];
     let x1 = P10 / 10;
-    assert!(part_least_refusal(&l, 20_000_000 - 1, x1, g).is_some() && part_least_refusal(&l, 20_000_000, x1, g).is_none());
-    assert!(part_least_refusal(&l, least - 1, P10, g).is_some() && part_least_refusal(&l, least, P10, g).is_none());
+    let refused_at = |u: i64, x: i64| part_least_refusal(worth(u, x, l.scale), worth(l.size, x, l.scale), g).is_some();
+    assert!(refused_at(20_000_000 - 1, x1) && !refused_at(20_000_000, x1));
+    assert!(refused_at(least - 1, P10) && !refused_at(least, P10));
     println!("the least part of 10 units at 10: {least} base units; a day of least parts leaves at most {:.1} % of the leg", left * 100.0);
 }
 
@@ -799,8 +810,11 @@ fn taken_of_64(w: &W, s: &Stated, swapped: bool) -> (bool, Vec<String>) {
     let (l, f, row) = (s.on.x.legs[0], s.on.x.fee_of(0), s.tk.rows[0]);
     // (The paying reserve's arithmetic where it holds more, so that it is the applied state even where it would give back.)
     let rich = Reserve { held: r.s.held + 1_000 * KAS, ..r.s };
+    // (Since build L the row's second chain carries the cut: a plain mark's arithmetic reads the uncut chain.)
+    let h0 = s.on.x.trace_cut_at(&[row.a], t0, None)[0].h;
     let arith = |cut: i64| {
-        let (after, gq) = mark_test_cut(&rich, qr, &l, f.as_ref(), t0, mb.ma.row, row.a, row.gain, &row.h, cut).expect("the paying reserve's arithmetic");
+        let h = if cut == 0 { h0 } else { row.h };
+        let (after, gq) = mark_test_cut(&rich, qr, &l, f.as_ref(), t0, mb.ma.row, row.a, row.gain, &h, cut).expect("the paying reserve's arithmetic");
         (Reserve { held: after.held - 1_000 * KAS, ..after }, gq)
     };
     let ((r_part, gq), (r_mark, _)) = (arith(u), arith(0));
@@ -1170,12 +1184,18 @@ fn ir19_checked_a_part_is_paid_only_where_a_close_of_the_leg_is_paid_whole() {
             None => kpf_protocol::thin::leg_bytes(&XLeg { entry: e2, ..l }),
         };
         let h = blake2b(&[&[0u8; 32][..], &next_leg].concat());
+        // (The part's row carries the cut in its second chain since build L.)
+        let cut_leg = match &fee {
+            Some(f) => fee_leg_bytes(&XLeg { entry: e2, size: l.size - u, ..l }, Some(&f.paid_to(&l, t0).1)),
+            None => kpf_protocol::thin::leg_bytes(&XLeg { entry: e2, size: l.size - u, ..l }),
+        };
+        let h_cut = blake2b(&[&[0u8; 32][..], &cut_leg].concat());
         let fees: Vec<Option<HoldingFee>> = if fee.is_some() { vec![fee] } else { vec![] };
         let note = EitherNote { sid: r.sid, root: chain_fee(&[l], &fees), side: q, payee: NONE, key: xk(&w.a), asked: -gq };
         let whole_close = apply_fees(&r, &note, &[l], &fees, kpf_protocol::reserve::NOTE_MIN).is_ok_and(|a| a.claim.is_none() && a.reserve.called == 0);
         closes += whole_close as i32;
         let mark_ok = mark_test_cut(&r, q, &l, fee.as_ref(), t0, 0, e2, ga, &h, 0).is_ok();
-        let part_ok = mark_test_cut(&r, q, &l, fee.as_ref(), t0, 0, e2, ga, &h, u).is_ok();
+        let part_ok = mark_test_cut(&r, q, &l, fee.as_ref(), t0, 0, e2, ga, &h_cut, u).is_ok();
         marks += mark_ok as i32;
         parts += part_ok as i32;
         part_only += (part_ok && !mark_ok) as i32;
@@ -1344,7 +1364,8 @@ fn ir19_5_random_books_at_the_engine() {
         let other = 3 - stater;
         if !pos.s.behind(other) && pos.s.behind(stater) {
             let mp = pos.s.x.margin_of(other) + if other == SIDE_A { tk.rows[0].gain } else { -tk.rows[0].gain };
-            assert_eq!(m.paid, part_paid(mp, n, u), "book {i}: the side in the position paid its margin on the cut");
+            let (wu, nt) = part_notional(&tk.rows, &pos.s.x.cut_k(1, u)).expect("the notionals");
+            assert_eq!(m.paid, part_paid(mp, nt, wu), "book {i}: the side in the position paid its margin on the cut notional");
             assert_eq!(paid_to(&af.sg, &pos.s.x.key_of(other).unwrap()), m.paid, "book {i}: paid at the apply");
             assert_eq!(af.pos.s.x.margin_of(other), mp - m.paid, "book {i}: its margin on what stays");
             paid_n += (m.paid > 0) as i32;

@@ -37,7 +37,7 @@ use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{XTerms, SIDE_A, SIDE_B};
 use kpf_protocol::either::*;
 use kpf_protocol::either_build::{self as eb, Behind};
-use kpf_protocol::exit::{self, ExitNote};
+use kpf_protocol::exit::{self, Closes, ExitNote};
 use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
 use kpf_protocol::reserve::Reserve;
 use kpf_protocol::thin_build::{self as thb, hash_spk, Anchor, LibScript, Payer};
@@ -224,7 +224,7 @@ fn pos183(w: &W, owner_long: &Keypair, owner_short: &Keypair, units: i64, fee: i
 
 /// The side's exit note of `x`, placed by its key through an anchor and holding `TICKET`.
 fn ticket(w: &W, x: &Bilateral, side: i64, lo: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi: 0, after: 0, expiry: 0, fee: FEE };
+    let note = ExitNote { hu: exit::hu_183(x, side, &Closes::WHOLE).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi: 0, after: 0, expiry: 0, fee: FEE, k: 1, u_lo: 0, u_hi: 0 };
     note.check(TICKET).expect("an exit note place takes");
     let who = w.who_of(&note.key);
     let f = coin(who, n);
@@ -236,21 +236,24 @@ fn ticket(w: &W, x: &Bilateral, side: i64, lo: i64, n: u32) -> OLive<ExitNote> {
 /// Whether a ticket's `h` binds the birth: two positions alike but for it have two `h` (build L, docs/DESIGN-LAYOUT-W3.md,
 /// 4.2: `h` binds 138..156).
 fn h_binds_the_birth(x: &Bilateral) -> bool {
-    exit::hu_183(x, SIDE_A).unwrap() != exit::hu_183(&x.born(turned(x.birth, 0)), SIDE_A).unwrap()
+    exit::hu_183(x, SIDE_A, &Closes::WHOLE).unwrap() != exit::hu_183(&x.born(turned(x.birth, 0)), SIDE_A, &Closes::WHOLE).unwrap()
 }
 
 /// The stop of A of `pos` executed through `note` by a stranger, at the stop's line: built by the tool, or forged as the
 /// model's arithmetic writes it where the tool refuses; the inputs that refuse it.
 fn stop_refused(w: &W, pos: &OLive<Bilateral>, note: &OLive<ExitNote>, n: u32) -> Vec<usize> {
+    // (At `T0`, or at the first grid time at or after both sides' times where the match stamped them later: `KpfBiState`
+    // takes a close at no time before the side's own, on its grid of 100.)
+    let t0 = (T0.max(pos.s.a_cooldown).max(pos.s.b_cooldown) + 99) / 100 * 100;
     let f = coin(&w.f, n);
-    if let Ok((b, ..)) = tb::bilateral_exit(&w.lib, pos, note, &w.script("KpfBiState"), SIDE_A, &[STOP_LINE], T0, xk(&w.f), w.payer(&w.f, &f)) {
+    if let Ok((b, ..)) = tb::bilateral_exit(&w.lib, pos, note, &w.script("KpfBiState"), SIDE_A, &[STOP_LINE], t0, xk(&w.f), w.payer(&w.f, &f)) {
         return refused(w, &b);
     }
     let x = &pos.s;
     let named = x.end_named();
-    let rows = x.trace_without_at(&[STOP_LINE], named, T0);
+    let rows = x.trace_without_at(&[STOP_LINE], named, t0);
     let stater = xk(&w.f);
-    let on = x.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &stater);
+    let on = x.bound_by(KIND_POSITION_CLOSE, SIDE_A, t0, &stater);
     let e = on.ended(KIND_POSITION_CLOSE, SIDE_A, named, &rows, &stater).unwrap_or(BilateralEnd { pay_a: x.a_margin, pay_b: x.b_margin, fee: 0, to_applier: 0 });
     let e = on.exit_end(&e, SIDE_A, &stater, FEE).unwrap_or(e);
     let mut list = on.end_outs(&e, &stater).expect("an end's entries").list().to_vec();
@@ -258,9 +261,9 @@ fn stop_refused(w: &W, pos: &OLive<Bilateral>, note: &OLive<ExitNote>, n: u32) -
     let l = &x.legs[0];
     let leave = (named == 1).then(|| (kpf_protocol::reserve::Head::of(l), kpf_protocol::reserve::units_of(l)));
     let tk = PosWithdraw { side: SIDE_A, amount: e.fee, rows, skip: named, leave };
-    let st = Statement { position: on.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_CLOSE, t0: T0, arg: tk.arg(), outs: Outs::of(&list).expect("entries"), bond: x.bond_of(SIDE_A), stater_key: stater, held: pos.value as i64 };
+    let st = Statement { position: on.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_CLOSE, t0: t0, arg: tk.arg(), outs: Outs::of(&list).expect("entries"), bond: x.bond_of(SIDE_A), stater_key: stater, held: pos.value as i64 };
     let mut b = tb::bilateral_state_exit(&w.lib, pos, note, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.f, &f)).expect("built");
-    b.tx.lock_time = T0 as u64;
+    b.tx.lock_time = t0 as u64;
     refused(w, &b)
 }
 
