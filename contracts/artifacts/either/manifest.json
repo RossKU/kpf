@@ -50,6 +50,13 @@
       "source": "contracts/KpfBiApplyWithdrawBehind.sil",
       "source_sha256": "71e3707478dc0932258f1ab2bfdba8eeedfd14eb60e5f977b5b1ca53ce18e022"
     },
+    "KpfBiApplyWithdrawLegsBehind": {
+      "artifact": "KpfBiApplyWithdrawLegsBehind.json",
+      "artifact_sha256": "e19807c4a7e52c6f9bfce101d2a29be7e1c015984728eb6b199a133a7d03482e",
+      "script_len": 13694,
+      "source": "contracts/KpfBiApplyWithdrawLegsBehind.sil",
+      "source_sha256": "e096758eca831e74413fd50759d82f87ba0c8b6cc66ecd4307b8b5793b030851"
+    },
     "KpfBiCloseBothBehind": {
       "artifact": "KpfBiCloseBothBehind.json",
       "artifact_sha256": "78c8b573084f55bc9e748bf605f7264f120bac5f4d82bf17a960aedb33e4d1d5",
@@ -115,10 +122,10 @@
     },
     "KpfBiStateLegsBehind": {
       "artifact": "KpfBiStateLegsBehind.json",
-      "artifact_sha256": "e0113958a5e7091a32a3a08d2ed49d3d5f58d38149120a00d939c82524fae964",
-      "script_len": 3402,
+      "artifact_sha256": "c0bccfd00439ded0b3ee4a8311b8533bff51931a513bf225ce7c207de57a224d",
+      "script_len": 4421,
       "source": "contracts/KpfBiStateLegsBehind.sil",
-      "source_sha256": "8b8f957c33b5d1b100d1e11ce214b993c926164ac33b337e15dbe0b2a7c1d912"
+      "source_sha256": "e4ddf3946de1bf3db6696b19c208e5311bba3ad526992d7cb675d2c767babd00"
     },
     "KpfOfferTakeBehind": {
       "artifact": "KpfOfferTakeBehind.json",

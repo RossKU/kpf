@@ -974,8 +974,9 @@ fn sizes_and_masses() {
     // 3,402, KpfBiAnswerWithdrawBehind 3,281 to 3,227, KpfResSettleBilateral 2,672 to 2,747, KpfBiApplyWithdrawBehind 6,163
     // to 6,678. Build BIRTH, docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": KpfOrderMatchBehind 4,594,
     // KpfBiMergeBehind 3,091, KpfBiMergeHoldingFeeBehind 3,174; KpfResTakeLeg reads the order's twelve numbers in the same
-    // 3,771.)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_375), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 3_402), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_091), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_174), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_227), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678)];
+    // 3,771. Build LEGS, docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS": KpfBiStateLegsBehind 3,402 to 4,421 (a mark of
+    // several legs, a ticket's part), and the new KpfBiApplyWithdrawLegsBehind 13,694.)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_375), ("KpfBiAnswerCloseBehind", 3_438), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_421), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_091), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_174), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 3_227), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 13_694)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1035,7 +1036,7 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     assert_eq!(hex(kpf_protocol::bilateral_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), BILATERAL_MANIFEST);
     assert_eq!(hex(kpf_protocol::either_artifacts::manifest_text().replace("\r\n", "\n").as_bytes()), EITHER_MANIFEST);
     let names = tb::bilateral_lib_names();
-    assert_eq!(names.len(), 55);
+    assert_eq!(names.len(), 56);
     assert_eq!(&names[..10], ["KpfPriceWrite", "KpfPriceCite", "KpfStmtApply", "KpfStmtVoid", "KpfStmtDisputePoint", "KpfStmtAnswerRow", "KpfBackedDeposit", "KpfLibCopy", "KpfFeeSweep", "KpfFeePay"]);
     let left = tb::lib_left_names();
     assert_eq!(left.len(), 65);
@@ -1046,21 +1047,30 @@ fn the_library_of_the_live_forms_without_the_171_family() {
     let (said, g) = lib_pins(&names, 28, 11);
     println!("the library of the live forms: {said:?}");
     assert_eq!(said, (LIB_29.to_string(), LIB_60.to_string(), LIB_GENESIS.to_string(), LIB_GENESIS_SIZE, LIB_GENESIS_STORAGE, REGISTRY_GENESIS.to_string()));
-    assert_eq!(g.outputs.len(), 65, "the change, 55 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
+    assert_eq!(g.outputs.len(), 66, "the change, 56 copies, a second of KpfPriceCite, the second copies of RACE_COPIES and three more of each of FOUR_COPIES");
     let made = tb::bilateral_lib_scripts(&g, 0);
     assert!(made.iter().all(|s| !left.contains(&s.s)) && !tb::lib_has_left(&made));
     assert!(tb::bilateral_lib_check(&g).is_ok());
-    assert!(tb::lib_has_settle(&made) && tb::lib_has_either(&made));
-    // A library of the 54 written before the companion (one book a market's, without the companion) is read; it marks
-    // one side behind alone.
-    let b54: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::either_artifacts::SETTLE_BEHIND.contains(n)).collect();
+    assert!(tb::lib_has_settle(&made) && tb::lib_has_either(&made) && tb::lib_has_legs(&made));
+    // A library of the 54 written before the companion (one book a market's, without the companion nor the apply of
+    // several legs, which came after it) is read; it marks one side behind alone, of one leg.
+    let legs = |n: &&str| kpf_protocol::either_artifacts::LEGS_BEHIND.contains(n);
+    let b54: Vec<&str> = names.iter().copied().filter(|n| !kpf_protocol::either_artifacts::SETTLE_BEHIND.contains(n) && !legs(n)).collect();
     assert_eq!(b54.len(), 54);
     let (_, g54) = lib_pins(&b54, 28, 11);
     assert!(tb::bilateral_lib_check(&g54).is_ok(), "a library of 54 is read");
     let made54 = tb::bilateral_lib_scripts(&g54, 0);
-    assert!(!tb::lib_has_settle(&made54) && tb::lib_has_either(&made54));
-    // The tool's least copy: (55 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.78 KAS, 6 KAS a copy (7 for the 60 of three
-    // books; 13 KAS for the 124).
+    assert!(!tb::lib_has_settle(&made54) && tb::lib_has_either(&made54) && !tb::lib_has_legs(&made54));
+    // A library of the 55 written before build LEGS (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS") is read; it marks a
+    // position of one leg alone.
+    let b55: Vec<&str> = names.iter().copied().filter(|n| !legs(n)).collect();
+    assert_eq!(b55.len(), 55);
+    let (_, g55) = lib_pins(&b55, 28, 11);
+    assert!(tb::bilateral_lib_check(&g55).is_ok(), "a library of 55 is read");
+    let made55 = tb::bilateral_lib_scripts(&g55, 0);
+    assert!(tb::lib_has_settle(&made55) && tb::lib_has_either(&made55) && !tb::lib_has_legs(&made55));
+    // The tool's least copy: (56 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.87 KAS, 6 KAS a copy (5.78 for the 55 before
+    // build LEGS; 7 for the 60 of three books; 13 KAS for the 124).
     let least = tb::bilateral_lib_copy_least(1);
     assert_eq!(least, 6 * KAS as u64);
     let ((_, _, _, size, storage, _), _) = lib_pins(&names, 28, 6);
@@ -1152,8 +1162,9 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // of IR20 alone), merged. The statement layout, build L (docs/DESIGN-LAYOUT-W3.md, "As built, build L":
 // KpfBiStateBehind, KpfBiStateLegsBehind, KpfBiAnswerWithdrawBehind, KpfBiApplyWithdrawBehind, KpfResSettleBilateral): it
 // was b6626945. Build BIRTH (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": KpfOrderMatchBehind, KpfResTakeLeg,
-// KpfBiMergeBehind and KpfBiMergeHoldingFeeBehind), merged with build L.)
-const EITHER_MANIFEST: &str = "b28bab1dd9d4d18299705269c4e1716cbd8005ddd6400670f1bdb8a81d6dc465";
+// KpfBiMergeBehind and KpfBiMergeHoldingFeeBehind), merged with build L: it was b28bab1d. Build LEGS
+// (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS": KpfBiStateLegsBehind, and KpfBiApplyWithdrawLegsBehind new).)
+const EITHER_MANIFEST: &str = "e46b491c41f0efaac18d7a0bdadeef4a9b89d63f2d227e3ceb3b04584355c214";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1174,13 +1185,15 @@ const EITHER_MANIFEST: &str = "b28bab1dd9d4d18299705269c4e1716cbd8005ddd6400670f
 // layout, build L (KpfStmtAnswerRow, KpfBiAnswerRowHoldingFee, KpfBiState, KpfBiAnswerWithdraw and five of the 249 form)
 // moves the first 93 (b86dc19e), all 119 (735fb354), the genesis (9505198e) and the registry (686dfe46); size and storage
 // mass do not. Build BIRTH (the writers of the births and the scripts of the order's seed), merged with it, moves them
-// again; size and storage mass do not.)
+// again; size and storage mass do not. Build LEGS (KpfBiStateLegsBehind; the new apply of several legs is not of this
+// list, as the companion is not) moves all 119 (e3f458e8), the genesis (90f00621) and the registry (ee8d1c01); the
+// first 93, size and storage mass do not.)
 const LIB_94: &str = "e394dc784149db94c497345baf7224ba790bdd9dbe8cdffbbbf45c12f55a6bba";
-const LIB_124: &str = "e3f458e874252d61e43df031ad1f2f0dd26a046d5b9a7a21945c024342eef2ff";
-const LIB_GENESIS_BEFORE: &str = "90f00621db7631a5fd7973f250d10fcc61845400f625777d612df99b8e708cb1";
+const LIB_124: &str = "1176ccd912f73201d5555268680ef04e35f098a6e5947d236915dd842ab83deb";
+const LIB_GENESIS_BEFORE: &str = "ce37c033671bbad0ab07f14bb73627a1dc08835147469fd3da376a17593522fb";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "ee8d1c01c1b3f66149796053e5886fb584b144fe8bd38895932760d536e68a09";
+const REGISTRY_GENESIS_BEFORE: &str = "408db67bd41301b1f084ded24fb66d89daf9c5ef024e9be0c22a31e76abc00f1";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1201,15 +1214,19 @@ const REGISTRY_GENESIS_BEFORE: &str = "ee8d1c01c1b3f66149796053e5886fb584b144fe8
 // storage mass, at 11 KAS and at 6 KAS, do not. The statement layout, build L (docs/DESIGN-LAYOUT-W3.md, "As built,
 // build L") moves the first 28 (1439d972), all 55 (26618ea4), the genesis (f80daec7) and the registry (ee9f56ac); size
 // and storage mass, at 11 KAS and at 6 KAS, do not. Build BIRTH (the writers of the births and the scripts of the seed),
-// merged with it, moves them again; size and storage mass do not.)
+// merged with it, moves them again; size and storage mass do not. Build LEGS (docs/DESIGN-LAYOUT-W3.md, "As built, build
+// LEGS": KpfBiStateLegsBehind, and the apply of several legs, KpfBiApplyWithdrawLegsBehind, a name more) moves all 56
+// (1053e37b of 55), the genesis (9f2200d6: 65 outputs, 5,834 bytes, 232,706 grams at 11 KAS; 426,625 at the least copy of
+// 6 KAS) to 66 outputs, 5,921 bytes and 236,342 grams (433,291 at 6 KAS, which stays the least copy: 5.87 KAS), and the
+// registry (43794f7a); the first 28 do not.)
 const LIB_29: &str = "97b625b75ced1f8410a43c67317c88576184c266caaac0ce3a888038260f05b4";
-const LIB_60: &str = "1053e37bdaf9fe46ba582db72fc387c1a30aa27f1caa4abed3b5c3e7ec5c2d2e";
-const LIB_GENESIS: &str = "9f2200d67a3b37e5a62bc9d79e857931c7ac71442a2124760532d8c33d53f0d1";
-const LIB_GENESIS_SIZE: u64 = 5_834;
-const LIB_GENESIS_STORAGE: u64 = 232_706;
-const REGISTRY_GENESIS: &str = "43794f7a392b853bfc8f634eabd0e722778c801b63288c95c8a55ae349e06a57";
+const LIB_60: &str = "301b1ca620f367ef5bcfb6899f78cac90bd1b2661e11a99aee7451c9fe9b66ac";
+const LIB_GENESIS: &str = "47ffae05dfcc9fce69f8ae9bc63e06055c1066d67991bf732a6c6058a699c9b6";
+const LIB_GENESIS_SIZE: u64 = 5_921;
+const LIB_GENESIS_STORAGE: u64 = 236_342;
+const REGISTRY_GENESIS: &str = "f65d65d0ca7f58f0b8daf3bacbaf831808446e5f5297f0579138594b0f6fae46";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
-const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_834, 426_625);
+const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_921, 433_291);
 
 // (Review IR8-3: `KpfBackedOpen`, `KpfBackedOpenLeg` and `KpfBackedOpenLegOption` refuse a dispute period of nothing.
 // The default library's manifest was 16e2d87a until the 171 family's fifty-seven left it on 7 December 2026; their own

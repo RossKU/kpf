@@ -2022,7 +2022,7 @@ fn two2_library() {
     let w = world();
     // (Several legs: 87, docs/DESIGN-STEP2-LEGS.md 7.2 and its review's L4; the offered side: 89,
     // docs/DESIGN-STEP3-OFFERED.md 2.6.)
-    assert_eq!(bilateral_lib_names().len(), 55, "the ten shared, the eighteen and the twenty-seven of a reserve on either side, one book a market (60 before it, 59 before marks with both sides behind, 124 before 8 December 2026)");
+    assert_eq!(bilateral_lib_names().len(), 56, "the ten shared, the eighteen and the twenty-eight of a reserve on either side, the apply of a mark of several legs among them (55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026)");
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
     let five = &BILATERAL[5..10];
     assert_eq!(five, ["KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver"]);
