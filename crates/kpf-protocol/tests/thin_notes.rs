@@ -147,7 +147,7 @@ fn the_committees_price_is_written_once_as_a_note_beside_its_attest() {
     let w = world();
     let owner = xk(&kp(44));
     let (b, s, note) = w.written(owner);
-    assert_eq!(note, Note { committee: w.rid.as_bytes(), market: MARKET, t0: T0, price: PRICE, spread_bps: CommitteeParams::testnet().spread_bps, owner });
+    assert_eq!(note, Note { committee: w.rid.as_bytes(), market: MARKET, t0: T0, price: PRICE, spread_bps: CommitteeParams::testnet().spread_bps, lo: PRICE, hi: PRICE, owner });
     assert_eq!(s.tx.inputs.len(), 3, "a coin, the script and the epoch table");
     assert_eq!((s.tx.outputs[0].value, &s.tx.outputs[0].script_public_key, s.tx.outputs[0].covenant.map(|c| c.covenant_id.as_bytes())), (NOTE_VALUE as u64, &price_note_spk(&note), Some(w.lib)));
     assert_eq!(s.tx.outputs[1].value, w.script("KpfPriceWrite").value + ORACLE_FEE as u64, "the script's copy keeps the oracle fees");
@@ -160,6 +160,8 @@ fn the_committees_price_is_written_once_as_a_note_beside_its_attest() {
         ("time", Note { t0: T0 + 1, ..note }),
         ("committee", Note { committee: [0x53; 32], ..note }),
         ("spread", Note { spread_bps: note.spread_bps + 1, ..note }),
+        ("band's least", Note { lo: note.lo - 1, ..note }),
+        ("band's most", Note { hi: note.hi + 1, ..note }),
         ("writer", Note { owner: xk(&w.f), ..note }),
     ] {
         let mut t = b.clone();
@@ -222,7 +224,7 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
     // What a reader finds at the head of the citing input's signature script: the block, then what the note says.
     let head = [&[0x20][..], &wit.block.as_bytes(), &note.served()].concat();
     assert_eq!(&sg.tx.inputs[0].signature_script[..head.len()], &head[..]);
-    assert_eq!(head.len(), 33 + 33 + 33 + 9 + 9 + 9);
+    assert_eq!(head.len(), 33 + 33 + 33 + 9 + 9 + 9 + 33 + 9 + 9, "the head: the block, the committee, the market, the time, the price, the spread, the owner and the band (review IR13-11)");
     // The note is not spent by it: a second transaction cites it beside the first (another coin, the copy as the
     // first left it).
     let mut again = w.script("KpfPriceCite");
@@ -238,6 +240,8 @@ fn a_note_is_cited_by_any_number_of_transactions_against_the_block_that_accepted
         ("time", Note { t0: T0 + 1, ..note }),
         ("committee", Note { committee: [0x53; 32], ..note }),
         ("spread", Note { spread_bps: note.spread_bps + 1, ..note }),
+        ("band's least", Note { lo: note.lo + 1, ..note }),
+        ("band's most", Note { hi: note.hi - 1, ..note }),
     ] {
         let lie = Cited { note: other, ..c.clone() };
         let r = cite(&w.lib, &w.script("KpfPriceCite"), &lie, w.payer(&funds));

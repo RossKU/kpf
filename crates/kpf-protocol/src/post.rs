@@ -381,6 +381,28 @@ pub fn of_table(table: &EpochTable, committee: &[u8; 32], market: &[u8; 32], t0:
     out
 }
 
+/// The signed prices an attest carries (review IR13-11, docs/DESIGN-PRICE-BAND.md 5): the signature script of an epoch
+/// table's input spent by `attest` (beside `KpfPriceWrite` in a note's transaction, or any other claim), its members read
+/// in `table`, the epoch table it was spent as. Two notes of one time that disagree carry two prices of each member they
+/// share, so their attests are proof against those members as posts are (`twice` over both). `None`: not an attest's
+/// signature script.
+pub fn attest_records(sig_script: &[u8], table: &EpochTable) -> Option<Vec<Record>> {
+    if sig_script.len() < 1_153 || sig_script[0] != 0x20 || sig_script[33] != 0x08 || sig_script[42] != 0x08 || sig_script[51] != 0x08 || sig_script[60..62] != [0x4c, 0x78] || sig_script[182..185] != [0x4d, 0xc0, 0x03] {
+        return None;
+    }
+    let int = |i: usize| crate::state::int8(&sig_script[i..i + 8]);
+    let (market, t0, bits): ([u8; 32], i64, i64) = (sig_script[1..33].try_into().ok()?, int(34), int(52));
+    let mut out = vec![];
+    for (i, m) in table.members.iter().enumerate() {
+        if bits >> i & 1 == 0 {
+            continue;
+        }
+        let sig: [u8; 64] = sig_script[185 + 64 * i..249 + 64 * i].try_into().ok()?;
+        out.push(Record { market, sp: SignedPrice { key: m.key, t0, price: int(62 + 8 * i), sig } });
+    }
+    Some(out)
+}
+
 /// Two different prices of one key for one market and time among `records` of `committee`, both verifying: proof against
 /// the key (`KpfCommittee.forfeit`, `KpfExit.forfeit`). Each pair once.
 pub fn twice(committee: &[u8; 32], records: &[Record]) -> Vec<(Record, Record)> {

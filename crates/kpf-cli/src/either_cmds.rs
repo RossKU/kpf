@@ -136,7 +136,7 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   position merge --position P --with Q [--alone | --both]   two positions of the same two keys and reserves made
                    one, of several legs (KpfBiMergeBehind); who signs as for a bilateral merge; with a holding fee
                    both sign (KpfBiMergeHoldingFeeBehind); refused where two legs of one market and one direction
-                   would stand in it (docs/DESIGN-LAYOUT-W3.md "STEP-LEGS": no mark, part or step takes them and no
+                   would stand in it (docs/DESIGN-LAYOUT-W3.md, STEP-LEGS: no mark, part or step takes them and no
                    net joins them: keep the two apart); with both sides behind, both sign (--both)
   leg net --position P --legs I,J [--alone | --both]   two legs of opposite directions set off by the smaller's size
                    (KpfBiNetBehind; with a holding fee KpfBiNetHoldingFeeBehind, the fees of the units that cancel paid

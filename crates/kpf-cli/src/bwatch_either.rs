@@ -706,8 +706,9 @@ fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Op
         // (Item 5: at the committee's price where the loop holds it, exactly as its citation answers, for whoever
         // states: `super::committee_price`.)
         let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.x.a_key, &on.x.b_key, leg);
+        // (Review IR13-11: disputed where nothing the loop holds proves it right: wrong, or proved neither way.)
         if let Ok(h) = super::committee_price(w, leg, st.t0) {
-            if !kpf_protocol::thin::price_right_stated(leg, r.a, h.price, on.x.t.g_bps, h.spread, up) {
+            if h.verdict(leg, r.a, on.x.t.g_bps, up) != Some(true) {
                 return Ok(Some((2 * (i as i64 + 1), super::held_said(r.a, &h, on.x.t.g_bps, st.t0))));
             }
             continue;
@@ -1114,9 +1115,15 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     let i = (q.point / 2) as usize;
                     let (Some(leg), Some(row)) = (on.x.legs.get(i.wrapping_sub(1)), tk.rows.get(i.wrapping_sub(1))) else { continue };
                     let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.x.a_key, &on.x.b_key, leg);
-                    let held = super::committee_price(w, leg, st.t0);
+                    // (Review IR13-11: the verdict the loop can prove, by a note of its folder or a window of the
+                    // members' prices; none proves a price between the band's narrow and wide ends, which lapses.)
+                    let held = super::committee_price(w, leg, st.t0).map(|h| h.verdict(leg, row.a, on.x.t.g_bps, up));
                     let answering = match &held {
-                        Ok(h) => allow(kpf_protocol::thin::price_right_stated(leg, row.a, h.price, on.x.t.g_bps, h.spread, up)),
+                        Ok(Some(v)) => allow(*v),
+                        Ok(None) => {
+                            println!("the price of {} (point {}) is proved neither way by the committee's band (it lies between the narrow and the wide ends, review IR13-11): not answered; it lapses at DAA {}, both bonds back, its stater's time written", en.path, q.point, landed as i64 + q.lapse_age());
+                            false
+                        }
                         // (No committee's price held: said where the loop would answer it.)
                         Err(_) => (mine && !ours_disputed) || (!mine && matches!(&verdict, Ok(Some((p, _))) if *p == q.point)) || (!mine && !ours_disputed && whole_right && q.disputer == st.stater_key),
                     };
@@ -1124,7 +1131,8 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                         if !mine && q.disputer == st.stater_key {
                             println!("the other side's own key disputes its price of {} (point {}): it holds the position off (item 9); answered by the committee's price note", en.path, q.point);
                         }
-                        match held.and_then(|_| price_answer(w, node, pool, en, on, q, note, &tk, &allow)) {
+                        let want = |v: Option<bool>| super::Want { a: row.a, up, g_bps: on.x.t.g_bps, right: v.unwrap_or(false) };
+                        match held.and_then(|v| price_answer(w, node, pool, en, on, q, note, &tk, &allow, want(v))) {
                             Ok(said) => println!("{said}"),
                             Err(x) => {
                                 // (Told where no quorum's signatures are found, two rounds before the period ends at the
@@ -1274,12 +1282,13 @@ pub(crate) fn shown_of(on: &Either) -> Vec<u8> {
 /// `--node`), RIGHT or WRONG by the citation's own spread, and is sent only where `allow` takes that verdict. `Err`:
 /// why it is not answered this round.
 #[allow(clippy::too_many_arguments)]
-fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, on: &Either, q: &Pointed, note: &EitherNote, tk: &PosWithdraw, allow: &dyn Fn(bool) -> bool) -> R<String> {
+#[allow(clippy::too_many_arguments)]
+fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, on: &Either, q: &Pointed, note: &EitherNote, tk: &PosWithdraw, allow: &dyn Fn(bool) -> bool, want: super::Want) -> R<String> {
     let st = q.st;
     let i = (q.point / 2) as usize;
     let leg = *on.x.legs.get(i.wrapping_sub(1)).ok_or("the point is no leg's price")?;
     let lib = en.l.lib;
-    let (copy, cited) = match super::cited_for(w, node, pool, &lib, &leg, st.t0, &en.path)? {
+    let (copy, cited) = match super::cited_for(w, node, pool, &lib, &leg, st.t0, &en.path, want)? {
         Ok(c) => c,
         Err(said) => return Ok(said),
     };
@@ -1404,15 +1413,16 @@ fn close_side(w: &Watch, en: &Entry, p: &Either, side: i64, all: &[Entry], now: 
     // (E5: each price moved against its stater, which it favours: `shade`. Review IR4-2: anyone's close is judged for
     // its stater, the funder; a funder that is neither side's key is held to the committee's spread on both sides, so
     // it states the committee's own price where the folder holds its price note of that time, else its reading as it
-    // is.)
+    // is. Review IR13-11: the middle of the note's band, which is right against every price the note includes where any
+    // price is.)
     let stater = if own { p.x.key_of(side).unwrap_or(w.funder) } else { w.funder };
     let mut at_note = 0;
     let prices: Vec<i64> = p.x.legs.iter().zip(&prices).map(|(l, x)| {
         let up = kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, l);
         if up.is_none() {
-            if let Some(c) = note_in(w, &en.l.lib, &l.market, t0).and_then(|f| crate::files::read_json(&f).ok()).and_then(|v| v.get("price").and_then(serde_json::Value::as_i64)) {
+            if let Some((lo, hi)) = note_in(w, &en.l.lib, &l.market, t0).and_then(|f| crate::files::read_json(&f).ok()).and_then(|v| crate::ncmds::band_of(&v)) {
                 at_note += 1;
-                return c.clamp(0, l.price_max);
+                return (lo + (hi - lo) / 2).clamp(0, l.price_max);
             }
         }
         super::shade_up(*x, up, l, p.x.t.g_bps)

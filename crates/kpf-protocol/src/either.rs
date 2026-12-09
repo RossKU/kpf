@@ -1672,15 +1672,24 @@ impl Either {
     /// neither side's key within that spread on both sides (review IR4-2, `thin::stater_favours_up`).
     #[allow(clippy::too_many_arguments)]
     pub fn wrong_point_at(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64], t0: i64) -> Option<i64> {
+        let bands: Vec<(i64, i64)> = c.iter().map(|p| (*p, *p)).collect();
+        self.wrong_point_band(kind, tk, stater_key, outs, held, &bands, t0, crate::thin::spread_most(self.x.t.g_bps))
+    }
+
+    /// `wrong_point_at` by a note's band a leg and its spread `spread_bps` (review IR13-11, `thin::price_verdict`): a
+    /// price is called wrong where its band does not prove it right (provably wrong, or proved neither way, its point
+    /// then lapsing and the statement undone). A band of one price is `wrong_point_at` at it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wrong_point_band(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, bands: &[(i64, i64)], t0: i64, spread_bps: i64) -> Option<i64> {
         if !self.end_right(kind, tk, stater_key, outs, held) {
             return Some(0);
         }
         let x = &self.x;
         if x.has_fee() {
-            return x.rows_wrong_point_fee_by(kind, tk, c, t0, crate::thin::spread_most(x.t.g_bps), &|l| crate::thin::stater_favours_up(stater_key, &x.a_key, &x.b_key, l));
+            return x.rows_wrong_point_fee_by(kind, tk, bands, t0, spread_bps, &|l| crate::thin::stater_favours_up(stater_key, &x.a_key, &x.b_key, l));
         }
         let shell = crate::thin::Position { t: x.t, legs: x.legs.clone(), a_key: x.a_key, b_key: x.b_key, a_margin: x.a_margin, b_margin: x.b_margin, cooldown: x.cooldown, dispute_period: x.dispute_period, bond_bps: x.bond_bps, a_counter_margin: x.a_counter_margin, b_counter_margin: x.b_counter_margin, reserve: None };
-        shell.rows_wrong_point_stated(kind, tk, c, crate::thin::spread_most(x.t.g_bps), stater_key)
+        shell.rows_wrong_point_band(kind, tk, bands, spread_bps, stater_key)
     }
 
     /// `KpfBiStateBehind`'s refusals of a statement on this position (`None`: taken). `shown` is the reserve a

@@ -286,7 +286,7 @@ fn item5_a_price_is_judged_at_the_committees_price_and_the_band_is_said() {
     k.sign();
     let more = ["--signed-prices", &k.signed, "--epoch-table", &k.epoch_table];
     let out = k.round(&w, &k.a, "33520", &coins, &more);
-    assert_eq!(out.matches("is not the rule's at the committee's price 10 KAS of DAA 33500 (spread 10 basis points; 3 member(s)' signed prices)").count(), 2, "both judged at the committee's price: {out}");
+    assert_eq!(out.matches("is not the rule's at the committee's band 10 to 10 KAS of DAA 33500 (spread 10 basis points; 3 member(s)' signed prices").count(), 2, "both judged at the committee's price, the band of its members' one price (review IR13-11): {out}");
     assert_eq!(out.matches("dispute: the point 2").count(), 2, "both disputed: {out}");
     assert!(!out.contains("its band"), "nothing in the band once the committee's price is held: {out}");
     // (4) The dispute of the first landed; the loop answers it WRONG with the note it writes.
@@ -295,7 +295,7 @@ fn item5_a_price_is_judged_at_the_committees_price_and_the_band_is_said() {
     let w2 = k.folder("a-loop2");
     landed_in(&disputes[0], 33_530, &w2, "pointed.json");
     let out = k.round(&w2, &k.a, "33540", &coins, &more);
-    assert!(out.contains("price write: the committee's price of the market") && out.contains("at DAA 33500 is 10 KAS") && out.contains("the disputed price of") && out.contains("answered by it"), "the loop's own dispute answered by the note it writes: {out}");
+    assert!(out.contains("price write: the committee's price of the market") && out.contains("at DAA 33500 is 10 KAS") && out.contains("the disputed price of") && out.contains("answered WRONG by it"), "the loop's own dispute answered by the note it writes: {out}");
 }
 
 /// Items 6 and 14: the lapse is not a probe. B's lie (a close at 20 KAS while the market is at 10) is disputed by A's

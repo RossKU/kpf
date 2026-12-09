@@ -1766,6 +1766,53 @@ pub fn price_right_stated(l: &crate::cross::XLeg, a: i64, c: i64, g_bps: i64, sp
     a > 0 && a >= lo && a <= hi.min(l.price_max)
 }
 
+/// Why an answer of a price is not built by a note that proves neither verdict (`price_verdict` is `None`).
+pub const NEITHER: &str = "this note proves neither verdict of the price (it lies between the band's narrow and wide ends): write the note of a quorum window that proves one (`price write --right-for` or `--wrong-for`), or let the point lapse at P_PRICE, both bonds back";
+
+/// The band (review IR13-11, docs/DESIGN-PRICE-BAND.md 2.3): what the price answers of the two live forms
+/// (`KpfBiAnswerPrice` and its four twins) prove of a stated price `a` by a note whose band is `[lo, hi]`, under the
+/// tolerance `g_bps` and the note's spread `spread_bps`, in the favour `up` (`stater_favours_up`). `Some(true)`: right,
+/// within the bounds of every price of the band (`price_right_stated`'s bounds, the upper built from `lo` and the lower
+/// from `hi`, the narrow ends); `Some(false)`: wrong, beyond them of every one (the upper from `hi`, the lower from
+/// `lo`, the wide ends); `None`: proved neither way by this note, and the point lapses (`KpfStmtDisputePoint`,
+/// `P_PRICE`). With `lo == hi` it is `price_right_stated` at that price, never `None`. Two notes of one time share a
+/// member and its price, so no price is `Some(true)` by one and `Some(false)` by another. The chain of the row is the
+/// caller's: a row whose chain is not the row before's is wrong whatever its price.
+pub fn price_verdict(l: &crate::cross::XLeg, a: i64, lo: i64, hi: i64, g_bps: i64, spread_bps: i64, up: Option<bool>) -> Option<bool> {
+    let within = |x: i64, c: i64| -> bool {
+        let (x, c) = (x.min(l.price_max), c.min(l.price_max));
+        let (mut lower, mut upper) = (c * (BPS - g_bps) / BPS, (x * (BPS + g_bps) + BPS - 1) / BPS);
+        if up != Some(false) {
+            upper = x * (BPS + spread_bps) / BPS;
+        }
+        if up != Some(true) {
+            lower = (c * (BPS - spread_bps) + BPS - 1) / BPS;
+        }
+        a > 0 && a >= lower && a <= upper.min(l.price_max)
+    };
+    if within(lo, hi) {
+        Some(true)
+    } else if !within(hi, lo) {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+/// Among the quorum windows of the members' prices (`committee::Attestation::windows`, the widest first), the first
+/// whose band proves `want` of the stated price `a` of the leg `l` (`price_verdict`): the attestation a note that
+/// proves it is written from (review IR13-11, docs/DESIGN-PRICE-BAND.md 5). `None`: no note of these prices proves it.
+pub fn window_proving<'a>(windows: &'a [crate::committee::Attestation], l: &crate::cross::XLeg, a: i64, g_bps: i64, spread_bps: i64, up: Option<bool>, want: bool) -> Option<&'a crate::committee::Attestation> {
+    windows.iter().find(|w| w.band().is_some_and(|(lo, hi)| price_verdict(l, a, lo, hi, g_bps, spread_bps, up) == Some(want)))
+}
+
+/// What the members' prices prove of a stated price `a` (`window_proving`): `Some(true)` where a window's note proves it
+/// right, `Some(false)` where one proves it wrong (never both: two windows share a member and its price), `None` where
+/// no note of them proves either, and its point lapses.
+pub fn windows_verdict(windows: &[crate::committee::Attestation], l: &crate::cross::XLeg, a: i64, g_bps: i64, spread_bps: i64, up: Option<bool>) -> Option<bool> {
+    [true, false].into_iter().find(|v| window_proving(windows, l, a, g_bps, spread_bps, up, *v).is_some())
+}
+
 /// What a leg's leaving leaves: the position, the stater's fee, and what the reserve is asked to pay A: what the pot
 /// could not, less twice the tolerance of the legs' notional.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -2023,12 +2070,25 @@ impl Position {
     /// `rows_wrong_point_sided` of the 249 form (review IR4-2): each price judged for whoever states it
     /// (`stater_favours_up`), a stater that is neither side's key held to the spread on both sides.
     pub fn rows_wrong_point_stated(&self, kind: i64, tk: &PosWithdraw, c: &[i64], spread_bps: i64, stater: &[u8; 32]) -> Option<i64> {
+        let bands: Vec<(i64, i64)> = c.iter().map(|p| (*p, *p)).collect();
+        self.rows_wrong_point_band(kind, tk, &bands, spread_bps, stater)
+    }
+
+    /// `rows_wrong_point_stated` by a note's band a leg (review IR13-11): a price is called wrong where its leg's band
+    /// does not prove it right (`price_verdict` is not `Some(true)`): provably wrong, or proved neither way (its point
+    /// lapses at `P_PRICE` and the statement is undone). A band of one price is `rows_wrong_point_stated` at it.
+    pub fn rows_wrong_point_band(&self, kind: i64, tk: &PosWithdraw, bands: &[(i64, i64)], spread_bps: i64, stater: &[u8; 32]) -> Option<i64> {
         let judge = |i: usize, l: &crate::cross::XLeg, before: &Row, row: &Row| {
             let leave = (tk.skip == i as i64 + 1).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
             row_judged_cut(kind, &before.g, l, before, row, leave, tk.side, tk.cut_at(i))
         };
-        let priced = |l: &crate::cross::XLeg, row: &Row, c: i64| price_right_stated(l, row.a, c, self.t.g_bps, spread_bps, stater_favours_up(stater, &self.a_key, &self.b_key, l));
-        self.rows_wrong_point_priced(&tk.rows, c, &judge, &priced)
+        // (Each leg's band by its place: `rows_wrong_point_priced` hands the closure the leg's entry of `at`.)
+        let at: Vec<i64> = (0..bands.len() as i64).collect();
+        let priced = |l: &crate::cross::XLeg, row: &Row, k: i64| {
+            let (lo, hi) = bands[k as usize];
+            price_verdict(l, row.a, lo, hi, self.t.g_bps, spread_bps, stater_favours_up(stater, &self.a_key, &self.b_key, l)) == Some(true)
+        };
+        self.rows_wrong_point_priced(&tk.rows, &at, &judge, &priced)
     }
 
     /// As `rows_wrong_point`, each row judged by `judge` (the place of the row from 0, its leg, the row before, the row).
@@ -2458,9 +2518,14 @@ pub const ORACLE_FEE_POT_MAX: i64 = 30_000_000_000_000;
 /// The least a price note holds (`NOTE_VALUE` of `KpfPriceWrite`); its writer takes it back (`KpfPriceNote.reclaim`).
 pub const NOTE_VALUE: i64 = 100_000_000;
 
+/// The tag of a price note's state (`KpfPriceWrite.NOTE_TAG`). Notes of the form before the band (review IR13-11) were of 9.
+pub const PRICE_NOTE_TAG: i64 = 29;
+
 /// A price the committee signed, as a price note under a library's id states it (`KpfPriceNote`, written by `KpfPriceWrite` beside
-/// the committee's signed price and cited by `KpfPriceCite`): the committee, the market, the time, the price and the
-/// committee's spread. `owner` is the key what the note holds returns to; it is in the note's script, not in its state.
+/// the committee's signed price and cited by `KpfPriceCite`): the committee, the market, the time, the price the attest
+/// claims, the committee's spread and the band `[lo, hi]` that holds every price the attest includes (review IR13-11,
+/// docs/DESIGN-PRICE-BAND.md: the price answers of the live forms judge by the band, not by `price`). `owner` is the
+/// key what the note holds returns to; it is in the note's script, not in its state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Note {
     pub committee: [u8; 32],
@@ -2468,18 +2533,27 @@ pub struct Note {
     pub t0: i64,
     pub price: i64,
     pub spread_bps: i64,
+    pub lo: i64,
+    pub hi: i64,
     pub owner: [u8; 32],
 }
 
 impl Note {
     pub fn hash(&self) -> [u8; 32] {
-        blake2b(&[i9(9), p33(&self.committee), p33(&self.market), i9(self.t0), i9(self.price), i9(self.spread_bps)].concat())
+        blake2b(&[i9(PRICE_NOTE_TAG), p33(&self.committee), p33(&self.market), i9(self.t0), i9(self.price), i9(self.spread_bps), i9(self.lo), i9(self.hi)].concat())
     }
 
     /// What a reader of a citation finds at the head of the citing input's signature script after the chain block:
-    /// the committee, the market, the time, the price and the spread, each as its push.
+    /// the committee, the market, the time, the price, the spread, the owner and the band, each as its push (144 bytes;
+    /// the head is 177 with the block's push).
     pub fn served(&self) -> Vec<u8> {
-        [p33(&self.committee), p33(&self.market), i9(self.t0), i9(self.price), i9(self.spread_bps)].concat()
+        [p33(&self.committee), p33(&self.market), i9(self.t0), i9(self.price), i9(self.spread_bps), p33(&self.owner), i9(self.lo), i9(self.hi)].concat()
+    }
+
+    /// The verdict this note proves of a stated price `a` of the leg `l` under the tolerance `g_bps`, in the favour
+    /// `up` (`price_verdict` at the note's band and spread).
+    pub fn verdict(&self, l: &crate::cross::XLeg, a: i64, g_bps: i64, up: Option<bool>) -> Option<bool> {
+        price_verdict(l, a, self.lo, self.hi, g_bps, self.spread_bps, up)
     }
 }
 

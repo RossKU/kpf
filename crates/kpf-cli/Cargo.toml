@@ -298,3 +298,7 @@ path = "tests/legs_behind_cli.rs"
 [[test]]
 name = "steplegs_cli"
 path = "tests/steplegs_cli.rs"
+
+[[test]]
+name = "auditIR1311_band_cli"
+path = "tests/auditIR1311_band_cli.rs"

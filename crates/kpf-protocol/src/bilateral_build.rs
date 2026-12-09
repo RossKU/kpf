@@ -931,8 +931,9 @@ pub fn bilateral_liq_or_step(lib: &[u8; 32], position: &OLive<Bilateral>, script
 }
 
 /// `KpfBiAnswerPrice.answer`: the point 2i of a disputed statement on `on` (as it binds it), answered by the
-/// committee's price for the leg's market at the statement's time in a citation (input 2; the chain view is set
-/// first: `verify::set_chain_view`).
+/// committee's price note for the leg's market at the statement's time in a citation (input 2; the chain view is set
+/// first: `verify::set_chain_view`). The verdict is the note's band's (`thin::price_verdict`, review IR13-11): refused
+/// where the note proves neither (`thin::NEITHER`), unless `force` asks one.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, cite: (&LibScript, &crate::thin_build::Cited), rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_bilateral(obj, on, tk)?;
@@ -952,8 +953,13 @@ pub fn bilateral_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilater
     }
     let prev = on.chain_before(i - 1);
     let before_g = if i >= 2 { tk.rows[i - 2].g } else { [0; 32] };
-    // (One-sided, docs/DESIGN-IR-CORRECTIONS.md E5: within g against the stater, within the citation's spread in its favour.)
-    let right = force.unwrap_or_else(|| prev == before_g && crate::thin::price_right_stated(l, tk.rows[i - 1].a, n.price, on.t.g_bps, n.spread_bps, crate::thin::stater_favours_up(&c.stater_key, &on.a_key, &on.b_key, l)));
+    // (One-sided, docs/DESIGN-IR-CORRECTIONS.md E5: within g against the stater, within the citation's spread in its
+    // favour; of every price of the note's band, review IR13-11.)
+    let right = match force {
+        Some(v) => v,
+        None if prev != before_g => false,
+        None => n.verdict(l, tk.rows[i - 1].a, on.t.g_bps, crate::thin::stater_favours_up(&c.stater_key, &on.a_key, &on.b_key, l)).ok_or_else(|| Error::Invalid(crate::thin::NEITHER.into()))?,
+    };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed bilateral statement", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();

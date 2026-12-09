@@ -2304,27 +2304,28 @@ pub fn dispute_cmd(a: &Args) -> R<()> {
         int_or(a, "point", 0)?
     } else {
         // (Review IR4-6: judged at the committee's own spread where it is at hand: a price note of the leg's market at
-        // the statement's time (its price and spread), or the committee's epoch table (its spread); else at the most
-        // spread a citation may carry, `thin::spread_most`.)
-        let (p, spread) = match a.get("price-note") {
+        // the statement's time (its band and spread), or the committee's epoch table (its spread); else at the most
+        // spread a citation may carry, `thin::spread_most`. Review IR13-11: by a note, a price is disputed where its band
+        // does not prove it right.)
+        let (band, spread) = match a.get("price-note") {
             Some(f) => {
                 let v = read_json(f)?;
                 let n = |k: &str| v.get(k).and_then(Value::as_i64).ok_or_else(|| format!("{f}: no `{k}`: not the file of a price note"));
                 if n("t0")? != st.t0 || v.get("market").and_then(Value::as_str) != Some(to_hex(&on.legs[0].market).as_str()) {
                     return Err(format!("{f}: the price note is not of the leg's market at the statement's time (DAA {})", st.t0));
                 }
-                (n("price")?, n("spreadBps")?)
+                ((n("least")?, n("most")?), n("spreadBps")?)
             }
             None => {
                 let p = price(a, "price")?;
                 one_market_log(a, &on)?;
                 price_checked(a, p, on.t.g_bps, last_tick(a)?, tk.rows.last().map(|r| (r.a, "the statement's own price")))?;
                 let spread = if a.has("epoch-table") { crate::ccmds::epoch_table_of(a, "epoch-table", &mut node, net)?.s.spread_bps } else { kpf_protocol::thin::spread_most(on.t.g_bps) };
-                (p, spread)
+                ((p, p), spread)
             }
         };
-        let c = vec![p; on.legs.len()];
-        on.wrong_point_spread(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c, st.t0, spread).ok_or(format!("REFUSED: at this price the statement is the rule's (within the tolerance against its stater and within {spread} basis points in its favour): a dispute would be answered right and lose its bond"))?
+        let c = vec![band; on.legs.len()];
+        on.wrong_point_band(st.kind, &tk, &st.stater_key, &st.outs, st.held, &c, st.t0, spread).ok_or(format!("REFUSED: at this price the statement is the rule's (within the tolerance against its stater and within {spread} basis points in its favour, of every price the band holds): a dispute would be answered right and lose its bond"))?
     };
     let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;

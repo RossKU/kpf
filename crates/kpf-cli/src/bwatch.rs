@@ -1045,8 +1045,10 @@ fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result
         let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.a_key, &on.b_key, leg);
         // (Item 5: at the committee's price where the loop holds it (a price note, or the members' signed prices),
         // exactly as its citation answers: no feed, no margin.)
+        // (Review IR13-11: disputed where nothing the loop holds proves it right: wrong, or proved neither way, a dispute
+        // of which lapses and undoes the statement.)
         if let Ok(h) = committee_price(w, leg, st.t0) {
-            if !kpf_protocol::thin::price_right_stated(leg, r.a, h.price, on.t.g_bps, h.spread, up) {
+            if h.verdict(leg, r.a, on.t.g_bps, up) != Some(true) {
                 return Ok(Some((2 * (i as i64 + 1), held_said(r.a, &h, on.t.g_bps, st.t0))));
             }
             continue;
@@ -1129,45 +1131,86 @@ fn price_said(a: i64, ls: &[i64], g_bps: i64, margin_bps: i64, up: bool, t0: i64
 // ---------------------------------------------------------------- the committee's price the loop holds
 
 /// The committee's price of a leg's market at a grid time as the loop holds it (docs/DESIGN-IR-CORRECTIONS.md, "As
-/// built, the tool's open items", item 5): its price, the spread a citation of it carries, and where it is from.
+/// built, the tool's open items", item 5): its price, the spread a citation of it carries, and where it is from. With
+/// the band (review IR13-11, docs/DESIGN-PRICE-BAND.md 5): the bands of the folder's notes of that time, and the quorum
+/// windows of the members' signed prices or posts where the loop holds them, the widest first.
 pub(crate) struct Held {
     pub(crate) price: i64,
     pub(crate) spread: i64,
+    pub(crate) notes: Vec<(i64, i64)>,
+    pub(crate) windows: Vec<kpf_protocol::committee::Attestation>,
     pub(crate) from: String,
+}
+
+impl Held {
+    /// What the loop can prove of a stated price `a` of the leg `l` (review IR13-11, `thin::price_verdict`): by a note
+    /// of its folder or a quorum window of the members' prices, the note it writes. `Some(true)` right, `Some(false)`
+    /// wrong (never both: two notes of one time share a member), `None` neither: a dispute of it lapses at `P_PRICE`.
+    pub(crate) fn verdict(&self, l: &kpf_protocol::cross::XLeg, a: i64, g_bps: i64, up: Option<bool>) -> Option<bool> {
+        let by_note = |v: bool| self.notes.iter().any(|(lo, hi)| kpf_protocol::thin::price_verdict(l, a, *lo, *hi, g_bps, self.spread, up) == Some(v));
+        [true, false].into_iter().find(|v| by_note(*v) || kpf_protocol::thin::window_proving(&self.windows, l, a, g_bps, self.spread, up, *v).is_some())
+    }
+
+    /// The widest band held: of the widest window, else of the first note.
+    pub(crate) fn band(&self) -> (i64, i64) {
+        self.windows.first().and_then(|w| w.band()).or_else(|| self.notes.first().copied()).unwrap_or((self.price, self.price))
+    }
+}
+
+/// What a disputed price is answered for (review IR13-11): the stated price `a`, its favour `up`, the tolerance and the
+/// verdict the loop sends; the note cited is one whose band proves it.
+#[derive(Clone, Copy)]
+pub(crate) struct Want {
+    pub(crate) a: i64,
+    pub(crate) up: Option<bool>,
+    pub(crate) g_bps: i64,
+    pub(crate) right: bool,
 }
 
 /// A committee's price note of the folder (`price write`'s file, or the loop's own) of `market` at `t0`, of the
 /// committee `committee` where one is asked and the file says one, and of the library `lib` where one is asked: its
 /// path and its file.
 fn note_of(w: &Watch, lib: Option<&[u8; 32]>, market: &[u8; 32], committee: Option<&[u8; 32]>, t0: i64) -> Option<(String, Value)> {
-    let rd = std::fs::read_dir(&w.dir).ok()?;
+    notes_of(w, lib, market, committee, t0).into_iter().next()
+}
+
+/// Every such note of the folder (review IR13-11: two notes of one time are expected, one a verdict), of the band's
+/// form (a note's file with its `least` and `most`); a file of a note written before the band is passed over.
+fn notes_of(w: &Watch, lib: Option<&[u8; 32]>, market: &[u8; 32], committee: Option<&[u8; 32]>, t0: i64) -> Vec<(String, Value)> {
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
     let mut paths: Vec<String> = rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with("-note.json")).collect();
     paths.sort();
     let s = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).map(String::from);
-    paths.into_iter().find_map(|p| {
+    paths.into_iter().filter_map(|p| {
         let v = read_json(&p).ok()?;
         let fits = s(&v, "kind").as_deref() == Some("price note")
+            && crate::ncmds::band_of(&v).is_some()
             && s(&v, "market") == Some(to_hex(market))
             && v.get("t0").and_then(Value::as_i64) == Some(t0)
             && committee.is_none_or(|c| s(&v, "committee").is_none_or(|x| x == to_hex(c)))
             && lib.is_none_or(|l| s(&v, "library") == Some(to_hex(l)));
         fits.then_some((p, v))
-    })
+    }).collect()
 }
 
-/// The committee's price note of `market` at `t0` under the library `lib` among the folder's files, if one is there:
-/// what the loop cites.
+/// Whether a note's file proves `want` of its price (its band and spread, `thin::price_verdict`).
+fn note_proves(v: &Value, l: &kpf_protocol::cross::XLeg, want: &Want) -> bool {
+    let (Some((lo, hi)), Some(spread)) = (crate::ncmds::band_of(v), v.get("spreadBps").and_then(Value::as_i64)) else { return false };
+    kpf_protocol::thin::price_verdict(l, want.a, lo, hi, want.g_bps, spread, want.up) == Some(want.right)
+}
+
+/// The committee's price note of `market` at `t0` under the library `lib` among the folder's files, if one is there.
 fn note_in(w: &Watch, lib: &[u8; 32], market: &[u8; 32], t0: i64) -> Option<String> {
     note_of(w, Some(lib), market, None, t0).map(|(p, _)| p)
 }
 
 /// The members' signed prices of `--signed-prices DIR` (what `member run` writes: `price-T0-KEY.json`, those of `t0`
-/// read first) of `leg`'s market at `t0`, attested on the `--epoch-table FILE` of its committee where they reach a
-/// quorum: the table and the attestation a price note is written from. `Err`: why there is none.
-fn attested(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64, node: &mut N) -> Result<(OLive<kpf_protocol::committee::EpochTable>, kpf_protocol::committee::Attestation), String> {
+/// read first) of `leg`'s market at `t0`, with the `--epoch-table FILE` of its committee they are attested on; or, where
+/// no such folder is given, the members' posts this round read (`posts_pass`). `Err`: why there are none.
+fn signed_at(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64, node: &mut N) -> Result<(OLive<kpf_protocol::committee::EpochTable>, Vec<kpf_protocol::committee::SignedPrice>), String> {
     // (Form P: where no folder of signed prices is given, the members' posts this round read: `posts_pass`.)
     let Some(dir) = w.a.get("signed-prices") else {
-        return posted_att(leg, t0);
+        return posted_signed(leg, t0);
     };
     let all: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("--signed-prices {dir}: {x}"))?.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(".json")).collect();
     let named = format!("price-{t0}-");
@@ -1191,8 +1234,20 @@ fn attested(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64, node: &mut N) -
         }
     }
     let table = table.ok_or("no --epoch-table FILE of the leg's committee: the members' signed prices are attested on it")?;
-    let att = kpf_protocol::committee::Attestation::collect(&table.s, &leg.committee, &leg.market, t0, &signed).map_err(|x| format!("the members' signed prices of DAA {t0} reach no quorum: {x}"))?;
-    Ok((table, att))
+    Ok((table, signed))
+}
+
+/// The quorum windows of the members' prices of `leg`'s market at `t0` (`signed_at`; `Attestation::windows`, the
+/// widest first), with their table. `Err`: why there is none.
+fn windows_at(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64, node: &mut N) -> Result<(OLive<kpf_protocol::committee::EpochTable>, Vec<kpf_protocol::committee::Attestation>), String> {
+    let (table, signed) = signed_at(w, leg, t0, node)?;
+    let windows = kpf_protocol::committee::Attestation::windows(&table.s, &leg.committee, &leg.market, t0, &signed);
+    if windows.is_empty() {
+        let why = kpf_protocol::committee::Attestation::collect(&table.s, &leg.committee, &leg.market, t0, &signed).err().map(|x| x.to_string()).unwrap_or_else(|| "no quorum within the spread of one price".into());
+        let wt: i64 = table.s.members.iter().filter(|m| signed.iter().any(|s| s.key == m.key)).map(|m| m.weight).sum();
+        return Err(format!("the members' {} of DAA {t0} reach no quorum: {why} (members holding {} KAS signed, a price needs {} KAS)", if w.a.has("signed-prices") { "signed prices" } else { "posts" }, fmt_kas(wt as i128), fmt_kas(table.s.quorum() as i128)));
+    }
+    Ok((table, windows))
 }
 
 thread_local! {
@@ -1210,18 +1265,28 @@ struct Posted {
     got: Result<(OLive<kpf_protocol::committee::EpochTable>, Vec<kpf_protocol::committee::SignedPrice>), String>,
 }
 
-/// The table and the attestation the members' posts of `leg`'s market at `t0` make, as this round read them.
-fn posted_att(leg: &kpf_protocol::cross::XLeg, t0: i64) -> Result<(OLive<kpf_protocol::committee::EpochTable>, kpf_protocol::committee::Attestation), String> {
+/// The table and the signed prices the members' posts of `leg`'s market at `t0` make, as this round read them.
+fn posted_signed(leg: &kpf_protocol::cross::XLeg, t0: i64) -> Result<(OLive<kpf_protocol::committee::EpochTable>, Vec<kpf_protocol::committee::SignedPrice>), String> {
     let got = POSTED.with(|p| p.borrow().iter().find(|x| x.committee == leg.committee && x.market == leg.market && x.t0 == t0).map(|x| x.got.clone()));
-    let (table, signed) = got.ok_or("no committee's price note of the leg's market at its time is in the folder, and the members' posts are read only of a disputed price (give --node), or from --signed-prices DIR")??;
+    let (table, signed) = got.ok_or("no committee's price note of the leg's market at its time proves the price either way in the folder, and the members' posts are read only of a disputed price (give --node), or from --signed-prices DIR")??;
     if signed.is_empty() {
         return Err(format!("no member of the epoch table [{}, {}) has posted its price of the market {} at DAA {t0} yet (read from the node: waiting, and in the chain)", table.s.from, table.s.until, &to_hex(&leg.market)[..16]));
     }
-    let att = kpf_protocol::committee::Attestation::collect(&table.s, &leg.committee, &leg.market, t0, &signed).map_err(|x| {
-        let w: i64 = table.s.members.iter().filter(|m| signed.iter().any(|s| s.key == m.key)).map(|m| m.weight).sum();
-        format!("the members' posts of DAA {t0} reach no quorum: {x} (members holding {} KAS posted, a price needs {} KAS)", fmt_kas(w as i128), fmt_kas(table.s.quorum() as i128))
-    })?;
-    Ok((table, att))
+    Ok((table, signed))
+}
+
+/// The price of a disputed price point of the folder (review IR13-11): its leg, the price stated, the favour it is
+/// judged in and the tolerance. `None`: not a price point of either form.
+fn point_price(obj: &BilateralObj) -> Option<(kpf_protocol::cross::XLeg, i64, Option<bool>, i64)> {
+    let (q, legs, said, keys, g) = match obj {
+        BilateralObj::Pointed { q, on, said } => (q, &on.legs, said, (on.a_key, on.b_key), on.t.g_bps),
+        BilateralObj::Either(kpf_protocol::either::EitherObj::Pointed { q, on, said, .. }) => (q, &on.x.legs, said, (on.x.a_key, on.x.b_key), on.x.t.g_bps),
+        _ => return None,
+    };
+    let i = (q.point / 2) as usize;
+    let leg = *legs.get(i.checked_sub(1)?)?;
+    let a = PosWithdraw::read(said)?.rows.get(i - 1)?.a;
+    Some((leg, a, kpf_protocol::thin::stater_favours_up(&q.st.stater_key, &keys.0, &keys.1, &leg), g))
 }
 
 /// Form P, items 3 and 4 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2: where no `--signed-prices DIR` is given, the
@@ -1251,7 +1316,10 @@ fn posts_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], n
             continue;
         }
         let Some(leg) = legs.get((q.point / 2 - 1) as usize) else { continue };
-        if note_of(w, None, &leg.market, Some(&leg.committee), q.st.t0).is_some() {
+        // (Review IR13-11: the posts are read where no note of the folder proves the disputed price either way; two
+        // notes of one time are expected, the second written from the window that proves it.)
+        let proved = point_price(&en.l.obj).is_some_and(|(l, a, up, g)| [true, false].iter().any(|v| notes_of(w, None, &leg.market, Some(&leg.committee), q.st.t0).iter().any(|(_, n)| note_proves(n, &l, &Want { a, up, g_bps: g, right: *v }))));
+        if proved {
             continue;
         }
         if wanted.iter().any(|(l, t)| l.market == leg.market && l.committee == leg.committee && *t == q.st.t0) {
@@ -1372,13 +1440,24 @@ fn forfeit_pass(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, committee: &[u
 /// library a note is under), else the members' signed prices of `--signed-prices DIR` attested on `--epoch-table FILE`
 /// (the price and spread a note written from them carries). `Err`: why it holds none.
 fn committee_price(w: &Watch, leg: &kpf_protocol::cross::XLeg, t0: i64) -> Result<Held, String> {
-    if let Some((p, v)) = note_of(w, None, &leg.market, Some(&leg.committee), t0) {
-        if let (Some(price), Some(spread)) = (v.get("price").and_then(Value::as_i64), v.get("spreadBps").and_then(Value::as_i64)) {
-            return Ok(Held { price, spread, from: format!("the price note {p}") });
+    // (Review IR13-11: the bands of the folder's notes, and the quorum windows of the members' prices where the loop
+    // holds them; a price is judged by what any of them proves, `Held::verdict`.)
+    let notes = notes_of(w, None, &leg.market, Some(&leg.committee), t0);
+    let bands: Vec<(i64, i64)> = notes.iter().filter_map(|(_, v)| crate::ncmds::band_of(v)).collect();
+    let held = windows_at(w, leg, t0, &mut None);
+    match (held, notes.first()) {
+        (Ok((table, windows)), _) => {
+            let widest = &windows[0];
+            Ok(Held { price: widest.p, spread: table.s.spread_bps, notes: bands, from: format!("{} member(s)' {}, {} quorum window(s)", widest.bits.count_ones(), if w.a.has("signed-prices") { "signed prices" } else { "posts" }, windows.len()), windows })
         }
+        (Err(_), Some((p, v))) => {
+            let (Some(price), Some(spread)) = (v.get("price").and_then(Value::as_i64), v.get("spreadBps").and_then(Value::as_i64)) else {
+                return Err(format!("the price note {p} carries no price or spread"));
+            };
+            Ok(Held { price, spread, notes: bands, windows: vec![], from: format!("the price note(s) {}", notes.iter().map(|(p, _)| p.as_str()).collect::<Vec<_>>().join(", ")) })
+        }
+        (Err(x), None) => Err(x),
     }
-    let (table, att) = attested(w, leg, t0, &mut None)?;
-    Ok(Held { price: att.p, spread: table.s.spread_bps, from: format!("{} member(s)' {}", att.bits.count_ones(), if w.a.has("signed-prices") { "signed prices" } else { "posts" }) })
 }
 
 /// The committee's spread the loop knows for `leg` where it holds no price of a time: that of an `--epoch-table FILE` of
@@ -1418,7 +1497,8 @@ fn spread_of_exits(w: &Watch, leg: &kpf_protocol::cross::XLeg, g_bps: i64) -> i6
 
 /// Why a price is judged wrong at the committee's price the loop holds, in words.
 fn held_said(a: i64, h: &Held, g_bps: i64, t0: i64) -> String {
-    format!("its price {} KAS is not the rule's at the committee's price {} KAS of DAA {t0} (spread {} basis points; {}): one-sided, within the tolerance of {g_bps} basis points against its stater and within the spread in its favour", fmt_kas(a as i128), fmt_kas(h.price as i128), h.spread, h.from)
+    let (lo, hi) = h.band();
+    format!("its price {} KAS is not the rule's at the committee's band {} to {} KAS of DAA {t0} (spread {} basis points; {}): one-sided, within the tolerance of {g_bps} basis points against its stater and within the spread in its favour, of every price a note includes (review IR13-11)", fmt_kas(a as i128), fmt_kas(lo as i128), fmt_kas(hi as i128), h.spread, h.from)
 }
 
 /// Item 5: whether a stated price `a` that the loop does not dispute at its reading `l` (`beyond_stated` is false) is
@@ -1476,13 +1556,16 @@ fn band_said(all: &[Entry], now: i64, alarms: &mut Vec<String>) {
     }
 }
 
-/// E1 and item 4, the loop's price writer, of either form: what cites the committee's price note of `leg`'s market at
-/// `t0` under the library `lib`. `Ok(Ok(..))`: the folder's note of that market and time, cited (its transaction in a
-/// block: the citation reads the chain block that accepted it, at the node), with a copy of `KpfPriceCite`;
-/// `Ok(Err(said))`: no note was in the folder, and the loop wrote one this round from the members' signed prices
-/// (`attested`) into its folder, to be cited in a round once it is in a block. `Err`: why neither.
-fn cited_for(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], leg: &kpf_protocol::cross::XLeg, t0: i64, what: &str) -> R<Result<(LibScript, kpf_protocol::thin_build::Cited), String>> {
-    if let Some(path) = note_in(w, lib, &leg.market, t0) {
+/// E1 and item 4, the loop's price writer, of either form: what cites a committee's price note of `leg`'s market at
+/// `t0` under the library `lib` whose band proves `want` (review IR13-11). `Ok(Ok(..))`: the folder's note of that
+/// market and time that proves it, cited (its transaction in a block: the citation reads the chain block that accepted
+/// it, at the node), with a copy of `KpfPriceCite`; `Ok(Err(said))`: no note of the folder proved it, and the loop
+/// wrote one this round into its folder from the quorum window of the members' signed prices or posts that proves it
+/// (`windows_at`, `thin::window_proving`; a second note of the time where the folder holds one), to be cited in a round
+/// once it is in a block. `Err`: why neither, a price no window proves among them.
+#[allow(clippy::too_many_arguments)]
+fn cited_for(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], leg: &kpf_protocol::cross::XLeg, t0: i64, what: &str, want: Want) -> R<Result<(LibScript, kpf_protocol::thin_build::Cited), String>> {
+    if let Some(path) = notes_of(w, Some(lib), &leg.market, None, t0).into_iter().find(|(_, v)| note_proves(v, leg, &want)).map(|(p, _)| p) {
         let Some(n) = node.as_mut() else {
             return Err(format!("the committee's price note {path} is in the folder; its citation reads the chain block that accepted it (give --node)"));
         };
@@ -1491,8 +1574,13 @@ fn cited_for(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], l
         let copy = crate::ncmds::copy_at(lib, "KpfPriceCite", node, w.net, &[])?;
         return Ok(Ok((copy, cited)));
     }
-    // No note yet: written from the members' signed prices.
-    let (table, att) = attested(w, leg, t0, node)?;
+    // No note proves it yet: written from the members' window that does.
+    let (table, windows) = windows_at(w, leg, t0, node)?;
+    let verdict = |v: bool| if v { "RIGHT" } else { "WRONG" };
+    let att = kpf_protocol::thin::window_proving(&windows, leg, want.a, want.g_bps, table.s.spread_bps, want.up, want.right).cloned().ok_or_else(|| match kpf_protocol::thin::windows_verdict(&windows, leg, want.a, want.g_bps, table.s.spread_bps, want.up) {
+        Some(v) => format!("no quorum window of the members' prices proves {} {}: they prove it {} (review IR13-11)", what, verdict(want.right), verdict(v)),
+        None => format!("no quorum window of the members' prices proves {} either way (its price lies between the band's narrow and wide ends, review IR13-11): unanswered, it lapses at P_PRICE, both bonds back", what),
+    })?;
     let s = script(w, lib, "KpfPriceWrite", node)?;
     let coin = coin_of(w, pool)?;
     let (b, nt) = kpf_protocol::thin_build::price_write(lib, &s, (&table, &att), w.funder, payer(w, &coin)).map_err(e)?;
@@ -1509,10 +1597,10 @@ fn cited_for(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], l
     };
     let sg = send(w, node, "price write", b, None, lib, &[Made2::Script(1, "KpfPriceWrite")])?;
     let tag: String = sg.tx.id().to_string().chars().take(8).collect();
-    let v = json!({ "kind": "price note", "library": to_hex(lib), "txid": sg.tx.id().to_string(), "from": from, "committee": to_hex(&nt.committee), "market": to_hex(&nt.market), "t0": nt.t0, "price": nt.price, "spreadBps": nt.spread_bps, "owner": to_hex(&nt.owner) });
+    let v = crate::ncmds::note_json(lib, &sg.tx.id().to_string(), &from, &nt);
     let p = w.dir.join(format!("{tag}-note.json"));
     write_json(&p, &v)?;
-    Ok(Err(format!("price write: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), from {} member(s)' {}; its note {} is cited in a round once it is in a block, and the disputed price of {what} answered by it", &to_hex(&nt.market)[..16], nt.t0, fmt_kas(nt.price as i128), nt.spread_bps, att.bits.count_ones(), if w.a.has("signed-prices") { "signed prices" } else { "posts, read from the chain" }, p.display())))
+    Ok(Err(format!("price write: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), its band {} to {} KAS, from {} member(s)' {}; its note {} is cited in a round once it is in a block, and the disputed price of {what} answered {} by it", &to_hex(&nt.market)[..16], nt.t0, fmt_kas(nt.price as i128), nt.spread_bps, fmt_kas(nt.lo as i128), fmt_kas(nt.hi as i128), att.bits.count_ones(), if w.a.has("signed-prices") { "signed prices" } else { "posts, read from the chain" }, p.display(), verdict(want.right))))
 }
 
 /// Item 4: a disputed price (the point 2i) of a statement on a position of 183 bytes answered with the committee's price
@@ -1520,12 +1608,12 @@ fn cited_for(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], l
 /// prices), by `KpfBiAnswerPrice` or its twin of a holding fee; sent only where `allow` takes the citation's verdict
 /// (RIGHT or WRONG). `Err`: why it is not answered this round.
 #[allow(clippy::too_many_arguments)]
-fn price_answer_183(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, on: &Bilateral, q: &Pointed, tk: &PosWithdraw, allow: &dyn Fn(bool) -> bool) -> R<String> {
+fn price_answer_183(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &Entry, on: &Bilateral, q: &Pointed, tk: &PosWithdraw, allow: &dyn Fn(bool) -> bool, want: Want) -> R<String> {
     let st = q.st;
     let i = (q.point / 2) as usize;
     let leg = *on.legs.get(i.wrapping_sub(1)).ok_or("the point is no leg's price")?;
     let lib = en.l.lib;
-    let (copy, cited) = match cited_for(w, node, pool, &lib, &leg, st.t0, &en.path)? {
+    let (copy, cited) = match cited_for(w, node, pool, &lib, &leg, st.t0, &en.path, want)? {
         Ok(c) => c,
         Err(said) => return Ok(said),
     };
@@ -2046,12 +2134,13 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                     let (Some(leg), Some(row)) = (on.legs.get(i.wrapping_sub(1)), tk.rows.get(i.wrapping_sub(1))) else { continue };
                     let up = kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.a_key, &on.b_key, leg);
                     let allow = |right: bool| if right { !ours_disputed && (ours_stated || whole_right) } else { !ours_stated };
-                    match committee_price(w, leg, st.t0) {
-                        Ok(h) if allow(kpf_protocol::thin::price_right_stated(leg, row.a, h.price, on.t.g_bps, h.spread, up)) => {
+                    let proved = committee_price(w, leg, st.t0).map(|h| h.verdict(leg, row.a, on.t.g_bps, up));
+                    match proved {
+                        Ok(Some(v)) if allow(v) => {
                             if q.disputer == st.stater_key && !ours_stated {
                                 println!("the other side's own key disputes its price of {} (point {}): it holds the position off (item 9); answered by the committee's price note", en.path, q.point);
                             }
-                            match price_answer_183(w, node, &mut pool, en, on, q, &tk, &allow) {
+                            match price_answer_183(w, node, &mut pool, en, on, q, &tk, &allow, Want { a: row.a, up, g_bps: on.t.g_bps, right: v }) {
                                 Ok(said) => println!("{said}"),
                                 Err(x) => {
                                     alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
@@ -2061,11 +2150,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                                 }
                             }
                         }
-                        Ok(_) => {
+                        Ok(Some(_)) => {
                             if let Some(pt) = wrong_at.filter(|p| !ours_stated && *p != q.point) {
                                 println!("a SHIELD: the price (point {}) of a wrong statement is disputed ({}): not answered right, so that it lapses and the position comes back; were it answered right, its wrong point {pt} is disputed again while its time lasts", q.point, en.path);
                             }
                         }
+                        Ok(None) => println!("the price of {} (point {}) is proved neither way by the committee's band (it lies between the narrow and the wide ends, review IR13-11): not answered; it lapses at DAA {}, both bonds back, its stater's time written", en.path, q.point, landed as i64 + q.lapse_age()),
                         Err(why) => {
                             // (No committee's price held: said where the loop would answer it.)
                             let would = (ours_stated && !ours_disputed) || (!ours_stated && wrong_at == Some(q.point)) || (!ours_stated && !ours_disputed && whole_right && q.disputer == st.stater_key);

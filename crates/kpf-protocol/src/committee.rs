@@ -942,6 +942,69 @@ impl Attestation {
         self
     }
 
+    /// The band of the attestation (review IR13-11): the least and the most price it includes, what `KpfPriceWrite`
+    /// writes into the note and the price answers judge by. `None` where it includes no member.
+    pub fn band(&self) -> Option<(i64, i64)> {
+        let included = (0..MEMBERS).filter(|i| self.bits >> i & 1 == 1).map(|i| self.prices[i]);
+        Some((included.clone().min()?, included.max()?))
+    }
+
+    /// The attestations a note may be written from out of the signed prices `signed_prices` of `t0` (review IR13-11,
+    /// docs/DESIGN-PRICE-BAND.md 5): each quorum window, the members whose valid signed prices lie between two of them
+    /// (sorted by price, the first one given per member), whose weight reaches the quorum and which one price `p` holds
+    /// within the spread (the window's weighted median, held to the prices that do), its band the window's two ends. Two
+    /// windows of one table share a member, so no stated price is proved right by one and wrong by another. The widest
+    /// first, then by band.
+    pub fn windows(epoch_table: &EpochTable, committee_id: &[u8; 32], market: &[u8; 32], t0: i64, signed_prices: &[SignedPrice]) -> Vec<Attestation> {
+        if !epoch_table.covers(t0) {
+            return vec![];
+        }
+        let mut signed: Vec<(usize, SignedPrice)> = vec![];
+        for (i, member) in epoch_table.members.iter().enumerate() {
+            if !member.taken() {
+                continue;
+            }
+            if let Some(t) = signed_prices.iter().find(|t| t.key == member.key && t.t0 == t0 && t.price >= 0 && t.price <= PRICE_LIMIT && price_verifies(t, committee_id, market)) {
+                signed.push((i, *t));
+            }
+        }
+        let mut ends: Vec<i64> = signed.iter().map(|(_, t)| t.price).collect();
+        ends.sort();
+        ends.dedup();
+        let (b, sp) = (BPS as i128, epoch_table.spread_bps.clamp(0, BPS - 1) as i128);
+        let mut out: Vec<Attestation> = vec![];
+        for (x, lo) in ends.iter().enumerate() {
+            for hi in &ends[x..] {
+                let members: Vec<(usize, SignedPrice)> = signed.iter().filter(|(_, t)| t.price >= *lo && t.price <= *hi).copied().collect();
+                let w: i64 = members.iter().map(|(i, _)| epoch_table.members[*i].weight).sum();
+                if w < epoch_table.quorum() {
+                    continue;
+                }
+                // (A price p holds x within the spread for p in [x B / (B + s), x B / (B - s)]: p from the highest's least
+                // to the least's most. The window's weighted median, held to them: the members' one price where they sign
+                // one.)
+                let (from, to) = ((*hi as i128 * b + b + sp - 1) / (b + sp), *lo as i128 * b / (b - sp));
+                let mut by_price: Vec<(i64, i64)> = members.iter().map(|(i, t)| (t.price, epoch_table.members[*i].weight)).collect();
+                by_price.sort();
+                let mut acc = 0i64;
+                let median = by_price.iter().find(|(_, wt)| {
+                    acc += wt;
+                    2 * acc >= w
+                }).map(|(x, _)| *x).unwrap_or(*lo);
+                let p = (median as i128).clamp(from, to.max(from)).clamp(0, PRICE_LIMIT as i128) as i64;
+                if from > to || !members.iter().all(|(_, t)| epoch_table.near(t.price, p)) {
+                    continue;
+                }
+                out.push(Attestation::of(epoch_table, market, t0, p, &members));
+            }
+        }
+        out.sort_by_key(|a| {
+            let (lo, hi) = a.band().unwrap_or((0, 0));
+            (std::cmp::Reverse(hi - lo), lo)
+        });
+        out
+    }
+
     /// The six fixed-width arguments of `attest`: market, t0, p, bits, prices (15 x 8), sigs (15 x 64).
     pub fn args(&self) -> Vec<ArtifactValue> {
         let mut prices = Vec::with_capacity(8 * MEMBERS);

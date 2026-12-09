@@ -976,12 +976,14 @@ fn sizes_and_masses() {
     // KpfBiMergeBehind 3,091, KpfBiMergeHoldingFeeBehind 3,174; KpfResTakeLeg reads the order's twelve numbers in the same
     // 3,771. Build STEP (docs/DESIGN-LAYOUT-W3.md, 2): KpfBiStateBehind 4,375 to 4,531, KpfBiAnswerCloseBehind 3,438 to
     // 3,819, KpfBiAnswerWithdrawBehind 3,227 to 4,322. Build LEGS, docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS": KpfBiStateLegsBehind 3,402 to 4,421 (a mark of
-    // several legs, a ticket's part), and the new KpfBiApplyWithdrawLegsBehind 13,694. Build STEP-LEGS,
-    // docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS": KpfBiStateLegsBehind 4,421 to 4,577 (the step of several legs),
-    // KpfBiAnswerCloseLegsBehind 3,539 to 5,204 (the legs shown, the whole's refusal), KpfBiMergeBehind 3,091 to 3,899 and
-    // KpfBiMergeHoldingFeeBehind 3,174 to 4,104 (each position shown whole; no two legs of one market and one direction;
-    // with both sides behind, across markets by both).)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_577), ("KpfBiAnswerCloseLegsBehind", 5_204), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 13_694)];
+    // several legs, a ticket's part), and the new KpfBiApplyWithdrawLegsBehind 13,694. Build BAND (docs/DESIGN-PRICE-BAND.md, "As built, build BAND"),
+    // merged with LEGS: KpfBiAnswerPriceBehind 1,703 to 1,764, KpfBiAnswerPriceLegsBehind 1,716 to 1,777,
+    // KpfBiAnswerPriceHoldingFeeBehind 1,740 to 1,801: the note's band judged.
+    // Build STEP-LEGS, docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", merged with BAND: KpfBiStateLegsBehind 4,421 to 4,577 (the
+    // step of several legs), KpfBiAnswerCloseLegsBehind 3,539 to 5,204 (the legs shown, the whole's refusal),
+    // KpfBiMergeBehind 3,091 to 3,899 and KpfBiMergeHoldingFeeBehind 3,174 to 4,104 (each position shown whole; no two legs
+    // of one market and one direction; with both sides behind, both sign).)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_764), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_577), ("KpfBiAnswerCloseLegsBehind", 5_204), ("KpfBiAnswerPriceLegsBehind", 1_777), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_801), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 13_694)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1170,10 +1172,13 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // KpfBiMergeBehind and KpfBiMergeHoldingFeeBehind), merged with build L. Build STEP (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP":
 // KpfBiStateBehind, KpfBiAnswerWithdrawBehind, KpfBiAnswerCloseBehind), merged with them: it was b28bab1d (95abadad
 // of STEP alone, edfd79ec before it). Build LEGS (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS": KpfBiStateLegsBehind,
-// and KpfBiApplyWithdrawLegsBehind new), merged with STEP: it was c69ceab8 (e46b491c of LEGS alone). Build STEP-LEGS
-// (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP-LEGS": KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind,
-// KpfBiMergeBehind, KpfBiMergeHoldingFeeBehind): it was e7759c1b.)
-const EITHER_MANIFEST: &str = "663b7f50c94f7df6e1b6310edf50613c0c564b1b2e3eea22f8a7aaa7778d4b25";
+// and KpfBiApplyWithdrawLegsBehind new), merged with STEP: it was c69ceab8 (e46b491c of LEGS alone). Build BAND
+// (docs/DESIGN-PRICE-BAND.md, "As built, build BAND": KpfBiAnswerPriceBehind, KpfBiAnswerPriceLegsBehind and
+// KpfBiAnswerPriceHoldingFeeBehind judge the note's band, and hold KpfPriceCite's address), merged with LEGS: it was
+// e7759c1b (0cb74d4e of BAND alone).
+// Build STEP-LEGS (KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind, KpfBiMergeBehind, KpfBiMergeHoldingFeeBehind),
+// merged with BAND: it was 0050c969 (663b7f50 of STEP-LEGS alone).)
+const EITHER_MANIFEST: &str = "86d10bdff31a2e7c4d0a452c6230a1e897dd5aa95873f8be0ba0d119ac20aa59";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1199,15 +1204,20 @@ const EITHER_MANIFEST: &str = "663b7f50c94f7df6e1b6310edf50613c0c564b1b2e3eea22f
 // 60b1bdd0) and the registry (ee8d1c01; b3057417); size and storage mass do not. Build LEGS (KpfBiStateLegsBehind;
 // the new apply of several legs is not of this list, as the companion is not), merged with STEP, moves all 119
 // (58aaec0a; 1176ccd9 of LEGS alone), the genesis (e944f664; ce37c033) and the registry (7a7eef8b; 408db67b); the
-// first 93, size and storage mass do not. Build STEP-LEGS (KpfBiAnswerClose among the first 93; KpfBiStateLegsBehind,
-// KpfBiAnswerCloseLegsBehind and the two merges of the 249 form) moves the first 93 (aa78c644), all 119 (c55ca735), the
-// genesis (867617df) and the registry (818240e9); size and storage mass do not.)
-const LIB_94: &str = "4d5bcd8d7ee765c901d6369d99b56c90e79d11c7786651119878fe5208614408";
-const LIB_124: &str = "6b78a89a4485e915a17f63d4163dc9d428f3e556f791b9a39df7850c22cf9485";
-const LIB_GENESIS_BEFORE: &str = "5a8100758ba114b0ceb7cb3f24595e7e21d102ad1bd3fa9b104463b08e13295b";
+// first 93, size and storage mass do not. Build BAND (docs/DESIGN-PRICE-BAND.md: KpfPriceWrite,
+// KpfPriceCite, the five answers of a price and the three readers recompiled with the citation's address), merged with
+// LEGS, moves the first 93 (aa78c644; 78651a13 of BAND alone), all 119 (c55ca735; 1d13fa38), the genesis (867617df;
+// 28523328) and the registry (818240e9; e88000c7); size and storage mass do not.
+// Build STEP-LEGS (KpfBiAnswerClose among the first 93; KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind and the two
+// merges of the 249 form), merged with BAND, moves the first 93 (78651a13; 4d5bcd8d of STEP-LEGS alone), all 119
+// (c5408b98; 6b78a89a), the genesis (3fe99125; 5a810075) and the registry (d63f66ea; 9e17c1e8); size and storage mass do
+// not.)
+const LIB_94: &str = "0030c9449d0206d53e1e91799635b5ec69e2ba8c34a544ef954004b18bded97b";
+const LIB_124: &str = "c4c21f20a278e6eaf33c7ef41d01a3100d4f0a4a05b57fdc8cb49cf6c212bdd4";
+const LIB_GENESIS_BEFORE: &str = "3f0c4a66334f02d4d1ecf66e359c72168a782b07b101df0f2c5671636d8f4806";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "9e17c1e8a1b2bbae84fce15c75395d524b67424a40abcc85739f86af7cc54b67";
+const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e0052830eb3959e7d2cd4c83f1ad9f";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1234,16 +1244,20 @@ const REGISTRY_GENESIS_BEFORE: &str = "9e17c1e8a1b2bbae84fce15c75395d524b67424a4
 // apply of several legs, KpfBiApplyWithdrawLegsBehind, a name more), merged with STEP, moves all 56 (d21e13c4 of 55;
 // 301b1ca6 of LEGS alone), the genesis (a88a6d39: 65 outputs, 5,834 bytes, 232,706 grams at 11 KAS, 426,625 at the
 // least copy of 6 KAS; 47ffae05 of LEGS alone) to 66 outputs, 5,921 bytes and 236,342 grams (433,291 at 6 KAS, which
-// stays the least copy: 5.87 KAS), and the registry (b2160719; f65d65d0); the first 28 do not. Build STEP-LEGS
-// (KpfBiAnswerClose among the first 28; KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind and the two merges of the 249
-// form) moves the first 28 (d9d52880), all 56 (dc8063d7), the genesis (a83c2fd5) and the registry (cf965f98); no name
-// more, so size and storage mass, at 11 KAS and at 6 KAS, do not.)
-const LIB_29: &str = "f8a5bb9f2f1c4b4f76e7beb50957ade40efc8ca56f3e155c34bb0d20c5c5bff9";
-const LIB_60: &str = "ee5e8bbb122d799b666bc0eddcdf454c8f8d171e62fa459293c093da5ed2bb8c";
-const LIB_GENESIS: &str = "b698f94832ccac8fb32e1609ddf4ee035c057af001bb7ade9a8bd36dd7f44436";
+// stays the least copy: 5.87 KAS), and the registry (b2160719; f65d65d0); the first 28 do not. Build BAND
+// (docs/DESIGN-PRICE-BAND.md: KpfPriceWrite, KpfPriceCite and the five answers of a price), merged with LEGS, moves the
+// first 28 (d9d52880; ff109272 of BAND alone), all 56 (dc8063d7; d218325a of 55), the genesis (a83c2fd5; ebe1df7a) and
+// the registry (cf965f98; 190371f9); size and storage mass, at 11 KAS and at 6 KAS, do not.
+// Build STEP-LEGS (KpfBiAnswerClose among the first 28; KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind and the two
+// merges of the 249 form), merged with BAND, moves the first 28 (ff109272; f8a5bb9f of STEP-LEGS alone), all 56
+// (64adc083; ee5e8bbb), the genesis (2a1b7c8e; b698f948) and the registry (0451f8f7; 54ba36e5); no name more, so size and
+// storage mass, at 11 KAS and at 6 KAS, do not.)
+const LIB_29: &str = "5a99f5bd107d094f3f5b899cd359165d8899b5e702268eff4f33ad84b1f1ca1c";
+const LIB_60: &str = "9f829ed64ad63d93792e80896b53b859d4ab29f00c56590a1dd060e9babc253d";
+const LIB_GENESIS: &str = "cd6179cd824c321ee60669c70d8d72ea1e839143caeb23cb0eb14502d78d3221";
 const LIB_GENESIS_SIZE: u64 = 5_921;
 const LIB_GENESIS_STORAGE: u64 = 236_342;
-const REGISTRY_GENESIS: &str = "54ba36e5420964cf8979ca6f9b15dc9f53b17711240458b7612b9a9fd078c472";
+const REGISTRY_GENESIS: &str = "7864cd744066cbf84d0eab0572b778a69d6e11c8e5242df810b061641e4685d3";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_921, 433_291);
 
@@ -1254,9 +1268,11 @@ const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_921, 433_291);
 // an epoch table: it was c0a8f498 (IR13 alone: 378fff29). With the exit's rebuild (docs/DESIGN-EXIT-ONE.md, "As built"),
 // KpfStmtVoid, which voids a late statement of a key of neither side on 183 bytes too: it was 26004ef0. With the
 // statement layout, build L, KpfStmtAnswerRow, which applies a cut at row k (docs/DESIGN-LAYOUT-W3.md, 3.1): it was
-// a240b3ef.)
-const DEFAULT_MANIFEST: &str = "6ce4a658031be7b1d68629db1bfc92219f984a93c6e45f38de56981cf2b82ab9";
-const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e8d16fc3f5e95488";
+// a240b3ef. With the band, build BAND (docs/DESIGN-PRICE-BAND.md): KpfPriceWrite and KpfPriceCite, KpfPriceNote's
+// header, and KpfStmtAnswerPrice and KpfStmtAnswerWithdrawTwoLegs recompiled with the citation's new address: it was
+// 6ce4a658; the 171 family's, KpfResAnswerPrice recompiled so: it was c13cce4d.)
+const DEFAULT_MANIFEST: &str = "f1a155c34946afddfba0a06a0bc1fb4ccf932f1bceca9d5488d32779cb52aa9e";
+const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b9e58b91ec4b63f4";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
 // KpfBiAnswerPriceHoldingFee and KpfOfferPlaceBilateral. It was ab923f5b. With the corrections of review IR14,
@@ -1270,8 +1286,9 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": KpfOrderPlace, KpfOrderCancel, KpfOrderMatch, KpfBiMerge,
 // KpfBiMergeHoldingFee, KpfBiNet and KpfBiNetHoldingFee), merged: it was 37d4a1a9. Build STEP (KpfBiState,
 // KpfBiAnswerWithdraw, KpfBiAnswerClose), merged with them: it was d3d4cd85 (9e97b559 of STEP alone, c3caca5c before it).
-// Build STEP-LEGS (KpfBiAnswerClose, every leg shown): it was a8894726.)
-const BILATERAL_MANIFEST: &str = "036eb3acffb2f167ada962d56764fe613f8c85c57652744f804a02a7cae24679";
+// Build BAND (KpfBiAnswerPrice and KpfBiAnswerPriceHoldingFee judge the note's band): it was a8894726.
+// Build STEP-LEGS (KpfBiAnswerClose, every leg shown), merged with BAND: it was 0129d235 (036eb3ac of STEP-LEGS alone).)
+const BILATERAL_MANIFEST: &str = "b5038c4d73f851e91afb36f4a18fe63faf70bb9bad344ccf103a264691725a13";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

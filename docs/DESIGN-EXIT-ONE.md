@@ -211,6 +211,11 @@ favour, which is the user's loss side, so the same bound holds; a take-profit th
 state a take-profit beyond c in the user's favour, which harms nobody. So a stop close that stands proves that a
 quorum's prices put the price at or past the level, whoever answers first. A close nobody disputes proves nothing: the
 user's loop is the check (2.5).
+Since build BAND (`docs/DESIGN-PRICE-BAND.md`, review IR13-11) an answer judges by the band of the
+prices a note includes, not by its writer's `c`: a stranger's stop at its line stands only where every included price
+is within the spread above the line, `x <= a / (1 - s)` (9.5856 at a stop of 9.60 and s = 10 bp, q - s past the level),
+and no note's writer moves that (`auditIR14_exit`, `ir14_3`). The loop states the line once its reading is within the
+stater's spread less 5 bp of it, inside that bound.
 
 **What the user sees.** An Executor can state a stop once the committee's price is past the level by q - s (15 bp at
 the testnet's s = 10, 25 at s = 0), and it fills at `lo (1 - g/2)` or beyond: a stop at 9.60 fills at 9.576 or lower,

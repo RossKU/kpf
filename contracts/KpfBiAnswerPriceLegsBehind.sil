@@ -4,11 +4,13 @@ pragma silverscript ^0.1.0;
 // of 249 bytes of several legs, a side or both behind a reserve. It is
 // KpfBiAnswerPriceBehind of such a position, whose fixed part closes its
 // terms, the root of its legs and a mark. The price of row i is right when
-// it lies within the position's tolerance g of the committee's price for the
-// leg's market at the statement's time on the side against the stater, and
-// within the citation's spread on the stater's own side, read in a citation. At place 1 of
-// `who` stands a copy of KpfPriceCite spent by `cite`, held to its script and
-// to that entry by the head of its signature script.
+// it lies within the position's tolerance g of every price the committee's
+// note for the leg's market at the statement's time includes on the side
+// against the stater, and within the citation's spread of every one on the
+// stater's own side; wrong when it lies beyond them of every one. The note's
+// band is read in a citation. At place 1 of `who` stands a copy of
+// KpfPriceCite spent by `cite`, held to its script and to that entry by the
+// head of its signature script.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
@@ -217,8 +219,8 @@ contract KpfBiAnswerPriceLegsBehind(byte[37] CITE_SPK, int init_version) {
         // spent by `cite`. It pays to CITE_SPK, it is of the same library as
         // this script, and its signature script begins with a push of 32 bytes.
         // The head of that script holds the chain block, the committee, the
-        // market, the time, the price, the spread and the price note's writer.
-        // Places 1 and 2 are the same.
+        // market, the time, the price, the spread, the price note's writer and
+        // the note's band. Places 1 and 2 are the same.
         int u = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
         require(u >= 0);
@@ -236,41 +238,59 @@ contract KpfBiAnswerPriceLegsBehind(byte[37] CITE_SPK, int init_version) {
         // The time. The citation is of the statement's time t0.
         require(OpTxInputScriptSigSubstr(u, 99, 108) == i9(t0));
 
-        // The committee's price. The price c and the spread are not below zero,
-        // and the spread times SPREAD_MARGIN is at most g.
+        // The committee's spread. It is not below zero, and times
+        // SPREAD_MARGIN it is at most g. The price the note's attest claimed
+        // is not read.
         require(OpTxInputScriptSigSubstr(u, 108, 109) == byte[](0x08));
-        int c = int(byte[8](OpTxInputScriptSigSubstr(u, 109, 117)));
-        require(c >= 0);
         require(OpTxInputScriptSigSubstr(u, 117, 118) == byte[](0x08));
         int spread = int(byte[8](OpTxInputScriptSigSubstr(u, 118, 126)));
         require(spread >= 0);
         require(spread * SPREAD_MARGIN <= g);
         require(OpTxInputScriptSigSubstr(u, 126, 127) == byte[](0x20));
 
-        // The limits. The price c is held to the market's price limit pm.
+        // The band. Every price the note's attest includes lies between lo,
+        // at 159, and hi, at 168, and lo is not below zero. x is the end an
+        // upper bound is built from and c the end a lower one is: the narrow
+        // ends where the verdict is right, the wide ends where it is wrong.
+        // Rationale: docs/spec/scripts/KpfBiAnswerPrice.md.
+        require(OpTxInputScriptSigSubstr(u, 159, 160) == byte[](0x08));
+        require(OpTxInputScriptSigSubstr(u, 168, 169) == byte[](0x08));
+        int x = int(byte[8](OpTxInputScriptSigSubstr(u, 160, 168)));
+        int c = int(byte[8](OpTxInputScriptSigSubstr(u, 169, 177)));
+        if (verdict == 0) {
+            int t = x;
+            x = c;
+            c = t;
+        }
+
+        // The limits. The ends x and c are held to the market's price limit pm.
         // Whose favour: the stater's own. A key of side A states for A, and
         // one of side B for B, whatever side it names. A higher price favours
         // a side long in the leg: side A where the leg's direction is 1, side
         // B where it is not. On the side against the stater the price may lie
-        // as far as the tolerance g from c, hi rounded up; on its own side no
-        // further than the citation's spread, rounded inward. A stater that is
-        // neither side's key is held to the spread on both sides. hi is held
-        // to pm.
+        // as far as the tolerance g from its end of the band, hi rounded up; on
+        // its own side no further than the citation's spread, rounded inward. A
+        // stater that is neither side's key is held to the spread on both
+        // sides. hi is held to pm.
         int pm = int(byte[8](lg.slice(76, 84)));
         if (c > pm) { c = pm; }
+        if (x > pm) { x = pm; }
         int up = 2;
         if (byte[](stater) == mv.slice(1, 33)) { up = 1; }
         if (byte[](stater) == mv.slice(34, 66)) { up = 0; }
         if (up < 2 && int(byte[8](lg.slice(94, 102))) != 1) { up = 1 - up; }
         int lo = c * (BPS - g) / BPS;
-        int hi = (c * (BPS + g) + BPS - 1) / BPS;
-        if (up != 0) { hi = c * (BPS + spread) / BPS; }
+        int hi = (x * (BPS + g) + BPS - 1) / BPS;
+        if (up != 0) { hi = x * (BPS + spread) / BPS; }
         if (up != 1) { lo = (c * (BPS - spread) + BPS - 1) / BPS; }
         if (hi > pm) { hi = pm; }
 
         // The answer. The price stated is right when the chain before is the
         // row before's, the price is above zero, and it is not below lo and
-        // not above hi. The verdict stated is the one found here.
+        // not above hi. The verdict stated is the one found here: right within
+        // the narrow bounds, or wrong beyond the wide ones. A price between
+        // them is proved neither way by this note, and its point lapses
+        // (KpfStmtDisputePoint, P_PRICE).
         int ok = 1;
         if (byte[](prev) != before.slice(48, 80)) { ok = 0; }
         if (a <= 0) { ok = 0; }

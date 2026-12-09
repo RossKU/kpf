@@ -320,6 +320,24 @@ enough: a step of the leg that has it then restores, and a step of any leg that 
 restore. Its fee is `floor(liq N / 10,000)`, the side's due at the most (R6's fee of the largest leg,
 docs/DESIGN-STEP2-LEGS.md 3.5 b, is retired).
 
+**A price point and its note** (build BAND, review IR13-11, `docs/DESIGN-PRICE-BAND.md`). A price (point 2i) is answered
+by the citation of a price note of the leg's committee and market at the statement's time (`KpfPriceCite`, its head
+below). The note's state is
+
+```
+blake2b(push8(29) + push(committee) + push(market) + push8(t0) + push8(p) + push8(spread) + push8(lo) + push8(hi))
+```
+
+`p` is the price the note's attest claims, `spread` the committee's, and `[lo, hi]` the band: every price the attest
+includes lies in it, `lo` not below zero (`KpfPriceWrite` holds both; the tool writes the least and the most). The
+citation's head, 177 bytes of the citing input's signature script: the chain block (0..33), the committee (33..66), the
+market (66..99), `t0` (99..108), `p` (108..117), the spread (117..126), the note's owner (126..159), `lo` (159..168),
+`hi` (168..177), each a push. `KpfBiAnswerPrice` and its four twins read the spread and the band, not `p`: RIGHT where
+the price is within the bounds of every included price (the upper bound built from `lo`, the lower from `hi`), WRONG
+where it is beyond them of every one (from `hi` and `lo`), a price between proved neither way by that note
+(`docs/spec/scripts/KpfBiAnswerPrice.md`). Two notes of one time may stand; no price is RIGHT by one and WRONG by
+another.
+
 ## The exit note's `xn` and its `h`
 
 The note of an offered side whose `to` is the exit's mark is a ticket (docs/DESIGN-EXIT-ONE.md 2.1;

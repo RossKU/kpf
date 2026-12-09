@@ -1,7 +1,9 @@
 # The price band: the writer of a note shades no price (review IR13-11; on paper, 9 December 2026)
 
-Status: a design on paper, at branch `par/ir1311` from `push/clean` (`3272b24`). No script, model, builder or tool
-changed. The sizes and stacks of section 4.6 were measured on a trial compiled in a scratch copy and thrown away; the
+Status: built (build BAND, 9 December 2026): "As built, build BAND" at the end says what was built and where it departs
+from this paper; the founder's decisions of section 8 were taken as recommended, and option A, the median, is dropped
+(decision 6). The paper as it was approved: a design at branch `par/ir1311` from `push/clean` (`3272b24`), no script,
+model, builder or tool changed. The sizes and stacks of section 4.6 were measured on a trial compiled in a scratch copy and thrown away; the
 arithmetic of section 2 is by `node -e`. `docs/PRINCIPLES.md` holds over this page: nothing here adds a party. Anyone
 writes a note, as now; the members sign every grid time, keep it, and post only on a dispute (form P); no price is
 relayed or broadcast, and no message passes off chain.
@@ -47,9 +49,8 @@ the most spread a citation may carry is 12 (`SPREAD_MARGIN` 4); a quorum of 6,70
    wide as the members' disagreement between the quorum's ends where they do not (up to 7.8 bp of the measured worst).
 8. **Several markets:** one note a market, one band a market; the rule is the same per market and the guarantee of
    item 2 holds per committee, market and time (section 6).
-9. **Option A, the median, is second:** it removes the spread's shading where the members sign one price, but two notes
-   of one time still race over the members' disagreement (up to 7.8 bp of the measured worst), and it costs as many
-   bytes or more: 1,079 more in the epoch table (a new committee) or 2,011 more in the note's writer (m). Section 2.2.
+9. **Option A, the median, is dropped** (decision 6): two notes of one time still race over the members' disagreement
+   (up to 7.8 bp of the measured worst), at as many bytes or more. Section 2.2.
 
 ## 1. The path of the finding, as built
 
@@ -134,30 +135,13 @@ eleven), each with the members signing one price, or apart by 7.27 bp (two reade
 under some valid note, both in basis points above the middle post, for a stater whose favour is a higher price (c,
 `node`, over every subset of quorum weight and every `p` the epoch table takes).
 
-### 2.2 A: the note's price is the median of what it includes
+### 2.2 A: the note's price is the median of what it includes (dropped)
 
-**The rule.** `p` must also be a weighted median of the included prices: the weight of the included prices below `p`,
-and that above it, each at most half the included weight. The spread rule stays (without it, review C1's C1-F1 comes
-back: a third of the weight that includes just enough honest signatures to stay the majority dictates any price).
-
-**Where.** Either in `KpfEpochTable.attest` (two sums in its loop of fifteen: 3,249 to 4,328 bytes, m), which changes
-the table's template: a new committee (every member's stake moved), every library script that pins the template
-(`KpfPriceWrite`, `KpfPriceWriteExpiry`, `KpfFeePay`, the legacy committee family) recompiled, and every attest, a fee
-payment's too, carrying 1,079 bytes more. Or in `KpfPriceWrite`, which reads the weights from the table's redeem script
-in the attest's signature script (726 to 2,737 bytes, m): no new committee, 2,011 bytes more a note. Deepest stacks
-(m): the table 29 to 31, the writer 40 to 46. The note's transaction with both placed: 8,965 bytes and 0.01793 KAS
-(5,875 and 0.01175 today). At the engine (m, the same cases as section 4.6): the liar's note at the edge, the
-griefer's at the other edge and a window's note whose `p` is not its members' median are refused, by the table and
-by the writer; the honest notes are taken. (A trial note: the table's template is pinned in `KpfPriceWrite` from the
-committee's artifacts as the generator was built, so a change of the table needs `kpf-artifacts write` twice.)
-
-**What a liar passes.** Where the members sign one price, nothing beyond the spread: `p` is that price. Where they
-are apart, the writer still chooses the quorum, and so the median: the liar takes the quorum of the highest prices, the
-griefer that of the lowest. Both notes are valid and **the race stays**, over the members' disagreement between the
-quorum's medians: up to 7.78 bp beyond the spread with the testnet's three members 15.54 bp apart, 2.22 bp with fifteen
-(c, table 2.6).
-
-**Cost.** No byte more in the note or the citation (the note still carries `p`); the bytes above in whichever script.
+Option A asked `p` to be a weighted median of the included prices, in `KpfEpochTable.attest` (a new committee) or in
+`KpfPriceWrite`. It removes the shading where the members sign one price, but the writer still chooses the quorum and
+so the median: two notes of one time race over the members' disagreement between the quorum's medians (up to 7.78 bp
+beyond the spread with the testnet's three members 15.54 bp apart), at 1,079 bytes more an attest or 2,011 more a
+note. Dropped by the founder's decision 6 (section 8); its trial was not kept.
 
 ### 2.3 B: the band of the included prices, judged at the verdict's end (recommended)
 
@@ -238,17 +222,17 @@ between them.
 
 **Spread 10 (the testnet's):**
 
-| Members | Today: liar / griefer | A, median: liar / griefer | **B, band: liar / griefer** |
-|---|---|---|---|
-| any number, one price | +20.02 / +0.00: a race 20.02 wide | +10.00 / +10.00 | **+10.00 / +10.00** |
-| 30/22/15 KAS, 7.27 bp apart | +20.02 / +0.00: a race up to 20.02 wide | +13.64 / +6.36: a race up to 3.64 wide | **+10.00 / +10.00: neither, up to 3.64 wide** |
-| 30/22/15 KAS, 15.54 bp apart | +20.02 / +0.00: a race up to 20.02 wide | +17.78 / +2.22: a race up to 7.78 wide | **+10.00 / +10.00: neither, up to 7.78 wide** |
-| fifteen equal, evenly over 7.27 bp | +18.46 / +1.56: a race 16.90 wide | +11.04 / +8.96: a race 2.08 wide | **+8.44 / +11.56: neither, 3.12 wide** |
-| fifteen equal, evenly over 15.54 bp | +16.68 / +3.33: a race 13.35 wide | +12.22 / +7.78: a race 4.44 wide | **+6.67 / +13.33: neither, 6.66 wide** |
+| Members | Today: liar / griefer | **B, band: liar / griefer** |
+|---|---|---|
+| any number, one price | +20.02 / +0.00: a race 20.02 wide | **+10.00 / +10.00** |
+| 30/22/15 KAS, 7.27 bp apart | +20.02 / +0.00: a race up to 20.02 wide | **+10.00 / +10.00: neither, up to 3.64 wide** |
+| 30/22/15 KAS, 15.54 bp apart | +20.02 / +0.00: a race up to 20.02 wide | **+10.00 / +10.00: neither, up to 7.78 wide** |
+| fifteen equal, evenly over 7.27 bp | +18.46 / +1.56: a race 16.90 wide | **+8.44 / +11.56: neither, 3.12 wide** |
+| fifteen equal, evenly over 15.54 bp | +16.68 / +3.33: a race 13.35 wide | **+6.67 / +13.33: neither, 6.66 wide** |
 
-**Spread 12 (the most a citation carries at `g` 50):** one price: today +24.03 / +0.00; A and B +12.00 / +12.00.
-Three members 15.54 bp apart: today +24.03 / +0.00; A +19.78 / +4.22 (a race up to 7.78 wide); B +12.00 / +12.00
-(neither, up to 7.78 wide). Fifteen over 15.54 bp: today +20.69 / +3.33; A +14.22 / +9.78; B +8.67 / +15.33.
+**Spread 12 (the most a citation carries at `g` 50):** one price: today +24.03 / +0.00; B +12.00 / +12.00. Three
+members 15.54 bp apart: today +24.03 / +0.00; B +12.00 / +12.00 (neither, up to 7.78 wide). Fifteen over 15.54 bp:
+today +20.69 / +3.33; B +8.67 / +15.33.
 
 With the band the liar's highest is at most the honest line (+10.00, +12.00 at the spread of 12) and the griefer's
 lowest at least it, in every row: neither passes the honest note's line. A quorum of the testnet's three members
@@ -279,8 +263,7 @@ B's, a price beyond the band is WRONG (its bond lost) or provable neither way (i
 Build B with the next library, as one change: `KpfPriceWrite`, `KpfPriceCite` and the five answers, and the tool to
 write and judge bands. It closes the liar's shading, the griefer's lever and the race together; it leaves the
 committee, its stake and every member's loop as they are; its cost is 1,098 bytes a note and 109 an answer, 0.0024
-KAS an answered dispute. A is a fallback only where the band's neither-zone is refused: it closes the shading where
-members agree and leaves the race where they do not.
+KAS an answered dispute.
 
 ## 4. The changes, script by script (B)
 
@@ -316,6 +299,30 @@ with a new `NOTE_TAG` (a number no state of the library uses), so that no note o
 new. The bits are 15 at the most (the attest asks `b == 0` after its loop) and at least one is set (the quorum), so
 `lo <= hi` holds of every attest the table takes; the line is a guard. `p` stays in the note: the legacy readers read
 it, and the tool shows it.
+
+**As built: the shorter loop** (the one 4.6 named). `lo` and `hi` are the writer's two arguments,
+`write(u, n, rid, mkt, t0, owner, lo, hi)`, and the loop asks each included price within them:
+
+```
+        require(lo >= 0);
+        int b = int(byte[8](OpTxInputScriptSigSubstr(u, ATTEST_BITS_AT + 1, ATTEST_PRICES_AT)));
+        byte[] ps = OpTxInputScriptSigSubstr(u, ATTEST_PRICES_AT + 2, ATTEST_SIGS_AT);
+        for (i, 0, N, N) {
+            if (b % 2 == 1) {
+                int x = int(byte[8](ps.slice(8 * i, 8 * i + 8)));
+                require(x >= lo);
+                require(x <= hi);
+            }
+            b = b / 2;
+        }
+```
+
+It is sound: the proof of 2.3 needs only that a member two notes share has its price in both bands, which "contains"
+gives, and a band wider than the included prices moves its narrow ends inward and its wide ends outward, so it proves
+less of every price, both ways: nobody gains by writing one (the liar's RIGHT and the griefer's WRONG only get harder).
+`lo >= 0` keeps every band within what an attest can include, so the answers' `require(c >= 0)` can still go. The tool
+writes the least and the most. 1,402 bytes in place of the paper's 1,824 (726 before), its stack 48 as the trial's.
+The note's tag is 29.
 
 ### 4.2 `KpfPriceNote`
 
@@ -483,6 +490,19 @@ the committee family: unchanged. `docs/spec/scripts/KpfPriceCite.md` (the head),
 The honest loops' own statements keep their shade of 12 bp against their stater (`bwatch.rs` `shade`): under the band
 it is what keeps them clear of the neither-zone (section 2.3).
 
+**Corrected in the build: which note proves WRONG.** The table says the widest band (`Attestation::collect`, every post
+within the spread of the price most weight is near) is "what WRONG asks". It is not: WRONG by a note asks the price
+beyond the spread of that note's *most* (for a stater favoured by a higher price; of its least the other way), so the
+widest band proves WRONG only where every note does, and a quorum window of lower prices proves it where the widest
+does not (the griefer's line of 2.6 is exactly that window's). A loop that wrote the widest note for WRONG would let a
+lie it could prove WRONG lapse instead, its stater's bond back. As built, both verdicts are proved alike: the loop
+cites a note of its folder whose band proves the verdict it sends, else writes the note of the quorum window that
+proves it (`Attestation::windows`: every window of the posts sorted by price whose weight is a quorum and which one `p`
+holds within the spread; `thin::window_proving`, `thin::windows_verdict`), a second note of the time where the folder
+holds one. `price write --from-chain` takes `--right-for KAS` or `--wrong-for KAS` with `--favour up|down|neither`, and
+`price posts --price KAS --favour ...` says which verdict a note of the posts proves and the window it is written from.
+By the proof of 2.3 no two windows prove opposite verdicts, so the loop has one verdict to send or none.
+
 ## 6. Several markets
 
 A statement of several legs on several markets (being designed beside this page) states one price a market. What
@@ -538,9 +558,16 @@ and `most`; `--right-for` writes the window).
 
 The tests that change for the new numbers, not their meaning: the size pins above; `auditIR2_econ` `ir2_5` and every
 test whose note is built by hand (`thin_notes.rs`, `thin_expiry.rs`: `Note` gains two fields); `post_engine.rs` (a
-note from posts). Default run before a commit: `CARGO_BUILD_JOBS=2 cargo test --jobs 2 --workspace`.
+note from posts). Before a commit, every test binary of `kpf-protocol` and `kpf-cli` is run alone, each as
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p <crate> --test <name>`.
 
 ## 8. Decisions for the founder
+
+Taken on 9 December 2026, each as recommended: 1, option B; 2, a price neither RIGHT nor WRONG by a note lapses through
+`KpfStmtDisputePoint`'s `P_PRICE` lapse; 3, two notes of one time are acceptable; 4, the expiry's price
+(`KpfPriceWriteExpiry`) is fixed when options are rebuilt, and 4.5's note stands; 5, shipped with the next library
+change (this build is it; the build LEGS beside it moves the library too, and whichever merges second takes every pin
+again from a fresh compile of the merged tree); 6, the median is dropped (2.2 and 2.6 keep only why).
 
 1. **Should the answer judge a stated price against every price the members signed in the note, instead of against
    one price the note's writer picks?** Recommended: **yes** (option B). Today whoever writes the note may move the
@@ -562,3 +589,177 @@ note from posts). Default run before a commit: `CARGO_BUILD_JOBS=2 cargo test --
 6. **Keep the second-best option (a median price) on the shelf?** Recommended: **no**. It still lets two notes race
    when members disagree, and it costs as many bytes as the band or more (in the committee's own script, a new
    committee and every member's stake moved; in the note's writer, twice the band's bytes).
+
+## As built, build BAND (9 December 2026)
+
+Branch `par/band` from the review head `79b5434` (builds BIRTH, L and STEP merged). Option B, with the founder's
+decisions of section 8 taken as recommended. Marks as above: (m) measured by this build's tests at the engine.
+
+### What was built
+
+- **Scripts.** `KpfPriceWrite.write(u, n, rid, mkt, t0, owner, lo, hi)`: the note's state is
+  `blake2b(push8(29) + push(rid) + push(mkt) + push8(t0) + push8(p) + push8(spread) + push8(lo) + push8(hi))`, and the
+  shorter loop holds every included price within `[lo, hi]`, `lo >= 0` (4.1, "As built"). `KpfPriceCite.cite` takes
+  `lob` and `hib` after the owner and hashes the note with them: the head is 177 bytes, the band at 159 and 168 (4.3).
+  The five answers (`KpfBiAnswerPrice`, `KpfBiAnswerPriceHoldingFee`, `KpfBiAnswerPriceBehind`,
+  `KpfBiAnswerPriceHoldingFeeBehind`, `KpfBiAnswerPriceLegsBehind`) read the band and swap its ends where the verdict
+  asked is WRONG, exactly as 4.4; `p` is not read (its push byte still is), `require(c >= 0)` is gone, both ends are held
+  to the market's limit before they are multiplied. `KpfPriceNote`'s script is unchanged (122 bytes; its header says the
+  band). Recompiled unchanged, for the citation's new address: `KpfStmtAnswerPrice`, `KpfStmtAnswerWithdrawTwoLegs` and
+  `legacy/backed/KpfResAnswerPrice`. Not touched: the committee's four (its manifest is the same), `KpfStmtDisputePoint`,
+  `KpfPriceWriteExpiry` (decision 4: 4.5's note stands), `KpfFeePay`.
+- **The model and the builders** (`kpf-protocol`). `thin::Note` gains `lo` and `hi` (tag `PRICE_NOTE_TAG`, 29;
+  `served()` the head after the block, 144 bytes). `thin::price_verdict(l, a, lo, hi, g, s, up)`: `Some(true)` RIGHT
+  at the narrow ends, `Some(false)` WRONG at the wide ends, `None` between; `Note::verdict`; `thin::NEITHER`, what a
+  builder says of a note that proves neither. `committee::Attestation::band` (the least and the most included price) and
+  `Attestation::windows` (every quorum window of the signed prices, sorted by price, its `p` the middle of what holds it
+  within the spread); `thin::window_proving` and `thin::windows_verdict`. The models that call a point wrong take a band
+  a leg (`Bilateral::wrong_point_band`, `Either::wrong_point_band`, `thin::Position::rows_wrong_point_band`), the old
+  ones being the band of one price. `post::attest_records`: the signed prices an attest's signature script carries, so
+  two notes' attests are proof against a member as posts are (`post::twice`). `thin_build::price_write` writes the
+  attestation's band, `price_write_band` a band given; `Cited` shows the band; `bilateral_answer_price` and
+  `answer_price_behind` take their verdict from the note's band and build no answer by a note that proves neither
+  (`force` still forces one, for the tests); the 249 form's builder now answers WRONG a row whose chain is not the row
+  before's, as the 183 form's did.
+- **The tool** (`kpf-cli`). A note's file carries `least` and `most`; a file without them is refused as written before
+  the band. `price write` and `price write --from-chain` print the band; `--from-chain` takes `--right-for KAS` or
+  `--wrong-for KAS` with `--favour up|down|neither` and writes the quorum window whose band proves that verdict, or says
+  which verdict the posts prove instead. `price posts --price KAS --favour ...` prints the band and the verdict a note of
+  the posts proves, with its window. `statement dispute --price-note` (183 form) judges by the note's band;
+  `statement answer --price-note` (both forms) answers by the band and refuses a note that proves neither. The loop
+  (`executor run`, both forms) holds the bands of its folder's notes of a time and the quorum windows of the members'
+  posts or signed prices (`Held::verdict`): it disputes a price nothing it holds proves right; it answers a disputed
+  price by the one verdict a note or a window proves, citing a note of its folder that proves it or writing the
+  window's note (a second note of the time where the folder holds one); a price proved neither way it says and lets
+  lapse at `P_PRICE`; it reads the posts of a disputed price wherever no note of its folder proves it either way. A
+  close by a key of neither side (a called reserve's position) is stated at the middle of the note's band.
+
+### Sizes and stacks (m)
+
+| Script | Bytes before | After | Deepest stack before (of 244) | After |
+|---|---|---|---|---|
+| `KpfPriceWrite` | 726 | **1,402** (+676; the paper's loop 1,824) | 40 | **48** |
+| `KpfPriceCite` | 3,391 | **3,422** (+31) | 49 | **51** |
+| `KpfBiAnswerPrice` | 1,703 | **1,764** (+61) | 113 | **114** |
+| `KpfBiAnswerPriceHoldingFee` | 1,704 | **1,765** | 113 | **114** |
+| `KpfBiAnswerPriceBehind` | 1,703 | **1,764** | 113 | **114** |
+| `KpfBiAnswerPriceHoldingFeeBehind` | 1,740 | **1,801** | 114 | **115** |
+| `KpfBiAnswerPriceLegsBehind` | 1,716 | **1,777** | 115 | **116** |
+| `KpfStmtAnswerPrice`, `KpfStmtAnswerWithdrawTwoLegs`, `KpfResAnswerPrice` (recompiled) | 1,838, 3,933, 2,367 | the same | | |
+
+The deepest stack of the project stays `KpfBiApplyWithdrawBehind`'s; the budget 230 of the engine's 244. The writer's
+and the citation's stacks are `auditIR1311_price_band`'s `ir1311_11` (pinned there), the answers' each over the runs of
+its own tests.
+
+### Transactions (m, at the relay floor of 100 sompi a gram)
+
+| Transaction | Before: bytes, fee | After | More |
+|---|---|---|---|
+| A note's, three members (`KpfPriceWrite` beside the attest) | 5,875, 0.011750 KAS | **6,561, 0.013122** | +686, +0.001372 |
+| An answer of a price, 183 bytes (`KpfBiAnswerPrice`) | 8,093, 0.016186 | **8,204, 0.016408** | +111, +0.000222 |
+| An answer of a price, 249 bytes (`KpfBiAnswerPriceBehind`) | 8,159, 0.016318 | **8,269, 0.016538** | +110, +0.000220 |
+
+An answered dispute costs about 0.0016 KAS more (one note, one answer: the paper's 0.0024 with its longer loop). A second
+note of a time, where the loop needs one, is 0.013 KAS and holds 1 KAS until `price reclaim`. The genesis of a library
+keeps its size and storage mass (5,834 bytes and 232,706 grams at 11 KAS before the merge with LEGS, 5,921 and 236,342
+after; 11,402 and 465,419 of the library written before).
+
+### Pins, old to new
+
+Every pin was taken again from a fresh compile (`kpf-artifacts write`; `kpf-artifacts check`: "pinned artifacts match a
+fresh compile").
+
+- The default manifest `6ce4a658` to `f1a155c3` (`KpfPriceWrite`, `KpfPriceCite`, `KpfPriceNote`'s header, the two
+  readers recompiled); the 183 manifest `a8894726` to `0129d235`; the 249 manifest `c69ceab8` to `0cb74d4e`; the 171
+  family's `c13cce4d` to `67ecd96a` (`KpfResAnswerPrice` recompiled). The committee's: unchanged.
+- The live library (55): its first 28 `d9d52880` to `ff109272`, all 55 `d21e13c4` to `d218325a`, its genesis
+  `a88a6d39` to `ebe1df7a`, its registry `b2160719` to `190371f9`; size and storage mass, at 11 KAS and at the least
+  copy of 6 KAS, as before. The library written before (119): its first 93 `aa78c644` to `78651a13`, all 119 `58aaec0a`
+  to `1d13fa38`, its genesis `e944f664` to `28523328`, its registry `7a7eef8b` to `e88000c7`; size and storage mass as
+  before. All in `either_engine.rs`.
+- Sizes: `bilateral_fee.rs` (`KpfBiAnswerPrice` 1,764 and `KpfBiAnswerPriceHoldingFee` 1,765), `bilateral_legs.rs` and
+  `bilateral_step2.rs` (`KpfBiAnswerPrice`), `either_engine.rs` (the three twins); `auditIR1311_price_band.rs` pins the
+  seven, the writer's and the citation's stacks and the transactions above.
+
+The pins above are of BAND alone, on `79b5434`. **The merge.** BAND was merged with `push/clean` at `9575642`
+(build LEGS: `KpfBiStateLegsBehind` stating a withdrawal of several legs, the new `KpfBiApplyWithdrawLegsBehind`, 56
+library names and 66 genesis outputs; and main's live run 37, which touched the tool's `bsync`, `bwatch`, `ccmds`,
+`either_cmds`, `posts` and `--feed-log`). LEGS touched no price script, so no script of either build changed in the
+merge; the code merged without a conflict, and the conflicts were the two test lists (both kept), the 249 form's
+`SHA256SUMS` and `either_engine.rs`'s pins (both builds' notes kept, every value taken again). Every pin was taken
+again from a fresh compile of the merged tree (`kpf-artifacts write`, then `kpf-artifacts check`: "pinned artifacts
+match a fresh compile"): the default, 183 and 171 manifests as BAND's (`f1a155c3`, `0129d235`, `67ecd96a`: LEGS
+moved none of them); the 249 manifest `0050c969` (LEGS `e7759c1b`, BAND `0cb74d4e`); the live library's first 28
+`ff109272` (LEGS `d9d52880`), all 56 `64adc083` (LEGS `dc8063d7`), its genesis `2a1b7c8e` (LEGS `a83c2fd5`; 5,921
+bytes and 236,342 grams at 11 KAS, 433,291 at the least copy of 6 KAS, as LEGS's) and its registry `0451f8f7` (LEGS
+`cf965f98`); the library written before, first 93 `78651a13` (LEGS `aa78c644`), all 119 `c5408b98` (LEGS `c55ca735`),
+its genesis `3fe99125` (LEGS `867617df`) and its registry `d63f66ea` (LEGS `818240e9`), size and storage mass as
+before; the three twins' sizes in `either_engine.rs` beside LEGS's.
+
+### Departures from the paper, and what was chosen
+
+1. **The shorter loop** (4.1, "As built"): the band is the writer's argument and the script holds that it contains every
+   included price. Sound by 2.3's proof (a shared member's price is in both bands), and a wider band only proves less, both
+   ways. 422 bytes less than the paper's loop, the same stack. The paper's test 8 ("a sompi off refused") is therefore
+   a band a sompi *inside* the included prices refused, a wider band taken and shown to prove less.
+2. **A hole in section 5, fixed: which note proves WRONG.** The paper had the loop write the widest band for WRONG. WRONG
+   is proved by a note whose most (least, the other way) is low enough, so the widest note proves it only where every
+   note does, and a lie the posts can prove WRONG would lapse instead, its stater's bond back. The loop now proves both
+   verdicts the same way: a folder note whose band proves the verdict, else the quorum window's note that does
+   (`Attestation::windows`, `thin::window_proving`); and `price write --from-chain` has `--wrong-for` beside
+   `--right-for`. Precedent: the loop's posts pass and price writer of form P (`docs/RESEARCH-COMMITTEE-ONCHAIN.md` 7.2),
+   which write the note the answer needs from the posts the round read; section 5's correction says it on paper.
+3. **A test of the paper's 4.6 table** (`ir1311_0_the_rule_at_the_engine`): every row, on both forms
+   (`KpfBiAnswerPrice` and `KpfBiAnswerPriceBehind`), today's verdict by the model at the note's `p` and the band's at the
+   engine, both verdicts each, and the builder's own verdict (none built where the note proves neither).
+4. **Test 10 on the 183 form.** No builder writes a position of the 249 form on two markets; the 183 form's mark lets
+   a merge cross markets, so `ir1311_10` runs `KpfBiAnswerPrice` on a marked position of two legs on two markets
+   (written by hand as a marked merge writes it). The market check is the same line in `KpfBiAnswerPriceLegsBehind`,
+   whose band is run by `either_engine`'s `several_legs_merged_netted_and_ended` (one market).
+5. **Test 4's stranger** is a close of A's side stated by a key of neither side, its dispute object written by hand (on
+   the 183 form a key of neither side states only through a side's exit note).
+6. **The command line tests.** `ir1311_c1_the_loop_answers_wrong_with_a_note_whose_band_proves_it`: the liar's own tool
+   is refused a note that proves its price RIGHT (`--right-for`: the posts prove it WRONG), and A's loop writes the note
+   of the members' one price and answers WRONG. `ir1311_c2_the_loop_answers_right_with_a_window` and
+   `ir1311_c3_price_write_from_chain_writes_the_band` as the paper, with `--wrong-for` refused where the posts prove the
+   price RIGHT.
+7. **The forfeit from notes' attests** is built in the model (`post::attest_records`; `ir1311_9` forfeits both members
+   from the two notes' transactions), but the loop's forfeit pass still reads posts only: it does not look for other
+   writers' notes on chain. A conflict of two notes needs every shared member, at least 34 % of the weight, to sign two
+   prices of one time; their signatures are a forfeit wherever anyone holds both. Left for the founder (below).
+8. **A test that leaned on the writer's freedom: IR12-3** (`auditIR14_exit`, `ir14_3`). It held that a stranger's stop at
+   its line (9.576, half the tolerance below a stop of 9.60) stood where the members signed 9.59517116, through the
+   lowest note a writer could choose. With the band that note proves it WRONG, as every note does: the line stands only
+   where every included price is within the spread above it, the members at 9.58558558 or below (q - s past the
+   level), and a sompi more is WRONG. The test now says so; what a stop that stands proves is stronger, and the loop
+   states the line only once its reading is within the stater's spread less 5 bp of it, inside that bound
+   (`docs/DESIGN-EXIT-ONE.md`, the paragraph on what a stop close proves, notes it).
+
+### Tests
+
+Every binary was run alone, each as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p <crate> --test <name>` (`--test-threads=2`), on
+the merged tree; those of `kpf-cli` and `kpf-artifacts` one at a time under a lock of the shared binaries, since the
+worktrees share one target folder and its `kpf` binary.
+
+- **New**: `auditIR1311_price_band` (12 tests: `ir1311_0` to `ir1311_11`) and, at the command line,
+  `auditIR1311_band_cli` (3).
+- **Changed for the band, not their meaning**: `thin_notes`, `thin_expiry` (the note's two fields, the head of 177
+  bytes, a citation of another band refused), the size pins (`bilateral_fee`, `bilateral_legs`, `bilateral_step2`,
+  `either_engine`), `either_engine`'s manifests and libraries, `auditIR3_watch_cli` (a note's file by hand gains
+  `least` and `most`) and `par_tool_cli` (the loop's words of the band). **Changed in meaning**: `auditIR14_exit`'s
+  `ir14_3` (departure 8).
+- **The default run**: `kpf-protocol` 94 binaries, 864 passed, none failed; `kpf-cli` 47 binaries, 195 passed, none
+  failed.
+- **With the feature `legacy`** (the three readers of a citation recompiled): `kpf-protocol` 40 binaries, 460 passed;
+  `kpf-cli` 13 binaries, 29 passed. The first run of the merged tree failed `auditT3_legtime`: its list of the scripts that
+  open a reserve's rows had not taken in LEGS's `KpfBiApplyWithdrawLegsBehind` (as it had missed `KpfResSettleBilateral`
+  once); the list is corrected and the binary passes alone (17 tests). The libraries' own tests: `kpf-protocol` 10,
+  `kpf-cli` 78.
+- `kpf-artifacts check`: "pinned artifacts match a fresh compile".
+
+### Decisions for the founder
+
+1. **Should the loop look for other writers' notes on chain and forfeit a member whose two signatures of one time it
+   finds in two attests?** The reader is built (`post::attest_records`) and the forfeit is `member forfeit`'s.
+   Recommended: **yes, later**, with the loop's next pass over the chain: a conflict needs a third of the weight to
+   sign twice, and the posts pass already forfeits what the members post.
