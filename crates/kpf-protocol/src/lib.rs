@@ -93,6 +93,7 @@ pub mod either;
 pub mod either_artifacts;
 pub mod either_build;
 pub mod either_legs;
+pub mod sort;
 pub mod exit;
 
 pub use error::{Error, Result};

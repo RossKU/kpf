@@ -26,7 +26,7 @@ use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT}
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
 use crate::bilateral::{anchor_bilateral_hash, both_paid, is_step, offer_place_refusal, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, fee_leg_bytes};
-use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
+use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL, OUT};
 
 fn iv(v: i64) -> Arg {
     Arg::V(ArtifactValue::Int(v))
@@ -55,10 +55,10 @@ pub fn bilateral_script_spk(name: &str) -> Result<ScriptPublicKey> {
 pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfStmtDispute", "KpfStmtAnswerWithdrawTwoLegs", "KpfStmtVoidWrongKind", "KpfStmtAnswerPrice", "KpfStmtAnswerWithdraw", "KpfStmtAnswerClose"];
 
 /// The scripts of a library of the live forms, in the order its genesis writes them: the ten shared scripts a live
-/// object reaches (`SHARED` less `LEFT_SHARED`), the nineteen of both margins in the position and the thirty-one of a
-/// reserve on either side (60; 59 before the companion of a mark with both sides behind, docs/DESIGN-MARK-LIVE.md, "As
-/// built, step 3: both sides behind"). Nothing of the 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the
-/// live library without the 171 family").
+/// object reaches (`SHARED` less `LEFT_SHARED`), the nineteen of both margins in the position (the sort's out the
+/// last: docs/DESIGN-SORT-LIVE.md, "As built, S1") and the twenty-eight of a reserve on either side (57; 56 before the
+/// out, 55 before the apply of a mark of several legs, docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"). Nothing of the
+/// 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 pub fn bilateral_lib_names() -> Vec<&'static str> {
     pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).copied().collect()
 }
@@ -66,11 +66,11 @@ pub fn bilateral_lib_names() -> Vec<&'static str> {
 /// The scripts a library of the live forms written before 8 December 2026 holds, in the order its genesis wrote them:
 /// the default library's 75 (the eighteen shared and the 171-byte family's fifty-seven), then the nineteen and the
 /// thirty (124; 122 before the two of a mark, and fewer before: `bilateral_lib_check`), without the companion of a mark
-/// with both sides behind, which came after (`SETTLE_BEHIND`), and the apply of a mark of several legs, after that
-/// (`LEGS_BEHIND`). The 75 are the last of `SCRIPTS`: with the feature
+/// with both sides behind, which came after (`SETTLE_BEHIND`), the apply of a mark of several legs, after that
+/// (`LEGS_BEHIND`), and the sort's out (`OUT`). The 75 are the last of `SCRIPTS`: with the feature
 /// `legacy` it holds the thin position family's twenty-six before them (review IR10-8).
 pub fn bilateral_lib_names_before() -> Vec<&'static str> {
-    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n))).copied().collect()
+    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter().filter(|n| !OUT.contains(n))).chain(crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n))).copied().collect()
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the companion of a mark with both sides behind
@@ -85,6 +85,12 @@ pub fn lib_has_settle(scripts: &[LibScript]) -> bool {
 /// position of one leg alone.
 pub fn lib_has_legs(scripts: &[LibScript]) -> bool {
     crate::either_artifacts::LEGS_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
+}
+
+/// Whether a library (by the scripts its genesis wrote) has the sort's out (`KpfBiOut`, docs/DESIGN-SORT-LIVE.md, "As
+/// built, S1"): one written before it re-pairs no position.
+pub fn lib_has_out(scripts: &[LibScript]) -> bool {
+    OUT.iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// The scripts a library of the live forms written before 8 December 2026 holds and a new one does not, in that genesis'
@@ -150,6 +156,12 @@ pub const FOUR_COPIES: [&str; 2] = ["KpfStmtDisputePoint", "KpfBiState"];
 /// (`bilateral_lib_copy`, k = 3).
 pub const EXIT_COPIES: [&str; 3] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral"];
 
+/// The sort's out, of which `library create` writes three more copies after the genesis as it writes those of
+/// `EXIT_COPIES` (docs/DESIGN-SORT-LIVE.md 12.7, IR18-4): K's signature covers the copy's outpoint, so with one copy
+/// any out that lands first kills every other signed out of the library; with four, outs of different middles land side
+/// by side.
+pub const SORT_COPIES: [&str; 1] = ["KpfBiOut"];
+
 /// The scripts a match of a side behind a reserve runs, of which a library's genesis of one copy each writes two
 /// (review IR10-1): a match spends its copy and each take's only where it stood `QUIET_DAA` unspent, so that a copy
 /// spent just before a rest's end gives no match built on it an edge; with two of each, a match of one side behind
@@ -158,7 +170,7 @@ pub const EXIT_COPIES: [&str; 3] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", 
 pub const RACE_COPIES: [&str; 2] = ["KpfOrderMatchBehind", "KpfResTakeLeg"];
 
 /// The least each copy of a library of the live forms holds for its genesis to be one transaction a block takes (as
-/// `lib_copy_least`): 7 KAS for the 60, as for the 59 (13 KAS for the 124 of a library written before 8 December 2026:
+/// `lib_copy_least`): 6 KAS for the 57 since the sort's out (5.96), as for the 56 and the 55 before it; 7 for the 60 and the 59 of three books (13 KAS for the 124 of a library written before 8 December 2026:
 /// docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 pub fn bilateral_lib_copy_least(copies: usize) -> u64 {
     // (The copies, a second of KpfPriceCite and of each of `RACE_COPIES` where there is one of each, three more of each
@@ -297,6 +309,9 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     // docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
     let either_legs = |n: &&str| crate::either_artifacts::LEGS_BEHIND.contains(n);
     let none_of_either_legs = !seen.iter().any(either_legs);
+    // (A library written before the sort's out has it not: docs/DESIGN-SORT-LIVE.md, "As built, S1".)
+    let out = |n: &&str| OUT.contains(n);
+    let none_of_out = !seen.iter().any(out);
     // (A library written before 8 December 2026 holds the 171-byte family's fifty-seven and the eight shared scripts no
     // live object reaches; a new one holds none of them. Of the 65, all or none: docs/DESIGN-RESERVE-SOUND.md, "As built,
     // the live library without the 171 family".)
@@ -306,7 +321,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
             return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
         }
     }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n))) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_out && out(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {

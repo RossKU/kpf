@@ -1,0 +1,357 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiOut takes a participant out of the middle of two bilateral positions of
+// one market: K, long in one and short in the other, against X and Y, who face
+// each other after it. No price is read.
+//
+// P is the position re-paired whole and Q the other, of P's units or more. R,
+// the position of X and Y, is P with Y's key at K's letter: P's leg, terms and
+// letters, X's margin, ask, birth and time as in P, and Y's birth and time as
+// in Q. Y's margin in R is what R holds beyond X's margin: at least Y's margin
+// on the piece of Q that leaves less K's locked gain on it, so that Y is worth
+// what it was at every price. Where Q has more units than P, the rest of Q
+// stays a position of K and Y (Q'), each margin less its piece (rounded down)
+// and each ask less its piece's (the piece's rounded up). K is paid the rest:
+// it signs the whole transaction, so where its coins go is its own.
+//
+// The pot rule: each stayer's new counterparty holds at least what K held
+// against it, so each stayer is due no less at every price than before, but
+// for what the least payment moves.
+//
+// Entries:
+//   out(who, ageb, slotLen, terms, mp, lp, mq, lq, sk, sx, sy)
+//       K sends it. P is at who[0] and Q at who[1]. Each is shown by its
+//       moving part and its one leg. The transaction's lock time is at least
+//       REST after both positions landed and at or after both position
+//       cooldowns. `sk` is K's signature of the whole, `sx` X's and `sy` Y's,
+//       or 65 bytes of nothing.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// K signs always. X signs where P lacks the mark, Y where Q lacks it, and Y
+// to leave less than LEAST of its margin in R or in Q' where Q is split.
+// Reads: two bilateral positions, their moving parts of 183 bytes.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-SORT-LIVE.md, 12.2 and "As built, S1".
+// Rationale: docs/spec/scripts/KpfBiOut.md.
+contract KpfBiOut(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant MARGIN_MAX = 1152921504606846975;
+    int constant BPS = 10000;
+    // The mark in the count of legs.
+    int constant MARK = 1000;
+    // Where the terms hold the maintenance rate and the tolerance g.
+    int constant MMR_AT = 10;
+    int constant G_AT = 19;
+    // A position rests this long after it landed before an out takes it.
+    int constant REST = 600;
+    // The least of the split stayer's margin in each piece, unless it signs.
+    int constant LEAST = 100000000;
+    // A piece's share is counted in units of the larger position divided by
+    // one more than its count of SHARE, so that no product passes 64 bits.
+    int constant SHARE = 2147483648;
+    byte constant SIGHASH_ALL = 0x01;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // What n units are worth at the price x of a market of the scale sc.
+    function worth(int n, int x, int sc) : int {
+        int q = n / sc;
+        int m = n % sc;
+        return q * x + m * (x / sc) + (m * (x % sc)) / sc;
+    }
+
+    // The piece uk / nk of m, rounded down.
+    function down(int m, int uk, int nk) : int {
+        int r = (m % nk) * uk;
+        return uk * (m / nk) + r / nk;
+    }
+
+    // The piece uk / nk of a, rounded up.
+    function up(int a, int uk, int nk) : int {
+        int r = (a % nk) * uk + nk - 1;
+        return uk * (a / nk) + r / nk;
+    }
+
+    // Two fields of one kind in the order of the letters: `k` at the letter
+    // t (0 A, 1 B) and `x` at the other.
+    function two(byte[] k, byte[] x, int t) : byte[] {
+        byte[] b = k + x;
+        if (t == 1) { b = x + k; }
+        return b;
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    entry out(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[183] mp, byte[111] lp, byte[183] mq, byte[111] lq, sig sk, sig sx, sig sy) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. P is at input j1 and Q at input j2. The third place
+        // names Q.
+        int j1 = int(byte[8](who.slice(0, 8)));
+        int j2 = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(j1 != j2);
+        byte[] r1 = slotOf(j1, slotLen);
+        byte[] r2 = slotOf(j2, slotLen);
+        byte[] m1 = byte[](mp);
+        byte[] m2 = byte[](mq);
+        byte[] tb = byte[](terms);
+
+        // Stray guard. The two are under one id and no other object of it is
+        // spent.
+        byte[32] id = OpInputCovenantId(j1);
+        require(OpInputCovenantId(j2) == id);
+        require(OpCovInputCount(id) == 2);
+
+        // The positions. Each has one leg, and its state is the one its object
+        // carries. R keeps P's fixed part, `fp`.
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        byte[] fp = p33(blake2b(tb + p33(blake2b(z32 + byte[](lp)))));
+        require(blake2b(fp + m1) == byte[32](r1.slice(STATE_AT, STATE_AT + 32)));
+        require(blake2b(p33(blake2b(tb + p33(blake2b(z32 + byte[](lq))))) + m2) == byte[32](r2.slice(STATE_AT, STATE_AT + 32)));
+
+        // The letters. K is the key P and Q share: at kp in P and kq in Q, 0
+        // for A and 1 for B. X is P's other key and Y Q's. The three differ.
+        int kp = 0;
+        if (m1.slice(1, 33) != m2.slice(1, 33)) {
+            if (m1.slice(1, 33) != m2.slice(34, 66)) { kp = 1; }
+        }
+        int kq = 0;
+        if (m2.slice(1, 33) != m1.slice(1 + 33 * kp, 33 + 33 * kp)) {
+            kq = 1;
+        }
+        int lx = 1 - kp;
+        int ly = 1 - kq;
+        {
+            byte[] kk = m1.slice(1 + 33 * kp, 33 + 33 * kp);
+            byte[] xk = m1.slice(1 + 33 * lx, 33 + 33 * lx);
+            byte[] yk = m2.slice(1 + 33 * ly, 33 + 33 * ly);
+            require(m2.slice(1 + 33 * kq, 33 + 33 * kq) == kk);
+            require(xk != kk);
+            require(yk != kk);
+            require(xk != yk);
+
+            // K signs always, X where P lacks the mark.
+            signedBy(sk, kk);
+            if (iAt(m1, 157) < MARK) { signedBy(sx, xk); }
+        }
+
+        // The terms. The max delay, the dispute period and the bond rate are
+        // the same, and so are the leg's market, committee, scale and limit.
+        // Each position has one leg and a mark of 0 or 1: no flag of a
+        // holding fee.
+        require(m1.slice(93, 120) == m2.slice(93, 120));
+        require(byte[](lp).slice(0, 84) == byte[](lq).slice(0, 84));
+        int cp = iAt(m1, 157);
+        int cq = iAt(m2, 157);
+        require(cp == 1 || cp == MARK + 1);
+        require(cq == 1 || cq == MARK + 1);
+
+        // The time. The lock time is REST after both landed and at or after
+        // both position cooldowns. The position cooldown written is the later
+        // of the two and of each landing and two max delays, as a merge
+        // writes it.
+        int will = iAt(m1, 85);
+        if (iAt(m2, 85) > will) { will = iAt(m2, 85); }
+        {
+            require(tx.daa >= will);
+            int d1 = OpTxInputDaaScore(j1);
+            int d2 = OpTxInputDaaScore(j2);
+            require(tx.daa >= d1 + REST);
+            require(tx.daa >= d2 + REST);
+            int late = iAt(m1, 94);
+            if (d1 + late + late > will) { will = d1 + late + late; }
+            if (d2 + late + late > will) { will = d2 + late + late; }
+        }
+
+        // The numbers. `u` is P's units, all of which leave, and nq Q's.
+        // `split` is 1 where Q keeps a rest.
+        int u = iAt(byte[](lp), 85);
+        int nq = iAt(byte[](lq), 85);
+        require(u > 0);
+        require(u <= nq);
+        int split = 0;
+        if (u < nq) { split = 1; }
+        int c0 = OpCovOutputIdx(id, 0);
+        require(OpCovOutputCount(id) == 1 + split);
+
+        // Margins and asks. `mx` X's margin and `my` Y's; `ax` X's ask of K and
+        // `ay` Y's; `bx` K's ask of X and `by` K's of Y; `ym` Y's margin in R;
+        // `ry` Y's ask in R; `pk`, `py`, `qk` and `qy` the pieces of K's and
+        // Y's margins in Q and of K's and Y's asks there.
+        int mx = iAt(m1, 76 - 9 * kp);
+        int my = iAt(m2, 76 - 9 * kq);
+        int mkq = iAt(m2, 67 + 9 * kq);
+        int ay = iAt(m2, 130 - 9 * kq);
+        int by = iAt(m2, 121 + 9 * kq);
+        int ym = tx.outputs[c0].value - mx;
+        int py = 0;
+        int pk = 0;
+        int qy = 0;
+        int qk = 0;
+        {
+            int mkp = iAt(m1, 67 + 9 * kp);
+            require(mkp >= 0);
+            require(mx >= 0);
+            require(mkq >= 0);
+            require(my >= 0);
+            require(tx.inputs[j1].value >= mkp + mx);
+            require(tx.inputs[j2].value >= mkq + my);
+
+            // The pieces, of Q's units: u of nq, each counted after both are
+            // divided by k.
+            int k = nq / SHARE + 1;
+            int nk = nq / k;
+            int uk = u / k;
+            py = down(my, uk, nk);
+            pk = down(mkq, uk, nk);
+            qy = up(ay, uk, nk);
+            qk = up(by, uk, nk);
+
+            // The leg R keeps is held to its bound, its entry above nothing
+            // and at most the limit. `diff` is K's locked gain on the u units:
+            // what it sold them at less what it bought them at.
+            int sc = iAt(byte[](lp), 67);
+            int lim = iAt(byte[](lp), 76);
+            int ep = iAt(byte[](lp), 103);
+            require(u / sc <= MARGIN_MAX / lim - 1);
+            require(ep > 0);
+            require(ep <= lim);
+            int wp = worth(u, ep, sc);
+            int diff = worth(u, iAt(byte[](lq), 103), sc) - wp;
+
+            // K is long in P or short in P, and the other in Q: each leg's
+            // direction, 1 or 2, is A's.
+            int dp = iAt(byte[](lp), 94);
+            int dq = iAt(byte[](lq), 94);
+            require(dp == 1 || dp == 2);
+            require(dq == 1 || dq == 2);
+            if (kp == 1) { dp = 3 - dp; }
+            if (kq == 1) { dq = 3 - dq; }
+            require(dp + dq == 3);
+            if (dp == 2) { diff = 0 - diff; }
+
+            // The pot rule. Y's margin in R is no less than its piece less
+            // `diff`, nor than K's margin in P, nor above MARGIN_MAX. X's
+            // margin less `diff` is no less than K's piece of Q, rounded up.
+            require(ym >= py - diff);
+            require(ym >= mkp);
+            require(ym <= MARGIN_MAX);
+            require(mx - diff >= up(mkq, uk, nk));
+
+            // The asks. Each stayer is held to no more counter margin than
+            // before, or than the floor a withdrawal asks at R's entry, `fl`:
+            // the maintenance and the tolerance of R's notional, rounded up.
+            int r = iAt(tb, MMR_AT) + iAt(tb, G_AT);
+            int fl = (wp / BPS) * r + ((wp % BPS) * r + BPS - 1) / BPS;
+            int cy = qk;
+            if (cy < fl) { cy = fl; }
+            require(iAt(m1, 130 - 9 * kp) <= cy);
+            int cx = iAt(m1, 121 + 9 * kp);
+            if (cx < fl) { cx = fl; }
+            require(qy <= cx);
+        }
+
+        // Y signs where Q lacks the mark, and to leave less than LEAST of its
+        // margin in R or in Q' where Q is split.
+        {
+            int ys = 0;
+            byte[] s3 = byte[](sy);
+            if (s3[64] == SIGHASH_ALL) {
+                signedBy(sy, m2.slice(1 + 33 * ly, 33 + 33 * ly));
+                ys = 1;
+            }
+            if (cq < MARK) { require(ys == 1); }
+            if (split == 1 && ys == 0) {
+                require(ym >= LEAST);
+                require(my - py >= LEAST);
+            }
+        }
+
+        // R, at the first output of the id: P's fixed part; Y's key, margin,
+        // ask, birth and time at K's letter, X's as in P; the position
+        // cooldown; P's periods; the count of one leg, marked where both were.
+        require(tx.outputs[c0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r1.slice(0, STATE_AT) + byte[](blake2b(fp + two(m2.slice(33 * ly, 33 * ly + 33), m1.slice(33 * lx, 33 * lx + 33), kp) + two(i9(ym), i9(mx), kp) + i9(will) + m1.slice(93, 120) + two(i9(qy), m1.slice(120 + 9 * lx, 129 + 9 * lx), kp) + two(m2.slice(138 + 9 * ly, 147 + 9 * ly), m1.slice(138 + 9 * lx, 147 + 9 * lx), kp) + i9(1 + MARK * (cp / MARK) * (cq / MARK)) + two(m2.slice(165 + 9 * ly, 174 + 9 * ly), m1.slice(165 + 9 * lx, 174 + 9 * lx), kp))) + r1.slice(STATE_AT + 32, slotLen))));
+
+        // Q', at the second output of the id where Q is split: Q's fixed part
+        // with the units left; K's and Y's margins and asks less their pieces;
+        // the position cooldown; the rest as in Q, its births, count, mark
+        // and both side times. It holds at least its two margins.
+        if (split == 1) {
+            int c1 = OpCovOutputIdx(id, 1);
+            byte[] l2 = byte[](lq).slice(0, 85) + byte[]((nq - u) as byte[8]) + byte[](lq).slice(93, 111);
+            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(r2.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(blake2b(z32 + l2)))) + m2.slice(0, 66) + two(i9(mkq - pk), i9(my - py), kq) + i9(will) + m2.slice(93, 120) + two(i9(by - qk), i9(ay - qy), kq) + m2.slice(138, 183))) + r2.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c1].value >= mkq - pk + my - py);
+        }
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

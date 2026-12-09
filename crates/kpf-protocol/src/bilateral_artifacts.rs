@@ -20,16 +20,22 @@ use std::sync::OnceLock;
 use serde::Deserialize;
 use silverscript_abi::SilAbiArtifact;
 
-/// The eighteen scripts, in the order a library's genesis writes them after the default library's: step 1's five (the
+/// The nineteen scripts, in the order a library's genesis writes them after the default library's: step 1's five (the
 /// order's placement and cancel of every order of a market's one book, the match of two sides in the position:
 /// docs/DESIGN-ONE-BOOK.md), then step 2's five (docs/DESIGN-BILATERAL-STEP2.md 0, with its section 10: no `KpfTOver2`),
 /// then the two of several legs (docs/DESIGN-STEP2-LEGS.md 0), then the offered side's two (docs/DESIGN-STEP3-OFFERED.md
 /// 2.2 and 2.3), then the two twins of a holding fee that follow a position (docs/DESIGN-SWITCHES.md, B.9's first piece;
-/// its match is `KpfOrderMatch` since one book), then the merge's twin and the net's (its piece 6).
-pub const BILATERAL: [&str; 18] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"];
+/// its match is `KpfOrderMatch` since one book), then the merge's twin and the net's (its piece 6), then the sort's out
+/// (`OUT`).
+pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee", "KpfBiOut"];
+
+/// The sort's out (docs/DESIGN-SORT-LIVE.md, 12.2 and "As built, S1"): a participant in the middle of two positions of
+/// both margins in the position, of one leg each, leaves, and its two counterparties face each other. A library written
+/// before it has none: its positions are not re-paired, and its objects stay under it.
+pub const OUT: [&str; 1] = ["KpfBiOut"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/bilateral/manifest.json");
-const TEXTS: [(&str, &str); 18] = [
+const TEXTS: [(&str, &str); 19] = [
     ("KpfOrderPlace", include_str!("../../../contracts/artifacts/bilateral/KpfOrderPlace.json")),
     ("KpfOrderMatch", include_str!("../../../contracts/artifacts/bilateral/KpfOrderMatch.json")),
     ("KpfOrderCancel", include_str!("../../../contracts/artifacts/bilateral/KpfOrderCancel.json")),
@@ -48,6 +54,7 @@ const TEXTS: [(&str, &str); 18] = [
     ("KpfBiAnswerPriceHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiAnswerPriceHoldingFee.json")),
     ("KpfBiMergeHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiMergeHoldingFee.json")),
     ("KpfBiNetHoldingFee", include_str!("../../../contracts/artifacts/bilateral/KpfBiNetHoldingFee.json")),
+    ("KpfBiOut", include_str!("../../../contracts/artifacts/bilateral/KpfBiOut.json")),
 ];
 
 #[derive(Clone, Debug, Deserialize)]

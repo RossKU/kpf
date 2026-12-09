@@ -421,13 +421,13 @@ fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     files
 }
 
-/// The eighteen scripts of bilateral positions (the placement, the cancel and the match of every order of a market's one book, docs/DESIGN-ONE-BOOK.md), steps 1 and 2, several legs, the offered side and the four twins of a
-/// holding fee (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md, DESIGN-STEP2-LEGS.md, DESIGN-STEP3-OFFERED.md and
-/// DESIGN-SWITCHES.md B.4 and B.9; pinned in every build):
+/// The nineteen scripts of bilateral positions (the placement, the cancel and the match of every order of a market's one book, docs/DESIGN-ONE-BOOK.md), steps 1 and 2, several legs, the offered side, the four twins of a
+/// holding fee and the sort's out (docs/DESIGN-BILATERAL-STEP1.md, -STEP2.md, DESIGN-STEP2-LEGS.md, DESIGN-STEP3-OFFERED.md,
+/// DESIGN-SWITCHES.md B.4 and B.9, and DESIGN-SORT-LIVE.md 12.2; pinned in every build):
 /// pinned under `contracts/artifacts/bilateral/` with a manifest and `SHA256SUMS` of their own, in no library of the default
 /// build (review S1). Each is compiled as a library holds it (version 1); `KpfBiAnswerPrice` and its twin with the
 /// address of the default library's `KpfPriceCite` before it, as `KpfStmtAnswerPrice` is.
-pub const BILATERAL: [&str; 18] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"];
+pub const BILATERAL: [&str; 19] = ["KpfOrderPlace", "KpfOrderMatch", "KpfOrderCancel", "KpfBiDeposit", "KpfBiCloseBoth", "KpfBiState", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfBiHandOver", "KpfBiMerge", "KpfBiNet", "KpfOfferPlaceBilateral", "KpfOfferTakeBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee", "KpfBiOut"];
 
 fn generate_bilateral(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = BILATERAL.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();

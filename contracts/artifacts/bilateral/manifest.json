@@ -85,6 +85,13 @@
       "source": "contracts/KpfBiNetHoldingFee.sil",
       "source_sha256": "b206929b28255f89df4d5072fe23628e31c83a13314cb0f4449accd9f6f6f68c"
     },
+    "KpfBiOut": {
+      "artifact": "KpfBiOut.json",
+      "artifact_sha256": "ef3d588c6f6b7e9304ae368e18750fa261b09d14c1a15117b5655a935575dc99",
+      "script_len": 3027,
+      "source": "contracts/KpfBiOut.sil",
+      "source_sha256": "94ca7a0b022cf523721a1c65ec2779f59db87552f89806bb47dc98fa28d7fb74"
+    },
     "KpfBiState": {
       "artifact": "KpfBiState.json",
       "artifact_sha256": "58a2e8a25e4dd149da66043dc652930643cd0241db8cc2e8f8905b03c64d05f5",
