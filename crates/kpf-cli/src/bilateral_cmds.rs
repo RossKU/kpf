@@ -225,7 +225,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    stays, the fee the liquidation rate of the cut (0.0196 KAS at the least, the whole's at the most)
                    and your margin on the cut paid to you, the position going on, your next step from t0 + 701; the
                    whole where no step restores (or the least fee reaches the whole's). --leg K steps leg K; --whole
-                   ends the position, refused where a step of the largest leg restores (its end is answered WRONG)
+                   ends the position, refused where a step of any leg restores (its end is answered WRONG). Behind a
+                   reserve the same, of one leg or of two to four of as many markets (0.0368 KAS at the least)
   (A --price of these three is held to the feed's last reading (--feed-log FILE): further than the position's
     tolerance from it, or with no reading to hold it to, it is refused unless --force. Each is of a time of the
     members' price grid, a multiple of 100 DAA (a --t0 off it is refused; with --feed-log, the last reading on it no
@@ -2215,9 +2216,9 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
 pub const STEP_TICKETS: &str = "TICKETS: a step writes the stepping side's time alone: it ends that side's own tickets (its own operation), and the stepped side's stand on what stays, each level keeping at most its units of the cut leg (a level that keeps as many units as stay, or more, cuts nothing; the stop of the whole stands). docs/DESIGN-LAYOUT-W3.md 4.1: a ticket follows its position through everything others do";
 
 /// `position liquidate` (docs/DESIGN-LAYOUT-W3.md, 2): of `side`, below its line at the prices of `t0`, by the other side's
-/// key. By default the least step that restores it (the leg that needs the least cut), else the whole where none does
-/// or the least fee allows it; `--leg K` the least step of leg K; `--whole` the whole, refused where a step of the largest
-/// leg restores (its end would be answered WRONG).
+/// key. By default the least step that restores it (the largest leg whose step restores), else the whole where none
+/// does or the least fee allows it; `--leg K` the least step of leg K; `--whole` the whole, refused where a step of any
+/// leg restores (its end would be answered WRONG: docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2).
 #[allow(clippy::too_many_arguments)]
 fn liquidated(a: &Args, x: &Bilateral, lib: &[u8; 32], pos: &OLive<Bilateral>, script: &LibScript, side: i64, prices: &[i64], t0: i64, pay: Payer) -> R<(OBuilt, Statement, PosWithdraw)> {
     let held = pos.value as i64;
@@ -2229,8 +2230,8 @@ fn liquidated(a: &Args, x: &Bilateral, lib: &[u8; 32], pos: &OLive<Bilateral>, s
     let whole_told = |end: &BilateralEnd| println!("the whole: the position ends: A is paid {} KAS, B {} KAS, the fee {} KAS; {} KAS to whoever applies it", fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(end.fee as i128), fmt_kas((end.to_applier + held - x.pot()) as i128));
     if a.has("whole") {
         if x.whole_refused(side, &rows) {
-            let (_, kl) = Bilateral::largest_leg_at(&rows);
-            return Err(format!("REFUSED: a step of leg {kl}, the largest, restores side {} (docs/DESIGN-LAYOUT-W3.md 2.1): the whole is answered WRONG there. State the step (without --whole). Nothing is sent", side_word(side)));
+            let (_, kd) = kpf_protocol::bilateral::deepest_step_at(&x.legs, &rows);
+            return Err(format!("REFUSED: a step of leg {kd} restores side {} (docs/DESIGN-LAYOUT-W3.md 2.1 and \"STEP-LEGS\", SL.2: the whole is refused where a step of any leg restores): the whole is answered WRONG there. State the step (without --whole). Nothing is sent", side_word(side)));
         }
         let (b, st, tk, end) = tb::bilateral_liquidate(lib, pos, script, side, prices, t0, pay).map_err(e)?;
         whole_told(&end);

@@ -82,7 +82,7 @@ fn position_liquidate_steps_by_default() {
     let BilateralObj::Statement { st: got, .. } = obj_of(&s1) else { panic!("a statement") };
     assert_eq!(got, st0, "the tool states the model's least step");
     let err = h.refused(&b, &["position", "liquidate", "--position", &pos, "--side", "a", "--price", "8.3", "--t0", "31000", "--force", "--whole", "--script", &st]);
-    assert!(err.contains("REFUSED: a step of leg 1, the largest, restores side A") && err.contains("the whole is answered WRONG there"), "{err}");
+    assert!(err.contains("REFUSED: a step of leg 1 restores side A") && err.contains("the whole is answered WRONG there"), "{err}");
     let err = h.refused(&b, &["position", "liquidate", "--position", &pos, "--side", "a", "--price", "8.3", "--t0", "31000", "--force", "--leg", "2", "--script", &st]);
     assert!(err.contains("--leg 2: the position has 1 leg(s)"), "{err}");
     let err = h.refused(&b, &["position", "liquidate", "--position", &pos, "--side", "a", "--price", "8.5", "--t0", "31000", "--force", "--script", &st]);

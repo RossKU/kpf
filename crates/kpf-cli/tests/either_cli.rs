@@ -175,10 +175,11 @@ fn refusals_and_the_book() {
 }
 
 /// Several legs at the command line (docs/DESIGN-RESERVE-EITHER-SIDE.md, "Several legs"): A behind its reserve and B in
-/// the position enter three positions (A long 10 at 10, A long 5 at 11, A short 8 at 12); `position merge` makes one of
-/// two legs, then of three (the third turned); `leg net --legs 0,2` sets off 8 units, and `reserve apply-note` applies
-/// the note of its two pieces by the payer of several legs; B's close of the two legs left at 10 is stated by the twin
-/// of the statement and applied, and its note applied: A's reserve backs nothing.
+/// the position enter three positions (A long 10 at 10, A short 8 at 12, A long 5 at 11); `position merge` makes one of
+/// two legs (the second turned), and refuses the third: two legs of one market and one direction are not merged behind
+/// a reserve (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4); `leg net --legs 0,1` sets off 8 units, and `reserve
+/// apply-note` applies the note of its two pieces by the payer of several legs; B's close of the leg left at 10 is
+/// stated and applied, and its note applied: A's reserve backs nothing.
 #[test]
 fn several_legs_merged_netted_and_closed() {
     let mut h = H::new("legs");
@@ -190,7 +191,7 @@ fn several_legs_merged_netted_and_closed() {
     let mut ra = h.obj(&d, "either-reserve", 30_100);
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let mut pos = vec![];
-    for (k, (way_a, units, price, margin)) in [("long", "10", "10", "30"), ("long", "5", "11", "20"), ("short", "8", "12", "30")].into_iter().enumerate() {
+    for (k, (way_a, units, price, margin)) in [("long", "10", "10", "30"), ("short", "8", "12", "30"), ("long", "5", "11", "20")].into_iter().enumerate() {
         let way_b = if way_a == "long" { "short" } else { "long" };
         let (d, _) = h.build(&a, &["order", "place", "--reserve", &ra, "--direction", way_a, "--market", &market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
         let oa = h.obj(&d, "either-order", 30_200);
@@ -204,25 +205,22 @@ fn several_legs_merged_netted_and_closed() {
     let (d, out) = h.build_at(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")], 30_300);
     assert!(out.contains("one position of 2 legs"), "{out}");
     let p12 = h.obj(&d, "either-position", 30_400);
+    let shown = h.ok(&["show", "--object", &p12]);
+    assert!(shown.contains("leg 1: A short"), "{shown}");
     let err = h.refused(&funder, &["position", "merge", "--position", &p12, "--with", &pos[2], "--script", &s(&h, "KpfBiMergeBehind")]);
-    assert!(err.contains("REFUSED") && err.contains("cooldown"), "{err}");
-    let (d, out) = h.build_at(&funder, &["position", "merge", "--position", &p12, "--with", &pos[2], "--script", &s(&h, "KpfBiMergeBehind")], 30_700);
-    assert!(out.contains("one position of 3 legs"), "{out}");
-    let p3 = h.obj(&d, "either-position", 30_800);
-    let shown = h.ok(&["show", "--object", &p3]);
-    assert!(shown.contains("leg 2: A short"), "{shown}");
-    let (d, out) = h.build_at(&funder, &["leg", "net", "--position", &p3, "--legs", "0,2", "--script", &s(&h, "KpfBiNetBehind")], 31_100);
-    assert!(out.contains("asks 0 KAS and holds 16.2 KAS") && out.contains("2 leg(s) left"), "{out}");
+    assert!(err.contains("REFUSED") && err.contains("two legs of one market and one direction"), "{err}");
+    let (d, out) = h.build_at(&funder, &["leg", "net", "--position", &p12, "--legs", "0,1", "--script", &s(&h, "KpfBiNetBehind")], 31_100);
+    assert!(out.contains("asks 0 KAS and holds 16.2 KAS") && out.contains("1 leg(s) left"), "{out}");
     let pn = h.obj(&d, "either-position", 31_200);
     let note = h.obj(&d, "either-note", 31_200);
     let (d, _) = h.build(&funder, &["reserve", "apply-note", "--note", &note, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftManyBilateral")]);
     ra = h.obj(&d, "either-reserve", 31_300);
     assert_eq!(read(&ra)["held"], json!(316 * KAS));
-    let (d, _) = h.build(&b, &["position", "close", "--position", &pn, "--side", "b", "--price", "10", "--t0", "31400", "--script", &s(&h, "KpfBiStateLegsBehind")]);
+    let (d, _) = h.build(&b, &["position", "close", "--position", &pn, "--side", "b", "--price", "10", "--t0", "31400", "--script", &s(&h, "KpfBiStateBehind")]);
     let st = h.obj(&d, "either-statement", 31_410);
     let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
     let n2 = h.obj(&d, "either-note", 32_100);
-    let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &n2, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftManyBilateral")]);
+    let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &n2, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
     assert!(out.contains("its rows are empty"), "{out}");
 }
 

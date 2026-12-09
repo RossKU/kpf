@@ -294,3 +294,7 @@ path = "tests/step_cli.rs"
 [[test]]
 name = "legs_behind_cli"
 path = "tests/legs_behind_cli.rs"
+
+[[test]]
+name = "steplegs_cli"
+path = "tests/steplegs_cli.rs"

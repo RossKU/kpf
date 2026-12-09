@@ -69,12 +69,13 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   order place ... [--market-only]   an order of tag 32 carries the mark (its direction 10 more) unless --market-only:
                    its position is merged across markets with positions of the same two keys and reserves whose orders
                    all carried it; a position of several markets is stated at a price a leg (--prices)
-  position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T [--shade] [--reserve R] [--whole]   a
-                   statement on a position with a side behind; a liquidation of a position of one leg is a STEP
-                   (docs/DESIGN-LAYOUT-W3.md 2) where one restores: the least cut that leaves the side in the position
-                   at its floor on what stays, the fee (0.0368 KAS at the least) to your key with your bond at the
-                   apply, the position going on, your next step from t0 + 701; --whole the whole, refused where a step
-                   restores; --prices one a leg, each its market's at T (`show`
+  position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T [--shade] [--reserve R] [--whole | --leg K]
+                   a statement on a position with a side behind; a liquidation is a STEP (docs/DESIGN-LAYOUT-W3.md 2)
+                   where one restores, of one leg or of two to four of as many markets: the least cut of one leg (the
+                   largest whose step restores, or --leg K) that leaves the side in the position at its floor on what
+                   stays, the fee (0.0368 KAS at the least) to your key with your bond at the apply, the position going
+                   on, your next step from t0 + 701; --whole the whole, refused where a step of any leg restores;
+                   --prices one a leg, each its market's at T (`show`
                    lists the legs); or --feed-log FILE in place of --price and --t0 (one market): the feed's time of
                    the grid and its reading, the next waited for where the newest is too old to land in time (the
                    same for `position withdraw`, `position mark` and `position close --both`); its bond said before it is signed; --shade moves each price against the stater by
@@ -134,7 +135,9 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    it owes nothing (no gain of its own is counted). Nobody states anything on such a reserve
   position merge --position P --with Q [--alone | --both]   two positions of the same two keys and reserves made
                    one, of several legs (KpfBiMergeBehind); who signs as for a bilateral merge; with a holding fee
-                   both sign (KpfBiMergeHoldingFeeBehind)
+                   both sign (KpfBiMergeHoldingFeeBehind); refused where two legs of one market and one direction
+                   would stand in it (docs/DESIGN-LAYOUT-W3.md "STEP-LEGS": no mark, part or step takes them and no
+                   net joins them: keep the two apart); with both sides behind, both sign (--both)
   leg net --position P --legs I,J [--alone | --both]   two legs of opposite directions set off by the smaller's size
                    (KpfBiNetBehind; with a holding fee KpfBiNetHoldingFeeBehind, the fees of the units that cancel paid
                    at the net); the note of the two pieces is applied with `reserve apply-note`
@@ -963,9 +966,9 @@ fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
 }
 
 fn state(a: &Args, kind: i64) -> R<()> {
-    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole", "feed-log", "no-wait"])?;
-    if a.has("whole") && kind != KIND_POSITION_LIQUIDATE {
-        return Err("--whole is of `position liquidate`".into());
+    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole", "leg", "feed-log", "no-wait"])?;
+    if (a.has("whole") || a.has("leg")) && kind != KIND_POSITION_LIQUIDATE {
+        return Err("--whole and --leg are of `position liquidate`".into());
     }
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
@@ -1017,6 +1020,45 @@ fn state(a: &Args, kind: i64) -> R<()> {
             let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
             let on = p.bound(kind, side, t0);
             return done(a, "statement (a step)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, NO_NOTE)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ());
+        }
+    }
+    // (A step of several legs, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS": of the side in the position, the least cut of the
+    // largest leg whose step restores, or of --leg K, unless --whole. The whole is answered WRONG where a step the apply
+    // takes restores.)
+    if kind == KIND_POSITION_LIQUIDATE && p.x.legs.len() >= 2 {
+        let rows = p.x.trace_without_at(&xs, 0, t0);
+        let word = |s: i64| if s == SIDE_A { "A" } else { "B" };
+        if a.has("whole") && p.whole_refused(side, &rows) {
+            let (_, kd) = kpf_protocol::bilateral::deepest_step_at(&p.x.legs, &rows);
+            return Err(format!("REFUSED: a step of leg {kd} restores side {} (docs/DESIGN-LAYOUT-W3.md \"STEP-LEGS\", SL.2): the whole is answered WRONG there. State the step (without --whole). Nothing is sent", word(side)));
+        }
+        let k = if a.has("leg") {
+            let k = int_or(a, "leg", 1)?;
+            if p.legs_least_step(side, k, &rows).is_none() {
+                return Err(format!("REFUSED: no step of leg {k} restores side {} at these prices{}. Nothing is sent", word(side), p.legs_mark_why().map(|y| format!(" ({y})")).unwrap_or_default()));
+            }
+            Some(k)
+        } else if a.has("whole") {
+            None
+        } else {
+            Either::legs_step_order(&rows).into_iter().find(|k| p.legs_least_step(side, *k, &rows).is_some())
+        };
+        if let Some(k) = k {
+            if own_key.is_none() {
+                return Err(format!("REFUSED: a step is stated by side {}'s key: no such key was given (--key)", word(3 - side)));
+            }
+            let pos = g.live(p.clone());
+            let (b, st, tk, m) = eb::step_legs_behind(&g.lib, &pos, &s, side, k, &xs, t0, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: leg {k}: {m}"))?;
+            let l = &p.x.legs[k as usize - 1];
+            let w = 3 - side;
+            println!("a step of several legs (docs/DESIGN-LAYOUT-W3.md, 2 and \"STEP-LEGS\"): leg {k} cut by {} of its {} units at {} KAS, the least that leaves side {} at its floor on what stays after the fee; the fee {} KAS (the liquidation rate of the cut, {} KAS at the least, the whole's at the most), paid to side {}'s key with its bond at the apply; side {}'s reserve takes the piece out of leg {k}'s row, its floors fall; side {} keeps {} KAS; side {} steps again from DAA {} (t0 + 701)", fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_kas(xs[k as usize - 1] as i128), word(side), fmt_kas(tk.amount as i128), fmt_kas(STEP_FEE_MIN_BEHIND as i128), word(w), word(w), word(side), fmt_kas(m.next.margin_of(side) as i128), word(w), m.next.x.time_of(w).unwrap_or(0));
+            println!("{}", bc::STEP_TICKETS);
+            let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+            let on = p.bound(kind, side, t0);
+            return done(a, "statement (a step of several legs)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, NO_NOTE)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ());
+        }
+        if !a.has("whole") && p.legs_below_line(side, &rows) {
+            println!("no step restores side {} at these prices{}: the whole", word(side), p.legs_mark_why().map(|y| format!(" (the apply takes no step of this position: {y})")).unwrap_or_default());
         }
     }
     // (Review IR4-5: a side's own statement may show the reserve its note asks, --reserve FILE, so that its bond counts

@@ -374,9 +374,10 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if marks(st) {
                 if let Some(tk) = PosWithdraw::read(said) {
                     // (Several legs, build LEGS: every leg at its row's price, leg k cut; given back with the stater's
-                    // time where it wrote one.)
+                    // time where it wrote one. A step of several legs, build STEP-LEGS: the stater's time t0 + 701.)
                     if on.x.legs.len() >= 2 {
-                        v.extend(on.legs_mark_next_tk(&tk, st.held, st.t0).map(|m| either(EitherObj::Position(m.next))));
+                        let m = if kpf_protocol::bilateral::is_step(st.kind, &tk) { on.legs_step_next(&tk, st.held, st.t0) } else { on.legs_mark_next_tk(&tk, st.held, st.t0) };
+                        v.extend(m.map(|m| either(EitherObj::Position(m.next))));
                         v.push(either(EitherObj::Position(ei::mark_given_back_by(on, &st.stater_key, st.t0))));
                     } else if kpf_protocol::bilateral::is_step(st.kind, &tk) {
                         // (A step, docs/DESIGN-LAYOUT-W3.md 2: the stater's time t0 + 701 in the position after; given
@@ -539,7 +540,9 @@ fn mark_legs_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
         return v;
     }
     let (Ok(on), Some(tk), Some(t0), Some(held), Some(stater)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[6].clone()].concat()), PosWithdraw::read(&p[9]), num(&p[8]), num(&p[14]), b32(&p[12])) else { return v };
-    v.extend(on.legs_mark_next_tk(&tk, held, t0).map(|m| either(EitherObj::Position(m.next))));
+    // (A step, kind 3 at argument 7: the stater's time t0 + 701 after it; docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS".)
+    let m = if num(&p[7]).is_some_and(|k| kpf_protocol::bilateral::is_step(k, &tk)) { on.legs_step_next(&tk, held, t0) } else { on.legs_mark_next_tk(&tk, held, t0) };
+    v.extend(m.map(|m| either(EitherObj::Position(m.next))));
     v.push(either(EitherObj::Position(ei::mark_given_back_by(&on, &stater, t0))));
     let Some(rs) = ei::reserve_of_parts(&p[15], &p[16], &p[17], &p[18]) else { return v };
     let seed = seed_of(&rs.sid, items);
@@ -1516,9 +1519,8 @@ fn liquidation_due(w: &Watch, p: &Either, held: i64, now: i64) -> R<Option<Due>>
     if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(mine).unwrap_or(0) {
         return Ok(None);
     }
-    // (A step where one restores, else the whole: docs/DESIGN-LAYOUT-W3.md 2.1. Of several legs the whole alone, until
-    // STEP-LEGS.)
-    let due = if p.x.legs.len() == 1 { matches!(p.liq_or_step(other, prices[0], t0, held, None), Ok(Some(_))) } else { p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, held).is_ok() };
+    // (A step where one restores, else the whole: docs/DESIGN-LAYOUT-W3.md 2.1; of several legs "STEP-LEGS", SL.1.)
+    let due = if p.x.legs.len() == 1 { matches!(p.liq_or_step(other, prices[0], t0, held, None), Ok(Some(_))) } else { matches!(p.legs_liq_or_step(other, &prices, t0, held, None), Ok(Some(_))) };
     if !due {
         return Ok(None);
     }
