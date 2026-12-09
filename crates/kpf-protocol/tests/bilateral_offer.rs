@@ -640,23 +640,17 @@ fn offer_take_delta() {
         ok("taken", &b, &w.keys);
         // B states a liquidation of A at a grid time before the taking (its time has come: 0).
         let t0 = 6_100;
-        let (st, tk) = match next.liq(SIDE_A, &p, t0, next.pot()) {
-            Ok((st, tk, _)) => (st, tk),
-            Err(_) => {
-                // The model refuses it (A is not below): the same end as without delta, forced.
-                let x0 = x.passed(SIDE_A, xk(&w.n), 6_000, 6_200, x.pot()).expect("passed");
-                let (_, tk0, e0) = x0.liq(SIDE_A, &p, t0, x0.pot()).expect("the end without delta");
-                let on = next.bound(KIND_POSITION_LIQUIDATE, SIDE_A, t0);
-                let outs = on.end_outs(&e0, &xk(&w.b)).expect("outs");
-                let st = Statement { position: on.hash(), dispute_period: next.dispute_period, max_delay: next.t.late_daa, kind: KIND_POSITION_LIQUIDATE, t0, arg: tk0.arg(), outs, bond: next.bond_of(SIDE_B), stater_key: xk(&w.b), held: next.pot() };
-                (st, tk0)
-            }
-        };
+        // (Build STEP, docs/DESIGN-LAYOUT-W3.md 2: at 8.3 a step of the leg restores A, and the whole is refused. The
+        // step of the least cut without delta, stated on the position the taking wrote: right where A is below its line,
+        // wrong where the newcomer's delta lifts it.)
+        let x0 = x.passed(SIDE_A, xk(&w.n), 6_000, 6_200, x.pot()).expect("passed");
+        let u0 = x0.least_step(SIDE_A, 1, &x0.trace(&p)).expect("a step without delta");
+        let (st, tk) = next.step_stated(SIDE_A, 1, u0, &p, t0, next.pot()).expect("stated as KpfBiState takes it");
         let on = next.bound(KIND_POSITION_LIQUIDATE, SIDE_A, t0);
         assert_eq!(on.end_right(KIND_POSITION_LIQUIDATE, &tk, &st.stater_key, &st.outs, st.held), right, "delta {delta}: the model's verdict of the liquidation's end");
         let q = OLive { value: (st.held + 2 * st.bond) as u64, s: Pointed { st, disputer: xk(&w.w), point: 0 }, id: Some(w.oid), op: op(603), daa: DISPUTED };
         for verdict in [right, !right] {
-            let (eb, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerClose"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 604)), Some(verdict)).expect("an answer");
+            let (eb, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 604)), Some(verdict)).expect("an answer");
             assert_eq!(accepted(&eb, &w.keys), verdict == right, "delta {delta}: the end twin takes the verdict {right} alone");
         }
     }

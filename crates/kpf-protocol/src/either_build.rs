@@ -525,29 +525,48 @@ pub fn ticket_part_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive
     Ok((state_behind_note(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, Some(note), p)?, st, tk, m))
 }
 
-/// `KpfBiAnswerWithdrawBehind.answer`: the point 0 of a disputed mark on `on` (the position as the statement binds it).
-/// The verdict is the model's (`Either::mark_end_right`); with `force` the one given.
+/// A step (docs/DESIGN-LAYOUT-W3.md, 2): `KpfBiStateBehind.state` of the liquidation of `side`, in the position, by the key of
+/// the side behind at the price `a` of `t0`, cutting the leg by the least that leaves the side at its floor on what
+/// stays after the fee (the model's `Either::stepped_by`). `shown`, the reserve behind, may be shown and written again
+/// as it is. Output 0 the statement, 1 the copy. `KpfBiApplyWithdrawBehind` applies it as a mark.
+#[allow(clippy::too_many_arguments)]
+pub fn step_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, a: i64, t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.stepped_by(side, a, t0, position.value as i64, shown.map(|r| &r.s))?;
+    Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
+}
+
+/// `KpfBiAnswerWithdrawBehind.answer`: the point 0 of a disputed mark or step on `on` (the position as the statement binds
+/// it), told its kind. The verdict is the model's (`Either::end_right`); with `force` the one given.
 #[allow(clippy::too_many_arguments)]
 pub fn answer_withdraw_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
-    if c.kind != crate::thin::KIND_POSITION_WITHDRAW {
-        return invalid("KpfBiAnswerWithdrawBehind answers a mark (kind 2)");
+    if c.kind != crate::thin::KIND_POSITION_WITHDRAW && !crate::bilateral::is_step(c.kind, tk) {
+        return invalid("KpfBiAnswerWithdrawBehind answers a mark (kind 2) or a step (kind 3 with a cut)");
     }
-    let right = force.unwrap_or_else(|| on.mark_end_right(tk, &c.stater_key, &c.outs, c.held));
+    let right = force.unwrap_or_else(|| on.end_right(c.kind, tk, &c.stater_key, &c.outs, c.held));
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
+    Ok((answer_withdraw_behind_by(lib, obj, on, tk, script, rkey, p, right)?, right))
+}
+
+/// `answer_withdraw_behind` whatever the statement is, the verdict `right` as given (a test's: an answer the script must
+/// refuse to give either way).
+#[allow(clippy::too_many_arguments)]
+pub fn answer_withdraw_behind_by(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, right: bool) -> Result<OBuilt> {
+    let q = &obj.s;
+    let c = &q.st;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement", 0)?;
     let mut args = head(0);
     // (No statement shows a leg: the root, docs/DESIGN-LAYOUT-W3.md, 3.1.)
-    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving())]);
+    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind)]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerWithdrawBehind", "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
-    Ok((d.finish()?, right))
+    d.finish()
 }
 
 /// `KpfBiApplyWithdrawBehind.apply`: the mark `obj` (its trace `tk`) that stood on `on` (the position as it binds it),

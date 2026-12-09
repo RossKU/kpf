@@ -394,8 +394,9 @@ fn fee_liquidation_by_the_fee() {
     let x = fee_pos(5_000, 4, P10, notional / 10, notional / 10, from);
     let held = x.pot();
     let at = |days: i64| from + days * DAY + 100 - (from + days * DAY) % 100;
-    assert!(x.liq(SIDE_A, &[P10], at(1), held).is_err(), "a day of fee leaves A above its maintenance less the tolerance");
-    assert!(x.liq(SIDE_A, &[P10], at(12), held).is_ok(), "twelve days of fee put A below it");
+    // (Build STEP, docs/DESIGN-LAYOUT-W3.md 2: below its line A is stepped where a cut restores it, the whole refused.)
+    assert!(matches!(x.liq_or_step(SIDE_A, &[P10], at(1), held), Ok(None)), "a day of fee leaves A above its maintenance less the tolerance");
+    assert!(matches!(x.liq_or_step(SIDE_A, &[P10], at(12), held), Ok(Some(_))), "twelve days of fee put A below it");
     // B, paid, closes: its due counts the fee owed to now.
     let (_, tk, e) = x.leave(SIDE_B, &[P10], at(3), held).expect("a close by the payee");
     let owed = x.fee_of(0).unwrap().paid_to(&x.legs[0], at(3)).0;

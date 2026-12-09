@@ -715,12 +715,13 @@ fn ir1_c_doors_that_held() {
     let w = world();
     let (ps, cb, rl) = called_book(&w, 7_500);
     let pos = &ps[1];
-    // A liquidation of C (side A, in the position) at 8.3, the rule's for R's owner, stated by F with R shown.
-    let (st3, tk3, e3) = pos.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[P8_3], T0, pos.value as i64).expect("the rule's liquidation, by R's owner");
+    // A liquidation of C (side A, in the position) at 8.3, the rule's for R's owner, stated by F with R shown: since
+    // build STEP a step, the least cut that restores C (docs/DESIGN-LAYOUT-W3.md, 2).
+    let (st3, tk3, m3) = pos.s.stepped_by(SIDE_A, P8_3, T0, pos.value as i64, None).expect("the rule's step, by R's owner");
     let st3f = Statement { stater_key: xk(&w.f), ..st3 };
-    for (what, shown) in [("a stranger's liquidation, R shown", Some(&rl)), ("a stranger's liquidation, nothing shown", None)] {
+    for (what, shown) in [("a stranger's step, R shown", Some(&rl)), ("a stranger's step, nothing shown", None)] {
         let f = coin(&w.f, 7_520);
-        refused(what, &eb::state_behind_shown(&w.lib, pos, &w.script("KpfBiStateBehind"), &st3f, &tk3.said(), e3.note.side, e3.note.asked, shown, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
+        refused(what, &eb::state_behind_shown(&w.lib, pos, &w.script("KpfBiStateBehind"), &st3f, &tk3.said(), m3.behind, m3.gain.max(0), shown, w.payer(&w.f, &f)).unwrap(), &w.keys, 1);
     }
     // A close of C's own side (in the position) stated by F with R shown.
     let (st4, tk4, e4) = pos.s.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[P13], T0, pos.value as i64, &rl.s).unwrap();

@@ -831,10 +831,11 @@ fn ir10_4_the_maintenance_and_the_fee_shortfall_hold() {
     let r0 = open(&w, &w.b, 100 * KAS, k);
     let (pa, _) = facing(&w, &r0, 2, &w.a, 5 * KAS, n, P10, k + 1, 6_100);
     assert_eq!(pa.s.x.a_margin, 5 * KAS, "A's margin is the maintenance at 10");
+    // (Since build STEP a side below its line is stepped where a cut restores it: docs/DESIGN-LAYOUT-W3.md 2.)
     for p in [P10, 996_000_000] {
-        assert!(pa.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[p], T0, pa.value as i64).is_err(), "A liquidated at {}", kas(p));
+        assert!(matches!(pa.s.liq_or_step(SIDE_A, p, T0, pa.value as i64, None), Ok(None)), "A liquidated at {}", kas(p));
     }
-    pa.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[990_000_000], T0, pa.value as i64).expect("A liquidated at 9.90");
+    assert!(matches!(pa.s.liq_or_step(SIDE_A, 990_000_000, T0, pa.value as i64, None), Ok(Some(_))), "A liquidated at 9.90");
     println!("a taker at the maintenance: not liquidated at 10 or 9.96, liquidated at 9.90");
 
     // The fee book's shortfall, R paying the fee (B long behind it).

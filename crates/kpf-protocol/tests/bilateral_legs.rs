@@ -976,7 +976,7 @@ fn pointed_raw(w: &W, st: &Statement, point: i64, n: u32) -> OLive<Pointed> {
 fn end_run(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> Option<OSigned> {
     let q = pointed_raw(w, st, 0, n);
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let name = if st.kind == KIND_POSITION_WITHDRAW || is_step(st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
     let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
     run(&b, &w.keys).ok()
 }
@@ -1128,9 +1128,10 @@ fn legs_end_whole() {
     end_is(&w, "a close of one leg naming 0", &y, &st0, &tk0, false);
 }
 
-/// 3.5 (b): a step of the whole pays the liquidation rate of its largest leg where stepping that leg alone would have
-/// left the side at its maintenance less the tolerance, and of the summed worth where not: at the edge of the test,
-/// a sompi either side, the end twin takes the model's fee and refuses the other.
+/// 3.5 (b), turned by build STEP from a fee into a refusal (docs/DESIGN-LAYOUT-W3.md 2.1): a whole liquidation is
+/// answered WRONG where a step of n - 1 of the largest leg's n units would leave the side at its floor on what stays after
+/// that step's fee; a sompi below that edge it is RIGHT, its fee the liquidation rate of the summed worth (R6's fee of the
+/// largest leg is retired). At the edge, a sompi either side, the end twin takes the model's verdict and refuses the other.
 #[test]
 fn legs_step_fee() {
     let w = world();
@@ -1138,26 +1139,31 @@ fn legs_step_fee() {
     let low = [P10 * 9 / 10, P10 * 9 / 10, 2 * P10 * 9 / 10];
     let rows = x0.trace(&low);
     let last = *rows.last().expect("a row");
-    let wl = Bilateral::largest_leg(&rows);
+    let (wl, kl) = Bilateral::largest_leg_at(&rows);
+    let l = x0.legs[kl - 1];
+    let wd = worth(l.size - 1, rows[kl - 1].a, l.scale);
     let wk = last.wa.max(last.wb);
-    let rate = x0.t.mmr_bps - x0.t.g_bps;
-    let liq = |v: i64| (v / BPS_) * x0.t.liq_fee_bps + ((v % BPS_) * x0.t.liq_fee_bps) / BPS_;
     let (ws, _) = last.asked(SIDE_A);
-    let lo1 = rate_up(ws - wl, rate);
-    println!("three legs at 90 %: their worth {} KAS, the largest leg {} KAS; fees {} and {} KAS", kas(wk), kas(wl), kas(liq(wk)), kas(liq(wl)));
-    // A's due set so that its due less the largest leg's fee is the threshold, then a sompi below; below its
-    // maintenance on the whole in both.
-    for (d, fee) in [(0, liq(wl)), (-1, liq(wk))] {
-        let due = lo1 + liq(wl) + d;
-        let x = Bilateral { a_margin: due - last.gain, ..x0.clone() };
-        assert!(x.a_margin >= 0);
-        let (st, tk, e) = x.liq(SIDE_A, &low, T0, x.pot()).expect("a step");
-        assert_eq!(e.fee, fee, "the fee at {d}");
-        end_is(&w, &format!("a step's fee at {d}"), &x, &st, &tk, true);
-        let other = if d == 0 { liq(wk) } else { liq(wl) };
-        let e2 = BilateralEnd { fee: other, pay_a: e.pay_a + e.fee - other, ..e };
-        let (st2, tk2) = raw_end(&x, KIND_POSITION_LIQUIDATE, SIDE_A, &low, 0, other, &pays_of(&x, &e2, x.b_key), T0, x.pot());
-        end_is(&w, &format!("the other fee at {d}"), &x, &st2, &tk2, false);
+    let edge = rate_up(ws - wd, x0.t.mmr_bps + x0.t.g_bps) + step_fee(wd, wk, x0.t.liq_fee_bps, STEP_FEE_MIN);
+    println!("three legs at 90 %: their worth {} KAS, the largest leg {} KAS (leg {kl}); the deepest step of it {} KAS; the edge {} KAS", kas(wk), kas(wl), kas(wd), kas(edge));
+    for (d, refused) in [(0, true), (-1, false)] {
+        let x = Bilateral { a_margin: edge + d - last.gain, ..x0.clone() };
+        assert!(x.a_margin >= 0 && x.below_line(SIDE_A, &last), "below its line on the whole");
+        assert_eq!(x.whole_refused(SIDE_A, &rows), refused, "the refusal at {d}");
+        assert_eq!(x.liq(SIDE_A, &low, T0, x.pot()).is_err(), refused, "the model at {d}");
+        // The whole as the rule before build STEP wrote it: the fee of the summed worth.
+        let pot = x.pot();
+        let mut am = (x.a_margin + last.gain).clamp(0, pot);
+        let mut bm = pot - am;
+        let fee = rate_down(wk, x.t.liq_fee_bps).min(am);
+        am -= fee;
+        if am < PAY_MIN {
+            bm += am;
+            am = 0;
+        }
+        let e = BilateralEnd { pay_a: am, pay_b: bm, fee, to_applier: 0 };
+        let (st, tk) = raw_end(&x, KIND_POSITION_LIQUIDATE, SIDE_A, &low, 0, fee, &pays_of(&x, &e, x.b_key), T0, x.pot());
+        end_is(&w, &format!("the whole at {d}"), &x, &st, &tk, !refused);
     }
 }
 
@@ -1864,9 +1870,9 @@ fn two3_library() {
     println!("at 5 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 5 KAS a copy the genesis of 59 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[1_000, 3_029, 1_603, 549, 420, 3_698, 2_861, 3_505, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861)");
+    assert_eq!(&sizes[..14], &[1_000, 3_029, 1_603, 549, 420, 3_858, 3_858, 3_901, 1_703, 701, 2_445, 3_843, 8_241, 1_196], "the compiled sizes of the fourteen (KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP: KpfBiState 3,858, KpfBiAnswerWithdraw 3,858, KpfBiAnswerClose 3,901)");
     // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)
-    let args = [("KpfOrderPlace", "place", 17), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
+    let args = [("KpfOrderPlace", "place", 17), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 20), ("KpfBiAnswerClose", "answer", 22), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {
         let c = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = c.contracts.values().next().expect("one contract");

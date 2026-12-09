@@ -618,3 +618,7 @@ path = "tests/auditIR19_part_behind.rs"
 [[test]]
 name = "auditL_layout"
 path = "tests/auditL_layout.rs"
+
+[[test]]
+name = "auditSTEP_step"
+path = "tests/auditSTEP_step.rs"

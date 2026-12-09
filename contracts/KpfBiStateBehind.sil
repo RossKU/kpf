@@ -17,7 +17,12 @@ pragma silverscript ^0.1.0;
 // second chain, the counter margins scaled by the notional that stays, a
 // piece of at least the least a mark settles; where the side said is behind,
 // the side in the position is paid its margin on the cut units at the apply
-// (docs/DESIGN-PORTS-LIVE.md).
+// (docs/DESIGN-PORTS-LIVE.md). A liquidation that names no leg and cuts it is
+// a step (docs/DESIGN-LAYOUT-W3.md, 2), of the side in the position by the key
+// of the side behind: its first output is the position after, flag 3, as a
+// part's, the fee its amount out of the side's margin, the stater's time in it
+// t0, the max delay, a dispute period and one, made odd. Its end is answered
+// by KpfBiAnswerWithdrawBehind, and KpfBiApplyWithdrawBehind applies it.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
@@ -336,7 +341,9 @@ contract KpfBiStateBehind(int init_version) {
         require(asked >= 0);
         int o = 3 - ns;
         int held = tx.inputs[j].value;
-        if (kind == 2) {
+        int step = 0;
+        if (kind == 3 && iAt(said, 16) == 0 && iAt(said, 108) != 0) { step = 1; }
+        if (kind == 2 || step == 1) {
             // A mark. It is of one leg, with a holding fee or without, and
             // names no leg: its apply takes no other (docs/DESIGN-MARK-LIVE.md,
             // 3.3 and 3.8). The amount is nothing or a payment. The side said
@@ -356,7 +363,7 @@ contract KpfBiStateBehind(int init_version) {
             require(int(byte[8](said.slice(16, 24))) == 0);
             require(iAt(mv, 157) % 1000 == 1);
             int amount = iAt(said, 8);
-            require(amount == 0 || amount >= PAY_MIN);
+            require(amount == 0 || amount >= PAY_MIN || step == 1);
             if (ex == 1) { require(amount == fee); }
             int pa = amount;
             if (mv.slice(151 + 33 * side, 183 + 33 * side) != z32) {
@@ -412,8 +419,8 @@ contract KpfBiStateBehind(int init_version) {
                 int x = iAt(said, 116);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(said, 132);
-                require(w * BPS >= n * iAt(form, G_AT));
-                require(w >= SETTLE_LEAST);
+                require(w * BPS >= n * iAt(form, G_AT) || step == 1);
+                require(w >= SETTLE_LEAST || step == 1);
                 int k = n / 2147483648 + 1;
                 int nk = n / k;
                 int mk = (n - w + k - 1) / k;
@@ -423,7 +430,15 @@ contract KpfBiStateBehind(int init_version) {
                 f = (mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk) * (side - o) * (side - o);
                 if (f < PAY_MIN) { f = 0; }
             }
-            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + bound.slice(0, 58 + 9 * o) + byte[]((mo - f) as byte[8]) + bound.slice(66 + 9 * o, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + bound.slice(138, 249))) + byte[]((held + moved - pa - f) as byte[8]) + (byte[](0x01) + mv.slice(33 * o - 32, 33 * o) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
+            // (A step: the stater's time in the position after is t0, the max
+            // delay, a dispute period and one, made odd: docs/DESIGN-LAYOUT-W3.md,
+            // 2.1.)
+            byte[] aft = bound;
+            if (step == 1) {
+                int t7 = t0 + maxDelay + disputePeriod + 1;
+                aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 249);
+            }
+            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(196, 228))) + aft.slice(0, 58 + 9 * o) + byte[]((mo - f) as byte[8]) + aft.slice(66 + 9 * o, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 249))) + byte[]((held + moved - pa - f) as byte[8]) + (byte[](0x01) + mv.slice(33 * o - 32, 33 * o) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
         } else {
             // The note. It is the first output, the object going on (flag 0)
             // as the note of the side `ns`. Its reserve, its root, its side,

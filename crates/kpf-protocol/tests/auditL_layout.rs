@@ -673,7 +673,7 @@ fn a_ticket_follows_its_leg_to_another_place() {
 #[test]
 fn sizes_and_stacks_l() {
     let size = |n: &str| code_of(n).map(|c| c.len()).unwrap_or(0);
-    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [3_698, 2_861, 2_871, 3_337]);
+    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [3_858, 3_858, 2_871, 3_337]);
     let w = world();
     let pos = pos_legs(&w, &[(10 * SC, LONG, P10, w.market.id()), (5 * SC, SHORT, P10, w.market.id())], 30 * KAS, 30 * KAS, false, 9_000);
     let prices = [P10 + 10_000_000, P10 - 10_000_000];
@@ -700,6 +700,6 @@ fn sizes_and_stacks_l() {
         assert!(**d < 230, "{name}: beyond the project's budget");
     }
     let got: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), **d)).collect();
-    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 121), ("KpfBiState", 127), ("KpfOfferPlaceBilateral", 60), ("KpfStmtAnswerRow", 111), ("KpfStmtDisputePoint", 79)], "the deepest stacks of these paths, pinned");
+    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 125), ("KpfBiState", 131), ("KpfOfferPlaceBilateral", 60), ("KpfStmtAnswerRow", 111), ("KpfStmtDisputePoint", 79)], "the deepest stacks of these paths, pinned");
     let _ = (SIDE_B, MARGIN_MAX);
 }
