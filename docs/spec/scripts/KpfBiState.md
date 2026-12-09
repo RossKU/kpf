@@ -109,3 +109,25 @@ row's price, rounded down, 0.2 KAS or more.
 
 **Sizes.** 3,418 bytes compiled (3,147 before). The most stack a run asked: 134 (122 before) of 244 (`auditP1_part.rs`,
 `auditIR16_part.rs`).
+
+## A step (docs/DESIGN-LAYOUT-W3.md, 2 and 2.2; "As built, build STEP")
+
+**What is a step.** A liquidation (kind 3) whose `said` names no leg (16..24 nothing) is a step: 91..116 is its cut, the
+cut leg's scale, its place k and the units u, u above nothing; the row answers hold them to leg k and write the cut leg
+in row k's second chain, as of a part. A liquidation of the whole names its largest leg (`KpfBiAnswerClose` holds it),
+so a liquidation that names none and cuts nothing is refused here.
+
+**Its outputs**, held as a withdrawal's (review T29-6): the position (flag 0) with its legs as the last row's second
+chain, A's gain moved, the amount (the fee) out of the side's margin, both counter margins and the stater's (the other
+side's) margin scaled to `(nt - w) / nt` rounded up; the rest of the stater's margin, `f`, has no least of its own, and
+the fee and `f` are paid to the stater in one entry where they make a payment, else both stay in its margin (the fee
+moves from the side's margin to the stater's). No least of the piece: the least a step cuts is the one its end holds,
+about a fifth of the notional at the line. The position after has the side's time raised (D) and the stater's `t0`, the
+max delay, a dispute period and one, made odd (`t0 + 701` at the reference terms), so that the stater states again from
+the grid time after it; the position the statement binds has its `t0 + 2,601`, as every statement's.
+
+**The times, at once.** A's and B's times after are written as two numbers in one expression (the side raised, `ri`,
+and the other place's: as bound of a withdrawal, the stater's of a step), with no `after` slice built and rebuilt: the
+deepest stack fell from 138 to 128.
+
+**Sizes.** 3,934 bytes compiled (3,713 before build STEP). The deepest stack by the compiler's analysis: 128 of 244.

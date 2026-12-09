@@ -750,6 +750,16 @@ pub fn bilateral_liquidate(lib: &[u8; 32], position: &OLive<Bilateral>, script: 
     Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk, e))
 }
 
+/// A step (docs/DESIGN-LAYOUT-W3.md, 2): the liquidation (kind 3) on `side`, stated by the other side's key, at the prices
+/// `a` of `t0`, that cuts leg `k` (0: the largest, the one a liquidation of the whole names) by the least units that bring
+/// `side` to its floor (the model's `Bilateral::step`): the position goes on, the fee and the stater's margin on the cut
+/// to the stater.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_step(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, k: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = if k == 0 { position.s.step_at(side, a, t0, position.value as i64)? } else { position.s.step(side, k, a, t0, position.value as i64)? };
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
+}
+
 /// `KpfStmtDisputePoint.dispute` of a bilateral statement (`thin_build::point_dispute`, as it is).
 pub fn bilateral_point(lib: &[u8; 32], obj: &OLive<Statement>, script: &LibScript, disputer: [u8; 32], point: i64, p: Payer) -> Result<(OBuilt, Pointed)> {
     crate::thin_build::point_dispute(lib, obj, script, disputer, point, p)
@@ -854,11 +864,29 @@ fn point_of_bilateral(obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw) ->
     Ok(())
 }
 
-/// `KpfBiAnswerWithdraw.answer` (a withdrawal) or `KpfBiAnswerClose.answer` (a liquidation, a close): the point 0 of a disputed
-/// statement on `on`, the position as the statement binds it. The verdict is the model's (`Bilateral::end_right`); with
-/// `force` the one given, for whoever tests that the script refuses it.
+/// The answer script of the point 0 of a statement of `kind` saying `tk` on the 183 form: `KpfBiAnswerWithdraw` of a
+/// withdrawal and of a step (a liquidation that names no leg and cuts one, docs/DESIGN-LAYOUT-W3.md 2.2),
+/// `KpfBiAnswerClose` of an end.
+pub fn end_answer_name(kind: i64, tk: &PosWithdraw) -> &'static str {
+    if kind == KIND_POSITION_WITHDRAW || (kind == crate::thin::KIND_POSITION_LIQUIDATE && tk.skip == 0 && tk.cut() != 0) {
+        "KpfBiAnswerWithdraw"
+    } else {
+        "KpfBiAnswerClose"
+    }
+}
+
+/// `KpfBiAnswerWithdraw.answer` (a withdrawal, a step) or `KpfBiAnswerClose.answer` (a liquidation of the whole, a close):
+/// the point 0 of a disputed statement on `on`, the position as the statement binds it (`end_answer_name`). The verdict
+/// is the model's (`Bilateral::end_right`); with `force` the one given, for whoever tests that the script refuses it.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_answer_withdraw(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    bilateral_answer_end_by(lib, obj, on, tk, script, end_answer_name(obj.s.st.kind, tk), rkey, p, force)
+}
+
+/// `bilateral_answer_withdraw` by the answer `name` given (`KpfBiAnswerWithdraw` or `KpfBiAnswerClose`), whatever the
+/// statement is: a test's, that the other answer refuses it.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_answer_end_by(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, name: &'static str, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_bilateral(obj, on, tk)?;
     let q = &obj.s;
     let c = &q.st;
@@ -866,21 +894,19 @@ pub fn bilateral_answer_withdraw(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bila
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
-    let liq = c.kind != KIND_POSITION_WITHDRAW;
+    let liq = name == "KpfBiAnswerClose";
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed bilateral statement", 0)?;
     let mut args = head(0);
-    // (The root, a part's too: its cut is written in the row, docs/DESIGN-LAYOUT-W3.md 3.1.)
-    args.extend([bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving())]);
-    if liq {
-        args.push(iv(c.kind));
-    }
+    // (The root, a part's too: its cut is written in the row, docs/DESIGN-LAYOUT-W3.md 3.1. Both answers are shown the
+    // kind.)
+    args.extend([bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(c.kind)]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     if liq {
         // (`ob`: the outputs shown, so that the answer reads an exit's last entry: docs/DESIGN-EXIT-ONE.md, 2.3.)
         args.push(bv(c.outs.bytes()));
     }
-    let (_, lid) = copy_in(&mut d, lib, script, if liq { "KpfBiAnswerClose" } else { "KpfBiAnswerWithdraw" }, "answer", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, name, "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
 }

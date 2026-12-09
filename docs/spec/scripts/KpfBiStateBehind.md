@@ -72,3 +72,12 @@ ticket's leg k, its amount the fee; the ticket's trigger reads row k, as before.
 `KpfBiAnswerWithdrawBehind`'s; the apply `KpfBiApplyWithdrawLegsBehind`'s (its page). 3,366 to 4,481 bytes; its
 deepest stack 133 to 123 of 244 (the stater's time and the side behind read before the kinds part: build LEGS, by the
 compiler's analysis and at the engine, `layout_legs.rs`).
+
+**Kind 3 that names no leg: a step** (docs/DESIGN-LAYOUT-W3.md, 2 and 2.2; "As built, build STEP"). Of one leg, a
+liquidation whose `said` names no leg (16..24 nothing) is a step: a mark of the side in the position stated by the side
+behind (the other side's key), taken by the mark's branch. It cuts the leg by u above nothing; its amount, the fee, is
+any amount (the apply pays it to the stater with its bond), out of the side's margin; the side's loss goes into the
+reserve behind at the apply, which takes the piece out at the new entry; no least of the piece. Its one output (flag 3)
+is the position after with the side's time raised (D) and the stater's `t0`, the max delay, a dispute period and one,
+made odd; A's and B's times written in one expression, no `after` slice built. `KpfBiAnswerWithdrawBehind` answers its
+end. 4,603 bytes (4,420 before build STEP); its deepest stack by the compiler's analysis 123 (120 before) of 244.

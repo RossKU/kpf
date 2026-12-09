@@ -358,8 +358,10 @@ fn t38a_liquidation_by_the_fee_at_the_tick_b7_row6_engine() {
         let outs = Outs::of(&[Out { key: true, to: y.a_key, value: 8 * KAS }, Out { key: true, to: y.b_key, value: 23 * KAS }, Out { key: true, to: y.b_key, value: KAS }]).expect("outs");
         // (The form of these outs is the model's: a sompi less of A's margin makes it liquidatable, and its outs are these less that sompi.)
         let y1 = Bilateral { a_margin: 12 * KAS - 1, ..y.clone() };
-        let (st1, _, _) = y1.liq(SIDE_A, &[P10], at_line, y1.pot()).expect("a sompi below the line");
-        assert_eq!(st1.outs, Outs::of(&[Out { key: true, to: y.a_key, value: 8 * KAS - 1 }, Out { key: true, to: y.b_key, value: 23 * KAS }, Out { key: true, to: y.b_key, value: KAS }]).unwrap());
+        // (A sompi below the line a cut of the leg brings A to its floor: a step, and the whole refused, since build STEP,
+        // docs/DESIGN-LAYOUT-W3.md 2.1.)
+        assert!(y1.liq(SIDE_A, &[P10], at_line, y1.pot()).is_err(), "a sompi below the line: no whole");
+        y1.step_at(SIDE_A, &[P10], at_line, y1.pot()).expect("a sompi below the line: a step");
         let st = raw_stated(&y, KIND_POSITION_LIQUIDATE, &tk, outs, at_line, y.pot(), y.b_key);
         let on = y.bound(KIND_POSITION_LIQUIDATE, SIDE_A, at_line);
         let q0 = w.pointed_raw(&st, 0, n);
@@ -368,20 +370,22 @@ fn t38a_liquidation_by_the_fee_at_the_tick_b7_row6_engine() {
         refused_at(&format!("k {k}: a liquidation at the line answered right"), &w.end(&q0, &on, &tk, "KpfBiAnswerClose", Some(true), n + 1).0, &w.keys, 1);
         let q1 = w.pointed_raw(&st, 1, n + 2);
         assert!(w.row_twin(&q1, &on, &tk, None, n + 3).1, "k {k}: the row at the line is right");
-        // A tick past: right, by B's key alone; its fee 1 KAS to B.
-        let (st, tk, e) = y.liq(SIDE_A, &[P10], past, y.pot()).expect("a tick past the line");
-        assert_eq!((e.fee, st.stater_key), (KAS, y.b_key), "k {k}: the liquidation fee, the stater");
+        // A tick past: right, by B's key alone, a step (a cut of the leg brings A to its floor, so the whole is refused:
+        // docs/DESIGN-LAYOUT-W3.md, 2.1); its fee, on the cut notional, to B.
+        assert!(y.liq(SIDE_A, &[P10], past, y.pot()).is_err(), "k {k}: no whole a tick past the line");
+        let (st, tk) = y.step_at(SIDE_A, &[P10], past, y.pot()).expect("a tick past the line");
+        assert_eq!(st.stater_key, y.b_key, "k {k}: the stater");
         let on = y.bound(KIND_POSITION_LIQUIDATE, SIDE_A, past);
         let q0 = w.pointed_raw(&st, 0, n + 4);
-        ok(&format!("k {k}: a tick past the line, answered right"), &w.end(&q0, &on, &tk, "KpfBiAnswerClose", None, n + 5).0, &w.keys);
-        refused_at(&format!("k {k}: a tick past the line, answered wrong"), &w.end(&q0, &on, &tk, "KpfBiAnswerClose", Some(false), n + 5).0, &w.keys, 1);
+        ok(&format!("k {k}: a tick past the line, answered right"), &w.end(&q0, &on, &tk, "KpfBiAnswerWithdraw", None, n + 5).0, &w.keys);
+        refused_at(&format!("k {k}: a tick past the line, answered wrong"), &w.end(&q0, &on, &tk, "KpfBiAnswerWithdraw", Some(false), n + 5).0, &w.keys, 1);
         let q1 = w.pointed_raw(&st, 1, n + 6);
         let (b, right) = w.row_twin(&q1, &on, &tk, None, n + 7);
         assert!(right);
         ok(&format!("k {k}: its row"), &b, &w.keys);
         // The payer cannot state it on the payee: B is not below.
         assert!(y.liq(SIDE_B, &[P10], past, y.pot()).is_err(), "k {k}: A liquidates nobody by the fee it pays");
-        println!("T38a-measure: k {k}: at {ticks} ticks ({} days) A stands at the line; liquidated by B at the next tick, fee {} KAS", ticks / 1_000, e.fee / KAS);
+        println!("T38a-measure: k {k}: at {ticks} ticks ({} days) A stands at the line; stepped by B at the next tick, fee {} sompi", ticks / 1_000, tk.amount);
     }
 }
 

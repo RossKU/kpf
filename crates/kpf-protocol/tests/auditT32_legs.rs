@@ -933,7 +933,7 @@ fn pointed_raw(w: &W, st: &Statement, n: u32) -> OLive<Pointed> {
 fn end_run(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> bool {
     let q = pointed_raw(w, st, n);
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let name = tb::end_answer_name(st.kind, tk);
     let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, n + 1)), Some(verdict)).expect("an answer");
     accepted(&b, &w.keys)
 }
@@ -1102,8 +1102,9 @@ fn t32_statements_random() {
     assert!(right >= 700 && wrong >= 200 && by_n[1..].iter().all(|k| *k >= 100));
 }
 
-/// Item 5, R9 and the step are one rule read twice: over 30,000 random positions and prices, a withdrawal by a side that is
-/// answered wrong for the other side alone (R9) is exactly where the step of the other side is right, a step the taker
+/// Item 5, R9 and the liquidation are one rule read twice: over 30,000 random positions and prices, a withdrawal by a side
+/// that is answered wrong for the other side alone (R9) is exactly where the liquidation of the other side is right, the
+/// whole or, where a cut of its largest leg brings it to its floor, a step (docs/DESIGN-LAYOUT-W3.md, 2.1), which the taker
 /// can state once its time has come: no price at which a winner can do neither (its floor aside).
 #[test]
 fn t32_r9_is_the_liquidation() {
@@ -1125,7 +1126,9 @@ fn t32_r9_is_the_liquidation() {
             let last = *rows.last().expect("a row");
             let bound = x.bound(KIND_POSITION_WITHDRAW, side, T0);
             let leaves = bound.leaves_liquidated(side, &last);
-            let step = x.bound(KIND_POSITION_LIQUIDATE, 3 - side, T0).ended(KIND_POSITION_LIQUIDATE, 3 - side, x.end_named(), &x.trace_without(&p, x.end_named()), &x.key_of(side).expect("a key")).is_some();
+            let named = Bilateral::largest_leg_k(&rows);
+            let whole = x.bound(KIND_POSITION_LIQUIDATE, 3 - side, T0).ended(KIND_POSITION_LIQUIDATE, 3 - side, named, &x.trace_without(&p, named), &x.key_of(side).expect("a key")).is_some();
+            let step = whole || (x.below_line(3 - side, &last) && x.step_least(3 - side, named, &rows).is_some());
             assert_eq!(leaves, step, "a withdrawal that leaves the other to be liquidated, and the step");
             r9 += leaves as usize;
             checked += 1;
@@ -1405,7 +1408,7 @@ fn t32_count_chain_lie() {
             let st = Statement { position: after.bound(kind, side, t1).hash(), ..st };
             let q = pointed_raw(&w, &st, 95_100);
             let on = after.bound(kind, side, t1);
-            let name = if kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+            let name = tb::end_answer_name(kind, &tk);
             for verdict in [true, false] {
                 let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 95_101)), Some(verdict)).expect("an answer");
                 assert_eq!(accepted(&b, &w.keys), !verdict, "kind {kind} side {side} with {rows_n} rows: the verdict {verdict}");
@@ -1606,7 +1609,8 @@ fn t32_counterparty_splits_margin() {
     assert!(Bilateral::merge(&shown(&l1), &shown(&l2), t as i64 - 2, By::A).is_err(), "R3: not before B's time");
     refused_at("merged by A alone a DAA before B's time", &merge_as(&w, &l1, &l2, &would, l1.value + l2.value, By::A, 97_007, t - 2), &w.keys, 2);
     let up = P10 * 102 / 100;
-    let (st2, tk2, e) = x2.liq(SIDE_B, &[up], T0, x2.pot()).expect("B steps A's short");
+    // (A step since build STEP, docs/DESIGN-LAYOUT-W3.md 2: a cut of the leg brings B's side to its floor.)
+    let (st2, tk2) = x2.step_at(SIDE_B, &[up], T0, x2.pot()).expect("B steps A's short");
     assert!(states(&w, &l2, &st2, &tk2.said(), 97_005));
     end_is(&w, "B's step of A's hedge, within B's own time", &x2, &st2, &tk2, true);
     // From B's time: A's key alone merges the two, and nets them.
@@ -1623,7 +1627,7 @@ fn t32_counterparty_splits_margin() {
     let BilateralNet::Ends { pay_a, pay_b } = net else { panic!("the only two legs cancel whole") };
     assert_eq!(pay_a + pay_b, one.pot(), "each paid its margin");
     assert!(ns.tx.outputs.iter().all(|o| o.covenant.map(|c| c.covenant_id) != Some(w.oid)), "no position left to step");
-    println!("T32-2 turned round: B's take of 0.1 KAS; within B's time B may still step A's short in the second account for a fee of {} KAS; from it A's key alone merges and nets the two, and the position ends: A paid {} KAS, B {} KAS", kas(e.fee), kas(pay_a), kas(pay_b));
+    println!("T32-2 turned round: B's take of 0.1 KAS; within B's time B may still step A's short in the second account for a fee of {} KAS; from it A's key alone merges and nets the two, and the position ends: A paid {} KAS, B {} KAS", kas(tk2.amount), kas(pay_a), kas(pay_b));
 }
 
 // ============================================================================ round two: the corrections of d02b776
@@ -1750,13 +1754,13 @@ fn t32b_surplus_take_hands_over() {
         assert_eq!(accepted(&merge_as(&w, &la, &lh, &out, la.value + lh.value, by, 160_010 + k as u32, coin_at), &w.keys), taken, "{by:?}");
     }
     let up = P10 * 115 / 100;
-    let (st2, tk2, e) = hedge.liq(SIDE_B, &[up], 9_200, hedge.pot()).expect("B steps A's hedge");
+    let (st2, tk2) = hedge.step_at(SIDE_B, &[up], 9_200, hedge.pot()).expect("B steps A's hedge");
     assert!(states(&w, &lh, &st2, &tk2.said(), 160_020));
     end_is(&w, "B's step of A's hedge", &hedge, &st2, &tk2, true);
     let one = Bilateral::merge(&shown(&la), &shown(&lh), 50_000, By::B).expect("together");
     let rows = one.trace_without(&[up, up], 0);
     assert!(one.bound(KIND_POSITION_LIQUIDATE, SIDE_A, 50_000).ended(KIND_POSITION_LIQUIDATE, SIDE_A, 0, &rows, &one.b_key).is_none(), "together A is not below its maintenance");
-    println!("T32-8: A took its surplus of {} KAS (A's time {}): A's key never merges its hedge into it; B steps the hedge for {} KAS", kas(max), after.a_cooldown, kas(e.fee));
+    println!("T32-8: A took its surplus of {} KAS (A's time {}): A's key never merges its hedge into it; B steps the hedge for {} KAS", kas(max), after.a_cooldown, kas(tk2.amount));
 }
 
 /// Round two, item 2: the hold. A stranger's best cadence is now once in two max delays: a merge by nobody and a net by
@@ -1804,7 +1808,7 @@ fn t32b_hold_cadence_and_hedge() {
     let h = w.matched(&w.m1, &w.b, &w.a, 10, P10 * 95 / 100, 475 * KAS / 100, 475 * KAS / 100, false);
     let (l1, lh) = (w.live(&x1, x1.pot(), 6_000, 170_500), w.live(&h, h.pot(), 7_000, 170_501));
     let low = P10 * 945 / 1_000;
-    let (st, tk, e) = x1.liq(SIDE_A, &[low], 7_000, x1.pot()).expect("B steps A's first position");
+    let (st, tk) = x1.step_at(SIDE_A, &[low], 7_000, x1.pot()).expect("B steps A's first position");
     assert!(states(&w, &l1, &st, &tk.said(), 170_502));
     end_is(&w, "B's step at once", &x1, &st, &tk, true);
     for (k, by) in [By::Nobody, By::A].into_iter().enumerate() {
@@ -1819,7 +1823,7 @@ fn t32b_hold_cadence_and_hedge() {
     let one = Bilateral::merge(&shown(&l1), &shown(&lh), 7_200, By::Nobody).expect("together");
     let rows = one.trace_without(&[low, low], 0);
     assert!(one.bound(KIND_POSITION_LIQUIDATE, SIDE_A, 7_200).ended(KIND_POSITION_LIQUIDATE, SIDE_A, 0, &rows, &one.b_key).is_none(), "together A is not below its maintenance");
-    println!("T32-9, corrected: B's step of A's first position alone (fee {} KAS) would be right; A's hedge joins it at once, and together A is not liquidated", kas(e.fee));
+    println!("T32-9, corrected: B's step of A's first position alone (fee {} KAS) would be right; A's hedge joins it at once, and together A is not liquidated", kas(tk.amount));
 }
 
 /// Round two, item 3, after the prices promised were retired (docs/DESIGN-LAYOUT-W3.md, 5). (a) One leg left of 1,200

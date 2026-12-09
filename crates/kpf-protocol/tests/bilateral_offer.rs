@@ -629,13 +629,14 @@ fn offer_take_refused() {
 fn offer_take_delta() {
     let w = world();
     let x = w.ab(10, P10);
-    let p = [P10 * 83 / 100];
-    assert_eq!(x.short_of_maintenance(SIDE_A, 0, &p), Some(true), "A long at 8.3: below its maintenance and the tolerance");
-    assert_eq!(x.short_of_maintenance(SIDE_A, 2 * KAS, &p), Some(false), "with 2 KAS more it is not");
+    // (8.02, where no step of the leg restores A, so that its liquidation is of the whole: docs/DESIGN-LAYOUT-W3.md 2.1.)
+    let p = [P10 * 802 / 1_000];
+    assert_eq!(x.short_of_maintenance(SIDE_A, 0, &p), Some(true), "A long at 8.02: below its maintenance and the tolerance");
+    assert_eq!(x.short_of_maintenance(SIDE_A, 5 * KAS, &p), Some(false), "with 5 KAS more it is not");
     let pos = w.at(&x, 600);
     let o = offer_a(&x, 0, 0);
     let note = w.note(&o, 5 * KAS, 601);
-    for (delta, right) in [(0, true), (2 * KAS, false)] {
+    for (delta, right) in [(0, true), (5 * KAS, false)] {
         let (b, next) = w.take(&pos, &note, &w.n, delta, 602, 6_200).expect("taken");
         ok("taken", &b, &w.keys);
         // B states a liquidation of A at a grid time before the taking (its time has come: 0).

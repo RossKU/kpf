@@ -1597,9 +1597,11 @@ fn liquidation_due(w: &Watch, x: &Bilateral, held: i64, now: i64) -> Option<(i64
     if now - t0 > x.t.late_daa {
         return None;
     }
-    // (E5: stated at the reading moved against the liquidator, the stater: `shade`.)
+    // (E5: stated at the reading moved against the liquidator, the stater: `shade`. A step where cutting the largest
+    // leg brings the side to its floor, else the whole: docs/DESIGN-LAYOUT-W3.md 2.)
     let p = shade(p, KIND_POSITION_LIQUIDATE, other, &x.legs[0], x.t.g_bps);
-    if t0 < x.time_of(mine).unwrap_or(0) || x.liq(other, &vec![p; x.legs.len()], t0, held).is_err() {
+    let a = vec![p; x.legs.len()];
+    if t0 < x.time_of(mine).unwrap_or(0) || (x.liq(other, &a, t0, held).is_err() && x.step_at(other, &a, t0, held).is_err()) {
         return None;
     }
     Some((other, t0, p, log))
@@ -2638,7 +2640,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLi
     let q = obj.s;
     let st = q.st;
     let (b, right, name) = if at == 0 {
-        let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+        let name = tb::end_answer_name(st.kind, tk);
         let s = script(w, &lib, name, node)?;
         let (b, r) = tb::bilateral_answer_withdraw(&lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None).map_err(e)?;
         (b, r, name)
@@ -2671,7 +2673,7 @@ fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l
     let obj = live(l, *q);
     let at = q.point;
     let (b, right, name) = if at == 0 {
-        let name = if q.st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+        let name = tb::end_answer_name(q.st.kind, tk);
         let s = script(w, &lib, name, node)?;
         let (b, r) = tb::bilateral_answer_withdraw(&lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None).map_err(e)?;
         (b, r, name)
@@ -3659,7 +3661,8 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
                 cands.push(BilateralObj::Position(on.voided(st, d)));
             }
             if let Some(tk) = PosWithdraw::read(said) {
-                if let Some(y) = on.after_of(&tk, st.t0) {
+                // (A withdrawal's position after, or a step's: docs/DESIGN-LAYOUT-W3.md 2.)
+                if let Some(y) = on.after_of_kind(st.kind, &tk, st.t0) {
                     cands.push(BilateralObj::Position(y));
                 }
             }

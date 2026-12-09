@@ -41,11 +41,22 @@ one such end a block (review U4).
 one leg and 0, every leg, where it has several (no leg leaves alone in this step). The fee's base is the greater of
 the two sides' worth in the last row (it read the first row: the same of one leg).
 
-**The fee of the largest leg (3.5 b; R6 by the fee, not by its letter).** A leg's worth is what its row added to
-either side's worth, the greater of the two; `wl` the largest, over the first six rows. Where the side's due less
-the liquidation rate of `wl` (at most its margin) stands at or above the maintenance less the tolerance of its
-summed worth less `wl`, with what it keeps whole, the fee is that one; else the liquidation rate of the whole. Of one
-leg the two are the same. The loser's other legs close at the liquidator's prices within the tolerance: said as it is.
+## A step instead (docs/DESIGN-LAYOUT-W3.md, 2; "As built, build STEP")
 
-3,298 bytes compiled (2,412 before; the loop of six over the rows is about 730 of them). The most stack a run asked:
-122 of 244.
+**A liquidation names the largest leg.** A leg's worth is what its row added to either side's worth, the greater of the
+two; the first row of the largest, over the first six rows, is `kl`. A liquidation names it at `said`'s 16..24, so
+that its row answer holds the leg's scale at 91..99 and its units at 108..116 (B's, below nothing where A is long). A
+close names the one leg where there is one and 0 where there are more, as before. A liquidation naming another leg, or
+none, is answered WRONG.
+
+**The whole is WRONG where a step of that leg restores.** With `v` all the leg's units but one and `w1` their notional at
+row `kl`'s price (rounded down, as `quoteAt`), the liquidation is wrong where the side's due less the liquidation rate of
+`w1` stands at or above the maintenance and the tolerance of its notional less `w1`, rounded up, with what it keeps
+whole (as a liquidation counts it). A scale said of nothing or less is wrong. The fee of the whole is the liquidation
+rate of the greater of the two sides' notional, at most the side's due (R6's fee of the largest leg is gone: the
+refusal took its place).
+
+**A step is not answered here.** A statement that names no leg and says units at 108..116 is a step, which
+`KpfBiAnswerWithdraw` answers: `require`d, so that neither verdict of this answer is taken on it.
+
+3,872 bytes compiled (3,505 before build STEP). The deepest stack, by the compiler's analysis: 121 of 244 (as before).

@@ -253,8 +253,9 @@ fn three_kinds(pos: &OLive<Bilateral>) -> Vec<(&'static str, Statement, PosWithd
     let x = &pos.s;
     let held = pos.value as i64;
     let (s2, t2) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, held).expect("A's withdrawal");
-    // (At 8.2 KAS A has 2 KAS left of 82 KAS of worth: below its maintenance less the tolerance. B states it.)
-    let (s3, t3, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("B's liquidation of A");
+    // (At 8.02 KAS A has 0.2 KAS left of 80.2 KAS of worth: below its maintenance less the tolerance, and no step of its
+    // leg restores it, so its liquidation is of the whole: docs/DESIGN-LAYOUT-W3.md, 2.1. B states it.)
+    let (s3, t3, _) = x.liq(SIDE_A, &at(P10 * 802 / 1_000), T0, held).expect("B's liquidation of A");
     let (s4, t4, _) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, held).expect("A's close");
     vec![("a withdrawal (kind 2)", s2, t2), ("a liquidation (kind 3)", s3, t3), ("a close (kind 4)", s4, t4)]
 }
@@ -401,7 +402,8 @@ fn pp4_the_next_statement_comes_when_it_did() {
     assert!(late_lapse > Bilateral { dispute_period: 50, ..x.clone() }.next_time(T0).unwrap(), "a period of 50, by hand: the position would come back after the stater's time");
 }
 
-/// A griefer holds a right liquidation no longer where members answer. B's right liquidation of A at 8.2 KAS, its
+/// A griefer holds a right liquidation no longer where members answer. B's right liquidation of A at 8.02 KAS (of the
+/// whole: no step of its leg restores A there, docs/DESIGN-LAYOUT-W3.md, 2.1), its
 /// price disputed by a key of A's: the lapse at the period, which the griefer could send itself where the answer came
 /// later than 60 s, is refused; the members' note answers it RIGHT on arrival, and the statement, standing again, is
 /// applied a period after the answer (`t0 + 690` where the answer lands 80 DAA after the dispute). Where it was
@@ -412,7 +414,7 @@ fn pp5_a_griefer_holds_a_right_liquidation_no_longer_where_members_answer() {
     let w = world();
     let pos = w.base();
     let x = &pos.s;
-    let low = P10 * 82 / 100;
+    let low = P10 * 802 / 1_000;
     let (st, tk, _) = x.liq(SIDE_A, &at(low), T0, pos.value as i64).expect("B's right liquidation of A");
     assert_eq!(st.stater_key, xk(&w.b));
     let s = w.stated(&pos, &st, &tk.said());

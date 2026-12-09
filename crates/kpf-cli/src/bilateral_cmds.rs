@@ -19,7 +19,7 @@ use std::path::Path;
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
 use kpf_protocol::thin_build::{self as thb, Anchor};
-use kpf_protocol::bilateral::{anchor_bilateral_hash, stater_of, PosWithdraw, Pointed, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
+use kpf_protocol::bilateral::{anchor_bilateral_hash, stater_of, step_time, PosWithdraw, Pointed, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
@@ -2066,8 +2066,23 @@ fn part_told(x: &Bilateral, side: i64, k: i64, u: i64, amount: i64, max: i64, pr
     println!("THE LEAST A PART CUTS (docs/DESIGN-LAYOUT-W3.md, 3.1): the tolerance's share of the position's notional at the prices ({} KAS) and a piece worth 0.2 KAS at its price", fmt_kas(rows.last().map(|r| (r.wa as i128 * x.t.g_bps as i128 + 9_999).div_euclid(10_000)).unwrap_or(0)));
 }
 
+/// What a step tells before it is signed (docs/DESIGN-LAYOUT-W3.md, 2): the leg cut and by how much, the fee, what the
+/// side keeps, what the stater is paid, and the stater's time once it stands.
+fn step_told(x: &Bilateral, st: &Statement, tk: &PosWithdraw, t0: i64) {
+    let Some(c) = tk.cut_of() else { return };
+    let Some(l) = usize::try_from(c.k - 1).ok().and_then(|i| x.legs.get(i)) else { return };
+    let units = |v: i64| fmt_units(v as i128, l.scale as i128);
+    let other = 3 - tk.side;
+    let paid = st.outs.list().get(1).map(|o| o.value).unwrap_or(0);
+    let after = x.bound(KIND_POSITION_LIQUIDATE, tk.side, t0).step_after(tk, t0);
+    println!("A STEP (docs/DESIGN-LAYOUT-W3.md 2): side {} stands below its line; cutting leg {} by {} of its {} units brings it to its floor on what stays, so the whole is not liquidated: the leg is cut by the least that does, and the position goes on, every leg entered again at its price", side_word(tk.side), c.k, units(c.u), units(l.size));
+    println!("the fee: {} KAS (the liquidation rate of the piece's notional), out of side {}'s margin; side {} keeps {} KAS on {} units of the leg", fmt_kas(tk.amount as i128), side_word(tk.side), side_word(tk.side), after.as_ref().map(|y| fmt_kas(y.margin_of(tk.side) as i128)).unwrap_or_default(), units(l.size - c.u));
+    println!("side {} is paid {} KAS when it is applied (the fee and its own margin on the cut units, in one entry; nothing where they are below 0.1 KAS, which then stay in its margin); its time once it stands: DAA {} (it may step again, or liquidate the whole, from the grid time after it)", side_word(other), fmt_kas(paid as i128), step_time(t0, x.t.late_daa, x.dispute_period));
+}
+
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
-/// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
+/// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's,
+/// a step where cutting the largest leg brings the side to its floor (docs/DESIGN-LAYOUT-W3.md, 2), else the whole.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "price", "t0", "script", "force", "no-wait"])?;
     let mut node = connect(a)?;
@@ -2137,6 +2152,13 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
             println!("side {} withdraws {} KAS (the most it withdraws at {} KAS: {} KAS)", side_word(side), fmt_kas(amount as i128), fmt_kas(p as i128), fmt_kas(max as i128));
             println!("{}", tickets_ended(side, false));
             tb::bilateral_withdraw(&l.lib, &pos, &script, side, amount, &prices, t0, pay).map_err(e)?
+        }
+        // (A step, docs/DESIGN-LAYOUT-W3.md 2: where cutting the largest leg brings the side to its floor, the whole is
+        // answered wrong, and the liquidation is the least cut of that leg.)
+        KIND_POSITION_LIQUIDATE if x.step_at(side, &prices, t0, pos.value as i64).is_ok() => {
+            let (b, st, tk) = tb::bilateral_step(&l.lib, &pos, &script, side, 0, &prices, t0, pay).map_err(e)?;
+            step_told(&x, &st, &tk, t0);
+            (b, st, tk)
         }
         _ => {
             let (b, st, tk, end) = if kind == KIND_POSITION_LIQUIDATE { tb::bilateral_liquidate(&l.lib, &pos, &script, side, &prices, t0, pay) } else { tb::bilateral_close(&l.lib, &pos, &script, side, &prices, t0, pay) }.map_err(e)?;
@@ -2279,7 +2301,8 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, right, name, cited) = if at == 0 {
-        let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+        // (A step is answered by `KpfBiAnswerWithdraw`: docs/DESIGN-LAYOUT-W3.md 2.2.)
+        let name = tb::end_answer_name(st.kind, &tk);
         let s = script_in(a, &l.lib, name, &mut node, net)?;
         let (b, r) = tb::bilateral_answer_withdraw(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
         (b, r, name, false)
@@ -2345,10 +2368,14 @@ pub fn apply_cmd(a: &Args) -> R<()> {
     let mut made = vec![Made2::Script(1, "KpfStmtApply")];
     let first = st.outs.list()[0];
     if !first.key {
-        match on.after_of(&tk, st.t0).filter(|x| x.hash() == first.to) {
+        match on.after_of_kind(st.kind, &tk, st.t0).filter(|x| x.hash() == first.to) {
             Some(after) => {
                 println!("applied as stated: the position goes on (A {} KAS, B {} KAS), {} KAS to the stater; its bond of {} KAS back", fmt_kas(after.a_margin as i128), fmt_kas(after.b_margin as i128), fmt_kas(tk.amount as i128), fmt_kas(st.bond as i128));
-                if tk.cut() != 0 {
+                if st.kind == KIND_POSITION_LIQUIDATE {
+                    // (A step, docs/DESIGN-LAYOUT-W3.md 2.1.)
+                    let k = tk.cut_of().map(|c| c.k as usize).unwrap_or(1).max(1);
+                    println!("a step: leg {k} goes on with {} units; side {} keeps its margin less the fee; side {} may state again from DAA {}; both sides' tickets on it are ended (each loop places its own again)", fmt_units(after.legs[k - 1].size as i128, after.legs[k - 1].scale as i128), side_word(tk.side), side_word(3 - tk.side), after.time_of(3 - tk.side).unwrap_or(0));
+                } else if tk.cut() != 0 {
                     println!("a part: the leg goes on with {} units from {} KAS; the counter margins {} and {} KAS; both sides' tickets on it are ended (each loop places its own again)", fmt_units(after.legs[0].size as i128, after.legs[0].scale as i128), fmt_kas(after.legs[0].entry as i128), fmt_kas(after.a_counter_margin as i128), fmt_kas(after.b_counter_margin as i128));
                     // (Review IR19-2: the part scaled the other side's margin with the leg, as the counter margins, the
                     // floor of each bond; what it freed was paid to that side's key, the statement's last entry.)

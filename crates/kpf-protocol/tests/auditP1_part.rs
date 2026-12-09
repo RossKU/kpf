@@ -770,7 +770,7 @@ fn sizes_and_stacks_p1() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }
     let most = w.most.borrow();
-    assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied(), most.get("KpfStmtApply").copied()), (Some(138), Some(122), Some(71)), "the deepest stacks of this file's paths (review IR16-6: pinned; KpfBiState 134 before the cut in the row, docs/DESIGN-LAYOUT-W3.md; 122 and 121 before review IR19-2 and IR19-3; KpfBiAnswerWithdraw 120 before the stater's line of review IR16-1)");
+    assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied(), most.get("KpfStmtApply").copied()), (Some(128), Some(124), Some(71)), "the deepest stacks of this file's paths (review IR16-6: pinned; KpfBiState 138 before build STEP, docs/DESIGN-LAYOUT-W3.md, its times written at once, 134 before the cut in the row; 122 and 121 before review IR19-2 and IR19-3; KpfBiAnswerWithdraw 122 before build STEP, 120 before the stater's line of review IR16-1)");
 }
 
 #[allow(unused)]

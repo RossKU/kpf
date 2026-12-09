@@ -146,24 +146,27 @@ fn the_story_of_two_bilateral_positions() {
     assert!(out.contains("applied as stated: the position ends"), "{out}");
     assert_eq!((paid(&d, &a), paid(&d, &n)), (20 * KAS, 12 * KAS));
 
-    // The second position: A cannot step itself; B steps A at 8.2, A disputes the end, it is answered right; applied.
+    // The second position: A cannot step itself; B liquidates A at 8.2, where cutting its leg by 6.1219512 of its 10 units
+    // brings it to its floor: a step, the whole not liquidated (docs/DESIGN-LAYOUT-W3.md, 2). A disputes the end, it is
+    // answered right by KpfBiAnswerWithdraw; applied, the position goes on.
     let t82 = h.tick(31_000, "8.2");
     let err = h.refused(&a, &["position", "liquidate", "--position", &positions[1], "--side", "a", "--t0", "31000", "--price", "8.2", "--feed-log", &t82, "--script", &change2]);
     assert!(err.contains("is stated by side B's key"), "{err}");
     let t82 = h.tick(31_000, "8.2");
     let (d, out) = h.build(&b, &["position", "liquidate", "--position", &positions[1], "--side", "a", "--t0", "31000", "--feed-log", &t82, "--script", &change2]);
-    assert!(out.contains("A is paid 1.59 KAS, B 38 KAS, the fee 0.41 KAS"), "{out}");
+    assert!(out.contains("A STEP (docs/DESIGN-LAYOUT-W3.md 2)") && out.contains("cutting leg 1 by 6.1219512 of its 10 units") && out.contains("the fee: 0.25099999 KAS") && out.contains("side A keeps 1.74900001 KAS on 3.8780488 units") && out.contains("side B is paid 23.51441455 KAS") && out.contains("DAA 31701"), "{out}");
     let step = h.obj(&d, "bilateral-statement", 31_010);
     let (d, _) = h.build(&a, &["statement", "dispute", "--statement", &step, "--point", "0", "--script", &script(&h, "KpfStmtDisputePoint")]);
     let disputed = h.obj(&d, "disputed-bilateral-statement", 31_020);
     let (_, out) = h.run_ok(&c, &["executor", "run", "--statement", &disputed, "--price", "8.2", "--daa", "31030"]);
     assert!(out.contains("its point 0 is answered RIGHT"), "{out}");
-    let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfBiAnswerClose")]);
+    let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfBiAnswerWithdraw")]);
     assert!(out.contains("the point 0 is RIGHT"), "{out}");
     assert!(outs_to(&d, &c).contains(&KAS), "a quarter of A's bond to who answered (the funder)");
     let again = h.obj(&d, "bilateral-statement", 31_030);
-    let (d, _) = h.build(&c, &["statement", "apply", "--statement", &again, "--script", &settle]);
-    assert_eq!((paid(&d, &a), paid(&d, &b)), (159_000_000, 38 * KAS + 41_000_000 + 4 * KAS), "A its rest, B its due, the fee and its bond");
+    let (d, out) = h.build(&c, &["statement", "apply", "--statement", &again, "--script", &settle]);
+    assert!(out.contains("a step: leg 1 goes on with 3.8780488 units"), "{out}");
+    assert_eq!((paid(&d, &a), paid(&d, &b)), (0, 2_351_441_455 + 4 * KAS), "A nothing (it keeps its margin less the fee), B the fee and its margin on the cut units, and its bond");
 }
 
 struct H {

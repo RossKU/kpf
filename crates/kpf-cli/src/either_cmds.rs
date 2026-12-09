@@ -988,6 +988,17 @@ fn state(a: &Args, kind: i64) -> R<()> {
         println!("E5: a price in the stater's favour beyond the committee's spread (at most {g_most} basis points) is answered WRONG and loses the bond; your reading and the committee's may part by 15.5. --shade moves each price {g_most} basis points against the stater");
     }
     let x = xs[0];
+    // (A step, docs/DESIGN-LAYOUT-W3.md 2: where cutting the one leg brings the side in the position to its floor, the
+    // whole is answered wrong, and the liquidation is the least cut, a mark of the side stated by the side behind.)
+    if kind == KIND_POSITION_LIQUIDATE && xs.len() == 1 && own_key.is_some() && p.stepped_by(side, x, t0, g.f.amount as i64).is_ok() {
+        let pos = g.live(p.clone());
+        let (b, st, tk, m) = eb::step_behind(&g.lib, &pos, &s, side, x, t0, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+        let l = &p.x.legs[0];
+        println!("A STEP (docs/DESIGN-LAYOUT-W3.md 2): side {} stands below its line at {} KAS; cutting the leg by {} of its {} units brings it to its floor on what stays, so the whole is not liquidated: the leg is cut by the least that does, and the position goes on. The fee {} KAS, out of its margin, is paid to side {}'s key with its bond at the apply; its loss of {} KAS goes into side {}'s reserve, and the piece leaves that reserve at the new entry. Its bond {} KAS; side {} states again from DAA {} once it stands", if side == SIDE_A { "A" } else { "B" }, fmt_kas(x as i128), fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_kas(tk.amount as i128), if side == SIDE_A { "B" } else { "A" }, fmt_kas((-m.gain).max(0) as i128), if side == SIDE_A { "B" } else { "A" }, fmt_kas(st.bond as i128), if side == SIDE_A { "B" } else { "A" }, kpf_protocol::bilateral::step_time(t0, p.x.t.late_daa, p.x.dispute_period));
+        let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+        let on = p.bound(kind, side, t0);
+        return done(a, "statement (a step)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, NO_NOTE)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ());
+    }
     // (Review IR4-5: a side's own statement may show the reserve its note asks, --reserve FILE, so that its bond counts
     // no more of the ask than that reserve holds.)
     // (Review IR5-3: where the note asks the other side's reserve more than the position holds and that raises the bond,
@@ -1057,7 +1068,8 @@ fn apply(a: &Args) -> R<()> {
     if q.is_some() {
         return Err("a disputed statement is answered, not applied".into());
     }
-    if st.kind == KIND_POSITION_WITHDRAW {
+    // (A mark, or a step, a mark stated by the side behind: docs/DESIGN-LAYOUT-W3.md 2.)
+    if st.kind == KIND_POSITION_WITHDRAW || st.outs.is_mark() {
         return apply_mark(a, net, &mut node, &g, &st, &tk, &on);
     }
     if a.has("reserve") || a.has("give-back") {
@@ -1722,7 +1734,7 @@ fn answer(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let obj = g.live(q);
-    let (b, right, name, cited) = if at == 0 && st.kind == KIND_POSITION_WITHDRAW {
+    let (b, right, name, cited) = if at == 0 && eb::either_end_answer_name(st.kind, &tk) == "KpfBiAnswerWithdrawBehind" {
         let s = bc::script_in(a, &g.lib, "KpfBiAnswerWithdrawBehind", &mut node, net)?;
         let (b, r) = eb::answer_withdraw_behind(&g.lib, &obj, &on, &tk, &s, fk, pay, None).map_err(e)?;
         (b, r, "KpfBiAnswerWithdrawBehind", false)

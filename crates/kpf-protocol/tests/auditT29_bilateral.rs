@@ -283,7 +283,7 @@ fn pointed_raw(w: &W, st: &Statement, point: i64, n: u32) -> OLive<Pointed> {
 fn end_runs(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> bool {
     let q = pointed_raw(w, st, 0, n);
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let name = tb::end_answer_name(st.kind, tk);
     let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
     accepted(&b, &w.keys)
 }
@@ -579,6 +579,8 @@ fn t29_longest_hold() {
 // ======================================================================================== a step (U2, iii)
 
 /// Item 3 (sound): a step on A by A's key, a step on B by B's key, are refused; a step on B by A is stated; a step
+/// (a liquidation of the whole, at prices where no step of the leg restores the side since build STEP,
+/// docs/DESIGN-LAYOUT-W3.md 2.1: 8.02 and 11.98)
 /// on A where A stands above its maintenance is answered wrong: the position comes back with B's (the liquidator's)
 /// time written, B's bond lost (half to whoever answered), the disputer's back; A states at once, B only from its
 /// time. A step and a withdrawal spend the same output (whichever lands first).
@@ -588,10 +590,10 @@ fn t29_liquidation_by_the_other_side() {
     let pos = w.base();
     let x = &pos.s;
     let held = pos.value as i64;
-    let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("a step on A");
+    let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 802 / 1_000), T0, held).expect("a step on A");
     assert!(states(&w, &pos, &sst, &stk.said()));
     assert!(!states(&w, &pos, &Statement { stater_key: x.a_key, position: Bilateral { a_cooldown: T0 + 401, ..x.clone() }.hash(), ..sst }, &stk.said()), "A steps itself");
-    let (bs, bk, _) = x.liq(SIDE_B, &at(P10 * 118 / 100), T0, held).expect("a step on B by A");
+    let (bs, bk, _) = x.liq(SIDE_B, &at(P10 * 1_198 / 1_000), T0, held).expect("a step on B by A");
     assert_eq!(bs.stater_key, x.a_key);
     assert!(states(&w, &pos, &bs, &bk.said()), "A steps B");
     assert!(!states(&w, &pos, &Statement { stater_key: x.b_key, position: Bilateral { b_cooldown: T0 + 401, ..x.clone() }.hash(), ..bs }, &bk.said()), "B steps itself");
@@ -613,7 +615,7 @@ fn t29_liquidation_by_the_other_side() {
     // and a DAA before it.)
     let (a1, at1) = raw_take(&on, SIDE_A, PAY_MIN, P10 * 11 / 10, T0, back.value as i64);
     assert!(states(&w, &back, &a1, &at1.said()), "A at once");
-    let (b1, bt1) = raw_end(&on, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 82 / 100, 0, &[(x.b_key, held)], T0 + 400, back.value as i64, x.b_key);
+    let (b1, bt1) = raw_end(&on, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 802 / 1_000, 0, &[(x.b_key, held)], T0 + 400, back.value as i64, x.b_key);
     assert!(!states(&w, &back, &b1, &bt1.said()), "B before its time");
     // A step and a withdrawal spend the same output.
     let tb_ = state_build(&w, &pos, &x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, held).unwrap().0, &x.take(SIDE_A, KAS, &at(P10 * 11 / 10), T0, held).unwrap().1.said());
@@ -671,7 +673,13 @@ fn t29_twins_and_patterns() {
         let tk2 = PosWithdraw { skip, ..ltk.clone() };
         let st2 = Statement { arg: tk2.arg(), ..lst };
         assert!(!x.bound(4, SIDE_A, T0).end_right(4, &tk2, &st2.stater_key, &st2.outs, held));
-        end_is(&w, &format!("a close naming leg {skip}"), x, &st2, &tk2, false);
+        if skip == 0 {
+            // (Naming no leg with the leg's units at 108..116 says a cut: `KpfBiAnswerClose` answers it neither way,
+            // docs/DESIGN-LAYOUT-W3.md 2.2; its row is wrong, and a dispute of its end lapses for the disputer.)
+            assert!(!end_runs(&w, x, &st2, &tk2, true, 500) && !end_runs(&w, x, &st2, &tk2, false, 501), "a close naming leg 0 with a cut: neither verdict");
+        } else {
+            end_is(&w, &format!("a close naming leg {skip}"), x, &st2, &tk2, false);
+        }
     }
     // Kinds shown as others.
     let s = w.stated(&pos, &lst, &ltk.said());
@@ -829,7 +837,7 @@ fn t29_2_hand_overs_in_a_row() {
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 7_099, false, None);
     refused_at("a third hand-over a DAA before the time the second wrote", &early, &w.keys, 1);
     // B liquidates the side at once: B's time is B's, and no hand-over of A's moves it.
-    let (sst, stk, _) = n2.liq(SIDE_A, &at(P10 * 82 / 100), 7_000, a2.value as i64).expect("B steps A");
+    let (sst, stk, _) = n2.liq(SIDE_A, &at(P10 * 802 / 1_000), 7_000, a2.value as i64).expect("B steps A");
     assert!(states(&w, &a2, &sst, &stk.said()), "the stayer's step, at once");
     // A side that stated waits for its own time: A's take applied wrote T0 + 401 (odd since several legs).
     let taken = at_daa(&w, &Bilateral { a_cooldown: T0 + 401, ..x.clone() }, x.pot(), 6_000, 705);

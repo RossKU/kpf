@@ -960,7 +960,7 @@ fn both_reserves_keep_their_floors_at_random() {
 /// grid step's give-back), pinned, each within the budget of 230; the mass of an apply of both reserves.
 #[test]
 fn sizes_and_stacks() {
-    for (name, len) in [("KpfBiStateBehind", 4_420), ("KpfBiAnswerWithdrawBehind", 3_159), ("KpfBiApplyWithdrawBehind", 6_517), ("KpfResSettleBilateral", 2_672)] {
+    for (name, len) in [("KpfBiStateBehind", 4_603), ("KpfBiAnswerWithdrawBehind", 4_101), ("KpfBiApplyWithdrawBehind", 6_517), ("KpfResSettleBilateral", 2_672)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");

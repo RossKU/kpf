@@ -820,7 +820,7 @@ fn ir10_3_each_part_starts_the_firm_time_again_by_design() {
 /// Checked (IR10-4). A reserve's order asks the maintenance of counter margin and no more, so a taker may enter with its
 /// margin at exactly the maintenance at the leg's price: A long 10 at 10 against R with 5 KAS. It is not liquidatable at
 /// once: R's owner's liquidation is refused at 10 and at 9.96 (within the tolerance of 50 basis points) and stated at
-/// 9.90. And the shortfall of a fee book's take where R pays the fee, with remainders in the leg's worth, its floor and
+/// 9.90, a step there (a cut of the leg brings A to its floor: docs/DESIGN-LAYOUT-W3.md, 2). And the shortfall of a fee book's take where R pays the fee, with remainders in the leg's worth, its floor and
 /// its fee (n 7.00000013 at 10.00000003, the book at 5,000): `take_shortfall` asks what the scripts take, the match
 /// bringing it passes, and one sompi less is refused by the builder.
 #[test]
@@ -832,9 +832,9 @@ fn ir10_4_the_maintenance_and_the_fee_shortfall_hold() {
     let (pa, _) = facing(&w, &r0, 2, &w.a, 5 * KAS, n, P10, k + 1, 6_100);
     assert_eq!(pa.s.x.a_margin, 5 * KAS, "A's margin is the maintenance at 10");
     for p in [P10, 996_000_000] {
-        assert!(pa.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[p], T0, pa.value as i64).is_err(), "A liquidated at {}", kas(p));
+        assert!(pa.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[p], T0, pa.value as i64).is_err() && pa.s.stepped_by(SIDE_A, p, T0, pa.value as i64).is_err(), "A liquidated at {}", kas(p));
     }
-    pa.s.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[990_000_000], T0, pa.value as i64).expect("A liquidated at 9.90");
+    pa.s.stepped_by(SIDE_A, 990_000_000, T0, pa.value as i64).expect("A stepped at 9.90");
     println!("a taker at the maintenance: not liquidated at 10 or 9.96, liquidated at 9.90");
 
     // The fee book's shortfall, R paying the fee (B long behind it).

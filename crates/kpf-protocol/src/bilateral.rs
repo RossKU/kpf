@@ -1151,6 +1151,24 @@ pub fn part_paid_within(m: i64, n: i64, u: i64, room: i64) -> i64 {
     }
 }
 
+/// The margin `m` less its share of what stays after a piece of `w` of the notional `nt` (`cut_scaled`), no more than
+/// `room`, with no least (`KpfBiState`'s `f` before it is held to a payment): what a step pays its stater beside the fee
+/// (docs/DESIGN-LAYOUT-W3.md, 2.1). Nothing where `m` is nothing or less.
+pub fn part_share(m: i64, nt: i64, w: i64, room: i64) -> i64 {
+    if m <= 0 {
+        return 0;
+    }
+    (m - cut_scaled(m, nt, w)).min(room)
+}
+
+/// The time a step that stands writes at its stater's place (docs/DESIGN-LAYOUT-W3.md, 2.1): `t0`, the max delay, a
+/// dispute period and one, made odd, the time a mark given back writes (`t0 + 701` at the reference terms), so that the
+/// stater states again from the grid time after it.
+pub fn step_time(t0: i64, late: i64, dispute_period: i64) -> i64 {
+    let w = t0 + late + dispute_period + 1;
+    w + 1 - w % 2
+}
+
 /// The least a part's piece is (review IR19-3), as the least a mark of the 249 form settles (`either::SETTLE_LEAST`), of
 /// the piece: the tolerance's share of the leg, `u` at least `n g / 10,000`, and worth 0.2 KAS at the price stated,
 /// rounded down. `KpfBiState` and `KpfBiStateBehind` refuse a part below it.
@@ -1248,6 +1266,33 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
     let pay = if amount == 0 { vec![] } else { [vec![1u8], stater_key.to_vec(), sm8(amount).to_vec()].concat() };
     let pay_other = if paid == 0 { vec![] } else { [vec![1u8], a.key_of(other)?.to_vec(), sm8(paid).to_vec()].concat() };
     Some([vec![0u8], next.to_vec(), sm8(held.checked_sub(amount)?.checked_sub(paid)?).to_vec(), pay, pay_other].concat())
+}
+
+/// Whether `said` is a step's (docs/DESIGN-LAYOUT-W3.md, 2.2): a liquidation's words that name no leg (16..24 nothing),
+/// so that 91..116 is a cut. `KpfBiState` and `KpfBiStateBehind` take such a liquidation as a step.
+pub fn said_is_step(kind: i64, said: &[u8]) -> bool {
+    kind == KIND_POSITION_LIQUIDATE && said.len() >= 24 && int8(&said[16..24]) == 0
+}
+
+/// The outputs `KpfBiState` holds a step (kind 3 that names no leg and cuts one, docs/DESIGN-LAYOUT-W3.md 2.2) to when it
+/// is stated, as its end holds them (`KpfBiAnswerWithdraw`): `Bilateral::step_outs_from` of the position `a` as
+/// `stater_key`'s step binds it, by what `said` says (the amount, the cut, the last row). `None` where `said` names a leg
+/// or cuts nothing, has no row, a margin would fall below zero, or the arithmetic fails as the script's would.
+pub fn step_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: &[u8; 32], held: i64) -> Option<Vec<u8>> {
+    if said.len() < 116 + 112 || !said_is_step(KIND_POSITION_LIQUIDATE, said) {
+        return None;
+    }
+    let tk = PosWithdraw::read(said)?;
+    let c = tk.cut_of()?;
+    let (w, nt) = part_notional(&tk.rows, &c)?;
+    let last = tk.rows.last()?;
+    let bound = a.bound_by(KIND_POSITION_LIQUIDATE, side, t0, stater_key);
+    bound.step_outs_from(side, tk.amount, w, nt, last, t0, held, stater_key).map(|o| o.bytes())
+}
+
+/// The liquidation fee on the notional `w` at `liq_bps`, rounded down (`KpfBiAnswerClose`'s and the step answers').
+pub fn liq_of(w: i64, liq_bps: i64) -> i64 {
+    (w / BPS) * liq_bps + ((w % BPS) * liq_bps) / BPS
 }
 
 /// Each side's time a match writes (docs/DESIGN-EXIT-ONE.md, 2.2 (E)): the later landing of its two orders (their inputs'
@@ -1387,10 +1432,25 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
     if kind == KIND_POSITION_WITHDRAW && said.len() >= 228 && int8(&said[16..24]) != 0 {
         return Some("a withdrawal names a leg: a withdrawal is of the whole, and its end answers one that names a leg wrong");
     }
+    // (A step, docs/DESIGN-LAYOUT-W3.md 2.2: a liquidation that names no leg cuts one, by units above nothing, of a row
+    // of the trace; no least of the piece but the one its end holds.)
+    let step = said_is_step(kind, said);
+    if step {
+        if said.len() < 228 {
+            return Some("a step shows its trace");
+        }
+        if int8(&said[108..116]) <= 0 {
+            return Some("a liquidation that names no leg is a step, which cuts units above nothing");
+        }
+        let Some(c) = PosWithdraw::read(said).and_then(|tk| tk.cut_of()) else { return Some("what is said is no cut") };
+        if crate::exit::row_price(said, c.k).is_none() || c.k < 1 {
+            return Some("a step cuts a leg of a row of the trace (k 1 to the rows)");
+        }
+    }
     if outs.len() < 41 || outs.len() > 164 || outs.len() % 41 != 0 {
         return Some("the outputs are not one to four entries of 41 bytes");
     }
-    if kind != KIND_POSITION_WITHDRAW && outs[0] != 1 {
+    if kind != KIND_POSITION_WITHDRAW && !step && outs[0] != 1 {
         return Some("the first entry of a liquidation or a close is not a payment (flag 1)");
     }
     let mut sum: i128 = 0;
@@ -1420,6 +1480,9 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
     // Review T29-6: a withdrawal's outputs are those its end holds it to, its first the position (flag 0).
     if kind == KIND_POSITION_WITHDRAW && take_outs_of(a, side, t0, said, stater_key, held).as_deref() != Some(outs) {
         return Some("a withdrawal's outputs are not the position as it goes on and the amount to the stater, as its end holds them");
+    }
+    if step && step_outs_of(a, side, t0, said, stater_key, held).as_deref() != Some(outs) {
+        return Some("a step's outputs are not the position as it goes on and the fee with the stater's margin on the cut to it, as its end holds them");
     }
     None
 }
@@ -1889,13 +1952,196 @@ impl Bilateral {
 
     /// `side`'s due by this last row and its line (`below_line`): what a liquidation of it compares.
     pub fn line_at(&self, side: i64, last: &Row) -> (i64, i64) {
-        let pot = self.pot();
-        let raw = self.a_margin + last.gain;
-        let (w, e) = last.asked(side);
-        let unpaid = if side == SIDE_A { raw - pot } else { -raw };
-        let e = if unpaid > 0 { e - unpaid } else { e }.max(0);
+        let (w, _) = last.asked(side);
         let rate_lo = (self.t.mmr_bps - self.t.g_bps).max(0);
-        (self.due_by(side, last), rate_up(w, rate_lo) + e)
+        (self.due_by(side, last), rate_up(w, rate_lo) + self.kept_whole(side, last))
+    }
+
+    /// What `side` keeps whole by this last row (the options it holds, as counted), less what the pot (where it is A) or
+    /// A's margin (where it is B) could not pay it, as a liquidation counts it: `line_at`'s and a step's.
+    pub fn kept_whole(&self, side: i64, last: &Row) -> i64 {
+        let raw = self.a_margin + last.gain;
+        let (_, e) = last.asked(side);
+        let unpaid = if side == SIDE_A { raw - self.pot() } else { -raw };
+        if unpaid > 0 { e - unpaid } else { e }.max(0)
+    }
+
+    // ------------------------------------------------------------ a step (docs/DESIGN-LAYOUT-W3.md, 2)
+
+    /// The rule of a step of `side` by this last row (docs/DESIGN-LAYOUT-W3.md, 2.1): its due less the liquidation fee on
+    /// the piece's notional `w` stands at its floor on what stays, the maintenance and the tolerance of its notional less
+    /// `w`, rounded up, with what it keeps whole (`kept_whole`); neither counter margin counts. The step answer holds
+    /// it at the cut said, and not at one unit less; `KpfBiAnswerClose` refuses the whole where it holds at all the
+    /// largest leg's units but one.
+    pub fn step_holds(&self, side: i64, last: &Row, w: i64) -> bool {
+        let (ws, _) = last.asked(side);
+        self.due_by(side, last) - liq_of(w, self.t.liq_fee_bps) >= rate_up(ws - w, self.t.mmr_bps + self.t.g_bps) + self.kept_whole(side, last)
+    }
+
+    /// The least cut of leg `k` (1 to the legs) that brings `side` to its floor by the trace `rows`
+    /// (docs/DESIGN-LAYOUT-W3.md, 2.1): the `u`, 1 to the leg's units less one, at which `step_holds` and at `u - 1` not,
+    /// the piece's notional at row k's price by the leg's scale. `None` where no cut of the leg does, or where the side
+    /// stands at its floor uncut.
+    pub fn step_least(&self, side: i64, k: i64, rows: &[Row]) -> Option<i64> {
+        let l = self.legs.get(usize::try_from(k.checked_sub(1)?).ok()?)?;
+        let x = rows.get(usize::try_from(k - 1).ok()?)?.a;
+        let last = rows.last()?;
+        let holds = |u: i64| crate::thin::Cut { k, scale: l.scale, u }.worth_at(x).is_some_and(|w| self.step_holds(side, last, w));
+        if l.size < 2 || holds(0) || !holds(l.size - 1) {
+            return None;
+        }
+        // (By halving: it holds at `hi` and not at `lo`, so the `hi` it ends at holds and one less does not.)
+        let (mut lo, mut hi) = (0i64, l.size - 1);
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2;
+            if holds(mid) {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        Some(hi)
+    }
+
+    /// The leg a liquidation of the whole names (`KpfBiAnswerClose`): the first row whose leg added the most to either
+    /// side's notional, over the first six; 0 where none added anything.
+    pub fn largest_leg_k(rows: &[Row]) -> i64 {
+        let (mut wl, mut kl, mut xa, mut xb) = (0i64, 0i64, 0i64, 0i64);
+        for (i, r) in rows.iter().take(BILATERAL_LEGS_MAX).enumerate() {
+            if r.wa - xa > wl {
+                (wl, kl) = (r.wa - xa, i as i64 + 1);
+            }
+            if r.wb - xb > wl {
+                (wl, kl) = (r.wb - xb, i as i64 + 1);
+            }
+            (xa, xb) = (r.wa, r.wb);
+        }
+        kl
+    }
+
+    /// Whether a step of the leg a liquidation of the whole names restores `side` (`KpfBiAnswerClose`,
+    /// docs/DESIGN-LAYOUT-W3.md 2.1): the leg of row `kl`, of the scale `scale` and the units `units` (below nothing
+    /// where A is long) as the liquidation says them, cut by all its units but one at its row's price, leaves `side` at
+    /// its floor after the fee (the rule `ended` reads, with its due and what it keeps whole as a liquidation counts
+    /// them). `None` where the scale is nothing or less (the answer finds the liquidation wrong), or the arithmetic fails.
+    fn whole_refused(&self, side: i64, rows: &[Row], kl: i64, scale: i64, units: i64, mine: i64, ws: i64, es: i64) -> Option<bool> {
+        if scale <= 0 {
+            return None;
+        }
+        let v = units.abs() - 1;
+        if v <= 0 {
+            return Some(false);
+        }
+        let _ = side;
+        let x = rows.get(usize::try_from(kl.checked_sub(1)?).ok()?)?.a;
+        let w1 = crate::thin::Cut { k: kl, scale, u: v }.worth_at(x)?;
+        Some(mine - liq_of(w1, self.t.liq_fee_bps) >= rate_up(ws - w1, self.t.mmr_bps + self.t.g_bps) + es)
+    }
+
+    /// What a step writes (docs/DESIGN-LAYOUT-W3.md, 2.1; `KpfBiState`'s outputs of a step), `self` the position as it
+    /// binds it (its stater's time written), by its last row's gain, its amount (the fee) and its piece `w` of the
+    /// notional `nt`: A's gain moved to A's margin, the fee out of the side's margin, both counter margins and the
+    /// stater's (the other side's) margin scaled to the notional that stays (`cut_scaled`), the side's time raised (D)
+    /// and the stater's `step_time`. Returns the position (its legs as `self`'s: `step_after` writes them) and what its
+    /// stater is paid: the fee and its margin on the cut notional where they make a payment, else nothing (both stay in
+    /// its margin). `None` where a margin falls below zero or the piece is not below the notional.
+    pub fn step_next_by(&self, side: i64, amount: i64, w: i64, nt: i64, gain: i64, t0: i64) -> Option<(Bilateral, i64)> {
+        if (side != SIDE_A && side != SIDE_B) || nt <= 0 || w >= nt {
+            return None;
+        }
+        let (mut am, mut bm) = (self.a_margin.checked_add(gain)?, self.b_margin.checked_sub(gain)?);
+        if side == SIDE_A {
+            am = am.checked_sub(amount)?;
+        } else {
+            bm = bm.checked_sub(amount)?;
+        }
+        if am < 0 || bm < 0 {
+            return None;
+        }
+        let other = 3 - side;
+        let mo = if other == SIDE_A { am } else { bm };
+        let mut f = (mo - cut_scaled(mo, nt, w)).min(am + bm - NOTE_MIN);
+        if amount + f < PAY_MIN {
+            f = -amount;
+        }
+        if other == SIDE_A {
+            am -= f;
+        } else {
+            bm -= f;
+        }
+        let mut b = Bilateral { a_margin: am, b_margin: bm, a_counter_margin: cut_scaled(self.a_counter_margin, nt, w), b_counter_margin: cut_scaled(self.b_counter_margin, nt, w), ..self.clone() }.raised(side, t0);
+        let ts = step_time(t0, self.t.late_daa, self.dispute_period);
+        if other == SIDE_A {
+            b.a_cooldown = ts;
+        } else {
+            b.b_cooldown = ts;
+        }
+        Some((b, amount + f))
+    }
+
+    /// A step's outputs (`step_next_by`): the position as it goes on, flag 0, its legs' root the last row's second chain,
+    /// holding `held` less what its stater is paid; then that payment to `stater_key` where it is something.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_outs_from(&self, side: i64, amount: i64, w: i64, nt: i64, last: &Row, t0: i64, held: i64, stater_key: &[u8; 32]) -> Option<Outs> {
+        let (next, pay) = self.step_next_by(side, amount, w, nt, last.gain, t0)?;
+        let to = blake2b(&[p33(&blake2b(&[self.terms(), p33(&last.h)].concat())), next.moving()].concat());
+        let mut v = vec![Out { key: false, to, value: held.checked_sub(pay)? }];
+        if pay != 0 {
+            v.push(Out { key: true, to: *stater_key, value: pay });
+        }
+        Outs::of(&v)
+    }
+
+    /// `KpfBiAnswerWithdraw` of a step (kind 3 with a cut, docs/DESIGN-LAYOUT-W3.md 2.3): whether its end is right on this
+    /// position as the step binds it (`self`), holding `held` when stated, of the time `t0`. Right where the trace has a
+    /// row a leg whose last chain is the legs', the stater is the other side's key, the side stands below its line, the
+    /// amount is the fee on the piece, `u` is the least cut that brings the side to its floor (`step_holds` at `u` and not
+    /// at `u - 1`), no margin falls below zero, and `outs` is exactly `step_outs_from`'s.
+    pub fn step_end_right_at(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> bool {
+        let side = tk.side;
+        let (Some(last), Some(c)) = (tk.rows.last(), tk.cut_of()) else { return false };
+        if (side != SIDE_A && side != SIDE_B) || tk.skip != 0 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < self.pot() || self.key_of(3 - side) != Some(*stater_key) {
+            return false;
+        }
+        let Some(x) = usize::try_from(c.k - 1).ok().and_then(|i| tk.rows.get(i)).map(|r| r.a) else { return false };
+        let (Some(wu), Some(w1)) = (c.worth_at(x), crate::thin::Cut { u: c.u - 1, ..c }.worth_at(x)) else { return false };
+        let nt = last.wa;
+        if !self.below_line(side, last) || tk.amount != liq_of(wu, self.t.liq_fee_bps) || !self.step_holds(side, last, wu) || self.step_holds(side, last, w1) {
+            return false;
+        }
+        let am = self.a_margin + last.gain - if side == SIDE_A { tk.amount } else { 0 };
+        let bm = self.b_margin - last.gain - if side == SIDE_B { tk.amount } else { 0 };
+        if am < 0 || bm < 0 {
+            return false;
+        }
+        self.step_outs_from(side, tk.amount, wu, nt, last, t0, held, stater_key).is_some_and(|o| o == *outs)
+    }
+
+    /// The position once the step `tk` stated at `t0` is applied, `self` as the step binds it: every leg entered again at
+    /// its row's price (a fee leg's clock moved), leg k cut by `u`, and `step_next_by`'s margins, counter margins and
+    /// times. What `statement apply`, the loop and the Indexer write of it. `None` where the cut is no part of this
+    /// position or a margin falls below zero.
+    pub fn step_after(&self, tk: &PosWithdraw, t0: i64) -> Option<Bilateral> {
+        let c = tk.cut_of()?;
+        if self.cut_refusal_of(&c).is_some() {
+            return None;
+        }
+        let (w, nt) = part_notional(&tk.rows, &c)?;
+        let (mut next, _) = self.step_next_by(tk.side, tk.amount, w, nt, tk.rows.last()?.gain, t0)?;
+        let took = self.took_at(tk.side, tk.amount, &tk.rows, t0)?;
+        (next.legs, next.fees) = (took.legs, took.fees);
+        next.legs[(c.k - 1) as usize].size -= c.u;
+        Some(next)
+    }
+
+    /// The position once a statement of `kind` saying `tk`, stated at `t0`, is applied where it goes on (`self` as it
+    /// binds it): a withdrawal's (`after_of`) or a step's (`step_after`); `None` of an end.
+    pub fn after_of_kind(&self, kind: i64, tk: &PosWithdraw, t0: i64) -> Option<Bilateral> {
+        match kind {
+            KIND_POSITION_WITHDRAW => self.after_of(tk, t0),
+            KIND_POSITION_LIQUIDATE if tk.skip == 0 && tk.cut() != 0 => self.step_after(tk, t0),
+            _ => None,
+        }
     }
 
     /// What a part of `u` units freed of `side`'s margin on this position, the one after the part (its leg of `n - u`
@@ -1931,20 +2177,37 @@ impl Bilateral {
         wl
     }
 
+    /// The leg an end of `kind` names, by its trace: a liquidation the largest (`largest_leg_k`), a close the one leg where
+    /// there is one and 0 (the whole) where there are more (docs/DESIGN-LAYOUT-W3.md, 2.1).
+    pub fn end_named_by(&self, kind: i64, rows: &[Row]) -> i64 {
+        if kind == KIND_POSITION_LIQUIDATE {
+            Bilateral::largest_leg_k(rows)
+        } else {
+            self.end_named()
+        }
+    }
+
     /// `KpfBiAnswerClose`'s arithmetic of an end (kind 3, a liquidation on `side` stated by the other side's key `stater_key`; kind
     /// 4, a close by `side`'s own): what each is paid, or `None` where the rule does not let the position end so.
-    /// `self` is the position as the statement binds it. Every leg leaves: the leg named is the one leg where there is
-    /// one, and 0 where there are more. A liquidation's fee is the liquidation rate of the greater of the two sides' notional in
-    /// the last row, or, where the side would stand at its maintenance less the tolerance had the largest leg alone
-    /// left for its own fee, that leg's (docs/DESIGN-STEP2-LEGS.md 3.5 b), each the side's margin at the most.
+    /// `self` is the position as the statement binds it. Every leg leaves: a close names the one leg where there is one,
+    /// and 0 where there are more; a liquidation names the largest leg (`end_named_by`). A liquidation's fee is the
+    /// liquidation rate of the greater of the two sides' notional in the last row, the side's margin at the most; it is
+    /// none where a step of the largest leg would bring the side to its floor (docs/DESIGN-LAYOUT-W3.md, 2.1): the
+    /// named leg's scale and units are this position's (`ended_said` reads them as a statement says them).
     pub fn ended(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32]) -> Option<BilateralEnd> {
+        let said = usize::try_from(skip - 1).ok().and_then(|i| self.legs.get(i)).map(|l| (l.scale, crate::reserve::units_of(l)));
+        self.ended_said(kind, side, skip, rows, stater_key, said)
+    }
+
+    /// `ended` with the named leg's scale and units as the statement says them (`said`'s 91..99 and 108..116), which
+    /// `KpfBiAnswerClose` reads and the row answer holds to the leg.
+    pub fn ended_said(&self, kind: i64, side: i64, skip: i64, rows: &[Row], stater_key: &[u8; 32], said: Option<(i64, i64)>) -> Option<BilateralEnd> {
         let last = rows.last()?;
-        let named = if rows.len() == 1 { 1 } else { 0 };
+        let named = self.end_named_by(kind, rows);
         if (side != SIDE_A && side != SIDE_B) || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != rows.len() as i64 || skip != named {
             return None;
         }
         let wk = last.wa.max(last.wb);
-        let wl = Bilateral::largest_leg(rows);
         let other = 3 - side;
         let ((ws, es), (wo, eo)) = (last.asked(side), last.asked(other));
         let pot = self.pot();
@@ -1963,13 +2226,12 @@ impl Bilateral {
                 if self.key_of(other) != Some(*stater_key) || mine >= lo {
                     return None;
                 }
-                let liq = |w: i64| ((w / BPS) * self.t.liq_fee_bps + ((w % BPS) * self.t.liq_fee_bps) / BPS).min(mine);
-                let (fee, f1) = (liq(wk), liq(wl));
-                if mine - f1 >= rate_up((ws - wl).max(0), rate_lo) + es {
-                    f1
-                } else {
-                    fee
+                // (Docs/DESIGN-LAYOUT-W3.md, 2.1: the whole is refused where a step of the largest leg restores.)
+                let (scale, units) = said.unwrap_or((0, 0));
+                if self.whole_refused(side, rows, skip, scale, units, mine, ws, es)? {
+                    return None;
                 }
+                liq_of(wk, self.t.liq_fee_bps).min(mine)
             }
             KIND_POSITION_CLOSE => {
                 // (Any key's: the side's own, or another's through its exit note, which `KpfBiState` alone takes.)
@@ -2015,10 +2277,12 @@ impl Bilateral {
 
     /// `KpfBiAnswerClose`: whether the end of a liquidation or a close is right on this position as the statement binds it.
     pub fn liq_end_right(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
-        if held < self.pot() {
+        // (A statement that names no leg and says a cut is a step, which `KpfBiAnswerClose` does not answer.)
+        if held < self.pot() || (tk.skip == 0 && tk.cut() != 0) {
             return false;
         }
-        let Some(e) = self.ended(kind, tk.side, tk.skip, &tk.rows, stater_key) else { return false };
+        let said = tk.leave.filter(|_| tk.skip != 0).map(|(h, u)| (h.scale, u));
+        let Some(e) = self.ended_said(kind, tk.side, tk.skip, &tk.rows, stater_key, said) else { return false };
         if tk.amount != e.fee {
             return false;
         }
@@ -2054,6 +2318,9 @@ impl Bilateral {
     pub fn end_right_at(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> bool {
         if kind == KIND_POSITION_WITHDRAW {
             self.take_end_right_at(tk, stater_key, outs, held, t0)
+        } else if kind == KIND_POSITION_LIQUIDATE && tk.skip == 0 && tk.cut() != 0 {
+            // (A step: `KpfBiAnswerWithdraw` answers it, docs/DESIGN-LAYOUT-W3.md 2.3.)
+            self.step_end_right_at(tk, stater_key, outs, held, t0)
         } else {
             self.liq_end_right(kind, tk, stater_key, outs, held)
         }
@@ -2208,15 +2475,20 @@ impl Bilateral {
             return no("an end states one price a leg");
         }
         let stater_key = self.key_of(stater_of(kind, side)).ok_or_else(|| Error::Invalid("an end is of side a (1) or b (2)".into()))?;
-        let named = self.end_named();
+        let named = self.end_named_by(kind, &self.trace_at(a, t0));
         let rows = self.trace_without_at(a, named, t0);
         let b = self.bound(kind, side, t0);
         let e = b.ended(kind, side, named, &rows, &stater_key).ok_or_else(|| {
-            Error::Invalid(if kind == KIND_POSITION_LIQUIDATE { "the side is not below its maintenance less the tolerance at the prices stated: no liquidation".into() } else { "the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close".into() })
+            Error::Invalid(if kind != KIND_POSITION_LIQUIDATE {
+                "the side is below its maintenance and the tolerance, and the other side is not below its own less the tolerance: no close".into()
+            } else if rows.last().is_some_and(|last| b.below_line(side, last)) {
+                "a step of the largest leg brings the side to its floor: the whole is not liquidated, the step is stated (`step_at`; docs/DESIGN-LAYOUT-W3.md, 2.1)".into()
+            } else {
+                "the side is not below its maintenance less the tolerance at the prices stated: no liquidation".into()
+            })
         })?;
         let outs = b.end_outs(&e, &stater_key).ok_or_else(|| Error::Invalid("no entry of the end would pay 0.1 KAS or more: the two close by both".into()))?;
-        let l = &self.legs[0];
-        let leave = (named == 1).then(|| (crate::reserve::Head::of(l), crate::reserve::units_of(l)));
+        let leave = usize::try_from(named - 1).ok().and_then(|i| self.legs.get(i)).map(|l| (crate::reserve::Head::of(l), crate::reserve::units_of(l)));
         let tk = PosWithdraw { side, amount: e.fee, rows, skip: named, leave };
         Ok((self.statement(kind, &tk, &outs, t0, held)?, tk, e))
     }
@@ -2292,9 +2564,59 @@ impl Bilateral {
         self.ends_by(KIND_POSITION_CLOSE, side, a, t0, held)
     }
 
-    /// A liquidation (kind 3) on `side`, stated by the other side's key.
+    /// A liquidation (kind 3) on `side`, stated by the other side's key: of the whole, where no step of the largest leg
+    /// restores the side (`step_at` states the step where one does; docs/DESIGN-LAYOUT-W3.md, 2.1).
     pub fn liq(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw, BilateralEnd)> {
         self.ends_by(KIND_POSITION_LIQUIDATE, side, a, t0, held)
+    }
+
+    /// A step (docs/DESIGN-LAYOUT-W3.md, 2): the liquidation (kind 3) of `side`, stated by the other side's key, that names
+    /// no leg and cuts leg `k` by the least units that bring `side` to its floor on what stays after the fee
+    /// (`step_least`), at the prices `a` of `t0`, of this position holding `held`. Its amount is the liquidation fee on
+    /// the piece's notional; its stater is paid that and its own margin on the cut notional in one entry, where they make
+    /// a payment; every leg is entered again at its price, and the position goes on (flag 0). Refused where `side` is not
+    /// below its line, no cut of leg k restores it, `KpfBiState` refuses it or its end would be answered wrong.
+    pub fn step(&self, side: i64, k: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw)> {
+        self.check()?;
+        if a.len() != self.legs.len() {
+            return no("a step states one price a leg");
+        }
+        if side != SIDE_A && side != SIDE_B {
+            return no("a step is of side a (1) or b (2)");
+        }
+        let other = 3 - side;
+        let stater_key = self.key_of(other).ok_or_else(|| Error::Invalid("a step is stated by the other side's key".into()))?;
+        let plain = self.trace_at(a, t0);
+        let Some(last) = plain.last() else { return no("a step states one price a leg") };
+        if !self.below_line(side, last) {
+            return no("the side is not below its maintenance less the tolerance at the prices stated: no step");
+        }
+        let u = self.step_least(side, k, &plain).ok_or_else(|| Error::Invalid("no cut of the leg brings the side to its floor on what stays: the whole is liquidated (`liq`)".into()))?;
+        let cut = self.cut_k(k, u);
+        if let Some(why) = self.cut_refusal_of(&cut) {
+            return no(why);
+        }
+        let rows = self.trace_cut_at(a, t0, Some(cut));
+        let w = cut.worth_at(a[(k - 1) as usize]).ok_or_else(|| Error::Invalid("the piece's notional passes what is counted".into()))?;
+        let tk = PosWithdraw::of_cut(side, liq_of(w, self.t.liq_fee_bps), rows, Some(cut));
+        let said = tk.said();
+        let outs_b = step_outs_of(self, side, t0, &said, &stater_key, held).ok_or_else(|| Error::Invalid("the step leaves a margin below zero at the prices it states".into()))?;
+        let outs = Outs::read(&outs_b).ok_or_else(|| Error::Invalid("the step's outputs".into()))?;
+        if let Some(why) = change_refusal(self, KIND_POSITION_LIQUIDATE, t0, &said, &outs_b, &stater_key, held) {
+            return no(format!("KpfBiState refuses it: {why}"));
+        }
+        let b = self.bound(KIND_POSITION_LIQUIDATE, side, t0);
+        if !b.step_end_right_at(&tk, &stater_key, &outs, held, t0) {
+            return no("its end would be answered wrong at the prices it states");
+        }
+        Ok((Statement { position: b.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_POSITION_LIQUIDATE, t0, arg: tk.arg(), outs, bond: self.bond_of(other), stater_key, held }, tk))
+    }
+
+    /// The step of the largest leg (`step`), the one a liquidation of the whole names and `KpfBiAnswerClose` tests:
+    /// refused where no cut of it restores the side (the whole is liquidated then: `liq`).
+    pub fn step_at(&self, side: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw)> {
+        let k = Bilateral::largest_leg_k(&self.trace_at(a, t0));
+        self.step(side, k, a, t0, held)
     }
 
     /// `KpfBiHandOver`: `side` handed to the key `to` (3, with review T29-2). `landed` is the DAA the position's input landed

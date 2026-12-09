@@ -13,12 +13,15 @@ pragma silverscript ^0.1.0;
 // rounded up, the legs go on as the last row's second chain has them, and the
 // amount may be nothing. The other side's margin is scaled the same, the rest
 // paid to its key where it is a payment. A part stated by another key is a
-// ticket's: its amount is the fee to the stater.
+// ticket's: its amount is the fee to the stater. A step (kind 3 with a cut,
+// docs/DESIGN-LAYOUT-W3.md, 2) is the other side's: the side is below its
+// line, the amount is the fee on the piece, and u is the least that leaves the
+// side its floor on what stays, after the fee.
 //
 // Entries:
-//   answer(who, ageb, slotLen, terms, root, moving, t0, said, outs, bond,
-//          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
-//          verdict)
+//   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
+//          bond, stater, disputePeriod, maxDelay, held, dkey, point, at,
+//          rkey, verdict)
 //       Anyone, and nobody signs. `at` is the point answered, and it is 0.
 //       `root` is the root of the legs. The verdict is 1 where the end is
 //       right and 0 where it is wrong. The dispute ends as `ends` says.
@@ -40,6 +43,8 @@ contract KpfBiAnswerWithdraw(int init_version) {
     int constant MMR_AT = 10;
     // Where the terms hold the tolerance g.
     int constant G_AT = 19;
+    // Where the terms hold the liquidation rate.
+    int constant LIQFEE_AT = 28;
     // The mark in the count of legs.
     int constant MARK = 1000;
     // What every operation leaves in the copy it used. KpfFeeSweep and
@@ -150,7 +155,7 @@ contract KpfBiAnswerWithdraw(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict) {
         // The position. It is a bilateral position, 183 bytes by its type. The
         // position is hashed from the terms, the root of the legs and the
         // moving part.
@@ -177,8 +182,9 @@ contract KpfBiAnswerWithdraw(int init_version) {
 
         // The change. `pre` is the change without its max delay. c0 is the
         // change as it stands. c1 is the change as it stands again, with the
-        // mark beside its max delay. It is of kind 2, a withdrawal.
-        byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(2) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
+        // mark beside its max delay. It is of kind 2, a withdrawal, or 3, a
+        // step (below).
+        byte[] pre = i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(outs) + i9(bond) + p33(stater) + i9(disputePeriod);
         byte[32] c0 = blake2b(pre + i9(maxDelay) + i9(held));
         int again = maxDelay;
         if (maxDelay < LATE_AGAIN) { again = LATE_AGAIN + maxDelay; }
@@ -255,6 +261,12 @@ contract KpfBiAnswerWithdraw(int init_version) {
         // leg's, not a cut: KpfBiState states no such withdrawal.)
         int u = int(byte[8](said.slice(108, 116)));
         if (skip != 0) { u = 0; }
+
+        // The kind. A withdrawal, or a liquidation that cuts: a step. A
+        // liquidation that cuts nothing ends the position, and
+        // KpfBiAnswerClose answers it.
+        require(kind == 2 || kind == 3);
+        require(kind == 2 || u != 0);
         int ca = int(byte[8](mv.slice(121, 129)));
         int cb = int(byte[8](mv.slice(130, 138)));
         int w = worth;
@@ -275,7 +287,8 @@ contract KpfBiAnswerWithdraw(int init_version) {
             int mo = bm * (2 - side) + am * (side - 1);
             f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
             if (f > pot - amount - NOTE_MIN) { f = pot - amount - NOTE_MIN; }
-            if (f < PAY_MIN) { f = 0; }
+            if (f < PAY_MIN && kind == 2) { f = 0; }
+            if (amount + f < PAY_MIN && kind == 3) { f = 0 - amount; }
         }
 
         // The floor. It is the maintenance of the notional the side is asked it
@@ -309,14 +322,18 @@ contract KpfBiAnswerWithdraw(int init_version) {
         // The withdrawal. The stater is the side's key, or of a part a key
         // through the side's ticket, and the amount is a payment, or nothing
         // in a part. No margin is below zero once the amount is out, and the
-        // side keeps its floor.
-        if (key != byte[](stater) && u == 0) { ok = 0; }
-        if (amount < PAY_MIN) {
-            if (amount != 0 || u == 0) { ok = 0; }
+        // side keeps its floor. A step is stated by the other side's key.
+        if (kind == 2) {
+            if (key != byte[](stater) && u == 0) { ok = 0; }
+            if (amount < PAY_MIN) {
+                if (amount != 0 || u == 0) { ok = 0; }
+            }
+            if (due - amount < floor) { ok = 0; }
+        } else {
+            if (mv.slice(67 - 33 * side, 99 - 33 * side) != byte[](stater)) { ok = 0; }
         }
         if (am < 0) { ok = 0; }
         if (bm < 0) { ok = 0; }
-        if (due - amount < floor) { ok = 0; }
 
         // The other side. A withdrawal that leaves it below its maintenance
         // less the tolerance at the prices stated is wrong: the stater
@@ -347,29 +364,63 @@ contract KpfBiAnswerWithdraw(int init_version) {
         int sx = extra + pot + cut;
         if (sx > extra) { sx = extra; }
         if (sx < 0) { sx = 0; }
-        if (pot - due < (ow / BPS) * lo + ((ow % BPS) * lo + BPS - 1) / BPS + ox || due < (worth / BPS) * lo + ((worth % BPS) * lo + BPS - 1) / BPS + sx) { ok = 0; }
+        int line = (worth / BPS) * lo + ((worth % BPS) * lo + BPS - 1) / BPS + sx;
+        if (kind == 2) {
+            if (pot - due < (ow / BPS) * lo + ((ow % BPS) * lo + BPS - 1) / BPS + ox || due < line) { ok = 0; }
+        } else {
+            // A step (docs/DESIGN-LAYOUT-W3.md, 2). The side is below its
+            // line. The amount is the liquidation rate of the piece's
+            // notional `wu`, rounded down. At u the side's due less that fee
+            // stands at its floor on what stays, the maintenance and the
+            // tolerance of its notional less `wu` with what it keeps whole,
+            // and at u - 1 it does not: u is the least that does. Neither
+            // counter margin counts.
+            if (due >= line) { ok = 0; }
+            int kl = int(byte[8](said.slice(100, 108)));
+            int x = int(byte[8](said.slice(4 + 112 * kl, 12 + 112 * kl)));
+            int sc = int(byte[8](said.slice(91, 99)));
+            int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+            int r2 = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + int(byte[8](tb.slice(G_AT, G_AT + 8)));
+            int wu = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
+            int w0 = worth - wu;
+            if (amount != (wu / BPS) * liq + ((wu % BPS) * liq) / BPS) { ok = 0; }
+            if (due - amount < (w0 / BPS) * r2 + ((w0 % BPS) * r2 + BPS - 1) / BPS + sx) { ok = 0; }
+            int v = u - 1;
+            wu = (v / sc) * x + (v % sc) * (x / sc) + ((v % sc) * (x % sc)) / sc;
+            w0 = worth - wu;
+            if (due - (wu / BPS) * liq - ((wu % BPS) * liq) / BPS >= (w0 / BPS) * r2 + ((w0 % BPS) * r2 + BPS - 1) / BPS + sx) { ok = 0; }
+        }
 
         // The outputs. `outs` is exactly the position with the entry at the
         // price stated and those margins, the rest of it as it is bound, the
         // stater's time among it and the other side's raised, holding the
         // amount less, and the amount to the stater where it is something. Of
         // a part, the counter margins scaled, and the other side's margin,
-        // `f` to its key after the amount where it is something.
+        // `f` to its key after the amount where it is something. Of a step,
+        // the amount and `f` in one entry to the stater, where it is
+        // something.
         if (ok == 1) {
-            // The other side's time raised: to the later of it and t0, its
+            // The times. A side's time raised: to the later of it and t0, its
             // parity kept, and 2 more, so that a side's time only rises and an
-            // exit note of the other side that the withdrawal ends never fits
-            // again (docs/DESIGN-EXIT-ONE.md, 2.2 (D)).
-            int oAt = 166 + 9 * (2 - side);
-            int ot = int(byte[8](mv.slice(oAt, oAt + 8)));
+            // exit note of that side that this ends never fits again
+            // (docs/DESIGN-EXIT-ONE.md, 2.2 (D)). It is the other side's of a
+            // withdrawal and the side's own of a step, `ri`. The other place
+            // keeps the stater's time as bound, or of a step is t0, the max
+            // delay, a dispute period and one, made odd.
+            int ri = (3 - side) * (3 - kind) + side * (kind - 2);
+            int rAt = 166 + 9 * (ri - 1);
+            int ot = int(byte[8](mv.slice(rAt, rAt + 8)));
             int tr = t0;
             if (ot > tr) { tr = ot; }
             if ((tr - ot) % 2 != 0) { tr = tr + 1; }
-            byte[] mw = mv.slice(0, oAt) + byte[]((tr + 2) as byte[8]) + mv.slice(oAt + 8, 183);
-            byte[] due2 = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(80, 112))) + mw.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + mw.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + mw.slice(138, 183))) + byte[]((held - amount - f) as byte[8]);
+            tr = tr + 2;
+            int ts = t0 + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))) + 1;
+            ts = int(byte[8](mv.slice(175 - 9 * (ri - 1), 183 - 9 * (ri - 1)))) * (3 - kind) + (ts + 1 - ts % 2) * (kind - 2);
+            int pay = amount + f * (kind - 2);
+            int fo = f * (3 - kind);
             int pl = 41;
-            if (amount == 0) { pl = 0; }
-            due2 = due2 + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1)));
+            if (pay == 0) { pl = 0; }
+            byte[] due2 = byte[](0x00) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(80, 112))) + mv.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + mv.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + mv.slice(138, 166) + byte[]((tr * (2 - ri) + ts * (ri - 1)) as byte[8]) + byte[](0x08) + byte[]((ts * (2 - ri) + tr * (ri - 1)) as byte[8]))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](pay as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](fo as byte[8])).slice(0, 41 * ((fo + fo) / (fo + 1)));
             if (blake2b(due2) != outs) { ok = 0; }
         }
 

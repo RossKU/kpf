@@ -18,6 +18,13 @@ as far as its margin goes), `p`'s due to its key from 0.1 KAS. Both behind: the 
 winner's reserve, holding `2L` (side B's note where A's gain is nothing or more). The twin of several legs reads a trace
 of n rows, its last row summing every leg; the liquidation fee is the rate of the greater notional of all of them.
 
+**A step instead (one leg; docs/DESIGN-LAYOUT-W3.md, 2, "As built, build STEP").** A liquidation of the one leg is WRONG
+where a step of it would bring the side to its floor: with `v` all the leg's units but one (`said`'s 108..116, B's,
+below nothing where A is long) and `w1` their notional at the row's price by the scale at 91..99, where `mine` less the
+liquidation rate of `w1` stands at or above `rate_up(w_s - w1, mmr + g) + e_s`. A scale of nothing or less is wrong. A
+statement that names no leg and says units at 108..116 is a step, which `KpfBiAnswerWithdrawBehind` answers: it is not
+answered here (`require`d). The twin of several legs is build STEP-LEGS's, unchanged.
+
 **The prices (even points).** `KpfBiAnswerPrice` of a position of 249 bytes, typed 249 and read only to hash it, the
 citation's address a constant (`CITE_SPK`). Row i's price is answered against leg i's committee and market: a position
 of several markets is answered by one committee note a market at one grid time. Twins: of several legs (the mark 34 in
@@ -29,7 +36,7 @@ whatever side the statement names (so B's key stating anyone's close of A is hel
 stater that is neither side's key is held to the citation's spread on both sides. Anyone's close is stated at the
 committee's own price of that time.
 
-**Sizes and stack.** `KpfBiAnswerCloseBehind` 2,871 bytes, 112 of 244; `KpfBiAnswerCloseLegsBehind` 2,961, 121;
+**Sizes and stack.** `KpfBiAnswerCloseBehind` 3,789 bytes (3,438 before build STEP), 121 of 244 (as before); `KpfBiAnswerCloseLegsBehind` 2,961, 121;
 `KpfBiAnswerPriceBehind` 1,703 (1,686 before rebuild C; 1,599 before E5), 113 (113; 111);
 `KpfBiAnswerPriceLegsBehind` 1,716 (1,699; 1,612), 115 (115; 113); `KpfBiAnswerPriceHoldingFeeBehind` 1,740 (1,723;
 1,636), 114 (114; 112).

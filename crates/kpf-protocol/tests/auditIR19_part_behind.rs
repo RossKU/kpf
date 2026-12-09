@@ -55,14 +55,16 @@ const DAY: i64 = 1_000 * FEE_TICK;
 const BUDGET: usize = 230;
 /// The four scripts' bytes after the corrections of review IR19, and the deepest stack each asked over this file's runs
 /// (P2's: 3,994, 3,139, 6,115 and 2,672 bytes; 118, 113, 185 and 153 items).
-// (Since build L, docs/DESIGN-LAYOUT-W3.md: 4,420, 3,159 and 6,517; they were 4,276, 3,281 and 6,163.)
-const STATE_LEN: usize = 4_420;
-const ANSWER_LEN: usize = 3_159;
+// (Since build L, docs/DESIGN-LAYOUT-W3.md: 4,420, 3,159 and 6,517; they were 4,276, 3,281 and 6,163; since build STEP, the step of a side in the position, 4,603 and 4,101, from 4,420 and 3,159.)
+const STATE_LEN: usize = 4_603;
+const ANSWER_LEN: usize = 4_101;
 const APPLY_LEN: usize = 6_517;
 const SETTLE_LEN: usize = 2_672;
-const STATE_STACK: usize = 120;
+// (123 since build STEP, docs/DESIGN-LAYOUT-W3.md: the step's times at once; it was 120.)
+const STATE_STACK: usize = 123;
 // (116 since build L, docs/DESIGN-LAYOUT-W3.md: the end takes the root and the fixed part of several legs; it was 114.)
-const ANSWER_STACK: usize = 116;
+// (117 since build STEP: the step's least and fee.)
+const ANSWER_STACK: usize = 117;
 // (193 since build L (docs/DESIGN-LAYOUT-W3.md: the kind as an argument, the cut read in the row's second chain, the give-back's time at either side; 185 before).)
 const APPLY_STACK: usize = 193;
 const SETTLE_STACK: usize = 153;

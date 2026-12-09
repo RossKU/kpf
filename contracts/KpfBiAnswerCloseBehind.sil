@@ -6,11 +6,14 @@ pragma silverscript ^0.1.0;
 // side's key below its maintenance less the tolerance, and it closes by its own
 // key at any time, for the liquidation fee below its maintenance and the
 // tolerance more, or by another key through its exit note above that line
-// alone (docs/DESIGN-EXIT-ONE.md, 2.3 and 2.6). A side behind closes by its own key at any time, and it is
-// never liquidated in the position. The one leg leaves at the price stated. The
+// alone (docs/DESIGN-EXIT-ONE.md, 2.3 and 2.6). A side behind closes by its
+// own key at any time, and it is never liquidated in the position. The one
+// leg leaves at the price stated. The
 // end writes one ledger note, the first output: the reserve of the side behind
 // that lost pays what it asks, and a side behind that won is paid what the
-// side in the position lost. The side in the position is paid at its key.
+// side in the position lost. The side in the position is paid at its key. A
+// liquidation is wrong where a step of the leg would bring the side to its
+// floor, and a step is not answered here (docs/DESIGN-LAYOUT-W3.md, 2).
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
@@ -200,8 +203,12 @@ contract KpfBiAnswerCloseBehind(int init_version) {
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
 
-        // The kind. It is 3, a liquidation, or 4, a close.
+        // The kind. It is 3, a liquidation, or 4, a close. A statement that
+        // names no leg and says units at 108..116 is a step
+        // (docs/DESIGN-LAYOUT-W3.md, 2), which KpfBiAnswerWithdrawBehind
+        // answers: it is not answered here, right or wrong.
         require(kind == 3 || kind == 4);
+        require(int(byte[8](said.slice(16, 24))) != 0 || int(byte[8](said.slice(108, 116))) == 0);
 
         // The trace. It is one row of 112 bytes, whose chain is the position's
         // one leg. Neither side's notional is below zero, the count is one leg,
@@ -284,6 +291,25 @@ contract KpfBiAnswerCloseBehind(int init_version) {
                 if (bs == 1) { ok = 0; }
                 if (mine >= lo) { ok = 0; }
                 fee = f0;
+                // A step instead. The liquidation is wrong where cutting all
+                // the leg's units but one, `w1` of notional at the price,
+                // leaves the side's due less the fee on `w1` at its floor on
+                // what stays: the maintenance and the tolerance of its
+                // notional less `w1`, with what it keeps whole. The leg's
+                // scale is at 91..99 and its units at 108..116, which the row
+                // answer holds to the leg.
+                int v = int(byte[8](said.slice(108, 116)));
+                if (v < 0) { v = 0 - v; }
+                v = v - 1;
+                int sc = int(byte[8](said.slice(91, 99)));
+                if (sc <= 0) { ok = 0; }
+                if (v > 0 && sc > 0) {
+                    int x = int(byte[8](row.slice(0, 8)));
+                    int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+                    int w1 = (v / sc) * x + (v % sc) * (x / sc) + ((v % sc) * (x % sc)) / sc;
+                    int w0 = ws - w1;
+                    if (mine - (w1 / BPS) * liq - ((w1 % BPS) * liq) / BPS >= (w0 / BPS) * (mmr + gt) + ((w0 % BPS) * (mmr + gt) + BPS - 1) / BPS + es) { ok = 0; }
+                }
             } else {
                 if (bs == 0) {
                     if (mine < line) {
@@ -306,8 +332,8 @@ contract KpfBiAnswerCloseBehind(int init_version) {
         // the rest at its key, where it is PAY_MIN or more, else the note
         // holds it too. `outs` is exactly these.
         //
-        // An exit's fee (docs/DESIGN-EXIT-ONE.md, "As built, the corrections
-        // of review IR14"). A close stated through the side's exit note has
+        // An exit's fee (docs/DESIGN-EXIT-ONE.md, "As built, the
+        // corrections"). A close stated through the side's exit note has
         // one entry more than its end, the last: the note's fee to the
         // stater, out of the side's own share. A side in the position pays it
         // of its due, which stays a payment. A side behind pays it of what

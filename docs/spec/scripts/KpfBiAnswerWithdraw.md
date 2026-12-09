@@ -3,7 +3,7 @@
 Design: `docs/DESIGN-BILATERAL-STEP2.md`, 2.2, 2.6 and 5, and its section 10, which holds; as built: its section 11.
 The family: `docs/spec/scripts/KpfStmtDisputePoint.md`. Of the build with the feature `bilateral` alone.
 
-The answer of the point 0 (the end) of a withdrawal (kind 2) on a bilateral position. `KpfStmtAnswerWithdraw`'s twin for a moving part
+The answer of the point 0 (the end) of a withdrawal (kind 2), or of a step (kind 3 with a cut, below), on a bilateral position. `KpfStmtAnswerWithdraw`'s twin for a moving part
 of 183 bytes, taken by its type, and shown the position as the statement binds it (the stater's side cooldown written).
 
 **Right** when the trace has a row, leaves no leg out, and its last row's chain is the position's legs'; neither
@@ -86,3 +86,25 @@ the last entry, where it is 0.1 KAS or more and the position keeps a note's leas
 cut's block from the margins after the row's gain, the position's least taken against the pot less the amount.
 
 **Sizes.** 3,094 bytes compiled (2,894 before). The most stack a run asked: 122 (121 before) of 244.
+
+## A step (docs/DESIGN-LAYOUT-W3.md, 2 and 2.3; "As built, build STEP")
+
+**The kind.** The entry takes `kind` after `moving` (as `KpfBiAnswerClose` does), 2 or 3, and hashes it into the change.
+Kind 3 is taken only where `said` names no leg and says units at 108..116: a step, a liquidation that cuts. A liquidation
+that cuts nothing ends the position and is `KpfBiAnswerClose`'s; it is `require`d away here.
+
+**Right** of a step where, beside what every end of this answer asks (a row a leg, the root, the count, the pot): the
+stater is the other side's key; the side is below its line on the whole at the prices stated (the liquidation's own
+test); the amount is the liquidation rate of the piece's notional `wu` (u units of leg k at row k's price by the scale
+said, rounded down), rounded down; at u the side's due less that fee stands at its floor on what stays,
+`rate_up(w_side - wu, mmr + g)` with what it keeps whole (as a liquidation counts it), and at u - 1 it does not, so that
+u is the least; neither counter margin counts; no margin falls below zero.
+
+**The outputs of a step**: the position with A's gain moved, the fee out of the side's margin, both counter margins and
+the stater's margin scaled to `(nt - wu) / nt` rounded up (its rest `f`, with no least of its own), the side's time
+raised (D) and the stater's `t0`, the max delay, a dispute period and one, made odd (the position's own max delay and
+period: a statement that stands again carries a max delay above its mark); then the fee and `f` in one entry to the
+stater where they make a payment, else both stay in the stater's margin and nothing is paid.
+
+**Sizes.** 3,872 bytes compiled (2,946 before build STEP). The deepest stack by the compiler's analysis: 124 (122 before)
+of 244.
