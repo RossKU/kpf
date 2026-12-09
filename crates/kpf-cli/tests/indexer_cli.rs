@@ -235,7 +235,7 @@ fn the_indexer_keeps_a_bilateral_registry_and_the_delegate_learns_from_it() {
     let cursor: Value = serde_json::from_str(&std::fs::read_to_string(format!("{d2}/cursor.json")).unwrap()).unwrap();
     assert_eq!(cursor["hash"], "c0", "it begins at the present");
     assert_eq!(files(&d2, "bilateral-anchor").len(), 4, "the four anchors");
-    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 65, "a copy of each of the 56 (55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026), two of KpfPriceCite, of KpfOrderMatchBehind and of KpfResTakeLeg (review IR10-1), four of KpfStmtDisputePoint and of KpfBiState (review IR3-4)");
+    assert_eq!(std::fs::read_dir(format!("{d2}/scripts")).unwrap().count(), 66, "a copy of each of the 57 (56 before the sort's out, 55 before build LEGS, 60 before one book a market, 59 before marks with both sides behind, 124 before 8 December 2026), two of KpfPriceCite, of KpfOrderMatchBehind and of KpfResTakeLeg (review IR10-1), four of KpfStmtDisputePoint and of KpfBiState (review IR3-4)");
     // The node after the chain, accepted in `c1`; a delegate of A, begun with no file, listening, with the Indexer on its
     // connection.
     let mut all = genesis_txs.clone();
@@ -683,6 +683,69 @@ fn the_indexer_rebuilds_births_of_matches_and_a_merge() {
     let mut want = vec![b1, b2];
     want.sort();
     assert_eq!(got, want, "P1's and P2's births rebuilt from their orders' seeds and landings");
+    drop(h);
+}
+
+/// The sort's out (docs/DESIGN-SORT-LIVE.md, "As built, S1"): K long 10 against X and short 20 against Y, then
+/// `position out` (K's key); the Indexer reads the chain and rebuilds R (X and Y) and Q' (K and Y) from the two
+/// positions the out spent, each the dry run's to its script, and puts P and Q in spent.
+#[test]
+fn the_indexer_rebuilds_an_out() {
+    let mut h = H::new("idx-out");
+    let (funder, k, x, y, m0) = (h.key("funder"), h.key("k"), h.key("x"), h.key("y"), h.key("member0"));
+    let genesis = h.p("committee.json");
+    let (cd, _) = h.build(&funder, &["committee", "create", "--daa", "30000", "--out", &genesis]);
+    let empty = h.obj(&cd, "committee", 30_000);
+    h.build(&funder, &["member", "join", "--committee", &empty, "--genesis", &genesis, "--member", "0", "--amount", "5000", "--owner", &m0]);
+    let market = h.market("1", FEED, &genesis, &[]);
+    let lib = h.lib(&funder, 4);
+    let script = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let (mut place, mut mat, out_s) = (script(&h, "KpfOrderPlace"), script(&h, "KpfOrderMatch"), script(&h, "KpfBiOut"));
+    let mut chain: Vec<Transaction> = vec![];
+    let mut positions = vec![];
+    for (k2, (long, short, units, margin)) in [(&k, &x, "10", "20"), (&y, &k, "20", "40")].into_iter().enumerate() {
+        let mut orders = vec![];
+        for (j, (who, way)) in [(long, "long"), (short, "short")].into_iter().enumerate() {
+            let (dd, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[2 * k2 + j], "--registry", &lib.registry, "--script", &place]);
+            chain.push(tx_in(&dd));
+            orders.push(h.obj(&dd, "bilateral-order", 31_000));
+            place = h.obj(&dd, "script-KpfOrderPlace", 31_000);
+        }
+        let (dd, _) = h.build(&funder, &["order", "match", "--long", &orders[0], "--short", &orders[1], "--script", &mat, "--price", "10", "--daa", "30500"]);
+        chain.push(tx_in(&dd));
+        positions.push(h.obj(&dd, "bilateral-position", 31_000));
+        mat = h.obj(&dd, "script-KpfOrderMatch", 31_000);
+    }
+    let (dd, out) = h.build(&k, &["position", "out", "--long", &positions[0], "--short", &positions[1], "--price", "10", "--script", &out_s]);
+    assert!(out.contains("the out: the middle") && out.contains("no node takes it before DAA 31600"), "{out}");
+    let out_tx = tx_in(&dd);
+    let made = files(&dd, "bilateral-position");
+    assert_eq!(made.len(), 2, "R and Q'");
+    // The Indexer: at the present, then the matches in one block and the out in a later one.
+    let mut all: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| {
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap();
+        (kpf_protocol::tx::tx_from_rpc_json(&v["transaction"]).unwrap(), 30_050)
+    }).collect();
+    let d = h.p("registry");
+    let sync = |d: &str| -> Vec<String> { ["registry", "sync", "--dir", d, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect() };
+    run_args(sync(&d), Rc::new(RefCell::new(Shared { daa: 30_900, end: 30_910, sink: "c0".into(), outputs: standing(&all), chain: BTreeMap::new(), blocks: BTreeMap::new() }))).unwrap();
+    all.extend(chain.iter().map(|t| (t.clone(), 31_000)));
+    all.push((out_tx.clone(), 31_700));
+    let mut blocks = BTreeMap::new();
+    block(&mut blocks, "c1", 31_000, &chain);
+    block(&mut blocks, "c2", 31_700, std::slice::from_ref(&out_tx));
+    let outs = [out_tx.clone()];
+    run_args(sync(&d), Rc::new(RefCell::new(Shared { daa: 31_710, end: 31_720, sink: "c2".into(), outputs: standing(&all), chain: [("c0".to_string(), answer(&[("c1", chain.as_slice()), ("c2", &outs)], &[]))].into_iter().collect(), blocks }))).unwrap();
+    let redeem = |f: &str| ObjFile::load(f).unwrap().redeem;
+    let rebuilt = files(&d, "bilateral-position");
+    assert_eq!(rebuilt.len(), 2, "R and Q' stand: {rebuilt:?}");
+    let mut got: Vec<_> = rebuilt.iter().map(|f| redeem(f)).collect();
+    got.sort();
+    let mut want: Vec<_> = made.iter().map(|f| redeem(f)).collect();
+    want.sort();
+    assert_eq!(got, want, "R and Q' rebuilt from the chain, each to its script");
+    let spent = files(&format!("{d}/spent"), "bilateral-position");
+    assert_eq!(spent.len(), 2, "P and Q, spent by the out");
     drop(h);
 }
 

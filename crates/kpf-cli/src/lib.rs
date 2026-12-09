@@ -20,6 +20,7 @@ pub mod node;
 pub mod report;
 pub mod tcmds;
 pub mod bilateral_cmds;
+pub(crate) mod sort_cmds;
 mod either_cmds;
 mod exit_cmds;
 pub mod bwatch;
@@ -239,7 +240,7 @@ pub const LEGACY_HELP: &str = include_str!("legacy_help.txt");
 pub const COMMANDS: &[&str] = &[
     "buy", "sell", "book", "show", "help",
     "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge",
-    "position exit",
+    "position exit", "position out",
     "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",
     "statement kill",
@@ -486,6 +487,9 @@ fn run_one(a: &Args) -> Result<(), String> {
         // from the file.)
         "position exit" => exit_cmds::exit_cmd(a),
         "position merge" => bilateral_cmds::merge_cmd(a),
+        // (The sort's out, docs/DESIGN-SORT-LIVE.md, "As built, S1": a middle of two positions of both margins in the
+        // position leaves, signed by its key at sending.)
+        "position out" => sort_cmds::out_cmd(a),
         "leg net" => bilateral_cmds::net_cmd(a),
 
         // Statements: the kind is read from the file.

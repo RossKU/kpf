@@ -261,10 +261,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    over the funder's positions in DIR: two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
-  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both]
+  executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both,sort]
                    --feed-log MARKET=FILE [...] [--bond-max KAS] [--coins N] [--margin-bps 16] [--reoffer] [--take-budget KAS]
                    [--signed-prices DIR] [--epoch-table FILE [...]] [--committee R.json] [--exit E.json] [--exit-bonds KAS]
-                   [--pay-bps 5]
+                   [--pay-bps 5] [--withdraw-first]
                    [--resume FILE] [--loop 2 | --listen [--resync-daa N]] [--rounds N] [--begin-from DIR]
                    [--scripts DIR] [--anchor FILE | --registry REGISTRY-tx.json] [--sync-dir DIR
                    --sync-registry REGISTRY-tx.json --lib GENESIS-tx.json [--from-now | --catch-up]]
@@ -311,7 +311,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    coins with --node, and from DIR's files, signed last and landed where it pays your side at least
                    its due at the feed's newest reading and --pay-bps of the notional more, 5 unless said; never where a
                    reserve would owe a gain at that reading; a partial whose coin a later one's carrier spent not
-                   signed); a side's time past what a statement of the present writes said as a LOCK every round;
+                   signed); the sort (job sort, off unless named: where a key of yours is long against one participant
+                   and short against another in DIR's positions of both margins in the position, one out a round,
+                   `position out` at the market's newest grid reading where both of your lines stand above their
+                   lines there, signed to send at once; with --withdraw-first each such position you never stated
+                   on withdrawn to its floor first where that frees 0.1 KAS or more); a side's time past what a statement of the present writes said as a LOCK every round;
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
@@ -372,6 +376,15 @@ of both forms read the form from the file; these are the bilateral form's flags
                    margins and counter margins summed, no price; nobody signs where neither side ever stated on them;
                    where one did, the other side's key alone (--alone: yours, your own side cooldown nothing or
                    even) or both keys (--both). Unless both sign, two max delays after each position landed
+  position out     --long FILE --short FILE --price KAS [--script FILE]   your key in the middle of two positions
+                   of both margins in the position, one leg each, of one market and terms: long against one
+                   participant in --long, short against another in --short; the two face each other after it
+                   (KpfBiOut: docs/DESIGN-SORT-LIVE.md, its As built of S1). The smaller is re-paired whole; what stays of
+                   the larger stays yours with its counterparty. No price is read: each counterparty's new one holds
+                   at least what you held against it (the pot rule), and each position rested a minute. Refused where
+                   your line in either stands below its maintenance less the tolerance at --price. Funded and signed
+                   by your key over the whole: a signed out is an option on your limit until it lands, so it is
+                   signed to send (--submit)
   leg net          --position FILE [--legs I,J] [--alone | --both [--partial FILE]] [--price KAS | --feed-log FILE]
                    [--withdraw-surplus [--t0 DAA] [--withdraw-script FILE] [--force]]   anyone: two legs of one market
                    netted (the counter margins scaled down by what cancels) or combined; two that cancel whole end the
@@ -429,7 +442,7 @@ pub(crate) const TOOL_MIN: i64 = 500_000_000;
 
 /// The options of a command, and its network: testnet-10 alone where a node is named or a transaction sent (the
 /// paper's section 11). No file is written partly signed but a hand-over's: both keys are given here.
-fn opts(a: &Args, extra: &[&str]) -> R<Network> {
+pub(crate) fn opts(a: &Args, extra: &[&str]) -> R<Network> {
     opts_with(a, extra, false)
 }
 
@@ -512,7 +525,7 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 56 scripts (55 before build LEGS; one book a market, docs/DESIGN-ONE-BOOK.md; of a library written before it, 60 or 59; of one written before 8 December 2026, the 124 with the
+/// 57 scripts (56 before the sort's out, 55 before build LEGS; one book a market, docs/DESIGN-ONE-BOOK.md; of a library written before it, 60 or 59; of one written before 8 December 2026, the 124 with the
 /// 171-byte family's fifty-seven, or the 89, 92, 93, 94, 113, 119, 121 or 122 of one written before the twins of a holding fee
 /// or the scripts of a reserve on either side) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
@@ -814,7 +827,7 @@ pub(crate) fn sent_files(a: &Args, title: &str, sg: &OSigned, net: Network, node
     r.map(|_| paths)
 }
 
-/// `library create --form bilateral`: a library of the live forms' 56 scripts, then a registry of `--anchors` under it,
+/// `library create --form bilateral`: a library of the live forms' 57 scripts, then a registry of `--anchors` under it,
 /// paid by the genesis' change. With `--lib GENESIS-tx.json`: a registry of that library alone.
 pub fn lib_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["anchors", "carrier", "lib", "lib-unchecked", "no-copies"])?;
@@ -836,12 +849,12 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind and KpfResTakeLeg (review IR10-1; `library copy` writes more): the twenty-eight of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark and the companion of a mark with both sides behind; docs/DESIGN-LAYOUT-W3.md, the apply of a mark of several legs), the ten shared scripts they use (nothing of the 171-byte family: docs/DESIGN-RESERVE-SOUND.md, \"As built, the live library without the 171 family\"), the fourteen (KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, one book a market: docs/DESIGN-ONE-BOOK.md; KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind and KpfResTakeLeg (review IR10-1; `library copy` writes more): the twenty-eight of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark and the companion of a mark with both sides behind; docs/DESIGN-LAYOUT-W3.md, the apply of a mark of several legs), the ten shared scripts they use (nothing of the 171-byte family: docs/DESIGN-RESERVE-SOUND.md, \"As built, the live library without the 171 family\"), the fourteen (KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, one book a market: docs/DESIGN-ONE-BOOK.md; KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), and the sort's out (KpfBiOut, docs/DESIGN-SORT-LIVE.md); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
         // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more. The
         // three `library copy` transactions are run here after the registry, unless --no-copies.)
         if a.has("no-copies") {
             println!("NEXT, THE EXIT'S COPIES (--no-copies: by your hand): the genesis holds one copy each of {}; every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy. Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
-            for name in tb::EXIT_COPIES {
+            for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
                 println!("  kpf library copy --lib GENESIS-tx.json --copy {name} --count 3 --funder KEY --node URL --submit");
             }
             println!("(three more of each; `library status` says how many stand, and the loop's job exits alarms while fewer than four do)");
@@ -875,8 +888,8 @@ fn exit_copies(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], genesis: &T
     let spk = kpf_protocol::tx::p2pk_spk(&fk);
     let change_of = |tx: &Transaction| -> Vec<KeyUtxo> { tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: tx.id(), index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect() };
     let mut funds = change_of(&registry.tx);
-    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy, so four of each stand at once", tb::EXIT_COPIES.join(", "));
-    for name in tb::EXIT_COPIES {
+    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy, so four of each stand at once; and three more of the sort's out, {}, whose every copy a signed out spends (docs/DESIGN-SORT-LIVE.md 12.7)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
+    for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
         if funds.is_empty() {
             return Err(format!("the copies of {name} were not written: the funder has no coin left (`library copy --lib GENESIS-tx.json --copy {name} --count 3` writes them)"));
         }
@@ -890,7 +903,7 @@ fn exit_copies(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], genesis: &T
         copier = OLive { s: "KpfLibCopy", value: sg.tx.outputs[0].value, id: sg.tx.outputs[0].covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: 0 };
         funds = change_of(&sg.tx);
     }
-    println!("four copies each of {} stand once these are in a block (`library status` says how many do)", tb::EXIT_COPIES.join(", "));
+    println!("four copies each of {} and {} stand once these are in a block (`library status` says how many do)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
     Ok(())
 }
 
@@ -986,7 +999,7 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
         } else if of.len() == 1 && tb::RACE_COPIES.contains(&name) {
             one.push(name);
         }
-        if of.len() < 4 && tb::EXIT_COPIES.contains(&name) {
+        if of.len() < 4 && (tb::EXIT_COPIES.contains(&name) || tb::SORT_COPIES.contains(&name)) {
             short.push(format!("{name} ({})", of.len()));
         }
     }
@@ -2751,7 +2764,7 @@ pub fn cosign_cmd(a: &Args) -> R<()> {
 /// is disputed and right is answered (the end or a row; a price asks `statement answer --price-note`); a statement nobody
 /// disputed is applied once it stood its dispute period. The present is `--daa NOW` or the node's.
 pub fn run_cmd(a: &Args) -> R<()> {
-    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps"])?;
+    let net = opts(a, &["position", "statement", "price", "t0", "jobs", "script", "force", "dir", "keys", "merge-script", "net-script", "net-fee-script", "withdraw-surplus", "withdraw-script", "watch-for", "bond-max", "coins", "margin-bps", "reoffer", "resume", "loop", "rounds", "begin-from", "scripts", "registry", "registry-unchecked", "anchor", "listen", "resync-daa", "sync-dir", "sync-registry", "lib", "lib-unchecked", "from-now", "catch-up", "signed-prices", "epoch-table", "take-budget", "committee", "exit", "exit-bonds", "pay-bps", "withdraw-first"])?;
     let mut node = connect(a)?;
     // (The watch's loop, docs/DESIGN-STEP3-OFFERED.md 3; the one pass of `--jobs merge,net` of step 2 as it was.)
     if a.has("dir") && crate::bwatch::is_loop(a) {

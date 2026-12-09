@@ -107,7 +107,7 @@ const WALKED_FIRST: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLe
 pub(crate) const WALK_UNREAD_MAX: usize = 32;
 
 /// The jobs of the loop, and which a delegate may not have.
-const JOBS: [&str; 10] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both"];
+const JOBS: [&str; 11] = ["keep", "watch", "liquidate", "merge", "net", "offers", "take", "exits", "settle", "close-both", "sort"];
 
 /// Whether `executor run --dir` is the loop (and not the one pass of `--jobs merge,net` of step 2).
 pub fn is_loop(a: &Args) -> bool {
@@ -382,10 +382,10 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
-        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take", "settle", "close-both"].contains(j)) {
-            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off, takes a reserve's order, marks or signs a close by both (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16), so --jobs {j} is not its"));
+        if let Some(j) = jobs.iter().find(|j| ["liquidate", "offers", "take", "settle", "close-both", "sort"].contains(j)) {
+            return Err(format!("REFUSED: a delegate (--watch-for) holds no key of the participant's: it never liquidates, offers, sets off, takes a reserve's order, marks, signs a close by both or takes its participant out of the middle (docs/DESIGN-STEP3-OFFERED.md 3.4, review T33's Q16; docs/DESIGN-SORT-LIVE.md 12.4), so --jobs {j} is not its"));
         }
-        if a.has("reoffer") || a.has("withdraw-surplus") {
+        if a.has("reoffer") || a.has("withdraw-surplus") || a.has("withdraw-first") {
             return Err("REFUSED: a delegate (--watch-for) holds no key of the participant's: --reoffer and a withdrawal of the surplus are the participant's own loop's (--keys)".into());
         }
     }
@@ -2367,6 +2367,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             alarms.push(format!("the merge or net was not sent: {x}"));
         }
     }
+    // ---- 7b: the sort's out of the participant's own keys (docs/DESIGN-SORT-LIVE.md, 4.2 and "As built, S1").
+    if w.jobs.contains(&"sort") {
+        if let Err(x) = sort(w, &all, now) {
+            alarms.push(format!("the sort's out or its withdrawal first was not sent: {x}"));
+        }
+    }
     // ---- 8: offers (the participant's own loop).
     if w.jobs.contains(&"offers") {
         if let Err(x) = offers(w, node, &all, now) {
@@ -2963,6 +2969,86 @@ fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R
     crate::bilateral_cmds::state_cmd(&b, KIND_POSITION_LIQUIDATE)
 }
 
+
+/// Duty 7b, the sort (docs/DESIGN-SORT-LIVE.md, 4.2, 12.4 and "As built, S1"), the participant's own loop: where a key of
+/// its own is in the middle of two positions of both margins in the position in DIR (one leg each, one market and terms,
+/// long against one participant and short against another), the out of the pair 4.2 takes first (equal units, then the
+/// largest; pairs that have not rested a minute left), at its market's newest reading of the grid no older than the max
+/// delay, where both of the key's lines stand above their lines there (IR18-8); signed by its key to send it at once
+/// (`position out`, IR18-3), one out a round. With `--withdraw-first`, before its outs, each position of the key's
+/// middles it never stated on (its time even: a statement makes it odd for good) is withdrawn to its floor at that
+/// reading where that frees 0.1 KAS or more (`position withdraw`), all of them at one grid time; the outs follow once
+/// they are applied and have rested.
+fn sort(w: &Watch, all: &[Entry], now: i64) -> R<()> {
+    let positions: Vec<(&Entry, OLive<Bilateral>)> = all.iter().filter_map(|en| match &en.l.obj { BilateralObj::Position(x) if x.legs.len() == 1 && !x.flagged() => Some((en, live(&en.l, x.clone()))), _ => None }).collect();
+    let lives: Vec<OLive<Bilateral>> = positions.iter().map(|(_, l)| l.clone()).collect();
+    let script = |name: &str| w.a.get("scripts").and_then(|d| std::fs::read_dir(d).ok()).and_then(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&format!("script-{name}.json"))).max());
+    let base = || w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
+    for k in w.me.iter().filter(|k| w.keys.has(k)) {
+        if w.a.has("withdraw-first") {
+            let middle: Vec<usize> = (0..lives.len()).filter(|i| lives.iter().enumerate().any(|(j, y)| *i != j && (kpf_protocol::sort::middle_of(&lives[*i].s, &y.s).is_some_and(|m| m.k == *k) || kpf_protocol::sort::middle_of(&y.s, &lives[*i].s).is_some_and(|m| m.k == *k)))).collect();
+            let mut stated = 0;
+            for i in middle {
+                let x = &lives[i].s;
+                let side = if x.a_key == *k { SIDE_A } else { SIDE_B };
+                let mine = x.time_of(side).unwrap_or(0);
+                if mine % 2 != 0 {
+                    continue;
+                }
+                let Some((t0, p, log)) = newest(w, &x.legs[0].market) else { continue };
+                if now - t0 > x.t.late_daa || t0 < mine || x.take_max_at(side, &[p], t0) < kpf_protocol::bilateral::PAY_MIN {
+                    continue;
+                }
+                println!("sort: the middle withdraws {} first, side {}, at {} KAS (grid time {t0}): the outs follow once it is applied", positions[i].0.path, side_word(side), fmt_kas(p as i128));
+                let mut b = base();
+                b.command = "position withdraw".into();
+                b.set("position", &positions[i].0.path);
+                b.set("side", if side == SIDE_A { "a" } else { "b" });
+                b.set("feed-log", &log);
+                b.set("price", &format!("{p}s"));
+                b.set("t0", &t0.to_string());
+                b.set("no-wait", "");
+                if let Some(s) = script("KpfBiState") {
+                    b.set("script", &s);
+                }
+                crate::reserve_cmds::picks_anew();
+                crate::bilateral_cmds::state_cmd(&b, KIND_POSITION_WITHDRAW)?;
+                stated += 1;
+            }
+            if stated > 0 {
+                return Ok(());
+            }
+        }
+        for (i, j, _, o) in kpf_protocol::sort::outs_of(&lives, k, now) {
+            let (p, q) = (&lives[i].s, &lives[j].s);
+            let Some((t0, x, _)) = newest(w, &p.legs[0].market) else {
+                println!("sort: no reading of the market of {}: no out", positions[i].0.path);
+                continue;
+            };
+            if now - t0 > p.t.late_daa {
+                continue;
+            }
+            if let Some((which, due, line)) = kpf_protocol::sort::k_below_line(p, q, x) {
+                println!("sort: no out of {} and {}: the middle's line in {which} stands below its line at {} KAS (due {} KAS, line {} KAS), its counterparty's to liquidate (IR18-8)", positions[i].0.path, positions[j].0.path, fmt_kas(x as i128), fmt_kas(due as i128), fmt_kas(line as i128));
+                continue;
+            }
+            let (long, short) = if o.middle.long_in_p { (i, j) } else { (j, i) };
+            println!("sort: the out of {} and {} at {} KAS (grid time {t0}), signed to send it at once", positions[long].0.path, positions[short].0.path, fmt_kas(x as i128));
+            let mut b = base();
+            b.command = "position out".into();
+            b.set("long", &positions[long].0.path);
+            b.set("short", &positions[short].0.path);
+            b.set("price", &format!("{x}s"));
+            b.set("no-wait", "");
+            if let Some(s) = script("KpfBiOut") {
+                b.set("script", &s);
+            }
+            crate::reserve_cmds::picks_anew();
+            return crate::sort_cmds::out_cmd(&b);
+        }
+    }
+    Ok(())
+}
 
 /// Duty 8: the participant's own notes cancelled at their expiry and where of no position; with `--reoffer` a note a
 /// re-strike set aside is placed again at its price, the old one cancelled first (review T34-2).
@@ -3738,6 +3824,27 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
                             for by in [kpf_protocol::bilateral::By::Nobody, kpf_protocol::bilateral::By::A, kpf_protocol::bilateral::By::B, kpf_protocol::bilateral::By::Both] {
                                 if let Ok(m) = Bilateral::merge(&s1, &s2, i64::MAX, by) {
                                     cands.push(BilateralObj::Position(m));
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // (The sort's out, docs/DESIGN-SORT-LIVE.md, "As built, S1": R and Q' rebuilt from the two positions it spent, the
+            // one re-paired whole either; Y's margin in R read from what R holds, the middle's top-up in it.)
+            "KpfBiOut" => {
+                for o in others {
+                    if let BilateralObj::Position(y) = &o.obj {
+                        for (p1, p2) in [((x, l), (y, *o)), ((y, *o), (x, l))] {
+                            let s1 = kpf_protocol::bilateral::Shown { x: p1.0, held: p1.1.f.amount as i64, landed: p1.1.f.daa.unwrap_or(0) as i64 };
+                            let s2 = kpf_protocol::bilateral::Shown { x: p2.0, held: p2.1.f.amount as i64, landed: p2.1.f.daa.unwrap_or(0) as i64 };
+                            if let Ok(w0) = kpf_protocol::sort::out_written(&s1, &s2, 0) {
+                                let top = under.first().map(|i| held(*i) - w0.r_value).unwrap_or(0).max(0);
+                                if let Ok(w) = kpf_protocol::sort::out_written(&s1, &s2, top) {
+                                    cands.push(BilateralObj::Position(w.r));
+                                    if let Some(r) = w.rest {
+                                        cands.push(BilateralObj::Position(r));
+                                    }
                                 }
                             }
                         }
