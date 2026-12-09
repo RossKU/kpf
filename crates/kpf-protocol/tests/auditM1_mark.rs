@@ -831,7 +831,7 @@ fn the_floor_is_never_touched_at_random() {
 /// the mark's raise of the other side's time, D), KpfBiAnswerWithdrawBehind 2,504 to 2,589 (the raise).
 #[test]
 fn sizes_and_stacks() {
-    for (name, len) in [("KpfBiStateBehind", 4_276), ("KpfBiAnswerWithdrawBehind", 3_281), ("KpfBiApplyWithdrawBehind", 6_163)] {
+    for (name, len) in [("KpfBiStateBehind", 4_375), ("KpfBiAnswerWithdrawBehind", 3_227), ("KpfBiApplyWithdrawBehind", 6_678)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");

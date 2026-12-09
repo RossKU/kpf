@@ -444,8 +444,9 @@ fn t29_unwatched_false_statements() {
     let sg = settle(&st, &ftk, 420);
     let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, ftk.amount, &ftk.rows).expect("taken");
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()), "this position and nothing else");
-    // (B's time raised by A's applied withdrawal: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
-    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.birth), (10 * KAS, x.a_key, x.b_key, raised_time(x.b_cooldown, T0), x.a_counter_margin, x.b_counter_margin, x.birth));
+    // (B's time as it was after A's applied withdrawal: EXIT-ONE's (D), which raised it, retired by the statement layout,
+    // docs/DESIGN-LAYOUT-W3.md 4.1.)
+    assert_eq!((after.b_margin, after.a_key, after.b_key, after.b_cooldown, after.a_counter_margin, after.b_counter_margin, after.birth), (10 * KAS, x.a_key, x.b_key, x.b_cooldown, x.a_counter_margin, x.b_counter_margin, x.birth));
     assert_eq!(paid_to(&sg, &x.a_key) - st.bond, ftk.amount, "10 KAS of B's moved to A by the price, and taken out");
     // Kind 4 by A, kind 3 by B (on A, who stands well above its maintenance).
     let (st, tk) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, p, 0, &[(x.a_key, held)], T0, held, x.a_key);

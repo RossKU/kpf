@@ -95,16 +95,18 @@ fn a_part_by_position_withdraw_and_position_exit() {
     let x = position_of(&pos);
     assert_eq!((x.a_counter_margin, x.b_counter_margin), (5 * KAS as i64, 5 * KAS as i64));
     let (d, out) = h.build(&a, &["position", "withdraw", "--position", &pos, "--side", "a", "--cut", "4", "--price", "10.2", "--t0", "31000", "--force", "--script", &st]);
-    assert!(out.contains("A PART") && out.contains("cuts the leg by 4 of its 10 units at 10.2 KAS; 6 units stay"), "{out}");
+    assert!(out.contains("A PART") && out.contains("cuts leg 1 by 4 of its 10 units at 10.2 KAS; 6 units stay"), "{out}");
     assert!(out.contains("side A takes out 18.634 KAS (the most with this cut: 18.634 KAS); its floor on what stays: 3.366 KAS"), "{out}");
     assert!(out.contains("A's ask (B keeps) 5 to 3 KAS, B's ask (A keeps) 5 to 3 KAS"), "{out}");
-    assert!(out.contains("TICKETS: a part ends both sides' exit tickets") && out.contains("your own operation takes priority over your ticket") && out.contains("side B's when it is applied (its time is raised"), "{out}");
+    // (The statement layout retired EXIT-ONE's (D): side B's ticket stands through A's part, docs/DESIGN-LAYOUT-W3.md 4.1.)
+    assert!(out.contains("TICKETS: a part of side A ends side A's own exit ticket") && out.contains("your own operation takes priority over your ticket") && out.contains("Side B's ticket stands") && out.contains("a level of side B's that keeps more units"), "{out}");
     assert!(out.contains("a part: the leg is cut by 4 of its 10 units, 6 stay"), "{out}");
     // Review IR16-4: the stater's own offer ends when the part is stated, the other side's when it is applied.
     assert!(out.contains("a standing offer of side A ends as its ticket does, when it is stated") && out.contains("one of side B when it is applied"), "{out}");
     // Review IR19-2: B's margin scales with the leg, the rest paid to B; A's false close then stakes against what stays.
     assert!(out.contains("THE OTHER SIDE'S MARGIN (review IR19-2): side B's margin scales with the leg as the counter margins do: 10.8 KAS stay and 7.2 KAS are paid to its key when the part is applied") && out.contains("so a false close of side A's stakes 0.6732 KAS against what stays, as before the part; side B states nothing for it"), "{out}");
-    assert!(out.contains("THE LEAST A PART CUTS (review IR19-3): the tolerance's share of the leg (0.05 units) and a piece worth 0.2 KAS at the price"), "{out}");
+    // (Of the notional since the statement layout, docs/DESIGN-LAYOUT-W3.md 3.1.)
+    assert!(out.contains("THE LEAST A PART CUTS (review IR19-3): a piece worth the tolerance's share of the position's notional and 0.2 KAS at the price (this one: 40.8 KAS)"), "{out}");
     let s1 = h.obj(&d, "bilateral-statement", 31_010);
     // The one exit: the same part.
     let (d, out) = h.build(&a, &["position", "exit", "--position", &pos, "--side", "a", "--units", "4", "--price", "10.2", "--t0", "31000", "--force", "--script", &st]);
@@ -124,13 +126,14 @@ fn a_part_by_position_withdraw_and_position_exit() {
     assert_eq!((after.legs[0].size, after.legs[0].entry), (6 * UNIT, 1_020_000_000));
     assert_eq!((after.a_margin, after.b_margin), (22 * KAS as i64 - 1_863_400_000, 1_080_000_000));
     assert_eq!((after.a_counter_margin, after.b_counter_margin), (3 * KAS as i64, 3 * KAS as i64));
-    // B's ticket on the position is dead on what the part writes: B's time raised and the fixed part changed.
+    // B's ticket on the position stands through A's part (docs/DESIGN-LAYOUT-W3.md, 4.2: it binds B's time, the birth
+    // and the leg's identity, none of which A's part writes); A's own ends, its part writing A's time.
     let hu_b = kpf_protocol::exit::hu_183(&x, 2).unwrap();
-    assert_ne!(hu_b, kpf_protocol::exit::hu_183(&after, 2).unwrap(), "B's ticket binds the position before the part");
-    let n = ExitNote { hu: hu_b, key: x.b_key, side: 2, lo: 0, hi: 1_100_000_000, after: 0, expiry: 0, fee: 20_000_000 };
-    assert!(n.of_183(&x) && !n.of_183(&after), "B's ticket ends with A's part");
-    let n = ExitNote { hu: kpf_protocol::exit::hu_183(&x, 1).unwrap(), key: x.a_key, side: 1, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee: 20_000_000 };
-    assert!(n.of_183(&x) && !n.of_183(&after), "and A's own");
+    assert_eq!(hu_b, kpf_protocol::exit::hu_183(&after, 2).unwrap(), "B's ticket binds nothing A's part changes");
+    let n = ExitNote { hu: hu_b, key: x.b_key, side: 2, lo: 0, hi: 1_100_000_000, after: 0, expiry: 0, fee: 20_000_000, k: 1, keep_lo: 0, keep_hi: 0 };
+    assert!(n.of_183(&x) && n.of_183(&after), "B's ticket stands after A's part");
+    let n = ExitNote { hu: kpf_protocol::exit::hu_183(&x, 1).unwrap(), key: x.a_key, side: 1, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee: 20_000_000, k: 1, keep_lo: 0, keep_hi: 0 };
+    assert!(n.of_183(&x) && !n.of_183(&after), "A's own ends: the part writes A's time");
     // The part with nothing out, applied: the margins settled at 10.2, nothing paid to A; B paid its margin on the cut
     // units, 7.2 KAS, and goes on with 10.8 (review IR19-2).
     let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &s0, "--script", &h.obj(&lib.dir, "script-KpfStmtApply", 30_050)]);

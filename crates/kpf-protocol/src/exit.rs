@@ -6,7 +6,7 @@
 //!
 //! | Field | In an exit note |
 //! |---|---|
-//! | `h` | `hu`, the user's side: `blake2b(push(fixed) + i9(T))`, and on the 249 form `+ push(sid)` (2.2) |
+//! | `h` | the ticket (docs/DESIGN-LAYOUT-W3.md, 4.2): `blake2b(terms(90) + i9(T) [+ push(sid)] + birth(9) + legK[0..84] + legK[93..102] + keepLo + keepHi)` |
 //! | `key`, `side` | the user's key and side |
 //! | `base`, `price` | `lo` and `hi`: anyone may close the side at a stated price at or below `lo (1 - g/2)`, or at or above `hi (1 + g/2)`; 0 for none |
 //! | `gift` | the fee F, paid to whoever executes it, out of the side's own share, when the close is applied |
@@ -14,9 +14,13 @@
 //! | `expiry` | 0: refunded by anyone only after ninety idle days, and the tool renews it before |
 //! | its coins | the user's own: written again by an execution, back to the user at a cancel or a `replace` (1 KAS by default, so that its storage mass is 40,000 grams) |
 //!
-//! `T` is the user's own side time (166 of A, 175 of B), `fixed` the position's fixed part and `sid` the reserve behind
-//! the user's side or 32 zero bytes. Nothing of the counterparty is bound: its key, time, margin and reserve, the position
-//! cooldown and both margins move freely under a live ticket.
+//! `T` is the user's own side time (166 of A, 175 of B), `terms` the position's ten terms, `sid` the reserve behind the
+//! user's side or 32 zero bytes, `birth` the user's side's own birth with its push (`moving[138..147]` of A,
+//! `moving[147..156]` of B: docs/DESIGN-LAYOUT-W3.md, 5, one birth a side), and leg k's
+//! identity its market, committee, scale, limit and direction. Nothing of the counterparty is bound, nor any unit, entry,
+//! margin or root: the ticket outlives a part another key executes (docs/DESIGN-LAYOUT-W3.md, 4.1, the second writing).
+//! Each level says the units of leg k it keeps: nothing is the whole (a close, kind 4), else a part (kind 2) leaving that
+//! many.
 //!
 //! As corrected after review IR14 (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review IR14"): an execution
 //! spends the note and writes it again as it was, and the fee is the note's `gift`, paid out of the side's own share
@@ -82,17 +86,46 @@ fn no<T>(why: impl Into<String>) -> Result<T> {
     Err(Error::Invalid(why.into()))
 }
 
-/// The user's side of a position of 183 bytes (2.2): `blake2b(push(fixed) + i9(T))`, `T` the side's own time.
-pub fn hu_183(x: &Bilateral, side: i64) -> Result<[u8; 32]> {
-    let t = x.time_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
-    Ok(blake2b(&[p33(&x.fixed_hash()), i9(t)].concat()))
+/// Leg k's identity as a ticket binds it (docs/DESIGN-LAYOUT-W3.md, 4.2): its 111 bytes' 0..84 (market, committee, scale and
+/// limit, with their pushes) and 93..102 (its direction, with its push). `None` where the position has no leg k.
+pub fn leg_identity(x: &Bilateral, k: i64) -> Option<Vec<u8>> {
+    let l = x.legs.get((k as usize).wrapping_sub(1))?;
+    let b = crate::thin::leg_bytes(l);
+    Some([&b[..84], &b[93..102]].concat())
 }
 
-/// The user's side of a position of 249 bytes (2.2): `blake2b(push(fixed) + i9(T) + push(sid))`, `sid` the reserve
-/// behind the side or 32 zero bytes.
-pub fn hu_249(e: &Either, side: i64) -> Result<[u8; 32]> {
+/// The side's own birth with its push, the 9 bytes a ticket of `side` binds: `moving[138..147]` of A, `moving[147..156]`
+/// of B (docs/DESIGN-LAYOUT-W3.md, 5: one birth a side). Before build BIRTH they hold the prices promised, read as bytes.
+pub fn side_birth(moving: &[u8], side: i64) -> Vec<u8> {
+    let at = 129 + 9 * side as usize;
+    moving[at..at + 9].to_vec()
+}
+
+/// The ticket's `h` on a position of 183 bytes (docs/DESIGN-LAYOUT-W3.md, 4.2): `blake2b(terms + i9(T) + the side's own
+/// birth + leg k's identity + keepLo + keepHi)`, `T` the side's own time; 217 bytes hashed. k picks the leg whose
+/// identity is bound and is not bound itself: the ticket follows its leg to whatever place a merge or a net gives it.
+pub fn ticket_h_183(x: &Bilateral, side: i64, k: i64, keep_lo: i64, keep_hi: i64) -> Result<[u8; 32]> {
+    let t = x.time_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
+    let id = leg_identity(x, k).ok_or_else(|| Error::Invalid("the ticket names no leg of the position".into()))?;
+    Ok(blake2b(&[x.terms(), i9(t), side_birth(&x.moving(), side), id, sm8(keep_lo).to_vec(), sm8(keep_hi).to_vec()].concat()))
+}
+
+/// The ticket's `h` on a position of 249 bytes: as `ticket_h_183` with `push(sid)` after the side's time, `sid` the
+/// reserve behind the side or 32 zero bytes; 250 bytes hashed.
+pub fn ticket_h_249(e: &Either, side: i64, k: i64, keep_lo: i64, keep_hi: i64) -> Result<[u8; 32]> {
     let t = e.x.time_of(side).ok_or_else(|| Error::Invalid("a side is 1 (A) or 2 (B)".into()))?;
-    Ok(blake2b(&[p33(&e.fixed()), i9(t), p33(&e.sid_of(side))].concat()))
+    let id = leg_identity(&e.x, k).ok_or_else(|| Error::Invalid("the ticket names no leg of the position".into()))?;
+    Ok(blake2b(&[e.x.terms(), i9(t), p33(&e.sid_of(side)), side_birth(&e.x.moving(), side), id, sm8(keep_lo).to_vec(), sm8(keep_hi).to_vec()].concat()))
+}
+
+/// The `h` of a ticket of the whole on the first leg (k 1, both keeps nothing) of a position of 183 bytes.
+pub fn hu_183(x: &Bilateral, side: i64) -> Result<[u8; 32]> {
+    ticket_h_183(x, side, 1, 0, 0)
+}
+
+/// The `h` of a ticket of the whole on the first leg of a position of 249 bytes.
+pub fn hu_249(e: &Either, side: i64) -> Result<[u8; 32]> {
+    ticket_h_249(e, side, 1, 0, 0)
 }
 
 /// The exit note of a position side (2.1): the user's levels, its open time and its expiry.
@@ -112,9 +145,15 @@ pub struct ExitNote {
     pub after: i64,
     /// From this DAA anyone refunds the note; 0 for none (the tool's: it renews before ninety idle days).
     pub expiry: i64,
-    /// The fee, the note's `gift`: paid to whoever executes it, out of the side's own share, when the close is
-    /// applied; never on another end. A payment: `PAY_MIN` or more.
+    /// The fee, the note's `gift`: paid to whoever executes it, out of the side's own share, when the close or the part
+    /// is applied; never on another end. A payment: `PAY_MIN` or more.
     pub fee: i64,
+    /// The leg the ticket names, 1 to the legs: its trigger reads row k's price, and its part cuts leg k.
+    pub k: i64,
+    /// The units of leg k the low level keeps when it fires (nothing: the whole, a close).
+    pub keep_lo: i64,
+    /// The units of leg k the high level keeps.
+    pub keep_hi: i64,
 }
 
 impl ExitNote {
@@ -130,43 +169,108 @@ impl ExitNote {
             return None;
         }
         let after = i64::from_le_bytes(o.to[24..].try_into().ok()?);
-        Some(ExitNote { hu: o.h, key: o.key, side: o.side, lo: o.base, hi: o.price, after, expiry: o.expiry, fee: o.gift })
+        Some(ExitNote { hu: o.h, key: o.key, side: o.side, lo: o.base, hi: o.price, after, expiry: o.expiry, fee: o.gift, k: 1, keep_lo: 0, keep_hi: 0 })
     }
 
     pub fn hash(&self) -> [u8; 32] {
         self.offer().hash()
     }
 
-    /// The 40 bytes the state scripts are shown beside the note (`xn`): `lo`, `hi`, `after`, `expiry` and the fee,
-    /// 8 each.
-    pub fn xn(&self) -> [u8; 40] {
-        let mut b = [0u8; 40];
-        b[..8].copy_from_slice(&sm8(self.lo));
-        b[8..16].copy_from_slice(&sm8(self.hi));
-        b[16..24].copy_from_slice(&sm8(self.after));
-        b[24..32].copy_from_slice(&sm8(self.expiry));
-        b[32..].copy_from_slice(&sm8(self.fee));
+    /// The 64 bytes of numbers the state scripts are shown beside the note (`xn`'s first 64): `lo`, `hi`, `after`,
+    /// `expiry`, the fee, `k`, `keep_lo` and `keep_hi`, 8 each.
+    pub fn xn(&self) -> [u8; 64] {
+        let mut b = [0u8; 64];
+        for (i, v) in [self.lo, self.hi, self.after, self.expiry, self.fee, self.k, self.keep_lo, self.keep_hi].iter().enumerate() {
+            b[8 * i..8 * i + 8].copy_from_slice(&sm8(*v));
+        }
         b
     }
 
-    /// The note an exit's statement showed (`xn`, 40 bytes) of the side `side` of a position whose side bytes are `hu`
-    /// and key `key`: the note the execution wrote again (review IR14-1), as a reader rebuilds it.
+    /// `xn` whole on the position `x` (183): the 64 bytes, the chain before leg k and leg k (111 bytes, or 129 with its
+    /// holding fee), which open row k's chain (docs/DESIGN-LAYOUT-W3.md, 4.2).
+    pub fn xn_183(&self, x: &Bilateral) -> Vec<u8> {
+        let k = (self.k.max(1) as usize).min(x.legs.len().max(1));
+        if x.legs.is_empty() {
+            return self.xn().to_vec();
+        }
+        [self.xn().to_vec(), x.chain_before(k - 1).to_vec(), x.leg_bytes_at(k - 1)].concat()
+    }
+
+    /// `xn_183` of a position of 249 bytes.
+    pub fn xn_249(&self, e: &Either) -> Vec<u8> {
+        self.xn_183(&e.x)
+    }
+
+    /// The note an exit's statement showed (`xn`, its first 64 bytes) of the side `side` of a position whose ticket
+    /// `h` is `hu` and key `key`: the note the execution wrote again (review IR14-1), as a reader rebuilds it.
     pub fn from_xn(hu: [u8; 32], key: [u8; 32], side: i64, xn: &[u8]) -> Option<ExitNote> {
-        if xn.len() != 40 {
+        if xn.len() < 64 {
             return None;
         }
         let at = |k: usize| i64::from_le_bytes(xn[8 * k..8 * k + 8].try_into().expect("8 bytes"));
-        Some(ExitNote { hu, key, side, lo: at(0), hi: at(1), after: at(2), expiry: at(3), fee: at(4) })
+        Some(ExitNote { hu, key, side, lo: at(0), hi: at(1), after: at(2), expiry: at(3), fee: at(4), k: at(5), keep_lo: at(6), keep_hi: at(7) })
     }
 
-    /// Whether the note is of the position `x` (183): its key is the side's and `hu` the side's now.
+    /// Whether the note is of the position `x` (183): its key is the side's and `hu` the ticket's `h` there now.
     pub fn of_183(&self, x: &Bilateral) -> bool {
-        x.key_of(self.side) == Some(self.key) && hu_183(x, self.side).is_ok_and(|h| h == self.hu)
+        self.on_183(x).is_some()
     }
 
     /// Whether the note is of the position `e` (249).
     pub fn of_249(&self, e: &Either) -> bool {
-        e.x.key_of(self.side) == Some(self.key) && hu_249(e, self.side).is_ok_and(|h| h == self.hu)
+        self.on_249(e).is_some()
+    }
+
+    /// The note on the position `x` (183), its k the place of the leg it binds there (docs/DESIGN-LAYOUT-W3.md, 4.2:
+    /// the leg is bound by what it is, not by its place, so the ticket follows it through a merge or a net that moves
+    /// it): its own k where that leg is the one, else the first that is. None: of no leg of the position.
+    pub fn on_183(&self, x: &Bilateral) -> Option<ExitNote> {
+        if x.key_of(self.side) != Some(self.key) {
+            return None;
+        }
+        let fits = |k: i64| ticket_h_183(x, self.side, k, self.keep_lo, self.keep_hi).is_ok_and(|h| h == self.hu);
+        std::iter::once(self.k).chain(1..=x.legs.len() as i64).find(|k| fits(*k)).map(|k| ExitNote { k, ..*self })
+    }
+
+    /// The note on the position `e` (249), as `on_183`.
+    pub fn on_249(&self, e: &Either) -> Option<ExitNote> {
+        if e.x.key_of(self.side) != Some(self.key) {
+            return None;
+        }
+        let fits = |k: i64| ticket_h_249(e, self.side, k, self.keep_lo, self.keep_hi).is_ok_and(|h| h == self.hu);
+        std::iter::once(self.k).chain(1..=e.x.legs.len() as i64).find(|k| fits(*k)).map(|k| ExitNote { k, ..*self })
+    }
+
+    /// Whether a statement of `kind` passes the state scripts' trigger (docs/DESIGN-LAYOUT-W3.md, 4.2), row k's price
+    /// `a` at `t0`, the tolerance `g_bps`, `kp` nothing for a close and, of a part, the units it leaves leg k: a close
+    /// at or after `after`; or row k's price past a level by half the tolerance whose keep is `kp`. A product past 64
+    /// bits is no trigger, as the script's.
+    pub fn fires(&self, a: i64, t0: i64, g_bps: i64, kind: i64, kp: i64) -> bool {
+        let q = room_bps(g_bps);
+        if kind == crate::thin::KIND_POSITION_CLOSE && self.after > 0 && t0 >= self.after {
+            return true;
+        }
+        let Some(ab) = a.checked_mul(BPS) else { return false };
+        if self.lo > 0 && self.lo.checked_mul(BPS - q).is_some_and(|l| ab <= l) && self.keep_lo == kp {
+            return true;
+        }
+        self.hi > 0 && self.hi.checked_mul(BPS + q).is_some_and(|h| ab >= h) && self.keep_hi == kp
+    }
+
+    /// The keep of a level that keeps units and fires at row k's price `a` (the low one first): what a part leaves leg
+    /// k. `None` where none does.
+    pub fn part_keep(&self, a: i64, g_bps: i64) -> Option<i64> {
+        let q = room_bps(g_bps);
+        let ab = a.checked_mul(BPS)?;
+        if self.lo > 0 && self.keep_lo > 0 && self.lo.checked_mul(BPS - q).is_some_and(|l| ab <= l) {
+            return Some(self.keep_lo);
+        }
+        (self.hi > 0 && self.keep_hi > 0 && self.hi.checked_mul(BPS + q).is_some_and(|h| ab >= h)).then_some(self.keep_hi)
+    }
+
+    /// Whether a close (kind 4) fires at row k's price `a` and `t0`: the time, or a level that keeps nothing.
+    pub fn close_fires(&self, a: i64, t0: i64, g_bps: i64) -> bool {
+        self.fires(a, t0, g_bps, crate::thin::KIND_POSITION_CLOSE, 0)
     }
 
     /// Whether a close of the side stated at `a` (the first row's price) at the grid time `t0` passes the trigger on a
@@ -187,6 +291,9 @@ impl ExitNote {
         }
         if self.lo == 0 && self.hi == 0 && self.after == 0 {
             return no("an exit note has a level or a time");
+        }
+        if self.k < 1 || self.keep_lo < 0 || self.keep_hi < 0 {
+            return no("a ticket names its leg k, 1 or more, and keeps nothing or more units at each level");
         }
         if self.lo > 0 && self.hi > 0 && self.lo >= self.hi {
             return no("the low level is below the high one");
@@ -271,6 +378,41 @@ pub fn late_cost(bond: i64, counterparty: bool) -> i64 {
     } else {
         fee_cap(bond)
     }
+}
+
+// ---------------------------------------------------------------- a ticket's leg and keeps, carried on chain
+
+/// What the payload of a ticket's placement, renewal or replace begins with where a ticket it writes names a leg other
+/// than 1 or keeps units (docs/DESIGN-LAYOUT-W3.md, 4.2): the note's state binds its leg and keeps in `h` and does not
+/// say them, so anyone who would execute it reads them here. Nothing is believed: a reader rebuilds `h` from them and
+/// the position, and a note whose `h` they do not give is of no position.
+pub const TICKET_MAGIC: &[u8] = b"kpf ticket 1";
+
+/// The payload naming the leg and the keeps of the tickets among `notes` that are not of the whole of leg 1: the magic,
+/// then each one's note state (32), k, keepLo and keepHi (8 each). Empty where there is none.
+pub fn ticket_payload(notes: &[ExitNote]) -> Vec<u8> {
+    let said: Vec<&ExitNote> = notes.iter().filter(|n| n.k != 1 || n.keep_lo != 0 || n.keep_hi != 0).collect();
+    if said.is_empty() {
+        return vec![];
+    }
+    let mut b = TICKET_MAGIC.to_vec();
+    for n in said {
+        b.extend_from_slice(&n.hash());
+        b.extend_from_slice(&n.k.to_le_bytes());
+        b.extend_from_slice(&n.keep_lo.to_le_bytes());
+        b.extend_from_slice(&n.keep_hi.to_le_bytes());
+    }
+    b
+}
+
+/// What a payload says of tickets (`ticket_payload`): each note state with its leg and keeps; nothing where it is not one.
+pub fn tickets_of_payload(b: &[u8]) -> Vec<([u8; 32], i64, i64, i64)> {
+    let Some(rest) = b.strip_prefix(TICKET_MAGIC) else { return vec![] };
+    if rest.len() % 56 != 0 {
+        return vec![];
+    }
+    let i8at = |c: &[u8], at: usize| i64::from_le_bytes(c[at..at + 8].try_into().expect("8 bytes"));
+    rest.chunks(56).map(|c| (c[..32].try_into().expect("32 bytes"), i8at(c, 32), i8at(c, 40), i8at(c, 48))).collect()
 }
 
 // ---------------------------------------------------------------- the close by both, carried on chain
@@ -360,10 +502,11 @@ mod tests {
         let to = exit_to(123_400);
         assert!(is_exit_to(&to));
         assert!(!is_exit_to(&[0; 32]));
-        let n = ExitNote { hu: [7; 32], key: [9; 32], side: 2, lo: 900, hi: 1_100, after: 123_400, expiry: 0, fee: 20_000_000 };
+        let n = ExitNote { hu: [7; 32], key: [9; 32], side: 2, lo: 900, hi: 1_100, after: 123_400, expiry: 0, fee: 20_000_000, k: 1, keep_lo: 0, keep_hi: 0 };
         assert_eq!(ExitNote::of_offer(&n.offer()), Some(n));
         assert_eq!(n.xn()[16..24], to[24..]);
-        assert_eq!(n.xn()[32..], 20_000_000i64.to_le_bytes());
+        assert_eq!(n.xn()[32..40], 20_000_000i64.to_le_bytes());
+        assert_eq!(n.xn()[40..48], 1i64.to_le_bytes(), "k, then the two keeps");
         // (The fee bound: 0.1 KAS from the least bond to 0.5 KAS of bond, then a quarter of the bond less 0.1.)
         assert_eq!(fee_cap(20_000_000), 10_000_000);
         assert_eq!(fee_cap(40_000_000), 10_000_000);

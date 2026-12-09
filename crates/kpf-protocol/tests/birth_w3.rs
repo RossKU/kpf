@@ -24,6 +24,9 @@
 //! - `birth_merge_takes_the_later`: each side's birth and time from the position where that side's time is later (the
 //!   second read turned: its births with its sides), the first's on a tie; 2 more on the time of a side that signs; the
 //!   parity step where the later time is even and the other odd. Each forgery refused at the engine.
+//! - `birth_a_ticket_survives_a_merge_by_another_key`: with build L's binding, A's ticket of P fits the merged position
+//!   B's key alone made of Q and P (A's birth and time P's, the later), at P's leg's new place, and a stranger's close
+//!   through it is taken; A's ticket of Q is dead there.
 //! - `birth_of_the_other_writers`: `KpfBiMergeBehind`, `KpfBiMergeHoldingFeeBehind` and `KpfBiMergeHoldingFee` write each
 //!   side's birth by the rule, `KpfBiNetHoldingFee` carries both, each at the engine.
 //! - `birth_kept_by_every_carrier`: on 183 bytes an addition, a hand-over, an offered side taken, a statement voided and a
@@ -250,7 +253,7 @@ fn pos183(w: &W, long: &Keypair, short: &Keypair, units: i64, margin: i64, n: u3
 
 /// The side's exit note of `x`, placed by its key through an anchor and holding `TICKET`.
 fn ticket(w: &W, x: &Bilateral, side: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE };
+    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE, k: 1, keep_lo: 0, keep_hi: 0 };
     note.check(TICKET).expect("a ticket");
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
     let who = w.who_of(&note.key);
@@ -466,6 +469,7 @@ fn birth_twins_of_one_stamp_and_one_counterparty() {
     assert_eq!(Bilateral { birth: p2.s.birth, ..p3.s.clone() }, p2.s, "P2 and P3: twins");
     let n2 = ticket(&w, &p2.s, SIDE_A, 240);
     let binds = h_binds_birth(&p2.s);
+    assert!(binds, "build L, merged: a ticket's `h` binds its side's birth");
     assert_eq!(n2.s.of_183(&p3.s), !binds, "the tool: P2's ticket fits P3 exactly where `hu` leaves the birth out");
     assert_eq!(executed_on(&w, &p3, &n2, 7_100, 241), n2.s.of_183(&p3.s), "the engine as the tool says");
     assert!(executed_on(&w, &p2, &n2, 7_100, 242), "on its own position, the ticket executes");
@@ -527,6 +531,7 @@ fn birth_merged_and_netted_back_in(w: &W) {
     assert_eq!((back.s.fixed_hash(), back.s.a_cooldown), (p1.s.fixed_hash(), p1.s.a_cooldown), "P1's one leg and A's time again");
     assert_ne!(back.s.birth[0], p1.s.birth[0], "A's birth P2's, not P1's: P1's left the live positions with its input");
     let binds = h_binds_birth(&back.s);
+    assert!(binds, "build L, merged: a ticket's `h` binds its side's birth");
     assert_eq!(dead.s.of_183(&back.s), !binds, "the tool: P1's dead ticket fits it exactly where `hu` leaves the birth out");
     assert_eq!(executed_on(w, &back, &dead, 7_000, 334), dead.s.of_183(&back.s), "the engine as the tool says");
     println!("merged and netted back: P1's A birth {}, the position's {}; the ticket's `h` binds the birth: {binds}", birth_hex(&p1.s.birth[0]), birth_hex(&back.s.birth[0]));
@@ -622,6 +627,47 @@ fn birth_of_the_other_writers_in(w: &W) {
     let BilateralNet::Goes(y) = net else { panic!("goes on") };
     assert_eq!((y.legs.len(), y.birth), (1, one.s.birth), "KpfBiNetHoldingFee carries both births");
     ok(w, "the fee legs made one", &b);
+}
+
+/// The principle at the engine, with build L's binding: a ticket follows its position through a merge another key sends.
+/// Q (A long 4 on a second market, stamped 6,000) and P (A long 10 on the first, stamped 6,100), both marked, merged by
+/// B's key alone, Q first: A's birth and time are P's, the later, and P's leg is the merged position's second. A's ticket
+/// of P fits it at k = 2 (its leg bound by what it is, not by its place); a stranger's close through it at row 2's price
+/// past the line is taken, and at row 1's alone the model refuses it. A's ticket of Q, the input it acted on earlier, is
+/// dead on the merged position (Q's birth left with its input); B's tickets of either are dead too (B signed).
+#[test]
+fn birth_a_ticket_survives_a_merge_by_another_key() {
+    let w = world();
+    let t2 = BilateralTerms { market: [0xd2; 32], ..w.tpl() };
+    let marked = |t: &BilateralTerms, owner: &Keypair, way: i64, units: i64, k: u8| BilateralOrder { tpl: t.hash(), direction: way + 10, ..order183(&w, owner, way, units, units / SC * KAS, k) };
+    let pos_on = |t: &BilateralTerms, units: i64, n: u32, at: u64| {
+        let l = place183(&w, &marked(t, &w.a, 1, units, n as u8), n, at);
+        let s = place183(&w, &marked(t, &w.b, 2, units, n as u8 + 1), n + 1, at);
+        let f = coin(&w.f, n + 2);
+        let (b, m) = tb::bilateral_match(&w.lib, t, &l, &s, &w.script("KpfOrderMatch"), units, P10, w.payer(&w.f, &f)).expect("a match");
+        find(&w, &ok(&w, "a marked match", &b), &m.position.hash(), m.position.clone(), at)
+    };
+    let q = pos_on(&t2, 4 * SC, 380, 6_000);
+    let p = pos_on(&w.tpl(), 10 * SC, 383, 6_100);
+    assert!(q.s.marked() && p.s.marked() && q.s.legs[0].market != p.s.legs[0].market, "two markets, both marked");
+    let tp = ticket(&w, &p.s, SIDE_A, 386);
+    let tq = ticket(&w, &q.s, SIDE_A, 387);
+    let f = vec![fund_at(xk(&w.f), 388, 6_200)];
+    let (b, m) = tb::bilateral_merge(&w.lib, &q, &p, &w.script("KpfBiMerge"), By::B, w.payer(&w.b, &f)).expect("merged by B's key alone");
+    let merged = find(&w, &ok(&w, "Q and P merged by B's key alone", &b), &m.hash(), m.clone(), 6_300);
+    assert_eq!((m.birth[0], m.a_cooldown), (p.s.birth[0], p.s.a_cooldown), "A's birth and time P's, the later");
+    assert_eq!((m.birth[1], m.b_cooldown), (p.s.birth[1], p.s.b_cooldown + 2), "B's birth P's; B signed: its time 2 more");
+    assert!(h_binds_birth(&m), "build L, merged: a ticket's `h` binds its side's birth");
+    let on = tp.s.on_183(&m).expect("A's ticket of P fits the merged position");
+    assert_eq!(on.k, 2, "P's leg at place 2");
+    assert!(tq.s.on_183(&m).is_none(), "A's ticket of Q dead: Q's birth left with its input");
+    let on = OLive { s: on, ..tp.clone() };
+    let t0 = 7_100;
+    assert!(m.exit_by(SIDE_A, &[STOP_LINE, P10], t0, merged.value as i64, xk(&w.f), &on.s).is_err(), "row 1 past the line (Q's market) fires nothing");
+    let f = coin(&w.f, 389);
+    let (b, st, tk, _) = tb::bilateral_exit(&w.lib, &merged, &on, &w.script("KpfBiState"), SIDE_A, &[P10, STOP_LINE], t0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's close at row 2's price");
+    ok(&w, "a stranger's close of the merged position through A's ticket of P, at its leg's new place", &b);
+    assert_eq!((st.position, tk.skip), (m.hash(), 0), "every leg closes: a stop covers the legs merged in");
 }
 
 // ---------------------------------------------------------------- carriers

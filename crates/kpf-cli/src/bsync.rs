@@ -45,7 +45,7 @@ use kaspa_consensus_core::Hash;
 use kpf_protocol::bilateral::{anchor_bilateral_hash, BilateralObj, BilateralOffer, BilateralOrder};
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
-use kpf_protocol::exit::{self, ExitNote};
+use kpf_protocol::exit;
 use kpf_protocol::network::{p2sh_address, Network};
 use kpf_protocol::thin_artifacts as pinned;
 use kpf_protocol::thin_build::hash_spk;
@@ -391,6 +391,8 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
         return Ok(Applied::default());
     }
     let mut cands: Vec<BilateralObj> = vec![BilateralObj::Anchor];
+    // (A ticket's leg and keeps, where its placement says them: docs/DESIGN-LAYOUT-W3.md, 4.2.)
+    crate::exit_cmds::tickets_told_by(&tx.payload);
     let mut names: Vec<&'static str> = vec![];
     let mut matches: Vec<(Book, i64, i64, i64)> = vec![];
     let mut why: Vec<String> = vec![];
@@ -539,7 +541,7 @@ fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
     let kas = |v: i64| crate::args::fmt_kas(v as i128);
     for (p, l) in &f.items {
         let BilateralObj::Offer(o) = &l.obj else { continue };
-        let Some(n) = ExitNote::of_offer(o) else { continue };
+        let Some(n) = crate::exit_cmds::note_of(o) else { continue };
         let on = positions.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, false)).or_else(|| bound.iter().find(|(_, x)| x.holds(&n)).map(|(q, x)| (q, x, true)));
         let g = on.map(|(_, x, _)| x.x().t.g_bps);
         let (lf, hf) = g.map(|g| exit::fills_at(n.lo, n.hi, g)).unwrap_or((None, None));
@@ -554,6 +556,9 @@ fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
             "low_fires_at": lf,
             "high_fires_at": hf,
             "after": n.after,
+            "leg": n.k,
+            "low_keeps": n.keep_lo,
+            "high_keeps": n.keep_hi,
             "fee": n.fee,
             "coins": l.f.amount,
             "expiry": n.expiry,
@@ -574,13 +579,18 @@ fn tickets_said(f: &Folder) -> (Vec<String>, Vec<Value>, usize, usize) {
                 "DEAD: no position of the folder holds its side as it binds it (its side changed, its position ended, or it is of another's); its user's loop spends it".to_string()
             }
         };
+        // (Its leg and what each level keeps of it: docs/DESIGN-LAYOUT-W3.md, 4.1.)
+        let keeps = |v: i64, keep: i64| if v == 0 { String::new() } else if keep == 0 { ", the whole".to_string() } else { format!(", a part keeping {keep} base units of leg {}", n.k) };
         lines.push(format!(
-            "TICKET {}: side {} of {}; {}; {}; {}; its fee {} KAS, paid to whoever executes it when the close is applied; its coins {} KAS, the user's; {}: {state}",
+            "TICKET {}: side {} of {}; leg {}; {}{}; {}{}; {}; its fee {} KAS, paid to whoever executes it when the close or the part is applied; its coins {} KAS, the user's; {}: {state}",
             p.display(),
             if n.side == kpf_protocol::cross::SIDE_A { "A" } else { "B" },
             kpf_protocol::network::p2pk_address(&n.key, f.net),
+            n.k,
             level(n.lo, lf, "low"),
+            keeps(n.lo, n.keep_lo),
             level(n.hi, hf, "high"),
+            keeps(n.hi, n.keep_hi),
             if n.after > 0 { format!("anyone closes at the market from DAA {}", n.after) } else { "no time".to_string() },
             kas(n.fee),
             kas(l.f.amount as i64),
@@ -599,7 +609,7 @@ pub(crate) const LISTING: &str = "listing.json";
 /// docs/DESIGN-EXIT-ONE.md 2.1) apart from an offered side.
 fn kind_said(o: &BilateralObj) -> &'static str {
     match o {
-        BilateralObj::Offer(n) if ExitNote::of_offer(n).is_some() => "ticket of the exit",
+        BilateralObj::Offer(n) if crate::exit_cmds::note_of(n).is_some() => "ticket of the exit",
         o => o.kind(),
     }
 }

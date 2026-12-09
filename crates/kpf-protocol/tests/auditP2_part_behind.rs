@@ -70,14 +70,14 @@ const BUDGET: usize = 230;
 /// The four scripts' bytes after parts on this form (P2) and the part's payment and least (review IR19-2, IR19-3: the
 /// first three 3,994, 3,139 and 6,115 before them), and the deepest stack each asked over this file's runs (the
 /// statement's 118 and the end's 113 before them; the apply's and the companion's unchanged).
-const STATE_LEN: usize = 4_276;
-const ANSWER_LEN: usize = 3_281;
-const APPLY_LEN: usize = 6_163;
-const SETTLE_LEN: usize = 2_672;
-const STATE_STACK: usize = 120;
-const ANSWER_STACK: usize = 114;
-const APPLY_STACK: usize = 185;
-const SETTLE_STACK: usize = 153;
+const STATE_LEN: usize = 4_375;
+const ANSWER_LEN: usize = 3_227;
+const APPLY_LEN: usize = 6_678;
+const SETTLE_LEN: usize = 2_747;
+const STATE_STACK: usize = 116;
+const ANSWER_STACK: usize = 118;
+const APPLY_STACK: usize = 193;
+const SETTLE_STACK: usize = 155;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -539,7 +539,9 @@ fn disputed(w: &W, s: &Stated, by: &Keypair, point: i64) -> OLive<Pointed> {
 fn forged(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], side: i64, amount: i64, u: i64, rows: Vec<Row>, t0: i64, show: bool) -> (OBuilt, Stated) {
     let p = &pos.s;
     let held = pos.value as i64;
-    let tk = PosWithdraw::of_cut(side, amount, rows, u);
+    // (The cut is written in the row's second chain: docs/DESIGN-LAYOUT-W3.md, 3.1.)
+    let rows = if u != 0 { p.x.trace_cut_at(&[rows[0].a], t0, 1, u) } else { rows };
+    let tk = PosWithdraw::of_cut(side, amount, rows, 1, p.x.legs[0].scale, u);
     let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
     let (_, q) = p.mark_parties(side).expect("a mark's parties");
     let m = on.mark_next_cut(side, amount, u, &tk.rows, held).unwrap_or(Marked { next: on.clone(), value: held, behind: q, gain: 0, amount, cut: u, paid: 0 });
@@ -904,7 +906,7 @@ fn the_cuts_edges() {
         assert_eq!(af.pos.s.x.legs[0].size, n - u);
         assert_eq!(af.r(SIDE_B).s.rows[0].gross, n - u);
         floors_kept(&af.r(SIDE_B).s);
-        assert_eq!(af.pos.s.x.b_counter_margin, cut_scaled(pos.s.x.b_counter_margin, n, u), "scaled up");
+        assert_eq!(af.pos.s.x.b_counter_margin, cut_scaled(pos.s.x.b_counter_margin, worth(n, x, SC), worth(u, x, SC)), "scaled up, by the notional that stays (docs/DESIGN-LAYOUT-W3.md, 3.1)");
     }
     let r0 = open(&w, &w.b, 100 * KAS);
     let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
@@ -925,15 +927,16 @@ fn the_cuts_edges() {
         let (b, _) = forged(&w, &pos, &[&r.r], SIDE_A, 0, u, rows, T0, false);
         refused(&format!("KpfBiStateBehind of a cut of {u} of {n}"), &b, &w.keys);
     }
-    // A cut with the root shown in place of the leg.
+    // A cut with the leg shown in place of the root: no statement shows a leg since the statement layout
+    // (docs/DESIGN-LAYOUT-W3.md, 3.1; review IR19-1 by construction).
     let rows = pos.s.x.trace_without_at(&[x], 0, T0);
     let (b, s) = forged(&w, &pos, &[&r.r], SIDE_A, 0, 4 * SC, rows, T0, true);
     ok("a part as the builder writes it (R shown: it asks R 20, beyond what the position holds)", &b, &w.keys);
-    // (The form is the statement's eleventh argument: the terms and the leg, here the terms and the root.)
-    let root_form = [s.on.x.terms(), s.on.x.legs_root().to_vec()].concat();
-    refused("a part whose form shows the root, not the leg", &with_arg(&b, 1, 10, bv(&root_form)), &w.keys);
+    // (The form is the statement's eleventh argument: the terms and the root, here the terms and the leg, 201 bytes.)
+    let leg_form = [s.on.x.terms(), s.on.x.leg_bytes_at(0)].concat();
+    refused("a part whose form shows the leg, not the root", &with_arg(&b, 1, 10, bv(&leg_form)), &w.keys);
     // A part's statement read as a mark (no cut said): its outputs are a part's, not a mark's.
-    let b2 = eb::state_behind_shown(&w.lib, &pos, &w.script("KpfBiStateBehind"), &s.st.s, &PosWithdraw::of_cut(SIDE_A, 0, s.tk.rows.clone(), 0).said(), s.m.behind, 20 * KAS, Some(&r.r), w.payer(&w.a, &coin(&w.a, w.k()))).expect("built");
+    let b2 = eb::state_behind_shown(&w.lib, &pos, &w.script("KpfBiStateBehind"), &s.st.s, &PosWithdraw::of_cut(SIDE_A, 0, s.tk.rows.clone(), 0, 0, 0).said(), s.m.behind, 20 * KAS, Some(&r.r), w.payer(&w.a, &coin(&w.a, w.k()))).expect("built");
     refused("a mark whose said cuts nothing, its outputs a part's", &b2, &w.keys);
     // Ask scaling: 7 KAS of 10 units, 3 cut: 4.9 exactly; above 2^31 units the split's rounding (P1's rule).
     assert_eq!(cut_scaled(7 * KAS, n, 3 * SC), 49 * KAS / 10);
@@ -1153,9 +1156,10 @@ fn random_books_keep_their_floors() {
         let (_, ga) = mark_gain(&l, fee.as_ref(), t0, e2);
         let qr = if ga > 0 { SIDE_B } else { SIDE_A };
         let qw = 3 - qr;
+        // (The row's second chain has the leg cut: docs/DESIGN-LAYOUT-W3.md, 3.1.)
         let next_leg = match &fee {
-            Some(f) => fee_leg_bytes(&XLeg { entry: e2, ..l }, Some(&f.paid_to(&l, t0).1)),
-            None => kpf_protocol::thin::leg_bytes(&XLeg { entry: e2, ..l }),
+            Some(f) => fee_leg_bytes(&XLeg { entry: e2, size: size - u, ..l }, Some(&f.paid_to(&l, t0).1)),
+            None => kpf_protocol::thin::leg_bytes(&XLeg { entry: e2, size: size - u, ..l }),
         };
         let h = blake2b(&[&[0u8; 32][..], &next_leg].concat());
         let (r, wr) = (rs[(qr - 1) as usize], rs[(qw - 1) as usize]);
@@ -1233,4 +1237,145 @@ fn sizes_and_stacks() {
     assert_eq!(most["KpfBiAnswerWithdrawBehind"], ANSWER_STACK, "the end's deepest stack, as pinned");
     assert_eq!(most["KpfBiApplyWithdrawBehind"], APPLY_STACK, "the apply's deepest stack, as pinned");
     assert_eq!(most["KpfResSettleBilateral"], SETTLE_STACK, "the companion's deepest stack, as pinned");
+}
+
+// ---------------------------------------------------------------- build L (docs/DESIGN-LAYOUT-W3.md, 9.2)
+
+/// The fee of every ticket of build L's tests here: 0.2 KAS.
+const L_FEE: i64 = 20_000_000;
+
+/// A ticket of `side` of `e` on leg 1, its low and high levels keeping `keep_lo` and `keep_hi` units, placed by the
+/// side's key, holding 1 KAS.
+fn ticket249(w: &W, e: &Either, side: i64, lo: i64, hi: i64, keep_lo: i64, keep_hi: i64) -> OLive<kpf_protocol::exit::ExitNote> {
+    use kpf_protocol::exit;
+    let hu = exit::ticket_h_249(e, side, 1, keep_lo, keep_hi).expect("the ticket's h");
+    let note = exit::ExitNote { hu, key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee: L_FEE, k: 1, keep_lo, keep_hi };
+    note.check(exit::TICKET_VALUE_DEFAULT).expect("an exit note place takes");
+    let n = w.k();
+    let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(n), daa: 6_000 };
+    let who = w.who_of(&note.key);
+    let f = coin(who, n);
+    let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &note.offer(), exit::TICKET_VALUE_DEFAULT as u64, w.payer(who, &f)).expect("a placement");
+    let sg = ok("a ticket placed", &b, &w.keys);
+    find(w, &sg, &note.hash(), note, 6_000)
+}
+
+/// A ticket's part stated by `by` (any key) at `x` of `t0`, the reserve the model shows shown: the statement and the
+/// ticket written again.
+fn ticket_part(w: &W, pos: &OLive<Either>, r: &[&OLive<Reserve>], nt: &OLive<kpf_protocol::exit::ExitNote>, x: i64, t0: i64, by: &Keypair) -> (Stated, OLive<kpf_protocol::exit::ExitNote>) {
+    let rs = sides(&pos.s, r);
+    let shown = pos.s.mark_shows(nt.s.side, x, t0, pos.value as i64).and_then(|s| rs[(s - 1) as usize].as_ref());
+    let f = coin(by, w.k());
+    let (b, st, tk, m) = eb::ticket_part_behind(&w.lib, pos, nt, &w.script("KpfBiStateBehind"), nt.s.side, x, t0, xk(by), shown, w.payer(by, &f)).expect("a ticket's part");
+    let sg = ok("a ticket's part stated", &b, &w.keys);
+    w.stack_of("KpfBiStateBehind", &sg);
+    let on = pos.s.bound_by(KIND_POSITION_WITHDRAW, nt.s.side, t0, &xk(by));
+    let shown_sid = shown.map(|s| s.s.sid);
+    let again = |o: Option<OLive<Reserve>>| o.map(|o| if shown_sid == Some(o.s.sid) { find(w, &sg, &o.s.hash(), o.s, t0 as u64) } else { o });
+    let [ra, rb] = rs.clone();
+    let nt2 = find(w, &sg, &nt.s.hash(), nt.s, t0 as u64 + 10);
+    (Stated { st: nth(&sg, 0, st, t0 as u64 + 10), tk, m, on, r: [again(ra), again(rb)] }, nt2)
+}
+
+/// The give-back fix (docs/DESIGN-LAYOUT-W3.md, 2.3 and 4.3): a stranger's part through A's ticket (A in the position,
+/// long 10 at 10 with 10 KAS, R of 22 KAS behind B; the ticket keeps 5 at 10.50), stated at 12, is given back where R
+/// fails the test, and writes no time: the position comes back as it was bound, A's time as it was, the ticket standing,
+/// and A's own close passes at once (here at t0 + 700, where the part of A's own key, given back, writes t0 + 701).
+#[test]
+fn l_a_strangers_part_given_back_writes_no_time() {
+    let w = world();
+    let n = 10 * SC;
+    let x = 12 * P10 / 10;
+    let r0 = open(&w, &w.b, 22 * KAS);
+    let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    let nt = ticket249(&w, &pos.s, SIDE_A, 0, 105 * P10 / 100, 0, 5 * SC);
+    let (s, nt2) = ticket_part(&w, &pos, &[&r.r], &nt, x, T0, &w.c);
+    assert_eq!(s.on, pos.s, "a stranger binds the position as it was");
+    let af = applied(&w, &s);
+    assert!(!af.ma.whole, "given back: R would not pay");
+    assert_eq!(af.pos.s, pos.s, "given back as bound: no time written for a stranger");
+    assert_eq!(paid_to(&af.sg, &xk(&w.c)), s.st.s.bond, "the stranger (C): its bond back, no fee (review IR14-1)");
+    assert!(nt2.s.of_249(&af.pos.s), "the ticket stands");
+    let (rs, _) = closed(&w, &af.pos, &[af.r(SIDE_B)], SIDE_A, x, T0 + 700);
+    floors_kept(&rs[1].as_ref().unwrap().s);
+    // A's own part, given back alike, writes A's time t0 + 701.
+    let r0 = open(&w, &w.b, 22 * KAS);
+    let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    let s = part(&w, &pos, &[&r.r], SIDE_A, 0, 5 * SC, x, T0);
+    let af = applied(&w, &s);
+    assert_eq!(af.pos.s.x.time_of(SIDE_A), Some(T0 + 701), "the side's own part given back writes its time");
+}
+
+/// A side parts through its ticket in every cell (docs/DESIGN-LAYOUT-W3.md, 4.1), the fee out of its margin where it is
+/// in the position, out of its reserve at the apply where it is behind. Cell a: A in the position, long 10 at 10 with 10
+/// KAS, B behind R of 100 KAS; A's ticket keeps 5 at 10.50; a stranger parts at 10.53: applied, the stranger paid the fee
+/// and its bond, A's time as it was, the ticket standing. Cell b: B short behind R of 100 KAS, A long 10 at 10 with 10 KAS in the position; B's ticket keeps 5 at 9.50
+/// (its take-profit, the low level); a stranger parts at 9.47: R is paid A's 5.3 KAS loss less the 0.2 fee, A its margin
+/// on the cut units (2.35 KAS), the stranger the fee and its bond; the ticket stands. Cell c: both behind 100 KAS; A's
+/// ticket keeps 5 at 10.50; a stranger parts at 10.53: A's reserve, the receiving one, written by the companion, has the
+/// 5.3 gain less the fee.
+#[test]
+fn l_a_side_behind_parts_through_its_ticket() {
+    let w = world();
+    let n = 10 * SC;
+    // Cell a.
+    let r0 = open(&w, &w.b, 100 * KAS);
+    let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    let nt = ticket249(&w, &pos.s, SIDE_A, 0, 105 * P10 / 100, 0, 5 * SC);
+    let (s, nt2) = ticket_part(&w, &pos, &[&r.r], &nt, 1_053 * P10 / 1_000, T0, &w.c);
+    assert_eq!((s.tk.amount, s.tk.cut()), (L_FEE, 5 * SC));
+    let af = applied(&w, &s);
+    assert!(af.ma.whole, "{:?}", af.ma.why);
+    assert_eq!(paid_to(&af.sg, &xk(&w.c)), L_FEE + s.st.s.bond, "the stranger: the fee and its bond");
+    assert_eq!(af.pos.s.x.time_of(SIDE_A), pos.s.x.time_of(SIDE_A), "a stranger writes no time");
+    floors_kept(&af.r(SIDE_B).s);
+    assert!(nt2.s.of_249(&af.pos.s), "the ticket stands after the part");
+    // Cell b.
+    let r0 = open(&w, &w.b, 100 * KAS);
+    let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    let nt = ticket249(&w, &pos.s, SIDE_B, 95 * P10 / 100, 0, 5 * SC, 0);
+    let x = 947 * P10 / 1_000;
+    let (s, nt2) = ticket_part(&w, &pos, &[&r.r], &nt, x, T0, &w.c);
+    assert_eq!((s.tk.amount, s.tk.cut(), s.m.paid), (L_FEE, 5 * SC, 235_000_000), "the fee the amount; A paid its margin on the cut units");
+    let af = applied(&w, &s);
+    assert!(af.ma.whole, "{:?}", af.ma.why);
+    assert_eq!(af.ma.moved, 530_000_000 - L_FEE, "R: A's loss less the fee it pays");
+    assert_eq!(paid_to(&af.sg, &xk(&w.c)), L_FEE + s.st.s.bond, "the stranger: the fee and its bond");
+    assert_eq!(paid_to(&af.sg, &xk(&w.a)), 235_000_000, "A: its margin on the cut units");
+    floors_kept(&af.r(SIDE_B).s);
+    assert!(nt2.s.of_249(&af.pos.s), "the ticket stands after the part");
+    // Cell c.
+    let (pos, ra, rb) = both(&w, None, 100 * KAS, 100 * KAS, n, P10);
+    let nt = ticket249(&w, &pos.s, SIDE_A, 0, 105 * P10 / 100, 0, 5 * SC);
+    let x = 1_053 * P10 / 1_000;
+    let (s, nt2) = ticket_part(&w, &pos, &[&ra.r, &rb.r], &nt, x, T0, &w.c);
+    let af = applied(&w, &s);
+    assert!(af.ma.whole, "{:?}", af.ma.why);
+    assert_eq!(af.settled_moved, 530_000_000 - L_FEE, "A's reserve, the receiving one: its gain less the fee, by the companion");
+    assert_eq!(paid_to(&af.sg, &xk(&w.c)), L_FEE + s.st.s.bond, "the stranger: the fee and its bond");
+    assert!(nt2.s.of_249(&af.pos.s), "the ticket stands after the part");
+}
+
+/// The hole the paper's first writing left (docs/DESIGN-LAYOUT-W3.md, 2.3): `KpfBiApplyWithdrawBehind` takes kind 3 only
+/// where the statement's first entry is flag 3. A whole liquidation of A (kind 3, its note flag 0) that stood is refused
+/// by the apply's give-back and by `back`: nobody gives a liquidation back.
+#[test]
+fn l_the_apply_refuses_a_whole_liquidation() {
+    let w = world();
+    let n = 10 * SC;
+    let r0 = open(&w, &w.b, 100 * KAS);
+    let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
+    let low = 94 * P10 / 100;
+    let f = coin(&w.b, w.k());
+    let (b, st, tk, _) = eb::end_behind_at(&w.lib, &pos, &w.script("KpfBiStateBehind"), KIND_POSITION_LIQUIDATE, SIDE_A, &[low], T0, w.payer(&w.b, &f)).expect("B liquidates A");
+    let sg = ok("the liquidation stated", &b, &w.keys);
+    let live = nth(&sg, 0, st, T0 as u64 + 10);
+    let on = pos.s.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0);
+    let ma = MarkApplied { whole: false, why: None, position: on.clone(), value: st.held, reserve: r.r.s, row: 0, moved: 0, to_stater: st.bond };
+    let f = coin(&w.f, w.k());
+    let ba = eb::apply_mark_behind_as(&w.lib, &live, &on, &tk, &r.r, &w.script("KpfBiApplyWithdrawBehind"), &ma, w.payer(&w.f, &f)).expect("built");
+    refused("the apply's give-back of a whole liquidation", &ba, &w.keys);
+    let f = coin(&w.f, w.k());
+    let bb = eb::give_back_mark_at(&w.lib, &live, &on, &tk, &w.script("KpfBiApplyWithdrawBehind"), xk(&w.c), mark_first(&st, live.daa as i64) + 100, w.payer(&w.f, &f)).expect("built");
+    refused("back of a whole liquidation", &bb, &w.keys);
 }

@@ -15,8 +15,10 @@ pragma silverscript ^0.1.0;
 //         form, ns, asked, rfixed, rmoving, xn, s)
 //       The stater signs (s). Of kind 4 it is the key of the side said, or
 //       any key's through the side's exit note at the third place of `who`
-//       (shown by `xn`, as KpfBiStateBehind reads it: docs/DESIGN-EXIT-ONE.md,
-//       2.3; the note written again under the id as it was, after a reserve
+//       (shown by `xn`, as KpfBiStateBehind reads it, at row k's price, a
+//       level that keeps nothing: docs/DESIGN-LAYOUT-W3.md, 4, and
+//       docs/DESIGN-EXIT-ONE.md, 2.3; the note written again under the id as
+//       it was, after a reserve
 //       shown), or anyone's where that side is behind a called reserve, shown by
 //       its fixed hash and moving part (rfixed, rmoving) and written again as
 //       it was. Of kind 3 it is the other side's key, the side said being in
@@ -124,7 +126,7 @@ contract KpfBiStateLegsBehind(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, byte[] form, int ns, int asked, byte[32] rfixed, byte[171] rmoving, byte[40] xn, sig s) {
+    entry state(byte[24] who, byte[8] ageb, int slotLen, byte[32] fixed, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, byte[32] stater, byte[] form, int ns, int asked, byte[32] rfixed, byte[171] rmoving, byte[] xn, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -224,17 +226,32 @@ contract KpfBiStateLegsBehind(int init_version) {
         int fee = 0;
         int wAt = ATIME_AT + 9 * (who2 - 1);
         if (jn != jr) {
+            // A ticket (docs/DESIGN-LAYOUT-W3.md, 4), as KpfBiStateBehind reads
+            // it: `xn` is the note's levels, time, expiry, fee, leg k and the
+            // units each level keeps of it, then the chain before leg k and leg
+            // k, which open row k's chain; its `h` binds the terms, the side's
+            // time, reserve and own birth (A's 138..147, B's 147..156), what
+            // leg k is (not its place), and the keeps. A close here: row k's
+            // price past a level that keeps nothing by half the tolerance, or
+            // t0 at or after the note's time. A part of several legs behind a
+            // reserve is not built.
             require(kind == 4);
             require(OpInputCovenantId(jn) == id);
-            byte[] xb = byte[](xn);
-            require(tx.inputs[jn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(OFFER_TAG) + p33(blake2b(p33(fixed) + mv.slice(wAt - 1, wAt + 8) + mv.slice(150 + 33 * side, 183 + 33 * side))) + mv.slice(33 * side - 33, 33 * side) + i9(side) + byte[](0x08) + xb.slice(0, 8) + byte[](0x08) + xb.slice(8, 16) + byte[](0x08) + xb.slice(32, 40) + byte[](0x20) + byte[](EXIT_MARK) + xb.slice(16, 24) + byte[](0x08) + xb.slice(24, 32))) + rs.slice(STATE_AT + 32, slotLen))));
+            byte[] xb = xn;
+            int kx = iAt(xb, 40);
+            require(kx >= 1);
+            require(116 + 112 * kx <= said.length);
+            byte[] lk = xb.slice(96, xb.length);
+            require(lk.length == 111 || lk.length == 129);
+            require(blake2b(xb.slice(64, 96) + lk) == byte[32](said.slice(52 + 112 * kx, 84 + 112 * kx)));
+            require(tx.inputs[jn].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(i9(OFFER_TAG) + p33(blake2b(form.slice(0, 90) + mv.slice(wAt - 1, wAt + 8) + mv.slice(150 + 33 * side, 183 + 33 * side) + mv.slice(129 + 9 * side, 138 + 9 * side) + lk.slice(0, 84) + lk.slice(93, 102) + xb.slice(48, 64))) + mv.slice(33 * side - 33, 33 * side) + i9(side) + byte[](0x08) + xb.slice(0, 8) + byte[](0x08) + xb.slice(8, 16) + byte[](0x08) + xb.slice(32, 40) + byte[](0x20) + byte[](EXIT_MARK) + xb.slice(16, 24) + byte[](0x08) + xb.slice(24, 32))) + rs.slice(STATE_AT + 32, slotLen))));
             int q = iAt(form, G_AT) / 2;
-            int a = iAt(said, 116) * BPS;
+            int a = iAt(said, 4 + 112 * kx) * BPS;
             int ok = 0;
             int af = iAt(xb, 16);
             if (af > 0 && t0 >= af) { ok = 1; }
-            if (iAt(xb, 0) > 0 && a <= iAt(xb, 0) * (BPS - q)) { ok = 1; }
-            if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q)) { ok = 1; }
+            if (iAt(xb, 0) > 0 && a <= iAt(xb, 0) * (BPS - q) && iAt(xb, 48) == 0) { ok = 1; }
+            if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q) && iAt(xb, 56) == 0) { ok = 1; }
             require(ok == 1);
             fee = iAt(xb, 32);
             ex = 1;

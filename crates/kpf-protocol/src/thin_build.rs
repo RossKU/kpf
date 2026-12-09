@@ -2454,7 +2454,8 @@ pub fn answer_row_at(lib: &[u8; 32], obj: &OLive<Pointed>, tk: &PosWithdraw, at:
         let before = if i == 1 { crate::thin::Row::ZERO } else { tk.rows[i - 2] };
         let leave = (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
         // (A row that carries the seed of every chain is wrong whatever chain and leg are shown.)
-        match (force, crate::thin::row_judged_of(prev, leg, &before, &tk.rows[i - 1], leave, tk.side)) {
+        // (A row the statement cuts: docs/DESIGN-LAYOUT-W3.md, 3.1.)
+        match (force, crate::thin::row_judged_cut(crate::thin::KIND_POSITION_CLOSE, prev, leg, &before, &tk.rows[i - 1], leave, tk.side, tk.cut_at(i - 1))) {
             (Some(v), _) => v,
             (None, Some(v)) => v,
             (None, None) => return invalid("the chain and the leg given do not open the row's chain: the row is answered by neither verdict"),

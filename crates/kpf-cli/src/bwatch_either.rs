@@ -470,17 +470,18 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
 }
 
 /// What `KpfBiApplyWithdrawBehind.apply` may have written, from its arguments `p` (the position as the mark binds it:
-/// its terms, leg (with its holding fee and clock, where it has one) and moving part; what is said; what it held; the reserve's parts and the leg's row): the position
+/// its terms, leg (with its holding fee and clock, where it has one) and moving part; the statement's kind (argument 6,
+/// since the statement layout); what is said; what it held; the reserve's parts and the leg's row): the position
 /// marked and given back, and the reserve after the mark (`either::mark_test`) and as it was, its seed the folder's.
 fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let mut v = vec![];
-    if p.len() < 18 || p[5].len() != 249 || p[7].len() != 228 {
+    if p.len() < 19 || p[5].len() != 249 || p[8].len() != 228 {
         return v;
     }
-    let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[7]), num(&p[6]), num(&p[12])) else { return v };
+    let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[8]), num(&p[7]), num(&p[13])) else { return v };
     v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, held).map(|m| either(EitherObj::Position(m.next))));
     v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
-    let (Some(rs), Some(row), Some(r)) = (ei::reserve_of_parts(&p[13], &p[14], &p[15], &p[16]), tk.rows.first(), num(&p[17])) else { return v };
+    let (Some(rs), Some(row), Some(r)) = (ei::reserve_of_parts(&p[14], &p[15], &p[16], &p[17]), tk.rows.first(), num(&p[18])) else { return v };
     // (One side behind: that side's reserve; both behind: the side of the reserve shown, the one that pays.)
     let Some(q) = (match on.mark_sides() {
         Some((_, q)) => Some(q),
@@ -490,7 +491,9 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     if let Some(l) = on.x.legs.first() {
-        if let Ok((after, _)) = ei::mark_test_cut(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h, tk.cut()) {
+        // (A ticket's fee of the reserve's own side, paid out of it: docs/DESIGN-LAYOUT-W3.md, 4.1.)
+        let fa = if q == tk.side { tk.amount } else { 0 };
+        if let Ok((after, _)) = ei::mark_test_paying(&rs, q, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, row.gain, &row.h, tk.cut(), fa) {
             v.push(either(EitherObj::Reserve { r: after, seed }));
         }
     }
@@ -537,7 +540,8 @@ fn mark_settled_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let seed = seed_of(&rs.sid, items);
     v.push(either(EitherObj::Reserve { r: rs, seed }));
     let (Some(s), Some(l), Some(row)) = ([SIDE_A, SIDE_B].into_iter().find(|s| on.sid_of(*s) == rs.sid), on.x.legs.first(), tk.rows.first()) else { return v };
-    if let Ok((after, _)) = ei::mark_settle_cut(&rs, s, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, tk.cut()) {
+    let fa = if s == tk.side { tk.amount } else { 0 };
+    if let Ok((after, _)) = ei::mark_settle_paying(&rs, s, l, on.x.fee_of(0).as_ref(), t0, r.max(0) as usize, row.a, tk.cut(), fa) {
         v.push(either(EitherObj::Reserve { r: after, seed }));
     }
     v
@@ -551,7 +555,9 @@ fn ticket_again(x: &Either, p: &[Vec<u8>]) -> Option<BilateralObj> {
         return None;
     }
     let side = PosWithdraw::read(p.get(7)?)?.side;
-    let n = kpf_protocol::exit::ExitNote::from_xn(kpf_protocol::exit::hu_249(x, side).ok()?, x.x.key_of(side)?, side, p.get(15)?)?;
+    let n0 = kpf_protocol::exit::ExitNote::from_xn([0; 32], x.x.key_of(side)?, side, p.get(15)?)?;
+    let n = kpf_protocol::exit::ExitNote { hu: kpf_protocol::exit::ticket_h_249(x, side, n0.k, n0.keep_lo, n0.keep_hi).ok()?, ..n0 };
+    crate::exit_cmds::ticket_known(&n);
     Some(BilateralObj::Offer(n.offer()))
 }
 

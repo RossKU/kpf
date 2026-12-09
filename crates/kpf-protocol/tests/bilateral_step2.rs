@@ -365,9 +365,10 @@ fn two2_take() {
     assert_eq!((applied.tx.outputs[0].value, &applied.tx.outputs[0].script_public_key), (pos.value - max as u64, &hash_spk(&w.lib, &after.hash())));
     assert_eq!((after.a_margin, after.b_margin), (20 * KAS + 10 * KAS - max, 10 * KAS));
     assert_eq!(after.legs[0].entry, p);
-    assert_eq!((after.a_counter_margin, after.b_counter_margin, after.birth), (x.a_counter_margin, x.b_counter_margin, x.birth), "counter margins and the birth carried unchanged");
-    // (B's time raised by A's applied withdrawal: the later of it and t0, its parity kept, and 2: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
-    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, T0 + 2));
+    assert_eq!((after.a_counter_margin, after.b_counter_margin, after.birth), (x.a_counter_margin, x.b_counter_margin, x.birth), "counter margins and the births carried unchanged");
+    // (B's time as it was after A's applied withdrawal: EXIT-ONE's (D) retired, docs/DESIGN-LAYOUT-W3.md 4.1; it was
+    // raised to the later of it and t0, its parity kept, and 2.)
+    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, x.b_cooldown));
     // Disputed at its end: answered right.
     let (ab, right) = end_answer(&w, &pos, &st, &tk, None);
     assert!(right);
@@ -711,8 +712,9 @@ fn two2_time() {
     let sg = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
     let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took(SIDE_A, 10 * KAS, &tk.rows).expect("taken");
     assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &after.hash()));
-    // (B's time raised by A's applied withdrawal: the later of it and t0, its parity kept, and 2: docs/DESIGN-EXIT-ONE.md, 2.2 (D).)
-    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, T0 + 2));
+    // (B's time as it was after A's applied withdrawal: EXIT-ONE's (D) retired, docs/DESIGN-LAYOUT-W3.md 4.1; it was
+    // raised to the later of it and t0, its parity kept, and 2.)
+    assert_eq!((after.a_cooldown, after.b_cooldown), (T0 + 401, x.b_cooldown));
     let next = at_daa(&w, &after, sg.tx.outputs[0].value as i64, 7_000, 303);
     let held = next.value as i64;
     // A, before its time: refused by the model and by KpfBiState. (Review T31-9: a bilateral statement is of a time of the members' grid: the last time of the
@@ -734,9 +736,10 @@ fn two2_time() {
     // B at once, a withdrawal; and a step of A by B at once. (Review T31-9: a bilateral statement is of a time of the members' grid: of T0, where they were of T0 + 1.)
     // (At 9.9 KAS, where it was 9: at 9 A has nothing left, and since several legs a withdrawal that leaves the other side
     // to be liquidated is wrong: B steps A instead, below. docs/DESIGN-STEP2-LEGS.md 3.4.)
-    // (Since the exit's rebuild A's applied withdrawal raises B's time to T0 + 2, docs/DESIGN-EXIT-ONE.md 2.2 (D): B states
-    // at the next grid time, not of T0.)
-    assert!(after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0, held).is_err(), "B's time raised: not of T0");
+    // (The exit's rebuild had A's applied withdrawal raise B's time to T0 + 2 (docs/DESIGN-EXIT-ONE.md 2.2 (D)); the
+    // statement layout retired (D), docs/DESIGN-LAYOUT-W3.md 4.1: B's time is as it was, and B states of T0.)
+    let (b0, bt0) = after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0, held).expect("B takes at once, of T0");
+    assert!(states(&w, &next, &b0, &bt0.said()), "B states of T0");
     let (b1, bt) = after.take(SIDE_B, KAS, &at(P10 * 99 / 100), T0 + 100, held).expect("B takes at the next grid time");
     assert!(states(&w, &next, &b1, &bt.said()), "B states at the next grid time");
     // (After the withdrawal A holds 20 KAS from 11; at 9.2 it has 2 KAS of 92 KAS of worth.)
@@ -1191,9 +1194,11 @@ fn two2_void_deliberate_rounds() {
     // 0.994046. The corrections of review IR14: the statement's script 18 bytes shorter, 0.00002 KAS less: 2.019028 and
     // 0.994026. Parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: the statement's script 343 bytes longer, 0.000686 KAS
     // more: 2.019714 and 0.994712. The corrections of review IR19: the statement's script 271 bytes longer, 0.000542 KAS
-    // more: 2.020256 and 0.995254.)
-    const AHEAD_ROUND: i64 = 202_025_600;
-    const LATE_ROUND: i64 = 99_525_400;
+    // more: 2.020256 and 0.995254. The statement layout, build L, docs/DESIGN-LAYOUT-W3.md: the statement's script 268
+    // bytes longer and its `xn` 40 bytes shorter (empty where no note is shown), 0.000456 KAS more: 2.020712 and 0.995710;
+    // the ticket bound to the side's own birth, 12 bytes more, 0.000024 KAS: 2.020736 and 0.995734.)
+    const AHEAD_ROUND: i64 = 202_073_600;
+    const LATE_ROUND: i64 = 99_573_400;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1221,8 +1226,9 @@ fn two2_void_the_other_side() {
     // (The live t0 fix: 2,600 sompi more; review IR13: the statement's legs in its payload, 31,000 sompi more; the
     // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more; the corrections of review IR19: 271 bytes longer,
-    // 54,200 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_525_200;
+    // 54,200 sompi more; the statement layout, build L: 268 bytes longer and `xn` 40 shorter, 45,600 sompi more; the
+    // ticket bound to the side's own birth, 12 bytes more, 2,400 sompi more.)
+    const SMALL_LATE_ROUND: i64 = 4_573_200;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1368,8 +1374,8 @@ fn two2_void_the_quarter_in_the_margin() {
     // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each; the
     // corrections of review IR14: 18 bytes shorter, 2,000 sompi less each; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more each; the corrections of review IR19: 271 bytes
-    // longer, 54,200 sompi more each.)
-    const OWN_ROUNDS: [i64; 3] = [4_525_200, 53_775_400, 99_525_400];
+    // longer, 54,200 sompi more each; the statement layout, build L: 240 bytes more, 48,000 sompi more each.)
+    const OWN_ROUNDS: [i64; 3] = [4_573_200, 53_823_400, 99_573_400];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -2026,7 +2032,7 @@ fn two2_library() {
     // 2,189 to 2,273, the other side's time raised; KpfBiAnswerClose 3,298 to 3,307 and one argument more, `ob`;
     // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key. The corrections of review IR14: KpfBiState 2,822 to
     // 2,804, the exit note written again and its fee its gift; KpfBiAnswerClose 3,307 to 3,505, the fee out of the side's due.)
-    assert_eq!(sizes, [3_418, 3_094, 3_505, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894)");
+    assert_eq!(sizes, [3_698, 2_861, 3_505, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861)");
     let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");

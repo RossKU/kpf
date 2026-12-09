@@ -688,9 +688,10 @@ fn offer_survives_additions() {
 }
 
 /// The stayer's statement that ends wrong, lapses or is voided leaves the note (its cooldown is out of `h`); its
-/// withdrawal applied at prices equal to every entry leaves the root, its margin lower (review T33's Q7), but raises the
-/// leaver's time, which `h` binds, so the note ends (docs/DESIGN-EXIT-ONE.md, 2.2 (D): no withdrawal back at an old
-/// entry brings a note back); row 3 of the attacks. While a statement stands the position is its object and nothing
+/// withdrawal applied at prices equal to every entry leaves the root, its margin lower (review T33's Q7), and the
+/// leaver's time as it was: the statement layout retired EXIT-ONE's (D) (docs/DESIGN-LAYOUT-W3.md, 4.1), so the note
+/// stands and is taken, as before (D), and T34-2 (a note set aside by a re-strike, taken when the entries are struck
+/// back) is as review T34 left it, the leaver's loop cancelling its notes of no position; row 3 of the attacks. While a statement stands the position is its object and nothing
 /// takes it (row 2).
 #[test]
 fn offer_survives_stayer_statement() {
@@ -715,10 +716,11 @@ fn offer_survives_stayer_statement() {
     let sg = ok("applied", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 805))).expect("applied"), &w.keys);
     let applied = bound.took(SIDE_B, KAS, &tk.rows).expect("the withdrawal applied");
     assert_eq!((applied.legs_root(), applied.b_margin), (x.legs_root(), x.b_margin - KAS));
-    assert_eq!(applied.a_cooldown, raised_time(x.a_cooldown, T0), "the leaver's time raised (D)");
-    assert!(!o.of_position(&applied), "a withdrawal at every entry's price keeps the root, but the leaver's time rose: the note ends");
+    assert_eq!(applied.a_cooldown, x.a_cooldown, "the leaver's time as it was ((D) retired)");
+    assert!(o.of_position(&applied), "a withdrawal at every entry's price keeps the root and the leaver's time: the note stands");
     let lp = nth(&sg, 0, applied.clone(), 7_000);
-    assert!(w.take(&lp, &note, &w.n, 0, 806, 7_000).is_err(), "no take of the note after the stayer's applied withdrawal");
+    let (bt, _) = w.take(&lp, &note, &w.n, 0, 806, 7_000).expect("the note taken after the stayer's applied withdrawal");
+    ok("the note taken after the stayer's applied withdrawal at every entry's price", &bt, &w.keys);
 }
 
 /// What ends a note (2.5): the leaver's own statement; a withdrawal applied at a price off the entry; the stayer's

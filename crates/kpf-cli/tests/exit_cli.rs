@@ -128,7 +128,7 @@ fn a_ticket_is_placed_replaced_and_cancelled() {
     // A long: a stop at 9.6 is the low level, a take-profit at 11 the high.
     let (d, out) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--stop", "9.6", "--take", "11", "--dir", &dir, "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
     assert!(out.contains("STOP (the low level) at 9.6 KAS") && out.contains("at or below 9.576 KAS") && out.contains("at or above 11.0275 KAS"), "{out}");
-    assert!(out.contains("THE LEVELS ARE PUBLIC") && out.contains("WHAT ENDS IT WITHOUT YOU") && out.contains("NOT the counterparty's hand-over") && out.contains("WHO EXECUTES IT: anyone"), "{out}");
+    assert!(out.contains("THE LEVELS ARE PUBLIC") && out.contains("WHAT ENDS IT") && out.contains("NOT the counterparty's parts, marks, withdrawals or hand-over") && out.contains("WHO EXECUTES IT: anyone"), "{out}");
     let t = h.obj(&d, "offered-side", 31_010);
     let n = note_of(&t);
     let BilateralObj::Position(x) = obj_of(&p0) else { panic!() };
@@ -383,6 +383,83 @@ fn a_match_stamps_its_sides_times() {
     assert_eq!((x0.a_cooldown, x0.b_cooldown), (30_200, 30_200), "the orders landed at 30,100 and 30,200");
     assert_eq!((x1.a_cooldown, x1.b_cooldown), (30_400, 30_400), "the orders landed at 30,300 and 30,400");
     assert_ne!(exit::hu_183(&x0, 1).unwrap(), exit::hu_183(&x1, 1).unwrap());
+}
+
+/// The ticket of a ticket's file, with the leg and the keeps the file keeps beside its note (docs/DESIGN-LAYOUT-W3.md,
+/// 4.2).
+fn ticket_of(f: &str) -> ExitNote {
+    let t = &read(f)["ticket"];
+    ExitNote { k: t["k"].as_i64().unwrap(), keep_lo: t["keep_lo"].as_i64().unwrap(), keep_hi: t["keep_hi"].as_i64().unwrap(), ..note_of(f) }
+}
+
+/// Build L (docs/DESIGN-LAYOUT-W3.md, 4.1): a ticket whose levels say what stays. On 183, A long 10: "stop all at 9.6,
+/// keep 5 at 10.5". C, a stranger, executes the high level at 10.53: a part that cuts the leg to 5, its amount the fee,
+/// writing no time, the ticket written again; applied, the ticket stands on the position after it; the level that
+/// fired cuts nothing again, the stop still closes. `--leg` past the legs and a keep of the whole are refused. On 249,
+/// A in the position (cell b's other way round) and B behind its reserve: each side's ticket is executed in part by C.
+#[test]
+fn a_ticket_keeps_units_and_its_part_is_executed() {
+    let mut h = H::new("exit-keep");
+    let (funder, a, b, c) = (h.key("funder"), h.key("a"), h.key("b"), h.key("c"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let ps = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let place = s(&h, "KpfOfferPlaceBilateral");
+    let err = h.refused(&a, &["position", "exit", "--position", &ps[0], "--side", "a", "--stop", "9.6", "--leg", "2", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
+    assert!(err.contains("--leg 2: the position has 1 leg(s)"), "{err}");
+    let err = h.refused(&a, &["position", "exit", "--position", &ps[0], "--side", "a", "--take", "10.5", "--take-keep", "10", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
+    assert!(err.contains("a level keeps fewer than the leg has"), "{err}");
+    let (d, out) = h.build(&a, &["position", "exit", "--position", &ps[0], "--side", "a", "--stop", "9.6", "--take", "10.5", "--take-keep", "5", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
+    assert!(out.contains("THE LEG: 1") && out.contains("the low level closes the whole") && out.contains("the high level keeps 5 of leg 1's 10 units"), "{out}");
+    let t = h.obj(&d, "offered-side", 31_010);
+    let BilateralObj::Position(x) = obj_of(&ps[0]) else { panic!() };
+    let half = x.legs[0].size / 2;
+    let n = ticket_of(&t);
+    assert_eq!((n.k, n.keep_lo, n.keep_hi), (1, 0, half), "the file keeps the leg and the keeps");
+    assert_eq!(n.hu, exit::ticket_h_183(&x, 1, 1, 0, half).unwrap(), "the ticket's h binds them");
+    assert!(n.of_183(&x));
+    // C executes the high level at 10.53 (its line 10.52625): a part of leg 1 to 5 units.
+    let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t, "--position", &ps[0], "--price", "10.53", "--t0", "31100", "--script", &s(&h, "KpfBiState")]);
+    assert!(out.contains("a part of side A through its ticket") && out.contains("a key of neither side: it writes no time; the ticket stands") && out.contains("== position exit --execute (a ticket's part)"), "{out}");
+    let stf = h.obj(&d, "bilateral-statement", 31_110);
+    let BilateralObj::Statement { on, st, said } = obj_of(&stf) else { panic!() };
+    let tk = kpf_protocol::thin::PosWithdraw::read(&said).unwrap();
+    assert_eq!((tk.side, tk.amount, tk.cut()), (1, 20_000_000, half), "the fee the amount, the leg cut to the keep");
+    assert_eq!(on.hash(), x.hash(), "a stranger binds the position as it was: no time written");
+    assert_eq!(st.outs.list().get(1).map(|o| (o.to, o.value)), Some((st.stater_key, 20_000_000)), "the fee to C, at the apply");
+    let t2 = h.obj(&d, "offered-side", 31_110);
+    assert_eq!(ticket_of(&t2), n, "the ticket written again as it was");
+    // Applied after its dispute period: the leg goes on with 5 units, the ticket standing on it.
+    let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &stf, "--script", &s(&h, "KpfStmtApply"), "--daa", "31800"]);
+    assert!(out.contains("applied as stated"), "{out}");
+    let p1 = h.obj(&d, "bilateral-position", 31_810);
+    let BilateralObj::Position(after) = obj_of(&p1) else { panic!() };
+    assert_eq!(after.legs[0].size, half);
+    assert!(n.of_183(&after), "the ticket stands after another key's part");
+    // The high level fired: it cuts nothing again (the least refuses a keep at the leg's units); the stop still closes.
+    let err = h.refused(&c, &["position", "exit", "--execute", "--ticket", &t2, "--position", &p1, "--price", "10.6", "--t0", "31900", "--script", &s(&h, "KpfBiState")]);
+    assert!(err.contains("REFUSED"), "{err}");
+    let (_, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &t2, "--position", &p1, "--price", "9.5", "--t0", "31900", "--script", &s(&h, "KpfBiState")]);
+    assert!(out.contains("an exit of side A at 9.5 KAS (leg 1) through its ticket"), "{out}");
+    // 249: A in the position, B behind its reserve R. A's ticket keeps 5 at 10.5, B's (short: its take the low level)
+    // keeps 5 at 9.5; C executes each in part, the fee the amount, out of B's reserve at the apply where B is behind.
+    let (pos, r) = facing(&mut h, &lib, &market, &b, &a, &funder, "300");
+    let BilateralObj::Either(kpf_protocol::either::EitherObj::Position(e)) = obj_of(&pos) else { panic!() };
+    let half = e.x.legs[0].size / 2;
+    for (who, side, args, at, anc) in [(&a, "a", ["--take", "10.5", "--take-keep", "5"], "10.53", 8), (&b, "b", ["--take", "9.5", "--take-keep", "5"], "9.47", 9)] {
+        let mut place_args = vec!["position", "exit", "--position", &pos, "--side", side, "--daa", "31000", "--anchor", &lib.anchors[anc], "--registry", &lib.registry, "--script", &place];
+        place_args.extend(args);
+        let (d, _) = h.build(who, &place_args);
+        let tt = h.obj(&d, "offered-side", 31_010);
+        assert_eq!(ticket_of(&tt).keep_lo + ticket_of(&tt).keep_hi, half, "{side}: 5 units kept");
+        let (d, out) = h.build(&c, &["position", "exit", "--execute", "--ticket", &tt, "--position", &pos, "--price", at, "--t0", "31100", "--reserve", &r, "--script", &s(&h, "KpfBiStateBehind")]);
+        assert!(out.contains(&format!("a part of side {} through its ticket", side.to_uppercase())) && out.contains("a key of neither side: it writes no time; the ticket stands") && out.contains(if side == "b" { "out of side B's reserve" } else { "out of side A's margin" }), "{out}");
+        let BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { said, .. }) = obj_of(&h.obj(&d, "either-statement", 31_110)) else { panic!() };
+        let tk = kpf_protocol::thin::PosWithdraw::read(&said).unwrap();
+        assert_eq!((tk.amount, tk.cut()), (20_000_000, half), "{side}: the fee the amount, the leg cut to the keep");
+        assert_eq!(ticket_of(&h.obj(&d, "offered-side", 31_110)), ticket_of(&tt), "{side}: the ticket written again");
+    }
 }
 
 /// The name of a file, without its folder.

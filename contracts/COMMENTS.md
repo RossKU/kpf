@@ -32,3 +32,10 @@ The position family's 26 scripts (`thin_artifacts::POSITIONS`) are in `legacy/po
 are not rewritten. The committee's 4 (`committee_artifacts::COMMITTEE`) are in `committee/`; they
 were written before these rules and are not rewritten yet. `python tools/check-sil-comments.py
 --all` checks them too.
+
+Open: eleven scripts have headers longer than rule 5 allows (`KpfBiState`, `KpfBiStateBehind`,
+`KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawBehind`, `KpfResSettleBilateral`,
+`KpfOfferPlaceBilateral`, `KpfOrderPlace`, `KpfOrderMatch`, `KpfOrderMatchBehind`,
+`KpfResCallPayBilateral`, `KpfResTakeLeg`). A comment-only commit moves their rationale to
+`docs/spec/forms.md`. Until then, new header lines in them state the code as it is and link
+the design (the statement layout: `docs/DESIGN-LAYOUT-W3.md`).

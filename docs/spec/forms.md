@@ -255,14 +255,15 @@ reserve backs, told apart from them by the length of the moving part `position` 
 
 | Kind | What | Stated by | Its first entry | Answered at its end by |
 |---|---|---|---|---|
-| 2 | a withdrawal of the whole, naming no leg (refused when stated otherwise); or a part, the same cutting the one leg by u units (below) | the side said | the position as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the stater after it (none in a part that takes nothing out) | `KpfBiAnswerWithdraw` |
+| 2 | a withdrawal of the whole, naming no leg (refused when stated otherwise); or a part, the same cutting leg k by u units (below) | the side said; a part also anyone through the side's exit note | the position as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the stater after it (none in a part that takes nothing out) | `KpfBiAnswerWithdraw` |
 | 3 | a liquidation: every leg closes, the position ends | the other side | a payment (flag 1) | `KpfBiAnswerClose` |
 | 4 | a close: the same, no fee | the side said | a payment (flag 1) | `KpfBiAnswerClose` |
 
 `said` is 116 bytes and rows of 112: the side, the amount (the fee of a liquidation) and the leg that closes (0 for a
 withdrawal; for an end 1 where the position has one leg, 0, every leg, where it has several), 8 bytes each; the market of
 the leg that closes as a leg has it (84 bytes) and side B's units in it (8), all zero for a withdrawal and an end of
-several, but that a withdrawal's units (108..116) are the cut u of a part; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
+several, but that a part's (a withdrawal's) bytes 91..99 are the scale of the leg it cuts, 100..108 that leg's place k
+(1 to 6) and 108..116 the cut u; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
 (8), the notional each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
 chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
 `KpfStmtAnswerRow` (2i - 1) and `KpfBiAnswerPrice` (2i, with a citation).
@@ -271,20 +272,62 @@ chain of the legs up to it (32) and the same chain with every entry at its price
 hash, or a key) and the value. An end pays, in this order, A's due, B's due and the liquidator's fee, each where it is
 0.1 KAS or more; a side's due below that is added to the other side's first.
 
-**A part** (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 183 form (P1)"): a withdrawal whose `said` has
-units u at 108..116, not nothing. `KpfBiState` is shown the terms and the position's one leg (`form`, 201 bytes:
-`blake2b(32 zero bytes + leg)` is the root, so the position has one leg of 111 bytes) and holds 0 < u < n, n the leg's
-size. The position after has the second chain `blake2b(32 zero bytes + leg[0..85] + (n - u) + leg[93..103] + price)`,
-the last row's price; A's ask (121) and B's (130) each scaled to `(n - u) / n` rounded up (exact below 2^31 units; above,
-n and n - u first divided by `k = n / 2^31 + 1`, n down and n - u up, held to no more than n's); the other side's
-margin, after the row's gain, scaled the same, the rest `f` paid to that side's key, the last entry, where it is 0.1 KAS
-or more and the position keeps 0.2 KAS (else nothing: review IR19-2); the rest as a withdrawal writes it, the position
-holding the amount and `f` less. The amount is nothing or a payment: the entries are the position, the amount to the
-stater where it is something, `f` to the other side where it is something. The piece is at least the least (review
-IR19-3): `u` at least `n g / 10,000` (g the tolerance) and `u`'s worth at the price, rounded down, 0.2 KAS or more.
-`KpfBiAnswerWithdraw` is shown the leg in place of the root (`root`, 111 bytes); the side's floor is of the n - u units
-at the row's price (held to the leg's limit), its ask scaled; the other side's line is on the whole leg at that price,
-as a withdrawal's; the outputs with `f` as `KpfBiState` writes them.
+**A part** (docs/DESIGN-LAYOUT-W3.md, 3.1, after docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)"): a
+withdrawal whose `said` has units u at 108..116, not nothing, of a position of one to six legs. The cut is written in
+row k's second chain: the row's answer (`KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`) holds `0 < u < size` and the
+scale at 91..99 to leg k's, and chains leg k as `leg[0..85] + (size - u) + leg[93..103] + price` (a fee leg's tail
+after); every other row chains as a statement's. No statement shows a leg: `KpfBiState` is shown the terms and the
+root (`form`, 122 bytes), and the position after takes its root from the last row's second chain. The part is held to
+the notional: N the last row's notional (the legs' worth at their prices) and w the piece's (u at row k's price, rounded
+down), `w x 10,000 >= N g` (g the tolerance) and w at least 0.2 KAS (review IR19-3). A's ask (121) and B's (130) are
+each scaled to `(N - w) / N` rounded up (exact below 2^31; above, both first divided by `N / 2^31 + 1`, N down and
+N - w up, held to no more than N's); the other side's margin, after the row's gain, scaled the same, the rest `f` paid
+to that side's key, the last entry, where it is 0.1 KAS or more and the position keeps 0.2 KAS (else nothing: review
+IR19-2); the rest as a withdrawal writes it, the position holding the amount and `f` less, the stater's time written
+(none by a stranger through a note) and the other side's as it is. The amount is nothing or a payment: the entries are
+the position, the amount to the stater where it is something, `f` to the other side where it is something.
+`KpfBiAnswerWithdraw` is shown the root (32 bytes) and reads the cut from `said`; the side's floor is of the notional
+that stays at the rows' prices, its ask scaled; the other side's line is on the whole at those prices, as a
+withdrawal's; the outputs with `f` as `KpfBiState` writes them. A stater that is not the side's key is a ticket's part
+(below) and must cut.
+
+## The exit note's `xn` and its `h`
+
+The note of an offered side whose `to` is the exit's mark is a ticket (docs/DESIGN-EXIT-ONE.md 2.1;
+docs/DESIGN-LAYOUT-W3.md 4.2). A statement through it (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`) shows
+it at the third place of `who` and its `xn`:
+
+| Bytes | What |
+|---|---|
+| 0..8, 8..16 | the low and the high level (nothing: none) |
+| 16..24, 24..32 | the time from which anyone closes the whole (`after`, nothing: none), the expiry |
+| 32..40 | the fee, the note's gift |
+| 40..48 | k, the place of the leg it names on the position stated (1 to 6; not in `h`) |
+| 48..56, 56..64 | keepLo and keepHi: the units of leg k each level leaves; nothing, the whole |
+| 64..96 | the chain before leg k (32 zero bytes for leg 1), opened against row k's first chain |
+| 96.. | leg k (111 bytes, or 129 with a holding fee) |
+
+The note's `h` is
+
+`blake2b(terms(90) + i9(T) [+ push(sid)] + birth(9) + legK[0..84] + legK[93..102] + keepLo + keepHi)`,
+
+T the side's time with its push, sid the reserve behind the side (the 249 form only), `birth` the side's own birth
+with its push (A's `moving[138..147]`, B's `moving[147..156]`; the prices promised until build BIRTH), `legK[0..84]`
+the leg's market, committee, scale and limit and `legK[93..102]` its direction, with their pushes; the keeps 8 bytes
+each (217 bytes hashed on the 183 form, 250 on the 249). The leg is bound by what it is, not by its place, so the
+ticket follows it through a merge or a net that moves it. It binds no units, entries, root, margins, counter
+margins, the counterparty's key, time, reserve or birth, the position cooldown or a fee leg's clock: a part, a mark or anything the
+counterparty does leaves the ticket live; every statement of the side's own key writes T and ends it. The trigger reads
+row k's price a (x 10,000): kp nothing of a close (kind 4), of a part (kind 2) leg k's units less `said`'s u, above
+nothing, `said`'s k the note's; the low level fires where `lo > 0`, `a <= lo (10,000 - g/2)` and keepLo is kp, the high
+where `hi > 0`, `a >= hi (10,000 + g/2)` and keepHi is kp, the time (kind 4 only) where `after > 0` and `t0 >= after`.
+A part's amount is the fee. The statement writes the note again as it was (review IR14-1): the fee is paid only at the
+apply of what it stated.
+
+The note's state does not say k or the keeps. The tool's placement, renewal and replace of a ticket that names a leg
+other than 1 or keeps units carry them in the transaction's payload: `kpf ticket 1`, then for each such ticket its note
+state (32 bytes) and k, keepLo and keepHi (8 bytes each, little-endian). No script reads it. A reader rebuilds `h` from
+them and the position, so a payload that lies makes the ticket fit no position.
 
 ## The fixed part
 
@@ -377,14 +420,17 @@ the floor's rate (`KpfResTakeLeg`).
 
 **A mark (kind 2)** (docs/DESIGN-MARK-LIVE.md, "As built, step 1"): a statement of `KpfBiStateBehind` by the key of the
 side said, of a position of one leg, under no flag of a holding fee, with one side behind; `said` as a 183 withdrawal (one
-row, no leg named), the amount nothing or 0.1 KAS and up (nothing for a side behind); `ns` the side behind and `asked` the
+row, no leg named), the amount nothing or 0.1 KAS and up (for a side behind, only a ticket's fee, below); `ns` the side behind and `asked` the
 gain of the side in the position where it won, nothing otherwise. Its one output is flag 3: `0x03`, the hash of the
 position as it goes on (the leg at the last row's price, the second chain; the margin of the side in the position moved by
 its gain and less the amount where it states; the stater's time written) and what it holds, `held` with that gain and less
 the amount. `KpfStmtApply` refuses the flag; `KpfBiApplyWithdrawBehind` applies it with the reserve behind (its held and
 basis by its side's gain, its row's entries by the leg's, `F` to the leg's new entry), or gives the position back with the
-stater's time `t0 + max delay + dispute period + 1`, made odd; one grid step after it could first be applied, anyone gives
-it back for 0.1 KAS of the bond. Its end is answered by `KpfBiAnswerWithdrawBehind`.
+stater's time `t0 + max delay + dispute period + 1`, made odd, at the side whose key and time the statement wrote (none
+for a stranger's: docs/DESIGN-LAYOUT-W3.md 2.3); one grid step after it could first be applied, anyone gives it back for
+0.1 KAS of the bond. Its argument `kind` (after `moving`) is 2 or 3, and the statement's first entry must be flag 3:
+a whole liquidation, whose first entry is a payment, is neither applied nor given back by it. Its end is answered by
+`KpfBiAnswerWithdrawBehind`.
 
 **A mark with both sides behind** (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"; a leg with a holding
 fee or without since step 2): stated by a side behind (its key), the amount nothing; `ns` the stater's other side and
@@ -398,19 +444,23 @@ naming the id's third input. The companion decides by the position's output: the
 receiving reserve's held by its whole gain, its basis by its gain by the price, its row's entries and `F` to the new
 entry; not called and its floors kept, else the apply is refused); any other, given back (written again as it was).
 
-**A part on the 249 form** (docs/DESIGN-PORTS-LIVE.md, 3.3 and "As built, parts on the 249 form (P2)"): a mark whose
-`said` has units u at 108..116, not nothing, in every cell, with a holding fee or without. `KpfBiStateBehind` is shown the
-terms and the one leg (`form`, 201 bytes, or 219 with the leg's holding fee and clock), its chain the root, and holds
-0 < u < n, the piece at least the least (as on the 183 form: review IR19-3); the position after has the chain of the
-leg cut to n - u units at the last row's price (a fee leg's clock moved by the whole ticks to `t0`) and both counter
-margins scaled to (n - u) / n rounded up; the amount nothing or a payment (nothing for a side behind; a side behind that
+**A part on the 249 form** (docs/DESIGN-LAYOUT-W3.md 3.1 and 4.1, after docs/DESIGN-PORTS-LIVE.md, "As built, parts on
+the 249 form (P2)"): a mark whose `said` has units u at 108..116, not nothing, k (100..108) 1 and the leg's scale at
+91..99, in every cell, with a holding fee or without. `KpfBiStateBehind` is shown the terms and the root (`form`, 122
+bytes; no statement shows a leg); the cut is written in row 1's second chain, which the row's answer holds, and the
+position after takes its root from it. The piece is at least the least on the notional (as on the 183 form); both
+counter margins are scaled to (N - w) / N rounded up; the amount nothing or a payment (nothing for a side behind; a side behind that
 lost may part). Where the stater is behind and the other side in the position, that side's margin is scaled the same and
 the rest `f`, where it is 0.1 KAS or more, is a second entry after the flag 3, a payment (flag 1) to its key, which
-`KpfBiApplyWithdrawBehind` pays at the output before the stater's when it applies the part (review IR19-2). Every other
-statement of `KpfBiStateBehind` is shown the terms and the root (122 bytes): the leg is a part's form alone (review
-IR19-1). `KpfBiAnswerWithdrawBehind` is shown the leg at
-`root` (111 or 129 bytes): the stater in the position not below its own line on the whole leg (a plain mark too: review
-IR16-1), its floor on the n - u units at the row's price (at the leg's limit where above), its ask scaled; no least gain.
+`KpfBiApplyWithdrawBehind` pays at the output before the stater's when it applies the part (review IR19-2).
+`KpfBiAnswerWithdrawBehind` is shown the root (32 bytes) and the rows (one a leg, of up to six): the stater in the
+position not below its own line on the whole (a plain mark too: review IR16-1), its floor on the notional that stays at
+the rows' prices, its ask scaled; no least gain. **A ticket's part** (docs/DESIGN-LAYOUT-W3.md 4.1): anyone states the
+mark through the side's note (`xn` as above), its amount the fee. For a side in the position the position pays it out
+of the side's margin; for a side behind, the position pays none of it, and the apply pays it to the stater out of that
+side's reserve (`KpfBiApplyWithdrawBehind` where it is the reserve shown, `KpfResSettleBilateral` where it is the
+receiving reserve of cell c): its held, its output and its free less the amount, its floors held after it, else the
+part is given back and nobody is paid.
 `KpfBiApplyWithdrawBehind` and `KpfResSettleBilateral` take the piece out of every reserve behind as a payer takes a leg
 out at the new entry: the row's units and gross less u, its entries less the piece's notional (rounded down), the
 ledger's gross less u, the basis less the piece's notional (a long's rounded down, a short's up) and its fee's bound
