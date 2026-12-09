@@ -42,10 +42,11 @@ tolerance: a position entered at the maintenance is not liquidated at its own en
 says the most counter margin its owner is held to (`keep`, review S4): the other's ask, or the maintenance,
 is at most its keep, or the maintenance where that is more.
 
-**The prices promised.** `d = floor(c scale / n)` of a counter margin `c`: A's price is `x + d`, at most
-the market's limit; B's is `x - d`, not below zero. Rounded toward the counter margin: the loss at the
-price promised is at most the counter margin, and a price unit further it may be more. The paper's reviewer
-kept this rounding (the paper's section 9, question 3).
+**The birth** (docs/DESIGN-LAYOUT-W3.md, 5). The first 16 bytes of `blake2b(txid(j1) + index(j1) + txid(j2) +
+index(j2))` of the long order's input and the short one's, each index in 8 bytes, written at 138..156 as two pushed
+numbers. An outpoint is spent once, so no two matches write one birth, and two positions of one stamp (review IR14-2)
+are told apart by every note that binds the bytes. The prices promised it replaces (`x` moved by what each counter
+margin covers) were read by no script.
 
 **What rests.** An order with units left is written again with `left - n`, `margin - am`,
 `tip - lf` and the rest as it was, holding what it held less its shares, a note's least or more. A
@@ -88,4 +89,6 @@ own way stays 1 (A long).
 at the most.
 
 **The stack.** With 25 arguments it compiled at its first writing (the compiler refuses past 244); a run asked 119
-places at the most. 3,061 bytes compiled (2,996 before); a match of two marked orders with one rest is 4,636 bytes.
+places at the most. 3,061 bytes compiled (2,996 before); a match of two marked orders with one rest is 4,636 bytes. Since
+build BIRTH 2,973 bytes (3,029 before it): the birth in place of the prices promised (docs/DESIGN-LAYOUT-W3.md, "As built,
+build BIRTH").

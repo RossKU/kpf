@@ -24,7 +24,7 @@ key for a close and the OTHER side's key for a liquidation (review U2, iii); the
 beyond its pot are whoever applies the statement's: `KpfStmtApply` holds no output for them, and the one who
 funds the application has them in its change (2.7).
 
-**Not read**: the counter margins and the prices promised (2.6); the side cooldown (checked and written when stated:
+**Not read**: the counter margins and the birth (2.6; the birth replaced the prices promised: docs/DESIGN-LAYOUT-W3.md, 5); the side cooldown (checked and written when stated:
 `KpfBiState`). The reserve-backed position's `asked` (what a reserve is asked to pay beyond the pot) is not computed: no
 reserve stands behind a bilateral position, and what the pot cannot pay a side is nobody's to pay (decision 5).
 
