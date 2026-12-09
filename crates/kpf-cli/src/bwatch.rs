@@ -1599,7 +1599,8 @@ fn liquidation_due(w: &Watch, x: &Bilateral, held: i64, now: i64) -> Option<(i64
     }
     // (E5: stated at the reading moved against the liquidator, the stater: `shade`.)
     let p = shade(p, KIND_POSITION_LIQUIDATE, other, &x.legs[0], x.t.g_bps);
-    if t0 < x.time_of(mine).unwrap_or(0) || x.liq(other, &vec![p; x.legs.len()], t0, held).is_err() {
+    // (A step where one restores, else the whole: docs/DESIGN-LAYOUT-W3.md 2.1, the tool's `liq_or_step`.)
+    if t0 < x.time_of(mine).unwrap_or(0) || !matches!(x.liq_or_step(other, &vec![p; x.legs.len()], t0, held), Ok(Some(_))) {
         return None;
     }
     Some((other, t0, p, log))
@@ -2631,7 +2632,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLi
     let q = obj.s;
     let st = q.st;
     let (b, right, name) = if at == 0 {
-        let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+        let name = if st.kind == KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
         let s = script(w, &lib, name, node)?;
         let (b, r) = tb::bilateral_answer_withdraw(&lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None).map_err(e)?;
         (b, r, name)
@@ -2664,7 +2665,7 @@ fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l
     let obj = live(l, *q);
     let at = q.point;
     let (b, right, name) = if at == 0 {
-        let name = if q.st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+        let name = if q.st.kind == KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(q.st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
         let s = script(w, &lib, name, node)?;
         let (b, r) = tb::bilateral_answer_withdraw(&lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None).map_err(e)?;
         (b, r, name)
@@ -2792,7 +2793,7 @@ fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R
     if x.bond_of(mine) > w.bond_max.get() {
         return Err(format!("its bond is {} KAS, above --bond-max", fmt_kas(x.bond_of(mine) as i128)));
     }
-    println!("liquidate: side {} of {} stands below its maintenance less the tolerance at {} KAS (grid time {t0}; now {now})", side_word(other), en.path, fmt_kas(p as i128));
+    println!("liquidate: side {} of {} stands below its maintenance less the tolerance at {} KAS (grid time {t0}; now {now}): the least step that restores it, else the whole", side_word(other), en.path, fmt_kas(p as i128));
     let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max"]);
     b.command = "position liquidate".into();
     b.set("position", &en.path);
@@ -3665,7 +3666,7 @@ pub(crate) fn candidates(tx: &Transaction, l: &Loaded, others: &[&Loaded], walke
                 cands.push(BilateralObj::Position(on.voided(st, d)));
             }
             if let Some(tk) = PosWithdraw::read(said) {
-                if let Some(y) = on.after_of(&tk, st.t0) {
+                if let Some(y) = on.after_of_kind(st.kind, &tk, st.t0) {
                     cands.push(BilateralObj::Position(y));
                 }
             }

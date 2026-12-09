@@ -135,8 +135,8 @@ fn stated(x: &Either, p: &[Vec<u8>], held: i64) -> Option<EitherObj> {
     // than that reserve holds where the statement shows it, review IR4-5.)
     let rh = p.get(14).filter(|rm| rm.len() == 171 && rm[138] == 0x20 && rm[139..171] == x.sid_of(ns)).map(|rm| kpf_protocol::state::int8(&rm[67..75]));
     let st = Statement { position: on.hash(), dispute_period: x.x.dispute_period, max_delay: x.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: x.bond_of_end_shown(kind, tk.side, ns, asked, &stater_key, rh), stater_key, held };
-    // (A mark writes no note: its file keeps `NO_NOTE`.)
-    let note = if kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW { ei::NO_NOTE } else { EitherNote { sid: x.sid_of(ns), root: x.x.legs_root(), side: ns, payee: x.sid_of(3 - ns), key: x.x.key_of(3 - ns)?, asked } };
+    // (A mark writes no note: its file keeps `NO_NOTE`; nor a step, docs/DESIGN-LAYOUT-W3.md 2.)
+    let note = if kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(kind, &tk) { ei::NO_NOTE } else { EitherNote { sid: x.sid_of(ns), root: x.x.legs_root(), side: ns, payee: x.sid_of(3 - ns), key: x.x.key_of(3 - ns)?, asked } };
     Some(EitherObj::Statement { on, st, said, note })
 }
 
@@ -370,10 +370,17 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         EitherObj::Statement { on, st, said, note } => {
             // (A mark applied: the position marked, or given back, its stater's time written again, and the reserve after
             // its apply; docs/DESIGN-MARK-LIVE.md.)
-            if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW {
+            if st.outs.is_mark() {
                 if let Some(tk) = PosWithdraw::read(said) {
-                    v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held).map(|m| either(EitherObj::Position(m.next))));
-                    v.push(either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))));
+                    // (A step, docs/DESIGN-LAYOUT-W3.md 2: the stater's time t0 + 701 in the position after; given back,
+                    // the stater's time written again.)
+                    if kpf_protocol::bilateral::is_step(st.kind, &tk) {
+                        v.extend(on.step_next_at(tk.side, tk.amount, tk.cut(), &tk.rows, st.held, st.t0).map(|m| either(EitherObj::Position(m.next))));
+                        v.push(either(EitherObj::Position(ei::mark_given_back_by(on, &st.stater_key, st.t0))));
+                    } else {
+                        v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, st.held).map(|m| either(EitherObj::Position(m.next))));
+                        v.push(either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))));
+                    }
                 }
                 if name == "KpfBiApplyWithdrawBehind" {
                     v.extend(mark_both_of(tx, &[&[l][..], others].concat()));
@@ -478,8 +485,16 @@ fn mark_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
         return v;
     }
     let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[5].clone()].concat()), PosWithdraw::read(&p[8]), num(&p[7]), num(&p[13])) else { return v };
-    v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, held).map(|m| either(EitherObj::Position(m.next))));
-    v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
+    // (A step, kind 3 at argument 6: the stater's time t0 + 701 after it; given back, the stater's time written again.)
+    if num(&p[6]).is_some_and(|k| kpf_protocol::bilateral::is_step(k, &tk)) {
+        if let Ok(stater) = <[u8; 32]>::try_from(&p[11][..]) {
+            v.extend(on.step_next_at(tk.side, tk.amount, tk.cut(), &tk.rows, held, t0).map(|m| either(EitherObj::Position(m.next))));
+            v.push(either(EitherObj::Position(ei::mark_given_back_by(&on, &stater, t0))));
+        }
+    } else {
+        v.extend(on.mark_next_cut(tk.side, tk.amount, tk.cut(), &tk.rows, held).map(|m| either(EitherObj::Position(m.next))));
+        v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
+    }
     let (Some(rs), Some(row), Some(r)) = (ei::reserve_of_parts(&p[14], &p[15], &p[16], &p[17]), tk.rows.first(), num(&p[18])) else { return v };
     // (One side behind: that side's reserve; both behind: the side of the reserve shown, the one that pays.)
     let Some(q) = (match on.mark_sides() {
@@ -706,7 +721,8 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
 #[allow(clippy::too_many_arguments)]
 fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj: OLive<Pointed>, on: &Either, note: &EitherNote, tk: &PosWithdraw, chained: bool) -> R<()> {
     let coin = coin_of(w, pool)?;
-    let mark = obj.s.st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW;
+    // (A step, docs/DESIGN-LAYOUT-W3.md 2.2, is answered as a mark.)
+    let mark = obj.s.st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(obj.s.st.kind, tk);
     let name = if mark { "KpfBiAnswerWithdrawBehind" } else { on.named("KpfBiAnswerCloseBehind") };
     let s = script(w, lib, name, node)?;
     let (b, right) = if mark { eb::answer_withdraw_behind(lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None) } else { eb::answer_close_behind(lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None) }.map_err(e)?;
@@ -770,7 +786,7 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
         let c = coin_of(w, pool)?;
         let b = eb::give_back_mark(&lib, &obj, on, tk, &s, w.funder, payer(w, &c)).map_err(e)?;
         println!("give back: {} stood at its price past its grid step (DAA {}): the position again, the funder paid {} KAS of the stater's bond (review IR11-1)", en.path, first + ei::MARK_STANDS_DAA, fmt_kas(ei::MARK_ENDER_PAY as i128));
-        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
+        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back_by(on, &st.stater_key, st.t0))), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
     }
     let (ren, r, seed) = reserve.ok_or("the reserve")?;
     let c = coin_of(w, pool)?;
@@ -828,7 +844,8 @@ fn apply_mark_both(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entr
 /// dispute, and a mark that stood again so late is given back by anyone one grid step after its landing, so its
 /// stater's loop applies it then, not a period later (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE").
 fn apply_from(salt: &[u8; 32], st: &Statement, landed: i64, ours: bool) -> i64 {
-    let first = if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW { ei::mark_first(st, landed) } else { landed + st.dispute_period };
+    // (A mark or a step, its first entry flag 3: applied by KpfBiApplyWithdrawBehind.)
+    let first = if st.outs.is_mark() { ei::mark_first(st, landed) } else { landed + st.dispute_period };
     first + if ours { 0 } else { apply_delay(salt, st) }
 }
 
@@ -964,8 +981,9 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                         retry.push(at as u64);
                         continue;
                     }
-                    // (A mark: with the reserve behind, applied or given back; after its grid step given back by anyone.)
-                    if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW {
+                    // (A mark, or a step: with the reserve behind, applied or given back; after its grid step given back by
+                    // anyone.)
+                    if st.outs.is_mark() {
                         if let Err(x) = apply_mark(w, node, pool, all, en, on, st, &tk, landed, now, ours_stated(st)) {
                             alarms.push(format!("the mark {} was not applied or given back: {x}", en.path));
                             unfinished.push(format!("the application of {}", en.path));
@@ -1449,7 +1467,10 @@ fn liquidation_due(w: &Watch, p: &Either, held: i64, now: i64) -> R<Option<Due>>
     if now - t0 > p.x.t.late_daa || t0 < p.x.time_of(mine).unwrap_or(0) {
         return Ok(None);
     }
-    if p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, held).is_err() {
+    // (A step where one restores, else the whole: docs/DESIGN-LAYOUT-W3.md 2.1. Of several legs the whole alone, until
+    // STEP-LEGS.)
+    let due = if p.x.legs.len() == 1 { matches!(p.liq_or_step(other, prices[0], t0, held, None), Ok(Some(_))) } else { p.ends_by(kpf_protocol::bilateral::KIND_POSITION_LIQUIDATE, other, &prices, t0, held).is_ok() };
+    if !due {
         return Ok(None);
     }
     Ok(Some((mine, other, t0, price, prices)))

@@ -69,8 +69,12 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   order place ... [--market-only]   an order of tag 32 carries the mark (its direction 10 more) unless --market-only:
                    its position is merged across markets with positions of the same two keys and reserves whose orders
                    all carried it; a position of several markets is stated at a price a leg (--prices)
-  position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T [--shade] [--reserve R]   a
-                   statement on a position with a side behind; --prices one a leg, each its market's at T (`show`
+  position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T [--shade] [--reserve R] [--whole]   a
+                   statement on a position with a side behind; a liquidation of a position of one leg is a STEP
+                   (docs/DESIGN-LAYOUT-W3.md 2) where one restores: the least cut that leaves the side in the position
+                   at its floor on what stays, the fee (0.0368 KAS at the least) to your key with your bond at the
+                   apply, the position going on, your next step from t0 + 701; --whole the whole, refused where a step
+                   restores; --prices one a leg, each its market's at T (`show`
                    lists the legs); its bond said before it is signed; --shade moves each price against the stater by
                    the most spread a citation may carry (E5: a price in its favour beyond the committee's spread is
                    answered WRONG). --reserve R: by the side's own key, the reserve its note asks, so that the bond
@@ -932,7 +936,10 @@ fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
 }
 
 fn state(a: &Args, kind: i64) -> R<()> {
-    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade"])?;
+    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole"])?;
+    if a.has("whole") && kind != KIND_POSITION_LIQUIDATE {
+        return Err("--whole is of `position liquidate`".into());
+    }
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
@@ -963,6 +970,29 @@ fn state(a: &Args, kind: i64) -> R<()> {
         println!("E5: a price in the stater's favour beyond the committee's spread (at most {g_most} basis points) is answered WRONG and loses the bond; your reading and the committee's may part by 15.5. --shade moves each price {g_most} basis points against the stater");
     }
     let x = xs[0];
+    // (A step, docs/DESIGN-LAYOUT-W3.md 2: of the side in the position, one leg, the least cut that leaves it at its floor
+    // on what stays after the fee, unless --whole. The whole is answered WRONG where a step restores.)
+    if kind == KIND_POSITION_LIQUIDATE && p.x.legs.len() == 1 {
+        let rows = p.x.trace_without_at(&[x], 0, t0);
+        let step = p.least_step(side, &rows).is_some();
+        if a.has("whole") && step && p.whole_refused(side, &rows) {
+            return Err(format!("REFUSED: a step of the leg restores side {} (docs/DESIGN-LAYOUT-W3.md 2.1): the whole is answered WRONG there. State the step (without --whole). Nothing is sent", if side == SIDE_A { "A" } else { "B" }));
+        }
+        if step && !a.has("whole") {
+            if own_key.is_none() {
+                return Err(format!("REFUSED: a step is stated by side {}'s key: no such key was given (--key)", if side == SIDE_A { "B" } else { "A" }));
+            }
+            let pos = g.live(p.clone());
+            let (b, st, tk, m) = eb::step_behind(&g.lib, &pos, &s, side, x, t0, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
+            let l = &p.x.legs[0];
+            let w = 3 - side;
+            println!("a step (docs/DESIGN-LAYOUT-W3.md, 2): the leg cut by {} of its {} units at {} KAS, the least that leaves side {} at its floor on what stays after the fee; the fee {} KAS (the liquidation rate of the cut, {} KAS at the least, the whole's at the most), paid to side {}'s key with its bond at the apply; side {}'s reserve takes the piece out, its floors fall; side {} keeps {} KAS; side {} steps again from DAA {} (t0 + 701)", fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_kas(x as i128), if side == SIDE_A { "A" } else { "B" }, fmt_kas(tk.amount as i128), fmt_kas(STEP_FEE_MIN_BEHIND as i128), if w == SIDE_A { "A" } else { "B" }, if w == SIDE_A { "A" } else { "B" }, if side == SIDE_A { "A" } else { "B" }, fmt_kas(m.next.margin_of(side) as i128), if w == SIDE_A { "A" } else { "B" }, m.next.x.time_of(w).unwrap_or(0));
+            println!("{}", bc::STEP_TICKETS);
+            let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+            let on = p.bound(kind, side, t0);
+            return done(a, "statement (a step)", &sg, net, &mut node, &g.lib, &[Made::Statement(0, st, tk.said(), on, NO_NOTE)], &[Made2::Script(1, p.named("KpfBiStateBehind"))]).map(|_| ());
+        }
+    }
     // (Review IR4-5: a side's own statement may show the reserve its note asks, --reserve FILE, so that its bond counts
     // no more of the ask than that reserve holds.)
     // (Review IR5-3: where the note asks the other side's reserve more than the position holds and that raises the bond,
@@ -1032,7 +1062,8 @@ fn apply(a: &Args) -> R<()> {
     if q.is_some() {
         return Err("a disputed statement is answered, not applied".into());
     }
-    if st.kind == KIND_POSITION_WITHDRAW {
+    // (A step is applied as a mark: docs/DESIGN-LAYOUT-W3.md 2.3.)
+    if st.kind == KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(st.kind, &tk) {
         return apply_mark(a, net, &mut node, &g, &st, &tk, &on);
     }
     if a.has("reserve") || a.has("give-back") {
@@ -1282,7 +1313,7 @@ fn apply_mark(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk:
         let b = eb::give_back_mark(&g.lib, &obj, on, tk, &s, fk, pay).map_err(e)?;
         println!("give back: the mark stood at its price from DAA {first}; one grid step after (DAA {}), anyone gives the position back, the funder paid {} KAS of the stater's bond (review IR11-1); the stater's time written again as DAA {} (review IR11-3)", first + MARK_STANDS_DAA, fmt_kas(MARK_ENDER_PAY as i128), mark_given_back(on, tk.side, st.t0).x.time_of(tk.side).unwrap_or(0));
         let sg = b.sign(&keys).map_err(e)?;
-        return done(a, "statement apply --give-back (KpfBiApplyWithdrawBehind.back)", &sg, net, node, &g.lib, &[Made::Position(0, mark_given_back(on, tk.side, st.t0))], &[Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
+        return done(a, "statement apply --give-back (KpfBiApplyWithdrawBehind.back)", &sg, net, node, &g.lib, &[Made::Position(0, mark_given_back_by(on, &st.stater_key, st.t0))], &[Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
     }
     if on.mark_both() {
         return apply_mark_both_cmd(a, net, node, g, st, tk, on, &s, &keys, pay);
@@ -1506,7 +1537,7 @@ fn answer(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let obj = g.live(q);
-    let (b, right, name, cited) = if at == 0 && st.kind == KIND_POSITION_WITHDRAW {
+    let (b, right, name, cited) = if at == 0 && (st.kind == KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(st.kind, &tk)) {
         let s = bc::script_in(a, &g.lib, "KpfBiAnswerWithdrawBehind", &mut node, net)?;
         let (b, r) = eb::answer_withdraw_behind(&g.lib, &obj, &on, &tk, &s, fk, pay, None).map_err(e)?;
         (b, r, "KpfBiAnswerWithdrawBehind", false)
