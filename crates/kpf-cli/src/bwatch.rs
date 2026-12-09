@@ -3066,8 +3066,12 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             let (keep_lo, keep_hi) = if long { (lv.stop_keep, lv.take_keep) } else { (lv.take_keep, lv.stop_keep) };
             let (lo, hi) = kpf_protocol::exit::levels(long, (lv.stop > 0).then_some(lv.stop), (lv.take > 0).then_some(lv.take));
             // (A level whose keep is at or above the leg's units would cut nothing: it is left out, the other standing.
-            // Several legs behind a reserve part with build LEGS: a level that keeps units is left out there too.)
-            let parts = !(matches!(pos, crate::exit_cmds::Pos::Either(_)) && x.legs.len() > 1);
+            // Several legs behind a reserve part where a mark of several legs takes the position (build LEGS: two to four,
+            // one a market, one side behind); elsewhere a level that keeps units is left out.)
+            let parts = match &pos {
+                crate::exit_cmds::Pos::Either(e) if x.legs.len() > 1 => e.legs_markable(),
+                _ => true,
+            };
             let kept = |keep: i64| keep == 0 || (parts && keep < x.legs[0].size);
             let ((lo, keep_lo), (hi, keep_hi)) = (if kept(keep_lo) { (lo, keep_lo) } else { (0, 0) }, if kept(keep_hi) { (hi, keep_hi) } else { (0, 0) });
             if lo == 0 && hi == 0 {
