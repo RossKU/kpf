@@ -2140,8 +2140,10 @@ impl Either {
     /// A mark's one output (flag 3), as `KpfBiStateBehind` and `KpfBiAnswerWithdrawBehind` hash it: the position `m`
     /// writes with its leg's chain the row's second chain `h`.
     pub fn mark_outs(&self, m: &Marked, h: &[u8; 32]) -> Outs {
-        // (Of a part too, the row's second chain: the cut is written in the row, docs/DESIGN-LAYOUT-W3.md, 3.1.)
-        let to = blake2b(&[p33(&blake2b(&[self.x.terms(), p33(h)].concat())), m.next.moving()].concat());
+        // (Of a part too, the row's second chain: the cut is written in the row, docs/DESIGN-LAYOUT-W3.md, 3.1. Of
+        // several legs the fixed part carries their mark, build LEGS.)
+        let tag = if self.x.legs.len() >= 2 { i9(LEGS_TAG) } else { vec![] };
+        let to = blake2b(&[p33(&blake2b(&[self.x.terms(), p33(h), tag].concat())), m.next.moving()].concat());
         // (Review IR19-2: a part of the side behind pays the side in the position its margin on the cut units.)
         let pay = (m.paid != 0).then(|| (self.x.key_of(3 - m.behind).unwrap_or([0; 32]), m.paid));
         Outs::mark_paying(to, m.value, pay)
@@ -2154,6 +2156,10 @@ impl Either {
     /// the stater's time where it is a side's key.
     #[allow(clippy::too_many_arguments)]
     fn mark_refusal_by(&self, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>, ticket: bool) -> Option<&'static str> {
+        // (Several legs: `KpfBiStateLegsBehind`'s, build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
+        if self.x.legs.len() >= 2 {
+            return self.mark_refusal_legs(t0, tk, outs, ns, asked, stater_key, held, shown, ticket);
+        }
         if t0 < 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
             return Some("its time is of the price grid, below 500,000,000,000");
         }
@@ -2429,6 +2435,10 @@ impl Either {
     /// `mark_end_right` of a mark of the time `t0`. A part of a side in the position stated by another key is a
     /// ticket's (`KpfBiStateBehind` states one only through the side's ticket).
     pub fn mark_end_right_at(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, t0: i64) -> bool {
+        // (Several legs: the same answer, every row read, build LEGS.)
+        if self.x.legs.len() >= 2 {
+            return self.mark_end_right_legs(tk, stater_key, outs, held, t0);
+        }
         let side = tk.side;
         if tk.rows.len() != 1 || self.x.count % MARK != 1 || tk.skip != 0 || (side != SIDE_A && side != SIDE_B) {
             return false;
@@ -2590,7 +2600,7 @@ pub fn part_piece(l: &XLeg, e2: i64, u: i64) -> XLeg {
 /// less its notional rounded down, the basis less its notional, a long's rounded down and a short's up, and its fee's
 /// bound where `s` pays the fee), and its floor (`floor_out`, rounded down) off the floors `fl`, not below nothing.
 /// The reserve with `fl` as it is where `u` is nothing.
-fn piece_out(rs: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, e2: i64, u: i64, fl: i64) -> std::result::Result<(Reserve, i64), &'static str> {
+pub(crate) fn piece_out(rs: &Reserve, s: i64, l: &XLeg, f: Option<&HoldingFee>, e2: i64, u: i64, fl: i64) -> std::result::Result<(Reserve, i64), &'static str> {
     if u == 0 {
         return Ok((*rs, fl));
     }

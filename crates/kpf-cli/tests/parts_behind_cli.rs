@@ -344,6 +344,94 @@ fn the_indexer_rebuilds_the_position_and_the_reserve_after_a_part() {
     assert!(rs.iter().any(|r| r.rows[0].gross == 6 * UNIT && r.floors() == 360_000_000), "the reserve after the part is written: {:?}", rs.iter().map(|r| (r.rows[0].gross, r.floors())).collect::<Vec<_>>());
 }
 
+/// Several legs behind a reserve at the command line (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"): B behind its
+/// reserve R short 10 at 10 in a first market and long 5 at 20 in a second, A in the position with 20 KAS in each,
+/// merged into one position of two markets. A's part of the second market's leg (`position exit --units 2 --leg 2` of
+/// leg 2, `--prices` one a leg; a single `--price` refused, a leg not there refused) is told and stated by
+/// `KpfBiStateLegsBehind`; `statement apply` applies it with R (`KpfBiApplyWithdrawLegsBehind`): the leg cut, both legs
+/// entered again at their own prices, R's row of that market losing the piece. `registry sync` reads the part and its
+/// apply from the chain and writes the position and the reserve after it.
+#[test]
+fn a_part_of_two_markets_and_the_indexer() {
+    let mut h = H::new("legs-idx");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let m1 = h.market("market.json", "feed.txt", FEED);
+    let m2 = h.market("market2.json", "feed2.txt", &FEED.replace("example underlying", "another underlying"));
+    let lib = h.lib(&funder, 12, &["--no-copies"]);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let mut txs = vec![];
+    let (d, _) = h.build(&b, &["reserve", "open", "--form", "bilateral", "--market", &m1, "--held", "300", "--lib", &lib.genesis, "--anchor", &lib.anchors[0], "--registry", &lib.registry, "--script", &s(&h, "KpfResOpenBilateral")]);
+    txs.push(tx_in(&d));
+    let mut r = h.obj(&d, "either-reserve", 30_100);
+    let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
+    let mut pos = vec![];
+    for (k, (market, way_b, units, price)) in [(&m1, "short", "10", "10"), (&m2, "long", "5", "20")].into_iter().enumerate() {
+        let way_a = if way_b == "long" { "short" } else { "long" };
+        let (d, _) = h.build(&b, &["order", "place", "--reserve", &r, "--direction", way_b, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[1 + 2 * k], "--registry", &lib.registry, "--script", &s(&h, "KpfOrderPlace")]);
+        txs.push(tx_in(&d));
+        let ob = h.obj(&d, "either-order", 30_200);
+        let (d, _) = h.build(&a, &["order", "place", "--takes-behind", "--margin", "20", "--direction", way_a, "--market", market, "--units", units, "--price", price, "--anchor", &lib.anchors[2 + 2 * k], "--registry", &lib.registry, "--lib", &lib.genesis, "--script", &s(&h, "KpfOrderPlace")]);
+        txs.push(tx_in(&d));
+        let oa = h.obj(&d, "either-order", 30_200);
+        let (l, sh) = if way_a == "long" { (oa, ob) } else { (ob, oa) };
+        let (d, _) = h.build(&funder, &["order", "match", "--long", &l, "--short", &sh, "--reserve", &r, "--take", &takes[0], "--script", &s(&h, "KpfOrderMatchBehind")]);
+        txs.push(tx_in(&d));
+        r = h.obj(&d, "either-reserve", 31_000);
+        pos.push(h.obj(&d, "either-position", 31_000));
+    }
+    let (d, out) = h.build_at(&funder, &["position", "merge", "--position", &pos[0], "--with", &pos[1], "--script", &s(&h, "KpfBiMergeBehind")], 31_100);
+    assert!(out.contains("one position of 2 legs"), "{out}");
+    txs.push(tx_in(&d));
+    let p12 = h.obj(&d, "either-position", 31_200);
+    let x = position_of(&p12);
+    // (A gains in both markets: its long leg's price up 5 %, its short leg's down 5 %; the leg of 5 units is cut by 2.)
+    let prices: Vec<String> = x.x.legs.iter().map(|l| if l.dir == 1 { l.entry * 105 / 100 } else { l.entry * 95 / 100 } / 1_000_000).map(|c| format!("{}.{:02}", c / 100, c % 100)).collect();
+    let k = x.x.legs.iter().position(|l| l.size == 5 * UNIT).unwrap() + 1;
+    let (kk, ps) = (k.to_string(), prices.join(","));
+    let script = s(&h, "KpfBiStateLegsBehind");
+    let err = h.refused(&a, &["position", "exit", "--position", &p12, "--side", "a", "--units", "2", "--leg", &kk, "--amount", "0", "--price", "10", "--t0", "31500", "--reserve", &r, "--script", &script]);
+    assert!(err.contains("--prices"), "{err}");
+    let err = h.refused(&a, &["position", "exit", "--position", &p12, "--side", "a", "--units", "2", "--leg", "3", "--amount", "0", "--prices", &ps, "--t0", "31500", "--reserve", &r, "--script", &script]);
+    assert!(err.contains("2 leg(s)"), "{err}");
+    let (d, out) = h.build(&a, &["position", "exit", "--position", &p12, "--side", "a", "--units", "2", "--leg", &kk, "--amount", "0", "--prices", &ps, "--t0", "31500", "--reserve", &r, "--script", &script]);
+    assert!(out.contains(&format!("A PART of leg {k}")) && out.contains("the part of 2 legs at") && out.contains("the reserve") && out.contains("pays 10 KAS"), "{out}");
+    let part_tx = tx_in(&d);
+    let part = h.obj(&d, "either-statement", 31_510);
+    let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &part, "--reserve", &r, "--script", &h.obj(&lib.dir, "script-KpfBiApplyWithdrawLegsBehind", 30_050)]);
+    assert!(out.contains("applied: 2 legs entered again at their rows' prices") && out.contains("pays 10 KAS"), "{out}");
+    let apply_tx = tx_in(&d);
+    let after = position_of(&h.obj(&d, "either-position", 32_200));
+    assert_eq!(after.x.legs[k - 1].size, 3 * UNIT, "the leg cut");
+    assert_eq!(after.x.a_margin, 50 * KAS as i64, "A's gain kept as margin");
+    let ra = reserve_of(&h.obj(&d, "either-reserve", 32_200));
+    assert_eq!((ra.rows[0].gross, ra.rows[1].gross), (10 * UNIT, 3 * UNIT), "R's row of the second market loses the piece");
+    // The Indexer.
+    let d2 = h.p("registry");
+    std::fs::create_dir_all(&d2).unwrap();
+    into(&d2, &p12, 31_200);
+    into(&d2, &r, 31_000);
+    let genesis_txs: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
+    let mut all = genesis_txs.clone();
+    all.extend(txs.iter().map(|t| (t.clone(), 31_200)));
+    let sync: Vec<String> = ["registry", "sync", "--dir", &d2, "--lib", &lib.genesis, "--registry", &lib.registry, "--node", "ws://fake:1"].iter().map(|s| s.to_string()).collect();
+    let st0 = Rc::new(RefCell::new(Shared { daa: 31_250, end: 31_260, sink: "c0".into(), outputs: standing(&all), chain: BTreeMap::new(), blocks: BTreeMap::new() }));
+    run_args(sync.clone(), st0).unwrap();
+    all.push((part_tx.clone(), 31_510));
+    let mut blocks = BTreeMap::new();
+    block(&mut blocks, "c1", 31_510, std::slice::from_ref(&part_tx));
+    let st1 = Rc::new(RefCell::new(Shared { daa: 31_600, end: 31_610, sink: "c1".into(), outputs: standing(&all), chain: [("c0".to_string(), answer(&[("c1", std::slice::from_ref(&part_tx))], &[]))].into_iter().collect(), blocks: blocks.clone() }));
+    run_args(sync.clone(), st1).unwrap();
+    assert_eq!(h.objs_if(&d2, "either-statement").len(), 1, "the part's statement is written");
+    all.push((apply_tx.clone(), 32_120));
+    block(&mut blocks, "c2", 32_120, std::slice::from_ref(&apply_tx));
+    let st2 = Rc::new(RefCell::new(Shared { daa: 32_200, end: 32_210, sink: "c2".into(), outputs: standing(&all), chain: [("c1".to_string(), answer(&[("c2", std::slice::from_ref(&apply_tx))], &[]))].into_iter().collect(), blocks }));
+    run_args(sync, st2).unwrap();
+    let ps: Vec<Either> = h.objs_if(&d2, "either-position").iter().map(|f| position_of(f)).collect();
+    assert!(ps.iter().any(|p| *p == after), "the position after the part is written: {:?}", ps.iter().map(|p| p.x.legs.iter().map(|l| l.size).collect::<Vec<_>>()).collect::<Vec<_>>());
+    let rs: Vec<Reserve> = h.objs_if(&d2, "either-reserve").iter().map(|f| reserve_of(f)).collect();
+    assert!(rs.iter().any(|x| *x == ra), "the reserve after the part is written: {:?}", rs.iter().map(|x| (x.rows[0].gross, x.rows[1].gross, x.floors())).collect::<Vec<_>>());
+}
+
 // ------------------------------------------------------------------------------------------- the Indexer's node
 // ------------------------------------------------------------------------------------------- the Indexer's node
 
@@ -585,6 +673,16 @@ impl H {
         let path = self.p(&format!("funding-{}.json", self.n));
         std::fs::write(&path, serde_json::to_string(&json!([{ "txid": txid, "index": 0, "amount": kas * KAS, "daa": daa }])).unwrap()).unwrap();
         path
+    }
+    fn build_at(&mut self, funder: &str, args: &[&str], daa: u64) -> (String, String) {
+        let fund = self.funding_at(100_000, daa);
+        self.n += 1;
+        let out = self.p(&format!("out{}", self.n));
+        let mut a: Vec<&str> = args.to_vec();
+        a.extend(["--funder", funder, "--funding", &fund, "--out-dir", &out]);
+        let stdout = self.ok(&a);
+        assert!(stdout.contains("not submitted"), "{stdout}");
+        (format!("{out}/dry-run"), stdout)
     }
     fn build(&mut self, funder: &str, args: &[&str]) -> (String, String) {
         let fund = self.funding_at(100_000, 0);

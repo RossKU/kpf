@@ -1,0 +1,532 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiApplyWithdrawLegsBehind applies a mark (kind 2, or 3 with a cut) that
+// stood on a position of 249 bytes of two to four legs, one side behind its
+// reserve, with that reserve in one transaction, or gives the position back.
+// It is KpfBiApplyWithdrawBehind of such a position, whose fixed part closes
+// its terms, the root of its legs and a mark. Each leg is in its own row of
+// the reserve, one market a row. Applied, every leg is entered again at its
+// row's price in the position and in its row together, the floors and held
+// moved by the sums of the legs, a cut piece of leg k leaving its row at the
+// new entry (docs/DESIGN-LAYOUT-W3.md, 3.3). A reserve that pays does so only
+// where it is not called and, after it, holds its floors and free the same
+// move, the legs' sum over their notional, for every row it keeps without the
+// legs. Otherwise the position is given back, the time the statement wrote
+// made the first time it could surely have been applied, the reserve as it
+// was. Anyone gives it back one grid step after that.
+//
+// Entries:
+//   apply(who, ageb, slotLen, terms, legs, mask, moving, kind, t0, said, outs,
+//         bond, stater, maxDelay, held, rterms, rows, gbook, rmoving, r)
+//       Anyone, and nobody signs. `who` names the statement and the reserve.
+//       `legs` are the position's legs as its fixed part folds them, leg i
+//       of 129 bytes where bit i of `mask` is set and of 111 otherwise. `r`
+//       says each leg's row, two bits a leg from the first.
+//   back(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
+//        bond, stater, maxDelay, held, ender)
+//       Anyone, one grid step after the statement could first be applied.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// State: a statement (KpfBiStateLegsBehind) whose first output is flag 3.
+contract KpfBiApplyWithdrawLegsBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant CHANGE_TAG = 10;
+    // The mark of the fixed part of a position of several legs.
+    int constant LEGS_TAG = 34;
+    int constant DIR_LONG = 1;
+    int constant DIR_SHORT = 2;
+    int constant BPS = 10000;
+    // A tick of a fee is a thousandth of a day, and a fee is counted for
+    // 1,000 days at the most between two payments (KpfBiAnswerRowHoldingFee).
+    int constant TICK = 864;
+    int constant TICKS_MAX = 1000000;
+    // The days of a fee a reserve that pays it holds in its floors.
+    int constant FEE_DAYS = 30;
+    // The most legs a mark of this script takes: one a row of the reserve.
+    int constant LEGS_MAX = 4;
+    // The price grid: one step of it is how long a stood mark stands at its
+    // price before anyone gives it back.
+    int constant GRID = 100;
+    // A max delay of this or more marks a statement that stands again.
+    int constant LATE_AGAIN = 499999999999;
+    // What whoever gives back a stood mark after its grid step is paid of the
+    // stater's bond.
+    int constant ENDER_PAY = 10000000;
+    // Where the moving part of the position has the stater's time.
+    int constant ATIME_AT = 166;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // `floor(n x / s)` with no product beyond 64 bits, as a row answer
+    // computes a notional.
+    function quote(int n, int s, int x) : int {
+        int v = (n / s) * x + (n % s) * (x / s) + ((n % s) * (x % s)) / s;
+        return v;
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The statement. The object at input j holds the mark the arguments name,
+    // of the position `position`, of kind 2 or 3 and whose first output is
+    // flag 3, and it stood: it landed at its time t0 or later, within the max
+    // delay, and a dispute period has passed since, read from the lock time,
+    // unless it stands again late. What it returns is the first time it could
+    // be applied.
+    function stood(int j, byte[] rs, byte[32] position, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held) : int {
+        require(kind == 2 || kind == 3);
+        require(outs.slice(0, 1) == byte[](0x03));
+        require(blake2b(i9(CHANGE_TAG) + p33(position) + i9(kind) + i9(t0) + p33(blake2b(said)) + p33(blake2b(outs)) + i9(bond) + p33(stater) + i9(disputePeriod) + i9(maxDelay) + i9(held)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        int landed = OpTxInputDaaScore(j);
+        require(landed >= t0);
+        require(landed - t0 <= maxDelay);
+        int lateness = maxDelay;
+        if (maxDelay >= LATE_AGAIN) { lateness = maxDelay - LATE_AGAIN; }
+        int first = landed;
+        if (landed < t0 + lateness + disputePeriod) { first = landed + disputePeriod; }
+        require(tx.daa >= first);
+        return first;
+    }
+
+    // The position given back: as the statement binds it, the time the
+    // statement wrote (t0, twice its max delay and two dispute periods, and
+    // one more) written again, at either side that holds it, as t0, the max
+    // delay, a dispute period and one more, made odd. A statement of a key
+    // that is no side's wrote none, and none is written. It is the first
+    // output of the id, holding what the position held.
+    function givenBack(int c, byte[] rs, int slotLen, byte[] tb, byte[32] root, byte[] mv, int t0, int held) {
+        int d = iAt(mv, 94) + iAt(mv, 103);
+        int w = t0 + d + 1;
+        if (w % 2 == 0) { w = w + 1; }
+        int wr = t0 + 2 * (d + iAt(mv, 103)) + 1;
+        byte[] m = mv;
+        if (iAt(mv, ATIME_AT) == wr) { m = mv.slice(0, ATIME_AT) + byte[](w as byte[8]) + mv.slice(ATIME_AT + 8, 249); }
+        if (iAt(mv, ATIME_AT + 9) == wr) { m = m.slice(0, ATIME_AT + 9) + byte[](w as byte[8]) + m.slice(ATIME_AT + 17, 249); }
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(tb + p33(root) + i9(LEGS_TAG))) + m)) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= held);
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry apply(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs, int mask, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[90] rterms, byte[420] rows, byte[69] gbook, byte[171] rmoving, int r) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The first place of `who` names the statement and the
+        // second the reserve. The third repeats the second.
+        int j = int(byte[8](who.slice(0, 8)));
+        int k = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(k != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ks = slotOf(k, slotLen);
+
+        // The position. Its legs are two to LEGS_MAX, as its count says, and
+        // `said` is a row a leg. One side is behind (`q`) and the other in
+        // the position.
+        byte[] mv = byte[](moving);
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        int n = iAt(mv, 157) % 1000;
+        require(n >= 2);
+        require(n <= LEGS_MAX);
+        require(said.length == 116 + 112 * n);
+        int q = 1;
+        if (mv.slice(184, 216) == z32) { q = 2; }
+        require(mv.slice(151 + 33 * (3 - q), 183 + 33 * (3 - q)) == z32);
+
+        // The reserve. Its state is the one the object carries. It is of the
+        // position's id and the side q's, of a bilateral registry. The stray
+        // guard: the id has these two inputs and two outputs.
+        byte[] rm = byte[](rmoving);
+        byte[] rt = byte[](rterms);
+        byte[] rw = byte[](rows);
+        byte[] gb = byte[](gbook);
+        require(blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm) == byte[32](ks.slice(STATE_AT, STATE_AT + 32)));
+        require(rm.slice(138, 171) == mv.slice(150 + 33 * q, 183 + 33 * q));
+        require(rm.slice(34, 66) == z32);
+        require(rm.slice(103, 111) == z8);
+        byte[32] id = OpInputCovenantId(j);
+        require(OpInputCovenantId(k) == id);
+        require(OpCovInputCount(id) == 2);
+        require(OpCovOutputCount(id) == 2);
+
+        // The cut. `said` cuts leg `kc` by `cu` units, nothing where none. A
+        // cut naming no leg, or not 1 to its leg's size less one, gives the
+        // mark back. `uc` is the cut where it fits, `coff` where its leg
+        // begins in `legs` and `cri` its row.
+        int cu = iAt(said, 108);
+        int kc = iAt(said, 100);
+        int whole = 1;
+        if (cu != 0) {
+            if (kc < 1 || kc > n) { whole = 0; }
+        }
+        int uc = 0;
+        int coff = 0;
+        int cri = 0;
+
+        // The legs, folded. Each is a futures leg in its own row of the
+        // reserve, its market's. `root` is their chain and `h` their second
+        // chain, each at its row's price, the cut leg cut. `ga` is A's whole
+        // gain over them (a fee to t0 among it) and `gpa` its gain by the
+        // price. `fd` and `fu` are the floors' part of their entries before
+        // and after (out rounded down, in up), `bd` thirty days of each fee
+        // and `ws` their notional at their entries. `rx` is the rows without
+        // the legs, and `rw` the rows as they are written.
+        byte[] lgs = byte[](legs);
+        byte[] tb = byte[](terms);
+        byte[] rx = rw;
+        byte[] z9 = byte[](0x08) + z8;
+        int fb = iAt(rt, 10);
+        if (fb < 500) { fb = 500; }
+        byte[32] root = byte[32](z32);
+        byte[32] h = byte[32](z32);
+        int off = 0;
+        int mk = mask;
+        int rr = r;
+        int used = 0;
+        int ga = 0;
+        int gpa = 0;
+        int fd = 0;
+        int fu = 0;
+        int bd = 0;
+        int ws = 0;
+        require(mk >= 0);
+        require(rr >= 0);
+        for (i, 0, 4, 4) {
+            if (i < n) {
+                // The leg, of 111 bytes or 129 with its fee and clock.
+                int ln = 111 + 18 * (mk % 2);
+                mk = mk / 2;
+                byte[] lg = lgs.slice(off, off + ln);
+                root = blake2b(byte[](root) + lg);
+                int sc = iAt(lg, 67);
+                int size = iAt(lg, 85);
+                int dir = iAt(lg, 94);
+                int e = iAt(lg, 103);
+                require(dir == DIR_LONG || dir == DIR_SHORT);
+                require(sc > 0);
+                require(size > 0);
+                require(e > 0);
+
+                // Its row, one no other leg took: `used` has bit ri of each.
+                int ri = rr % 4;
+                rr = rr / 4;
+                int bit = (ri * ri * ri + 5 * ri + 6) / 6;
+                require((used / bit) % 2 == 0);
+                used = used + bit;
+                int ro = 105 * ri;
+                byte[] row = rw.slice(ro, ro + 105);
+                require(row.slice(0, 60) == lg.slice(0, 33) + z9 + z9 + z9);
+                require(row.slice(60, 78) == lg.slice(66, 84));
+
+                // The cut of this leg, nothing where it is not cut.
+                int u = 0;
+                if (kc == i + 1) {
+                    if (cu < 0 || cu >= size) {
+                        whole = 0;
+                    } else {
+                        u = cu;
+                    }
+                    uc = u;
+                    coff = off;
+                    cri = ri;
+                }
+                off = off + ln;
+
+                // The move. `e2` is the price of the leg's row, `we` and `wp`
+                // its notional at its entry and at `e2`, rounded down.
+                int e2 = iAt(said, 116 + 112 * i);
+                if (e2 <= 0) { whole = 0; }
+                int we = quote(size, sc, e);
+                int wp = quote(size, sc, e2);
+                int g1 = wp - we;
+                if (dir != DIR_LONG) { g1 = 0 - g1; }
+                gpa = gpa + g1;
+                ga = ga + g1;
+                ws = ws + we;
+                fd = fd + (we / BPS) * fb + ((we % BPS) * fb) / BPS;
+                fu = fu + (wp / BPS) * fb + ((wp % BPS) * fb + BPS - 1) / BPS;
+
+                // The fee. Counted in whole ticks from the leg's clock to t0,
+                // TICKS_MAX at the most, rounded up, paid by A where A is long
+                // and the fee above nothing, or short and the fee below. `tail`
+                // is the fee and the clock moved by the ticks counted, as the
+                // row's second chain writes them, nothing of a leg with no fee.
+                byte[] tail = lg.slice(111, ln);
+                if (ln == 129) {
+                    int fee = iAt(lg, 112);
+                    int from = iAt(lg, 121);
+                    int ticks = 0;
+                    if (t0 > from) { ticks = (t0 - from) / TICK; }
+                    if (ticks > TICKS_MAX) { ticks = TICKS_MAX; }
+                    int af = fee;
+                    if (fee < 0) { af = 0 - fee; }
+                    int day = quote(size, sc, af);
+                    int gf = (day / 1000) * ticks + ((day % 1000) * ticks + 999) / 1000;
+                    bd = bd + day * FEE_DAYS;
+                    if ((dir == DIR_LONG) == (fee > 0)) { gf = 0 - gf; }
+                    ga = ga + gf;
+                    tail = lg.slice(111, 120) + i9(from + TICK * ticks);
+                }
+                h = blake2b(byte[](h) + lg.slice(0, 85) + byte[]((size - u) as byte[8]) + lg.slice(93, 103) + said.slice(116 + 112 * i, 124 + 112 * i) + tail);
+
+                // The row without the leg, for the test: its gross less the
+                // size, its entries less the leg's, its units less the
+                // reserve's in the leg, nothing where they are left on the
+                // other side. The row written: its entries moved by the
+                // leg's, not below nothing.
+                int us = size;
+                if ((q == 1) != (dir == DIR_LONG)) { us = 0 - size; }
+                {
+                    int a2 = iAt(row, 79) - us;
+                    if ((a2 > 0) != (us > 0)) { a2 = 0; }
+                    int en = iAt(row, 97);
+                    int e3 = en - we;
+                    if (e3 < 0) { e3 = 0; }
+                    rx = rx.slice(0, ro) + row.slice(0, 78) + i9(a2) + i9(iAt(row, 88) - size) + i9(e3) + rx.slice(ro + 105, 420);
+                    en = en + wp - we;
+                    if (en < 0) { en = 0; }
+                    rw = rw.slice(0, ro) + row.slice(0, 96) + i9(en) + rw.slice(ro + 105, 420);
+                }
+            }
+        }
+        require(off == lgs.length);
+        require(mk == 0);
+        require(rr == 0);
+
+        // The statement, of the position its terms, its legs and its moving
+        // part hash to, stood. Its last row states A's gain over the legs and
+        // their second chain.
+        stood(j, rs, blake2b(p33(blake2b(tb + p33(root) + i9(LEGS_TAG))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
+        if (iAt(said, said.length - 104) != ga) { whole = 0; }
+        if (byte[32](said.slice(said.length - 32, said.length)) != h) { whole = 0; }
+
+        // The cut piece, `uc` units of leg `kc` entered at its row's price,
+        // leaves the reserve as a payer takes a leg out: its row's units and
+        // gross lose it, its entries its notional, rounded down, not below
+        // nothing, the ledger's gross the units, and the basis its notional
+        // (a long's rounded down, a short's up) and thirty days of its fee
+        // where this reserve pays it, `bu`. `pf`, its floor, leaves the
+        // floors.
+        int pf = 0;
+        if (uc > 0) {
+            int ln = 111;
+            if (coff + 111 < lgs.length) {
+                if (lgs.slice(coff + 111, coff + 112) == byte[](0x08)) { ln = 129; }
+            }
+            byte[] cl = lgs.slice(coff, coff + ln);
+            int sc = iAt(cl, 67);
+            int dir = iAt(cl, 94);
+            int e2 = iAt(said, 4 + 112 * kc);
+            int wu = quote(uc, sc, e2);
+            int bu = 0;
+            if (ln == 129) {
+                int fee = iAt(cl, 112);
+                int af = fee;
+                if (fee < 0) { af = 0 - fee; }
+                if (((dir == DIR_LONG) == (fee > 0)) == (q == 1)) { bu = quote(uc, sc, af) * FEE_DAYS; }
+            }
+            pf = (wu / BPS) * fb + ((wu % BPS) * fb) / BPS + bu;
+            int du = uc;
+            int pb = 0 - wu - bu;
+            if ((q == 1) != (dir == DIR_LONG)) {
+                du = 0 - uc;
+                pb = wu - bu;
+                if (((uc % sc) * (e2 % sc)) % sc != 0) { pb = pb + 1; }
+            }
+            byte[] row = rw.slice(105 * cri, 105 * cri + 105);
+            int ent = iAt(row, 97) - wu;
+            if (ent < 0) { ent = 0; }
+            rw = rw.slice(0, 105 * cri) + row.slice(0, 78) + i9(iAt(row, 79) - du) + i9(iAt(row, 88) - uc) + i9(ent) + rw.slice(105 * cri + 105, 420);
+            gb = i9(iAt(gb, 1) - uc) + gb.slice(9, 69);
+            rm = rm.slice(0, 121) + byte[]((iAt(rm, 121) + pb) as byte[8]) + rm.slice(129, 171);
+        }
+
+        // Whole. The reserve is not called, and it holds what it owes and its
+        // floors after the mark, each leg's at its new entry, the cut piece's
+        // out. `gp` is its side's gain by the price, which moves its held and
+        // its basis alike, and `gq` its whole gain, which moves its held.
+        if (iAt(rm, 130) != 0) { whole = 0; }
+        int gp = gpa;
+        int gq = ga;
+        if (q == 2) {
+            gp = 0 - gp;
+            gq = 0 - gq;
+        }
+        int fl = iAt(gb, 19) - fd;
+        if (fl < 0) { fl = 0; }
+        fl = fl + fu - pf;
+        if (fl < 0) { fl = 0; }
+        int free = iAt(rm, 67) + gq - iAt(rm, 76) - fl;
+        if (free < 0) { whole = 0; }
+
+        // The test, where the reserve pays. Every row it keeps without the
+        // legs, its net's part of what its legs were entered at (each rounded
+        // up), `x`, would ask as much of that as the legs' move asks of their
+        // notional at their entries, a sompi more: x G / ws, G the reserve's
+        // loss by the price, rounded down (above 3,000,000,000 both counted
+        // in a larger unit). The reserve holds that free after the mark, or
+        // it pays nothing. A fee is no move while the reserve's whole loss is
+        // within the legs' floors, their rate of the entries and the fees'
+        // bounds. Beyond them G is the larger of its loss by the price and its
+        // whole loss less the lesser of the two, as of one leg.
+        if (whole == 1 && gq < 0) {
+            int x = 0;
+            for (i, 0, 4, 4) {
+                int g2 = iAt(rx, 105 * i + 88);
+                int a2 = iAt(rx, 105 * i + 79);
+                int e3 = iAt(rx, 105 * i + 97);
+                if (a2 < 0) { a2 = 0 - a2; }
+                if (g2 > 0 && a2 > 0) {
+                    int k2 = g2 / 3000000000 + 1;
+                    g2 = g2 / k2;
+                    a2 = (a2 + k2 - 1) / k2;
+                    x = x + (e3 / g2) * a2 + ((e3 % g2) * a2 + g2 - 1) / g2;
+                }
+            }
+            int m = ws + 1;
+            if (x > m) { m = x; }
+            m = m / 3000000000 + 1;
+            int a3 = x / m;
+            int s3 = ws / m + 1;
+            int pg = 0 - gp;
+            if (0 - gq > fd + bd) {
+                if (0 - gq - fd > pg) { pg = 0 - gq - fd; }
+                if (0 - gq - bd > pg) { pg = 0 - gq - bd; }
+            }
+            if (a3 > 0) {
+                if (pg / s3 > free / a3) {
+                    whole = 0;
+                } else {
+                    if ((pg / s3) * a3 + ((pg % s3) * a3) / s3 > free) { whole = 0; }
+                }
+            }
+        }
+
+        // The outputs. The position is the first output of the id and the
+        // reserve the second. The stater is paid at the last output, four for
+        // each place of the statement, and a payment the statement states
+        // after the position at the one before.
+        int c0 = OpCovOutputIdx(id, 0);
+        int c1 = OpCovOutputIdx(id, 1);
+        int pm = tx.outputs.length - 1 - 4 * j;
+        require(pm >= tx.inputs.length);
+        require(tx.outputs[pm].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
+        if (whole == 1) {
+            // Applied. The position as the mark names it (flag 3). The reserve
+            // with its held moved by its whole gain and its basis by its gain
+            // by the price, its rows and its floors as above. The stater is
+            // paid its amount and its bond, and the side in the position,
+            // where a part of the side behind states it, the second entry.
+            if (outs.length > 41) {
+                require(tx.outputs[pm - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](outs.slice(42, 74))))));
+                require(tx.outputs[pm - 1].value >= iAt(outs, 74));
+            }
+            require(tx.outputs[c0].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + outs.slice(1, 33) + rs.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c0].value >= iAt(outs, 33));
+            gb = gb.slice(0, 18) + i9(fl) + gb.slice(27, 69);
+            rm = rm.slice(0, 67) + byte[]((iAt(rm, 67) + gq) as byte[8]) + rm.slice(75, 121) + byte[]((iAt(rm, 121) + gp) as byte[8]) + rm.slice(129, 171);
+            require(tx.outputs[c1].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ks.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm)) + ks.slice(STATE_AT + 32, slotLen))));
+            require(tx.outputs[c1].value >= tx.inputs[k].value + gq);
+            require(tx.outputs[pm].value >= iAt(said, 8) + bond);
+        } else {
+            // Given back. The reserve written again as it was, and the bond to
+            // the stater: no fault of its own.
+            givenBack(c0, rs, slotLen, tb, root, mv, t0, held);
+            require(tx.outputs[c1].scriptPubKey == tx.inputs[k].scriptPubKey);
+            require(tx.outputs[c1].value >= tx.inputs[k].value);
+            require(tx.outputs[pm].value >= bond);
+        }
+        goesOn();
+    }
+
+    entry back(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[] outs, int bond, byte[32] stater, int maxDelay, int held, byte[32] ender) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places name the same input.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+        byte[] rs = slotOf(j, slotLen);
+
+        // The statement, stood, and one grid step since it could first be
+        // applied: its price is the time t0's, and nobody holds it open beyond
+        // that.
+        byte[] mv = byte[](moving);
+        byte[] tb = byte[](terms);
+        int first = stood(j, rs, blake2b(p33(blake2b(tb + p33(root) + i9(LEGS_TAG))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
+        require(tx.daa >= first + GRID);
+
+        // The position given back, the only object of the id. The stater has
+        // its bond less ENDER_PAY at the last output, and the ender ENDER_PAY
+        // at the one before.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        givenBack(OpCovOutputIdx(id, 0), rs, slotLen, tb, root, mv, t0, held);
+        require(bond >= ENDER_PAY + ENDER_PAY);
+        int m = tx.outputs.length - 1 - 4 * j;
+        require(m - 1 >= tx.inputs.length);
+        require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(stater))));
+        require(tx.outputs[m].value >= bond - ENDER_PAY);
+        require(tx.outputs[m - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));
+        require(tx.outputs[m - 1].value >= ENDER_PAY);
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

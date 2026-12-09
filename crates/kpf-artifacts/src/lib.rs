@@ -366,8 +366,9 @@ fn generate_backed(r: &Path, cite: &[u8], pool: &[u8]) -> Vec<(String, String)> 
 /// pinned under `contracts/artifacts/either/` with a manifest and `SHA256SUMS` of their own. Each is compiled as a
 /// library holds it (version 1); `KpfOrderMatchBehind` with the address of `KpfResTakeLeg` before it (the take is
 /// compiled first), `KpfBiAnswerPriceBehind` with that of the default library's `KpfPriceCite`, `KpfBiApplyWithdrawBehind`
-/// with that of `KpfResSettleBilateral` before it.
-pub const EITHER: [&str; 27] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
+/// with that of `KpfResSettleBilateral` before it; and the apply of a mark of several legs (docs/DESIGN-LAYOUT-W3.md, "As
+/// built, build LEGS").
+pub const EITHER: [&str; 28] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind"];
 
 fn generate_either(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     let srcs: Vec<String> = EITHER.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();

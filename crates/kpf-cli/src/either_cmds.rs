@@ -157,7 +157,11 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
   reserve back --reserve R   anyone writes a called reserve not called where it holds what its claims ask and its
                    floors, and no share was paid (KpfResWithdrawBilateral.back, after its owner's `reserve deposit`);
                    its claims then count whole and are paid whole by `reserve apply-note`
-  Not built, refused: a mark of several legs; a key apart, a refund of such an order; a write-off of what
+  Several legs (docs/DESIGN-LAYOUT-W3.md, its As built of build LEGS): `position mark`, `position withdraw` and a
+                   part (`--cut N --leg K`) of a position of two to four legs, each of its own market, one side behind
+                   (KpfBiStateLegsBehind, applied by KpfBiApplyWithdrawLegsBehind), prices `--prices X,Y,...` one a leg
+  Not built, refused: a mark of several legs with both sides behind, or of five or six legs, or of two legs of one
+                   market (net them first); a key apart, a refund of such an order; a write-off of what
                    claims owe a reserve (`reserve forgo`, `reserve withdraw --forgo`: gone, review IR1-1); at the command
                    line a lapse and a dismiss (the loop sends them).
   LIMITS (docs/DESIGN-IR-CORRECTIONS.md, section 6), told again before every entry of this form is signed:
@@ -1081,7 +1085,7 @@ pub(crate) fn mark_told() -> Vec<String> {
         "  each apply spends the reserve's output: its takes wait 20 DAA after it, and marks of others are a jam of it open to anyone, bounded by each side's cooldown (review IR11-6)".into(),
         "  a leg with a holding fee: the mark also settles the fee to its time (the reserve's coins alone move by it, the thirty days of a fee it pays stay held), and the leg's clock moves by the whole ticks counted; where the reserve pays the fee, a close is paid the side's gain, the fee among it, up to the leg's floor in the reserve (the floor's rate of the entry and thirty days of the fee) at once, called or not, and the loop's job settle marks it where that gain nears the floor or the fee's clock nears the 1,000 days a statement counts; where the reserve's whole loss passes that floor, that loss less the lesser of the thirty days and the floor's rate of the entry is asked of its other rows as a price's move, where more than its loss by the price (docs/DESIGN-MARK-LIVE.md, the corrections of review IR15)".into(),
         "  once applied, a mark moves the leg's entry (and a fee's clock): it ends both sides' exit tickets on this position and any offer or bid bound to its legs (docs/DESIGN-EXIT-ONE.md 2.2); each side renews its own ticket with its own key (the loop's job exits does it for the keys it holds; a delegate never renews), so a side whose loop runs a delegate alone keeps no stop until its key is back (review IR15-4)".into(),
-        "  not built: a mark of several legs (refused)".into(),
+        "  several legs (two to four, each of its own market, one side behind: docs/DESIGN-LAYOUT-W3.md, \"As built, build LEGS\"): every leg is entered again at its own market's price, the reserve's test asks the legs' whole move over their notional of every other row it keeps, a part cuts one leg (`--leg K`); not built: several legs with both sides behind, five or six legs, two legs of one market (net them first)".into(),
     ]
 }
 
@@ -1169,11 +1173,18 @@ fn part_told_behind(p: &Either, side: i64, u: i64, amount: i64, most: i64, x: i6
 /// mark's test now (review IR11-3), and shows it where the gain it asks is beyond what the position holds (review
 /// IR5-3). A leg with a holding fee has its fee to `t0` in the gain, said apart.
 fn mark_cmd(a: &Args, behind: bool) -> R<()> {
-    let net = net_of(a, &["position", "side", "amount", "leave", "cut", "price", "t0", "script", "reserve", "shade", "settle-script", "feed-log", "no-wait"])?;
+    let net = net_of(a, &["position", "side", "amount", "leave", "cut", "leg", "price", "prices", "t0", "script", "reserve", "shade", "settle-script", "feed-log", "no-wait"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     if !p.markable() {
-        return Err(not_built(if a.has("cut") { "a part of a position of several legs (docs/DESIGN-PORTS-LIVE.md, 3.3): close it whole (`position exit --now`), or net its legs first" } else { "a mark of a position of several legs (docs/DESIGN-MARK-LIVE.md, 3.8)" }));
+        // (Several legs, one side behind: build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
+        if p.markable_legs() {
+            return mark_legs_cmd(a, behind, net, &mut node, &g, &p);
+        }
+        return Err(not_built(if p.x.legs.len() > kpf_protocol::either_legs::MARK_LEGS_MAX { "a mark or a part of a position of five or six legs (docs/DESIGN-LAYOUT-W3.md, 3.3: one leg a row of the reserve, four rows): net its legs first" } else { "a mark or a part of several legs with both sides behind (docs/DESIGN-LAYOUT-W3.md, 3.3: its apply would show two reserves near a block's transient mass): close it whole (`position exit --now`), or net its legs to one first" }));
+    }
+    if a.has("leg") && crate::exit_cmds::leg_of(a, &p.x)? != 1 {
+        return Err("REFUSED: --leg: the position has one leg".into());
     }
     let cut = part_cut(a, &p)?;
     if p.mark_both() {
@@ -1294,6 +1305,9 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
 /// grid step after it could first be applied, anyone gives it back, the funder paid 0.1 KAS of the stater's bond, no
 /// reserve shown (`back`; review IR11-1).
 fn apply_mark(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk: &PosWithdraw, on: &Either) -> R<()> {
+    if on.x.legs.len() >= 2 {
+        return apply_mark_legs(a, net, node, g, st, tk, on);
+    }
     let s = bc::script_in(a, &g.lib, "KpfBiApplyWithdrawBehind", node, net)?;
     let (fk, keys, fu) = funding(a, net, node)?;
     let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
@@ -1348,6 +1362,187 @@ fn part_applied_told(on: &Either, st: &Statement, tk: &PosWithdraw, after: &Eith
         let paid = st.outs.list().get(1).map(|o| o.value).unwrap_or(0);
         println!("THE OTHER SIDE'S MARGIN (review IR19-2): side {} keeps {} KAS on what stays{} (its margin a unit kept), so a false close of side {}'s stakes against what stays as it did before the part", side_word(other), fmt_kas(after.x.margin_of(other) as i128), if paid > 0 { format!(", and {} KAS were paid to its key at the apply", fmt_kas(paid as i128)) } else { String::new() }, side_word(tk.side));
     }
+}
+
+/// The cut `--cut N --leg K` says of a part of several legs (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"): none
+/// where no cut is said; of leg K (1 by default), 1 to n - 1 of its n units, read as `--units` of an order.
+fn part_cut_legs(a: &Args, p: &Either) -> R<Option<kpf_protocol::thin::Cut>> {
+    if !a.has("cut") {
+        if a.has("leg") {
+            return Err("REFUSED: --leg names the leg a part cuts: give --cut N with it. Nothing is sent".into());
+        }
+        return Ok(None);
+    }
+    let k = crate::exit_cmds::leg_of(a, &p.x)?;
+    let l = &p.x.legs[k as usize - 1];
+    let u = parse_amount(a.need("cut")?, l.scale).map_err(|m| format!("--cut: {m}"))?;
+    if u >= l.size {
+        return Err(format!("REFUSED: a cut of all leg {k}'s {} units leaves no leg: a part keeps a unit of it at the least (a close ends every leg: `position exit --now`). Nothing is sent", fmt_units(l.size as i128, l.scale as i128)));
+    }
+    if u <= 0 {
+        return Err("REFUSED: --cut is 1 unit (in base units) to all the leg's units less one. Nothing is sent".into());
+    }
+    let c = p.x.cut_k(k, u);
+    if let Some(why) = p.part_refusal_legs(&c) {
+        return Err(format!("REFUSED: {why}. Nothing is sent"));
+    }
+    Ok(Some(c))
+}
+
+/// `position mark` and `position withdraw` of a position of several legs (docs/DESIGN-LAYOUT-W3.md, 3.3 and "As built,
+/// build LEGS"): a mark (kind 2) of two to four legs, each of its own market, one side behind, at a price a leg
+/// (`--prices`, each its market's at the one grid time), and a part of leg K (`--cut N --leg K`), stated by
+/// `KpfBiStateLegsBehind`. The reserve behind is read: the tool states it only where that reserve passes the mark's test
+/// now (`either_legs::mark_test_legs`), and shows it where the gain it asks is beyond what the position holds.
+fn mark_legs_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p: &Either) -> R<()> {
+    if let Some(why) = p.legs_market_refusal() {
+        return Err(format!("REFUSED: {why}. Nothing is sent"));
+    }
+    let (pin, back) = p.mark_sides().ok_or("a side behind")?;
+    let side = if behind {
+        if a.has("side") && side_of(a)? != back {
+            return Err("REFUSED: `position mark` is of the side behind its reserve; a side in the position marks by `position withdraw` (`--amount 0` settles only)".into());
+        }
+        if a.has("amount") || a.has("leave") {
+            return Err("REFUSED: a side behind takes nothing out of the position: its gain is banked in its reserve, as room for new trades".into());
+        }
+        back
+    } else {
+        let s = side_of(a)?;
+        if s != pin {
+            return Err("REFUSED: `position withdraw` of this form is of the side in the position; the side behind marks by `position mark`, taking nothing out".into());
+        }
+        s
+    };
+    let cut = part_cut_legs(a, p)?;
+    let what = if cut.is_some() { "part" } else { "mark" };
+    let (t0, xs) = time_and_prices(a, node, p, 0)?;
+    let stater = p.x.key_of(side).ok_or("the side")?;
+    let xs: Vec<i64> = if a.has("shade") {
+        let v: Vec<i64> = xs.iter().zip(&p.x.legs).map(|(x, l)| crate::bwatch::shade_up(*x, kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, l), l, p.x.t.g_bps)).collect();
+        println!("--shade: each leg's price moved {} basis points against the stater: {}", kpf_protocol::thin::spread_most(p.x.t.g_bps), v.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", "));
+        v
+    } else {
+        println!("E5: a price in the stater's favour beyond the committee's spread (at most {} basis points) is answered WRONG and loses the bond; --shade moves each leg's against the stater", kpf_protocol::thin::spread_most(p.x.t.g_bps));
+        xs
+    };
+    let held = g.f.amount as i64;
+    // (Review IR16-1: a side in the position below its own line on the whole position is the other side's to liquidate:
+    // its mark, a part above all, is answered wrong.)
+    if side == pin {
+        let rows = p.x.trace_without_at(&xs, 0, t0);
+        let row = rows.last().ok_or("a row")?;
+        let due = p.margin_of(pin) + if pin == SIDE_A { row.gain } else { -row.gain };
+        let line = p.mark_line(pin, row);
+        if due < line {
+            return Err(format!("REFUSED: side {} stands below its maintenance less the tolerance on the whole position at these prices (its due {} KAS, its line {} KAS): it is side {}'s to liquidate, and its {what} is answered wrong (review IR16-1). Nothing is sent", side_word(side), fmt_kas(due as i128), fmt_kas(line as i128), side_word(back)));
+        }
+    }
+    let most = if behind { 0 } else { p.mark_max_legs(side, &xs, t0, cut) };
+    let amount = if behind {
+        0
+    } else if a.has("amount") {
+        price(a, "amount")?
+    } else {
+        let left = (most - if a.has("leave") { price(a, "leave")? } else { 0 }).max(0);
+        if cut.is_some() && left > 0 && left < kpf_protocol::bilateral::PAY_MIN {
+            println!("side {} takes out nothing: what it would take out, {} KAS, is below the least payment (0.1 KAS), and a part may take nothing out (review IR16-5)", side_word(side), fmt_kas(left as i128));
+            0
+        } else {
+            left
+        }
+    };
+    if cut.is_some() && amount > most {
+        return Err(format!("REFUSED: side {} takes out at most {} KAS with this cut at these prices (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(most as i128), fmt_kas(amount as i128)));
+    }
+    let s = bc::script_in(a, &g.lib, "KpfBiStateLegsBehind", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    if !keys.has(&stater) {
+        return Err(format!("REFUSED: a mark is stated by side {}'s key: no such key was given (--key)", side_word(side)));
+    }
+    let rf = match a.get("reserve") {
+        Some(f) => f.to_string(),
+        None => {
+            let beside = Path::new(a.need("position")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+            reserve_file(&beside, &p.sid_of(back), node, net).ok_or_else(|| format!("REFUSED: a mark reads the reserve behind side {} (whether it pays the mark now, review IR11-3): give --reserve FILE, its file as it stands now (none of its id is beside the position's file)", side_word(back)))?
+        }
+    };
+    let (gr, r, seed) = reserve_at(&rf, node, net)?;
+    if r.sid != p.sid_of(back) {
+        return Err("REFUSED: --reserve is not the reserve behind the side behind".into());
+    }
+    let rows_at = kpf_protocol::either_legs::legs_rows(&r, &p.x.legs).ok_or("REFUSED: the reserve behind does not hold each leg in a row of its own market: it is not the reserve that took them. Nothing is sent")?;
+    let tk_rows = p.x.trace_cut_at(&xs, t0, cut);
+    let fees: Vec<Option<HoldingFee>> = (0..p.x.legs.len()).map(|i| p.x.fee_of(i)).collect();
+    let after = match kpf_protocol::either_legs::mark_test_legs(&r, back, &p.x.legs, &fees, t0, &rows_at, &tk_rows, cut) {
+        Ok((after, _)) => after,
+        Err(why) => return Err(format!("REFUSED: the reserve behind does not pay this {what} now: {why}. A {what} it would give back costs you a statement and a dispute period; close instead (`position close`), or mark a smaller move. Nothing is sent")),
+    };
+    let shown = p.mark_shows_legs(side, &xs, t0, held).is_some();
+    let pos = g.live(p.clone());
+    let rl = gr.live(r);
+    let (b, st, tk, m) = eb::mark_legs_behind(&g.lib, &pos, &s, side, amount, cut, &xs, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|y| format!("REFUSED: {y}"))?;
+    for l in mark_told() {
+        println!("{l}");
+    }
+    let at = xs.iter().map(|y| format!("{} KAS", fmt_kas(*y as i128))).collect::<Vec<_>>().join(", ");
+    let gq = -m.gain;
+    println!("the {what} of {} legs at {at} (one a leg, each its market's): side {} {}; the reserve {} {} {} KAS, its floors {} to {} KAS; the position goes on holding {} KAS, every leg from its row's price; its bond {} KAS", p.x.legs.len(), side_word(side), if amount > 0 { format!("takes out {} KAS", fmt_kas(amount as i128)) } else { "takes nothing out".into() }, &to_hex(&r.sid)[..16], if gq < 0 { "pays" } else { "is paid" }, fmt_kas(gq.abs() as i128), fmt_kas(r.floors() as i128), fmt_kas(after.floors() as i128), fmt_kas(m.value as i128), fmt_kas(st.bond as i128));
+    if let Some(c) = cut {
+        let l = &p.x.legs[c.k as usize - 1];
+        println!("A PART of leg {} (docs/DESIGN-LAYOUT-W3.md, 3.1): {} of its {} units leave at {} KAS, {} stay entered again at that price; the counter margins scale to the notional that stays; the cut units leave the reserve's row of that leg's market at the new entry, its floor freed{}", c.k, fmt_units(c.u as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), fmt_kas(xs[c.k as usize - 1] as i128), fmt_units((l.size - c.u) as i128, l.scale as i128), if m.paid > 0 { format!("; side {} is paid {} KAS of its margin on the cut notional (review IR19-2)", side_word(pin), fmt_kas(m.paid as i128)) } else { String::new() });
+    }
+    for (i, l) in p.x.legs.iter().enumerate() {
+        if let Some(f) = p.x.fee_of(i) {
+            let (owed, next) = f.paid_to(l, t0);
+            println!("the holding fee of leg {} to DAA {t0}: side {} pays {} KAS, counted in the gain above; the leg's clock moves to DAA {}", i + 1, if f.a_pays(l) { "A" } else { "B" }, fmt_kas(owed as i128), next.from);
+        }
+    }
+    let sg = crate::fees::sign_bound(a, node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+    let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
+    let mut made = vec![Made::Statement(0, st, tk.said(), on, NO_NOTE)];
+    if shown {
+        if let Some(at) = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())) {
+            made.push(Made::Reserve(at, r, seed));
+        }
+    }
+    done(a, if behind { "position mark (several legs)" } else { "position withdraw (a mark of several legs)" }, &sg, net, node, &g.lib, &made, &[Made2::Script(1, "KpfBiStateLegsBehind")]).map(|_| ())
+}
+
+/// `statement apply` of a mark of several legs (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"): with the reserve
+/// behind (`--reserve FILE`, or its file beside the statement's), applied where that reserve pays it, the position given
+/// back otherwise (`KpfBiApplyWithdrawLegsBehind.apply`, each leg shown in its own row); `--give-back`: one grid step
+/// after it could first be applied, anyone gives it back, the funder paid 0.1 KAS of the stater's bond (`back`).
+fn apply_mark_legs(a: &Args, net: Network, node: &mut N, g: &Got, st: &Statement, tk: &PosWithdraw, on: &Either) -> R<()> {
+    let s = bc::script_in(a, &g.lib, "KpfBiApplyWithdrawLegsBehind", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let obj = g.live(*st);
+    let landed = g.f.daa.ok_or("the mark's landing is not known: give --node, or its file's `daa`")? as i64;
+    let first = mark_first(st, landed);
+    if a.has("give-back") {
+        let b = eb::give_back_mark_legs(&g.lib, &obj, on, tk, &s, fk, pay).map_err(e)?;
+        println!("give back: the mark of {} legs stood at its prices from DAA {first}; one grid step after (DAA {}), anyone gives the position back, the funder paid {} KAS of the stater's bond; the stater's time written again as DAA {}", on.x.legs.len(), first + MARK_STANDS_DAA, fmt_kas(MARK_ENDER_PAY as i128), mark_given_back(on, tk.side, st.t0).x.time_of(tk.side).unwrap_or(0));
+        let sg = b.sign(&keys).map_err(e)?;
+        return done(a, "statement apply --give-back (KpfBiApplyWithdrawLegsBehind.back)", &sg, net, node, &g.lib, &[Made::Position(0, mark_given_back(on, tk.side, st.t0))], &[Made2::Script(1, "KpfBiApplyWithdrawLegsBehind")]).map(|_| ());
+    }
+    let (_, q) = on.mark_sides().ok_or("a mark of several legs has one side behind")?;
+    let rf = match a.get("reserve") {
+        Some(f) => f.to_string(),
+        None => {
+            let beside = Path::new(a.need("statement")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+            reserve_file(&beside, &on.sid_of(q), node, net).ok_or("a mark is applied with the reserve behind its side behind: give --reserve FILE (none of its id is beside the statement's file), or --give-back once its grid step is past")?
+        }
+    };
+    let (gr, r, seed) = reserve_at(&rf, node, net)?;
+    let (b, ma, rows) = eb::apply_mark_legs_behind(&g.lib, &obj, on, tk, &gr.live(r), &s, pay).map_err(e)?;
+    if ma.whole {
+        println!("applied: {} legs entered again at their rows' prices in the position and in reserve {} together (its rows {}); the reserve {} {} KAS, its floors {} to {} KAS; the stater is paid {} KAS (its amount and its bond)", on.x.legs.len(), &to_hex(&r.sid)[..16], rows.iter().map(|x| (x + 1).to_string()).collect::<Vec<_>>().join(", "), if ma.moved < 0 { "pays" } else { "is paid" }, fmt_kas(ma.moved.abs() as i128), fmt_kas(r.floors() as i128), fmt_kas(ma.reserve.floors() as i128), fmt_kas(ma.to_stater as i128));
+    } else {
+        println!("given back: {}; the position as it was, the stater's time DAA {} (it closes from the next grid time), its bond back; the reserve written again as it was", ma.why.unwrap_or("the reserve does not pay it"), ma.position.x.time_of(tk.side).unwrap_or(0));
+    }
+    let sg = b.sign(&keys).map_err(e)?;
+    done(a, "statement apply (KpfBiApplyWithdrawLegsBehind)", &sg, net, node, &g.lib, &[Made::Position(0, ma.position.clone()), Made::Reserve(2, ma.reserve, seed)], &[Made2::Script(1, "KpfBiApplyWithdrawLegsBehind")]).map(|_| ())
 }
 
 /// The reserves behind both sides of `on` (a mark of both sides behind): each `--reserve FILE` given (one a side, in
@@ -2289,7 +2484,8 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     // shown where the gain it asks is beyond what the position holds, as a mark's.)
     let ak = xs.get((note.s.k - 1).max(0) as usize).copied().unwrap_or(0);
     let units = note.s.fired_units(ak, t0, p.x.t.g_bps).ok_or_else(|| format!("REFUSED: the ticket's trigger does not hold at {} KAS (leg {}'s price) and DAA {t0}", fmt_kas(ak as i128), note.s.k))?;
-    let shows = if units != 0 { p.mark_shows(side, ak, t0, held) } else { p.end_note(KIND_POSITION_CLOSE, side, &xs, t0, held).ok().filter(|n| p.x.key_of(n.side) != Some(fk) && n.asked > base && n.asked > held).map(|n| n.side) };
+    let legs = p.x.legs.len() >= 2;
+    let shows = if units != 0 && legs { p.mark_shows_legs(side, &xs, t0, held) } else if units != 0 { p.mark_shows(side, ak, t0, held) } else { p.end_note(KIND_POSITION_CLOSE, side, &xs, t0, held).ok().filter(|n| p.x.key_of(n.side) != Some(fk) && n.asked > base && n.asked > held).map(|n| n.side) };
     let mut shown_file = a.get("reserve").map(String::from);
     if shown_file.is_none() {
         if let Some(ns) = shows {
@@ -2304,8 +2500,9 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     let pos = g.live(p.clone());
     let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
     if units != 0 {
-        let (b, st, tk, _) = eb::exit_part_behind(&g.lib, &pos, note, &s, side, units, ak, t0, fk, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
-        println!("a part of side {} through its ticket at {} KAS, leg 1 cut by {} base units; the ticket's fee {} KAS is the part's amount, paid to you with your bond at the apply; the rest of the gain stays in the side's margin; its bond {} KAS; the ticket is written again as it was, and the part ends it once applied", if side == SIDE_A { "A" } else { "B" }, fmt_kas(ak as i128), units, fmt_kas(note.s.fee as i128), fmt_kas(st.bond as i128));
+        let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+        let (b, st, tk, _) = if legs { eb::exit_part_legs_behind(&g.lib, &pos, note, &s, side, units, &xs, t0, fk, live_shown.as_ref(), pay) } else { eb::exit_part_behind(&g.lib, &pos, note, &s, side, units, ak, t0, fk, live_shown.as_ref(), pay) }.map_err(|x| format!("REFUSED: {x}"))?;
+        println!("a part of side {} through its ticket at {} KAS, leg {} cut by {} base units; the ticket's fee {} KAS is the part's amount, paid to you with your bond at the apply; the rest of the gain stays in the side's margin; its bond {} KAS; the ticket is written again as it was, and the part ends it once applied", if side == SIDE_A { "A" } else { "B" }, fmt_kas(ak as i128), note.s.k, units, fmt_kas(note.s.fee as i128), fmt_kas(st.bond as i128));
         let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
         let on = p.bound_by(KIND_POSITION_WITHDRAW, side, t0, &fk);
         let mut made = vec![Made::Statement(0, st, tk.said(), on, NO_NOTE)];

@@ -362,12 +362,13 @@ fn fee_library_of_94() {
     // the nineteen and the thirty (59). One written before held the 75 of the default library before the nineteen (124):
     // `bilateral_lib_names_before`, of which the libraries written before are made here.)
     // (One book a market, docs/DESIGN-ONE-BOOK.md: the eighteen and the twenty-seven with the companion of a mark, 55;
-    // 119 written before, the companion not among them.)
-    assert_eq!(bilateral_lib_names().len(), 55, "the ten shared, the eighteen and the twenty-seven of a reserve on either side");
+    // 119 written before, the companion not among them. Build LEGS, docs/DESIGN-LAYOUT-W3.md: the apply of a mark of
+    // several legs the twenty-eighth, 56; not among the 119.)
+    assert_eq!(bilateral_lib_names().len(), 56, "the ten shared, the eighteen and the twenty-eight of a reserve on either side");
     assert_eq!(tb::bilateral_lib_names_before().len(), 119, "the 93 and the twenty-six of a reserve on either side");
     assert_eq!(&BILATERAL[14..18], ["KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 55"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 6 * KAS as u64, "(55 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.78 KAS: 6 KAS a copy (7 for the 60 of three books: 6.4)");
+    assert_eq!(bilateral_lib_copy_least(1), 6 * KAS as u64, "(56 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.87 KAS: 6 KAS a copy (5.78 for the 55 before build LEGS; 7 for the 60 of three books: 6.4)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];
     let before = tb::bilateral_lib_names_before();
     for (names, kas, fits) in [(&bilateral_lib_names(), 7u64, true), (&bilateral_lib_names(), 6, true), (&bilateral_lib_names(), 5, false), (&before, 13, true), (&before, 12, true), (&before, 11, true), (&before, 10, false), (&before, 9, false)] {

@@ -632,6 +632,15 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
     if (su > 0 || tu > 0) && pos.behind(side) {
         return Err("REFUSED: a side behind its reserve keeps tickets that close its whole (docs/DESIGN-LAYOUT-W3.md, 4.1): its part is its own mark (`position exit --units`), with no fee".into());
     }
+    // (A part of several legs facing a reserve is of two to four legs, each of its own market: build LEGS; a ticket no
+    // execution can state is not placed.)
+    if let Pos::Either(p) = &pos {
+        if (su > 0 || tu > 0) && p.x.legs.len() >= 2 {
+            if let Some(why) = (!p.markable_legs()).then_some("a part of several legs facing a reserve is of two to four legs with one side behind (docs/DESIGN-LAYOUT-W3.md, 3.3)").or_else(|| p.legs_market_refusal()) {
+                return Err(format!("REFUSED: a ticket whose level closes units: {why}; a ticket of the whole is placed without --stop-units and --take-units"));
+            }
+        }
+    }
     if (su > 0 && stop.is_none()) || (tu > 0 && take.is_none()) {
         return Err("REFUSED: --stop-units goes with --stop, --take-units with --take".into());
     }

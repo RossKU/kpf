@@ -622,3 +622,7 @@ path = "tests/auditBR_birth.rs"
 [[test]]
 name = "layout_l"
 path = "tests/layout_l.rs"
+
+[[test]]
+name = "layout_legs"
+path = "tests/layout_legs.rs"

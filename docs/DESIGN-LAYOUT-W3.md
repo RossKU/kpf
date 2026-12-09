@@ -1254,3 +1254,201 @@ in `auditIR15`, `auditIR17`, `auditM3`, `auditP2` and `auditIR19`; the end's (`K
   `cargo run --release -q -p kpf-artifacts -- check`: "pinned artifacts match a fresh compile".
   `python tools/check-words.py`: 0. `python tools/check-sil-comments.py`: 21 scripts with errors.
 - No node was used: nothing of this was sent to testnet-10 (run W3).
+
+## As built, build LEGS (9 December 2026)
+
+Built at a worktree of `1c49565` (builds BIRTH and L), with no node, in parallel with build STEP (section 9.1: no script
+is in both; STEP touches the one-leg 249 scripts and the 183 form, LEGS `KpfBiStateLegsBehind` and the new apply). The
+founder approved this page and its recommendations (decision 5: a cut is one leg at a time, and behind a reserve one leg
+a market). Where this section and the design above differ, this section is the fact. `docs/PRINCIPLES.md` holds over
+this section. Marks: **(m)** measured.
+
+### What was built
+
+- **The statement** (3.3). `KpfBiStateLegsBehind` takes kind 2, as `KpfBiStateBehind` takes it of one leg: a mark of the
+  position's n legs (`said` of n rows, its length `116 + 112 n`, n the count's legs), one side behind (`ns`) and the
+  other in the position (both behind is refused: cell c of several legs is not built); the amount nothing or 0.1 KAS and
+  up, nothing for the side behind; `asked` the gain of the side in the position at the last row where it won, nothing
+  otherwise; its one output flag 3, the position after from the last row (the fixed part `blake2b(terms + push(last
+  row's second chain) + i9(34))`, the margin moved by the gain less the amount, both counter margins scaled to the
+  notional that stays, the stater's time written and the other side's raised), and, where the side behind parts, the
+  side in the position's margin on the cut notional paid to its key, the second entry. A cut names any leg k, 1 to n;
+  its piece is read at row k's price by the scale said and held to the least on the notional (3.1).
+- **The ticket's part of several legs** (item 3, 4.3). Through the side's ticket (a side in the position), any key
+  states the part of the ticket's leg k by the units of the level that fires, its amount the ticket's fee, the trigger
+  row k's price, as `KpfBiStateBehind` does of one leg. A side behind keeps whole tickets (decision 9).
+- **The end.** `KpfBiAnswerWithdrawBehind`, as build L left it (it takes the fixed part of several legs and a count of
+  n). No script of the end changed.
+- **The apply** (3.3). `KpfBiApplyWithdrawLegsBehind`, new, a mark (kind 2, or kind 3 with a cut, for STEP-LEGS, as the
+  one-leg apply takes it) of two to four legs with one side behind, applied with the reserve behind in one transaction
+  or the position given back (its page: `docs/spec/scripts/KpfBiApplyWithdrawLegsBehind.md`):
+  - it is shown the position's terms, its legs (leg i of 129 bytes where bit i of `mask` is set, 111 otherwise) and its
+    moving part, whose hash with the root of the legs and `i9(34)` the statement binds; the reserve's parts; and each
+    leg's row, `r`, two bits a leg;
+  - each leg is a futures leg in its own row of the reserve (the row's head the leg's, the three numbers of its key
+    nothing), no two legs in one row: two legs of one market are refused;
+  - for each leg, at its row's price: its gain (and a fee leg's fee to `t0`, its clock moved), its second chain, the
+    floors' part of its old entry out and of its new one in, its row's entries moved, and its row without the leg for
+    the test; the last row must state the legs' whole gain and their second chain;
+  - the cut piece of leg k leaves its row once, after the fold, as a payer takes a leg out, and its floor the floors;
+  - the reserve pays only where it is not called and holds what it owes and its floors after it, and, where it pays,
+    free the move `mark_move(Σ gp, Σ gq, Σ floor part, Σ fee bound)` over the legs' notional at their entries of every
+    row it keeps without the legs (one move for the position, as the payer of several legs asks the note's whole ask
+    over the legs' notional);
+  - otherwise the position is given back as of one leg (the time the statement wrote made `t0 + max delay + dispute
+    period + 1`, odd; none written for a stranger), the reserve as it was; `back`: anyone, one grid step after the
+    statement could first be applied, paid 0.1 KAS of the bond.
+- **The library.** One name more, the twenty-eighth of the 249 family (`either_artifacts::EITHER`, after
+  `KpfBiApplyWithdrawBehind`, compiled with its version alone): 56 names, the genesis of one copy each 66 outputs
+  (section 9.1's count), the least copy still 6 KAS (5.87, c). `MARK_LEGS_BEHIND` names it; a library written before it
+  (every one before this build) has none: `bilateral_lib_check` takes it, `lib_has_either` does not ask it,
+  `lib_has_mark_legs` tells it, and `bilateral_lib_names_before` (the 119 of a library written before 8 December 2026)
+  leaves it out.
+- **The model** (`either_legs.rs`, new): `Either::markable_legs`, `legs_market_refusal`, `part_refusal_legs`,
+  `mark_next_legs` (every leg at its row's price, the cut leg with n - u units, the fee clocks moved, the margins, asks
+  and payment as of one leg), `mark_end_right_legs` (`KpfBiAnswerWithdrawBehind` of several legs, every row read: the
+  floor on what stays by row k's price), `mark_refusal_legs` (`KpfBiStateLegsBehind`'s), `marked_legs_by`,
+  `exit_part_legs_by`, `mark_shows_legs`, `mark_max_legs`, `mark_floor_rows`; `legs_rows`, `rows_code`, `mark_test_legs`
+  (the apply's arithmetic, its clamps and rounding the script's) and `mark_applied_legs`. In `either.rs`: `mark_outs`
+  carries `i9(34)` for several legs; `mark_refusal_by` and `mark_end_right_at` hand several legs to the new functions;
+  `piece_out` is `pub(crate)`.
+- **The builders** (`either_build.rs`): `mark_legs_behind`, `exit_part_legs_behind`, `apply_mark_legs_behind(_as)`,
+  `give_back_mark_legs(_at)`.
+- **The tool.** `position mark` and `position withdraw` of a position of two to four legs with one side behind:
+  `--prices X,Y,...` one a leg (each its market's at the one grid time), `--cut N --leg K` a part of leg K (`position
+  exit --units N --leg K` routes to them), `--shade` each leg's price against the stater; refused below the side's own
+  line on the whole position (IR16-1), where the reserve behind does not pass the apply's test now, for five or six
+  legs, both sides behind, or two legs of one market (net them first). `statement apply` of such a mark applies it with
+  `KpfBiApplyWithdrawLegsBehind` (`--give-back`: `back`). `position exit --execute` of a ticket whose level closes units
+  on such a position states the part of the ticket's leg. `position exit --stop/--take` with `--stop-units` or
+  `--take-units` on a position of several legs facing a reserve is refused where no execution could state the part.
+- **The loop and the Indexer** (`bwatch_either.rs`). The loop applies a stood mark of several legs with its own apply,
+  or gives it back after the grid step; a disputed one's point 0 is answered by `KpfBiAnswerWithdrawBehind` as before.
+  The chain reader writes, from a statement of kind 2 of several legs, the position marked (`mark_next_legs`) and given
+  back, and, from the apply's arguments (`mark_applied_legs_of`), the reserve after it and as it was: so `registry sync`
+  rebuilds the position and the reserve after a mark or a part of several legs.
+
+### Departures, and why
+
+1. **The apply is 14,611 bytes, not 12,786** (m; four times the estimate is not in question, it was measured). The legs
+   are folded by a loop of four unrolled; a first writing that took the cut piece out inside the loop was 15,862, and
+   moving it after the fold (once, from leg k's place in `legs` and its row) saved 1,211. The stack is 195, the trial's
+   (m: the compiler's own analysis, the entry padded until refused, and the engine over `layout_legs.rs`'s paths: a
+   mark given back after the reserve's test fails; 190 where it is applied).
+2. **Each leg's row is two bits a leg** (as `KpfResApplyLeftManyBilateral` says it), not a decimal digit; the rows are
+   held distinct by a bit a row.
+3. **The test's move is the sums**: the reserve's loss by the prices over the legs, and beyond the legs' floors its
+   whole loss less the lesser of their floors' part of the entries and the fees' bounds, against the legs' notional at
+   their entries; the rows counted are every row without the legs, each leg's own row less the leg (what stays on the
+   leg's side). Section 3.3 said "the mark's test" and "the sums"; this is the one-leg test with each of its numbers
+   summed, which is what the payer of several legs asks of a close.
+4. **The apply takes kind 3 with a cut already**, as the one-leg apply does since build L, so that STEP-LEGS changes no
+   apply: no statement of kind 3 writes the flag 3 on several legs until STEP-LEGS.
+5. **`back` is the new script's**: the one-leg apply's `back` rebuilds a fixed part without the mark of several legs, so
+   it cannot give back a position of several legs.
+6. **Two legs of one market are refused by the tool, not by the statement**: `KpfBiStateLegsBehind` reads no reserve, so
+   such a mark, stated by hand, stands and is given back by `back` (its apply is refused: one row for two legs). The
+   model (`legs_market_refusal`) and so the tool refuse it first.
+7. **`KpfBiStateLegsBehind`'s stack fell from 133 to 123** (m): the stater's time and the side behind are read before
+   the kinds part, as in `KpfBiStateBehind`. Its bytes rose from 3,366 to 4,481 (+1,115; the estimate +500, four times
+   +2,000).
+8. **The transaction of an apply of four legs is 18,146 bytes** (m; the design's estimate about 16,000): above the
+   heaviest relayed so far (15,514, section 10). Its transient mass is 72,584 of a standard transaction's 100,000
+   (four a byte), compute mass 22,736, storage mass up to 31,609 (a part paying the side in the position). A node's
+   relay of it at the floor fee is not known: run W3 sends one (section 10).
+9. **The loop's job settle stays of one leg** (`Either::settle_at` reads one leg): a fee leg in a position of several
+   legs behind a reserve is settled by hand (`position withdraw --amount 0 --prices ...`) or by a close.
+
+### Scripts (m)
+
+| Script | Bytes before → after | Design (3.4) | Deepest stack before → after, of 244 | Design |
+|---|---|---|---|---|
+| `KpfBiStateLegsBehind` | 3,366 → 4,481 (+1,115) | +500, four times +2,000 | 133 → 123 | about 145 |
+| `KpfBiApplyWithdrawLegsBehind` | new, 14,611 | 12,786 (m, a trial) | 195 | 195 (m) |
+
+The stacks are the compiler's own analysis (section 8's method) and the engine's over `layout_legs.rs`'s paths, which
+agree. The library's deepest stays `KpfBiApplyWithdrawLegsBehind`'s 195, 35 below the budget of 230.
+
+Transactions (m, `layout_legs::sizes_stacks_and_masses_legs`): a statement of four legs 7,193 bytes (transient mass
+28,772), a ticket's part of three legs 7,305 (29,220); an apply of four legs 18,052 (72,208; a part 18,052, a part by
+the side behind 18,146 and 72,584), of a ticket's part of three legs 17,810 (71,240).
+
+### Pins, old to new (m)
+
+| What | Before (after L) | After LEGS | Where |
+|---|---|---|---|
+| The default manifest; the 183 manifest; the 171 manifest | `d6c50ffd`; `21390a97`; `c13cce4d` | unchanged | `either_engine` |
+| The 249 manifest | `2e913107` | `517af7e9` | `either_engine` |
+| The live library (55 to 56 names): first 28, all | `eadea11d`, `50a29e3a` (55) | `eadea11d`, `a04ed10f` (56) | `either_engine` |
+| Its genesis at 11 KAS a copy; its registry | `360e7625`; `c5f8e521` | `2423120a`; `c1d82ab5` | `either_engine` |
+| Its outputs, size and storage mass at 11 KAS; at the least copy of 6 KAS | 65, 5,834 bytes, 232,706 grams; 5,834, 426,625 | 66, 5,921 bytes, 236,342 grams; 5,921, 433,291 | `either_engine` |
+| A library written before (119): first 93, all 119 | `fdbc4c6f`, `c1254fa2` | `fdbc4c6f`, `612e5e9c` | `either_engine` |
+| Its genesis; its registry | `ff5a14f9`; `ddd62f6c` | `64f046a2`; `455e13ae` (11,402 bytes, 465,419 grams, unchanged) | `either_engine` |
+| `KpfBiStateLegsBehind`'s bytes; the new apply's | 3,366; none | 4,481; 14,611 | `either_engine`, `layout_legs` |
+| Their deepest stacks | 133; none | 123; 195 | `layout_legs` |
+| The library's names, the genesis's outputs, the copies a registry's folder holds | 55, 65, 64 | 56, 66, 65 | `bilateral_fee`, `bilateral_legs`, `bilateral_offer`, `bilateral_step1`, `bilateral_step2`, `auditT39_either`, `either_engine`; `indexer_cli` and the CLI tests' "56 scripts" |
+| The least copy | 6 KAS (5.78) | 6 KAS (5.87) | `bilateral_fee`, `either_engine` |
+
+`cargo run --release -q -p kpf-artifacts -- check`: "pinned artifacts match a fresh compile".
+
+### Tests (section 9.2's list)
+
+- `crates/kpf-protocol/tests/layout_legs.rs`, at the engine, every transaction from the builders (or the model's
+  arithmetic where a test forges what no builder writes):
+  - `marks_and_parts_of_two_to_four_legs`: of 2, 3 and 4 legs of as many markets, A behind (cell a) and B behind (cell
+    b), leg 2 with a fee A pays: a mark by the side in the position that settles its gain, a part of the last leg by it
+    (half its units) and a part of leg 1 by the side behind (three tenths, the side in the position paid its margin on
+    the cut notional at its key); each stated and applied; after each plain mark the reserve is the one counted from the
+    legs alone (each leg's row's entries, `F`, held and the basis), every leg's row keeps its units and gross, the fee
+    leg's clock moved, the gain kept as margin, the stater paid its bond; after a part the cut leg's row and the ledger
+    lose the piece's units; of three legs point 0 and every row (the fee leg's by `KpfBiAnswerRowHoldingFee`) answered
+    RIGHT, the other verdict refused.
+  - `given_back_where_the_test_fails`: B's reserve backs, beside the three legs, another position's 100 units of a
+    fourth market and holds its floors and 2 KAS: A's mark is given back by the apply (the reserve as it was, A's time
+    `t0 + 701`, the position holding what it held, the bond back), and another such mark by `back`, refused a DAA before
+    the grid step, the ender paid 0.1 KAS.
+  - `two_legs_of_one_market_refused`: the model refuses the mark (net them first); stated as the script takes it, its
+    apply showing the one row for both legs is refused; `back` gives it back.
+  - `the_apply_holds_what_it_is_shown`: a part of leg 3 of three (leg 2 with a fee): its apply taken; with the fee mask
+    a bit off, two legs' rows swapped, a row the reserve keeps for no leg, written as given back where the reserve pays,
+    or the reserve after it with its floors a sompi off, each refused by the apply alone.
+  - `a_tickets_part_of_leg_k_by_an_executor`: A's ticket of leg 2 of three whose low level closes 3 of its 6 units,
+    executed by a stranger at a price of leg 2 past it: stated with no time written, its amount the fee; applied, the
+    stranger paid the fee and its bond, leg 2 with 3 units, A's gain kept as margin less the fee; at leg 1's price past
+    the level and leg 2's not, refused.
+  - `random_books_hold_their_floors`: 4,000 random books of 2 to 4 legs of as many markets, A or B
+    behind, a fee leg or none, a reserve holding its floors and up to 200 KAS more and another position's leg in a free
+    row or none, the stater the side that gains two times in three, cutting a leg or not: 1,213 applied, 599 given back,
+    2,188 refused by the model (1,215 a margin below nothing at the prices, 925 an end the answer finds wrong, 48 a
+    piece below the least); wherever applied the reserve holds what it owes and its floors and every leg's row keeps its
+    units and gross less the cut, wherever given back the reserve as it was; 19 of them stated and applied at the
+    engine, the script's outputs the model's.
+  - `sizes_stacks_and_masses_legs`: the two scripts' bytes and deepest stacks pinned (4,481 and 123, 14,611 and 195)
+    over the paths of four legs with A behind (190 at the most), the marks given back (195) and the ticket's part, and
+    the masses (above); the heaviest pinned (18,146 bytes, transient mass 72,584).
+- `crates/kpf-cli/tests/parts_behind_cli.rs::a_part_of_two_markets_and_the_indexer`: B behind its reserve in two
+  markets, A in the position, the two positions merged; `position exit --units 2 --leg K --prices X,Y` (a single
+  `--price` and a leg not there refused) told and stated by `KpfBiStateLegsBehind`; `statement apply` with
+  `KpfBiApplyWithdrawLegsBehind` (the leg cut, A's 10 KAS gain kept as margin, the reserve's row of that market losing
+  the piece); `registry sync` reading the part and its apply from a chain writes that position and that reserve.
+- Turned: the counts of the live library (55 to 56 names, the genesis 65 to 66 outputs, 64 to 65 copies in the
+  registry's folder) in `bilateral_fee`, `bilateral_legs`, `bilateral_offer`, `bilateral_step1`, `bilateral_step2`,
+  `auditT39_either`, `either_engine`, and at the command line in `bilateral_cli`, `bilateral2_cli`, `bilateral3_cli`,
+  `bilateral4_cli`, `either_cli`, `fee_cli`, `one_book_cli` and `indexer_cli`; `either_engine` reads a library of the 55
+  written before this build (it marks one leg alone) and one of the 54 written before the companion.
+- `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test layout_legs` and
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test parts_behind_cli`.
+- **The default run** (`cargo test --release --workspace --no-fail-fast`): 163 `test result` lines, **1,270 passed, 0
+  failed**, 0 ignored (L's 162 and 1,262, with `layout_legs`'s seven and the CLI test). `cargo run --release -q -p
+  kpf-artifacts -- check`: "pinned artifacts match a fresh compile". `python tools/check-words.py`: 0.
+  `python tools/check-sil-comments.py`: 21 scripts with errors of rules 1, 3 and 5, as after L, the two of this build
+  among none (`KpfBiStateLegsBehind`'s code lines differ from HEAD's until this build is committed: rule 7).
+
+### What is not built
+
+- Several legs with both sides behind (cell c), five or six legs, two legs of one market: closed whole, or netted first
+  (decision 5).
+- Steps of several legs behind a reserve (STEP-LEGS).
+- The loop's job settle of a fee leg in a position of several legs (departure 9).
+- No node was used: nothing of this was sent to testnet-10 (run W3), where the apply of four legs, 18,146 bytes, is
+  first relayed or not.

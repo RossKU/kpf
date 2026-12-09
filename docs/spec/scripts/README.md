@@ -15,7 +15,8 @@ a match, its fee twin, the take of a hand-over); `KpfBiStateBehind.md` (and the 
 `KpfBiAnswerCloseBehind.md` (the end's two answers and the price's three); `KpfBiCloseBothBehind.md` (the close by both,
 its twin, the addition); `KpfBiMergeBehind.md` (the merges and the nets); `KpfResApplyLeftBilateral.md` (the three
 payers); `KpfResWithdrawBilateral.md`; `KpfBiHandOverBehind.md` (and the taking of an offered side);
-`KpfResCallPayBilateral.md` (the call by a fact, the pay, the sweep and the reserve brought back).
+`KpfResCallPayBilateral.md` (the call by a fact, the pay, the sweep and the reserve brought back);
+`KpfBiApplyWithdrawLegsBehind.md` (the apply of a mark of several legs, build LEGS).
 
 **The 171-byte family** (side A always in the position, side B always behind a reserve: `KpfBacked*` but
 `KpfBackedDeposit`, `KpfRes*` but those of a switch a side (`KpfRes*Bilateral`, `KpfResTakeLeg`), `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,

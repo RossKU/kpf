@@ -377,9 +377,11 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW {
                 if let Some(tk) = PosWithdraw::read(said) {
                     v.extend(on.mark_next_part(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0).map(|m| either(EitherObj::Position(m.next))));
+                    // (Several legs: build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
+                    v.extend(on.mark_next_legs(tk.side, tk.amount, tk.cut_of(), &tk.rows, st.held, st.t0).map(|m| either(EitherObj::Position(m.next))));
                     v.push(either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))));
                 }
-                if name == "KpfBiApplyWithdrawBehind" {
+                if name == "KpfBiApplyWithdrawBehind" || name == "KpfBiApplyWithdrawLegsBehind" {
                     v.extend(mark_both_of(tx, &[&[l][..], others].concat()));
                 }
             }
@@ -432,7 +434,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             }
             // (A mark's apply: the position marked or given back, the reserve after it or as it was; with both sides
             // behind, the receiving reserve written by the companion beside it.)
-            if name == "KpfBiApplyWithdrawBehind" || name == "KpfResSettleBilateral" {
+            if name == "KpfBiApplyWithdrawBehind" || name == "KpfResSettleBilateral" || name == "KpfBiApplyWithdrawLegsBehind" {
                 v.extend(mark_both_of(tx, &[&[l][..], others].concat()));
             }
             // (A firm order's end, in a copy of the match, shows the reserve it names and writes it again as it was: reviews
@@ -526,6 +528,34 @@ fn mark_both_of(tx: &Transaction, items: &[&Loaded]) -> Vec<BilateralObj> {
     }
     if let Some(p) = args_of_script(tx, "KpfResSettleBilateral") {
         v.extend(mark_settled_of(&p, items));
+    }
+    if let Some(p) = args_of_script(tx, "KpfBiApplyWithdrawLegsBehind") {
+        v.extend(mark_applied_legs_of(&p, items));
+    }
+    v
+}
+
+/// What `KpfBiApplyWithdrawLegsBehind.apply` may have written (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"), from
+/// its arguments `p` (the position as the mark binds it: its terms at 3, its legs at 4, their fees' mask at 5 and its
+/// moving part at 6; the kind at 7, t0 at 8, what is said at 9, what it held at 14; the reserve's parts at 15..19 and each
+/// leg's row at 19, two bits a leg): the position marked and given back, and the reserve after the mark
+/// (`either_legs::mark_test_legs`) and as it was, its seed the folder's.
+fn mark_applied_legs_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
+    let mut v = vec![];
+    if p.len() < 20 || p[6].len() != 249 {
+        return v;
+    }
+    let (Ok(on), Some(tk), Some(t0), Some(held)) = (Either::from_file_bytes(&[p[3].clone(), p[4].clone(), p[6].clone()].concat()), PosWithdraw::read(&p[9]), num(&p[8]), num(&p[14])) else { return v };
+    v.extend(on.mark_next_legs(tk.side, tk.amount, tk.cut_of(), &tk.rows, held, t0).map(|m| either(EitherObj::Position(m.next))));
+    v.push(either(EitherObj::Position(ei::mark_given_back(&on, tk.side, t0))));
+    let (Some(rs), Some(code), Some((_, q))) = (ei::reserve_of_parts(&p[15], &p[16], &p[17], &p[18]), num(&p[19]), on.mark_sides()) else { return v };
+    let seed = seed_of(&rs.sid, items);
+    v.push(either(EitherObj::Reserve { r: rs, seed }));
+    let n = on.x.legs.len();
+    let rows: Vec<usize> = (0..n).map(|i| ((code >> (2 * i)) & 3) as usize).collect();
+    let fees: Vec<Option<kpf_protocol::bilateral::HoldingFee>> = (0..n).map(|i| on.x.fee_of(i)).collect();
+    if let Ok((after, _)) = kpf_protocol::either_legs::mark_test_legs(&rs, q, &on.x.legs, &fees, t0, &rows, &tk.rows, tk.cut_said()) {
+        v.push(either(EitherObj::Reserve { r: after, seed }));
     }
     v
 }
@@ -756,8 +786,11 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
     let lib = en.l.lib;
     let first = ei::mark_first(st, landed as i64);
     let obj = OLive { daa: landed, ..live(&en.l, *st) };
-    let s = script(w, &lib, "KpfBiApplyWithdrawBehind", node)?;
-    if on.mark_both() {
+    // (Several legs, one side behind: their own apply, build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
+    let legs = on.x.legs.len() >= 2;
+    let name = if legs { "KpfBiApplyWithdrawLegsBehind" } else { "KpfBiApplyWithdrawBehind" };
+    let s = script(w, &lib, name, node)?;
+    if on.mark_both() && !legs {
         return apply_mark_both(w, node, pool, all, en, on, st, tk, &obj, &s, first, now, mine);
     }
     let (_, q) = on.mark_sides().ok_or("a mark of step 1 has one side behind")?;
@@ -768,19 +801,19 @@ fn apply_mark(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entry], e
             return Err(format!("the reserve behind ({}) is not in the folder: the mark is given back by anyone from DAA {}", &to_hex(&on.sid_of(q))[..16], first + ei::MARK_STANDS_DAA));
         }
         let c = coin_of(w, pool)?;
-        let b = eb::give_back_mark(&lib, &obj, on, tk, &s, w.funder, payer(w, &c)).map_err(e)?;
+        let b = if legs { eb::give_back_mark_legs(&lib, &obj, on, tk, &s, w.funder, payer(w, &c)) } else { eb::give_back_mark(&lib, &obj, on, tk, &s, w.funder, payer(w, &c)) }.map_err(e)?;
         println!("give back: {} stood at its price past its grid step (DAA {}): the position again, the funder paid {} KAS of the stater's bond (review IR11-1)", en.path, first + ei::MARK_STANDS_DAA, fmt_kas(ei::MARK_ENDER_PAY as i128));
-        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ());
+        return send(w, node, "statement apply --give-back", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ei::mark_given_back(on, tk.side, st.t0))), None), Made2::Script(1, name)]).map(|_| ());
     }
     let (ren, r, seed) = reserve.ok_or("the reserve")?;
     let c = coin_of(w, pool)?;
-    let (b, ma) = eb::apply_mark_behind(&lib, &obj, on, tk, &live(&ren.l, r), &s, payer(w, &c)).map_err(e)?;
+    let (b, ma) = if legs { eb::apply_mark_legs_behind(&lib, &obj, on, tk, &live(&ren.l, r), &s, payer(w, &c)).map(|(b, ma, _)| (b, ma)) } else { eb::apply_mark_behind(&lib, &obj, on, tk, &live(&ren.l, r), &s, payer(w, &c)) }.map_err(e)?;
     if ma.whole {
         println!("apply: the mark {} stood; applied with reserve {} (it {} {} KAS)", en.path, &to_hex(&r.sid)[..16], if ma.moved < 0 { "pays" } else { "is paid" }, fmt_kas(ma.moved.abs() as i128));
     } else {
         println!("apply: the mark {} stood; given back: {}", en.path, ma.why.unwrap_or("the reserve does not pay it"));
     }
-    send(w, node, "statement apply (a mark)", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ma.position.clone())), None), Made2::Obj(2, either(EitherObj::Reserve { r: ma.reserve, seed }), None), Made2::Script(1, "KpfBiApplyWithdrawBehind")]).map(|_| ())
+    send(w, node, "statement apply (a mark)", b, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ma.position.clone())), None), Made2::Obj(2, either(EitherObj::Reserve { r: ma.reserve, seed }), None), Made2::Script(1, name)]).map(|_| ())
 }
 
 /// A mark of both sides behind that stood (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"): applied with

@@ -160,7 +160,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiMergeHoldingFee.sil` | 2,608 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
 | `KpfBiNetHoldingFee.sil` | 6,285 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
 
-### A switch a side (31)
+### A switch a side (28)
 
 | Script | Bytes | What it is |
 |---|---|---|
@@ -174,7 +174,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfResWithdrawBilateral.sil` | 2,020 | KpfResWithdrawBilateral pays coins of a reserve of a bilateral registry to its owner, at once and by no statement, while it owes nothing; `back` uncalls a called reserve that holds what its claims ask and its floors. |
 | `KpfBiDepositBehind.sil` | 589 | KpfBiDepositBehind adds coins to the margin of a side in the position of a position of 249 bytes. |
 | `KpfBiCloseBothBehind.sil` | 776 | KpfBiCloseBothBehind ends a position of 249 bytes as its two sides sign. |
-| `KpfBiStateLegsBehind.sil` | 3,366 | KpfBiStateLegsBehind states the end of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiStateLegsBehind.sil` | 4,481 | KpfBiStateLegsBehind states a change of a position of 249 bytes of several legs, a side or both behind a reserve, with a bond: a mark (kind 2, one side behind alone; a part of any leg k, or a ticket's part), a liquidation (kind 3) or a close (kind 4) (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"). |
 | `KpfBiAnswerCloseLegsBehind.sil` | 2,961 | KpfBiAnswerCloseLegsBehind answers the point 0 of a statement that ends a position of 249 bytes of several legs, a side or both behind a reserve; a close of a side behind whoever states it. |
 | `KpfBiAnswerPriceLegsBehind.sil` | 1,716 | KpfBiAnswerPriceLegsBehind answers a point 2i of a statement on a position of 249 bytes of several legs, a side or both behind a reserve. |
 | `KpfBiCloseBothLegsBehind.sil` | 790 | KpfBiCloseBothLegsBehind ends a position of 249 bytes of several legs as its two sides sign. |
@@ -191,6 +191,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiAnswerWithdrawBehind.sil` | 3,159 | KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2, a withdrawal of the whole) on a position of 249 bytes, one side in the position and the other behind its reserve, or both behind their own reserves; of a part, the stater's floor and the counter margins on the notional that stays, the legs as the last row's second chain has them (docs/DESIGN-LAYOUT-W3.md, "As built, build L"). |
 | `KpfResSettleBilateral.sil` | 2,672 | KpfResSettleBilateral writes the receiving reserve of a mark (kind 2) on a position of 249 bytes whose both sides are behind their own reserves, beside KpfBiApplyWithdrawBehind, deciding by the state that script writes, never by an output's value (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"); of a part, the piece out of it as out of the paying one. |
 | `KpfBiApplyWithdrawBehind.sil` | 6,517 | KpfBiApplyWithdrawBehind applies a mark (kind 2, or 3 with a cut) that stood on a position of 249 bytes, one side behind its reserve, with that reserve in one transaction, or gives the position back, the time the statement wrote at either side made the first time it could surely have been applied (none where a stranger stated); a cut is read in the row's second chain (docs/DESIGN-LAYOUT-W3.md, "As built, build L"). |
+| `KpfBiApplyWithdrawLegsBehind.sil` | 14,611 | KpfBiApplyWithdrawLegsBehind applies a mark (kind 2, or 3 with a cut) that stood on a position of 249 bytes of two to four legs, one side behind its reserve, each leg in its own row of that reserve, with that reserve in one transaction, or gives the position back; `back` anyone after a grid step (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"). |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

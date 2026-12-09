@@ -394,7 +394,7 @@ naming the id's third input. The companion decides by the position's output: the
 receiving reserve's held by its whole gain, its basis by its gain by the price, its row's entries and `F` to the new
 entry; not called and its floors kept, else the apply is refused); any other, given back (written again as it was).
 
-**A part on the 249 form** (docs/DESIGN-LAYOUT-W3.md, "As built, build L"): a mark whose `said` cuts the one leg (k 1)
+**A part on the 249 form** (docs/DESIGN-LAYOUT-W3.md, "As built, build L"; of several legs below): a mark whose `said` cuts the one leg (k 1)
 by u units, as on the 183 form, in every cell, with a holding fee or without; the cut written in the row, every statement
 shown the terms and the root. `KpfBiStateBehind` holds `u > 0`, k 1 and the least on the notional, scales both counter
 margins to the notional that stays and, where the stater is behind and the other side in the position, that side's
@@ -414,6 +414,32 @@ the statement bound with the time it wrote, at either side, written again as `t0
 one more, made odd; a statement of a key that is no side's wrote none, and none is written. `KpfResWithdrawBilateral`
 keeps nothing of a reserve's basis where no row keeps a unit (it owes nothing: the basis is then the sompi a short leg's
 notional rounded up left there; review IR19-4).
+
+**A mark of several legs** (docs/DESIGN-LAYOUT-W3.md, 3.3 and "As built, build LEGS"): a mark, a part or a ticket's part
+(kind 2) of a position of two to four legs, one side behind its reserve (cells a and b; both behind is not built),
+stated by `KpfBiStateLegsBehind` as `KpfBiStateBehind` states one of one leg: `said` a row a leg (its length `116 + 112
+n`, `n` the count's legs), no leg leaving, the amount nothing or 0.1 KAS and up (nothing for the side behind), `ns` the
+side behind and `asked` the gain of the side in the position at the last row where it won, nothing otherwise; a cut of
+any leg k (1 to n, `said`'s 100..108) by u units, its piece `w` at row k's price by the scale said and the position's
+notional `nt` at the last row, held to the least on the notional, both counter margins scaled to `(nt - w) / nt`
+rounded up, and, where the side behind states, the side in the position paid its margin on the cut notional (the
+second entry); its one output flag 3, the hash of `blake2b(terms + push(last row's second chain) + i9(34))` and the
+position after (that margin, the stater's time written, the other side's raised), and what it holds. Through the side's
+ticket (a side in the position), any key states the part of the ticket's leg k by the units of the level that fires,
+its amount the ticket's fee. `KpfBiAnswerWithdrawBehind` answers its end (the root shown, the fixed part with `i9(34)`).
+`KpfBiApplyWithdrawLegsBehind` applies it with the reserve behind, shown the position's terms, its legs (a fee mask
+saying which are of 129 bytes) and its moving part, the reserve's parts, and each leg's row (`r`, two bits a leg): each
+leg in a row of its own market (the row's three numbers of its key nothing), no two legs in one row; every leg entered
+again at its row's price in the position and in its row (the row's entries by `wp - we`, not below nothing); `F` less
+the floors' part of the old entries (rounded down, the sum, not below nothing) and plus that of the new ones (rounded
+up); the cut piece out of leg k's row as a payer takes a leg out (units, gross, entries, the ledger's gross, the basis
+and its fee's bound) and its floor out of `F`; held by the side's whole gain over the legs (fees among it), the basis by
+its gain by the prices; paid only where the reserve is not called, holds what it owes and its floors after it, and,
+where it pays, free the move of the legs' whole loss over their notional at their entries for every row it keeps
+without the legs (`mark_move` of the sums: beyond the legs' floors, the whole loss less the lesser of their rate of the
+entries and the fees' bounds). Otherwise, and where the last row does not state the legs' gain and second chain, or the
+cut names no leg or not 1 to its size less one, the position is given back as of one leg; one grid step after it
+could first be applied, anyone gives it back (`back`), paid 0.1 KAS of the bond.
 
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for

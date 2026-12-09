@@ -62,3 +62,13 @@ and `u`'s worth at the row's price 0.2 KAS or more (IR19-3). Where the stater is
 position, that side's margin is scaled as the counter margins are and the rest, `f`, where it is 0.1 KAS or more, is a
 second entry after the flag 3, a payment to its key, which `KpfBiApplyWithdrawBehind` pays (IR19-2). 3,994 to 4,276
 bytes; its deepest stack 118 to 120 of 244 (`auditIR19_part_behind.rs`).
+
+**Kind 2 of several legs** (`docs/DESIGN-LAYOUT-W3.md`, 3.3 and "As built, build LEGS"). `KpfBiStateLegsBehind` takes
+kind 2 as `KpfBiStateBehind` takes it of one leg, of a position of the count's n legs (`said` of n rows) with one side
+behind: the side `o` other than `ns` is in the position (both behind is refused: not built). The last row gives the gain
+and the second chain; a cut names any leg k, 1 to n, its piece read at row k's price. The flag-3 output's fixed part
+carries the mark of several legs. Through the side's ticket (a side in the position) any key states the part of the
+ticket's leg k, its amount the fee; the ticket's trigger reads row k, as before. The end is
+`KpfBiAnswerWithdrawBehind`'s; the apply `KpfBiApplyWithdrawLegsBehind`'s (its page). 3,366 to 4,481 bytes; its
+deepest stack 133 to 123 of 244 (the stater's time and the side behind read before the kinds part: build LEGS, by the
+compiler's analysis and at the engine, `layout_legs.rs`).

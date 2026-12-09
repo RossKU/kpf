@@ -1493,8 +1493,9 @@ fn bilateral_library() {
     // side grows it to 89: docs/DESIGN-STEP3-OFFERED.md 2.6; `offer_library` holds its two; the three twins of a
     // holding fee to 92: docs/DESIGN-SWITCHES.md, B.9; `fee_library_of_92` holds them.)
     // (Without the 171 family since 8 December 2026: 59, 124 before. docs/DESIGN-RESERVE-SOUND.md, "As built, the live
-    // library without the 171 family". 55 since one book a market (60 before it): docs/DESIGN-ONE-BOOK.md.)
-    assert_eq!(bilateral_lib_names().len(), 55);
+    // library without the 171 family". 55 since one book a market (60 before it): docs/DESIGN-ONE-BOOK.md. 56 since build
+    // LEGS: docs/DESIGN-LAYOUT-W3.md.)
+    assert_eq!(bilateral_lib_names().len(), 56);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     // (2,000 KAS: with the feature `legacy` the default library writes the thin family's twenty-six too. Review IR10-8.)
