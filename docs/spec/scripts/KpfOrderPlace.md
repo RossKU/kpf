@@ -12,6 +12,12 @@ signs its placement; where it names a reserve, a take honours it only where that
 (`KpfResTakeLeg`). (Until 8 December 2026 an order of a side in the position facing a side in the position alone was of
 tag 26, `KpfOrderPlace`'s of nine numbers, and `KpfOrderPlaceBehind` placed this form's: both are this script now.)
 
+**The first landing and the seed.** The state goes on `+ i9(first) + push8(seed)`: `KpfOrderPlace` writes `first` 0
+and the owner's `seed`, 8 bytes of its choosing under its signature (the tool draws them at random). A match makes each
+side's birth of the seed and the landing of the order's output and writes that birth into what rests of the order as
+its seed (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH"). `KpfOrderCancel` reads the twelve numbers. Since
+build BIRTH `KpfOrderPlace` is 1,018 bytes, 77 of 244, and `KpfOrderCancel` 1,647, 89.
+
 **The fee** (`docs/DESIGN-ONE-BOOK.md`, 2). What the side pays the other a day, in hundredths of a basis point of the
 match's price a unit, signed (below zero, what it is paid), at most 50,000 in size (500 bp a day;
 `docs/DESIGN-ONE-BOOK.md`, 14); 0 asks no fee. Resting (its output landed first), it is the fee the match writes;

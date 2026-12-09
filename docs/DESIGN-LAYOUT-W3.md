@@ -601,6 +601,9 @@ by its own key instead, it costs about 0.06 (a part's 0.0196 and the next ticket
 
 ## 5. A position's birth (item 4)
 
+As built, the birth is one a side, a merge hashes nothing, and an order carries a chained seed: "As built, build
+BIRTH", at the end, holds over this section.
+
 ### 5.1 The mark
 
 - **Bytes 138..156 of both moving parts**, today A's and B's prices promised, become **the birth**: two numbers of 8
@@ -954,151 +957,244 @@ Each is a plain question, with my recommendation.
 
 Built on branch `par/birth` from `449ca57`, beside build L (`par/buildL`), as section 9.1 orders. The founder's
 decision 11 is the paper's recommendation: the prices promised are retired, and their 18 bytes (138..156 of both
-moving parts) hold the position's birth. Bytes and stacks below are measured (m) on the scripts as built.
+moving parts) hold the birth. The coordinator's corrections during the build made the birth **one a side**, not one a
+position (the departures below say why): 138..147 is side A's birth and 147..156 side B's, each one number of 8 bytes
+after its push. Section 5 above is the design as first written; where they differ, this section holds.
+
+### The principle
+
+**A ticket follows its position through everything others do (parts, marks, hand-overs, merges, the sort); only the
+side's own operations end it.**
+
+- Build L's `h` binds the owner's own side's 9 bytes at 138..156 (138..147 for A, 147..156 for B, push and number), the
+  side's time, leg k's identity and the levels. It binds no units, no root and nothing of the other side.
+- Others' parts, marks, nets, additions and hand-overs copy both births and leave the side's time as it is (build L
+  retired EXIT-ONE's (D)), so the side's tickets stand.
+- A merge keeps the tickets of the input the side acted on last (the rule below).
+- The side's own statements, its own hand-over and a merge it signs raise its time, and end its tickets. Its loop
+  places them again.
+
+### The rules
+
+1. **The order.** It gains a twelfth number, `seed`: `push8(seed)` after `push8(first)`, 108 bytes of numbers where 99
+   were.
+   - `KpfOrderPlace` writes the owner's seed. The tool draws it at random for each order.
+   - What rests of an order after a match carries, as its seed, the birth of the fill that created it.
+   - `KpfOrderCancel`, `KpfResTakeLeg` and the firm end of `KpfOrderMatchBehind` read it with the other numbers.
+2. **The match** (`KpfOrderMatch`, `KpfOrderMatchBehind`). Each side's birth is the first 8 bytes of
+   `blake2b(push8(seed) + push8(landing))`:
+   - `seed` is the twelfth number of that side's order, and `landing` is `OpTxInputDaaScore` of that side's order
+     input: the landing of the very order or remainder being filled.
+   - A side behind a reserve uses its own order the same way. No reserve's outpoint, and no outpoint at all, is read.
+   - What rests of that side's order is written with that birth as its seed.
+3. **The merge** (the four). Each side takes its birth from the input whose time for that side is later; on a tie,
+   the first's. Its time is the later of its two times, odd where either was, as before. Where that side signs the
+   merge (its signature at its place, or both keys for the twins of a holding fee), its time is 2 more, parity kept.
+4. **Everything else copies the 18 bytes.** That is the nets, additions, hand-overs, offered sides taken, statements
+   (their bound positions, their `outs`, voids, applies, give-backs) and `KpfResTakeLeg`, which is shown the moving part
+   the match writes.
+5. **The sort** (`KpfBiOut`, not built) will copy too. R takes X's birth (and time) from P and Y's from Q; Q', where
+   `u < n_Q`, keeps Q's births. R and Q' are then twins by descent for Y. Y's ticket executes on both, which is what Y
+   wants: a stop closes all of Y's exposure that came from Q. That is allowed because both came from one position
+   Y had. IR14-2 was about twins not by descent.
+
+### Security: nobody but the side steers its birth
+
+**The inputs of the hash, and who controls each.**
+
+- **The seed** of a fresh order is the owner's. `KpfOrderPlace` holds the owner's signature over the whole
+  placement, and the order's state hash binds the seed from then on.
+- The seed of a remainder is computed by the match script: it is the previous fill's birth. Nobody chooses it.
+- **The landing** is consensus's: the DAA score of the chain block that accepted the transaction that wrote that
+  output. A sender chooses only when it sends, and every output has exactly one landing.
+
+**The matcher's freedom.**
+
+- **Fill sizes**: not hashed. This is why units left were not used. With a guessed common landing, two orders' fill
+  sizes would give about 2^62 pairs to search offline.
+- **The timing of each fill.** It can steer roughly when each remainder lands, but one output at a time: a chain of
+  remainders of one order gives one birth per fill, each fill an on-chain transaction.
+  - Two different orders' births collide only on a lucky pair of landings. Even with full control of both landings
+    over a window of W DAA, the chance that a colliding pair exists is about W²/2^64: 4 x 10^-8 for a day,
+    4 x 10^-5 for 30 days, 5 x 10^-3 for a year (c).
+  - An expected collision needs about 2^32 landings each: about 13 years at ten DAA a second.
+- **The mergeset case.** A fill accepted by the same chain block as the output it spends lands at the same DAA score.
+  That happens by chance at ten blocks a second, and a matcher can cause it by sending the next fill at once.
+  - With a seed carried unchanged, the two births would be one: twins of one order, IR14-2 again with no hashing.
+  - With the chained seed they are `H(s, d)` and `H(H(s, d), d)`, so fills of one order never repeat a birth, at one
+    score or not.
+- **Which pairs it merges.** A merge hashes nothing. The merged side's birth is one of its two inputs' births, so a
+  merger chooses only among births that exist, and the input it does not take is consumed.
+  - Had a merge hashed the two births (the first writing), the choice of which positions to merge, in which order and
+    shape, would be searched offline. Thirty positions of one pair of keys give about 2^34 six-leg merge trees and
+    some colliding 8-byte births. That is why nothing is hashed.
+- **The owner** can collide only its own births (one seed reused, two orders landing at one score), and so only end
+  its own tickets. The tool draws seeds at random.
+
+**8 bytes a side are enough.** With no input that anyone but the side steers, what is left is an accident between two
+of one side's positions: about 2^-64 a pair.
+
+**Unique while positions live.**
+
+- Each fill writes fresh births.
+- A merge copies one input's birth a side, and the other input is consumed.
+- Nets, additions, hand-overs and statements write one position of one.
+- The sort's R and Q' share Y's birth by descent, as rule 5 says.
+- No script writes two independent live positions with one side's birth.
+
+### Times never fall, so a dead ticket stays dead (IR12-9)
+
+**Times only rise.** Every script writes each side's time at least as late as the input it takes it from:
+
+- a match stamps it;
+- a statement raises the stater's; a void, a lapse, a wrong answer and a give-back return the bound position;
+- a hand-over raises the side handed over;
+- additions, nets and the other side's operations copy it;
+- a merge writes the later of the two, odd where either was, and 2 more where the side signs.
+
+**Why a dead ticket never fits again.** A ticket binds (b, T) of its side. It dies only in two ways:
+
+1. its side's time rises above T: by the side's own operation, or by the parity step below;
+2. its position is merged into one that takes the other input's birth.
+
+After (1), every descendant's time is T' > T or later. After (2), b leaves the live positions with its consumed
+input, and no script writes b again: a match writes fresh births and every other script copies. So the path IR12-9 left
+open (a merge, then a net back to the old legs) brings the legs back but never (b, T) of a dead ticket.
+
+**A ticket live before a merge stays live after it** wherever its input is the later one for its side, its side did
+not sign, and no parity step applies.
+
+**Two edges.**
+
+- **The parity step.** Where the later time is even (the side never stated on that position) and the other odd (it
+  stated on the other), the merged time is the later plus one, so neither input's tickets survive. The side's own
+  statement on the other position caused it. The odd mark must carry, or a position the side stated on could be merged
+  by nobody (the review's L1).
+- **Ties.** Where both times are equal (two positions stamped at one landing, as an owner's quick orders give), the
+  first's birth is taken and the second's tickets end. The side's loop places them again.
+
+**Time invariants checked.**
+
+- A statement's wait and a hand-over's wait (a side states nothing, and is handed to nobody, before its time) hold:
+  the merged time is no earlier than either input's.
+- The merge's own check, an input landed at or after the four sides' times, reads the inputs' times as before.
+- (E), a match's stamp, is untouched. The parity rule (L1) holds: +2 keeps parity.
+- A merge time 2 DAA past the input shown holds the side's next statement back by at most 2 DAA.
+
+### The offered side's note
+
+It binds:
+
+- the fixed part (the terms and the legs, with their units and entries);
+- the moving part, with both margins, the position cooldown and the other side's time zeroed: both keys, both births,
+  the asks, the periods, the count and the side's own time.
+
+So it fits one position. It tells the sort's R from Q' by their legs and by the other key. Offers are not held to the
+principle on this page: as built, they end at anything that changes those bytes.
 
 ### What was built
 
-**The writers, eight scripts.**
-
-- `KpfOrderMatch` and `KpfOrderMatchBehind` write the first 16 bytes of
-  `blake2b(OpOutpointTxId(j1) + OpOutpointIndex(j1) + OpOutpointTxId(j2) + OpOutpointIndex(j2))`, `j1` the long order's
-  input and `j2` the short one's, each index in 8 bytes. They are written as two numbers of 8 bytes with their pushes,
-  `0x08 + h[0..8] + 0x08 + h[8..16]`. `KpfOrderMatch`'s arithmetic of the prices promised leaves, and so do
-  `KpfOrderMatchBehind`'s sentinels.
-- The four merges (`KpfBiMerge`, `KpfBiMergeBehind`, `KpfBiMergeHoldingFee`, `KpfBiMergeHoldingFeeBehind`) write the
-  first 16 bytes of `blake2b(m1[138..156] + m2[138..156])`: the first position's 18 bytes, then the second's as it
-  stands (not turned).
-- `KpfBiNet` and `KpfBiNetHoldingFee` carry `mv[138..156]`. Their arithmetic of the prices promised leaves (the cover,
-  the clamp and review T32-4's sentinel), and so do their constant `INT_MAX` and `KpfBiNetHoldingFee`'s last leg kept
-  for it (`one`).
-
-**The carriers, unchanged.** Every other script that writes a position of 183 or 249 bytes copies 138..156 as a slice
-of the moving part it is shown or it binds, so none changed:
-
-- an addition: `KpfBiDeposit`, `KpfBiDepositBehind` (`mv.slice(WILL_AT + 8, 183 or 249)`);
-- a hand-over: `KpfBiHandOver` (`mv.slice(at + 32, tAt)`), `KpfBiHandOverBehind` (`mv.slice(at + 32, mAt)` and on);
-- an offered side: `KpfOfferPlaceBilateral` writes notes and reads no position; `KpfOfferTakeBilateral` and
-  `KpfOfferTakeBehind` bind the note to the moving part with the birth in it (`mv.slice(93, oAt)`, `mv.slice(93, oT)`)
-  and write it again by slices;
-- a statement and its ends: `KpfBiState`, `KpfBiStateBehind` and `KpfBiStateLegsBehind` bind the position with a time
-  written by slices, and compute a part's `outs` with `after.slice(138, 183 or 249)`; `KpfBiAnswerWithdraw` and
-  `KpfBiAnswerWithdrawBehind` hold `outs` to `mw.slice(138, ...)`; `KpfStmtVoid` writes the shown bytes back by slices;
-  `KpfStmtApply` writes the hash `outs` names; `KpfBiApplyWithdrawBehind` gives back by `mv.slice(at + 8, 249)` and
-  applies `outs`;
-- the reserve's settle and take: `KpfResSettleBilateral` writes the reserve alone; `KpfResTakeLeg` is shown the moving
-  part the match writes and holds the same output to its hash, so it carries whatever the match writes;
-- the 249 nets `KpfBiNetBehind` and `KpfBiNetHoldingFeeBehind` (`mv.slice(93, 156)`);
-- the ends (`KpfBiCloseBoth*`, `KpfBiAnswerClose*`) write no position.
-
-So a forged birth in a statement's `outs` is answered WRONG at point 0, as every other forged byte is.
-
-**The model.** `Bilateral.birth: Birth` (16 bytes) replaces `a_price` and `b_price`:
-
-- `birth_bytes`, `match_birth(long, short)`, `merge_birth(first, second)` and `birth_hex`;
-- `BilateralMatched::born` and `EitherMatched::born` write the birth of the two orders' outpoints. `bilateral_match`,
-  `bilateral_match_at` and `either_match_at`, not shown the outpoints, write a birth of nothing;
-- the merges hash the two births; the nets carry the birth, and their refusal of a promise past 64 bits leaves with it;
-- `turned` keeps the birth: it is the position's, not a side's;
-- `PROMISED_NONE` and `promised` leave; `check` no longer reads 138..156 as numbers: any 16 bytes are a birth.
-
-**The builders.** `bilateral_build::bilateral_match` and `either_build::match_behind` write the birth of the orders'
-`op`s.
-
-**The tool.**
-
-- The CLI shows a position's birth (32 hex digits) where it showed the prices promised: `order match`, `position
-  merge` (both merges), `leg net` (both nets), the panel of an offered side, and `show`.
-- The tool's guard of review IR14-2 in `position exit --dir` is removed.
-- The Indexer (`registry sync`) rebuilds a match's birth from the transaction's inputs (`bwatch::match_ops`, read by
-  `match_made` on both forms), and a merge's from the folder's two positions, through the model.
-- Ticket hashes (`exit::hu_183`, `exit::hu_249`) are not changed here: see the second departure.
+- **The order's seed.** `KpfOrderPlace` takes `seed` (8 bytes) and writes `push8(seed)` after `push8(first)`; the owner's
+  signature covers it. `KpfOrderCancel` (both entries), `KpfResTakeLeg` and the firm end of `KpfOrderMatchBehind` read
+  the twelve numbers (108 bytes).
+- **The matches.** `KpfOrderMatch` and `KpfOrderMatchBehind` compute
+  `blake2b(l[99..108] + i9(OpTxInputDaaScore(j1)))` and the same of the short order, write the first 8 bytes of each
+  after a push at 138..147 and 147..156, and write each rest with `i9(first) + push8(birth)` at its end. The match
+  behind does the same for a side behind; it reads no reserve for the birth.
+- **The merges.** All four drop the hash. Each side's 9 bytes come from `m1` or from `m2` at its place (9 bytes on or
+  back where turned), by `ua > ta` and `ub > tbs`; each time is `later(...)`, 2 more where `s1[64]` or `s2[64]` is a
+  signature (the two holding-fee merges: always both).
+- **The model.** `Birth` is 8 bytes and `Bilateral.birth` is `[Birth; 2]`, A's then B's (`at::A_BIRTH` 139,
+  `at::B_BIRTH` 148). `side_birth(seed, landing)`, `merged_side(first, second, signs)` and `births_hex` replace
+  `match_birth` and `merge_birth`. `BilateralOrder` and `EitherOrder` carry `seed`; a match writes each side's birth
+  from the landings it is given and each rest's seed. `born(seeds, landings)` writes them for a match the model made
+  with its landings not known. `turned()` swaps the births with the sides. An order file of eleven numbers is refused
+  with a sentence (`ORDER_ELEVEN_NUMBERS`).
+- **The builders** pass the seed to `place` and both cancels; the matches show the twelve numbers.
+- **The tool** draws each new order's seed at random (`fresh_seed`), behind a reserve too, and the crossing orders of
+  `buy`/`sell` and the exposure rule's taker.
+- **The Indexer** reads the seed from a placement's arguments and a match's numbers, and rebuilds each side's birth from
+  its order's landing. Where one order's landing is not known it searches a day after the other's (as before) and now a
+  day before it too, moving that side's birth with the landing; where both are read and fit nothing, it keeps each in
+  turn and searches the other, then both at one landing a day back from the later. Merges are rebuilt by each
+  who-signs, since a signer's time is 2 more.
+- **The command line** shows both births: `order match`, `position merge`, `leg net` and `show` (`its births: A ..., B
+  ...`).
 
 ### Departures from the paper, and why
 
-1. **The merge hashes the two fields with their pushes** (36 bytes), not the two 16-byte births. It is the same hash for
-   collisions, and the script hashes two slices it already holds: 9 bytes a merge more, against the trial's 28.
-2. **`exit::hu_183` and `exit::hu_249` take the birth in build L, not here.** Section 5.2 puts "`exit::hu_183` and
-   `exit::hu_249` take it" under BIRTH's tool. But the scripts that check a ticket's `h` (`KpfBiState`,
-   `KpfBiStateBehind`, `KpfBiStateLegsBehind`) are build L's, and a `hu` that bound the birth before they do would
-   refuse every ticket. So in `par/birth` alone the chain tells twins apart (two births), an offered side's note of
-   one twin is refused on the other, but a ticket of one twin is still executed on the other. The tests hold the
-   engine to the tool's `hu` either way, and assert the refusal wherever `hu` binds 138..156 (a probe of `hu`).
-   **BIRTH must not be released without L**: the tool's guard is gone.
-3. **The match's index is 8 bytes**, as `KpfResOpenBilateral` hashes its anchor's outpoint. The paper left the width
-   open.
-4. **The measured bytes depart from the estimates** (5.2): the nets lose 425 and 617 bytes (about 250, e), the match 56
-   (about as now, e), the match behind gains 11 (60, e), each merge 8 or 9 (28, m on a trial).
+1. **The seed is 8 bytes in the scripts' arguments** (`byte[8] seed`), not an `int`: a birth written into a rest may be
+   any 8 bytes, and a script `int` of 8 bytes cannot hold `0x8000000000000000`.
+2. **No outpoint is read.** The earlier writing hashed the two orders' outpoints (one birth a position, then one a side);
+   the security argument above says why both were steerable.
+3. **The Indexer needs each order's landing.** A birth is of a landing now, not of an outpoint the transaction shows.
+   The walk knows every order output it read, and the folder's files carry the landings it wrote; an order older than
+   the chain read is searched a day each way. A match behind a reserve whose order's landing is not known is not
+   rebuilt (as its rests were not before). A match whose two orders were read at landings it was not built on, both
+   apart (a chain no script would take), is found only where both orders are of one landing.
+4. **Others' offers are not held to the principle.** An offered side's note binds both births (both keys too), so a
+   merge that takes the other side's birth from the other input, or the sort's R, ends it. Offers are the side's own
+   act of selling and are placed again; tickets are what the principle protects.
 
-**For the merge with L.** The two tests that need L's binding (`ir14_2_one_ticket_fits_two_positions_of_one_stamp` and
-`birth_merged_and_netted_back`, and `birth_twins_of_one_stamp_and_one_counterparty`'s ticket) read whether `hu` binds
-the birth from `exit::hu_183` itself (`h_binds_birth`), and then hold the engine to it: they need no edit to show the
-refusal once L's `hu` binds bytes 138..156. Where L changes `hu_183`'s arguments or `ExitNote`'s fields (`k`, the
-units), their calls change with it. L's own tests of a binding of 138..156 then run on births, not on the prices
-promised: the twins of one stamp differ there, where their prices promised were alike.
+### For the merge with L
 
-### Security
-
-No hole was found in the paper's design. Checked:
-
-- **Births are unique while positions live.** A match's are of outpoints spent once; one match a transaction
-  (`OpCovInputCount(id) == 2`, or two and the takes). A merge spends both births it hashes, and no script writes two
-  positions of one input. A collision of two births is 2^64 hashes by the birthday bound; a second preimage of a
-  victim's birth, 2^128.
-- **Nobody states a birth.** A forged birth in a withdrawal's `outs` (where nobody disputes, it would stand) is
-  answered WRONG at point 0, since the answers copy the bytes from the bound position. It would buy nothing anyway: a
-  withdrawal writes the stater's time odd and raises the other side's, so no ticket or note of another position fits.
-- **The Indexer believes nothing.** It rebuilds a match's birth from the transaction's own inputs and a merge's from the
-  two positions it holds, and keeps an object only where its hash is the output's.
+- L's `h` binds the owner's side's 9 bytes: 138..147 for A, 147..156 for B. `exit::hu_183` and `hu_249` are untouched
+  here.
+- The tests that need L's binding read it from `hu_183` itself (`h_binds_birth`, which now moves A's 8 bytes alone) and
+  hold the engine to it: `ir14_2_one_ticket_fits_two_positions_of_one_stamp`, `birth_merged_and_netted_back` and the
+  ticket of `birth_twins_of_one_stamp_and_one_counterparty`. They need no edit to show the refusal once L lands; where L
+  changes `hu_183`'s arguments or `ExitNote`'s fields, their calls change with it.
+- **Do not release BIRTH without L**: the tool's guard of IR14-2 is gone.
 
 ### With the one book and the sort
 
 - **The one book's first landing** (`docs/DESIGN-ONE-BOOK.md`, "As built, the corrections of review IR20") is
-  untouched. It decides which order rests; the outpoint decides the birth; the stamp (E) stays the later landing of the
-  two orders' own outputs. Two fills of one order carry one `first` and have two births
-  (`birth_two_fills_of_one_order`).
-- **The sort's out** (`docs/DESIGN-SORT-LIVE.md`, 12.2, `KpfBiOut`, not built) writes a birth by copying, as 5.3 says:
-  R takes P's 18 bytes at 138..156, and Q' (where `u < n_Q`) takes Q's. It hashes nothing, so it costs a slice each,
-  and it writes two outputs with two births, both live before. Its build adds to 12.2's list of what R and Q' write
-  "the birth of P" and "the birth of Q", and to its tests a byte off of each, refused.
-- One consequence for the sort: Y's tickets of Q never fit R, even where R's leg, entry and Y's time equal Q's. One
-  birth a position keeps one stayer's tickets, X's; Y's loop places its ticket again on R. Before the birth, Y's ticket
-  fitted R only where R's fixed part happened to equal Q's.
+  untouched. It decides which order rests; the stamp (E) stays the later landing of the two orders' own outputs. A
+  rest now carries two things: its order's first landing and its side's birth as its seed. Two fills of one order carry
+  one `first` and have two births of that side, the second of the first (`birth_two_fills_of_one_order`).
+- **The sort's out** (`docs/DESIGN-SORT-LIVE.md`, 12.2, `KpfBiOut`, not built) copies, as rule 5 says: R takes X's 9
+  bytes from P and Y's from Q; Q', where `u < n_Q`, takes Q's 18. Its build adds these to 12.2's list of what R and Q'
+  write, and to its tests a byte off of each, refused. X's and Y's tickets then follow R; Y's of Q follow both R and Q'
+  (twins by descent).
 
 ### Bytes and stacks (m)
 
-| Script | Bytes before | After | The paper (5.2) | Deepest stack before (on its own files' paths) | After (`birth_w3`'s paths) |
-|---|---|---|---|---|---|
-| `KpfOrderMatch` | 3,029 | **2,973** (-56) | about 3,000 (e) | 93 | **88** (88 on `auditOB_one_book`'s, pinned there too) |
-| `KpfOrderMatchBehind` | 4,530 | **4,541** (+11) | +60 (e) | 117 | **114** (114 on `auditOB_one_book`'s) |
-| `KpfBiMerge` | 2,445 | **2,454** (+9) | 2,473, 169 (m, a trial) | 172 | **169** |
-| `KpfBiMergeBehind` | 2,970 | **2,979** (+9) | 2,998, 185 (m, a trial) | 188 | **185** |
-| `KpfBiMergeHoldingFee` | 2,599 | **2,608** (+9) | +28 | 181 | **178** |
-| `KpfBiMergeHoldingFeeBehind` | 3,111 | **3,119** (+8) | +28 | 197 | **194** |
-| `KpfBiNet` | 3,843 | **3,418** (-425) | about -250 (e) | 148 | **136** |
-| `KpfBiNetHoldingFee` | 6,902 | **6,285** (-617) | about -250 (e) | 184 | **171** |
+| Script | Bytes before (`449ca57`) | After | Deepest stack before (its own files' paths) | After (`birth_w3`'s paths) |
+|---|---|---|---|---|
+| `KpfOrderPlace` | 1,000 | **1,018** (+18) | 76 | **77** |
+| `KpfOrderCancel` | 1,603 | **1,647** (+44) | 87 | **89** |
+| `KpfOrderMatch` | 3,029 | **3,022** (-7) | 93 | **93** |
+| `KpfOrderMatchBehind` | 4,530 | **4,594** (+64) | 117 | **119** |
+| `KpfResTakeLeg` | 3,771 | 3,771 (its argument 9 bytes longer) | 166 | 166 (`auditOB_one_book`'s paths) |
+| `KpfBiMerge` | 2,445 | **2,559** (+114) | 172 | **172** (merges by nobody, by A alone, by B alone and by both) |
+| `KpfBiMergeBehind` | 2,970 | **3,091** (+121) | 188 | **188** |
+| `KpfBiMergeHoldingFee` | 2,599 | **2,658** (+59) | 181 | **181** |
+| `KpfBiMergeHoldingFeeBehind` | 3,111 | **3,174** (+63) | 197 | **197** |
+| `KpfBiNet` | 3,843 | **3,418** (-425) | 148 | **136** |
+| `KpfBiNetHoldingFee` | 6,902 | **6,285** (-617) | 184 | **171** |
 
-- The deepest of the eight is 194, `KpfBiMergeHoldingFeeBehind`'s: 36 below the budget of 230 and 50 below the
-  engine's 244. Every stack fell: the merges hash two slices they hold where they pushed two constants, and the nets
-  and the match drop their arithmetic of the prices promised.
-- The stacks after are pinned in `birth_w3`'s `birth_sizes_and_stacks` and, for the two matches, in
-  `auditOB_one_book`'s `ob_8_sizes_and_stacks`. The bytes are pinned there and in `bilateral_step1`,
-  `bilateral_legs`, `bilateral_fee`, `either_engine` and `exposure`.
-- A match of two sides in the position is 4,614 bytes (4,670 before; `bilateral_step1`); a match of two marked orders
-  4,701. A position's moving part is 183 or 249 bytes as before: the birth takes the prices' 18 bytes.
+- The deepest is 197, `KpfBiMergeHoldingFeeBehind`'s: 33 below the budget of 230 and 47 below the engine's 244. The
+  merges are 59 to 121 bytes more than before the build (each side's choice of two slices and the signer's 2), and no
+  stack rose; the nets and the match keep what dropping the prices promised saved.
+- Pinned in `birth_w3`'s `birth_sizes_and_stacks` (bytes and stacks), in `auditOB_one_book`'s `ob_8_sizes_and_stacks`
+  (the order scripts' bytes and stacks), in `auditIR20_one_book` (the match behind's 119), and the bytes in
+  `bilateral_step1`, `bilateral_legs`, `bilateral_fee`, `either_engine` and `exposure`.
+- Transactions: a placement 2,111 bytes (2,084 before), a match of two sides in the position 4,681 (4,670 before;
+  `bilateral_step1`). A position's moving part is 183 or 249 bytes as before; an order's numbers are 108 bytes.
 
 ### Pins, old to new (m)
 
-| What | Before | After | Where |
+| What | Before (`449ca57`) | After | Where |
 |---|---|---|---|
-| The 183 manifest | `37d4a1a9` | `c4226efd` | `either_engine` |
-| The 249 manifest | `b6626945` | `66b665ed` | `either_engine` |
+| The 183 manifest | `37d4a1a9` | `bce0a99a` | `either_engine` |
+| The 249 manifest | `b6626945` | `f0ccc877` | `either_engine` |
 | The default and 171 manifests | `a240b3ef`, `c13cce4d` | unchanged | `either_engine` |
-| The live library (55 names): first 28, all 55 | `1439d972`, `26618ea4` | `9e24af45`, `8f6ea5c4` | `either_engine` |
-| Its genesis at 11 KAS a copy | `f80daec7`: 65 outputs, 5,834 bytes, 232,706 grams | `27f20c86`: 65 outputs, 5,834 bytes, 232,706 grams | `either_engine` |
-| Its registry of four anchors | `ee9f56ac` | `9e5734c0` | `either_engine` |
-| The least copy, and the genesis at it | 6 KAS, 426,625 grams | unchanged: 6 KAS, 426,625 grams | `either_engine` |
-| A library written before (the list of 119) | first 93 `b86dc19e`, all `735fb354`; genesis `9505198e` (11,402 bytes, 465,419 grams), registry `686dfe46` | first 93 `09712378`, all `b66a712b`; genesis `a0ef78d5` (11,402 bytes, 465,419 grams), registry `892bcfea` | `either_engine` |
-| The eight scripts' bytes and stacks | the table above, before | the table above, after | `birth_w3` and the files above |
+| The live library (55 names): first 28, all 55 | `1439d972`, `26618ea4` | `81ba499f`, `b473a66a` | `either_engine` |
+| Its genesis at 11 KAS a copy | `f80daec7`: 65 outputs, 5,834 bytes, 232,706 grams | `3f7598af`: the same outputs, bytes and grams | `either_engine` |
+| Its registry of four anchors | `ee9f56ac` | `122a639b` | `either_engine` |
+| The least copy, and the genesis at it | 6 KAS, 426,625 grams | unchanged | `either_engine` |
+| A library written before (the list of 119) | first 93 `b86dc19e`, all `735fb354`; genesis `9505198e` (11,402 bytes, 465,419 grams), registry `686dfe46` | first 93 `a070deca`, all `773c72b4`; genesis `88bbb261` (the same bytes and grams), registry `fe494eec` | `either_engine` |
+| The scripts' bytes and stacks | the table above, before | the table above, after | `birth_w3` and the files above |
 
 The genesis's size and storage mass do not move (its outputs hold the scripts' hashes), so the least copy stays 6 KAS.
 `cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile". These are the pins of this branch
@@ -1106,62 +1202,65 @@ alone; build L moves the 183 and 249 manifests and the libraries too, so whichev
 
 ### Tests
 
-- `crates/kpf-protocol/tests/birth_w3.rs`, new, 7 tests:
-  - `birth_of_a_match`: both matches write the birth of their orders' outpoints, the long's first; the model writes it
-    once shown them (`born`), nothing before.
-  - `birth_twins_of_one_stamp_and_one_counterparty`: review IR14-2's book with one counterparty. Two positions alike in
-    every byte but the birth; A's offered side of the one refused on the other at the engine, taken on its own; a
-    ticket on the twin executed exactly where `exit::hu_183` says it fits (see the second departure).
-  - `birth_merged_and_netted_back`: IR12-9's last path. Merged twice and netted back to P1's one leg, the position has
-    P1's fixed part and A's time again but a fresh birth; `KpfBiMerge`'s and `KpfBiNet`'s births a byte off refused,
-    and the two births the other way round.
-  - `birth_of_the_other_writers`: `KpfBiMergeBehind`, `KpfBiMergeHoldingFeeBehind`, `KpfBiMergeHoldingFee` and
-    `KpfBiNetHoldingFee` at the engine.
-  - `birth_kept_by_every_carrier`: on 183 bytes an addition, a hand-over, an offered side taken, a close voided and a
-    part applied; on 249 an addition, a hand-over and a close voided; an addition's and a hand-over's output with the
-    birth a byte off refused on both forms.
-  - `birth_two_fills_of_one_order`: one order filled twice, its rest carrying its first landing: the long rests both
-    times, two births, each stamp the later landing of the orders' own outputs.
-  - `birth_sizes_and_stacks`: the eight scripts' bytes and the deepest stack each asked here, pinned.
-- `crates/kpf-protocol/tests/auditIR14_exit.rs`: `ir14_2_one_ticket_fits_two_positions_of_one_stamp`, the reviewer's
-  test of the defect as built, now shows the two births and holds the engine to the tool's `hu`: with build L's
-  binding the ticket is refused on the twin, without it executed (as today on this branch).
-- Births a byte off refused at the engine, by writer: `KpfOrderMatch` and `KpfOrderMatchBehind` (`auditOB_one_book`,
-  `ob_7_every_line_a_sompi_off_refused`, the first and the last byte); `KpfBiMerge` (`birth_w3`; and
-  `bilateral_legs`, `merge_random`); `KpfBiMergeBehind` and `KpfBiMergeHoldingFeeBehind` (`either_engine`);
-  `KpfBiMergeHoldingFee` (`bilateral_fee`); `KpfBiNet` (`birth_w3`; `bilateral_legs`, `net_carries_the_birth` and
-  `net_at_the_scales_top_carries_the_birth`); `KpfBiNetHoldingFee` (`bilateral_fee_net`, each random net that goes on).
-- Tests of the prices promised, turned to the birth: `bilateral_legs`' `net_promised` and `net_promise_overflow` are
-  now `net_carries_the_birth` and `net_at_the_scales_top_carries_the_birth`; `auditT32_legs`'
-  `t32_promise_overflow_reach` and `t32b_sentinel_edges_and_order` are now `t32_fills_merged_carry_births` (the 49th
-  merge of the fills, which the prices promised once refused, is taken both ways and carries its birth) and
-  `t32b_births_at_the_edges_and_by_order` (either order of nets ends at one birth). `bilateral_step1`'s layout reads
-  the birth at 138..156, any 16 bytes read back. Each forgery helper of the matches (`auditOB_one_book`,
-  `auditIR20_one_book`, `auditT28_bilateral`, `bilateral_step1`, `bilateral_fee`, `bilateral_legs`, `auditT38_bifee`,
-  `auditIR4_rebuildB`, `auditIR7_rebuildD`, `auditIR9_exposure`, `auditIR10_ir9`, `exposure`, `either_engine`) is born
-  of the orders it shows, so that a forgery is refused for what it forges and not for its birth.
-- `crates/kpf-cli/tests/auditIR14_cli.rs`: `ir14_2_a_ticket_on_twins_takes_the_markets_levels` now shows two births
-  (`show` prints them) and the guard gone: a ticket of the twin at levels other than the market's is placed, nothing
-  said.
-- `crates/kpf-cli/tests/indexer_cli.rs`: `the_indexer_rebuilds_births_of_matches_and_a_merge`, a chain of two matches
-  and a merge read by `registry sync`: each position's birth rebuilt, the merge's the hash of the two.
-- `crates/kpf-cli/tests/bilateral_cli.rs`: `order match` says the birth where it said the prices promised.
+- `crates/kpf-protocol/tests/birth_w3.rs`, 9 tests:
+  - `birth_of_a_match`: both matches write each side's birth of its order's seed and landing, computed here apart from
+    the model; a side behind is born of its own order; A's birth of another landing and B's of A's seed are refused;
+    a placement writing another seed than the signed one is refused; a cancel reads the twelve numbers.
+  - `birth_chained_seed`: a rest carries its side's birth as its seed; the rest landed at the order's own DAA score is
+    filled again and born `H(H(s, d), d)`, apart from `H(s, d)` (the mergeset case); a rest written with the order's own
+    seed is refused.
+  - `birth_twins_of_one_stamp_and_one_counterparty`: IR14-2's book with one counterparty; A's offered side of the one
+    refused on the other (the note binds both births), taken on its own; a ticket on the twin executed exactly where
+    `exit::hu_183` says it fits. One seed of A's reused at one landing: A's births alike, B's apart (the owner's own).
+  - `birth_merged_and_netted_back`: IR12-9's last path, as above; on a tie the second's births refused (both, A's
+    alone, B's alone).
+  - `birth_merge_takes_the_later`: the later's births, read turned; a merge signed by A, A's time 2 more (not
+    raised, B's raised, or raised by 1: refused); the parity step (A's 6,000 and 5,001 make 6,001, B signing makes B's
+    6,002), left out: refused.
+  - `birth_of_the_other_writers`: the 249 merges and the 183 holding-fee merge (ties; both sign, both times 2 more;
+    the second's birth or a time not raised refused) and `KpfBiNetHoldingFee`.
+  - `birth_kept_by_every_carrier`, `birth_two_fills_of_one_order` and `birth_sizes_and_stacks`.
+- `auditIR14_exit.rs`, `ir14_2_one_ticket_fits_two_positions_of_one_stamp`: A's two births, and A's ticket on the twin
+  as `hu` says (refused with L's binding of 138..147).
+- `auditOB_one_book.rs`, `ob_7_every_line_a_sompi_off_refused`: A's and B's births a byte off, the long's rest's seed
+  a byte off, and the short's rest written with the order's own seed, each refused by `KpfOrderMatch`; both births of
+  the match behind a byte off refused there and by the take.
+- `bilateral_step1.rs`: the placement and the cancel refuse another seed than the state's; the hand-built cancel and
+  the arguments' places take the seed; the script's arithmetic read again (`raw`) writes the births and the rests'
+  seeds.
+- `bilateral_legs.rs` (`merge_random`: 1,000 pairs at the engine with odd and even times, by nobody or both, the
+  output the model writes, a birth a byte off refused), `bilateral_fee.rs` (the fee merge's births and both times 2
+  more), `either_engine.rs`, `either_model.rs` (the model's births, computed apart), `auditT32_legs.rs` (the script's
+  merge read again), and every test that builds orders or reads births, adapted.
+- `crates/kpf-cli/tests/indexer_cli.rs`, `the_indexer_rebuilds_births_of_matches_and_a_merge`: the seeds the tool drew,
+  each side's birth rebuilt from them and the landings, the merge's the first's on a tie.
+- `crates/kpf-cli/tests/auditIR14_cli.rs` and `bilateral_cli.rs`: `show` and `order match` print both births.
 
 Run each alone as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test birth_w3` and
 `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test indexer_cli`.
 
-**Totals.** Every test binary run alone (`--test-threads=2`), after the commit of the build: kpf-protocol 90 binaries,
-818 tests, and its library's 10; kpf-cli 43 binaries, 183 tests, and its library's 77; all pass. The binaries that ask
+**Totals.** Every test binary run alone (`--test-threads=2`) before the merge with build L: kpf-protocol 90 binaries,
+820 tests, and its library's 10; kpf-cli 43 binaries, 183 tests, and its library's 77; all pass. The binaries that ask
 the feature `legacy` (40 of kpf-protocol, 15 of kpf-cli) are not built without it. Against the integration head
-(`449ca57`: 89 and 43 binaries, 811 and 182 tests) the build adds `birth_w3`'s 7 tests and `indexer_cli`'s one, and
+(`449ca57`: 89 and 43 binaries, 811 and 182 tests) the build adds `birth_w3`'s 9 tests and `indexer_cli`'s one, and
 loses none.
 
 ### For the founder (each with a recommendation)
 
-1. **Merge BIRTH and L together, and never release BIRTH alone.** On this branch the chain tells twins apart, but a
-   ticket's `h` binds the birth only with build L's state scripts, and the tool's guard of IR14-2 is gone.
-   Recommended: merge L first or both at once (the second rebases its pins, as 9.1 says), then STEP and LEGS, then
-   run W3.
-2. **The sort's out (when built): one stayer's tickets survive it.** R takes P's birth, so X's tickets survive the
-   out and Y's tickets of Q end on R; Y's loop places them again (one `replace`, about 0.0434 KAS). Recommended:
-   accept. Carrying Q's birth into R instead would end X's tickets, and a position has one birth.
+1. **Merge BIRTH and L together, and never release BIRTH alone.** On this branch the chain tells a side's twins apart,
+   but a ticket's `h` binds its side's birth only with build L's state scripts, and the tool's guard of IR14-2 is
+   gone. Recommended: merge L first or both at once (the second rebases its pins, as 9.1 says), then STEP and LEGS,
+   then run W3.
+2. **Offers end at what changes either birth.** An offered side's note binds both births and both keys, so a merge
+   that takes the other side's birth from the other position, or the sort, ends it, though the side did nothing.
+   Recommended: accept. An offer is a sale at a price the side sets now, re-placed at no risk; binding only the side's
+   own birth would let a note of R be taken on Q' once the sort is built.
+3. **The Indexer needs each order's landing.** A birth is of a landing, which the transaction does not show. The walk
+   and the folder know every landing they read; an order older than the chain read is searched a day each way for a
+   match of two sides in the position, and a match behind a reserve of such an order is not rebuilt. Recommended:
+   accept, and start an Indexer at the library's genesis.
+4. **A signer's merge time is 2 more, and the parity step may add 1.** A merged side's time may stand up to 3 DAA past
+   the merge's coin, which holds its next statement back that long. Recommended: accept.
+5. **A seed reused by its owner.** Another tool could place two orders of one seed that land at one DAA score: the
+   owner's two positions are then twins of that side, and its own ticket fits both. Nobody else can cause it.
+   Recommended: accept; the tool draws seeds at random, and a seed is 8 bytes of the owner's choosing.

@@ -27,7 +27,7 @@ end gives no match built on the copy written again an edge: it waits with every 
 spend land.
 
 **What is written.** The reserves first (by their takes), then the position at the id's output `nb`: the 183 bytes of
-a bilateral position with the margins, the birth of the two orders' outpoints (as `KpfOrderMatch`), the count `1 + 1000 m + 2000 f + 10000 kA +
+a bilateral position with the margins, each side's birth of its order's seed and landing (as `KpfOrderMatch`; a side behind is born of its own order, no reserve read), the count `1 + 1000 m + 2000 f + 10000 kA +
 20000 kB` (`m` 1 where both orders carry the mark, `f` 1 where the leg has a fee, `kA`/`kB` where A's/B's order takes a side
 behind), then each side's reserve id; it holds the margins and a least a side behind. Then what rests of each order.
 A leg with a fee carries it (the price's split product by `k`, never nothing and the market's
@@ -44,8 +44,8 @@ it is a cancel, all the order holds paid to the owner at its index; with none, a
 sender keeping one min fill's share of the tip. Whoever spends every copy of what a take runs, or the reserve, to hold
 the takes back holds this end back too, and once it stops every take may land 20 DAA before the end may.
 
-**Sizes and stack.** `KpfOrderMatchBehind` 4,541 bytes since build BIRTH (the birth of the two orders' outpoints in place
-of the sentinels: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"); 4,530 since the corrections of review IR20; 4,394 bytes since the fee's bound of 500 bp (4,371 at 50 bp; 4,173 before, its fee twin 4,312;
+**Sizes and stack.** `KpfOrderMatchBehind` 4,594 bytes and 119 of 244 since build BIRTH (the orders of twelve numbers and
+each side's birth in place of the sentinels: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"); 4,530 since the corrections of review IR20; 4,394 bytes since the fee's bound of 500 bp (4,371 at 50 bp; 4,173 before, its fee twin 4,312;
 4,145 since review IR10, 3,178 before), 115 of 244 (it first compiled at 4,244 bytes and ran at 242: reading each order's
 numbers once took it down; the ranges' block one book added took it from 129); the firm end 47. Their source is unchanged by
 rebuild D and the exposure rule; their artifacts change with the take's address they hold. A match of two sides behind

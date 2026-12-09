@@ -118,6 +118,11 @@ before the match was built.
   younger of the two against an order that landed before that match: the rule reads outputs, not first placements, as
   the exposure rule's rest does (IR10-3). Section 11 says what this lets a crossing order placed by hand pay; carrying
   the first landing in the order's state would close it for 9 bytes more and is a question for the founder (13, 1).
+- **The twelfth number, the seed** (build BIRTH: `docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH"). After `first`,
+  `push8(seed)`: 8 bytes the owner chooses at its placement, under its signature (the tool draws them at random). A
+  match makes each side's birth of that side's order's seed and the landing of the order's output, and writes the birth
+  into what rests of the order as its seed, so two fills of one order are born apart. An order is 108 bytes of numbers
+  where it was 99; an order of eleven numbers (a library written before) is refused with a sentence.
 
 ## 4. What the match writes
 

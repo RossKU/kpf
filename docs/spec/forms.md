@@ -92,7 +92,7 @@ margins and entries moved, `KpfBiMerge` two of them as one and `KpfBiNet` with t
 script of the default build's library takes it.
 
 Its moving part is 183 bytes: the 138 of a position (84..93 the position cooldown, as a reserve-backed position
-has it), then the position's birth, the count of legs and each side's cooldown. The form is the length:
+has it), then each side's birth, the count of legs and each side's cooldown. The form is the length:
 138, 171, 180 (171 marked for an entry) and 183 are told apart by it and by nothing else.
 
 | Bytes | At | What | The match writes |
@@ -107,7 +107,8 @@ has it), then the position's birth, the count of legs and each side's cooldown. 
 | 111..120 | 112 | the bond rate | from the terms |
 | 120..129 | 121 | A's ask: the counter margin B keeps in a withdrawal | A's counter margin |
 | 129..138 | 130 | B's ask: the counter margin A keeps in a withdrawal | B's counter margin |
-| 138..156 | 139, 148 | the birth: 16 bytes, written as two numbers of 8 bytes with their pushes (below) | the first 16 bytes of `blake2b` of its two orders' outpoints |
+| 138..147 | 139 | A's birth: 8 bytes after their push (below) | the first 8 bytes of `blake2b(push8(seed) + push8(landing))` of the long order |
+| 147..156 | 148 | B's birth, the same | the same of the short order |
 | 156..165 | 157 | the count of legs, 1 to 6, and 1,000 more with the mark (below) | 1, or 1,001 where both orders carry the mark |
 | 165..174 | 166 | A's side cooldown: before it A states nothing and A's side is handed over to nobody | 0 |
 | 174..183 | 175 | B's side cooldown | 0 |
@@ -137,24 +138,28 @@ only where both orders are; `KpfBiMerge` writes the sum of the two counts and th
 a mark where none was. Without the mark a position's legs are of one market (each merge by nobody holds the
 second's legs to the first's last leg's market).
 
-**The birth** (`docs/DESIGN-LAYOUT-W3.md`, 5, and "As built, build BIRTH"; 9 December 2026). The prices promised,
-which no script read, are retired; their 18 bytes hold the position's birth, the same on both forms:
+**The births** (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH"; 9 December 2026). The prices promised, which no
+script read, are retired; their 18 bytes hold each side's birth, A's at 138..147 and B's at 147..156, the same on both
+forms:
 
-- **A match** (`KpfOrderMatch`, `KpfOrderMatchBehind`) writes the first 16 bytes of `blake2b(txid(j1) + index(j1) +
-  txid(j2) + index(j2))`, `j1` the long order's input and `j2` the short one's, each `txid` 32 bytes
-  (`OpOutpointTxId`) and each `index` 8 bytes (`OpOutpointIndex`). An outpoint is spent once, so no two matches write
-  one birth, and neither participant chooses both halves.
-- **A merge** (`KpfBiMerge`, `KpfBiMergeBehind`, `KpfBiMergeHoldingFee`, `KpfBiMergeHoldingFeeBehind`) writes the first
-  16 bytes of `blake2b` of the first position's 18 bytes at 138..156 and then the second's (as it stands, not turned).
+- **A match** (`KpfOrderMatch`, `KpfOrderMatchBehind`) writes each side's birth of that side's order: the first 8
+  bytes of `blake2b(push8(seed) + push8(landing))`, `seed` the order's twelfth number and `landing` its input's
+  `OpTxInputDaaScore`, the landing of the order's own output (a side behind a reserve is born of its own order alike).
+  What rests of the order carries that birth as its seed, so no two fills of one order are born alike, at one landing
+  or not, and nobody but the owner chooses what goes into the hash.
+- **A merge** (`KpfBiMerge`, `KpfBiMergeBehind`, `KpfBiMergeHoldingFee`, `KpfBiMergeHoldingFeeBehind`) hashes nothing:
+  each side takes its birth from the position whose time for that side is later, the first's on a tie (the second read
+  at its place, 9 bytes on or back where it is turned). Its time is the later of the two, odd where either was, and 2
+  more where that side signs (both, for the two holding-fee merges).
 - **Every other script copies the 18 bytes**: the nets (`KpfBiNet` and its twins), an addition, a hand-over, an offered
   side taken, a statement (its bound position, its `outs`, a void, an apply, a give-back) and `KpfResTakeLeg`, which is
   shown the moving part the match writes.
-- The two numbers are written `0x08` and 8 bytes each, as every number of the moving part, but no script reads them as
-  numbers: any 16 bytes are a birth.
-- **What binds it.** A ticket's `h` binds the 18 bytes (build L, `docs/DESIGN-LAYOUT-W3.md` 4.2), and so does an offered
-  side's note, which binds the moving part with only the margins, the position cooldown and the other side's time zeroed.
-  So two positions of one stamp (review IR14-2) and a position merged and netted back to an old one's leg (IR12-9) take
-  no ticket or offer of the other.
+- The two births are written `0x08` and 8 bytes each, as every number of the moving part, but no script reads them as
+  numbers: any 8 bytes are a birth.
+- **What binds them.** A ticket's `h` binds its side's 9 bytes (build L, `docs/DESIGN-LAYOUT-W3.md` 4.2), and an
+  offered side's note binds the moving part with only the margins, the position cooldown and the other side's time
+  zeroed, both births with it. So two positions of one stamp (review IR14-2) take no ticket or offer of the other, and a
+  ticket that died at a merge taking the other position's birth does not fit a net back to its leg (IR12-9).
 
 "At" is where a number's 8 bytes begin. Its fixed part is a reserve-backed position's (below); the match
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer
@@ -167,12 +172,13 @@ holding fee or without. `KpfOrderPlace` writes it; `KpfOrderMatch` (two sides in
 (a side behind, and the firm end of an order that names a reserve), `KpfResTakeLeg` and `KpfOrderCancel` open it. Its
 state is
 
-`blake2b(push8(32) + push(tpl) + push(owner) + push(sid) + push8(direction) + push8(left) + push8(price) + push8(margin) + push8(tip) + push8(counterMargin) + push8(marginCap) + push8(minFill) + push8(expiry) + push8(fee) + push8(first))`,
+`blake2b(push8(32) + push(tpl) + push(owner) + push(sid) + push8(direction) + push8(left) + push8(price) + push8(margin) + push8(tip) + push8(counterMargin) + push8(marginCap) + push8(minFill) + push8(expiry) + push8(fee) + push8(first) + push8(seed))`,
 
-where `push8(x)` is `0x08` and the 8 bytes of `x`. The eleven numbers after `sid` are what the matches and the take
-are shown of it (99 bytes; the fee at 82, the first landing at 91). The bilateral order of tag 26 (nine numbers, no
-`sid`, no fee) of a library written before 8 December 2026 is retired, and so is the order of ten numbers (no first
-landing) of a library written before 9 December 2026: no script of this build writes or opens them.
+where `push8(x)` is `0x08` and the 8 bytes of `x`. The twelve numbers after `sid` are what the matches and the take
+are shown of it (108 bytes; the fee at 82, the first landing at 91, the seed at 100). The bilateral order of tag 26
+(nine numbers, no `sid`, no fee) of a library written before 8 December 2026 is retired, and so are the order of ten
+numbers (no first landing) of a library written before 9 December 2026 and the order of eleven numbers (no seed),
+before build BIRTH: no script of this build writes or opens them.
 
 | Field | What |
 |---|---|
@@ -190,6 +196,7 @@ landing) of a library written before 9 December 2026: no script of this build wr
 | `expiry` | the DAA from which anyone refunds it; 0: none, and it can be refunded once it stood 90 days unchanged |
 | `fee` | what its side pays the other a day, hundredths of a basis point of the match's price a unit, signed (below zero what it is paid), at most 50,000 in size (500 bp a day; a match writes a unit's fee of the market's limit over 200 at the most, and a fee only on a market whose limit is 10^14 sompi or below): resting (it landed first by its first landing, the long at one DAA score), the fee the match writes, and its `price` the price; crossing, the most it pays. The two orders' numbers sum to nothing or more. 0 resting writes a position of no fee |
 | `first` | its first landing: 0 where `KpfOrderPlace` wrote it (the order's own output lands first, and the matches read its landing); what rests of an order after a match carries the landing of the order it is a part of (its own `first` where above zero, else its output's landing), so a part never changes which order rests (review IR20-1). Not below zero |
+| `seed` | 8 bytes, any: the owner's where `KpfOrderPlace` wrote it (the tool draws them at random), under the owner's signature; what rests of an order after a match carries, as its seed, its side's birth in that match (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH"). No script reads it as a number |
 
 The terms, 201 bytes: the terms (0..90); `push(market)` (90..123), `push(committee)` (123..156),
 the scale (at 157) and the price limit (at 166); the max delay (at 175, the terms' at 73), the
@@ -338,7 +345,7 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
 | 66..84 | 67, 76 | A's and B's margins; nothing for a side behind |
 | 84..120 | 85, 94, 103, 112 | the position cooldown, the max delay, the dispute period, the bond rate |
 | 120..138 | 121, 130 | A's and B's asks: the counter margin each asked of the other (the bond reads it where a side is behind; a statement's bond also takes what its note asks of a reserve not the stater's own, at the bond rate: rebuild B, E2; no more than that reserve holds where the statement shows it: rebuild C, review IR4-5) |
-| 138..156 | 139, 148 | the birth, as on the 183 form: `KpfOrderMatchBehind` writes it of its two orders' outpoints, the merges of the two births, every other script copies it |
+| 138..156 | 139, 148 | A's and B's births, as on the 183 form: `KpfOrderMatchBehind` writes each of its side's order's seed and landing (a side behind too), the merges each side's from the position where its time is later, every other script copies them |
 | 156..165 | 157 | the count: `n + 1000 m + 2000 f + 10000 kA + 20000 kB` (below) |
 | 165..183 | 166, 175 | A's and B's side cooldowns |
 | 183..216 | | `push(sid A)`: the reserve behind side A, or 32 zero bytes where A is in the position |
@@ -359,7 +366,7 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
   limit, the side's own legs still among them. What the newcomer pays the leaver beside the transaction is then the
   reserve's free coins.
 
-**An order of tag 32**: the one form of "An order of a market's one book" above (`... + i9(expiry) + i9(fee) + i9(first)`). `sid`
+**An order of tag 32**: the one form of "An order of a market's one book" above (`... + i9(expiry) + i9(fee) + i9(first) + push8(seed)`). `sid`
 the reserve behind its side or 32 zero bytes; the direction 1 or 2 (the other side in the position), 21 or 22 (the
 other side may be behind), 10 more with the mark; a side behind's margin holds a least for each position it may enter.
 Through a bilateral anchor. `tpl` is the hash of the terms (201 bytes); an order whose `sid` names a reserve shows the terms

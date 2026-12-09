@@ -28,12 +28,12 @@ BPS)`, rounded toward the side that asked it. A merge moves none. The price of t
 close then stakes less; the tool offers each side its surplus after an offset, and with `--withdraw-surplus` withdraws the
 funder's side's in the same pass (review T32-5).
 
-**The birth.** Carried, bytes 138..156 as they were (docs/DESIGN-LAYOUT-W3.md, 5). The prices promised of the review's
+**The births.** Carried, bytes 138..156 as they were (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"). The prices promised of the review's
 L5, written again where one leg was left, and their hazard at the scale's top (T32-4) are retired with them: a net
 computes no price.
 
 **What is written.** The chain of the legs after, the margins after, the position cooldown the later of it and the
-position's landing and TWO max delays (L3), the bytes 93..120 as they were, the counter margins as above, the birth as it was,
+position's landing and TWO max delays (L3), the bytes 93..120 as they were, the counter margins as above, both births as they were,
 the count of legs left with the mark as it was, the side cooldowns as they were. It holds at least what it held.
 
 **Rounding.** `m` is exact at the entries; at any other price each side's worth before and after differs by a sompi
