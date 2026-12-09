@@ -61,9 +61,10 @@ const DAY: i64 = 1_000 * FEE_TICK;
 /// The project's budget of the engine's 244 stack items.
 const BUDGET: usize = 230;
 /// The deepest stack each script of a mark with both sides behind asks over this file's runs (of 244; the budget 230),
-/// pinned: the apply (cell c, applied and given back) and the companion (applied and given back).
-const APPLY_STACK_C: usize = 185;
-const SETTLE_STACK: usize = 153;
+/// pinned: the apply (cell c, applied and given back) and the companion (applied and given back). (The statement
+/// layout, build L, docs/DESIGN-LAYOUT-W3.md: 185 and 153 before it.)
+const APPLY_STACK_C: usize = 193;
+const SETTLE_STACK: usize = 155;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -712,8 +713,8 @@ fn ir17_1_a_loss_mark_moves_the_staters_own_reserve_at_the_base_bond() {
 /// The deepest stack of the apply with both behind and of its companion over the paths of cell (c): each stater (so the
 /// companion's side 1 and 2), no fee and each side paying the fee, applied and given back (the paying reserve short), a
 /// fee beyond the leg's floor with another row of the paying reserve's market counted (by B, so the companion is of side
-/// 2 with a fee), and the grid step's give-back. Against `auditM3_both_behind.rs`'s pins (`APPLY_STACK_C` 185,
-/// `SETTLE_STACK` 153), each within the budget of 230.
+/// 2 with a fee), and the grid step's give-back. Against `auditM3_both_behind.rs`'s pins (`APPLY_STACK_C` 193,
+/// `SETTLE_STACK` 155), each within the budget of 230.
 #[test]
 fn ir17_checked_stacks_on_every_path_of_cell_c() {
     let w = world();

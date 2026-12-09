@@ -230,10 +230,10 @@ contract KpfBiStateLegsBehind(int init_version) {
             // it: `xn` is the note's levels, time, expiry, fee, leg k and the
             // units each level keeps of it, then the chain before leg k and leg
             // k, which open row k's chain; its `h` binds the terms, the side's
-            // time, reserve and own birth (A's 138..147, B's 147..156), what leg
-            // k is (not its place), and the keeps. A close here: row k's price
-            // past a level that keeps nothing by half the tolerance, or t0 at
-            // or after the note's time. A part of several legs behind a
+            // time, reserve and own birth (A's 138..147, B's 147..156), what
+            // leg k is (not its place), and the keeps. A close here: row k's
+            // price past a level that keeps nothing by half the tolerance, or
+            // t0 at or after the note's time. A part of several legs behind a
             // reserve is not built.
             require(kind == 4);
             require(OpInputCovenantId(jn) == id);

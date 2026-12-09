@@ -1229,7 +1229,8 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
     if r.sid != p.sid_of(back) {
         return Err("REFUSED: --reserve is not the reserve behind the side behind".into());
     }
-    let rows = p.x.trace_without_at(&[x], 0, t0);
+    // (A part's row writes the cut in its second chain: docs/DESIGN-LAYOUT-W3.md, 3.1.)
+    let rows = p.x.trace_cut_at(&[x], t0, 1, cut);
     let row = rows.first().ok_or("a row")?;
     let ri = r.rows.iter().take(kpf_protocol::reserve::RESERVE_ROWS).position(|w| w.head() == kpf_protocol::reserve::RowHead::of(&p.x.legs[0])).ok_or("the reserve has no row of the leg's market: it is not the reserve that took it")?;
     let after = match mark_test_cut(&r, back, &p.x.legs[0], p.x.fee_of(0).as_ref(), t0, ri, x, row.gain, &row.h, cut) {
@@ -1399,7 +1400,8 @@ fn mark_both_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
     let [ra, rb] = reserves_both(a, a.need("position")?, p, node, net)?;
     let l = p.x.legs[0];
     let f = p.x.fee_of(0);
-    let rows = p.x.trace_without_at(&[x], 0, t0);
+    // (A part's row writes the cut in its second chain: docs/DESIGN-LAYOUT-W3.md, 3.1.)
+    let rows = p.x.trace_cut_at(&[x], t0, 1, cut);
     let row = *rows.first().ok_or("a row")?;
     let (_, ga) = kpf_protocol::either::mark_gain(&l, f.as_ref(), t0, x);
     let mine = if side == SIDE_A { ga } else { -ga };

@@ -1134,7 +1134,7 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // of IR20 alone), merged. The statement layout, build L (docs/DESIGN-LAYOUT-W3.md, "As built, build L":
 // KpfBiStateBehind, KpfBiStateLegsBehind, KpfBiAnswerWithdrawBehind, KpfBiApplyWithdrawBehind, KpfResSettleBilateral): it
 // was b6626945.)
-const EITHER_MANIFEST: &str = "89c9be1904781d548d3031524cf7daadb353d279cfd18750e88aa9ca088aab59";
+const EITHER_MANIFEST: &str = "edfd79ec3ecff56fea319d9028997530e4f963fc3bffff1a84591fa0d1dacb84";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the

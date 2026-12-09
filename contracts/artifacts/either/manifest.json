@@ -118,7 +118,7 @@
       "artifact_sha256": "e0113958a5e7091a32a3a08d2ed49d3d5f58d38149120a00d939c82524fae964",
       "script_len": 3402,
       "source": "contracts/KpfBiStateLegsBehind.sil",
-      "source_sha256": "32558493cb1ccdf066df3b12c7b7cf901b7d0b92f1cd14995bd6d73918b93c65"
+      "source_sha256": "8b8f957c33b5d1b100d1e11ce214b993c926164ac33b337e15dbe0b2a7c1d912"
     },
     "KpfOfferTakeBehind": {
       "artifact": "KpfOfferTakeBehind.json",
