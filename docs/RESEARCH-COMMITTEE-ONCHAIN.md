@@ -461,6 +461,9 @@ for a role, and no message passes off chain.
    `price posts`): the two signed prices are written into the folder (`proof-KEY-T0-a.json`, `-b.json`, as `price sign`
    writes one, so `member forfeit` takes them by hand) and, where the loop holds the committee's file (`--committee
    FILE`; an unbonding stake's with `--exit FILE`), `member forfeit` (or the exit's) is sent, once (a mark in the folder).
+   The signed prices in the attests of notes are read with the posts' (the notes written against the epoch tables of the
+   time, the loop's own and other writers': `posts::note_records`), so a key's two prices are proof in a post and a note,
+   or in two notes, too (docs/DESIGN-PRICE-BAND.md, "As built, small").
 5. **The hint**: every dispute of a price point the tool builds (the loop's, its replacement and its second dispute after
    a shield; `statement dispute` of either form) writes `kpf-ask-1` ‖ committee ‖ market ‖ t0 in its payload, and the
    position's legs after it (`kpf-legs-1`, `post::dispute_payload`; `thin_build::point_dispute_with`,

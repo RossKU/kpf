@@ -1,7 +1,9 @@
 //! The JSON files the command line reads and writes: objects (a pair or an order with its UTXO), UTXO lists, markets
 //! and transaction files.
 
-use std::path::Path;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use kaspa_consensus_core::tx::{ScriptPublicKey, TransactionId, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
@@ -20,7 +22,57 @@ pub fn write_json(path: &Path, v: &Value) -> Result<(), String> {
     if let Some(d) = path.parent() {
         std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
     }
-    std::fs::write(path, serde_json::to_string_pretty(v).expect("json") + "\n").map_err(|e| format!("{}: {e}", path.display()))
+    std::fs::write(path, serde_json::to_string_pretty(v).expect("json") + "\n").map_err(|e| format!("{}: {e}", path.display()))?;
+    note_write(path);
+    Ok(())
+}
+
+/// The files `write_json` wrote in this process, the last of them at the end: a follower asks what was written since a
+/// mark (`write_mark`, `written_since`), which a file's modified time cannot tell it. A clock moves in steps (about 16 ms
+/// on Windows), so a file written again within a step at the same length looks untouched; and a file written again with
+/// the very bytes it held (an object the loop's own command wrote when it sent a transaction, stamped with the DAA score
+/// the node lists, then written again from the chain with the same score) has no other difference to show: the write
+/// itself is recorded.
+struct Writes {
+    /// The number of writes dropped from the front of `log`.
+    base: u64,
+    /// The files written, each as its folder's canonical path with its name.
+    log: VecDeque<PathBuf>,
+}
+
+static WRITES: Mutex<Writes> = Mutex::new(Writes { base: 0, log: VecDeque::new() });
+
+/// The most writes kept: the older half is dropped past it (a mark older than what is kept reads all that is kept).
+const WRITES_KEPT: usize = 65_536;
+
+fn note_write(path: &Path) {
+    let name = path.file_name().map(PathBuf::from);
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let (Some(name), Ok(dir)) = (name, std::fs::canonicalize(dir)) else { return };
+    let mut w = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    if w.log.len() >= WRITES_KEPT {
+        let half = w.log.len() / 2;
+        w.log.drain(..half);
+        w.base += half as u64;
+    }
+    w.log.push_back(dir.join(name));
+}
+
+/// How many writes `write_json` has made in this process: a mark for `written_since`.
+pub fn write_mark() -> u64 {
+    let w = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    w.base + w.log.len() as u64
+}
+
+/// The names of the files `write_json` wrote in the folder `dir` (not below it) since `mark`, each once, sorted.
+pub fn written_since(dir: &Path, mark: u64) -> Vec<String> {
+    let Ok(dir) = std::fs::canonicalize(dir) else { return vec![] };
+    let w = WRITES.lock().unwrap_or_else(|e| e.into_inner());
+    let from = mark.saturating_sub(w.base) as usize;
+    let mut names: Vec<String> = w.log.iter().skip(from).filter(|p| p.parent() == Some(dir.as_path())).filter_map(|p| p.file_name().and_then(|n| n.to_str()).map(String::from)).collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 pub fn outpoint_json(op: &TransactionOutpoint) -> Value {

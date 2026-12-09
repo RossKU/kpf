@@ -520,6 +520,46 @@ impl W {
     fn market_id(&self) -> [u8; 32] {
         kpf_protocol::error::hex32(read(&self.market)["id"].as_str().unwrap()).unwrap()
     }
+    /// The four copies of the epoch table the roll wrote, as live outputs.
+    fn table_copies(&self) -> Vec<kpf_protocol::oracle_build::OLive<kpf_protocol::committee::EpochTable>> {
+        let dir = std::path::Path::new(&self.table).parent().unwrap().display().to_string();
+        files(&dir, "-epoch-table.json")
+            .iter()
+            .map(|f| {
+                let o = kpf_cli::files::ObjFile::load(f).unwrap();
+                let kpf_protocol::committee_build::CObj::EpochTable(s) = kpf_protocol::committee_build::CObj::decode(&o.redeem).unwrap() else { panic!("an epoch table") };
+                kpf_protocol::oracle_build::OLive { s, value: o.amount, id: Some(o.covenant_id), op: o.op, daa: o.daa.unwrap_or(33_000) }
+            })
+            .collect()
+    }
+    /// A note of the committee's price of the market at 33,500 written by the outsider (another writer than any loop of
+    /// the test) against the table output `from`, from the members' signed prices `prices` (member, price in sompi),
+    /// paid by the outsider's coin `coin` (0 or 1): the note's transaction, and the table output it writes again.
+    fn note(&self, from: &kpf_protocol::oracle_build::OLive<kpf_protocol::committee::EpochTable>, prices: &[(usize, i64)], coin: u32) -> (Transaction, kpf_protocol::oracle_build::OLive<kpf_protocol::committee::EpochTable>) {
+        let (cid, market) = (self.committee_id(), self.market_id());
+        let signed: Vec<kpf_protocol::committee::SignedPrice> = prices
+            .iter()
+            .map(|(i, price)| {
+                let k = kpf_cli::keys::load(std::path::Path::new(&self.members[*i])).unwrap();
+                let kp = secp256k1::Keypair::from_seckey_slice(&secp256k1::Secp256k1::new(), &k.secret).unwrap();
+                kpf_protocol::committee::sign_price(&kp, &cid, &market, 33_500, *price)
+            })
+            .collect();
+        let att = kpf_protocol::committee::Attestation::collect(&from.s, &cid, &market, 33_500, &signed).expect("a quorum within the spread");
+        let o = kpf_cli::files::ObjFile::load(&self.script("KpfPriceWrite")).unwrap();
+        let script: kpf_protocol::thin_build::LibScript = kpf_protocol::oracle_build::OLive { s: "KpfPriceWrite", value: o.amount, id: Some(o.covenant_id), op: o.op, daa: 30_050 };
+        let k = kpf_cli::keys::load(std::path::Path::new(&self.outsider)).unwrap();
+        let kp = secp256k1::Keypair::from_seckey_slice(&secp256k1::Secp256k1::new(), &k.secret).unwrap();
+        let key = kp.x_only_public_key().0.serialize();
+        // (The outsider's two coins of 20 KAS, the last two of the world's: `world` gave the fourth key 0x701e.)
+        let funds = kpf_protocol::tx::KeyUtxo { outpoint: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes(kpf_protocol::error::hex32(&format!("{:064x}", 0x7000 + 30)).unwrap()), index: coin }, amount: 20 * KAS, daa: 30_000, key };
+        let (b, _) = kpf_protocol::thin_build::price_write(&o.covenant_id.as_bytes(), &script, (from, &att), key, kpf_protocol::thin_build::Payer { funds: std::slice::from_ref(&funds), change_to: key, rate: kpf_protocol::tx::MIN_FEE_RATE }).expect("a note");
+        let mut ks = kpf_protocol::tx::KeySet::new();
+        ks.add_keypair(kp);
+        let tx = b.sign(&ks).unwrap().tx;
+        let again = kpf_protocol::oracle_build::OLive { s: from.s, value: tx.outputs[2].value, id: from.id, op: kaspa_consensus_core::tx::TransactionOutpoint { transaction_id: tx.id(), index: 2 }, daa: 33_550 };
+        (tx, again)
+    }
 }
 
 /// The posts among the transactions the node was sent.
@@ -663,6 +703,94 @@ fn two_posts_of_one_member_with_two_prices_are_forfeited() {
     assert_eq!(read(&after[0])["amount"].as_u64().unwrap(), read(&w.committee)["amount"].as_u64().unwrap() - 30 * KAS, "member 0's 30 KAS gone");
     let out = w.round(&w.a, &wa, 33_551, &["--committee", &w.committee]);
     assert!(!out.contains("== member forfeit"), "sent once: {out}");
+}
+
+/// The founder's decision of build BAND (docs/DESIGN-PRICE-BAND.md, "As built, small"): a member's two prices of one
+/// time are proof against it wherever they stand. (a) The three members post 10 KAS for 33,500 and, by another writer's
+/// note in a block, member 0's attest carries a second price, 10.005 KAS (member 2's, 10, is the one it posted: the same
+/// signature twice is no proof): A's loop reads the posts and the note and forfeits member 0, and only member 0.
+#[test]
+fn a_post_and_another_writers_note_with_two_prices_of_one_member_are_forfeited() {
+    let mut w = world("notepost", "7", 33_500);
+    let a = w.a.clone();
+    let (_, pointed) = w.disputed(&a);
+    for m in &w.members {
+        w.sign(m, 33_520);
+        w.answer(m, 33_540, &[]);
+    }
+    w.mine(33_545);
+    // The posts alone: one price each, no proof (in a folder of its own: the note a dry round writes there would prove the
+    // price, and the posts are not read where a note of the folder proves it).
+    let first = w.folder("a-first", &pointed, 33_530);
+    let out = w.round(&w.a, &first, 33_546, &["--committee", &w.committee]);
+    assert!(out.contains("3 of the 3 member(s)") && !out.contains("TWO PRICES"), "{out}");
+    let wa = w.folder("a-loop", &pointed, 33_530);
+    // Another writer's note, in a block.
+    let (note, _) = w.note(&w.table_copies()[0], &[(0, 1_000_500_000), (2, 1_000_000_000)], 0);
+    w.block(33_548, vec![note]);
+    let out = w.round(&w.a, &wa, 33_550, &["--committee", &w.committee, "--submit"]);
+    assert!(out.contains("TWO PRICES: the key") && (out.contains("posted 10 and 10.005 KAS") || out.contains("posted 10.005 and 10 KAS")), "{out}");
+    assert_eq!(out.matches("TWO PRICES").count(), 1, "member 0 alone: member 2 signed 10 twice, the same signature: {out}");
+    assert!(out.contains("member 0 of the committee") && out.contains("== member forfeit: a key that posted two prices for one time") && out.contains("SUBMITTED"), "{out}");
+    assert_eq!(files(&wa, "-a.json").len() + files(&wa, "-b.json").len(), 2, "the proof's two signed prices");
+    let after = files(&wa, "-committee.json");
+    assert_eq!(after.len(), 1, "the committee after the forfeit: {out}");
+    assert_eq!(read(&after[0])["amount"].as_u64().unwrap(), read(&w.committee)["amount"].as_u64().unwrap() - 30 * KAS, "member 0's 30 KAS gone");
+    let out = w.round(&w.a, &wa, 33_551, &["--committee", &w.committee]);
+    assert!(!out.contains("== member forfeit"), "sent once: {out}");
+}
+
+/// As above with no post at all: two notes of two writers, the second written against the table output the first wrote
+/// (the loop walks back along the table's spends), carry member 0's two prices (10.005 and 10 KAS); one note alone is no
+/// proof. The loop forfeits member 0 from the notes' attests.
+#[test]
+fn two_notes_with_two_prices_of_one_member_are_forfeited() {
+    let mut w = world("notes2", "7", 33_500);
+    let a = w.a.clone();
+    let (_, pointed) = w.disputed(&a);
+    let wa = w.folder("a-loop", &pointed, 33_530);
+    let (n1, next) = w.note(&w.table_copies()[0], &[(0, 1_000_500_000), (2, 1_000_000_000)], 0);
+    w.block(33_546, vec![n1]);
+    let out = w.round(&w.a, &wa, 33_547, &["--committee", &w.committee]);
+    assert!(!out.contains("TWO PRICES"), "one note is no proof: {out}");
+    let (n2, _) = w.note(&next, &[(0, 1_000_000_000), (1, 1_000_000_000), (2, 1_000_000_000)], 1);
+    w.block(33_548, vec![n2]);
+    let out = w.round(&w.a, &wa, 33_550, &["--committee", &w.committee, "--submit"]);
+    assert!(posts(&w.submitted()).is_empty(), "no member posted");
+    assert!(out.contains("TWO PRICES: the key") && (out.contains("posted 10 and 10.005 KAS") || out.contains("posted 10.005 and 10 KAS")), "{out}");
+    assert_eq!(out.matches("TWO PRICES").count(), 1, "member 0 alone: {out}");
+    assert!(out.contains("member 0 of the committee") && out.contains("== member forfeit: a key that posted two prices for one time") && out.contains("SUBMITTED"), "{out}");
+    let after = files(&wa, "-committee.json");
+    assert_eq!(after.len(), 1, "the committee after the forfeit: {out}");
+    assert_eq!(read(&after[0])["amount"].as_u64().unwrap(), read(&w.committee)["amount"].as_u64().unwrap() - 30 * KAS, "member 0's 30 KAS gone");
+    let out = w.round(&w.a, &wa, 33_551, &["--committee", &w.committee]);
+    assert!(!out.contains("== member forfeit"), "sent once: {out}");
+}
+
+/// The loop's own note and another writer's: the loop writes its note from the posts (the three members' 10 KAS), which
+/// proves the disputed price in its folder, so the posts are not read again; another writer's note in a block carries
+/// member 0's second price. The loop still reads the notes against the table, its own and the other's, and forfeits.
+#[test]
+fn the_loops_own_note_and_another_writers_are_read_where_the_folder_proves_the_price() {
+    let mut w = world("noteown", "7", 33_500);
+    let a = w.a.clone();
+    let (_, pointed) = w.disputed(&a);
+    for m in &w.members {
+        w.sign(m, 33_520);
+        w.answer(m, 33_540, &[]);
+    }
+    w.mine(33_545);
+    let wa = w.folder("a-loop", &pointed, 33_530);
+    let out = w.round(&w.a, &wa, 33_550, &["--committee", &w.committee, "--submit"]);
+    assert!(out.contains("price write: the committee's price of the market") && !out.contains("TWO PRICES"), "{out}");
+    assert_eq!(files(&wa, "-note.json").len(), 1, "{out}");
+    w.mine(33_552);
+    let (note, _) = w.note(&w.table_copies()[3], &[(0, 1_000_500_000), (2, 1_000_000_000)], 0);
+    w.block(33_554, vec![note]);
+    let out = w.round(&w.a, &wa, 33_560, &["--committee", &w.committee, "--submit"]);
+    assert!(!out.contains("posts: the market"), "the folder's note proves the price: the posts are not read again: {out}");
+    assert!(out.contains("TWO PRICES: the key") && (out.contains("posted 10 and 10.005 KAS") || out.contains("posted 10.005 and 10 KAS")), "{out}");
+    assert!(out.contains("member 0 of the committee") && out.contains("== member forfeit: a key that posted two prices for one time") && out.contains("SUBMITTED"), "{out}");
 }
 
 /// Members holding less than the quorum post (member 2's 15 KAS of the 45 a price needs): the loop says so, writes no

@@ -726,7 +726,8 @@ before; the three twins' sizes in `either_engine.rs` beside LEGS's.
 7. **The forfeit from notes' attests** is built in the model (`post::attest_records`; `ir1311_9` forfeits both members
    from the two notes' transactions), but the loop's forfeit pass still reads posts only: it does not look for other
    writers' notes on chain. A conflict of two notes needs every shared member, at least 34 % of the weight, to sign two
-   prices of one time; their signatures are a forfeit wherever anyone holds both. Left for the founder (below).
+   prices of one time; their signatures are a forfeit wherever anyone holds both. Left for the founder (below); built
+   since, "As built, small".
 8. **A test that leaned on the writer's freedom: IR12-3** (`auditIR14_exit`, `ir14_3`). It held that a stranger's stop at
    its line (9.576, half the tolerance below a stop of 9.60) stood where the members signed 9.59517116, through the
    lowest note a writer could choose. With the band that note proves it WRONG, as every note does: the line stands only
@@ -762,4 +763,44 @@ worktrees share one target folder and its `kpf` binary.
 1. **Should the loop look for other writers' notes on chain and forfeit a member whose two signatures of one time it
    finds in two attests?** The reader is built (`post::attest_records`) and the forfeit is `member forfeit`'s.
    Recommended: **yes, later**, with the loop's next pass over the chain: a conflict needs a third of the weight to
-   sign twice, and the posts pass already forfeits what the members post.
+   sign twice, and the posts pass already forfeits what the members post. **Taken: yes** (the founder, 9 December 2026;
+   built in "As built, small" below).
+
+## As built, small (9 December 2026)
+
+Two changes of the tool after build BAND (branch `par/small`); no script, model, builder or pin moved. Each test binary
+is run alone, as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test <name>`, under the lock of the shared binaries.
+
+1. **A follower's snapshot sees a file written again** (`follow::Shot`, `files::write_json`). Two tests of `listen_cli`
+   (`a_reorganization_undoes_the_lie_and_the_loops_dispute_and_reads_them_again`, `a_reorganization_that_drops_the_lie_leaves_the_position_and_the_disputes_coin_standing`)
+   failed now and then. A snapshot kept each file's modified time and length, and what a transaction did was the
+   difference after. The object file the loop's own send writes for a dispute is stamped with the landing the node lists
+   (`read_chain`) and then written again from the chain, when the dispute is read as the spender of the statement, with
+   the very bytes it held: its time was the only difference, and a clock moves in steps (about 16 ms on Windows). Within
+   a step the rewrite was not seen, the transaction's act did not name the file, and a reorganization left it in the
+   folder instead of in `undone/`. A digest of the bytes would not have seen it either. The snapshot now also asks the
+   process's own writes (`files::write_mark`, `files::written_since`: the files `write_json` wrote in the folder since
+   the mark), beside the time and length, which still show what another tool wrote; the cost is one canonical path a
+   write and none a file of the snapshot. Test: `follow::tests::a_file_written_again_within_a_clock_step_with_the_same_bytes_is_written_by_the_transaction`
+   (the file's time put back by hand; it fails on the snapshot of before).
+2. **The forfeit pass reads notes too** (decision 1 above, taken: yes; item 7 of the departures, built). `forfeit_pass`
+   took the signed prices of the committee's posts alone. It now takes, beside them, those the attests of notes carry
+   (`post::attest_records`): the notes written against the epoch tables that cover the disputed time, the loop's own and
+   every other writer's, wherever they stand. A note's transaction spends one copy of the epoch table by its attest and
+   writes it again, so the notes against a table are the spends along its copies: the loop lists the table's copies at
+   its address and the transactions waiting there, and from each walks back along the copies each note spent, in the
+   chain of its log (`posts-chain.json`; `posts::note_records`). Each signed price is held to verify for the committee
+   and to be of the market and time disputed, and is kept once; `post::twice` pairs two different prices of one key, so
+   a post and a note, two notes or two posts are proof alike, and two identical signatures never are. The forfeit is the
+   same `member forfeit` (or the exit's): anyone, a tenth to the sender, the rest burned; its proof files are written,
+   and it is sent once (the mark in the folder). Where a note of the folder already proves the price, the posts are
+   still not read (as before), but the notes are, since a conflict of two notes is the case where one is the loop's own;
+   that needs an `--epoch-table` of the committee. What the node is asked, stated and bounded: for each table covering
+   the time, one listing at its address and one list of its waiting transactions, and the blocks of each transaction not
+   read before (the process keeps what it read), at most `WALK_MAX` (48) transactions in all; nothing where no price is
+   disputed. Not read: a note older than the loop's log (`KEEP_DAA`, as a post), and anything of a loop run with
+   `--signed-prices DIR`, which reads no posts. No script moved: `KpfCommittee.forfeit` takes two signed prices of one
+   key, whoever shows them. Tests, in `posts_cli` (13, three new):
+   `a_post_and_another_writers_note_with_two_prices_of_one_member_are_forfeited`,
+   `two_notes_with_two_prices_of_one_member_are_forfeited` (the second note written against the table output of the
+   first, no post at all) and `the_loops_own_note_and_another_writers_are_read_where_the_folder_proves_the_price`.
