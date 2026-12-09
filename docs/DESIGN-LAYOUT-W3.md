@@ -75,7 +75,8 @@ prices, the last row's. w_u is the cut units' notional at their row's price. D i
    units now less the keep. Nothing means the whole: an exit (kind 4) as built.
    - `xn` grows from 40 bytes to 64 and the leg it names: k, keepLo and keepHi, then the chain before leg k and leg k
      itself, opened against row k's chain.
-   - The ticket's `h` binds the terms, the side's time, the reserve behind the side, the birth (138..156), leg k's
+   - The ticket's `h` binds the terms, the side's time, the reserve behind the side, the side's own birth (A's
+     138..147, B's 147..156), leg k's
      place and identity (its market, committee, scale, limit and direction), the levels and the keeps. It binds no
      units, no entry, no margin and no root, so the note's state does not change and the ticket outlives a part.
    - Anyone executes a part as a kind 2 with the cut, through the note, which it writes again as it was. The amount is
@@ -496,6 +497,10 @@ replaces it: a level says what stays, the ticket outlives its part, and a side b
 
 ### 4.1 The rule
 
+**The principle** (the founder's goal, 9 December 2026): **a ticket follows its position through everything others do
+(parts, marks, hand-overs, merges, the sort); only the side's own operations end it.** Every rule below and every byte
+of 4.2 is held to it.
+
 - **A level says what stays.** keepLo and keepHi are the units of leg k left after the level fires. The cut is
   u = n_k - keep, n_k being leg k's units now. Nothing (0) means the whole: an exit (kind 4), as built.
   - "Stop all at 9.60, keep 5 at 10.50" is one note.
@@ -505,12 +510,15 @@ replaces it: a level says what stays, the ticket outlives its part, and a side b
     offset it. That level is then dead, and the other one stands. The tool says so.
   - For a long, the stop is low and the take-profit high. For a short, the other way. The script knows no direction.
     The time trigger (`after`) closes the whole.
-- **The ticket names its leg, k, and binds that leg's identity.** Its trigger reads row k's price, and its part cuts
-  leg k.
+- **The ticket binds what its leg is, not where it is.** A statement through it names the leg's place k (in `xn` and,
+  for a part, in `said`); its trigger reads row k's price, and its part cuts leg k.
   - The state script is shown leg k and the chain before it, opened against row k's first chain.
-  - It holds leg k's market, committee, scale, limit and direction to those the ticket binds.
-  - A net that moves the legs, or leaves another leg at k, so never points the ticket at another market or
-    direction. The ticket then fires on nothing until the side's loop places it again.
+  - It holds leg k's market, committee, scale, limit and direction to those the ticket binds. k itself is not bound.
+  - So a merge that appends the other position's legs before the ticket's leg, or a net that moves it, leaves the
+    ticket firing at the leg's new place. A net that changes what the leg is (its direction) leaves it firing on
+    nothing until the side's loop places it again.
+  - Where a position holds two legs of one identity (two of one market and direction, merged), either may be shown.
+    A close is the same either way. A part cuts the leg shown to the keep. The tool nets such legs first (decision 5).
 - **The ticket survives a part.** Its `h` binds nothing that a part, a mark or the counterparty changes (4.2).
   - The statement that executes a part spends the note and writes it again under the id: same script, same state,
     same value, as an exit's does since IR14.
@@ -539,6 +547,10 @@ replaces it: a level says what stays, the ticket outlives its part, and a side b
   - Without (D), the side's time moves only by the side's own acts (its statements, its hand-over) and by the match's
     stamp. A merge makes a fresh birth (item 4), which ends the tickets of both positions.
   - (D) never held anything back: a statement dated before an applied one lands past its max delay and is voided.
+  - (D) also ended a leaver's offered-side note at the stayer's applied withdrawal, which closed review T34-2 for
+    offers (EXIT-ONE, "As built"). Retired, T34-2 is as review T34 left it (low, no harm in coins): a note set aside
+    by the stayer's re-strike is taken again where the entries are struck back. The leaver's loop cancels its notes
+    of no position at once, and `--reoffer` cancels before it places. Found in the build.
 - **What the end holds** (unchanged):
   - the side is not below its own line on the whole (IR16-1);
   - it keeps its floor on what stays after the fee;
@@ -564,17 +576,20 @@ replaces it: a level says what stays, the ticket outlives its part, and a side b
   `KpfOfferPlaceBilateral` does not read:
 
 ```
-h = blake2b(terms(90) + i9(T) [+ push(sid)] + moving[138..156] + legK[0..84] + legK[93..102] + k + keepLo + keepHi)
+h = blake2b(terms(90) + i9(T) [+ push(sid)] + birth(9) + legK[0..84] + legK[93..102] + keepLo + keepHi)
 ```
 
 - The terms are the position's ten terms, the form's first 90 bytes. T is the side's time with its push. sid is the
-  reserve behind the side (the 249 form). `moving[138..156]` is item 4's birth. `legK[0..84]` is the leg's market,
-  committee, scale and limit with their pushes, and `legK[93..102]` its direction with its push. k and the keeps are
-  8 bytes each.
-- The preimage is 234 bytes on the 183 form and 267 on the 249 form. A take's `h` hashes 216 or 282 bytes, so no
+  reserve behind the side (the 249 form). `birth` is the side's own birth with its push, item 4's: A's 9 bytes at
+  `moving[138..147]`, B's at `moving[147..156]` (one birth a side, the coordinator's change of 9 December 2026: in the
+  sort each side carries its own birth into the new position, so both stayers' tickets survive, and so do the staying
+  side's tickets through the other side's hand-over). `legK[0..84]` is the leg's market,
+  committee, scale and limit with their pushes, and `legK[93..102]` its direction with its push. The keeps are 8
+  bytes each. k is in `xn` and not in `h`: it says where the leg is on the position stated.
+- The preimage is 217 bytes on the 183 form and 250 on the 249 form. A take's `h` hashes 216 or 282 bytes, so no
   exit's `h` is a take's.
 - **Not bound**: the legs' units and entries, the root of the legs, both margins and counter margins, the
-  counterparty's key, time and reserve, the position cooldown, and a fee leg's clock.
+  counterparty's key, time, reserve and birth, the position cooldown, a fee leg's clock, and the leg's place k.
 - The state script rebuilds `h` from `form`, the position and `xn`. It reads the trigger from row k, checks the shown
   leg against row k's chain, and checks the statement's kind and cut against the fired level.
 
@@ -648,15 +663,15 @@ A long 10 at 10, A 10 KAS, B 20 KAS. A's ticket: stop all at 9.60, keep 5 at 10.
 - **The counterparty and the ticket.** It no longer ends the ticket by a part, a mark or a hand-over. A part of leg k
   that leaves fewer units than a keep makes that level dead, and the stop stands. That costs it its statement and the
   least of its leg (IR19-3). A step needs the side below its line.
-- **The binding without the root.** The ticket fits every position with the same terms, side time, reserve, birth and
-  leg k. Item 4's birth makes that one position.
+- **The binding without the root.** The ticket fits every position with the same terms, side time, reserve, side's
+  birth and leg k. Item 4's birth, one a side from that side's own order, makes that one position for the side.
   - Before BIRTH, the 249 form's 138..156 are the sentinels and the 183 form's are the prices promised. Two positions of
     one stamp, one key, one market and direction would then share a ticket. That is wider than IR14-2's twin, which
     needed the same units and entries too.
   - So build L does not go live without build BIRTH. The tool's guard of IR14-2 (`position exit --dir` refuses twins)
     stays until BIRTH removes it.
-- **A net that shifts the legs.** k and leg k's identity are both bound, so the ticket fires on nothing until it is
-  placed again.
+- **A net or a merge that moves the legs.** The leg is bound by what it is, not its place, so the ticket follows it.
+  A net that changes what the leg is leaves the ticket firing on nothing until it is placed again.
 - **Holding a side behind with failing parts** (low). A stranger can state a part through a ticket whose reserve will
   fail at the apply. It is given back at about 0.031 KAS a round, and it holds the position for about a dispute period
   and a grid while the trigger holds. The side's own close lands between two rounds. Its loop also sees the reserve
@@ -899,8 +914,8 @@ second constructor value had it made a constant of the same bytes. A trial measu
 | **LEGS**, after L | 2 behind a reserve (cells a and b), 3's part of several legs | `KpfBiStateLegsBehind` (kind 2), `KpfBiApplyWithdrawLegsBehind` (new) | STEP |
 | **STEP-LEGS**, after STEP and LEGS | 1, several legs behind a reserve | `KpfBiStateLegsBehind` (kind 3 with a cut), `KpfBiAnswerCloseLegsBehind` (the refusals) | |
 
-- **L and BIRTH run in parallel**: no script is in both. L binds bytes 138..156 in `h` whatever they hold. BIRTH writes
-  them.
+- **L and BIRTH run in parallel**: no script is in both. L binds the side's own half of bytes 138..156 in `h`
+  (A's 138..147, B's 147..156) whatever it holds. BIRTH writes them.
 - **STEP and LEGS run in parallel**: STEP touches the one-leg 249 scripts and the 183 form, LEGS the several-leg 249
   scripts.
 - **STEP-LEGS comes last.** `KpfBiAnswerCloseLegsBehind`'s refusal of a whole liquidation where a step restores must
@@ -937,7 +952,8 @@ second constructor value had it made a constant of the same bytes. A trial measu
   - On the 249 form, a side behind's part through its ticket, in cells a, b and c, the fee out of its reserve.
   - The apply refuses a stood whole liquidation (flag 0) in both its entries.
   - (D) retired: the counterparty's applied part leaves the side's time and ticket as they were.
-  - `h` binds 138..156, the terms, k, leg k's identity and the keeps: a ticket a byte off in any is refused.
+  - `h` binds the side's own birth, the terms, leg k's identity and the keeps: a ticket a byte off in any is
+    refused; the other side's birth and the leg's place are not bound.
   - The apply's stack 190 and the rest pinned.
 - **BIRTH**:
   - IR14-2's book: two births, the ticket refused on the twin, the tool's guard removed.
@@ -1031,3 +1047,197 @@ Each is a plain question, with my recommendation.
 14. **The order: the layout and the birth now in parallel, then steps and several legs in parallel, then steps of
     several legs, then W3?**
     - Recommended: yes.
+
+## As built, build L (9 December 2026)
+
+Build L is items 2 and 3 and item 4's binding, as sections 3 and 4 (second writing) say. BIRTH's scripts are untouched.
+Section 4's second writing came before the build: the paper was corrected first, then built.
+
+### What was built
+
+- **The cut in row k** (3.1). `said` says the cut's scale (91..99), its leg k (100..108) and u (108..116).
+  `KpfStmtAnswerRow` and `KpfBiAnswerRowHoldingFee` hold `0 < u < size` and the scale to leg k's at row k, and chain leg
+  k as `size - u` in the second chain. Every other row chains as before.
+- **No statement shows a leg.** `KpfBiState` and `KpfBiStateBehind` take a `form` of 122 bytes (the terms and the root).
+  The position after takes its root from the last row's second chain. `KpfBiAnswerWithdraw` and
+  `KpfBiAnswerWithdrawBehind` are shown the root (32 bytes) and read the cut from `said`.
+- **Parts of any leg on the 183 form**, of positions of one to six legs. The least and the scaling are on the notional:
+  N the last row's notional and w the piece's, `w x 10,000 >= N g` and w at least 0.2 KAS. The counter margins and the
+  other side's margin are scaled to `(N - w) / N`.
+- **On the 249 form** a mark cuts leg 1 (k = 1), as before. `KpfBiAnswerWithdrawBehind` reads the rows of up to six legs
+  (tag 34), ready for LEGS.
+- **The ticket** (4.1, 4.2): `xn` of 64 bytes, the chain before leg k and leg k. Its `h` binds the terms, T, the
+  reserve behind (249), the side's own birth (A's 138..147, B's 147..156), leg k's identity (not its place) and the
+  keeps. The trigger reads row k. A level that keeps units fires a part (kind 2) through the note, its amount the fee; a level
+  that keeps nothing, or the time, fires the close (kind 4).
+  - `KpfBiState` (183) and `KpfBiStateBehind` (249, one leg): kinds 2 and 4 through the note.
+  - `KpfBiStateLegsBehind` (249, several legs): kind 4 through the note, at row k. Its levels must keep nothing.
+  - The statement writes the note again as it was. After another key's part the ticket stands.
+- **EXIT-ONE's (D) is retired** in the four ends of a withdrawal and a mark. The other side's time is as it was.
+- **A side behind parts through its ticket** in cells a, b and c. The position pays none of the amount.
+  `KpfBiApplyWithdrawBehind` pays the fee out of the side's reserve where that reserve is the one shown, and
+  `KpfResSettleBilateral` where it is the receiving one (cell c). The reserve's held, output and free are less the fee,
+  and its floors must hold after it, else the part is given back and nobody is paid.
+- **The 249 apply** (2.3): its argument `kind` (2 or 3) after `moving`, and flag 3 required in the statement's first
+  entry. A whole liquidation that stood is neither applied nor given back by it. The give-back writes the stater's time
+  only where the bound position holds the stater's key with the time `t0 + 2 (md + 2 dp) + 1`: none for a stranger's.
+  The row's chain is checked with `size - cut`.
+- **The tool.**
+  - `position exit --stop P [--stop-keep N] --take P [--take-keep N] [--leg K]`: a level says the units of leg K it
+    leaves; nothing (the default) is the whole. A keep at or above the leg's units is refused. A keep on a position of
+    several legs with a side behind is refused until LEGS.
+  - `position exit --execute` reads row k's price and states a close or a part (183: `bilateral_ticket_part`; 249:
+    `ticket_part_behind`, the reserve shown where the model shows it). `--prices` gives one price a leg.
+  - `position withdraw --cut U --leg K`: a part of any leg by its side's key.
+  - Ticket files keep `"ticket": {"k", "keep_lo", "keep_hi"}`. The folder's `exits.json` keeps each market's
+    `stop_keep` and `take_keep`.
+  - The loop (job exits) reads leg k's market, states every other leg at its own market's reading (one price a
+    market), and executes a part where the level keeps units. It renews a ticket only after the side's own operations,
+    since another key's part leaves the ticket standing. A renewal leaves out a level whose keep is at or above the
+    leg's units.
+  - The Indexer's TICKET lines say the leg and what each level keeps. Its JSON has `leg`, `low_keeps` and `high_keeps`.
+    It reads the placement's payload, and rebuilds the 249 apply from its arguments (`kind` at 6) with a side
+    behind's ticket fee out of its reserve.
+  - `ask_judged` is unchanged. It refuses every input but the position, one close copy and the user's coins.
+
+### The principle, checked
+
+A ticket follows its position through everything others do; only the side's own operations end it (4.1). Against
+what `h` binds:
+
+- **Parts, marks and withdrawals of the other side**: they write the other side's time, margin, units and entries,
+  none of which `h` binds. (D) is retired, so the side's time stays.
+- **Another key's part through the ticket**: it writes no time of the side, and the note is written again.
+- **The other side's hand-over**: its key, time and birth change; `h` binds none of them.
+- **A merge** (BIRTH: each side takes the birth and the time of the input whose side time is later, ties the first's):
+  the terms, the side's time and birth, the reserve behind it and the leg's identity are that input's, so its tickets
+  cover the merged position. The merge appends the second's legs after the first's; the leg is bound by what it is,
+  not its place, so a ticket of the second position fires at its leg's new place
+  (`a_ticket_follows_its_leg_to_another_place`). This needed one change of the build: k was in `h`, and is not now.
+  Nothing else is needed from the merge.
+- **A whole exit** (kind 4) states every leg (`said` names none where there are several), so a stop closes the legs
+  merged in from the other position too. Confirmed at the engine on a position of three legs.
+- **The sort**: R and Q' both carry Y's birth. Nothing in L's scripts or model takes a birth to be unique among live
+  positions: Y's ticket fits both and may execute on each. An execution spends the note and writes it again, so a
+  second execution on the twin spends the new output. The tool's guard of IR14-2 (a ticket at levels other than the
+  market's is refused where the folder holds a twin) treats twins by descent the same; BIRTH or the sort's build
+  should narrow it to twins that are not of one descent.
+- **The side's own operations** write its time (a statement, its hand-over, an offer of it taken, a merge it signs),
+  which `h` binds: they end the ticket, as the principle asks.
+- **Two legs of one identity** in one position (a merge of two positions of one market and direction): either may be
+  shown. A close is the same; a part cuts the leg shown to the keep. The tool nets them first (decision 5).
+
+### Departures, with reasons
+
+- **The ticket binds the side's own birth, not both** (the coordinator's change of 9 December 2026, with BIRTH's one
+  birth a side): A's 9 bytes at 138..147 for an A ticket, B's at 147..156 for a B ticket. The other side's birth, like
+  everything else of the counterparty, is not bound, so the staying side's ticket survives the sort and the other
+  side's hand-over. Until BIRTH merges the bytes hold the prices promised, read as bytes. L binds no birth for an
+  offered side's note: its `h` is `KpfOfferTakeBilateral`'s, which hashes the moving part whole, both halves among it,
+  and is not L's to change.
+- **The placement's payload carries the leg and the keeps.** The note's state binds them inside `h` and does not say
+  them. Without them, an Executor that did not place the ticket cannot rebuild `xn`, and a ticket that keeps units
+  could be executed only by its own side. The tool's placement, renewal and replace write `kpf ticket 1` and, for each
+  ticket that names a leg other than 1 or keeps units, its note state, k and the keeps (`docs/spec/forms.md`). No
+  script reads it. A reader holds it to `h`, so a payload that lies makes the ticket fit no position. A ticket of the
+  whole of leg 1 writes no payload, as before.
+- **`KpfBiApplyWithdrawBehind` is 6,678 bytes and 193 deep**, not the trial's 6,578 and 190 (section 8). The trial had no
+  fee out of the reserve (section 4's second writing).
+- **`KpfBiAnswerWithdrawBehind` reads up to six rows** where `KpfBiStateBehind` states marks of one leg. The script is
+  54 bytes shorter than before all the same, since it is shown no leg.
+- **A part of several legs behind a reserve** is LEGS's (4.3). Until then the tool refuses a keep there, and the loop's
+  renewal leaves out a level that keeps units there.
+
+### Holes
+
+- **Found in the build** (low, written in 4.1): retiring (D) reopens review T34-2 for offered sides, as T34 left it.
+  There is no harm in coins, and the leaver's loop cancels a note of no position.
+- **The paper's own** (2.3, 4.5) are closed as written: the apply's kind 3 without flag 3, the give-back's time for a
+  stranger, the net that shifts the legs (the leg bound by what it is), and low-cost holding of a side behind by
+  failing parts.
+- **The binding without the root** stays open until BIRTH: **build L must not go live without build BIRTH** (4.5).
+  The tool's guard of IR14-2 stays until then.
+
+### Bytes and stacks, measured
+
+The deepest is the compiler's (section 8's method), and the tests pin the deepest each path asked.
+
+| Script | Bytes before | Bytes now | Deepest before | Deepest now |
+|---|---|---|---|---|
+| `KpfStmtAnswerRow` | 2,694 | 2,871 | 113 | 113 |
+| `KpfBiAnswerRowHoldingFee` | 2,978 | 3,337 | 153 | 160 |
+| `KpfBiState` | 3,418 | 3,698 | 134 | 127 |
+| `KpfBiAnswerWithdraw` | 3,094 | 2,861 | 122 | 121 |
+| `KpfBiStateBehind` | 4,276 | 4,375 | 120 | 116 |
+| `KpfBiStateLegsBehind` | 3,148 | 3,402 | 133 | 133 |
+| `KpfBiAnswerWithdrawBehind` | 3,281 | 3,227 | 114 | 118 |
+| `KpfBiApplyWithdrawBehind` (`apply`, `back`) | 6,163 | 6,678 | 185, 100 | 193, 107 |
+| `KpfResSettleBilateral` | 2,672 | 2,747 | 153 | 155 |
+
+- The deepest of all is 193, 37 below the budget of 230.
+- A part through a ticket on the 183 form is 6,010 bytes, of compute mass 9,980 and storage mass 44,426. The note goes
+  in and out at 1 KAS, so the ticket's weight is as before (IR14-5).
+- A statement on the 183 form carries `KpfBiState`, 280 bytes longer, and an `xn` 40 bytes shorter where no note is
+  shown. The rounds of `bilateral_step2` move by 48,000 sompi.
+- Binding the side's own birth (9 bytes) in place of both (18) costs each of the three state scripts 12 bytes (the
+  slice by the side), and no stack.
+
+### Pins, old to new
+
+- **The artifacts.** The nine scripts above move, their bytes as in the table. `kpf-artifacts check` says "pinned
+  artifacts match a fresh compile".
+- **`either_engine.rs`**: the manifests, the shared one `a240b3ef` to `6ce4a658`, the 183 one `37d4a1a9` to
+  `c3caca5c` and the 249 one `b6626945` to `edfd79ec`; the 249 library's first 93 `b86dc19e` to `a3cfe5e8`, all
+  119 `735fb354` to `96767bb3`, its genesis `9505198e` to `d21a174c` and registry `686dfe46` to `e1f3d36d`; the 183
+  library's first 28 `1439d972` to `860a83b4`, all 55 `26618ea4` to `3e52d3c2`, its genesis `f80daec7` to `e41744bb`
+  and registry `ee9f56ac` to `72f6f522`. Size and storage mass do not move.
+- **Sizes** in `auditP1_part`, `auditIR16_part`, `bilateral_fee`, `bilateral_legs`, `auditP2_part_behind`,
+  `auditIR19_part_behind`, `auditM1_mark`, `auditM2_fee_mark`, `auditM3_both_behind` and `either_engine`: as the table.
+- **Stacks**: `auditP1_part` and `auditIR16_part` `KpfBiState` 134 to 127 and `KpfBiAnswerWithdraw` 122 to 121
+  (`KpfStmtApply` 71); `auditP2_part_behind` and `auditIR19_part_behind` `KpfBiStateBehind` 120 to 116,
+  `KpfBiAnswerWithdrawBehind` 114 to 118, `KpfBiApplyWithdrawBehind` 185 to 193, `KpfResSettleBilateral` 153 to 155.
+- **`bilateral_step2`**: the rounds 2.020256, 0.995254 and 0.045252 KAS to 2.020736, 0.995734 and 0.045732 (the
+  statement 280 bytes longer, `xn` 40 shorter). Its time test: B states of T0 after A's applied withdrawal ((D)
+  retired).
+- **`auditIR16_part`** IR16-3: what each part paid B, 378,947,376 to 378,947,375 and 426,315,798 to 426,315,797 sompi
+  (the scaling by the notional rounds a sompi the other way).
+- **Turned by the layout**, each said in its test: IR19-1 (a part shown the leg is refused, the root taken), IR19-2
+  and P1/IR16's B time (as it was, not raised), IR16-6 (a part of a fee leg is made on the 183 form), IR20 (the same in
+  the model), X1 ((D) retired: the counterparty's applied withdrawal and mark leave the ticket), `auditT29_bilateral`,
+  `auditT38_bifee` and `bilateral_step2` (the other side's time as it was), `bilateral_offer` (the leaver's note
+  stands after the stayer's withdrawal at every entry's price, and is taken), `auditIR17_both_behind` and
+  `auditIR19_part_behind` (the apply's `t` is argument 19, after `kind`), the ExitNote literals (k 1, keeps 0).
+- **New**: `auditL_layout` (sizes 3,698, 2,861, 2,871, 3,337; stacks `KpfBiAnswerWithdraw` 121, `KpfBiState` 127,
+  `KpfOfferPlaceBilateral` 60, `KpfStmtAnswerRow` 111, `KpfStmtDisputePoint` 79).
+- **`auditM3_both_behind`** and **`auditIR17_both_behind`**: the apply's stack with both behind 185 to 193, the
+  companion's 153 to 155; **`auditIR15_fee_mark`**: the apply's 185 to 193.
+
+### Tests
+
+Every binary was run one at a time, as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test <name>` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test <name>`.
+
+- **The default run**: `kpf-protocol` 90 binaries, 824 passed, none failed; `kpf-cli` 43 binaries, 183 passed, none
+  failed. The binaries that need a feature (40 and 15) are not in it.
+- **With the feature `legacy`**: `kpf-protocol` 40 binaries, 460 passed; `kpf-cli` 13 binaries, 29 passed.
+  `auditT3_legtime` failed before build L: its list of the scripts that open a reserve's rows had not taken in
+  `KpfResSettleBilateral` (step 3). The list is corrected.
+- **New**: `auditL_layout` (10 tests); in `auditP2_part_behind` the three of build L on the 249 form (a stranger's part
+  given back with no time, a side's part through its ticket in cells a, b and c, the apply refusing a whole
+  liquidation); at the command line `a_ticket_keeps_units_and_its_part_is_executed` (`exit_cli`).
+- `kpf-artifacts check`: "pinned artifacts match a fresh compile".
+
+### Decisions for the founder
+
+Decisions 7 to 9 were taken on 9 December. Open:
+
+1. **Do builds L and BIRTH go live together?** Recommended: yes. Before BIRTH, two positions of one stamp, one key, one
+   market and direction share a ticket (4.5).
+2. **Does the loop keep one TP/SL a market, with its keeps in units?** The folder keeps a market's stop, take-profit and
+   what each keeps, and places them on leg 1 of each position of that market. Recommended: yes. Keeps of other legs are
+   set by hand (`--leg`).
+3. **Is the ticket's leg and keeps carried in the placement's payload?** Recommended: yes, as built. It costs about 70
+   bytes, and only for a ticket that names a leg other than 1 or keeps units. Without it only the side's own loop could
+   execute such a ticket.
+4. **Do the eleven over-long script headers move to `docs/spec/forms.md` in a comment-only commit?** Recommended: yes,
+   after BIRTH merges, so that the two builds' artifacts move once.
