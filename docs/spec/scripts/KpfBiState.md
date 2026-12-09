@@ -109,3 +109,9 @@ row's price, rounded down, 0.2 KAS or more.
 
 **Sizes.** 3,418 bytes compiled (3,147 before). The most stack a run asked: 134 (122 before) of 244 (`auditP1_part.rs`,
 `auditIR16_part.rs`).
+
+**A step (docs/DESIGN-LAYOUT-W3.md, 2).** A liquidation that names no leg (16..24 nothing) and says a cut (108..116) is
+held to a part's outputs, the amount (the fee) out of the side's margin, with three differences: no piece least; the
+fee and the stater's margin on the cut `f` one entry to the stater, or none where together below 0.1 KAS (`f` is then
+the fee's negative: the fee goes into the stater's margin); and the stater's time in the position after t0, the max
+delay, a dispute period and one, made odd.

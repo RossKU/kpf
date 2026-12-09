@@ -62,3 +62,7 @@ and `u`'s worth at the row's price 0.2 KAS or more (IR19-3). Where the stater is
 position, that side's margin is scaled as the counter margins are and the rest, `f`, where it is 0.1 KAS or more, is a
 second entry after the flag 3, a payment to its key, which `KpfBiApplyWithdrawBehind` pays (IR19-2). 3,994 to 4,276
 bytes; its deepest stack 118 to 120 of 244 (`auditIR19_part_behind.rs`).
+
+**A step (docs/DESIGN-LAYOUT-W3.md, 2).** A liquidation of the side in the position by the key of the side behind that
+names no leg and cuts it is written as a part of that side (flag 3), its fee any amount out of the side's margin (paid
+with the bond at the apply), no piece least, the stater's time in the position after t0 + 701.

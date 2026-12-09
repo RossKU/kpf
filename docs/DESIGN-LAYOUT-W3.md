@@ -1372,3 +1372,187 @@ Decisions 7 to 9 were taken on 9 December. Open:
    execute such a ticket.
 4. **Do the eleven over-long script headers move to `docs/spec/forms.md` in a comment-only commit?** Recommended: yes,
    after BIRTH merges, so that the two builds' artifacts move once.
+
+## As built, build STEP (9 December 2026)
+
+Build STEP is item 1, a default in steps, as section 2 says after its second writing: the least fee, L's time and tickets
+under the principle of 4.1, and why steps add no new risk for W. The paper was corrected first, then built. The order,
+match, merge and net scripts (BIRTH's) are untouched.
+
+### What was built
+
+- **The step on the 183 form.** `KpfBiState` takes a liquidation (kind 3) that names no leg (16..24 nothing) and says a
+  cut (108..116 something) as a step: its outputs are held as a part's, the fee the amount out of L's margin, the
+  stater's margin on the cut and the fee one entry to the stater (no entry where together below 0.1 KAS, the fee then in
+  W's margin), and the position after has W's time `t0 + max delay + dispute period + 1`, made odd (t0 + 701).
+- **Its end.** `KpfBiAnswerWithdraw` is told the kind (2 or 3; 3 only of a cut) and judges a step: W's key, L below its
+  line on the whole, u the least (at u the floor on what stays after `fee(w_u)`, at u - 1 not, two floors and two fees),
+  the amount `fee(w_u)`, the outputs. FEE_MIN is 1,960,000 sompi.
+- **The whole's refusal.** `KpfBiAnswerClose` is shown the largest leg and the chain before it (`lk`) and answers a whole
+  liquidation WRONG where the whole's fee is above FEE_MIN and a step of n - 1 of that leg's units restores. R6's fee
+  of the largest leg is retired: the fee is liq N, L's due at the most. It refuses to answer a liquidation that cuts
+  (a step) either way, and answers a close that cuts WRONG.
+- **The 249 form, one leg, cells a and b.** `KpfBiStateBehind` takes the step of the side in the position by the key of
+  the side behind as a part (flag 3), any fee (paid with the bond), W's time t0 + 701. `KpfBiAnswerWithdrawBehind` is
+  told the kind and judges it as on the 183 form, L's due its margin and its whole gain, FEE_MIN 3,680,000 sompi; cell c
+  WRONG. `KpfBiAnswerCloseBehind` reads the leg's scale and units in `said` for the refusal. `KpfBiApplyWithdrawBehind`
+  applies a step as a part, unchanged since build L.
+- **No piece least** (review IR19-3) holds a step, in either state script (2.2).
+- **The model.** `bilateral::{step_fee, step_restores, step_paid, step_time, step_outs_of, is_step, least_of}`,
+  `Bilateral::{step, step_stated, least_step, whole_refused, step_after, after_of_kind, liq_or_step, line_parts,
+  largest_leg_at, step_end_right}`; `Either::{least_step, whole_refused, step_next_at, step_end_right, stepped_by,
+  step_stated, liq_or_step}`; `mark_applied` applies a step. Builders: `bilateral_step`, `bilateral_liq_or_step`,
+  `close_leg_shown`, `bilateral_answer_by`; `step_behind`, `answer_withdraw_behind_by`.
+- **The tool.**
+  - `position liquidate` states the least step by default, of the largest leg whose step restores (a smaller leg may
+    be L's hedge: cutting the largest narrows L's exposure most), or the whole where no step restores (or the least
+    fee reaches the whole's). `--leg K` steps leg K; `--whole` states the whole and is refused where a step of the
+    largest leg restores. It tells the cut, the fee, what L keeps, what W is paid, W's next time and the tickets. On
+    the 249 form the same of one leg, `--whole` refused where a step restores.
+  - The loop's job liquidate states the same (`liq_or_step`): a step where one restores, else the whole.
+  - `statement answer`, the loop's answers and its shields answer a step by the withdrawal answers; `statement
+    apply` writes a step's position after (`after_of_kind`) and tells it; on the 249 form a step is applied as a mark.
+
+### L's time and tickets, checked
+
+The principle of 4.1 against what a step writes (2.1, "L's time and L's tickets"):
+
+- A step writes W's time alone, in the bound position (t0 + 2,601) and in the position after (t0 + 701). L's time is as
+  it was in both, so L's tickets bind both (`the_stater_steps_again_from_t0_701` holds A's ticket's `h` equal before and
+  after an applied step).
+- What a step writes beside it (margins, counter margins, entries, leg k's units) is bound by no ticket (4.2). A level
+  whose keep is at or above leg k's units after the cut cuts nothing; the other level and the stop of the whole stand.
+- Nothing in a step needs L's time raised: L at its floor withdraws nothing; its own close and part, and its tickets'
+  executions, are judged by the answers as on any position at its floor; a step and L's statement of one grid time race
+  on one output. Raising it would only end L's stop where it is needed most.
+
+### Departures, with reasons
+
+- **`KpfBiAnswerClose` is shown the largest leg** (`lk`, its last argument). The first writing named `wl` alone. The
+  refusal tests the deepest step, n - 1 of the leg's units, so it needs the leg's units and scale, which no row holds.
+  Testing the whole leg instead would refuse the whole where no step restores, by up to the maintenance and the
+  tolerance of one unit less the fee: on a coarse leg (a few units) a position neither stepped nor liquidated. The leg
+  is opened against its row's chain, so it is not stated. On the 249 form of one leg `said` already holds both.
+- **The withdrawal answers are told `kind`.** Their change hashed kind 2; a step is kind 3.
+- **No piece least for a step** (2.2): held to 0.2 KAS, a step whose least piece is smaller could not be stated while
+  its whole is refused. At the reference terms it bites only where the least fee allows the whole; at a tolerance of a
+  few basis points it would leave a position neither stepped nor liquidated.
+- **Below a payment, the fee goes into W's margin** (2.1). The brief put the fee and W's margin on the cut in one entry;
+  a fee of a small book (0.0196 KAS) is below an entry's least (0.1 KAS) where W's margin on the cut is small too.
+- **A close that says a cut is answered WRONG, not refused** (2.2, found in the build).
+- **The tool steps the largest leg whose step restores**, not the leg of the least cut: every leg's least cut is the same
+  notional to a unit, and a smaller leg may be L's hedge.
+- **R6's fee is retired** in `KpfBiAnswerClose` and the model: a whole that stands is one no step of the largest leg
+  restores, and its fee is liq N (STEP2-LEGS 3.5 foresaw the refusal).
+
+### Holes
+
+Found in the build, each closed in the paper first and then in the scripts:
+
+- **A close that says a cut** (16..24 nothing, 108..116 something) would be answered by no end answer once the close
+  answers refuse a cut and the withdrawal answers take kinds 2 and 3 alone: its point 0 lapses, the stater's bond back,
+  a free hold of the position for a dispute period and its lapse. The close answers now answer it WRONG and refuse only
+  a liquidation that cuts (2.2).
+- **A step held to a part's piece least** could not be stated where its least piece is below 0.2 KAS while its whole is
+  refused: a position neither stepped nor liquidated (2.2). No piece least holds a step.
+- **The refusal measured on the whole leg** would refuse the whole where no step exists, by the floor of one unit (a
+  coarse leg): the same stuck position. The refusal tests n - 1 units of the shown leg.
+- **A step's entry below a payment** (a small book's fee and W's small margin on the cut) could not be written. The fee
+  goes into W's margin there.
+
+Open, low:
+
+- **The largest leg alone is tested.** On several legs a finer smaller leg may restore where the largest's n - 1 units
+  do not; the whole is then allowed. It errs toward the whole (W paid the whole's fee), never toward a stuck position.
+- **W chooses the leg.** The script lets W cut any leg, a hedge among them: L stands at its floor on what stays (the
+  gross notional), with more net exposure, and the next step comes sooner. Each step needs L below its line at a true
+  price and costs W a statement. The tool cuts the largest leg. Decision 4 below.
+
+### Bytes and stacks, measured
+
+The deepest is the compiler's (section 8's method: the entry padded until refused, 245 less the first padding
+refused); the tests pin the deepest each path asked.
+
+| Script | Bytes before | Bytes now | Deepest before | Deepest now |
+|---|---|---|---|---|
+| `KpfBiState` | 3,698 | 3,858 | 127 | 131 |
+| `KpfBiAnswerWithdraw` | 2,861 | 3,858 | 121 | 125 |
+| `KpfBiAnswerClose` | 3,505 | 3,901 | 121 | 124 |
+| `KpfBiStateBehind` | 4,375 | 4,531 | 116 | 123 |
+| `KpfBiAnswerWithdrawBehind` | 3,227 | 4,322 | 118 | 120 |
+| `KpfBiAnswerCloseBehind` | 3,438 | 3,819 | 121 | 122 |
+
+- The deepest of all is still the 249 apply's 193 (unchanged since build L), 37 below the budget of 230. The deepest of
+  STEP's six is 131.
+- A step's transactions, as `auditSTEP_step` prints them: on the 183 form the statement 5,579 bytes (compute mass
+  8,979, storage mass 5,223) and its apply 2,691 bytes (5,611 and 13,359); behind a reserve the apply 9,427 bytes (12,757
+  and 20,727). Each is far below the standard 100,000.
+
+### Pins, old to new
+
+- **The artifacts.** The six scripts move, their bytes as in the table. `kpf-artifacts check` says "pinned artifacts
+  match a fresh compile". The shared manifest does not move (`6ce4a658`).
+- **`either_engine.rs`**: the 183 manifest `c3caca5c` to `9e97b559`, the 249 one `edfd79ec` to `95abadad`; the 249
+  library's first 93 `a3cfe5e8` to `d1f67d95`, all 119 `96767bb3` to `d8a5b283`, its genesis `d21a174c` to `60b1bdd0`
+  and registry `e1f3d36d` to `b3057417`; the 183 library's first 28 `860a83b4` to `c95ec9df`, all 55 `3e52d3c2` to
+  `cbb2f80f`, its genesis `e41744bb` to `5c2c4e45` and registry `72f6f522` to `98b7bca1`. Size and storage mass do not
+  move. The 249 sizes: `KpfBiStateBehind` 4,375 to 4,531, `KpfBiAnswerWithdrawBehind` 3,227 to 4,322,
+  `KpfBiAnswerCloseBehind` 3,438 to 3,819.
+- **Sizes** in `auditIR16_part`, `auditIR19_part_behind`, `auditP2_part_behind`, `auditL_layout`, `auditM1_mark`,
+  `auditM2_fee_mark`, `auditM3_both_behind`, `bilateral_fee`, `bilateral_legs` and `bilateral_step2`: as the table. The
+  answers' argument counts in `bilateral_legs` and `bilateral_step2`: `KpfBiAnswerWithdraw` 19 to 20, `KpfBiAnswerClose`
+  21 to 22.
+- **Stacks**: `auditP1_part`, `auditIR16_part` and `auditL_layout` `KpfBiState` 127 to 131 and `KpfBiAnswerWithdraw` 121
+  to 125; `auditP2_part_behind` and `auditIR19_part_behind` `KpfBiStateBehind` 116 to 123 and
+  `KpfBiAnswerWithdrawBehind` 118 to 120.
+- **`bilateral_step2`**: the rounds 2.020736 and 0.995734 KAS to 2.021056 and 0.996054, A's own late rounds 0.045732,
+  0.538234 and 0.995734 to 0.046052, 0.538554 and 0.996054, B's least late round 4,573,200 to 4,605,200 sompi (the
+  statement 160 bytes longer).
+- **`auditIR16_part`** IR16-3: A's nets with 5, 2 and 1 units left 236,842,096, 410,526,306 and 468,421,043 sompi to
+  238,289,470, 411,105,256 and 468,710,518: B now steps what stays at the truth, and A keeps its due less the step's
+  fee where the whole paid it nothing below 0.1 KAS. One base unit left, 526,315,779, has no step.
+- **Turned by the steps**, each said in its test: a whole liquidation where a step restores moves to a deeper price
+  where none does, or becomes a step (`liq_or_step`): `bilateral_step2` (two2_ends_core, two2_liq, two2_state,
+  two2_time, two2_held, two2_holds, two2_sizes; the whole at 8.03 where it was 8.2), `auditT29_bilateral`,
+  `auditT32_legs` (R9 is the liquidation: the whole or a step of a leg), `bilateral_offer`, `bilateral_fee_model`,
+  `bilateral_fee` (the whole by the fee after 19.5 days, not 12), `auditT38_bifee` (a tick past the line a step, its
+  fee the cut's), `auditIR1_call`, `auditIR10_ir9`, `auditIR12_t0_future`, `auditPP_price_lapse`, `auditIR16_part`,
+  `auditP2_part_behind` (the apply refuses a whole at 9.04); `bilateral_legs`'s `legs_step_fee` tests the refusal at
+  its edge in place of R6's fee.
+
+### Tests
+
+Every binary was run one at a time, as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test <name>` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test <name>`.
+
+- **New**: `auditSTEP_step` (11 tests: the table of 2.1 at the engine; the least step and its neighbours, u - 1 and
+  u + 1 wrong; the whole wrong where a step restores; the close answers refuse a step and answer a close with a cut
+  WRONG; the stater again from t0 + 701 and not before; a step then a close against the close alone, to the sompi;
+  the least fee; a lied step and its loss; cells a and b; random books against the model; sizes and stacks) and
+  `step_cli` (2 tests: `position liquidate` steps by default on both forms; `--whole` and `--leg` refused where they
+  must be; the apply's leg cut and time).
+- **Before the merge below**, every default binary passed: `kpf-protocol` 91 binaries, 835 tests; `kpf-cli` 44
+  binaries, 185 tests. The totals after the merge, with the binaries of the feature `legacy`, are in the next part.
+- `kpf-artifacts check`: "pinned artifacts match a fresh compile".
+
+### Decisions for the founder
+
+Decisions 1 to 4 of section 11 were taken as recommended. Open:
+
+1. **Is the least fee a constant of the scripts at the measured cost of a step: 0.0196 KAS on the 183 form, 0.0368 KAS
+   behind a reserve?** A new cost (a heavier apply, a relay floor raised) needs new scripts to follow it. Recommended:
+   yes. The fee then pays the stater's costs down to the smallest book, and the whole is allowed where that floor
+   reaches the whole's fee (3.92 and 7.36 KAS of notional).
+2. **Below 0.1 KAS, does the step's fee go into the stepping side's margin?** The alternative is a fee entry that
+   cannot be paid. Recommended: yes. The stepping side withdraws it with its margin, and the position holds what it
+   held.
+3. **Is a step held to no least piece of a part (0.2 KAS)?** Its least is the rule's, not the stater's choice. Held to
+   it, a small step could not be stated while its whole is refused. Recommended: yes.
+4. **May the stepping side cut any leg of a position of several legs, or only the largest?** Any leg is section 2.1's
+   rule. A hedge leg cut leaves the stepped side at its floor with more net exposure. Each step still needs the side
+   below its line at a true price, and costs the stepping side a statement. Recommended: keep any leg in the scripts;
+   the tool cuts the largest leg that restores. Revisit with STEP-LEGS, which writes the steps of several legs behind
+   a reserve.
+5. **Do positions of several legs with a side behind keep the whole liquidation, with no refusal, until STEP-LEGS?**
+   This is section 9's order: `KpfBiAnswerCloseLegsBehind`'s refusal lands with the step it refers to. Recommended:
+   yes.
