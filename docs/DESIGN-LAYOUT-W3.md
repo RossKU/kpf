@@ -1926,3 +1926,237 @@ build runs today); all pass. The run found one fault of STEP's tool, not of the 
 249 form by its first entry alone (flag 3), where the unit test
 `a_mark_standing_again_late_is_applied_before_its_grid_step` states a mark of another entry. It now takes kind 2, as
 before STEP, or a first entry of flag 3 (a step).
+
+## As built, build LEGS (9 December 2026)
+
+Built on branch `par/legs` from `caff983` (BIRTH and L merged), beside build STEP (`par/step`), as section 9.1 orders:
+item 2 behind a reserve in cells a and b, and item 3's part of several legs. None of STEP's six scripts is touched. The
+founder's decision 5 is taken as recommended: one leg cut a statement; behind a reserve, one leg a market; cell c of
+several legs not built.
+
+### What was built
+
+- **`KpfBiStateLegsBehind` takes kind 2** (3.3). A mark of two to four legs, as many as the position's count says, one
+  side behind (`ns`) and the other in the position; `said` a row a leg, 16..24 nothing. The amount, `asked`, the bond
+  and the one output (flag 3) are a mark of one leg's (`KpfBiStateBehind`); the position after is closed by the last
+  row's second chain and `i9(34)`. A part cuts leg k, 1 to n: the piece is u at row k's price by the scale said, at
+  least N g / 10,000 and 0.2 KAS, N the last row's notional; both counter margins, and where the side behind parts the
+  margin of the side in the position, are scaled to (N - w) / N rounded up, the rest of that margin paid to its key at
+  the apply (review IR19-2). Five or six legs, and a mark with both sides behind, are refused.
+- **A ticket's part of leg k** (4.1) through the side's note, by any key, on such a position: the trigger reads row k,
+  `kp` is leg k's units less u, the amount is the note's fee, the note is written again. The side's own key writes its
+  own time, the other side's key its own, a stranger none: nothing raises a side's time for another key's mark or part.
+- **`KpfBiApplyWithdrawLegsBehind`**, new: `apply`, `back` and `release`, `KpfBiApplyWithdrawBehind` of two to four
+  legs. The legs are shown one after the other, `mask` saying which carry a fee, and fold to the root the statement
+  binds; `r` names each leg's row, two bits a leg, no two legs in one row, each row its leg's market, scale and limit.
+  Each leg is entered again at its row's price, in the position and in its row together; the reserve's held moves by
+  its side's whole gain (the fees to t0 among it) less a ticket's fee of its side, its basis by its gain by the prices;
+  `F` loses each leg's floor at its entry (rounded down) and gains it at its price (rounded up); leg k's piece leaves
+  its row, the ledger's gross, the basis and `F` as a payer takes a leg out at the new entry. The mark's test is the
+  trial's (8): every row with none of the legs, of either side, and the rest of each leg's row on that leg's side ask
+  the reserve's loss by the prices against the legs' notional at their entries, or beyond the legs' floor its whole
+  loss less the lesser of the fees' bound and the floor's part of the entries (review IR15-1). Given back as for one
+  leg; `back` one grid step after the mark could first be applied. Cells a and b only.
+- **The end and the dispute** are as built: `KpfBiAnswerWithdrawBehind` (up to six rows since build L) answers point 0,
+  the shared row answers the rows (the cut at row k), `KpfBiAnswerPriceLegsBehind` or its fee twin each price against
+  its own market's note. `KpfStmtApply` refuses flag 3.
+- **The genesis gains one name**: 56 names, 66 outputs, 5,921 bytes and 236,342 grams at 11 KAS a copy. The least copy
+  is (56 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 5.87 KAS, so it **stays 6 KAS** (433,291 grams of 500,000 at 6 KAS). A
+  library written before it (55) is read, and marks of one leg alone (`lib_has_legs`).
+- **The model** (`either_legs.rs`): what a mark of several legs writes, the state's and the end's refusals, the apply
+  (`mark_test_legs`, `mark_applied_legs`), the most a side takes out, the reserve shown (review IR5-3). `mark_refusal`
+  and `mark_end_right` of `either.rs` hand a position of several legs to it; the paths of one leg are unchanged.
+- **The builders**: `part_legs_behind`, `ticket_part_legs_behind`, `apply_mark_legs_behind`; `give_back_mark` names the
+  apply of the position's form (`apply_of`).
+- **The tool.**
+  - `position mark` (the side behind) and `position withdraw` (the side in the position) of several legs: `--prices`
+    one a leg, each its market's at `--t0`; a part with `--cut UNITS --leg K`. The reserve behind is read, and the mark
+    is stated only where it would pay now; told the legs' prices, the part, what the reserve pays or is paid, its floors
+    and what it holds before and after. Refused, said why: one price for several markets, a leg not there, a cut of all
+    of a leg, a side below its own line (review IR16-1), a reserve that would not pay, two legs of one market, more than
+    four legs, both sides behind.
+  - `statement apply` applies it with `KpfBiApplyWithdrawLegsBehind`, or `--give-back` after its grid step.
+  - `position exit --stop/--take ... --stop-keep/--take-keep N --leg K` is placed on a position of several legs behind a
+    reserve where a mark of several legs takes it; the refusal "a level that keeps units ... fires nothing yet" is
+    lifted there, and said why where it stays (cell c, two legs of one market, more than four).
+  - `position exit --execute` states leg k's part through the note, every leg at its price (`--prices`).
+  - The loop: job keep applies a mark of several legs that stood (or gives it back after its grid step), job watch
+    judges and disputes it at each leg's market's reading, job exits executes a ticket's part of leg k and renews a
+    level that keeps units there.
+  - The Indexer rebuilds the position after a mark of several legs and the reserve after its apply from the apply's
+    arguments (`mark_legs_applied_of`).
+- **Cell c keeps one market a position** (decision 5). `position merge` refuses to join two markets where both sides
+  are behind; the tool merges no position of this form on its own (the loop's merge job is of the 183 form), and a
+  match writes a position of one leg. A mark of several legs there is refused by the model and by
+  `KpfBiStateLegsBehind`. Keeping the markets apart costs no margin: each reserve counts each leg's floor whether the
+  legs share a position or not.
+
+### The relay, solved
+
+Measured at the engine (`legs_sizes_stacks_and_masses`, m):
+
+| Transaction | Bytes | Compute mass | Transient mass (normalized) | Storage mass |
+|---|---|---|---|---|
+| the apply of four legs, two of them fee legs, a part of leg 4 by the side behind paying the side in the position | 17,249 | 21,639 | 68,996 (34,498) | 8,765 |
+| the apply of four legs, the reserve paying (the mark's test over four rows) | 17,155 | 21,185 | 68,620 (34,310) | 6,471 |
+| the statement of four legs, a part of leg 2 by the side in the position | 7,085 | 10,685 | 28,340 (14,170) | 3,746 |
+
+The heaviest apply's fee at the relay floor is 34,498 grams x 100 sompi = 0.0345 KAS. The node's limits, rusty-kaspa
+v2.1.0 (the release the workspace pins), each read from its source:
+
+| Limit | Value | Where | The heaviest apply |
+|---|---|---|---|
+| compute mass of a transaction | 500,000 | `mining/src/mempool/check_transaction_limits.rs`, `validate_transaction_limits_in_isolation`, against `Params::block_mass_limits` (`consensus/core/src/config/params.rs` 683, `TESTNET_PARAMS`) | 21,639 (4.3 %) |
+| transient mass, 4 a byte (`consensus/core/src/constants.rs` 31, `TRANSIENT_BYTE_TO_MASS_FACTOR`) | 1,000,000 | the same | 68,996 (6.9 %) |
+| storage mass | 500,000 | the same file, `validate_transaction_limits_in_context` | 8,765 (1.8 %) |
+| an input's signature script | 250,000 bytes | `consensus/core/src/config/params.rs` 25, `MAX_SIGNATURE_SCRIPT_LEN`; `consensus/src/processes/transaction_validator/tx_validation_in_isolation.rs` 91 | about 16,000 |
+| a script, a stack element | 1,000,000 bytes | `crypto/txscript/src/lib.rs` 78-79, `MAX_SCRIPTS_SIZE`, `MAX_SCRIPT_ELEMENT_SIZE` | 13,694 |
+| the stack | 244 items | `crypto/txscript/src/lib.rs` 77, `MAX_STACK_SIZE` | 193 |
+| signature operations of a P2SH input (standardness) | 15 | `mining/src/mempool/check_transaction_standard.rs` 17, `MAX_STANDARD_P2SH_SIG_OPS` | none: the apply checks no signature |
+| the relay fee | 100 sompi a gram of the larger of the compute mass and half the transient mass | `mining/src/mempool/config.rs` 20, `DEFAULT_MINIMUM_RELAY_TRANSACTION_FEE`; `check_transaction_standard.rs`, `check_transaction_standard_in_context` | paid by the builder |
+
+v2.1.0 has no standard mass of 100,000 a transaction: that was an older node's rule, and 3.3 above,
+`docs/DESIGN-IR-CORRECTIONS.md` and "As built, build STEP" measured against it. A transaction is held to the block's
+limits in each dimension. The heaviest apply is under 7 % of every one of them; 15,514 bytes is the heaviest
+transaction relayed so far, not a limit.
+**So four legs stay: neither a cap of three nor a split into two transactions is needed.** Cell c of several legs
+(about 23,500 bytes, a transient mass of about 94,000) would fit too: it waits by decision 5, not by the relay.
+
+### The stack, pinned
+
+| Script | Bytes before | Bytes now | Deepest before | Deepest now |
+|---|---|---|---|---|
+| `KpfBiStateLegsBehind` | 3,402 | 4,421 | 133 | 119 |
+| `KpfBiApplyWithdrawLegsBehind` (`apply`, `back`) | new (the trial 12,786) | 13,694 | (the trial 195) | 193, 110 |
+
+The compiler's analysis (section 8's padding) and the engine's runs of the test paths both give 193 and 119 (110 of
+`back`, by the analysis). The deepest is 193, 37 below the budget of 230. The state script fell 14 items: an end's note
+and its entries moved into their own branch, so a mark never holds them. The apply is 908 bytes more than the trial:
+`back`, `release`, a side behind's ticket fee and the flag-3 rule of 2.3, less the companion of cell c.
+
+### Departures, with reasons
+
+1. **Cells a and b only in the apply.** The trial held cell c; decision 5 leaves it out, so the apply holds no
+   companion's address and no `t`, and refuses a position with both sides behind.
+2. **The apply refuses to run** where a leg's stated price is not above nothing, a leg is not in the row named for it
+   (or two legs are in one), or a cut is not 1 to n - 1. The apply of one leg gives back at once on a price not above
+   nothing; here `back` gives the position back one grid step after it could first be applied, for 0.1 KAS of the
+   stater's bond. Only a stater's lie reaches it, and a `require` costs fewer bytes and items than a second way out.
+3. **`F` is summed, then held to nothing once**: `F - sum of floors out + sum of floors in - the piece's floor`. For one
+   leg the two orders agree; `F` holds every open leg's floor at least rounded down, so no sum of steps falls below it.
+4. **The apply takes kind 3 with flag 3 already**, as the apply of one leg does, so that STEP-LEGS's step of several
+   legs needs no change of it. Until STEP-LEGS no statement of several legs writes such an entry:
+   `KpfBiStateLegsBehind`'s kind 3 is a whole liquidation, flag 0, which the apply and `back` refuse (tested).
+5. **The model of several legs is a module of its own** (`either_legs.rs`), the two entry points of `either.rs` handing
+   a position of several legs to it, so that STEP's changes to the paths of one leg merge apart.
+
+### Holes and limits found in the build
+
+1. **A stranger's merge in cell c** (low; no coins at risk). `KpfBiMergeBehind` merges by nobody's signature two
+   positions of the same two keys and reserves whose orders were all marked, neither side having stated. With both sides
+   behind it can so join two markets the tool keeps apart. Such a position takes no mark and no part (not built): the
+   levels of its tickets that keep units fire nothing while it has several legs, which section 4.1's principle would
+   not allow (another's act ends nothing of the side's); its tickets' whole levels and each side's own close work. The
+   tool states the refusal where it meets one.
+2. **Two legs of one market and one direction behind a reserve** (low; no coins at risk). A merge of two fills of one
+   market with one counterparty (by anyone where neither side stated) makes a position the apply never takes (one leg
+   a row) and `KpfBiNetBehind` never joins: it sets off opposite directions only (their entries' rounding would stay in
+   a reserve's basis). Its marks and the part levels of its tickets wait; its whole close and its tickets' whole levels
+   work. Section 3.2's "the tool nets first" holds of opposite directions only.
+3. None in the two scripts: each byte of the apply is held to the model and to the reserve computed apart from it
+   (`expected`), on 2 to 4 legs, both cells, fee legs, parts, tickets and 4,000 random books.
+
+### Pins, old to new
+
+From the merged compile (below, "The merge"); each pin LEGS moved, with what it was at `caff983`, what STEP alone made
+it, and what LEGS alone made it.
+
+| What | At `caff983` | STEP alone | LEGS alone | Merged | Where |
+|---|---|---|---|---|---|
+| The 249 manifest | `b28bab1d` | `c69ceab8` | `e46b491c` | `e7759c1b` | `either_engine` |
+| The 183 manifest, the default manifest | `d3d4cd85`, `6ce4a658` | `a8894726`, `6ce4a658` | unchanged | `a8894726`, `6ce4a658` | `either_engine` |
+| The live library, first 28 | `97b625b7` | `d9d52880` | `97b625b7` | `d9d52880` | `either_engine` |
+| The live library, all (55, now 56) | `1053e37b` | `d21e13c4` | `301b1ca6` | `dc8063d7` | `either_engine` |
+| Its genesis at 11 KAS a copy | `9f2200d6`: 65 outputs, 5,834 bytes, 232,706 grams | `a88a6d39` (the same) | `47ffae05`: 66 outputs, 5,921 bytes, 236,342 grams | `a83c2fd5`: 66 outputs, 5,921 bytes, 236,342 grams | `either_engine` |
+| Its registry of four anchors | `43794f7a` | `b2160719` | `f65d65d0` | `cf965f98` | `either_engine` |
+| The least copy, and the genesis at it | 6 KAS, 426,625 grams | the same | 6 KAS (5.87), 433,291 grams | 6 KAS (5.87), 433,291 grams | `either_engine` |
+| A library written before: first 93 and all 119 (the apply of several legs is not of it) | `e394dc78`, `e3f458e8` | `aa78c644`, `58aaec0a` | `e394dc78`, `1176ccd9` | `aa78c644`, `c55ca735` | `either_engine` |
+| Its genesis and registry (11,402 bytes, 465,419 grams throughout) | `90f00621`, `ee8d1c01` | `e944f664`, `7a7eef8b` | `ce37c033`, `408db67b` | `867617df`, `818240e9` | `either_engine` |
+| `KpfBiStateLegsBehind` | 3,402 bytes, 133 deep | unchanged | 4,421 bytes, 119 deep | the same | `either_engine`, `legs_w3` |
+| `KpfBiApplyWithdrawLegsBehind` | none | none | 13,694 bytes, 193 deep | the same | `either_engine`, `legs_w3` |
+| The library's names (`bilateral_lib_names`) | 55 | 55 | 56 | 56 | `bilateral_step1`, `bilateral_step2`, `bilateral_fee`, `bilateral_legs`, `bilateral_offer`, `auditT39_either` |
+| The library's script count at the command line | 55 scripts | 55 scripts | 56 scripts | 56 scripts | seven `kpf-cli` binaries |
+
+`cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile".
+
+### Tests
+
+- `crates/kpf-protocol/tests/legs_w3.rs`, 7 tests:
+  - `legs_marks_and_parts_applied`: 2, 3 and 4 legs of as many markets, a fee leg among them, cell a (a plain mark and
+    a part of leg 2 taking out 0.1 KAS) and cell b (the side behind parts leg 1, the side in the position paid its
+    margin on the cut units), and the other way round; each reserve's rows (units, gross, entries), `F`, basis and
+    held as computed apart, the engine's outputs the model's, the other side's time as it was.
+  - `legs_given_back_and_back`: a reserve that does not pay gives back (the stater's time t0 + 701, its bond back);
+    `back` refused a DAA before its grid step and taken at it; a whole liquidation of several legs refused by the
+    apply's give-back and by `back`.
+  - `legs_one_leg_a_row`: two legs of one market refused by the model; the apply's rows forged onto one row, onto each
+    other's or onto an empty one refused at the engine; a mark with both sides behind refused by the model and by
+    `KpfBiStateLegsBehind`.
+  - `legs_a_tickets_part_of_leg_k`: an Executor's part of leg 2 through the ticket, in cell a (the fee out of the side's
+    margin) and cell b (out of its reserve), the ticket standing, the side's time as it was; the level fires once.
+  - `legs_disputes`: the end RIGHT and a forced WRONG refused; a lied price of leg 2 answered WRONG and the truth RIGHT
+    with its own market's citation.
+  - `legs_random_books_keep_their_floors`: 4,000 random books of two to four legs, either side behind: 1,965 applied,
+    each reserve as computed apart and `held - owed >= F`; 68 given back, the reserve as it was; 1,847 refused when
+    stated (an end the answer would find wrong, a margin below nothing, a piece below the least).
+  - `legs_sizes_stacks_and_masses`: the bytes and stacks above, and the masses.
+- `crates/kpf-cli/tests/legs_behind_cli.rs`, 5 tests: a mark and a part of two legs from files and their applies, and
+  the refusals; a ticket on leg 2 keeping units placed and executed by a key of neither side, applied; the Indexer
+  (`registry sync`) rebuilding the position and the reserve after a mark of two legs; the loop applying it (A's) and
+  judging it right (B's); `position merge` refusing two markets with both sides behind.
+- `either_engine`: the sizes (28 scripts), the libraries' pins, a library of 55 (before LEGS) read.
+
+Run each alone as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test legs_w3` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test legs_behind_cli`.
+
+**Totals.** Every default binary run alone (`--test-threads=2`) on the merged tree (below, "The merge"):
+`kpf-protocol` 93 binaries, 852 tests, and its library's 10; `kpf-cli` 45 binaries, 191 tests, and its library's 77;
+all pass. Against STEP merged with BIRTH and L (92 and 44 binaries, 845 and 186 tests) the build adds `legs_w3`'s 7
+tests and `legs_behind_cli`'s 5, and loses none. The run found one pin more of the library's count, `indexer_cli`'s
+64 copies in a registry's folder (65 with the new apply), moved, and that binary passed alone after;
+`listen_cli`'s two reorganization tests passed. The binaries that ask the feature `legacy` (40 and 15) are not in
+the default run and were not run.
+
+### The merge
+
+`push/clean` at `79b5434` (build STEP, merged with BIRTH and L) is merged into build LEGS. The two touch no script in
+common: STEP's six are of one leg and of the 183 form, LEGS's two of several legs behind a reserve.
+`KpfBiAnswerWithdrawBehind`, which STEP tells the kind, answers a mark of several legs as before (`legs_disputes` on the
+merged tree: RIGHT, and a forced WRONG refused). The conflicts, each resolved keeping both sides:
+
+- the two crates' lists of test binaries (`auditSTEP_step` and `legs_w3`, `step_cli` and `legs_behind_cli`);
+- the Indexer's statement of kind 2 or 3: a mark of several legs first, then STEP's step of one leg, then a mark of one
+  leg;
+- the give-back of the loop and of `statement apply`: the apply of the position's form (`apply_of`), the position given
+  back as the statement wrote the stater's time;
+- `either_engine`'s sizes (STEP's three scripts and LEGS's two) and the notes of its pins.
+
+The artifacts were written again from the merged compile (`kpf-artifacts check`: "pinned artifacts match a fresh
+compile"), and every pin was taken from it (the table above), none by hand. The two scripts' new comments were
+shortened to `contracts/COMMENTS.md`'s rules in the same commit (the apply's header to 26 lines, no review ids): no
+byte of code moved, the 249 manifest only. A step of several legs behind a reserve stays STEP-LEGS's:
+`KpfBiStateLegsBehind` states no kind 3 with a cut yet, and the new apply already takes one (departure 4).
+
+### Decisions for the founder (each with a recommendation)
+
+1. **Four legs a mark behind a reserve, in one transaction.** It is 17,249 bytes, above the 15,514 relayed so far and
+   within every limit of the node's release by more than ten times. Recommended: keep four legs, and watch the first
+   apply of four legs on testnet-10 in W3.
+2. **A stranger's merge can join two markets in cell c** (hole 1). Recommended: at the next change of `KpfBiMergeBehind`
+   and its fee twin, refuse a merge that joins two markets where both sides are behind unless both keys sign; until
+   then accept (nothing of coins is at risk, the whole levels and the sides' closes work).
+3. **Two legs of one market and one direction behind a reserve** wait for marks and parts (hole 2). Recommended: after
+   W3, let `KpfBiNetBehind` join two legs of one direction (the reserve's rounding kept in the floor, not the basis), or
+   let the apply hold two legs a row; until then the tool says so, and the side closes whole or keeps its fills apart.
+4. **The apply refuses to run on a stated price not above nothing** (departure 2), where the apply of one leg gives back
+   at once. Recommended: accept.
