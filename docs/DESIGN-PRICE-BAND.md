@@ -763,3 +763,21 @@ worktrees share one target folder and its `kpf` binary.
    finds in two attests?** The reader is built (`post::attest_records`) and the forfeit is `member forfeit`'s.
    Recommended: **yes, later**, with the loop's next pass over the chain: a conflict needs a third of the weight to
    sign twice, and the posts pass already forfeits what the members post.
+
+## As built, small (9 December 2026)
+
+Two changes of the tool after build BAND (branch `par/small`); no script, model, builder or pin moved. Each test binary
+is run alone, as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test <name>`, under the lock of the shared binaries.
+
+1. **A follower's snapshot sees a file written again** (`follow::Shot`, `files::write_json`). Two tests of `listen_cli`
+   (`a_reorganization_undoes_the_lie_and_the_loops_dispute_and_reads_them_again`, `a_reorganization_that_drops_the_lie_leaves_the_position_and_the_disputes_coin_standing`)
+   failed now and then. A snapshot kept each file's modified time and length, and what a transaction did was the
+   difference after. The object file the loop's own send writes for a dispute is stamped with the landing the node lists
+   (`read_chain`) and then written again from the chain, when the dispute is read as the spender of the statement, with
+   the very bytes it held: its time was the only difference, and a clock moves in steps (about 16 ms on Windows). Within
+   a step the rewrite was not seen, the transaction's act did not name the file, and a reorganization left it in the
+   folder instead of in `undone/`. A digest of the bytes would not have seen it either. The snapshot now also asks the
+   process's own writes (`files::write_mark`, `files::written_since`: the files `write_json` wrote in the folder since
+   the mark), beside the time and length, which still show what another tool wrote; the cost is one canonical path a
+   write and none a file of the snapshot. Test: `follow::tests::a_file_written_again_within_a_clock_step_with_the_same_bytes_is_written_by_the_transaction`
+   (the file's time put back by hand; it fails on the snapshot of before).

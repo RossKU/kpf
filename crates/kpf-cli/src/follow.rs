@@ -615,13 +615,18 @@ fn free_name(dir: &Path, name: &str) -> PathBuf {
     (2..).map(|k| dir.join(format!("{stem}-{k}.json"))).find(|q| !q.exists()).expect("a free name")
 }
 
-/// The files of a folder before a transaction is applied, each with when it was written and its length: what the
-/// transaction did is the difference after (`act_since`). A file written again (the object a command of this machine
-/// wrote when it sent the transaction) is written by it too.
+/// The files of a folder before a transaction is applied, each with when it was written and its length, and how far
+/// this process's writes had gone (`files::write_mark`): what the transaction did is the difference after
+/// (`act_since`). A file written again (the object a command of this machine wrote when it sent the transaction) is
+/// written by it too, whatever the clock says of it and whether its bytes differ: a file's modified time moves in
+/// steps, so a file written again at the same length within one step looks untouched, and one written again with the
+/// very bytes it held shows no difference at all. The writes themselves are asked of `files::written_since`; a file
+/// written by another tool is seen by its time and length, as before.
 pub struct Shot {
     top: HashMap<String, (Option<std::time::SystemTime>, u64)>,
     spent: HashMap<String, (Option<std::time::SystemTime>, u64)>,
     trades: usize,
+    mark: u64,
 }
 
 /// The reader's own files, never an object's.
@@ -647,7 +652,9 @@ fn trade_lines(dir: &Path) -> Vec<String> {
 
 impl Shot {
     pub fn of(dir: &Path) -> Shot {
-        Shot { top: names_of(dir), spent: names_of(&dir.join("spent")), trades: trade_lines(dir).len() }
+        // (The mark first: a write that lands while the files are listed is then in what is written since.)
+        let mark = crate::files::write_mark();
+        Shot { top: names_of(dir), spent: names_of(&dir.join("spent")), trades: trade_lines(dir).len(), mark }
     }
 }
 
@@ -655,6 +662,11 @@ impl Shot {
 pub fn act_since(dir: &Path, before: &Shot, tx: &Transaction, daa: u64) -> Act {
     let now = Shot::of(dir);
     let mut wrote: Vec<String> = now.top.iter().filter(|(n, w)| before.top.get(*n) != Some(*w)).map(|(n, _)| n.clone()).collect();
+    for n in crate::files::written_since(dir, before.mark) {
+        if now.top.contains_key(&n) && !wrote.contains(&n) {
+            wrote.push(n);
+        }
+    }
     wrote.sort();
     let mut spent: Vec<String> = now.spent.keys().filter(|n| !before.spent.contains_key(*n) && before.top.contains_key(*n)).cloned().collect();
     spent.sort();
@@ -993,6 +1005,39 @@ mod tests {
 
     fn op(t: u8, i: u32) -> TransactionOutpoint {
         TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes([t; 32]), index: i }
+    }
+
+    /// A file written again is written by the transaction, whatever the clock and the length say (the flake of the two
+    /// reorganization tests of `listen_cli`): the object a loop's own command wrote when it sent a transaction, stamped
+    /// with the DAA score the node lists, is written again from the chain with the very bytes it held, within a step of
+    /// the clock. Here the file's time is set back to what it was, so the rewrite shows nothing in time, length or bytes;
+    /// a file `write_json` did not write is seen by its time and length only, as before.
+    #[test]
+    fn a_file_written_again_within_a_clock_step_with_the_same_bytes_is_written_by_the_transaction() {
+        let dir = tmp("again");
+        let at = std::time::SystemTime::now() - Duration::from_secs(60);
+        let set = |name: &str| std::fs::OpenOptions::new().write(true).open(dir.join(name)).expect("opened").set_modified(at).expect("a time");
+        let v = json!({ "kind": "disputed bilateral statement", "daa": 31_011 });
+        for name in ["again.json", "same.json", "other-tool.json"] {
+            write_json(&dir.join(name), &v).expect("written");
+            set(name);
+        }
+        let tx = Transaction::new(0, vec![], vec![], 0, kaspa_consensus_core::subnets::SUBNETWORK_ID_NATIVE, 0, vec![]);
+        let shot = Shot::of(&dir);
+        // (Written again with the same bytes, its time put back: only the write itself shows. `same.json` is not touched.)
+        write_json(&dir.join("again.json"), &v).expect("written again");
+        set("again.json");
+        let act = act_since(&dir, &shot, &tx, 7_000);
+        assert_eq!(act.wrote, vec!["again.json".to_string()], "{act:?}");
+        // (Another tool's write, with other bytes of another length, is seen by the length.)
+        std::fs::write(dir.join("other-tool.json"), "{}").expect("another tool");
+        set("other-tool.json");
+        let act = act_since(&dir, &shot, &tx, 7_000);
+        assert_eq!(act.wrote, vec!["again.json".to_string(), "other-tool.json".to_string()], "{act:?}");
+        // (A write of an earlier window is not this one's.)
+        let shot = Shot::of(&dir);
+        assert!(act_since(&dir, &shot, &tx, 7_000).wrote.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An act as a reader leaves it: the transaction `t` (its id, of the byte `t`) wrote `made.json` and moved
