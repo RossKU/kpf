@@ -175,12 +175,16 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    the live forms writes its own (from the members' posts, or `executor run --signed-prices`).
                    --statement FILE, a statement of the 171-byte family: refused. --from-chain (--market M.json --lib
                    GENESIS-tx.json | --position FILE [--leg N]) --t0 DAA --epoch-table T.json [--dir DIR]: the
-                   signatures from the members' posts on chain
+                   signatures from the members' posts on chain. A note carries its band, the least and the most price
+                   it includes (review IR13-11); --right-for KAS or --wrong-for KAS with --favour up|down|neither
+                   writes the quorum window whose band proves that verdict of the price
   price post       --signed-price FILE... --key MEMBER (--node URL | --funding FILE) [--dir DIR]   a member posts its
                    signed prices by hand: one transaction of its own key, the records in its payload (`kpf-post-1`);
                    a time it posted is refused
   price posts      --market M.json --t0 DAA --epoch-table T.json --node URL [--dir DIR]   the posts of a market and a
                    time, waiting and on chain, each checked against the epoch table of that time; the price they attest
+                   and its band; [--price KAS --favour up|down|neither] the verdict a note of them proves and
+                   its window
   price cite       --price-note FILE   a citation of a price note and nothing else
   price reclaim    --price-note FILE   what the price note holds returns to its writer's key
   charge create    (--committee R.json [--member I] | --exit E.json) --signed-price T.json [--pay-to KEY|HEX|ADDR]

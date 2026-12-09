@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
 use kpf_protocol::bilateral_build as tb;
-use kpf_protocol::committee::{EpochTable, SignedPrice};
+use kpf_protocol::committee::{Attestation, EpochTable, SignedPrice};
 use kpf_protocol::committee_build::CObj;
 use kpf_protocol::error::to_hex;
 use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
@@ -1180,10 +1180,12 @@ pub(crate) fn read_market<T: Transport>(n: &mut Node<T>, net: Network, dir: &Pat
     Ok((table.clone(), kpf_protocol::post::of_table(&table.s, committee, market, t0, &records)))
 }
 
-/// `price posts --market M.json --t0 T0 --epoch-table T.json --node URL [--dir DIR]` (item 2): the posts of a market and
-/// a time on chain, each checked against the epoch table of that time's epoch, and the price they attest.
+/// `price posts --market M.json --t0 T0 --epoch-table T.json --node URL [--dir DIR] [--price KAS --favour up|down|neither]`
+/// (item 2): the posts of a market and a time on chain, each checked against the epoch table of that time's epoch, the
+/// price they attest and its band (review IR13-11); given a stated price and its favour, the verdict a note of them
+/// proves and the quorum window it is written from (`price write --from-chain --right-for` or `--wrong-for`).
 pub fn price_posts_cmd(a: &crate::args::Args) -> R<()> {
-    a.only(&["market", "t0", "epoch-table", "dir", "node"])?;
+    a.only(&["market", "t0", "epoch-table", "dir", "node", "price", "favour"])?;
     let net = crate::cmds::network(a)?;
     let mut node = crate::cmds::connect(a)?;
     let m = crate::ccmds::cmarket_from(a.need("market")?)?.0;
@@ -1193,7 +1195,25 @@ pub fn price_posts_cmd(a: &crate::args::Args) -> R<()> {
     let dir = PathBuf::from(a.get("dir").unwrap_or("kpf-out"));
     let (table, signed) = read_market(n, net, &dir, &given, &m.committee_id, &m.id(), t0, true)?;
     match kpf_protocol::committee::Attestation::collect(&table.s, &m.committee_id, &m.id(), t0, &signed) {
-        Ok(att) => println!("attested: {} KAS at DAA {t0}, from {} member(s)' posts within {} % of it (`price write --from-chain` writes its note)", crate::args::fmt_kas(att.p as i128), att.bits.count_ones(), table.s.spread_bps as f64 / 100.0),
+        Ok(att) => {
+            let (lo, hi) = att.band().unwrap_or((att.p, att.p));
+            println!("attested: {} KAS at DAA {t0}, from {} member(s)' posts within {} % of it, the band {} to {} KAS (`price write --from-chain` writes its note)", crate::args::fmt_kas(att.p as i128), att.bits.count_ones(), table.s.spread_bps as f64 / 100.0, crate::args::fmt_kas(lo as i128), crate::args::fmt_kas(hi as i128));
+            if a.has("price") {
+                let p = crate::cmds::price(a, "price")?;
+                let up = crate::ncmds::favour_of(a)?;
+                let leg = kpf_protocol::cross::XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: 0, dir: kpf_protocol::state::LONG, entry: 0 };
+                let windows = Attestation::windows(&table.s, &m.committee_id, &m.id(), t0, &signed);
+                let said = |v: bool| if v { "RIGHT" } else { "WRONG" };
+                match kpf_protocol::thin::windows_verdict(&windows, &leg, p, m.p.g_bps, table.s.spread_bps, up) {
+                    Some(v) => {
+                        let w = kpf_protocol::thin::window_proving(&windows, &leg, p, m.p.g_bps, table.s.spread_bps, up, v).expect("a window proves it");
+                        let (wl, wh) = w.band().unwrap_or((w.p, w.p));
+                        println!("the price {} KAS ({}) is proved {} by the window of {} member(s), its band {} to {} KAS (`price write --from-chain --{}-for {}`)", crate::args::fmt_kas(p as i128), a.get("favour").unwrap_or(""), said(v), w.bits.count_ones(), crate::args::fmt_kas(wl as i128), crate::args::fmt_kas(wh as i128), if v { "right" } else { "wrong" }, crate::args::fmt_kas(p as i128));
+                    }
+                    None => println!("the price {} KAS ({}) is proved neither way by any quorum window of these posts: a dispute of it lapses at P_PRICE, both bonds back", crate::args::fmt_kas(p as i128), a.get("favour").unwrap_or("")),
+                }
+            }
+        }
         Err(x) => {
             let w: i64 = table.s.members.iter().filter(|x| signed.iter().any(|s| s.key == x.key)).map(|x| x.weight).sum();
             println!("no price: {x} (members holding {} KAS posted; a price needs {} KAS)", crate::args::fmt_kas(w as i128), crate::args::fmt_kas(table.s.quorum() as i128));

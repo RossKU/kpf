@@ -120,7 +120,32 @@ fn note_file(path: &str) -> R<NoteFile> {
     let text = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned).ok_or_else(|| format!("{path}: no `{k}`: not the file of a price note"));
     let n = |k: &str| v.get(k).and_then(Value::as_i64).ok_or_else(|| format!("{path}: no `{k}`"));
     let h = |k: &str| text(k).and_then(|x| hex32(&x).map_err(e));
-    Ok(NoteFile { note: Note { committee: h("committee")?, market: h("market")?, t0: n("t0")?, price: n("price")?, spread_bps: n("spreadBps")?, owner: h("owner")? }, lib: h("library")?, txid: text("txid")?, from: text("from")? })
+    let band = |k: &str| n(k).map_err(|x| format!("{x}: a note written before the band (review IR13-11) is of no library of this build; write it again"));
+    Ok(NoteFile { note: Note { committee: h("committee")?, market: h("market")?, t0: n("t0")?, price: n("price")?, spread_bps: n("spreadBps")?, lo: band("least")?, hi: band("most")?, owner: h("owner")? }, lib: h("library")?, txid: text("txid")?, from: text("from")? })
+}
+
+/// The file of a price note (`price write`, and the loop's writer): the note, its library, the transaction that wrote
+/// it and a chain block before it, from which that transaction is looked for. `least` and `most` are the note's band.
+pub(crate) fn note_json(lib: &[u8; 32], txid: &str, from: &str, note: &Note) -> Value {
+    json!({ "kind": "price note", "library": to_hex(lib), "txid": txid, "from": from, "committee": to_hex(&note.committee), "market": to_hex(&note.market), "t0": note.t0, "price": note.price, "spreadBps": note.spread_bps, "least": note.lo, "most": note.hi, "owner": to_hex(&note.owner) })
+}
+
+/// The band of a note's file (`least`, `most`), where it has one.
+pub(crate) fn band_of(v: &Value) -> Option<(i64, i64)> {
+    Some((v.get("least")?.as_i64()?, v.get("most")?.as_i64()?))
+}
+
+/// `--favour up|down|neither` (review IR13-11): whose favour a stated price is judged in, as `thin::stater_favours_up`
+/// says it: up where a higher price favours its stater, down where a lower one does, neither where the stater is neither
+/// side's key (held to the spread on both sides).
+pub(crate) fn favour_of(a: &Args) -> R<Option<bool>> {
+    match a.get("favour") {
+        Some("up") => Ok(Some(true)),
+        Some("down") => Ok(Some(false)),
+        Some("neither") => Ok(None),
+        Some(x) => Err(format!("--favour {x}: up, down or neither")),
+        None => Err("--favour up|down|neither: whose favour the price is judged in (up where a higher price favours its stater)".into()),
+    }
 }
 
 /// The citation of the note of the file `path`, and the chain block's commitment it leads to.
@@ -148,7 +173,10 @@ pub(crate) fn copy_at(lib: &[u8; 32], name: &'static str, node: &mut N, net: Net
 /// `--statement FILE` in place of `--position`, a statement of the 171-byte family, is refused (that family moved to
 /// contracts/legacy/ on 7 December 2026); with the feature `legacy`, the price of that statement at its time.
 pub fn note_write_cmd(a: &Args) -> R<()> {
-    only(a, &["position", "change", "statement", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2", "from-chain", "epoch-table", "lib", "lib-unchecked", "dir"])?;
+    only(a, &["position", "change", "statement", "market", "leg", "script", "t0", "epoch-table1", "signed-price1", "epoch-table2", "signed-price2", "from-chain", "epoch-table", "lib", "lib-unchecked", "dir", "right-for", "wrong-for", "favour"])?;
+    if (a.has("right-for") || a.has("wrong-for")) && !a.has("from-chain") {
+        return Err("--right-for and --wrong-for choose a quorum window of the members' posts: with --from-chain".into());
+    }
     if a.has("from-chain") {
         return note_from_chain(a);
     }
@@ -199,13 +227,13 @@ pub fn note_write_cmd(a: &Args) -> R<()> {
         None => String::new(),
     };
     let sg = b.sign(&keys).map_err(e)?;
-    println!("price note: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points); what it holds, {} KAS, returns to {}", to_hex(&note.market), note.t0, fmt_kas(note.price as i128), note.spread_bps, fmt_kas(kpf_protocol::thin::NOTE_VALUE as i128), p2pk_address(&note.owner, net));
+    println!("price note: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), its band {} to {} KAS; what it holds, {} KAS, returns to {}", to_hex(&note.market), note.t0, fmt_kas(note.price as i128), note.spread_bps, fmt_kas(note.lo as i128), fmt_kas(note.hi as i128), fmt_kas(kpf_protocol::thin::NOTE_VALUE as i128), p2pk_address(&note.owner, net));
     let submit = a.has("submit");
     let r = finish_signed(a, "price write", &sg, net, &mut node, submit);
     if !a.has("no-save") {
         let dir = out_dir(a, !(submit && r.is_ok()));
         let tag: String = sg.tx.id().to_string().chars().take(8).collect();
-        let v = json!({ "kind": "price note", "library": to_hex(&lib), "txid": sg.tx.id().to_string(), "from": from, "committee": to_hex(&note.committee), "market": to_hex(&note.market), "t0": note.t0, "price": note.price, "spreadBps": note.spread_bps, "owner": to_hex(&note.owner) });
+        let v = note_json(&lib, &sg.tx.id().to_string(), &from, &note);
         let p = dir.join(format!("{tag}-note.json"));
         write_json(&p, &v)?;
         println!("written: {}", p.display());
@@ -226,14 +254,16 @@ fn note_from_chain(a: &Args) -> R<()> {
     let net = network(a)?;
     let mut node = connect(a)?;
     let t0 = crate::cmds::int(a, "t0")?;
-    let (lib, committee, market) = if a.has("position") {
+    // (The leg and the tolerance a window is judged by: the position's, or the market's own terms.)
+    let (lib, committee, market, leg, g_bps) = if a.has("position") {
         let (l, x) = position_of(a, &mut node, net)?;
         let leg = int_or(a, "leg", 1)? as usize;
         let g = x.x.legs.get(leg.wrapping_sub(1)).filter(|g| g.size > 0).ok_or("--leg is 1, or 2 for a position of two legs")?;
-        (l.lib, g.committee, g.market)
+        (l.lib, g.committee, g.market, *g, x.x.t.g_bps)
     } else {
         let m = crate::ccmds::cmarket_from(a.need("market").map_err(|_| "--from-chain: give --market M.json --lib GENESIS-tx.json, or --position FILE".to_string())?)?.0;
-        (crate::bilateral_cmds::lib_of(a)?, m.committee_id, m.id())
+        let leg = kpf_protocol::cross::XLeg { market: m.id(), committee: m.committee_id, scale: m.p.scale, price_max: m.p.price_max, size: 0, dir: kpf_protocol::state::LONG, entry: 0 };
+        (crate::bilateral_cmds::lib_of(a)?, m.committee_id, m.id(), leg, m.p.g_bps)
     };
     let mut given = crate::posts::tables_given(a, "epoch-table", net)?;
     given.extend(crate::posts::tables_given(a, "epoch-table1", net)?);
@@ -241,7 +271,28 @@ fn note_from_chain(a: &Args) -> R<()> {
     let n = node.as_mut().ok_or("--from-chain: --node URL (the posts are read at the node)")?;
     let (table, signed) = crate::posts::read_market(n, net, &dir, &given, &committee, &market, t0, true)?;
     let att = kpf_protocol::committee::Attestation::collect(&table.s, &committee, &market, t0, &signed).map_err(|x| format!("no price from the posts: {x}"))?;
-    println!("attested from the posts: {} KAS at DAA {t0}, {} member(s)", fmt_kas(att.p as i128), att.bits.count_ones());
+    // (Review IR13-11: the note's band is the least and the most price it includes. By default every post within the
+    // spread of the price most weight is near; with --right-for or --wrong-for, the quorum window whose band proves that
+    // verdict of the price given, in the favour given.)
+    let att = match (a.get("right-for"), a.get("wrong-for")) {
+        (None, None) => att,
+        (Some(_), Some(_)) => return Err("--right-for or --wrong-for, not both".into()),
+        (r, _) => {
+            let (flag, want) = if r.is_some() { ("right-for", true) } else { ("wrong-for", false) };
+            let p = price(a, flag)?;
+            let up = favour_of(a)?;
+            let windows = kpf_protocol::committee::Attestation::windows(&table.s, &committee, &market, t0, &signed);
+            let w = kpf_protocol::thin::window_proving(&windows, &leg, p, g_bps, table.s.spread_bps, up, want).ok_or_else(|| {
+                format!("no quorum window of the posts proves {} KAS {} ({}): {}", fmt_kas(p as i128), if want { "RIGHT" } else { "WRONG" }, a.get("favour").unwrap_or(""), match kpf_protocol::thin::windows_verdict(&windows, &leg, p, g_bps, table.s.spread_bps, up) {
+                    Some(v) => format!("they prove it {} (a note of them never proves the other)", if v { "RIGHT" } else { "WRONG" }),
+                    None => "they prove it neither way: a dispute of it lapses at P_PRICE, both bonds back".into(),
+                })
+            })?;
+            w.clone()
+        }
+    };
+    let (lo, hi) = att.band().ok_or("the attestation includes no member")?;
+    println!("attested from the posts: {} KAS at DAA {t0}, {} member(s), the band {} to {} KAS", fmt_kas(att.p as i128), att.bits.count_ones(), fmt_kas(lo as i128), fmt_kas(hi as i128));
     let s = script_of(a, &lib, "KpfPriceWrite", &mut node, net)?;
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let (b, note) = tb::price_write(&lib, &s, (&table, &att), fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
@@ -260,13 +311,13 @@ fn note_from_chain(a: &Args) -> R<()> {
         None => String::new(),
     };
     let sg = b.sign(&keys).map_err(e)?;
-    println!("price note: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), from the members' posts; what it holds, {} KAS, returns to {}", to_hex(&note.market), note.t0, fmt_kas(note.price as i128), note.spread_bps, fmt_kas(kpf_protocol::thin::NOTE_VALUE as i128), p2pk_address(&note.owner, net));
+    println!("price note: the committee's price of the market {} at DAA {} is {} KAS (spread {} basis points), its band {} to {} KAS, from the members' posts; what it holds, {} KAS, returns to {}", to_hex(&note.market), note.t0, fmt_kas(note.price as i128), note.spread_bps, fmt_kas(note.lo as i128), fmt_kas(note.hi as i128), fmt_kas(kpf_protocol::thin::NOTE_VALUE as i128), p2pk_address(&note.owner, net));
     let submit = a.has("submit");
     let r = finish_signed(a, "price write --from-chain", &sg, net, &mut node, submit);
     if !a.has("no-save") {
         let dir = out_dir(a, !(submit && r.is_ok()));
         let tag: String = sg.tx.id().to_string().chars().take(8).collect();
-        let v = json!({ "kind": "price note", "library": to_hex(&lib), "txid": sg.tx.id().to_string(), "from": from, "committee": to_hex(&note.committee), "market": to_hex(&note.market), "t0": note.t0, "price": note.price, "spreadBps": note.spread_bps, "owner": to_hex(&note.owner) });
+        let v = note_json(&lib, &sg.tx.id().to_string(), &from, &note);
         let p = dir.join(format!("{tag}-note.json"));
         write_json(&p, &v)?;
         println!("written: {}", p.display());

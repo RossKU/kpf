@@ -286,3 +286,7 @@ path = "tests/parts_behind_cli.rs"
 [[test]]
 name = "step_cli"
 path = "tests/step_cli.rs"
+
+[[test]]
+name = "auditIR1311_band_cli"
+path = "tests/auditIR1311_band_cli.rs"

@@ -650,7 +650,7 @@ fn ir4_6_a_dispute_eleven_bp_in_the_staters_favour_is_built() {
     assert!(!ok && err.contains("within 12 basis points in its favour"), "at the most a citation carries: refused: {out}{err}");
     let note = m.h.p("note.json");
     let market_id = read(&m.market)["id"].as_str().unwrap().to_string();
-    std::fs::write(&note, serde_json::to_string(&json!({"kind": "price note", "market": market_id, "t0": 31000, "price": 1_000_000_000u64, "spreadBps": 10})).unwrap()).unwrap();
+    std::fs::write(&note, serde_json::to_string(&json!({"kind": "price note", "market": market_id, "t0": 31000, "price": 1_000_000_000u64, "spreadBps": 10, "least": 1_000_000_000u64, "most": 1_000_000_000u64})).unwrap()).unwrap();
     let (dd, out) = m.h.build(&m.c, &["statement", "dispute", "--statement", &stated, "--price-note", &note, "--script", &copy]);
     assert!(out.contains("the point 2 is disputed"), "at the committee's own spread: built: {out}");
     assert_eq!(files(&dd, "-disputed-bilateral-statement.json").len(), 1);
