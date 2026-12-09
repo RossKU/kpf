@@ -661,8 +661,8 @@ its own tests.
 
 An answered dispute costs about 0.0016 KAS more (one note, one answer: the paper's 0.0024 with its longer loop). A second
 note of a time, where the loop needs one, is 0.013 KAS and holds 1 KAS until `price reclaim`. The genesis of a library
-keeps its size and storage mass (5,834 bytes and 232,706 grams at 11 KAS; 11,402 and 465,419 of the library written
-before).
+keeps its size and storage mass (5,834 bytes and 232,706 grams at 11 KAS before the merge with LEGS, 5,921 and 236,342
+after; 11,402 and 465,419 of the library written before).
 
 ### Pins, old to new
 
@@ -681,9 +681,20 @@ fresh compile").
   `bilateral_step2.rs` (`KpfBiAnswerPrice`), `either_engine.rs` (the three twins); `auditIR1311_price_band.rs` pins the
   seven, the writer's and the citation's stacks and the transactions above.
 
-The build LEGS beside this one moves the library too (`KpfBiStateLegsBehind`, `KpfBiApplyWithdrawBehind`, perhaps
-`KpfBiAnswerPriceLegsBehind`): whichever merges second takes every pin above again from a fresh compile of the merged
-tree (decision 5).
+The pins above are of BAND alone, on `79b5434`. **The merge.** BAND was merged with `push/clean` at `9575642`
+(build LEGS: `KpfBiStateLegsBehind` stating a withdrawal of several legs, the new `KpfBiApplyWithdrawLegsBehind`, 56
+library names and 66 genesis outputs; and main's live run 37, which touched the tool's `bsync`, `bwatch`, `ccmds`,
+`either_cmds`, `posts` and `--feed-log`). LEGS touched no price script, so no script of either build changed in the
+merge; the code merged without a conflict, and the conflicts were the two test lists (both kept), the 249 form's
+`SHA256SUMS` and `either_engine.rs`'s pins (both builds' notes kept, every value taken again). Every pin was taken
+again from a fresh compile of the merged tree (`kpf-artifacts write`, then `kpf-artifacts check`: "pinned artifacts
+match a fresh compile"): the default, 183 and 171 manifests as BAND's (`f1a155c3`, `0129d235`, `67ecd96a`: LEGS
+moved none of them); the 249 manifest `0050c969` (LEGS `e7759c1b`, BAND `0cb74d4e`); the live library's first 28
+`ff109272` (LEGS `d9d52880`), all 56 `64adc083` (LEGS `dc8063d7`), its genesis `2a1b7c8e` (LEGS `a83c2fd5`; 5,921
+bytes and 236,342 grams at 11 KAS, 433,291 at the least copy of 6 KAS, as LEGS's) and its registry `0451f8f7` (LEGS
+`cf965f98`); the library written before, first 93 `78651a13` (LEGS `aa78c644`), all 119 `c5408b98` (LEGS `c55ca735`),
+its genesis `3fe99125` (LEGS `867617df`) and its registry `d63f66ea` (LEGS `818240e9`), size and storage mass as
+before; the three twins' sizes in `either_engine.rs` beside LEGS's.
 
 ### Departures from the paper, and what was chosen
 
@@ -726,7 +737,25 @@ tree (decision 5).
 
 ### Tests
 
-TESTS_HERE
+Every binary was run alone, each as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p <crate> --test <name>` (`--test-threads=2`), on
+the merged tree; those of `kpf-cli` and `kpf-artifacts` one at a time under a lock of the shared binaries, since the
+worktrees share one target folder and its `kpf` binary.
+
+- **New**: `auditIR1311_price_band` (12 tests: `ir1311_0` to `ir1311_11`) and, at the command line,
+  `auditIR1311_band_cli` (3).
+- **Changed for the band, not their meaning**: `thin_notes`, `thin_expiry` (the note's two fields, the head of 177
+  bytes, a citation of another band refused), the size pins (`bilateral_fee`, `bilateral_legs`, `bilateral_step2`,
+  `either_engine`), `either_engine`'s manifests and libraries, `auditIR3_watch_cli` (a note's file by hand gains
+  `least` and `most`) and `par_tool_cli` (the loop's words of the band). **Changed in meaning**: `auditIR14_exit`'s
+  `ir14_3` (departure 8).
+- **The default run**: `kpf-protocol` 94 binaries, 864 passed, none failed; `kpf-cli` 47 binaries, 195 passed, none
+  failed.
+- **With the feature `legacy`** (the three readers of a citation recompiled): `kpf-protocol` 40 binaries, 460 passed;
+  `kpf-cli` 13 binaries, 29 passed. The first run of the merged tree failed `auditT3_legtime`: its list of the scripts that
+  open a reserve's rows had not taken in LEGS's `KpfBiApplyWithdrawLegsBehind` (as it had missed `KpfResSettleBilateral`
+  once); the list is corrected and the binary passes alone (17 tests). The libraries' own tests: `kpf-protocol` 10,
+  `kpf-cli` 78.
+- `kpf-artifacts check`: "pinned artifacts match a fresh compile".
 
 ### Decisions for the founder
 
