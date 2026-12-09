@@ -630,9 +630,14 @@ fn ticket_cmd(a: &Args, net: Network) -> R<()> {
             return Err(format!("REFUSED: --{f} keeps {} of leg {k}'s {} units: a level keeps fewer than the leg has (all of them cuts nothing), and nothing means the whole", kp, leg.size));
         }
     }
-    // (A part of several legs behind a reserve is build LEGS's: no script states it yet, docs/DESIGN-LAYOUT-W3.md 4.3.)
-    if matches!(pos, Pos::Either(_)) && x.legs.len() > 1 && (stop_keep != 0 || take_keep != 0) {
-        return Err("REFUSED: a level that keeps units of a position of several legs with a side behind a reserve fires nothing yet (its part comes with build LEGS, docs/DESIGN-LAYOUT-W3.md 4.3): keep nothing (the whole), or part by hand".into());
+    // (A part of several legs behind a reserve, build LEGS (docs/DESIGN-LAYOUT-W3.md 3.3, 4.3): of two to four legs, one a
+    // market, one side behind and the other in the position. Elsewhere a level that keeps units would fire nothing.)
+    if let Pos::Either(e) = &pos {
+        if x.legs.len() > 1 && (stop_keep != 0 || take_keep != 0) {
+            if let Some(why) = e.legs_mark_why() {
+                return Err(format!("REFUSED: a level that keeps units of this position fires no part: {why}. Keep nothing (the whole), or net or close first"));
+            }
+        }
     }
     let (lo, hi) = exit::levels(long.unwrap_or(true), stop, take);
     let (keep_lo, keep_hi) = if long.unwrap_or(true) { (stop_keep, take_keep) } else { (take_keep, stop_keep) };

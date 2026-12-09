@@ -66,10 +66,11 @@ pub fn bilateral_lib_names() -> Vec<&'static str> {
 /// The scripts a library of the live forms written before 8 December 2026 holds, in the order its genesis wrote them:
 /// the default library's 75 (the eighteen shared and the 171-byte family's fifty-seven), then the nineteen and the
 /// thirty (124; 122 before the two of a mark, and fewer before: `bilateral_lib_check`), without the companion of a mark
-/// with both sides behind, which came after (`SETTLE_BEHIND`). The 75 are the last of `SCRIPTS`: with the feature
+/// with both sides behind, which came after (`SETTLE_BEHIND`), and the apply of a mark of several legs, after that
+/// (`LEGS_BEHIND`). The 75 are the last of `SCRIPTS`: with the feature
 /// `legacy` it holds the thin position family's twenty-six before them (review IR10-8).
 pub fn bilateral_lib_names_before() -> Vec<&'static str> {
-    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n))).copied().collect()
+    SCRIPTS[SCRIPTS.len() - 75..].iter().chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n))).copied().collect()
 }
 
 /// Whether a library (by the scripts its genesis wrote) has the companion of a mark with both sides behind
@@ -77,6 +78,13 @@ pub fn bilateral_lib_names_before() -> Vec<&'static str> {
 /// side behind alone.
 pub fn lib_has_settle(scripts: &[LibScript]) -> bool {
     crate::either_artifacts::SETTLE_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
+}
+
+/// Whether a library (by the scripts its genesis wrote) has the apply of a mark of several legs behind a reserve
+/// (`KpfBiApplyWithdrawLegsBehind`, docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"): one written before it marks a
+/// position of one leg alone.
+pub fn lib_has_legs(scripts: &[LibScript]) -> bool {
+    crate::either_artifacts::LEGS_BEHIND.iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// The scripts a library of the live forms written before 8 December 2026 holds and a new one does not, in that genesis'
@@ -102,9 +110,9 @@ pub fn lib_has_left(scripts: &[LibScript]) -> bool {
 
 /// Whether a library (by the scripts its genesis wrote) has the nineteen of a reserve on either side; one written before
 /// them has none, and its objects stay under it. (The companion of a mark with both sides behind is not asked:
-/// `lib_has_settle`.)
+/// `lib_has_settle`; nor the apply of a mark of several legs: `lib_has_legs`.)
 pub fn lib_has_either(scripts: &[LibScript]) -> bool {
-    crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n)).all(|n| scripts.iter().any(|s| s.s == *n))
+    crate::either_artifacts::EITHER.iter().filter(|n| !crate::either_artifacts::SETTLE_BEHIND.contains(n) && !crate::either_artifacts::LEGS_BEHIND.contains(n)).all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// The two twins of a holding fee a library needs for a fee leg of both margins in the position (docs/DESIGN-SWITCHES.md,
@@ -285,6 +293,10 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     // fewer before) has it not: docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind".)
     let either_settle = |n: &&str| crate::either_artifacts::SETTLE_BEHIND.contains(n);
     let none_of_either_settle = !seen.iter().any(either_settle);
+    // (A library written before the apply of a mark of several legs behind a reserve has it not:
+    // docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
+    let either_legs = |n: &&str| crate::either_artifacts::LEGS_BEHIND.contains(n);
+    let none_of_either_legs = !seen.iter().any(either_legs);
     // (A library written before 8 December 2026 holds the 171-byte family's fifty-seven and the eight shared scripts no
     // live object reaches; a new one holds none of them. Of the 65, all or none: docs/DESIGN-RESERVE-SOUND.md, "As built,
     // the live library without the 171 family".)
@@ -294,7 +306,7 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
             return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
         }
     }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n))) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {

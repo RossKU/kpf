@@ -40,15 +40,21 @@ use std::sync::OnceLock;
 
 use silverscript_abi::SilAbiArtifact;
 
-/// The twenty-seven, in the order a library's genesis writes them after the bilateral family's: the reserve, the take
+/// The twenty-eight, in the order a library's genesis writes them after the bilateral family's: the reserve, the take
 /// (whose address the match holds), the match (the order's placement and cancel are the bilateral family's since one
 /// book a market, docs/DESIGN-ONE-BOOK.md: `KpfOrderPlace`, `KpfOrderCancel`), the statement, its two answers, the
 /// payer, the owner's withdrawal (a reserve of this form takes no statement), an addition, a close by both; then of
 /// several legs the statement's, the two answers' and the close by both's twins, the payer of several legs, the merge
 /// and the net; then of a holding fee (`FEE_TWINS_BEHIND`) the price's answer, the payer, the merge and the net; then the two of a hand-over and an offered side (`HAND_OVER_BEHIND`), the
 /// pay of a called reserve (`CALL_BEHIND`) and the two of a mark (`MARK_BEHIND`), the apply after the companion of a mark
-/// with both sides behind (`SETTLE_BEHIND`), whose address it holds.
-pub const EITHER: [&str; 27] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind"];
+/// with both sides behind (`SETTLE_BEHIND`), whose address it holds; then the apply of a mark of several legs
+/// (`LEGS_BEHIND`).
+pub const EITHER: [&str; 28] = ["KpfResOpenBilateral", "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfBiStateBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerPriceBehind", "KpfResApplyLeftBilateral", "KpfResWithdrawBilateral", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiCloseBothLegsBehind", "KpfResApplyLeftManyBilateral", "KpfBiMergeBehind", "KpfBiNetBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind", "KpfResCallPayBilateral", "KpfBiAnswerWithdrawBehind", "KpfResSettleBilateral", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind"];
+
+/// The apply of a mark of several legs behind a reserve (docs/DESIGN-LAYOUT-W3.md, 3.3, 3.4 and "As built, build
+/// LEGS"): two to four legs, one a market, one side behind and the other in the position. A library written before it
+/// has none: its marks are of one leg, and its objects stay under it.
+pub const LEGS_BEHIND: [&str; 1] = ["KpfBiApplyWithdrawLegsBehind"];
 
 /// The companion of a mark on a position with both sides behind their own reserves (docs/DESIGN-MARK-LIVE.md, "As built,
 /// step 3: both sides behind"): it writes the receiving reserve beside `KpfBiApplyWithdrawBehind`, deciding by the
@@ -78,7 +84,7 @@ pub const CALL_BEHIND: [&str; 1] = ["KpfResCallPayBilateral"];
 pub const FEE_TWINS_BEHIND: [&str; 4] = ["KpfBiAnswerPriceHoldingFeeBehind", "KpfResApplyLeftFeeBilateral", "KpfBiMergeHoldingFeeBehind", "KpfBiNetHoldingFeeBehind"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/either/manifest.json");
-const TEXTS: [(&str, &str); 27] = [
+const TEXTS: [(&str, &str); 28] = [
     ("KpfResOpenBilateral", include_str!("../../../contracts/artifacts/either/KpfResOpenBilateral.json")),
     ("KpfResTakeLeg", include_str!("../../../contracts/artifacts/either/KpfResTakeLeg.json")),
     ("KpfOrderMatchBehind", include_str!("../../../contracts/artifacts/either/KpfOrderMatchBehind.json")),
@@ -106,13 +112,14 @@ const TEXTS: [(&str, &str); 27] = [
     ("KpfBiAnswerWithdrawBehind", include_str!("../../../contracts/artifacts/either/KpfBiAnswerWithdrawBehind.json")),
     ("KpfResSettleBilateral", include_str!("../../../contracts/artifacts/either/KpfResSettleBilateral.json")),
     ("KpfBiApplyWithdrawBehind", include_str!("../../../contracts/artifacts/either/KpfBiApplyWithdrawBehind.json")),
+    ("KpfBiApplyWithdrawLegsBehind", include_str!("../../../contracts/artifacts/either/KpfBiApplyWithdrawLegsBehind.json")),
 ];
 
 pub fn manifest_text() -> &'static str {
     MANIFEST_JSON
 }
 
-/// (name, the artifact's text) of the twenty-seven.
+/// (name, the artifact's text) of the twenty-eight.
 pub fn artifact_texts() -> &'static [(&'static str, &'static str)] {
     &TEXTS
 }

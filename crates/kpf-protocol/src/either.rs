@@ -2202,6 +2202,10 @@ impl Either {
     /// may take its fee as the amount.)
     #[allow(clippy::too_many_arguments)]
     fn mark_refusal(&self, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>, ticket: bool) -> Option<&'static str> {
+        // (Several legs: KpfBiStateLegsBehind, build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
+        if self.x.legs.len() >= 2 {
+            return self.legs_mark_refusal(t0, tk, outs, ns, asked, stater_key, held, shown, ticket);
+        }
         if t0 < 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
             return Some("its time is of the price grid, below 500,000,000,000");
         }
@@ -2440,6 +2444,10 @@ impl Either {
     /// `KpfBiAnswerWithdrawBehind`: whether the end of a mark is right on this position as the statement binds it
     /// (`self`, the stater's time written), holding `held` when stated.
     pub fn mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        // (Several legs, one side behind: build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
+        if self.x.legs.len() >= 2 {
+            return self.legs_mark_end_right(tk, stater_key, outs, held);
+        }
         let side = tk.side;
         if tk.rows.len() != 1 || self.x.count % MARK != 1 || tk.skip != 0 || (side != SIDE_A && side != SIDE_B) {
             return false;

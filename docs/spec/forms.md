@@ -526,6 +526,37 @@ counts `F` so, the leg's floor at n - u units. `KpfResWithdrawBilateral` keeps n
 row keeps a unit (it owes nothing: the basis is then the sompi a short leg's notional rounded up left there; review
 IR19-4).
 
+**A mark of several legs behind a reserve** (docs/DESIGN-LAYOUT-W3.md 3.3 and "As built, build LEGS"): a statement of
+`KpfBiStateLegsBehind` of kind 2 on a position of several legs (its fixed part with `i9(34)`), two to four as its
+count says, one side behind (`ns`) and the other in the position (cells a and b; with both sides behind no mark of
+several legs is stated: not built, the founder's decision 5); `said` 116 bytes and a row a leg, 16..24 nothing; the
+amount, `asked`, the bond and the one output as a mark of one leg, the position's fixed part
+`blake2b(terms + push(the last row's second chain) + i9(34))`. A part cuts leg k (said's 100..108, 1 to n), its scale at
+91..99, u at 108..116; the piece is u at row k's price, N the last row's notional (as on the 183 form). Its end is
+`KpfBiAnswerWithdrawBehind` (up to six rows), its rows the shared row answers, its prices `KpfBiAnswerPriceLegsBehind`
+(`KpfBiAnswerPriceHoldingFeeBehind` of a fee leg). A ticket's part of leg k is stated through the side's note, as of one
+leg. It is applied by `KpfBiApplyWithdrawLegsBehind`, with the reserve behind:
+
+- `apply(who, ageb, slotLen, terms, legs, mask, moving, kind, t0, said, outs, bond, stater, maxDelay, held, rterms, rows,
+  gbook, rmoving, r)`: `legs` the position's legs one after the other, each 111 bytes or 129 where bit i of `mask` is
+  set (their chain is the root the statement binds); `r` each leg's row of the reserve, two bits a leg, the first leg's
+  lowest; no two legs in one row, each row's market and committee, scale and limit its leg's. Kind 2, or 3 with the first
+  entry flag 3; one side behind; the reserve that side's, of a bilateral registry. For each leg, its notional at its
+  entry `we` and at its row's price `wp` (rounded down); the reserve's side's gain by the prices moves its held and its
+  basis, its whole gain (the fees to t0 among it) its held alone; `F` less each leg's floor at its entry (rounded down)
+  and more at its price (rounded up), summed, then not below nothing; each row's entries by its leg's move; of leg k the
+  piece out as a payer takes a leg out at the new entry (its row's units and gross, its entries, the ledger's gross, the
+  basis, its floor and, where this reserve pays the fee, its bound). Whole where the last row states A's whole gain and
+  the second chain of the legs at their new entries (leg k cut), the reserve is not called and holds what it owes and
+  `F` after it, a side behind's ticket fee out of it: else the position is given back as of one leg. The test, where the
+  reserve pays: every row with none of the legs (either side) and the rest of each leg's row on that leg's side, `x`,
+  each its net's part of what its legs were entered at rounded up, would ask `x G / (sum we + 1)` of free coins, G the
+  reserve's loss by the prices, or beyond the legs' floor its whole loss less the lesser of the fees' bound and the
+  floor's part of the entries where larger.
+- `back(...)`: as `KpfBiApplyWithdrawBehind.back`, the position's fixed part with `i9(34)`.
+- Outputs: 0 the position, 1 the copy, 2 the reserve; a part of the side behind pays the side in the position its margin
+  on the cut units at the output before the stater's; the stater its amount and bond at the last.
+
 **A note of kind 33**: `blake2b(i9(12) + push(sid) + i9(33) + push(root) + i9(side) + push(payee) + push(key) +
 i9(asked))`. `root` the chain of the legs it takes out (each leg of 111 bytes, or 129 with a fee); with no leg, 32 zero bytes for
 coins brought to a reserve, and for a claim (rebuild D) its floor (the floors of the legs whose note wrote it), 1 where

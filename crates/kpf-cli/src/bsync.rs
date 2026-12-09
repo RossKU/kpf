@@ -1,6 +1,6 @@
 //! The Indexer of a bilateral registry (docs/LIVE-36.md, "Corrected after the first part" and "Live run 36, second
 //! part"; docs/DESIGN-STEP3-OFFERED.md, part B's departure A1): `registry sync --dir DIR --lib GENESIS-tx.json
-//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 55 scripts (one book a market; or, written before it, 60 or 59; before 8 December 2026, 124, 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
+//! --registry REGISTRY-tx.json [--market M.json ...]` of a library of the 56 scripts (55 before build LEGS; one book a market; or, written before it, 60 or 59; before 8 December 2026, 124, 122, 121, 119, 113, 94, 93, 92 or 89) and its registry of
 //! bilateral anchors (tag 28). The folder holds the files of the copies of the library's scripts that stand
 //! (`DIR/scripts/`), of the registry's anchors, and of the bilateral objects under the registry it rebuilt from the
 //! chain; what was spent goes to `DIR/spent/`, and what stands no more and whose spender is older than the chain read to
@@ -371,13 +371,50 @@ fn note_placed(p: &[Vec<u8>]) -> Option<BilateralOffer> {
     Some(BilateralOffer { h: <[u8; 32]>::try_from(&p[3][..]).ok()?, key: <[u8; 32]>::try_from(&p[4][..]).ok()?, side: n(5)?, base: n(6)?, price: n(7)?, gift: n(8)?, to: <[u8; 32]>::try_from(&p[9][..]).ok()?, expiry: n(10)? })
 }
 
-/// What one transaction did to the folder: a line for the log where it touched the registry, the objects it made, and
-/// its outputs under the registry that nothing rebuilt.
+/// What one transaction did to the folder: a line for the log where it touched the registry, the objects it made, its
+/// outputs under the registry that nothing rebuilt, and the names in `spent/` of the objects it spent that were put
+/// there before it was read (`spent_aside`).
 #[derive(Default)]
 struct Applied {
     line: Option<String>,
     made: Vec<TransactionOutpoint>,
     unread: Vec<TransactionOutpoint>,
+    aside: Vec<String>,
+}
+
+/// The objects of the folder that `tx` spent and that are no more among its items but in `DIR/spent/`, each with its
+/// name there. Live run 37: a folder kept by a participant's loop too (`executor run --dir D --sync-dir D`). The loop
+/// reads its own objects before the registry in each round; where it reads the spender first, it moves what was spent to
+/// `spent/` and writes what the spender made, and the Indexer then met the transaction with nothing of the folder spent,
+/// so it rebuilt nothing. What the transaction spent is read from `spent/` then: only an input whose script is an object
+/// of this library, by its file's name and then its whole outpoint.
+fn spent_aside(f: &Folder, tx: &kaspa_consensus_core::tx::Transaction) -> Vec<(String, Loaded)> {
+    let rid = Hash::from_bytes(f.id);
+    let want: Vec<TransactionOutpoint> = tx
+        .inputs
+        .iter()
+        .filter(|i| !f.items.iter().any(|(_, l)| l.f.op == i.previous_outpoint))
+        .filter(|i| pushes(&i.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| pinned::kit().read(&r).is_some_and(|(lib, _)| lib == f.lib)))
+        .map(|i| i.previous_outpoint)
+        .collect();
+    if want.is_empty() {
+        return vec![];
+    }
+    let dir = f.dir.join("spent");
+    let mut names: Vec<String> = std::fs::read_dir(&dir).map(|rd| rd.flatten().filter_map(|x| x.file_name().to_str().map(String::from)).filter(|n| n.ends_with(".json")).collect()).unwrap_or_default();
+    names.sort();
+    let mut out = vec![];
+    for op in want {
+        let prefix = format!("{}-out{}-", &op.transaction_id.to_string()[..8], op.index);
+        for n in names.iter().filter(|n| n.starts_with(&prefix)) {
+            let Ok(l) = load(&dir.join(n).display().to_string(), &mut None, f.net) else { continue };
+            if l.f.op == op && l.lib == f.lib && l.f.covenant_id == rid {
+                out.push((n.clone(), l));
+                break;
+            }
+        }
+    }
+    out
 }
 
 /// One transaction of the chain read into the folder: what it made under the registry, each rebuilt and held to its
@@ -387,7 +424,8 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     let tx = &t.tx;
     let under = under_id(tx, &Hash::from_bytes(f.id));
     let spent: Vec<usize> = f.items.iter().enumerate().filter(|(_, (_, l))| tx.inputs.iter().any(|i| i.previous_outpoint == l.f.op)).map(|(k, _)| k).collect();
-    if under.is_empty() && spent.is_empty() {
+    let aside = spent_aside(f, tx);
+    if under.is_empty() && spent.is_empty() && aside.is_empty() {
         return Ok(Applied::default());
     }
     let mut cands: Vec<BilateralObj> = vec![BilateralObj::Anchor];
@@ -447,12 +485,14 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
             }
         }
     }
-    // (What the folder's objects it spent and the arguments of their copies show.)
-    let others: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).collect();
-    for k in &spent {
-        match candidates(tx, &f.items[*k].1, &others, walked) {
+    // (What the folder's objects it spent and the arguments of their copies show: those among its items, and those
+    // already put in `spent/` by a loop that keeps the same folder, each seen by the others as the loop saw them.)
+    let others: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
+    let read: Vec<(PathBuf, &Loaded)> = spent.iter().map(|k| (f.items[*k].0.clone(), &f.items[*k].1)).chain(aside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
+    for (p, l) in &read {
+        match candidates(tx, l, &others, walked) {
             Ok((_, v)) => cands.extend(v),
-            Err(x) => why.push(format!("{}: {x}", f.items[*k].0.display())),
+            Err(x) => why.push(format!("{}: {x}", p.display())),
         }
     }
     let mut made: Vec<(usize, BilateralObj)> = vec![];
@@ -516,6 +556,7 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     }
     out.line = Some(line);
     out.unread = unread.iter().map(|i| TransactionOutpoint { transaction_id: tx.id(), index: *i as u32 }).collect();
+    out.aside = aside.into_iter().map(|(n, _)| n).collect();
     Ok(out)
 }
 
@@ -815,7 +856,15 @@ pub(crate) fn sync_read(a: &Args) -> R<BTreeSet<String>> {
                         unrebuilt.retain(|o| !ins.contains(o));
                         unrebuilt.extend(ap.unread);
                         made.extend(ap.made);
-                        st.record(acc, follow::act_since(&f.dir, &shot, &t.tx, t.daa));
+                        // (What it spent that a loop keeping this folder had put in `spent/` comes back where a
+                        // reorganization undoes it, as what the Indexer moved itself does.)
+                        let mut act = follow::act_since(&f.dir, &shot, &t.tx, t.daa);
+                        for n in ap.aside {
+                            if !act.spent.contains(&n) {
+                                act.spent.push(n);
+                            }
+                        }
+                        st.record(acc, act);
                         walked.push((ins, outs.clone()));
                     }
                     println!("read to DAA {daa}: {} calls: the ids of {} transactions of the chain, {} of the library fetched, {lines} of this registry", c.calls, c.ids, c.fetched);

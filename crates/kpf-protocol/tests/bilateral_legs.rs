@@ -1879,7 +1879,8 @@ fn legs_match_mark() {
 #[test]
 fn two3_library() {
     let w = world();
-    assert_eq!(bilateral_lib_names().len(), 55);
+    // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
+    assert_eq!(bilateral_lib_names().len(), 56);
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_800, 6_000) }];

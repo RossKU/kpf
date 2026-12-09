@@ -204,6 +204,10 @@ name = "either_watch_cli"
 path = "tests/either_watch_cli.rs"
 
 [[test]]
+name = "live37_indexer_cli"
+path = "tests/live37_indexer_cli.rs"
+
+[[test]]
 name = "auditIR3_watch_cli"
 path = "tests/auditIR3_watch_cli.rs"
 
@@ -286,6 +290,10 @@ path = "tests/parts_behind_cli.rs"
 [[test]]
 name = "step_cli"
 path = "tests/step_cli.rs"
+
+[[test]]
+name = "legs_behind_cli"
+path = "tests/legs_behind_cli.rs"
 
 [[test]]
 name = "auditIR1311_band_cli"

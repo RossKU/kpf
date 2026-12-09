@@ -691,13 +691,93 @@ pub fn give_back_mark_at(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk
     let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
     let mut args = head(0);
     args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "back", args)?;
+    let (_, lid) = copy_in(&mut d, lib, script, apply_of(on), "back", args)?;
     d.lock(lock.max(0) as u64);
     d.out(c.held as u64, hash_spk(lib, &crate::either::mark_given_back_by(on, &c.stater_key, c.t0).hash()), Some((0, id)), "the position, given back", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     d.last(MARK_ENDER_PAY, &ender, "who gave it back", &p.change_to);
     d.payout(c.bond - MARK_ENDER_PAY, &c.stater_key, "the stater's bond less what the ender is paid");
+    d.finish()
+}
+
+// ---------------------------------------------------------------- several legs behind a reserve (build LEGS)
+
+/// The script that applies a mark of `on` (and gives it back): `KpfBiApplyWithdrawBehind` of one leg,
+/// `KpfBiApplyWithdrawLegsBehind` of several (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS").
+pub fn apply_of(on: &Either) -> &'static str {
+    if on.x.legs.len() >= 2 {
+        "KpfBiApplyWithdrawLegsBehind"
+    } else {
+        "KpfBiApplyWithdrawBehind"
+    }
+}
+
+/// A mark of several legs behind a reserve (docs/DESIGN-LAYOUT-W3.md, 3.3): `KpfBiStateLegsBehind.state` of a mark by
+/// `side` that cuts leg `k` by `u` units (0: a plain mark), taking out `amount` (nothing or a payment; nothing for a
+/// side behind) at the prices `a` (one a leg) of `t0` (the model's `Either::legs_parted_by`), the cut written in row
+/// k's second chain. `shown` is the reserve behind, shown and written again as it is, where the gain it is asked is
+/// beyond what the position holds (review IR5-3). Output 0 the statement, 1 the copy.
+#[allow(clippy::too_many_arguments)]
+pub fn part_legs_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, amount: i64, k: i64, u: i64, a: &[i64], t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.legs_parted_by(side, amount, k, u, a, t0, position.value as i64, shown.map(|r| &r.s))?;
+    Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
+}
+
+/// A ticket's part on a position of several legs behind a reserve (docs/DESIGN-LAYOUT-W3.md, 4): the mark of `side`
+/// at the prices `a` of `t0` by `stater` (any key) through the side's exit note `note` (the model's
+/// `Either::legs_part_by`), the note's leg k cut to the units the fired level keeps, the note's fee its amount (out of
+/// the side's margin, or of its reserve at the apply where it is behind); the note written again, so the ticket stands.
+#[allow(clippy::too_many_arguments)]
+pub fn ticket_part_legs_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.legs_part_by(side, a, t0, position.value as i64, stater, &note.s, shown.map(|r| &r.s))?;
+    Ok((state_behind_note(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, Some(note), p)?, st, tk, m))
+}
+
+/// `KpfBiApplyWithdrawLegsBehind.apply`: the mark `obj` (its trace `tk`) that stood on `on` (the position of several
+/// legs as it binds it), with the reserve behind its side behind (input 2): applied, or the position given back where
+/// the reserve does not pay (`either_legs::mark_applied_legs`). Output 0 the position, 1 the copy, 2 the reserve; the
+/// stater's amount and bond the last, a part's payment to the side in the position before it. Its lock time is the
+/// first time the mark could be applied (`mark_first`).
+pub fn apply_mark_legs_behind(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, reserve: &OLive<Reserve>, script: &LibScript, p: Payer) -> Result<(OBuilt, MarkApplied)> {
+    let ma = crate::either_legs::mark_applied_legs(on, tk, &obj.s, &reserve.s)?;
+    Ok((apply_mark_legs_behind_as(lib, obj, on, tk, reserve, script, &ma, p)?, ma))
+}
+
+/// The same with what is written as given (a test's forgeries); `ma.row` the legs' rows packed, two bits a leg.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_mark_legs_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, reserve: &OLive<Reserve>, script: &LibScript, ma: &MarkApplied, p: Payer) -> Result<OBuilt> {
+    let c = &obj.s;
+    let rs = &reserve.s;
+    if on.x.legs.len() < 2 {
+        return invalid("a mark of several legs");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
+    let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
+    // (Its legs one after the other, 111 bytes each or 129 with a holding fee and its clock: the mask says which.)
+    let legs: Vec<u8> = (0..on.x.legs.len()).flat_map(|i| on.x.leg_bytes_at(i)).collect();
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(legs), iv(fee_mask_of(&on.x.fees)), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64)];
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawLegsBehind", "apply", args)?;
+    slot_in(&mut d, lib, reserve, &rs.hash(), 1, 1, "reserve", 0)?;
+    d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
+    let to = if ma.whole { c.outs.list()[0].to } else { ma.position.hash() };
+    d.out(ma.value as u64, hash_spk(lib, &to), Some((0, id)), if ma.whole { "the position, marked" } else { "the position, given back" }, None);
+    keep_out(&mut d, script, 1, lid)?;
+    let rv = (reserve.value as i64).checked_add(ma.moved).filter(|v| *v >= 0).ok_or_else(|| Error::Invalid("what the reserve would hold is beyond what is counted".into()))?;
+    d.out(rv as u64, hash_spk(lib, &ma.reserve.hash()), Some((0, id)), "reserve", None);
+    d.fund(p.funds, &p.change_to);
+    // (Review IR19-2: a part of the side behind pays the side in the position its margin on the cut units, the
+    // statement's second entry, at the one before the last.)
+    match c.outs.list().get(1).filter(|_| ma.whole) {
+        Some(o) => {
+            d.last(o.value, &o.to, "the side in the position's margin on the cut units", &p.change_to);
+            d.payout(ma.to_stater, &c.stater_key, "the stater's amount and bond");
+        }
+        None => {
+            d.last(ma.to_stater, &c.stater_key, "the stater's amount and bond", &p.change_to);
+        }
+    }
     d.finish()
 }
 

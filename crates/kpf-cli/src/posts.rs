@@ -86,18 +86,9 @@ impl ChainLog {
     /// A new log, its place the chain block `KEEP_DAA` behind `present` (by the headers' DAA scores, walking back the
     /// selected parents from the sink: at most `BEGIN_STEPS_MAX`).
     fn begin<T: Transport>(path: &Path, n: &mut Node<T>, present: u64) -> R<ChainLog> {
-        let (at, mut h) = n.dag()?;
+        let (at, sink) = n.dag()?;
         let target = present.saturating_sub(KEEP_DAA);
-        for _ in 0..BEGIN_STEPS_MAX {
-            let Ok((b, _)) = n.block(&h, false) else { break };
-            if num(b.pointer("/header/daaScore")).is_some_and(|d| d <= target) {
-                break;
-            }
-            match b.pointer("/verboseData/selectedParentHash").and_then(Value::as_str) {
-                Some(p) if p != h => h = p.to_string(),
-                _ => break,
-            }
-        }
+        let h = back_to(n, &sink, target);
         Ok(ChainLog { path: path.to_path_buf(), tip: h, at, blocks: vec![] })
     }
 
@@ -226,6 +217,52 @@ pub(crate) fn body<T: Transport>(n: &mut Node<T>, map: &HashMap<String, String>,
     tx_in_block(n, &acc.clone(), id, c)
 }
 
+/// How far above a transaction's DAA score `body_at` jumps before it steps back block by block.
+const BODY_JUMP_ABOVE: u64 = 300;
+
+/// An ancestor of the block `from` whose DAA score is `target` or below, found in few requests (live run 37: a walk of
+/// one selected parent a request read 3,000 headers over a link of a quarter second each, minutes in which a member did
+/// not sign): from the header's highest level of parents down (a block's level is set by its proof of work, so on a
+/// network of low difficulty the lower levels' parents are the block's own parents), the parent of that level is taken
+/// while its score stays above `target`, then the selected parents for the last steps. At most `BEGIN_STEPS_MAX` headers are read; where the node answers no
+/// more, the last block reached.
+pub(crate) fn back_to<T: Transport>(n: &mut Node<T>, from: &str, target: u64) -> String {
+    let mut h = from.to_string();
+    let mut level = usize::MAX;
+    let mut asked = 0usize;
+    while asked < BEGIN_STEPS_MAX {
+        let Ok((b, _)) = n.block(&h, false) else { break };
+        asked += 1;
+        if num(b.pointer("/header/daaScore")).is_some_and(|d| d <= target) {
+            break;
+        }
+        let levels = b.pointer("/header/parentsByLevel").and_then(Value::as_array).map_or(0, Vec::len);
+        level = level.min(levels.saturating_sub(1));
+        let mut moved = false;
+        while level > 0 && asked < BEGIN_STEPS_MAX {
+            if let Some(p) = b.pointer(&format!("/header/parentsByLevel/{level}/0")).and_then(Value::as_str).filter(|p| *p != h) {
+                asked += 1;
+                if let Ok((pb, _)) = n.block(p, false) {
+                    if num(pb.pointer("/header/daaScore")).is_some_and(|d| d > target) {
+                        h = p.to_string();
+                        moved = true;
+                        break;
+                    }
+                }
+            }
+            level -= 1;
+        }
+        if moved {
+            continue;
+        }
+        match b.pointer("/verboseData/selectedParentHash").and_then(Value::as_str) {
+            Some(p) if p != h => h = p.to_string(),
+            _ => break,
+        }
+    }
+    h
+}
+
 /// The transaction `id`, from the log, else (where it landed before the log began: review IR13, IR13-1) from the chain
 /// block whose DAA score `daa` is, the score its output is listed with, found walking back the selected parents from the
 /// log's oldest block (at most `BEGIN_STEPS_MAX`).
@@ -234,7 +271,11 @@ pub(crate) fn body_at<T: Transport>(n: &mut Node<T>, log: &ChainLog, id: &str, d
         return Ok(Some(t));
     }
     let Some(target) = daa else { return Ok(None) };
-    let mut h = log.blocks.first().map(|(h, _, _)| h.clone()).unwrap_or_else(|| log.tip.clone());
+    let first = log.blocks.first().map(|(h, _, _)| h.clone()).unwrap_or_else(|| log.tip.clone());
+    // (Live run 37: a roll of the committee an hour old was looked for one selected parent a request, up to 20,000 of
+    // them, and the loop that needed its tables answered nothing for an hour. The walk jumps to a little above the
+    // target first, by the headers' parents of higher levels, then steps.)
+    let mut h = back_to(n, &first, target.saturating_add(BODY_JUMP_ABOVE));
     for _ in 0..BEGIN_STEPS_MAX {
         let (d, _) = head_of(n, &h, c)?;
         if d == target {
@@ -748,8 +789,20 @@ impl Member<'_> {
     /// The committee followed on chain from the member's folder, its `--committee` file and its tables (review IR13,
     /// IR13-2); what it says of a change, said.
     pub(crate) fn follow(&self, node: &mut crate::tcmds::N, log: &ChainLog, now: u64) -> crate::cfollow::Followed {
+        if node.is_none() {
+            return Default::default();
+        }
+        // (Live run 37: a file written before its transaction was accepted holds no DAA; it is read with the node, and
+        // one that cannot be read is said: without it the committee is looked for in every block of the log.)
+        let mut anchors: Vec<OLive<kpf_protocol::committee::Committee>> = vec![];
+        let file = self.committee.borrow().clone();
+        for p in file.iter() {
+            match committee_file_at(p, node, self.net) {
+                Ok(c) => anchors.push(c),
+                Err(x) => println!("the committee's file {p} is not read ({x}): the committee is looked for in the chain read instead, which takes longer"),
+            }
+        }
         let Some(n) = node.as_mut() else { return Default::default() };
-        let anchors: Vec<OLive<kpf_protocol::committee::Committee>> = self.committee.borrow().iter().filter_map(|p| committee_file(p, self.net)).collect();
         let f = crate::cfollow::follow(n, log, self.net, &self.dir, &self.m.committee_id, &anchors, &self.tables.borrow(), now);
         for s in &f.said {
             println!("{s}");
@@ -767,9 +820,33 @@ impl Member<'_> {
 
 /// The committee of a committee file, as the file says it (no node asked).
 pub(crate) fn committee_file(path: &str, net: Network) -> Option<OLive<kpf_protocol::committee::Committee>> {
+    // (Live run 37: a file written before its transaction was accepted holds no DAA; it is read all the same.)
+    committee_file_at(path, &mut None, net).ok()
+}
+
+/// The committee of a committee file, its DAA read from the node `node` where the file holds none. Where the node no
+/// longer lists it (a roll spent it before its DAA was written in the file), the file alone, its DAA taken as unknown
+/// (0): the follower looks for its rolls at their addresses, which needs no DAA (live run 37).
+pub(crate) fn committee_file_at(path: &str, node: &mut crate::tcmds::N, net: Network) -> R<OLive<kpf_protocol::committee::Committee>> {
     let mut b = crate::args::Args::default();
     b.set("committee", path);
-    crate::ccmds::committee_of(&b, "committee", &mut None, net).ok()
+    if let Ok(c) = crate::ccmds::committee_of(&b, "committee", &mut None, net) {
+        return Ok(c);
+    }
+    match crate::ccmds::committee_of(&b, "committee", node, net) {
+        Ok(c) => Ok(c),
+        Err(x) => {
+            let v = read_json(path).map_err(|_| x.clone())?;
+            let redeem = v.get("redeem").and_then(Value::as_str).ok_or_else(|| x.clone())?;
+            let Ok(CObj::Committee(c)) = CObj::decode(&kpf_protocol::error::from_hex(redeem).map_err(|_| x.clone())?) else { return Err(x) };
+            let op = v.get("outpoint").ok_or_else(|| x.clone())?;
+            let txid = kpf_protocol::error::hex32(op.get("txid").and_then(Value::as_str).ok_or_else(|| x.clone())?).map_err(|_| x.clone())?;
+            let index = op.get("index").and_then(Value::as_u64).ok_or_else(|| x.clone())? as u32;
+            let id = v.get("covenantId").and_then(Value::as_str).and_then(|h| kpf_protocol::error::hex32(h).ok()).map(kaspa_consensus_core::Hash::from_bytes);
+            let value = v.get("amount").and_then(Value::as_u64).unwrap_or(0);
+            Ok(OLive { s: c, value, id, op: TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes(txid), index }, daa: 0 })
+        }
+    }
 }
 
 /// One round of a member's answers (items 1 and 2 of docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2): the epoch rolled where

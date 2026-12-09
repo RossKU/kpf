@@ -628,5 +628,9 @@ name = "auditSTEP_step"
 path = "tests/auditSTEP_step.rs"
 
 [[test]]
+name = "legs_w3"
+path = "tests/legs_w3.rs"
+
+[[test]]
 name = "auditIR1311_price_band"
 path = "tests/auditIR1311_price_band.rs"
