@@ -61,13 +61,14 @@ def main():
     lot = o.lot if o.lot is not None else MARKETS[o.market][0]
     vs = venues(o.market)
     one = len(vs) == 1
-    score = base.Score(o.kpf, o.node, o.network) if o.tick > 0 else None
+    score = base.Score(o.kpf, o.node, o.network, o.tick) if o.tick > 0 else None
+    silent = max(30.0, 3 * o.tick / 10)
     while True:
         tick = None
         if o.tick > 0:
-            tick = base.next_tick(o.tick, score)
+            tick = base.next_tick(o.tick, score, silent)
             if tick is None:
-                time.sleep(2)
+                print(f"no multiple of {o.tick} of the node's DAA score in {silent:.0f} s: waiting again", file=sys.stderr)
                 continue
         r = base.reading(lot, o.apart, vs)
         if r and tick is not None:

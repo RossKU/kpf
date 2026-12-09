@@ -214,6 +214,11 @@ pub fn load_line() -> String {
     )
 }
 
+/// Whether this thread's connections are the tests' (`set_test_wire`).
+pub fn has_test_wire() -> bool {
+    TEST_WIRE.with(|w| w.borrow().is_some())
+}
+
 /// The tests' node: every connection of this thread is made by `f` (given the URL) until it is taken away (`None`).
 pub fn set_test_wire(f: Option<Box<dyn FnMut(&str) -> Result<Box<dyn Wire>, String>>>) {
     TEST_WIRE.with(|w| *w.borrow_mut() = f);

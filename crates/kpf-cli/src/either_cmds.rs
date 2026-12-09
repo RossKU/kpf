@@ -75,7 +75,9 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    at its floor on what stays, the fee (0.0368 KAS at the least) to your key with your bond at the
                    apply, the position going on, your next step from t0 + 701; --whole the whole, refused where a step
                    restores; --prices one a leg, each its market's at T (`show`
-                   lists the legs); its bond said before it is signed; --shade moves each price against the stater by
+                   lists the legs); or --feed-log FILE in place of --price and --t0 (one market): the feed's time of
+                   the grid and its reading, the next waited for where the newest is too old to land in time (the
+                   same for `position withdraw`, `position mark` and `position close --both`); its bond said before it is signed; --shade moves each price against the stater by
                    the most spread a citation may carry (E5: a price in its favour beyond the committee's spread is
                    answered WRONG). --reserve R: by the side's own key, the reserve its note asks, so that the bond
                    counts no more of the ask than R holds (review IR4-5); without that key, anyone's close of a side
@@ -924,6 +926,26 @@ fn side_of(a: &Args) -> R<i64> {
 
 /// The price of each leg of `p`: `--prices X,Y,...` one a leg, or `--price X` for every leg of a position of one
 /// market. A position of several markets is stated at a price a leg, each its market's at the one grid time.
+/// The time and prices of a statement: with `--feed-log FILE` and no `--price` or `--prices`, the feed's time of the
+/// grid and its reading (`reserve_cmds::grid_tick_pick`: the newest reading no older than the max delay allows, else the
+/// next, waited for at the node), one price for every leg (of one market); else `--t0` and the prices given (live run
+/// 37: a statement built from a time picked by hand lands late where the node answers slowly).
+fn time_and_prices(a: &Args, node: &mut N, p: &Either, t0_default: i64) -> R<(i64, Vec<i64>)> {
+    if a.has("feed-log") && !a.has("price") && !a.has("prices") {
+        if a.has("t0") {
+            return Err("REFUSED: --feed-log picks the time of the grid and its reading: give it without --t0, or --t0 with --price".into());
+        }
+        let head = |l: &XLeg| (l.market, l.committee, l.scale, l.price_max);
+        if p.x.legs.iter().any(|l| head(l) != head(&p.x.legs[0])) {
+            return Err("REFUSED: the position's legs are of several markets: one feed's log prices one market; give --t0 and --prices X,Y,... one a leg".into());
+        }
+        let (t0, x) = crate::reserve_cmds::grid_tick_pick(a, node, p.x.t.late_daa)?;
+        println!("the feed's time of the grid {t0} and its reading {} KAS (--feed-log)", fmt_kas(x as i128));
+        return Ok((t0, vec![x; p.x.legs.len().max(1)]));
+    }
+    Ok((int_or(a, "t0", t0_default)?, leg_prices(a, p)?))
+}
+
 fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
     let n = p.x.legs.len();
     if let Some(list) = a.get("prices") {
@@ -941,15 +963,14 @@ fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
 }
 
 fn state(a: &Args, kind: i64) -> R<()> {
-    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole"])?;
+    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole", "feed-log", "no-wait"])?;
     if a.has("whole") && kind != KIND_POSITION_LIQUIDATE {
         return Err("--whole is of `position liquidate`".into());
     }
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     let side = side_of(a)?;
-    let t0 = int_or(a, "t0", 0)?;
-    let mut xs = leg_prices(a, &p)?;
+    let (t0, mut xs) = time_and_prices(a, &mut node, &p, 0)?;
     // (E5, review IR4-3: a price in the stater's favour beyond the citation's spread is answered WRONG and loses the
     // bond; two readers of one grid time part by up to 15.5 basis points. --shade moves each price against the stater by
     // the most spread a citation may carry, as the loop states its own ends.)
@@ -1182,7 +1203,7 @@ fn part_told_behind(p: &Either, side: i64, u: i64, amount: i64, most: i64, x: i6
 /// mark's test now (review IR11-3), and shows it where the gain it asks is beyond what the position holds (review
 /// IR5-3). A leg with a holding fee has its fee to `t0` in the gain, said apart.
 fn mark_cmd(a: &Args, behind: bool) -> R<()> {
-    let net = net_of(a, &["position", "side", "amount", "leave", "cut", "leg", "price", "prices", "t0", "script", "reserve", "shade", "settle-script"])?;
+    let net = net_of(a, &["position", "side", "amount", "leave", "cut", "leg", "price", "prices", "t0", "script", "reserve", "shade", "settle-script", "feed-log", "no-wait"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
     // (Several legs with one side behind: build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
@@ -1212,8 +1233,8 @@ fn mark_cmd(a: &Args, behind: bool) -> R<()> {
         }
         s
     };
-    let t0 = int_or(a, "t0", 0)?;
-    let mut x = price(a, "price")?;
+    let (t0, xs) = time_and_prices(a, &mut node, &p, 0)?;
+    let mut x = xs[0];
     let stater = p.x.key_of(side).ok_or("the side")?;
     let up = kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, &p.x.legs[0]);
     if a.has("shade") {
@@ -1334,8 +1355,7 @@ fn legs_mark_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
         }
         s
     };
-    let t0 = int_or(a, "t0", 0)?;
-    let mut xs = leg_prices(a, p)?;
+    let (t0, mut xs) = time_and_prices(a, node, p, 0)?;
     let stater = p.x.key_of(side).ok_or("the side")?;
     if a.has("shade") {
         for (x, l) in xs.iter_mut().zip(&p.x.legs) {
@@ -1561,8 +1581,8 @@ fn mark_both_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
     if let Err(y) = bc::script_in_as(a, &g.lib, "KpfResSettleBilateral", "settle-script", node, net) {
         return Err(format!("REFUSED: a mark with both sides behind is applied beside a copy of KpfResSettleBilateral of the position's library ({y}): give --settle-script FILE, a copy of it in that library (a library written before marks with both sides behind, docs/DESIGN-MARK-LIVE.md, \"As built, step 3: both sides behind\", holds none: close instead, `position close`). Nothing is sent"));
     }
-    let t0 = int_or(a, "t0", 0)?;
-    let mut x = price(a, "price")?;
+    let (t0, xs) = time_and_prices(a, node, &p, 0)?;
+    let mut x = xs[0];
     let stater = p.x.key_of(side).ok_or("the side")?;
     let up = kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, &p.x.legs[0]);
     if a.has("shade") {
@@ -1921,12 +1941,12 @@ fn deposit(a: &Args) -> R<()> {
 /// writes there (no fee), and the rest to the side in the position (`KpfBiCloseBothBehind`). Refused where that note would
 /// ask a reserve anything (rebuild D): only what the position holds moves.
 fn close_both(a: &Args) -> R<()> {
-    let net = net_of(a, &["position", "both", "price", "prices", "t0", "script"])?;
+    let net = net_of(a, &["position", "both", "price", "prices", "t0", "script", "feed-log", "no-wait"])?;
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
-    let xs = leg_prices(a, &p)?;
+    let (t0, xs) = time_and_prices(a, &mut node, &p, 0)?;
     let x = xs[0];
-    let end = p.both_at_prices(&xs, int_or(a, "t0", 0)?, g.f.amount as i64).map_err(e)?;
+    let end = p.both_at_prices(&xs, t0, g.f.amount as i64).map_err(e)?;
     // (Rebuild D: a close by both asks a reserve nothing; a gain a reserve owes closes by a statement.)
     if end.note.asked != 0 {
         return Err(format!("REFUSED: at that price the reserve behind side {} would owe {} KAS: a close by both asks a reserve nothing (rebuild D, docs/RESEARCH-RESERVE-EXPOSURE.md F1). Close by a statement (`position close`), whose price anyone may dispute. Nothing is sent", if end.note.side == SIDE_A { "A" } else { "B" }, fmt_kas(end.note.asked as i128)));

@@ -965,7 +965,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     continue;
                 }
                 // ---- 1, 3: the other side's wrong statement disputed.
-                if watch && !ours_stated(st) && st.in_time(landed) && !disputing.contains(&en.l.f.op) {
+                if watch && (!ours_stated(st) || crate::bwatch::guards_other(&w.me, w.funder, &on.x.a_key, &on.x.b_key, &st.stater_key)) && st.in_time(landed) && !disputing.contains(&en.l.f.op) {
                     match judged(w, on, st, &tk) {
                         Ok(Some((pt, why))) => {
                             println!("WRONG: {} by side {} of DAA {} on a position with a side behind: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
@@ -1095,7 +1095,8 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 if !watch {
                     continue;
                 }
-                let mine = ours_stated(st);
+                // (Live run 37: a statement on a side the loop also holds is answered as a counterparty's.)
+                let mine = ours_stated(st) && !crate::bwatch::guards_other(&w.me, w.funder, &on.x.a_key, &on.x.b_key, &st.stater_key);
                 // (Items 4 and 9: a dispute none of the loop's own keys or funder sent; another's statement the loop
                 // judges right whole. A right point of a statement wrong elsewhere (a shield) is not answered right:
                 // unanswered it lapses, and the position comes back.)
