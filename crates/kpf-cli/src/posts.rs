@@ -381,6 +381,64 @@ pub(crate) fn posts_of<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Netwo
     Ok(txs_at(n, log, net, keys, since)?.into_iter().filter_map(|(id, daa, t)| post_of(&t).map(|post| Seen { id, daa, post })).collect())
 }
 
+/// The signed prices an input's signature script carries as an attest of an epoch table (`post::attest_records`): the
+/// table is read from the script's own last push, the epoch table it was spent as. `None`: not an attest's input.
+fn attest_in(i: &kaspa_consensus_core::tx::TransactionInput) -> Option<Vec<Record>> {
+    let redeem = kpf_protocol::thin_read::pushes(&i.signature_script)?.pop()?;
+    let CObj::EpochTable(t) = CObj::decode(&redeem).ok()? else { return None };
+    kpf_protocol::post::attest_records(&i.signature_script, &t)
+}
+
+/// The signed prices of the notes written against the epoch tables `tables` of `committee`, the loop's own and every
+/// other writer's (docs/DESIGN-PRICE-BAND.md 5, "As built, small": two prices of one key for one time are proof against
+/// it wherever they stand, in two posts, a post and a note, or two notes). A note's transaction spends one of the table's
+/// copies by its attest and writes it again, so the notes against a table are the transactions along each standing
+/// copy's spends: those waiting at the node, and, from each copy the node lists at the table's address, back along the
+/// copies each note spent, in the chain of the log (what is older than the log is not read, as a post is not). Each
+/// signed price once, each held to verify for `committee` (what it says of its market and time is the caller's to
+/// take). The node is asked a listing and a list of waiting transactions for each table, and the blocks of each
+/// transaction read once a process (`body`); at most `WALK_MAX` transactions in all.
+pub(crate) fn note_records<T: Transport>(n: &mut Node<T>, log: &ChainLog, net: Network, tables: &[EpochTable], committee: &[u8; 32], c: &mut Bodies) -> R<Vec<Record>> {
+    let map = log.map();
+    let mut out: Vec<Record> = vec![];
+    let mut done: HashSet<String> = HashSet::new();
+    let mut steps = 0;
+    // (What a transaction's attests carry, and the transactions that wrote the copies they spent.)
+    let mut take = |tx: &Transaction, queue: &mut Vec<String>| {
+        for i in &tx.inputs {
+            let Some(rs) = attest_in(i) else { continue };
+            for r in rs {
+                if kpf_protocol::committee::price_verifies(&r.sp, committee, &r.market) && !out.contains(&r) {
+                    out.push(r);
+                }
+            }
+            queue.push(i.previous_outpoint.transaction_id.to_string());
+        }
+    };
+    for t in tables {
+        let at = p2sh_address(&CObj::EpochTable(*t).redeem(), net);
+        let mut queue: Vec<String> = n.utxos(std::slice::from_ref(&at))?.iter().filter(|u| u.covenant_id.map(|h| h.as_bytes()) == Some(*committee)).map(|u| u.op.transaction_id.to_string()).collect();
+        for tx in waiting(n, std::slice::from_ref(&at))? {
+            if done.insert(tx.id().to_string()) {
+                take(&tx, &mut queue);
+            }
+        }
+        while let Some(id) = queue.pop() {
+            if steps >= WALK_MAX {
+                break;
+            }
+            if !done.insert(id.clone()) {
+                continue;
+            }
+            steps += 1;
+            if let Some((tx, _)) = body(n, &map, &id, c)? {
+                take(&tx, &mut queue);
+            }
+        }
+    }
+    Ok(out)
+}
+
 /// A dispute read: its transaction's id, its landing (none while it waits), what it disputes, the hint of its payload,
 /// and the library whose copy it spent.
 #[derive(Clone, Debug)]
