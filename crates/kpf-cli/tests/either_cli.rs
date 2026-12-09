@@ -179,7 +179,7 @@ fn refusals_and_the_book() {
 /// two legs (the second turned), and refuses the third: two legs of one market and one direction are not merged behind
 /// a reserve (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4); `leg net --legs 0,1` sets off 8 units, and `reserve
 /// apply-note` applies the note of its two pieces by the payer of several legs; B's close of the leg left at 10 is
-/// stated and applied, and its note applied: A's reserve backs nothing.
+/// stated and applied, and its note applied: A's reserve backs the third position alone.
 #[test]
 fn several_legs_merged_netted_and_closed() {
     let mut h = H::new("legs");
@@ -220,8 +220,11 @@ fn several_legs_merged_netted_and_closed() {
     let st = h.obj(&d, "either-statement", 31_410);
     let (d, _) = h.build(&funder, &["statement", "apply", "--statement", &st, "--script", &s(&h, "KpfStmtApply")]);
     let n2 = h.obj(&d, "either-note", 32_100);
-    let (_, out) = h.build(&funder, &["reserve", "apply-note", "--note", &n2, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
-    assert!(out.contains("its rows are empty"), "{out}");
+    let (d, out) = h.build(&funder, &["reserve", "apply-note", "--note", &n2, "--reserve", &ra, "--script", &s(&h, "KpfResApplyLeftBilateral")]);
+    // (The third position, A long 5 at 11, stays apart and open: the reserve backs it alone.)
+    assert!(!out.contains("its rows are empty"), "{out}");
+    let left = read(&h.obj(&d, "either-reserve", 32_200))["state"].as_str().unwrap().to_string();
+    assert!(left.contains("net: 500000000, gross: 500000000, entered: 5500000000"), "{left}");
 }
 
 struct H {
@@ -600,7 +603,7 @@ fn legs_of_two_markets_from_files() {
     let mut ra = h.obj(&d, "either-reserve", 30_100);
     let takes = h.objs(&lib.dir, "script-KpfResTakeLeg", 30_050);
     let mut pos = vec![];
-    for (k, (market, way_a, units, price, only)) in [(&m1, "long", "10", "10", false), (&m2, "short", "5", "20", false), (&m2, "short", "5", "20", true)].into_iter().enumerate() {
+    for (k, (market, way_a, units, price, only)) in [(&m1, "long", "10", "10", false), (&m2, "short", "5", "20", false), (&m1, "short", "5", "20", true)].into_iter().enumerate() {
         let way_b = if way_a == "long" { "short" } else { "long" };
         let mut args = vec!["order", "place", "--reserve", ra.as_str(), "--direction", way_a, "--market", market.as_str(), "--units", units, "--price", price, "--anchor", lib.anchors[1 + 2 * k].as_str(), "--registry", lib.registry.as_str()];
         if only {

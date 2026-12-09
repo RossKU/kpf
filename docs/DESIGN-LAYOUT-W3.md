@@ -2526,20 +2526,25 @@ as nodes of v2.0.1 ask before Toccata.
 ### Pins, old to new
 
 Every pin was taken from a fresh compile (`kpf-artifacts write`, then `kpf-artifacts check`: "pinned artifacts match a
-fresh compile"), none by hand.
+fresh compile"), none by hand: of STEP-LEGS alone, then of the tree merged with build BAND (below, "The merge").
 
-| What | Was | Now | Where |
+| What | At `9575642` | STEP-LEGS alone | BAND alone (`8e2c78d`) | Merged | Where |
+|---|---|---|---|---|---|
+| The 183 manifest | `a8894726` | `036eb3ac` | `0129d235` | `b5038c4d` | `either_engine` |
+| The 249 manifest | `e7759c1b` | `663b7f50` | `0050c969` | `86d10bdf` | `either_engine` |
+| The default manifest | `6ce4a658` | unchanged | `f1a155c3` | `f1a155c3` | `either_engine` |
+| The live library, first 28 (`KpfBiAnswerClose` among them) | `d9d52880` | `f8a5bb9f` | `ff109272` | `5a99f5bd` | `either_engine` |
+| The live library, all 56 | `dc8063d7` | `ee5e8bbb` | `64adc083` | `9f829ed6` | `either_engine` |
+| Its genesis at 11 KAS a copy (66 outputs, 5,921 bytes, 236,342 grams: no name more) | `a83c2fd5` | `b698f948` | `2a1b7c8e` | `cd6179cd` | `either_engine` |
+| Its registry of four anchors | `cf965f98` | `54ba36e5` | `0451f8f7` | `7864cd74` | `either_engine` |
+| The least copy, and the genesis at it | 6 KAS (5.87), 433,291 grams | unchanged | unchanged | unchanged | `either_engine` |
+| A library written before: first 93 and all 119 | `aa78c644`, `c55ca735` | `4d5bcd8d`, `6b78a89a` | `78651a13`, `c5408b98` | `0030c944`, `c4c21f20` | `either_engine` |
+| Its genesis and registry (11,402 bytes, 465,419 grams throughout) | `867617df`, `818240e9` | `5a810075`, `9e17c1e8` | `3fe99125`, `d63f66ea` | `3f0c4a66`, `3c9d3383` | `either_engine` |
+
+The script rows below are STEP-LEGS's alone and stand merged: BAND touched none of these five scripts.
+
+| Script | Was | Now | Where |
 |---|---|---|---|
-| The 183 manifest (`KpfBiAnswerClose`) | `a8894726` | `036eb3ac` | `either_engine` |
-| The 249 manifest (the four scripts of the 249 form) | `e7759c1b` | `663b7f50` | `either_engine` |
-| The default manifest | `6ce4a658` | unchanged | `either_engine` |
-| The live library, first 28 (`KpfBiAnswerClose` among them) | `d9d52880` | `f8a5bb9f` | `either_engine` |
-| The live library, all 56 | `dc8063d7` | `ee5e8bbb` | `either_engine` |
-| Its genesis at 11 KAS a copy (66 outputs, 5,921 bytes, 236,342 grams: no name more) | `a83c2fd5` | `b698f948` | `either_engine` |
-| Its registry of four anchors | `cf965f98` | `54ba36e5` | `either_engine` |
-| The least copy, and the genesis at it | 6 KAS (5.87), 433,291 grams | unchanged | `either_engine` |
-| A library written before: first 93 and all 119 | `aa78c644`, `c55ca735` | `4d5bcd8d`, `6b78a89a` | `either_engine` |
-| Its genesis and registry (11,402 bytes, 465,419 grams throughout) | `867617df`, `818240e9` | `5a810075`, `9e17c1e8` | `either_engine` |
 | `KpfBiStateLegsBehind` | 4,421 bytes, 119 deep | 4,577, 126 | `either_engine`, `legs_w3`, `steplegs_w3` |
 | `KpfBiAnswerCloseLegsBehind` | 3,539 | 5,204, 129 (121 on `steplegs_w3`'s sizes paths) | `either_engine`, `steplegs_w3` |
 | `KpfBiAnswerClose` | 3,901, 124; 22 arguments | 4,077, 122; 23 (`mk`) | `auditSTEP_step`, `bilateral_legs`, `bilateral_step2`, `bilateral_fee`, `steplegs_w3` |
@@ -2586,6 +2591,31 @@ Run each alone as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test
 `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test steplegs_cli`.
 
 The totals of the full default runs, on the tree merged with build BAND, are in "The merge" below.
+
+### The merge
+
+`push/clean` at `8e2c78d` (build BAND, the price band, merged with LEGS and live run 37) is merged into build STEP-LEGS.
+The two touch no script in common: BAND changed `KpfPriceWrite`, `KpfPriceNote`, `KpfPriceCite` and the answers of a
+price; STEP-LEGS the two close answers, `KpfBiStateLegsBehind` and the two merges of the 249 form. The conflicts, each
+resolved keeping both sides:
+
+- the crates' lists of test binaries (`steplegs_w3` and `auditIR1311_price_band`, `steplegs_cli` and
+  `auditIR1311_band_cli`);
+- `contracts/README.md`'s rows (BAND's price answers, STEP-LEGS's close answers, state and merges);
+- the size pins of `bilateral_fee`, `bilateral_legs` and `bilateral_step2` (`KpfBiAnswerPrice` 1,764,
+  `KpfBiAnswerClose` 4,077 and its 23 arguments);
+- `either_engine`'s sizes and the notes of its pins.
+
+The artifacts were written again from the merged compile (`kpf-artifacts check`: "pinned artifacts match a fresh
+compile"), and every pin was taken from it (the table above), none by hand. The merged compile found one fault of
+STEP-LEGS's own tool, not of the merge: the 249 help of `position merge` held two quotes that ended its string. It is
+fixed in the merge commit.
+
+After the merge, `kpf-protocol` ran whole: 882 passed, 0 failed, over 97 binaries. `kpf-cli` ran whole: 276 passed, 0 failed. Three CLI tests had to change, each for this build's rules, not for a fault:
+
+- `either_cli`'s `several_legs_merged_netted_and_closed`: gap C refuses to merge two legs of one market and one direction, so the third position stays apart and open, and A's reserve backs it alone;
+- `either_cli`'s `legs_of_two_markets_from_files`: its third position is now of the first market, so the refusal it tests is still the one of `--market`;
+- `either_watch_cli`'s `the_loop_liquidates_at_a_price_a_market`: the loop now steps several legs by default, so the test reads the step ("a step of several legs", "cut by").
 
 ### Decisions for the founder (each with a recommendation)
 

@@ -642,7 +642,8 @@ fn a_hand_over_read_and_a_note_that_waits() {
 /// several markets"): A long 10 at 10 in the first market and 5 at 20 in the second behind its reserve, B short in the
 /// position with 20 KAS in each, merged into one position of 40 KAS. With a reading of the first market alone A's loop
 /// states nothing (no price of the second at that grid time); with 13 KAS in the first and 20 in the second, B's margin
-/// and its whole gain (30 KAS lost) stand below its maintenance, and A's loop states B's liquidation at both prices.
+/// and its whole gain (30 KAS lost) stand below its maintenance, and A's loop states B's liquidation at both prices: a
+/// step, the least cut that restores B (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS").
 #[test]
 fn the_loop_liquidates_at_a_price_a_market() {
     let mut h = H::new("liq2");
@@ -688,7 +689,8 @@ fn the_loop_liquidates_at_a_price_a_market() {
     let st = files(&format!("{w}/dry-run"), "either-statement");
     assert_eq!(st.len(), 1, "the liquidation stated: {out}");
     // (E5, review IR4-3: each reading moved 12 basis points against the liquidator, A, long in both: 13 and 20 less 0.12 %.)
-    assert!(out.contains("the end at 12.9844 KAS, 19.976 KAS"), "stated at each market's price, shaded: {out}");
+    // (STEP-LEGS: a step by default, the least cut of one leg that restores B, at the shaded price of its market.)
+    assert!(out.contains("a step of several legs") && out.contains("cut by") && out.contains("at 12.9844 KAS"), "stated at each market's price, shaded: {out}");
 }
 
 /// The loop liquidates on this form (kind 3) as on a bilateral position: A long 10 at 10 behind its reserve, B short in
