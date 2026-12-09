@@ -284,5 +284,9 @@ name = "parts_behind_cli"
 path = "tests/parts_behind_cli.rs"
 
 [[test]]
+name = "step_cli"
+path = "tests/step_cli.rs"
+
+[[test]]
 name = "legs_behind_cli"
 path = "tests/legs_behind_cli.rs"

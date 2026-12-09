@@ -2,63 +2,30 @@ pragma silverscript ^0.1.0;
 
 // KpfBiApplyWithdrawLegsBehind applies a mark (kind 2) that stood on a position
 // of 249 bytes of two to four legs, one side behind its reserve and the other
-// in the position (cells a and b), with that reserve in one transaction, or
-// gives the position back. It is KpfBiApplyWithdrawBehind of such a position,
-// whose fixed part closes its terms, the root of its legs and a mark, its legs
-// one a market, each in its own row of the reserve. Applied, every leg is
-// entered again at its row's price, in the position and in its row together.
-// The reserve's held and basis move by its side's gain over the legs, each
-// row's entries by its leg's, its floors to the legs' new entries. A leg with a
-// holding fee also pays its fee to the mark's time: the reserve's held alone
-// moves by it, its basis and its floors keep the fee's bound, and the leg's
-// clock moves by the whole ticks counted. A reserve that pays does so only
-// where it is not called and, after it, holds its floors and free the same
-// relative move for every row it keeps with none of the legs, of either side,
-// and for the rest of each leg's own row on that leg's side: its loss over the
-// legs against their notional at their entries; where its whole loss passes
-// the legs' floor, that loss less the lesser of the fees' bound and the
-// floor's part of the entries, where that is the larger. Otherwise the
-// position is given back with the stater's time at the first time it could
-// surely have been applied, made odd, where the statement wrote the stater's
-// time (none for a stranger's), and the reserve as it was. One grid step after
-// it could first be applied, anyone gives it back, paid from the stater's
-// bond. A part (a mark that cuts leg k by u units, the cut written in row k's
-// second chain: docs/DESIGN-LAYOUT-W3.md, 3.1) takes the piece out of leg k's
-// row as a payer takes a leg out at the new entry, its floor among it; where
-// its side said is behind, the side in the position is paid what the
-// statement's second entry says, its margin on the cut units. A part through
-// a ticket of the side behind pays the ticket's fee, the amount, out of the
-// reserve (docs/DESIGN-LAYOUT-W3.md, 4.1). A step (kind 3 with a cut, flag 3)
-// is taken as a mark; a whole liquidation (flag 0) never. Both sides behind
-// (cell c) of several legs is not built: the tool keeps one market a position
-// there (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS").
+// in the position, with that reserve in one transaction, or gives the
+// position back. It is KpfBiApplyWithdrawBehind of such a position. Each leg
+// is held to its own row of the reserve, its market's. The move, the piece of
+// a part, the ticket's fee and the test of the rows are in docs/spec/forms.md,
+// "A mark of several legs behind a reserve".
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, legs, mask, moving, kind, t0, said, outs,
 //         bond, stater, maxDelay, held, rterms, rows, gbook, rmoving, r)
 //       Anyone, and nobody signs. `who` names the statement and the reserve.
-//       `kind` is the statement's, 2 or 3, its first entry flag 3. `terms`,
-//       `legs` and `moving` are the position as the statement binds it, its
-//       legs one after the other, each of 111 bytes, or of 129 with its
-//       holding fee and its clock where bit i of `mask` is set; the reserve is
-//       shown by its terms, rows, ledger and moving part, and `r` names each
-//       leg's row, two bits a leg, the first leg's lowest. Applied, or given
-//       back where the reserve does not pay or the last row does not say the
-//       legs' move.
+//       `kind` is 2 or 3, the first entry flag 3. `legs` are the position's
+//       legs one after the other, of 129 bytes where bit i of `mask` is set.
+//       `r` names each leg's row, two bits a leg, the first leg's lowest.
 //   back(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
 //        stater, maxDelay, held, ender)
-//       Anyone, and nobody signs, one grid step after the statement could
-//       first be applied: the position given back, `ender` paid ENDER_PAY of
-//       the bond. No reserve is shown.
+//       Anyone, one grid step after the statement could first be applied:
+//       the position given back, `ender` paid ENDER_PAY of the bond.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// State: a statement of kind 2 or 3 (KpfBiStateLegsBehind), whose first
-// output is flag 3, and of a part of a side behind a payment after it where it
-// has one.
-// Reads: a reserve of a bilateral registry. Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-LAYOUT-W3.md, 3.3, 3.4 and "As built, build LEGS"; of a
-// mark of one leg, docs/DESIGN-MARK-LIVE.md, 3.5, 3.6 and 3.8.
+// State: a statement of kind 2 or 3 (KpfBiStateLegsBehind) whose first
+// output is flag 3. Reads: a reserve of a bilateral registry.
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-LAYOUT-W3.md, 3.3, 3.4 and "As built, build LEGS".
 contract KpfBiApplyWithdrawLegsBehind(int init_version) {
     int version = init_version;
 
@@ -123,7 +90,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
 
     // The statement. The object at input j holds the mark the arguments name,
     // of the position `position`, and it stood: it landed at its time t0 or
-    // later, within the max delay, and a dispute period has passed since,
+    // later, within the max delay, and a dispute period has passed after it,
     // read from the lock time, unless it stands again late (KpfStmtApply's
     // tests). What it returns is the first time it could be applied. It is of
     // kind 2, or of kind 3 (a step, docs/DESIGN-LAYOUT-W3.md, 2.3), and its
@@ -446,9 +413,8 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         // sompi more: x x G / wet, G the reserve's loss by the prices, rounded
         // down (above 3,000,000,000 both counted in a larger unit); beyond the
         // legs' floor its whole loss less the lesser of the fees' bound and
-        // the floor's part of the entries, where that is the larger (review
-        // IR15-1). The reserve holds that free after the mark, or it pays
-        // nothing.
+        // the floor's part of the entries, where that is the larger. The
+        // reserve holds that free after the mark, or it pays nothing.
         if (whole == 1 && gq < 0) {
             int m = wet + 1;
             if (x > m) { m = x; }
@@ -521,7 +487,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         require(who.slice(16, 24) == who.slice(0, 8));
         byte[] rs = slotOf(j, slotLen);
 
-        // The statement, stood, and one grid step since it could first be
+        // The statement, stood, and one grid step after it could first be
         // applied: its prices are the time t0's, and nobody holds it open
         // beyond that.
         byte[] mv = byte[](moving);

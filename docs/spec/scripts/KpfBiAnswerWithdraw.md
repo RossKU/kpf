@@ -86,3 +86,11 @@ the last entry, where it is 0.1 KAS or more and the position keeps a note's leas
 cut's block from the margins after the row's gain, the position's least taken against the pot less the amount.
 
 **Sizes.** 3,094 bytes compiled (2,894 before). The most stack a run asked: 122 (121 before) of 244.
+
+**A step (docs/DESIGN-LAYOUT-W3.md, 2).** Told `kind` 3, the answer takes only a liquidation that names no leg and
+cuts one. It is right where the stater is the other side's key, the side is below its line on the whole (as
+`KpfBiAnswerClose` counts it), u is the least that leaves the side at its maintenance and tolerance of what stays after
+the fee and u - 1 is not (two floors and two fees), the amount is the fee (the liquidation rate of the piece, FEE_MIN
+0.0196 KAS at the least, the whole's fee at the most), and `outs` is the position after (the stater's time t0 + 701)
+with one entry of the fee and the stater's margin on the cut, or none below 0.1 KAS (the fee then in its margin). The
+stater's own line is not asked.

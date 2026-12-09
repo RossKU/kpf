@@ -41,11 +41,16 @@ one such end a block (review U4).
 one leg and 0, every leg, where it has several (no leg leaves alone in this step). The fee's base is the greater of
 the two sides' worth in the last row (it read the first row: the same of one leg).
 
-**The fee of the largest leg (3.5 b; R6 by the fee, not by its letter).** A leg's worth is what its row added to
-either side's worth, the greater of the two; `wl` the largest, over the first six rows. Where the side's due less
-the liquidation rate of `wl` (at most its margin) stands at or above the maintenance less the tolerance of its
-summed worth less `wl`, with what it keeps whole, the fee is that one; else the liquidation rate of the whole. Of one
-leg the two are the same. The loser's other legs close at the liquidator's prices within the tolerance: said as it is.
+**The whole refused where a step restores (docs/DESIGN-LAYOUT-W3.md, 2.1; R6 by its letter).** A leg's worth is what
+its row added to either side's worth, the greater of the two; `wl` the largest, over the first six rows, and `kl` the
+first row that adds it. The answer of a liquidation is shown that leg and the chain before it (`lk`), opened against
+row `kl`'s chain. Where the whole's fee is above FEE_MIN (0.0196 KAS) and a step of n - 1 of the leg's n units at its
+row's price would leave the side at its maintenance and tolerance of what stays after that step's fee, the whole is
+wrong: the stater steps. The fee of a whole that stands is the liquidation rate of the summed worth, the side's due at
+the most (R6's fee of the largest leg is retired).
+
+**No step.** A liquidation that names no leg and says a cut is a step, which `KpfBiAnswerWithdraw` answers: this
+script answers it neither way. A close that says a cut is wrong, so that its point 0 is answered.
 
 3,298 bytes compiled (2,412 before; the loop of six over the rows is about 730 of them). The most stack a run asked:
 122 of 244.

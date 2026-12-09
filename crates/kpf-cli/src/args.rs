@@ -35,7 +35,7 @@ pub fn is_switch(name: &str) -> bool {
 const EITHER_SWITCHES: &[&str] = &["takes-behind", "coins-only", "shade", "replace", "end", "give-back"];
 
 /// The switches of the bilateral form's commands.
-const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest", "anyone", "ask-counterparty", "cancel", "execute", "no-copies"];
+const BILATERAL_SWITCHES: &[&str] = &["past-expiry", "force", "both", "alone", "withdraw-surplus", "market-only", "apart", "reoffer", "no-wait", "rest", "anyone", "ask-counterparty", "cancel", "execute", "no-copies", "whole"];
 
 /// Switches of one command alone, where the same name takes a value in others (`book --now DAA`): `position exit --now`
 /// (docs/DESIGN-EXIT-ONE.md 2.8: the user's own close, the default way out).

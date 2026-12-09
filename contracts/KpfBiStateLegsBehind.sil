@@ -1,26 +1,14 @@
 pragma silverscript ^0.1.0;
 
 // KpfBiStateLegsBehind states a change of a position of 249 bytes of several
-// legs, a side or both behind a reserve, with a bond: a mark (kind 2, a
-// withdrawal of the whole, of one side behind and the other in the position),
-// a liquidation (kind 3) or a close (kind 4). It is KpfBiStateBehind of such a
+// legs, a side or both behind a reserve, with a bond: a mark (kind 2), a
+// liquidation (kind 3) or a close (kind 4). It is KpfBiStateBehind of such a
 // position, whose fixed part closes its terms, the root of its legs and a
 // mark. An end writes one ledger note, its first output, to the reserve of a
-// side behind. The note is rebuilt here from the position: its reserve, its
-// leg, the side, who it pays and to which key. The stater says only which
-// side's note it is and what it asks. A second output pays the side in the
-// position. The amounts are answered at a dispute
-// (KpfBiAnswerCloseLegsBehind). A mark writes no note: its first output is the
-// position as it goes on, flag 3, computed here from the last row, which only
-// KpfBiApplyWithdrawLegsBehind applies, with the reserve, in one transaction
-// (of a part by the side behind, a payment to the side in the position after
-// it). Its end is answered by KpfBiAnswerWithdrawBehind. A mark may cut leg k
-// by u units: a part (docs/DESIGN-LAYOUT-W3.md, 3.1 and 3.3), the cut written
-// in row k's second chain, the counter margins scaled by the notional that
-// stays, a piece of at least the least a mark settles; where the side said is
-// behind, the side in the position is paid its margin on the cut units at the
-// apply. A mark of several legs with both sides behind is not built
-// (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS").
+// side behind, rebuilt here from the position. A mark is of one side behind
+// and the other in the position. Its first output is the position as it goes
+// on, flag 3, which KpfBiApplyWithdrawLegsBehind applies. A part cuts leg k.
+// KpfBiAnswerCloseLegsBehind answers an end, KpfBiAnswerWithdrawBehind a mark.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
@@ -28,9 +16,7 @@ pragma silverscript ^0.1.0;
 //       The stater signs (s). Of kinds 2 and 4 it is the key of the side
 //       said, or any key's through the side's exit note at the third place of
 //       `who` (shown by `xn`, as KpfBiStateBehind reads it, at row k's
-//       price: a close past a level that keeps nothing or at or after the
-//       note's time, a part of leg k past a level that keeps units, its amount
-//       the fee: docs/DESIGN-LAYOUT-W3.md, 4, and docs/DESIGN-EXIT-ONE.md,
+//       price; docs/DESIGN-LAYOUT-W3.md, 4, and docs/DESIGN-EXIT-ONE.md,
 //       2.3; the note written again under the id as it was, after a reserve
 //       shown). Of kind 4 it is also anyone's where that side is behind a
 //       called reserve, shown by
@@ -42,9 +28,7 @@ pragma silverscript ^0.1.0;
 //       than the position holds (review IR5-3). t0 is a multiple of 100 DAA. `ns` is the side whose
 //       note the end writes, and `asked` what the note asks of its reserve.
 //       Of a mark, `ns` is the side behind and `asked` the gain of the side
-//       in the position where that side won, nothing otherwise. A part is a
-//       mark whose `said` says the cut u at 108..116, its leg's scale at
-//       91..99 and the leg k at 100..108.
+//       in the position where it won, nothing otherwise.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -78,7 +62,7 @@ contract KpfBiStateLegsBehind(int init_version) {
     int constant PAY_MIN = 10000000;
     // The least bond.
     int constant NOTE_MIN = 20000000;
-    // The least a part's piece is worth (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
+    // The least a part's piece is worth.
     int constant SETTLE_LEAST = 20000000;
     // The price grid. Members sign the price of every time that is a multiple
     // of it, so a price stated at such a time can be cited.
@@ -380,10 +364,11 @@ contract KpfBiStateLegsBehind(int init_version) {
             // position pays it. Only KpfBiApplyWithdrawLegsBehind takes the
             // flag, with the reserve.
             //
-            // A part (docs/DESIGN-LAYOUT-W3.md, 3.1). Where B's units of `said`
-            // (108..116) are u, not nothing, the mark cuts leg k (100..108, 1 to
-            // n) by u units, whose scale it says at 91..99: row k's answer
-            // holds both to the leg and writes the cut in its second chain.
+            // A part (docs/DESIGN-LAYOUT-W3.md, 3.1). Where B's units of
+            // `said` (108..116) are u, not nothing, the mark cuts leg k
+            // (100..108, 1 to n) by u units, whose scale it says at 91..99.
+            // Row k's answer holds both to the leg and writes the cut in its
+            // second chain.
             // Each counter margin is scaled to (N - w) / N rounded up, N the
             // last row's notional and w the piece, u at row k's price (above
             // 2^31 sompi, N and N - w first divided by k, N down and N - w up,

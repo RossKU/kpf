@@ -55,12 +55,12 @@ const DAY: i64 = 1_000 * FEE_TICK;
 const BUDGET: usize = 230;
 /// The four scripts' bytes after the corrections of review IR19, and the deepest stack each asked over this file's runs
 /// (P2's: 3,994, 3,139, 6,115 and 2,672 bytes; 118, 113, 185 and 153 items).
-const STATE_LEN: usize = 4_375;
-const ANSWER_LEN: usize = 3_227;
+const STATE_LEN: usize = 4_531;
+const ANSWER_LEN: usize = 4_322;
 const APPLY_LEN: usize = 6_678;
 const SETTLE_LEN: usize = 2_747;
-const STATE_STACK: usize = 116;
-const ANSWER_STACK: usize = 118;
+const STATE_STACK: usize = 123;
+const ANSWER_STACK: usize = 120;
 const APPLY_STACK: usize = 193;
 const SETTLE_STACK: usize = 155;
 /// `KpfResWithdrawBilateral`'s deepest stack where no row keeps a unit (review IR19-4).

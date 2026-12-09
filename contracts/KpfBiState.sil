@@ -6,7 +6,9 @@ pragma silverscript ^0.1.0;
 // its end computes from its last row, so that a withdrawal nobody disputes
 // writes no other state. A withdrawal may cut one leg k by u of its units: a
 // part (docs/DESIGN-LAYOUT-W3.md, 3.1), the cut written in row k's second
-// chain, the counter margins scaled by the notional that stays. Nothing else
+// chain, the counter margins scaled by the notional that stays. A liquidation
+// that names no leg and cuts one is a step (docs/DESIGN-LAYOUT-W3.md, 2): its
+// outputs are held as a part's, the fee its amount. Nothing else
 // stated is computed here. A key's own time is written into the position the
 // statement binds, so it stays whatever becomes of the statement. A point of
 // it is disputed (KpfStmtDisputePoint) and answered, it is applied
@@ -365,7 +367,18 @@ contract KpfBiState(int init_version) {
         // key, the last entry, where it is a payment and the position keeps a
         // note's least, else it stays. The amount may be
         // nothing, the position then the one entry.
-        if (kind == 2) {
+        //
+        // A step (docs/DESIGN-LAYOUT-W3.md, 2): a liquidation that names no leg
+        // and cuts leg k by u. Its outputs are a part's, the amount (the fee)
+        // out of the side's margin, but for two things. The fee and the
+        // stater's margin on the cut, f, are one entry to the stater, where
+        // together a payment; else no entry is written, the fee goes into the
+        // stater's margin and f stays. The position after has the stater's
+        // time at t0, the max delay, a dispute period and one, made odd.
+        int u = iAt(said, 108);
+        int step = 0;
+        if (kind == 3 && iAt(said, 16) == 0 && u != 0) { step = 1; }
+        if (kind == 2 || step == 1) {
             require(said.length >= 228);
             require(int(byte[8](said.slice(16, 24))) == 0);
             byte[] row = said.slice(said.length - 112, said.length);
@@ -380,10 +393,10 @@ contract KpfBiState(int init_version) {
             require(am >= 0);
             require(bm >= 0);
             // The amount is a payment, the second entry (each entry pays at
-            // least PAY_MIN), or of a part nothing, and no entry is written.
-            int u = iAt(said, 108);
+            // least PAY_MIN), or of a part nothing, and no entry is written;
+            // a step's is in the last entry.
             int pl = 41;
-            if (amount == 0) {
+            if (amount == 0 || step == 1) {
                 require(u != 0);
                 pl = 0;
             }
@@ -398,8 +411,8 @@ contract KpfBiState(int init_version) {
                 int x = iAt(said, 4 + 112 * kc);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(row, 16);
-                require(w * BPS >= n * iAt(form, G_AT));
-                require(w >= SETTLE_LEAST);
+                require(w * BPS >= n * iAt(form, G_AT) || step == 1);
+                require(w >= SETTLE_LEAST || step == 1);
                 // Above 2^31 sompi, N and N - w are first divided by k, N
                 // down and N - w up (no more than N), so that a margin scaled
                 // is never below (N - w) / N of it, nor above it.
@@ -412,9 +425,15 @@ contract KpfBiState(int init_version) {
                 int mo = bm * (2 - side) + am * (side - 1);
                 f = mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk;
                 if (f > am + bm - NOTE_MIN) { f = am + bm - NOTE_MIN; }
-                if (f < PAY_MIN) { f = 0; }
+                if (f + step * amount < PAY_MIN) { f = 0 - step * amount; }
             }
-            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + bound.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + bound.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + bound.slice(138, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(35 - keyAt, 67 - keyAt) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
+            byte[] aft = bound;
+            if (step == 1) {
+                int t7 = t0 + maxDelay + disputePeriod + 1;
+                aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 183);
+            }
+            int fp = f + step * amount;
+            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + aft.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](fp as byte[8])).slice(0, 41 * ((fp + fp) / (fp + 1))));
         } else {
             require(outs.slice(0, 1) == byte[](0x01));
         }

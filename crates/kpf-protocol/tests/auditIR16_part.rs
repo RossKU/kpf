@@ -307,8 +307,10 @@ fn ir16_1_in(w: &W) {
     let held = pos.value as i64;
     let last = *pos.s.trace_at(&[p], T0).last().unwrap();
     assert_eq!(pos.s.line_at(SIDE_A, &last), (KAS / 2, 407_250_000), "A's due and its line at 9.05");
-    let (_, _, el) = pos.s.liq(SIDE_A, &[p], T0, held).expect("B's liquidation of A at 9.05");
-    assert_eq!((el.pay_a, el.fee), (0, 45_250_000), "liquidated, A is paid nothing; the fee 0.5 % of 90.5 KAS, to B");
+    // (Since build STEP B steps A at 9.05, the least cut that restores it: 9.895 of 10 units, docs/DESIGN-LAYOUT-W3.md
+    // 2.1. The whole is refused there.)
+    let (sl, tl, el) = pos.s.liq_or_step(SIDE_A, &[p], T0, held).expect("B's liquidation of A at 9.05").expect("below its line");
+    assert!(el.is_none() && is_step(sl.kind, &tl), "B steps A at 9.05");
     // The part of 9 units, nothing out: refused by the model, WRONG at the engine.
     let e = pos.s.take_cut(SIDE_A, 0, 1, u, &[p], T0, held).expect_err("a part of a side below its line");
     assert!(e.to_string().contains("below its maintenance less the tolerance") && e.to_string().contains("IR16-1"), "{e}");
@@ -419,8 +421,8 @@ fn ir16_2_in(w: &W) {
 /// IR16-3 (the page corrected). Section 3.4's book on the 183 form: A states the highest price at which B is not below
 /// its line on the whole leg (10.52631578), cuts, takes out all above its floor on what stays; undisputed, B liquidates
 /// what stays at the truth, 10 (A closes it where B may not). Each row stated, applied and ended at the engine, what A is
-/// paid read from the transactions: 5, 2 and 1 units and one base unit left net 2.36842096, 4.10526306, 4.68421043 and
-/// 5.26315779 KAS, the last the gain at B's line less a sompi (break-even 0.725), still below a lied close's 10 KAS
+/// paid read from the transactions: 5, 2 and 1 units and one base unit left net 2.3828947, 4.11105256, 4.68710518 and
+/// 5.26315779 KAS (since build STEP B steps what stays, A keeping its due less the step's fee), the last the gain at B's line less a sompi (break-even 0.725), still below a lied close's 10 KAS
 /// (0.833).
 ///
 /// B is paid its margin on the cut units at each part (review IR19-2), read from the part's apply: of its 4.7368422 KAS
@@ -468,27 +470,41 @@ fn ir16_3_the_lied_part_table_at_the_engine_to_one_base_unit() {
         }
         to_b.push(f);
         let cut = find(&w, &sa, &after.hash(), after.clone(), 7_200);
-        // B liquidates what stays at 10, at its next time; where it may not, A closes it there.
+        // B liquidates what stays at 10, at its next time; where it may not, A closes it there. (Since build STEP B's
+        // liquidation is a step where a cut restores A, docs/DESIGN-LAYOUT-W3.md 2: A then keeps its due less the step's
+        // fee in the position, where the whole paid it nothing below 0.1 KAS. What A keeps is counted as what it gets.)
         let t1 = next_of(&after, SIDE_B, T0 + 700);
         let fb = coin(&w.b, k + 2);
-        let (b, s2, end) = match tb::bilateral_liquidate(&w.lib, &cut, &w.script("KpfBiState"), SIDE_A, &[P10], t1, w.payer(&w.b, &fb)) {
-            Ok((b, s, _, e)) => (b, s, e),
-            Err(_) => {
+        let (b, s2, kept) = match tb::bilateral_liq_or_step(&w.lib, &cut, &w.script("KpfBiState"), SIDE_A, &[P10], t1, w.payer(&w.b, &fb)) {
+            Ok(Some((b, s, tk2, e))) => (b, s, match e { Some(e) => Err(e.pay_a), None => Ok(cut.s.bound(KIND_POSITION_LIQUIDATE, SIDE_A, t1).step_after(&tk2, t1).expect("the step's position after").a_margin) }),
+            _ => {
                 let t1 = next_of(&after, SIDE_A, t1);
                 let fa = coin(&w.a, k + 3);
                 let (b, s, _, e) = tb::bilateral_close(&w.lib, &cut, &w.script("KpfBiState"), SIDE_A, &[P10], t1, w.payer(&w.a, &fa)).expect("A's close of what stays");
-                (b, s, e)
+                (b, s, Err(e.pay_a))
             }
         };
-        let sg2 = ok(&w, "what stays ended at 10", &b);
+        let sg2 = ok(&w, "what stays stepped or ended at 10", &b);
         let sa2 = apply(&w, &nth(&sg2, 0, s2.clone(), (s2.t0 + 10) as u64), k + 4);
-        let back = paid_to(&sa2, &xk(&w.a)) - if s2.stater_key == xk(&w.a) { s2.bond } else { 0 };
-        assert_eq!(back, end.pay_a);
+        let paid = paid_to(&sa2, &xk(&w.a)) - if s2.stater_key == xk(&w.a) { s2.bond } else { 0 };
+        let back = match kept {
+            Err(pay_a) => {
+                assert_eq!(paid, pay_a);
+                paid
+            }
+            Ok(margin) => {
+                assert_eq!(paid, 0, "a step pays A nothing: it keeps its due less the fee in the position");
+                margin
+            }
+        };
         let net = out + back - 10 * KAS;
         println!("IR16-3: {left} base unit(s) left: A takes out {out}, back {back}; nets {net} sompi; break-even {:.3}; B paid {f} at the part", net as f64 / (net + bond) as f64);
         nets.push(net);
     }
-    assert_eq!(nets, vec![236_842_096, 410_526_306, 468_421_043, 526_315_779], "5, 2, 1 units and one base unit left: as before review IR19-2");
+    // (Build STEP, docs/DESIGN-LAYOUT-W3.md 2: B steps what stays at the truth where a cut restores A, and A keeps its due
+    // less the step's fee, 0.01447374, 0.0057895 and 0.00289475 KAS, where the whole paid it nothing below 0.1 KAS; they
+    // were 236,842,096, 410,526,306 and 468,421,043. One base unit left has no step.)
+    assert_eq!(nets, vec![238_289_470, 411_105_256, 468_710_518, 526_315_779], "5, 2, 1 units and one base unit left");
     // B's 473,684,220 sompi less its share of what stays, by the notional since the statement layout
     // (docs/DESIGN-LAYOUT-W3.md, 3.1): ceil(m (N - w) / N), N and w each rounded down at the lied price, above 2^31 sompi
     // N and N - w divided by k first; the last capped at the pot less a note's least, 1 + 473,684,220 - 20,000,000. By
@@ -582,15 +598,16 @@ fn ir16_sizes_and_stacks() {
     }
 }
 
-/// `KpfBiState`'s bytes with the part's payment to the other side and its least (review IR19-2, IR19-3): 3,147 before.
-const AFTER_STATE: usize = 3_698;
+/// `KpfBiState`'s bytes with the part's payment to the other side and its least (review IR19-2, IR19-3): 3,147 before;
+/// 3,698 before build STEP (docs/DESIGN-LAYOUT-W3.md, 2).
+const AFTER_STATE: usize = 3_858;
 /// `KpfBiAnswerWithdraw`'s bytes with the stater's line (review IR16-1; 2,820 before it, 2,894 after) and the part's
-/// payment and least (review IR19-2, IR19-3).
-const AFTER_ANSWER: usize = 2_861;
+/// payment and least (review IR19-2, IR19-3); 2,861 before build STEP.
+const AFTER_ANSWER: usize = 3_858;
 /// The deepest stacks of `ir16_sizes_and_stacks`'s paths (122 and 121 before the part's payment and least, review IR19-2
-/// and IR19-3; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md).
-const STACK_STATE: usize = 127;
-const STACK_ANSWER: usize = 121;
+/// and IR19-3; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md; 127 and 121 before build STEP).
+const STACK_STATE: usize = 131;
+const STACK_ANSWER: usize = 125;
 
 // ---------------------------------------------------------------- checked
 

@@ -283,7 +283,7 @@ fn pointed_raw(w: &W, st: &Statement, point: i64, n: u32) -> OLive<Pointed> {
 fn end_runs(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> bool {
     let q = pointed_raw(w, st, 0, n);
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let name = if st.kind == KIND_POSITION_WITHDRAW || is_step(st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
     let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
     accepted(&b, &w.keys)
 }
@@ -589,10 +589,11 @@ fn t29_liquidation_by_the_other_side() {
     let pos = w.base();
     let x = &pos.s;
     let held = pos.value as i64;
-    let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("a step on A");
+    // (A step of the leg, docs/DESIGN-LAYOUT-W3.md 2: a liquidation that cuts the leg where a cut restores A.)
+    let (sst, stk, _) = x.liq_or_step(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("a step on A").expect("below its line");
     assert!(states(&w, &pos, &sst, &stk.said()));
     assert!(!states(&w, &pos, &Statement { stater_key: x.a_key, position: Bilateral { a_cooldown: T0 + 401, ..x.clone() }.hash(), ..sst }, &stk.said()), "A steps itself");
-    let (bs, bk, _) = x.liq(SIDE_B, &at(P10 * 118 / 100), T0, held).expect("a step on B by A");
+    let (bs, bk, _) = x.liq_or_step(SIDE_B, &at(P10 * 118 / 100), T0, held).expect("a step on B by A").expect("below its line");
     assert_eq!(bs.stater_key, x.a_key);
     assert!(states(&w, &pos, &bs, &bk.said()), "A steps B");
     assert!(!states(&w, &pos, &Statement { stater_key: x.b_key, position: Bilateral { b_cooldown: T0 + 401, ..x.clone() }.hash(), ..bs }, &bk.said()), "B steps itself");
@@ -830,7 +831,7 @@ fn t29_2_hand_overs_in_a_row() {
     early.entries[2] = UtxoEntry::new(early.entries[2].amount, early.entries[2].script_public_key.clone(), 7_099, false, None);
     refused_at("a third hand-over a DAA before the time the second wrote", &early, &w.keys, 1);
     // B liquidates the side at once: B's time is B's, and no hand-over of A's moves it.
-    let (sst, stk, _) = n2.liq(SIDE_A, &at(P10 * 82 / 100), 7_000, a2.value as i64).expect("B steps A");
+    let (sst, stk, _) = n2.liq_or_step(SIDE_A, &at(P10 * 82 / 100), 7_000, a2.value as i64).expect("B steps A").expect("below its line");
     assert!(states(&w, &a2, &sst, &stk.said()), "the stayer's step, at once");
     // A side that stated waits for its own time: A's take applied wrote T0 + 401 (odd since several legs).
     let taken = at_daa(&w, &Bilateral { a_cooldown: T0 + 401, ..x.clone() }, x.pot(), 6_000, 705);

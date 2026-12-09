@@ -253,8 +253,9 @@ fn three_kinds(pos: &OLive<Bilateral>) -> Vec<(&'static str, Statement, PosWithd
     let x = &pos.s;
     let held = pos.value as i64;
     let (s2, t2) = x.take(SIDE_A, 10 * KAS, &at(P10 * 11 / 10), T0, held).expect("A's withdrawal");
-    // (At 8.2 KAS A has 2 KAS left of 82 KAS of worth: below its maintenance less the tolerance. B states it.)
-    let (s3, t3, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("B's liquidation of A");
+    // (At 8.2 KAS A has 2 KAS left of 82 KAS of worth: below its maintenance less the tolerance. B states it: since build
+    // STEP a step, the least cut of the leg that restores A, docs/DESIGN-LAYOUT-W3.md 2.)
+    let (s3, t3, _) = x.liq_or_step(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("B's liquidation of A").expect("below its line");
     let (s4, t4, _) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, held).expect("A's close");
     vec![("a withdrawal (kind 2)", s2, t2), ("a liquidation (kind 3)", s3, t3), ("a close (kind 4)", s4, t4)]
 }
@@ -413,7 +414,7 @@ fn pp5_a_griefer_holds_a_right_liquidation_no_longer_where_members_answer() {
     let pos = w.base();
     let x = &pos.s;
     let low = P10 * 82 / 100;
-    let (st, tk, _) = x.liq(SIDE_A, &at(low), T0, pos.value as i64).expect("B's right liquidation of A");
+    let (st, tk, _) = x.liq_or_step(SIDE_A, &at(low), T0, pos.value as i64).expect("B's right liquidation of A, a step").expect("below its line");
     assert_eq!(st.stater_key, xk(&w.b));
     let s = w.stated(&pos, &st, &tk.said());
     let q = w.pointed(&s, 2);

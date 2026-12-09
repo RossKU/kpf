@@ -426,9 +426,13 @@ fn a_sides_own_close_a_liquidation_and_a_mark_dated_ahead_are_refused_on_the_249
         let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, ends(KIND_POSITION_CLOSE, side, P10, *t))).collect();
         holds(what, "KpfBiStateBehind", T0, &now, &ahead, &w.keys);
     }
-    // B liquidates A at 8.3.
-    let now = ends(KIND_POSITION_LIQUIDATE, SIDE_A, P8_3, T0);
-    let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, ends(KIND_POSITION_LIQUIDATE, SIDE_A, P8_3, *t))).collect();
+    // B liquidates A at 8.3: since build STEP a step, the least cut that restores A (docs/DESIGN-LAYOUT-W3.md, 2).
+    let mut steps = |t0: i64| -> OBuilt {
+        let f = coin(&w.b, next());
+        eb::step_behind(&w.lib, pos, &script, SIDE_A, P8_3, t0, None, w.payer(&w.b, &f)).unwrap_or_else(|e| panic!("a step at {t0}: {e}")).0
+    };
+    let now = steps(T0);
+    let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, steps(*t))).collect();
     holds("B's liquidation of A", "KpfBiStateBehind", T0, &now, &ahead, &w.keys);
     // A marks at 12 (kind 2).
     let x = 12 * P10 / 10;
@@ -475,7 +479,8 @@ fn the_183_form_refuses_a_close_a_liquidation_and_a_withdrawal_dated_ahead() {
     holds("B's own close", "KpfBiState", T0, &now, &ahead, &w.keys);
     let mut liq = |t0: i64| {
         let f = coin(&w.b, fresh());
-        tb::bilateral_liquidate(&w.lib, &pos, &script, SIDE_A, &[P8_3], t0, w.payer(&w.b, &f)).unwrap_or_else(|e| panic!("a liquidation at {t0}: {e}")).0
+        // (A step since build STEP, docs/DESIGN-LAYOUT-W3.md 2.)
+        tb::bilateral_step(&w.lib, &pos, &script, SIDE_A, 1, &[P8_3], t0, w.payer(&w.b, &f)).unwrap_or_else(|e| panic!("a liquidation at {t0}: {e}")).0
     };
     let now = liq(T0);
     let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, liq(*t))).collect();
@@ -594,7 +599,7 @@ fn every_builder_locks_a_statement_to_t0() {
         let (b, ..) = tb::bilateral_close(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, &[P10], t0, w.payer(&w.a, &coin(&w.a, 8_800 + k))).expect("the 183 form's close");
         locked_to_t0("bilateral_state, a close", &b, t0);
         carries_its_legs("bilateral_state, a close", &b, &w.keys);
-        let (b, ..) = tb::bilateral_liquidate(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, &[P8_3], t0, w.payer(&w.b, &coin(&w.b, 8_810 + k))).expect("the 183 form's liquidation");
+        let (b, ..) = tb::bilateral_step(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, 1, &[P8_3], t0, w.payer(&w.b, &coin(&w.b, 8_810 + k))).expect("the 183 form's liquidation, a step");
         locked_to_t0("bilateral_state, a liquidation", &b, t0);
         carries_its_legs("bilateral_state, a liquidation", &b, &w.keys);
         let (b, ..) = tb::bilateral_withdraw(&w.lib, &p183, &w.script("KpfBiState"), SIDE_A, KAS, &[P10], t0, w.payer(&w.a, &coin(&w.a, 8_820 + k))).expect("the 183 form's withdrawal");
@@ -603,7 +608,7 @@ fn every_builder_locks_a_statement_to_t0() {
         let (b, ..) = eb::end_behind(&w.lib, &e.pos, &script_b, KIND_POSITION_CLOSE, SIDE_A, P10, t0, w.payer(&w.b, &coin(&w.b, 8_830 + k))).expect("the 249 form's close");
         locked_to_t0("state_behind, a close", &b, t0);
         carries_its_legs("state_behind, a close", &b, &w.keys);
-        let (b, ..) = eb::end_behind(&w.lib, &e.pos, &script_b, KIND_POSITION_LIQUIDATE, SIDE_A, P8_3, t0, w.payer(&w.a, &coin(&w.a, 8_840 + k))).expect("the 249 form's liquidation");
+        let (b, ..) = eb::step_behind(&w.lib, &e.pos, &script_b, SIDE_A, P8_3, t0, None, w.payer(&w.a, &coin(&w.a, 8_840 + k))).expect("the 249 form's liquidation, a step");
         locked_to_t0("state_behind, a liquidation", &b, t0);
         carries_its_legs("state_behind, a liquidation", &b, &w.keys);
         let (b, ..) = eb::close_by_anyone(&w.lib, &ps[1], &rl, &script_b, SIDE_B, &[P13], t0, xk(&w.f), w.payer(&w.f, &coin(&w.f, 8_850 + k))).expect("a stranger's close");

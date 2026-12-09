@@ -69,13 +69,14 @@ const DAY: i64 = 1_000 * FEE_TICK;
 const BUDGET: usize = 230;
 /// The four scripts' bytes after parts on this form (P2) and the part's payment and least (review IR19-2, IR19-3: the
 /// first three 3,994, 3,139 and 6,115 before them), and the deepest stack each asked over this file's runs (the
-/// statement's 118 and the end's 113 before them; the apply's and the companion's unchanged).
-const STATE_LEN: usize = 4_375;
-const ANSWER_LEN: usize = 3_227;
+/// statement's 118 and the end's 113 before them; the apply's and the companion's unchanged). Build STEP: the statement
+/// 116 to 123, the end 118 to 120 (docs/DESIGN-LAYOUT-W3.md, 2).
+const STATE_LEN: usize = 4_531;
+const ANSWER_LEN: usize = 4_322;
 const APPLY_LEN: usize = 6_678;
 const SETTLE_LEN: usize = 2_747;
-const STATE_STACK: usize = 116;
-const ANSWER_STACK: usize = 118;
+const STATE_STACK: usize = 123;
+const ANSWER_STACK: usize = 120;
 const APPLY_STACK: usize = 193;
 const SETTLE_STACK: usize = 155;
 
@@ -1365,7 +1366,9 @@ fn l_the_apply_refuses_a_whole_liquidation() {
     let n = 10 * SC;
     let r0 = open(&w, &w.b, 100 * KAS);
     let (pos, r) = facing(&w, None, &r0, &w.b, 0, &w.a, 1, 10 * KAS, n, P10);
-    let low = 94 * P10 / 100;
+    // (At 9.04, where no step restores A: since build STEP the whole is refused where one does, docs/DESIGN-LAYOUT-W3.md
+    // 2.1.)
+    let low = 904 * P10 / 1_000;
     let f = coin(&w.b, w.k());
     let (b, st, tk, _) = eb::end_behind_at(&w.lib, &pos, &w.script("KpfBiStateBehind"), KIND_POSITION_LIQUIDATE, SIDE_A, &[low], T0, w.payer(&w.b, &f)).expect("B liquidates A");
     let sg = ok("the liquidation stated", &b, &w.keys);

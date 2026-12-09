@@ -19,13 +19,13 @@ use std::path::Path;
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
 use kpf_protocol::thin_build::{self as thb, Anchor};
-use kpf_protocol::bilateral::{anchor_bilateral_hash, stater_of, PosWithdraw, Pointed, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
+use kpf_protocol::bilateral::{anchor_bilateral_hash, rate_down, stater_of, BilateralEnd, PosWithdraw, Pointed, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, STEP_FEE_MIN};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
 use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
-use kpf_protocol::oracle_build::{OLive, OSigned};
+use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
 use kpf_protocol::state::{LONG, SHORT};
 use kpf_protocol::thin::ORACLE_FEE;
 use kpf_protocol::thin_artifacts as pinned;
@@ -219,9 +219,13 @@ of both forms read the form from the file; these are the bilateral form's flags
                    what stays; it ends the side's own exit ticket, the other side's standing
   position close   --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--force]   the side's key
                    closes the position alone at the price stated; each side is paid its due once it is applied
-  position liquidate --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--force]   the OTHER
-                   side's key liquidates the side, below its maintenance margin less the tolerance; the position
-                   ends, the liquidation fee the liquidator's
+  position liquidate --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--leg K | --whole] [--force]
+                   the OTHER side's key, the side below its maintenance margin less the tolerance: by default a STEP
+                   (docs/DESIGN-LAYOUT-W3.md 2), the least cut of one leg that leaves the side at its floor on what
+                   stays, the fee the liquidation rate of the cut (0.0196 KAS at the least, the whole's at the most)
+                   and your margin on the cut paid to you, the position going on, your next step from t0 + 701; the
+                   whole where no step restores (or the least fee reaches the whole's). --leg K steps leg K; --whole
+                   ends the position, refused where a step of the largest leg restores (its end is answered WRONG)
   (A --price of these three is held to the feed's last reading (--feed-log FILE): further than the position's
     tolerance from it, or with no reading to hold it to, it is refused unless --force. Each is of a time of the
     members' price grid, a multiple of 100 DAA (a --t0 off it is refused; with --feed-log, the last reading on it no
@@ -2096,7 +2100,10 @@ fn part_told(x: &Bilateral, side: i64, k: i64, u: i64, amount: i64, max: i64, pr
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
 /// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "price", "t0", "script", "force", "no-wait"])?;
+    let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "whole", "price", "t0", "script", "force", "no-wait"])?;
+    if a.has("whole") && kind != KIND_POSITION_LIQUIDATE {
+        return Err("--whole is of `position liquidate` (the whole liquidated where no step restores)".into());
+    }
     let mut node = connect(a)?;
     let (l, x) = position_at(a, &mut node, net)?;
     one_market_log(a, &x)?;
@@ -2165,8 +2172,9 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
             println!("{}", tickets_ended(side, false));
             tb::bilateral_withdraw(&l.lib, &pos, &script, side, amount, &prices, t0, pay).map_err(e)?
         }
+        KIND_POSITION_LIQUIDATE => liquidated(a, &x, &l.lib, &pos, &script, side, &prices, t0, pay)?,
         _ => {
-            let (b, st, tk, end) = if kind == KIND_POSITION_LIQUIDATE { tb::bilateral_liquidate(&l.lib, &pos, &script, side, &prices, t0, pay) } else { tb::bilateral_close(&l.lib, &pos, &script, side, &prices, t0, pay) }.map_err(e)?;
+            let (b, st, tk, end) = tb::bilateral_close(&l.lib, &pos, &script, side, &prices, t0, pay).map_err(e)?;
             println!("the position ends: A is paid {} KAS, B {} KAS, the fee {} KAS; {} KAS to whoever applies it", fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(end.fee as i128), fmt_kas((end.to_applier + pos.value as i64 - x.pot()) as i128));
             (b, st, tk)
         }
@@ -2201,6 +2209,56 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     // (Review T36-3: the position's output it spends, where that landed: once another transaction takes it, the wait ends.)
     let on = l.f.daa.map(|_| (p2sh_address(&l.f.redeem, net), l.f.op));
     crate::ocmds::landed_or_killed(a, &mut node, &sg, &landed_at, on, t0 + x.t.late_daa, &keys, &fu, net)
+}
+
+/// What a step tells of side `side`'s tickets (docs/DESIGN-LAYOUT-W3.md, 2.1 and 4.1).
+pub const STEP_TICKETS: &str = "TICKETS: a step writes the stepping side's time alone: it ends that side's own tickets (its own operation), and the stepped side's stand on what stays, each level keeping at most its units of the cut leg (a level that keeps as many units as stay, or more, cuts nothing; the stop of the whole stands). docs/DESIGN-LAYOUT-W3.md 4.1: a ticket follows its position through everything others do";
+
+/// `position liquidate` (docs/DESIGN-LAYOUT-W3.md, 2): of `side`, below its line at the prices of `t0`, by the other side's
+/// key. By default the least step that restores it (the leg that needs the least cut), else the whole where none does
+/// or the least fee allows it; `--leg K` the least step of leg K; `--whole` the whole, refused where a step of the largest
+/// leg restores (its end would be answered WRONG).
+#[allow(clippy::too_many_arguments)]
+fn liquidated(a: &Args, x: &Bilateral, lib: &[u8; 32], pos: &OLive<Bilateral>, script: &LibScript, side: i64, prices: &[i64], t0: i64, pay: Payer) -> R<(OBuilt, Statement, PosWithdraw)> {
+    let held = pos.value as i64;
+    let rows = x.trace_at(prices, t0);
+    let below = rows.last().is_some_and(|l| x.below_line(side, l));
+    if !below {
+        return Err(format!("REFUSED: side {} is not below its maintenance less the tolerance at these prices: no step and no liquidation. Nothing is sent", side_word(side)));
+    }
+    let whole_told = |end: &BilateralEnd| println!("the whole: the position ends: A is paid {} KAS, B {} KAS, the fee {} KAS; {} KAS to whoever applies it", fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(end.fee as i128), fmt_kas((end.to_applier + held - x.pot()) as i128));
+    if a.has("whole") {
+        if x.whole_refused(side, &rows) {
+            let (_, kl) = Bilateral::largest_leg_at(&rows);
+            return Err(format!("REFUSED: a step of leg {kl}, the largest, restores side {} (docs/DESIGN-LAYOUT-W3.md 2.1): the whole is answered WRONG there. State the step (without --whole). Nothing is sent", side_word(side)));
+        }
+        let (b, st, tk, end) = tb::bilateral_liquidate(lib, pos, script, side, prices, t0, pay).map_err(e)?;
+        whole_told(&end);
+        return Ok((b, st, tk));
+    }
+    let (b, st, tk, end) = if a.has("leg") {
+        let k = part_leg(a, x)?;
+        let (b, st, tk) = tb::bilateral_step(lib, pos, script, side, k, prices, t0, pay).map_err(|m| format!("REFUSED: leg {k}: {m}. Nothing is sent"))?;
+        (b, st, tk, None)
+    } else {
+        tb::bilateral_liq_or_step(lib, pos, script, side, prices, t0, pay).map_err(e)?.ok_or("REFUSED: the side is not below its line. Nothing is sent")?
+    };
+    match end {
+        Some(end) => {
+            println!("no step restores side {} at these prices{}: the whole", side_word(side), if rate_down(rows.last().map(|r| r.wa.max(r.wb)).unwrap_or(0), x.t.liq_fee_bps) <= STEP_FEE_MIN { " (or the least fee of a step reaches the whole's fee)" } else { "" });
+            whole_told(&end);
+        }
+        None => {
+            let k = tk.cut_k() as usize;
+            let l = &x.legs[k - 1];
+            let after = x.bound(KIND_POSITION_LIQUIDATE, side, t0).step_after(&tk, t0).ok_or("the position after the step")?;
+            let w = 3 - side;
+            println!("a step (docs/DESIGN-LAYOUT-W3.md, 2): leg {k} cut by {} of its {} units, the least that leaves side {} at its floor on what stays after the fee; the fee {} KAS (the liquidation rate of the cut, {} KAS at the least, the whole's at the most)", fmt_units(tk.cut() as i128, l.scale as i128), fmt_units(l.size as i128, l.scale as i128), side_word(side), fmt_kas(tk.amount as i128), fmt_kas(STEP_FEE_MIN as i128));
+            println!("  side {} keeps {} KAS on {} units; side {} is paid {} KAS at the apply (the fee and its margin on the cut units{}), keeps {} KAS, and steps again from DAA {} (t0 + 701)", side_word(side), fmt_kas(after.margin_of(side) as i128), fmt_units((l.size - tk.cut()) as i128, l.scale as i128), side_word(w), fmt_kas(st.outs.list().get(1).map(|o| o.value).unwrap_or(0) as i128), if st.outs.list().len() == 1 { "; below a payment, the fee goes into its margin" } else { "" }, fmt_kas(after.margin_of(w) as i128), after.time_of(w).unwrap_or(0));
+            println!("{STEP_TICKETS}");
+        }
+    }
+    Ok((b, st, tk))
 }
 
 /// The last time the statement of the file `path` lands in, its time and max delay (`statement kill`).
@@ -2306,7 +2364,8 @@ pub fn answer_cmd(a: &Args) -> R<()> {
     let (fk, keys, fu) = funding(a, net, &mut node)?;
     let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
     let (b, right, name, cited) = if at == 0 {
-        let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+        // (A step, docs/DESIGN-LAYOUT-W3.md 2.2: a liquidation that cuts a leg is answered by KpfBiAnswerWithdraw.)
+        let name = if st.kind == KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(st.kind, &tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
         let s = script_in(a, &l.lib, name, &mut node, net)?;
         let (b, r) = tb::bilateral_answer_withdraw(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
         (b, r, name, false)
@@ -2372,10 +2431,14 @@ pub fn apply_cmd(a: &Args) -> R<()> {
     let mut made = vec![Made2::Script(1, "KpfStmtApply")];
     let first = st.outs.list()[0];
     if !first.key {
-        match on.after_of(&tk, st.t0).filter(|x| x.hash() == first.to) {
+        match on.after_of_kind(st.kind, &tk, st.t0).filter(|x| x.hash() == first.to) {
             Some(after) => {
                 println!("applied as stated: the position goes on (A {} KAS, B {} KAS), {} KAS to the stater; its bond of {} KAS back", fmt_kas(after.a_margin as i128), fmt_kas(after.b_margin as i128), fmt_kas(tk.amount as i128), fmt_kas(st.bond as i128));
-                if tk.cut() != 0 {
+                if kpf_protocol::bilateral::is_step(st.kind, &tk) {
+                    let k = tk.cut_k() as usize;
+                    println!("a step (docs/DESIGN-LAYOUT-W3.md, 2): leg {k} goes on with {} units from {} KAS; side {} keeps {} KAS at its floor on what stays; side {} is paid the fee and its margin on the cut ({} KAS), and steps again from DAA {}", fmt_units(after.legs[k - 1].size as i128, after.legs[k - 1].scale as i128), fmt_kas(after.legs[k - 1].entry as i128), side_word(tk.side), fmt_kas(after.margin_of(tk.side) as i128), side_word(3 - tk.side), fmt_kas(st.outs.list().get(1).map(|o| o.value).unwrap_or(0) as i128), after.time_of(3 - tk.side).unwrap_or(0));
+                    println!("{}", STEP_TICKETS);
+                } else if tk.cut() != 0 {
                     println!("a part: the leg goes on with {} units from {} KAS; the counter margins {} and {} KAS; both sides' tickets on it are ended (each loop places its own again)", fmt_units(after.legs[0].size as i128, after.legs[0].scale as i128), fmt_kas(after.legs[0].entry as i128), fmt_kas(after.a_counter_margin as i128), fmt_kas(after.b_counter_margin as i128));
                     // (Review IR19-2: the part scaled the other side's margin with the leg, as the counter margins, the
                     // floor of each bond; what it freed was paid to that side's key, the statement's last entry.)
@@ -2724,9 +2787,14 @@ pub fn run_cmd(a: &Args) -> R<()> {
             let t = x.time_of(side).unwrap_or(0);
             let free = if now >= t { "free to state".to_string() } else { format!("states nothing before DAA {t}") };
             let max = x.take_max_at(side, &c, now);
-            let liq = x.liq(side, &c, now, l.f.amount as i64).is_ok();
+            // (Below its line a side is stepped where a cut restores it, else liquidated whole: docs/DESIGN-LAYOUT-W3.md 2.)
+            let liq = match x.liq_or_step(side, &c, now, l.f.amount as i64) {
+                Ok(Some((_, tk, None))) => format!("YES, a step of leg {} by {} units (position liquidate)", tk.cut_k(), fmt_units(tk.cut() as i128, x.legs[tk.cut_k() as usize - 1].scale as i128)),
+                Ok(Some((_, _, Some(_)))) => "YES, the whole (position liquidate)".to_string(),
+                _ => "no".to_string(),
+            };
             let leave = x.leave(side, &c, now, l.f.amount as i64).is_ok();
-            println!("  side {}: {free}; withdraws up to {} KAS; closes alone: {}; liquidated by the other side: {}", side_word(side), fmt_kas(max as i128), if leave { "yes" } else { "no" }, if liq { "YES (position liquidate)" } else { "no" });
+            println!("  side {}: {free}; withdraws up to {} KAS; closes alone: {}; liquidated by the other side: {liq}", side_word(side), fmt_kas(max as i128), if leave { "yes" } else { "no" });
         }
         if !wants.is_empty() {
             println!("nothing stands on the position: there is nothing to dispute, answer or apply");

@@ -256,14 +256,14 @@ reserve backs, told apart from them by the length of the moving part `position` 
 | Kind | What | Stated by | Its first entry | Answered at its end by |
 |---|---|---|---|---|
 | 2 | a withdrawal of the whole, naming no leg (refused when stated otherwise); or a part, the same cutting leg k by u units (below) | the side said; a part also anyone through the side's exit note | the position as it goes on (flag 0), held when stated to what its end holds it to (review T29-6), the amount to the stater after it (none in a part that takes nothing out) | `KpfBiAnswerWithdraw` |
-| 3 | a liquidation: every leg closes, the position ends | the other side | a payment (flag 1) | `KpfBiAnswerClose` |
+| 3 | a liquidation: every leg closes, the position ends; or a step, the same naming no leg and cutting leg k by u units (below) | the other side | a payment (flag 1); of a step the position as it goes on (flag 0), held when stated as a part's, then one payment to the stater | `KpfBiAnswerClose`; a step `KpfBiAnswerWithdraw` |
 | 4 | a close: the same, no fee | the side said | a payment (flag 1) | `KpfBiAnswerClose` |
 
 `said` is 116 bytes and rows of 112: the side, the amount (the fee of a liquidation) and the leg that closes (0 for a
 withdrawal; for an end 1 where the position has one leg, 0, every leg, where it has several), 8 bytes each; the market of
 the leg that closes as a leg has it (84 bytes) and side B's units in it (8), all zero for a withdrawal and an end of
-several, but that a part's (a withdrawal's) bytes 91..99 are the scale of the leg it cuts, 100..108 that leg's place k
-(1 to 6) and 108..116 the cut u; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
+several, but that a part's (a withdrawal's) or a step's (a liquidation's that names no leg) bytes 91..99 are the scale
+of the leg it cuts, 100..108 that leg's place k (1 to 6) and 108..116 the cut u; then the rows, one a leg. A row is the price stated (8), A's gain over the legs up to it
 (8), the notional each side is asked the maintenance of (8 and 8), what each keeps whole beside it (8 and 8), the
 chain of the legs up to it (32) and the same chain with every entry at its price (32). Its rows are answered by
 `KpfStmtAnswerRow` (2i - 1) and `KpfBiAnswerPrice` (2i, with a citation).
@@ -290,6 +290,32 @@ the position, the amount to the stater where it is something, `f` to the other s
 that stays at the rows' prices, its ask scaled; the other side's line is on the whole at those prices, as a
 withdrawal's; the outputs with `f` as `KpfBiState` writes them. A stater that is not the side's key is a ticket's part
 (below) and must cut.
+
+**A step** (docs/DESIGN-LAYOUT-W3.md, 2): a liquidation (kind 3) whose `said` names no leg (16..24 nothing) and has
+the cut u at 108..116, not nothing, of leg k (100..108) whose scale is at 91..99, stated by the other side's key, of a
+position of one to six legs. Its rows and the cut are a part's. `KpfBiState` holds its outputs as a part's but for
+three things: no piece least (review IR19-3) holds it; the amount, the fee, and `f`, the stater's margin on the cut, are
+one entry to the stater (its key, the other side's) where together 0.1 KAS or more, else no entry is written, the fee
+goes into the stater's margin and `f` stays (`f` is the fee's negative in the arithmetic); and the position after has
+the stater's time `t0 + max delay + dispute period + 1`, made odd (t0 + 701). Where it does not stand, the bound
+position comes back with the stater's time t0 + 2,601, as for every statement. `KpfBiAnswerWithdraw` answers it, told
+`kind` 3 (its argument after `moving`; it takes kind 3 only of a cut): the stater the other side's key; the side below
+its line on the whole (its due below the maintenance less the tolerance of its notional, with what it keeps whole, each
+as `KpfBiAnswerClose` counts them); the fee, the amount, is `fee(w) = min(max(floor(liq w / 10,000), FEE_MIN),
+floor(liq N / 10,000))`, w the piece at row k's price, N the greater of the two notionals in the last row, FEE_MIN
+1,960,000 sompi (0.0196 KAS); u the least: at u the side's due less `fee(w_u)` is at least the maintenance and the
+tolerance of its notional less `w_u`, rounded up, with what it keeps whole, and at u - 1 (with `fee(w_(u-1))`) it is
+not; the outputs as `KpfBiState` writes them. The other side's line is not asked. `KpfBiAnswerClose` and
+`KpfBiAnswerCloseBehind` `require` that a statement cuts nothing (16..24 names a leg, or 108..116 is nothing), so they
+answer no step either way.
+
+**The whole's refusal** (docs/DESIGN-LAYOUT-W3.md, 2.1). `KpfBiAnswerClose` of a liquidation is shown `lk`, its last
+argument: the chain before the largest leg and that leg (143 or 161 bytes), the largest the first row whose leg adds the
+most to either side's notional, opened against that row's first chain (`require`d); a close shows nothing there. A
+whole liquidation is WRONG where `floor(liq N / 10,000)` is above FEE_MIN, that leg has two units or more, and the side's
+due less `fee(w)` is at least the maintenance and the tolerance of its notional less w, rounded up, with what it keeps
+whole, w the leg's n - 1 units at its row's price. Its fee is `floor(liq N / 10,000)`, the side's due at the most (R6's
+fee of the largest leg, docs/DESIGN-STEP2-LEGS.md 3.5 b, is retired).
 
 ## The exit note's `xn` and its `h`
 
@@ -429,8 +455,21 @@ basis by its side's gain, its row's entries by the leg's, `F` to the leg's new e
 stater's time `t0 + max delay + dispute period + 1`, made odd, at the side whose key and time the statement wrote (none
 for a stranger's: docs/DESIGN-LAYOUT-W3.md 2.3); one grid step after it could first be applied, anyone gives it back for
 0.1 KAS of the bond. Its argument `kind` (after `moving`) is 2 or 3, and the statement's first entry must be flag 3:
-a whole liquidation, whose first entry is a payment, is neither applied nor given back by it. Its end is answered by
-`KpfBiAnswerWithdrawBehind`.
+a whole liquidation, whose first entry is a note of flag 0, is neither applied nor given back by it. Its end is answered by
+`KpfBiAnswerWithdrawBehind`, told `kind` (2 or 3; its argument after `moving`).
+
+**A step on the 249 form** (docs/DESIGN-LAYOUT-W3.md, 2): a liquidation (kind 3) of the side in the position, one side
+behind (cells a and b; cell c has none), stated by the key of the side behind, whose `said` names no leg and has the cut
+u of leg 1 at 108..116 and its scale at 91..99. `KpfBiStateBehind` writes it as a part of the side in the position (flag
+3, `ns` the side behind, `asked` the side's gain where it won), the amount, the fee, out of the side's margin, any
+amount (no least payment: it is paid with the bond), no piece least, and the stater's time in the position after t0 +
+701 as on the 183 form. `KpfBiApplyWithdrawBehind` applies it as a part (its argument `kind` 3): the piece out of the
+stater's reserve, the side's loss into it, the fee and the bond to the stater; given back where the reserve does not
+pass the test or is called, the stater's time t0 + 701. `KpfBiAnswerWithdrawBehind` answers it, told `kind` 3: as on
+the 183 form, the side's due its margin and its whole gain, what it keeps whole as the row says, FEE_MIN 3,680,000
+sompi (0.0368 KAS). `KpfBiAnswerCloseBehind` of a whole liquidation reads the leg's scale at 91..99 and B's units at
+108..116 (the row's answer holds both to the leg) and is WRONG where a step of n - 1 of its n units restores, as
+`KpfBiAnswerClose`'s refusal, with FEE_MIN 3,680,000.
 
 **A mark with both sides behind** (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"; a leg with a holding
 fee or without since step 2): stated by a side behind (its key), the amount nothing; `ns` the stater's other side and

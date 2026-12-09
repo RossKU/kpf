@@ -624,5 +624,9 @@ name = "auditL_layout"
 path = "tests/auditL_layout.rs"
 
 [[test]]
+name = "auditSTEP_step"
+path = "tests/auditSTEP_step.rs"
+
+[[test]]
 name = "legs_w3"
 path = "tests/legs_w3.rs"

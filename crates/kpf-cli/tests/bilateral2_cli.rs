@@ -3,7 +3,8 @@
 //! say it). A library of 89 and a bilateral registry; two pairs of orders, each matched into a position. On
 //! the first: A takes a gain by a statement, applied by `executor run --jobs apply`; A states nothing again before its
 //! time; B's side is handed to N, partly signed by N and landed by B (`key sign`); N closes alone, applied. On the
-//! second: A cannot step itself; B steps A, A disputes the end, it is answered right, and it is applied. Every
+//! second: A cannot step itself; B steps A (a step since build STEP, docs/DESIGN-LAYOUT-W3.md 2: the least cut of the
+//! leg that restores A), A disputes the end, it is answered right, and it is applied, the position going on. Every
 //! command refuses a network but testnet-10. Review T29-4 and T29-5 (docs/DESIGN-BILATERAL-STEP2.md 13): a typed
 //! `--price` is held to the feed's last tick (`--feed-log`) or, for a watch and a dispute, to the statement's own,
 //! unless `--force`; `executor run --do dispute` disputes at the tick alone; the leaver's `key sign` says the price
@@ -152,18 +153,23 @@ fn the_story_of_two_bilateral_positions() {
     assert!(err.contains("is stated by side B's key"), "{err}");
     let t82 = h.tick(31_000, "8.2");
     let (d, out) = h.build(&b, &["position", "liquidate", "--position", &positions[1], "--side", "a", "--t0", "31000", "--feed-log", &t82, "--script", &change2]);
-    assert!(out.contains("A is paid 1.59 KAS, B 38 KAS, the fee 0.41 KAS"), "{out}");
+    assert!(out.contains("a step (docs/DESIGN-LAYOUT-W3.md, 2): leg 1 cut by") && out.contains("steps again from DAA 31701 (t0 + 701)"), "{out}");
     let step = h.obj(&d, "bilateral-statement", 31_010);
+    let to_b = {
+        let o = kpf_protocol::bilateral::BilateralObj::decode(&kpf_protocol::error::from_hex(read(&step)["bilateral"].as_str().unwrap()).unwrap()).unwrap();
+        let kpf_protocol::bilateral::BilateralObj::Statement { st, .. } = o else { panic!("a statement") };
+        st.outs.list()[1].value as u64
+    };
     let (d, _) = h.build(&a, &["statement", "dispute", "--statement", &step, "--point", "0", "--script", &script(&h, "KpfStmtDisputePoint")]);
     let disputed = h.obj(&d, "disputed-bilateral-statement", 31_020);
     let (_, out) = h.run_ok(&c, &["executor", "run", "--statement", &disputed, "--price", "8.2", "--daa", "31030"]);
     assert!(out.contains("its point 0 is answered RIGHT"), "{out}");
-    let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfBiAnswerClose")]);
+    let (d, out) = h.build(&c, &["statement", "answer", "--statement", &disputed, "--script", &script(&h, "KpfBiAnswerWithdraw")]);
     assert!(out.contains("the point 0 is RIGHT"), "{out}");
     assert!(outs_to(&d, &c).contains(&KAS), "a quarter of A's bond to who answered (the funder)");
     let again = h.obj(&d, "bilateral-statement", 31_030);
     let (d, _) = h.build(&c, &["statement", "apply", "--statement", &again, "--script", &settle]);
-    assert_eq!((paid(&d, &a), paid(&d, &b)), (159_000_000, 38 * KAS + 41_000_000 + 4 * KAS), "A its rest, B its due, the fee and its bond");
+    assert_eq!((paid(&d, &a), paid(&d, &b)), (0, to_b + 4 * KAS), "the position goes on; B is paid the fee and its margin on the cut, and its bond");
 }
 
 struct H {

@@ -25,7 +25,7 @@ use crate::thin::{leg_bytes, ORACLE_FEE};
 use crate::thin_artifacts::{self as pinned, COLLECTORS, FEE_POOL, SCRIPTS, SLOT};
 use crate::thin_build::{fee_pool_spk, genesis_fee_pool, hash_spk, Anchor, FeePoolOf, LibScript, Payer, ANCHOR_VALUE_MIN, COPIES_MAX, COPY_MANY, GENESIS_MAGIC, SCRIPT_VALUE_MIN};
 use crate::tx::{Arg, FeeMode, KeyUtxo};
-use crate::bilateral::{anchor_bilateral_hash, both_paid, offer_place_refusal, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_WITHDRAW, fee_leg_bytes};
+use crate::bilateral::{anchor_bilateral_hash, both_paid, is_step, offer_place_refusal, PosWithdraw, By, Pointed, Shown, Statement, Bilateral, BilateralEnd, BilateralMatched, BilateralNet, BilateralOffer, BilateralOrder, BilateralRest, BilateralTerms, IDLE_DAA, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, fee_leg_bytes};
 use crate::bilateral_artifacts::{self as bilateral_pinned, BILATERAL};
 
 fn iv(v: i64) -> Arg {
@@ -858,9 +858,11 @@ fn point_of_bilateral(obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw) ->
     Ok(())
 }
 
-/// `KpfBiAnswerWithdraw.answer` (a withdrawal) or `KpfBiAnswerClose.answer` (a liquidation, a close): the point 0 of a disputed
-/// statement on `on`, the position as the statement binds it. The verdict is the model's (`Bilateral::end_right`); with
-/// `force` the one given, for whoever tests that the script refuses it.
+/// `KpfBiAnswerWithdraw.answer` (a withdrawal or a step) or `KpfBiAnswerClose.answer` (a whole liquidation, a close): the point
+/// 0 of a disputed statement on `on`, the position as the statement binds it. The verdict is the model's
+/// (`Bilateral::end_right`); with `force` the one given, for whoever tests that the script refuses it. A withdrawal's or
+/// a step's answer is told the kind; a liquidation's is shown its largest leg and the chain before it (`lk`,
+/// docs/DESIGN-LAYOUT-W3.md 2.2), a close's nothing there.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_answer_withdraw(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_bilateral(obj, on, tk)?;
@@ -870,23 +872,61 @@ pub fn bilateral_answer_withdraw(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bila
     if force.is_none() && q.point != 0 && right {
         return invalid("a point other than the one disputed is answered only where it is wrong");
     }
-    let liq = c.kind != KIND_POSITION_WITHDRAW;
+    let liq = c.kind != KIND_POSITION_WITHDRAW && !is_step(c.kind, tk);
+    Ok((bilateral_answer_by(lib, obj, on, tk, script, liq, rkey, p, right)?, right))
+}
+
+/// `bilateral_answer_withdraw` by the script `script` as given: the close answer's arguments where `close`, the withdrawal
+/// answer's otherwise, whatever the statement is, and the verdict `right` as given (a test's: an answer a script must
+/// refuse to give either way).
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_answer_by(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, close: bool, rkey: [u8; 32], p: Payer, right: bool) -> Result<OBuilt> {
+    let q = &obj.s;
+    let c = &q.st;
+    let liq = close;
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed bilateral statement", 0)?;
     let mut args = head(0);
-    // (A part shows its one leg in place of the root: docs/DESIGN-PORTS-LIVE.md, 3.3.)
-    args.extend([bv(on.terms()), bv(if liq { on.legs_root().to_vec() } else { on.root_shown(tk) }), bv(on.moving())]);
-    if liq {
-        args.push(iv(c.kind));
-    }
+    args.extend([bv(on.terms()), bv(if liq { on.legs_root().to_vec() } else { on.root_shown(tk) }), bv(on.moving()), iv(c.kind)]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     if liq {
         // (`ob`: the outputs shown, so that the answer reads an exit's last entry: docs/DESIGN-EXIT-ONE.md, 2.3.)
         args.push(bv(c.outs.bytes()));
+        args.push(bv(close_leg_shown(on, c.kind, tk)));
     }
     let (_, lid) = copy_in(&mut d, lib, script, if liq { "KpfBiAnswerClose" } else { "KpfBiAnswerWithdraw" }, "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
-    Ok((d.finish()?, right))
+    d.finish()
+}
+
+/// What `KpfBiAnswerClose` is shown at `lk` (docs/DESIGN-LAYOUT-W3.md, 2.2): of a liquidation, the largest leg of its trace
+/// (`Bilateral::largest_leg_at`) and the chain before it, 143 or 161 bytes; of a close, nothing.
+pub fn close_leg_shown(on: &Bilateral, kind: i64, tk: &PosWithdraw) -> Vec<u8> {
+    if kind != KIND_POSITION_LIQUIDATE || tk.rows.is_empty() {
+        return vec![];
+    }
+    let (_, kl) = Bilateral::largest_leg_at(&tk.rows);
+    if kl > on.legs.len() {
+        return vec![];
+    }
+    [on.chain_before(kl - 1).to_vec(), on.leg_bytes_at(kl - 1)].concat()
+}
+
+/// A step (docs/DESIGN-LAYOUT-W3.md, 2): the liquidation (kind 3) of `side` by the other side's key at the prices `a` of
+/// `t0` that cuts leg `k` by the least that leaves the side at its floor on what stays after the fee (the model's
+/// `Bilateral::step`). The position goes on; the stater is paid the fee and its margin on the cut at the apply.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_step(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, k: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.step(side, k, a, t0, position.value as i64)?;
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
+}
+
+/// What the other side's tool states on `side` (the model's `Bilateral::liq_or_step`): the least step where one restores,
+/// else the whole liquidation. `Ok(None)` where the side is not below its line.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_liq_or_step(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<Option<(OBuilt, Statement, PosWithdraw, Option<BilateralEnd>)>> {
+    let Some((st, tk, e)) = position.s.liq_or_step(side, a, t0, position.value as i64)? else { return Ok(None) };
+    Ok(Some((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk, e)))
 }
 
 /// `KpfBiAnswerPrice.answer`: the point 2i of a disputed statement on `on` (as it binds it), answered by the

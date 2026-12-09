@@ -331,7 +331,7 @@ fn end_answer(w: &W, position: &OLive<Bilateral>, st: &Statement, tk: &PosWithdr
     let s = w.stated(position, st, &tk.said());
     let q = w.pointed(&s, 0);
     let on = position.s.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let name = if st.kind == KIND_POSITION_WITHDRAW || is_step(st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
     tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 32)), force).expect("an answer")
 }
 
@@ -384,8 +384,10 @@ fn two2_ends_core() {
     let w = world();
     let pos = w.base();
     let x = &pos.s;
-    // At 8.2 KAS A has 2 KAS left of 82 KAS of worth: below 4.5 % (the maintenance less the tolerance).
-    let low = P10 * 82 / 100;
+    // At 8.03 KAS A has 0.3 KAS left of 80.3 KAS of worth: below 4.5 % (the maintenance less the tolerance), and below
+    // the fee of the whole, so that no step restores it (docs/DESIGN-LAYOUT-W3.md 2.1: at 8.2 a step restores, and the
+    // whole is answered WRONG).
+    let low = P10 * 803 / 1000;
     let (b, st, tk, e) = tb::bilateral_liquidate(&w.lib, &pos, &w.script("KpfBiState"), SIDE_A, &at(low), T0, w.payer(&w.b, &coin(&w.b, 40))).expect("a step");
     assert_eq!(st.stater_key, xk(&w.b), "a step on A is B's");
     ok("a step stated", &b, &w.keys);
@@ -471,7 +473,7 @@ fn pointed_raw(w: &W, st: &Statement, point: i64, n: u32) -> OLive<Pointed> {
 fn end_runs(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> bool {
     let q = pointed_raw(w, st, 0, n);
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let name = if st.kind == KIND_POSITION_WITHDRAW || is_step(st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
     let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, 33)), Some(verdict)).expect("an answer");
     accepted(&b, &w.keys)
 }
@@ -630,7 +632,8 @@ fn two2_state() {
     assert!(states(&w, &pos, &st, &tk.said()), "a withdrawal");
     let (lst, ltk, _) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, held).expect("a close");
     assert!(states(&w, &pos, &lst, &ltk.said()), "a close alone");
-    let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("a step");
+    let (sst, stk, _) = x.liq_or_step(SIDE_A, &at(P10 * 82 / 100), T0, held).expect("a step").expect("below its line");
+    assert!(is_step(sst.kind, &stk), "a step of the leg, docs/DESIGN-LAYOUT-W3.md 2");
     assert!(states(&w, &pos, &sst, &stk.said()), "a step");
     assert_eq!(st.bond, 4 * KAS);
     // The bond at the least: a position of 1 KAS (its rate's bond 0.1 KAS).
@@ -744,7 +747,7 @@ fn two2_time() {
     assert!(states(&w, &next, &b1, &bt.said()), "B states at the next grid time");
     // (After the withdrawal A holds 20 KAS from 11; at 9.2 it has 2 KAS of 92 KAS of worth.)
     let low = P10 * 92 / 100;
-    let (s1, stk, _) = after.liq(SIDE_A, &at(low), T0 + 100, held).expect("B steps A at the next grid time");
+    let (s1, stk, _) = after.liq_or_step(SIDE_A, &at(low), T0 + 100, held).expect("B steps A at the next grid time").expect("below its line");
     assert!(states(&w, &next, &s1, &stk.said()), "a step on A by B at the next grid time");
     assert_eq!(x.bound(KIND_POSITION_LIQUIDATE, SIDE_A, T0).b_cooldown, T0 + 401, "the step writes B's time");
 }
@@ -844,16 +847,22 @@ fn two2_liq() {
     let w = world();
     let pos = w.base();
     let x = &pos.s;
-    let (st, tk, e) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, pos.value as i64).expect("a step");
-    assert_eq!((e.pay_a, e.pay_b, e.fee), (2 * KAS - 41_000_000, 38 * KAS, 41_000_000), "the fee is 0.5 % of 82 KAS");
+    // (Build STEP, docs/DESIGN-LAYOUT-W3.md 2.1: at 8.2 A's 2 KAS are above the fee of the whole, and a step of the leg
+    // restores it: the whole is refused there, and answered WRONG. At 8.03 no step restores: the whole, its fee all A's
+    // 0.3 KAS, below 0.5 % of 80.3 KAS.)
+    assert!(x.liq(SIDE_A, &at(P10 * 82 / 100), T0, pos.value as i64).is_err(), "no whole where a step restores");
+    let fee82 = 41_000_000;
+    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 82 / 100, fee82, &[(x.a_key, 2 * KAS - fee82), (x.b_key, 38 * KAS), (x.b_key, fee82)], T0, pos.value as i64, x.b_key);
+    end_is(&w, "a whole at 8.2, where a step restores", x, &st, &tk, false);
+    let (st, tk, e) = x.liq(SIDE_A, &at(P10 * 803 / 1000), T0, pos.value as i64).expect("the whole");
+    assert_eq!((e.pay_a, e.pay_b, e.fee), (0, 3_970_000_000, 30_000_000), "the fee is all of A's 0.3 KAS");
     let live = w.stated(&pos, &st, &tk.said());
     let sg = ok("applied", &tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 40))).expect("applied"), &w.keys);
-    let (m, spk) = (sg.tx.outputs.len() - 1, kpf_protocol::tx::p2pk_spk);
-    assert_eq!(sg.tx.outputs[0].value as i64, e.pay_a);
-    assert_eq!((sg.tx.outputs[m].value as i64, &sg.tx.outputs[m].script_public_key), (38 * KAS, &spk(&x.b_key)));
-    assert_eq!((sg.tx.outputs[m - 1].value as i64, &sg.tx.outputs[m - 1].script_public_key), (e.fee, &spk(&x.b_key)), "the fee to the liquidator, B");
-    assert_eq!((sg.tx.outputs[m - 2].value as i64, &sg.tx.outputs[m - 2].script_public_key), (st.bond, &spk(&x.b_key)), "B's bond back");
-    println!("a step applied: storage mass {}", sg.mass.storage);
+    let spk = kpf_protocol::tx::p2pk_spk;
+    let to_b: i64 = sg.tx.outputs.iter().filter(|o| o.script_public_key == spk(&x.b_key)).map(|o| o.value as i64).sum();
+    assert_eq!(to_b, e.pay_b + e.fee + st.bond, "B's due, the fee to the liquidator and B's bond back");
+    assert!(sg.tx.outputs.iter().all(|o| o.script_public_key != spk(&x.a_key)), "nothing to A");
+    println!("a whole applied: storage mass {}", sg.mass.storage);
     // At 8.4: A has 4 KAS, 4.5 % of 84 is 3.78: not below.
     let p = P10 * 84 / 100;
     assert!(x.liq(SIDE_A, &at(p), T0, pos.value as i64).is_err());
@@ -1196,9 +1205,10 @@ fn two2_void_deliberate_rounds() {
     // more: 2.019714 and 0.994712. The corrections of review IR19: the statement's script 271 bytes longer, 0.000542 KAS
     // more: 2.020256 and 0.995254. The statement layout, build L, docs/DESIGN-LAYOUT-W3.md: the statement's script 268
     // bytes longer and its `xn` 40 bytes shorter (empty where no note is shown), 0.000456 KAS more: 2.020712 and 0.995710;
-    // the ticket bound to the side's own birth, 12 bytes more, 0.000024 KAS: 2.020736 and 0.995734.)
-    const AHEAD_ROUND: i64 = 202_073_600;
-    const LATE_ROUND: i64 = 99_573_400;
+    // the ticket bound to the side's own birth, 12 bytes more, 0.000024 KAS: 2.020736 and 0.995734. Build STEP,
+    // docs/DESIGN-LAYOUT-W3.md 2: the statement's script 160 bytes longer, 0.00032 KAS more: 2.021056 and 0.996054.)
+    const AHEAD_ROUND: i64 = 202_105_600;
+    const LATE_ROUND: i64 = 99_605_400;
     assert_eq!((ahead_rounds[0].0, late_cost, banked_cost), (AHEAD_ROUND, LATE_ROUND, AHEAD_ROUND));
 }
 
@@ -1227,8 +1237,9 @@ fn two2_void_the_other_side() {
     // corrections of review IR14: the statement's script 18 bytes shorter, 2,000 sompi less; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more; the corrections of review IR19: 271 bytes longer,
     // 54,200 sompi more; the statement layout, build L: 268 bytes longer and `xn` 40 shorter, 45,600 sompi more; the
-    // ticket bound to the side's own birth, 12 bytes more, 2,400 sompi more.)
-    const SMALL_LATE_ROUND: i64 = 4_573_200;
+    // ticket bound to the side's own birth, 12 bytes more, 2,400 sompi more; build STEP, docs/DESIGN-LAYOUT-W3.md 2: 160
+    // bytes longer, 32,000 sompi more.)
+    const SMALL_LATE_ROUND: i64 = 4_605_200;
     let w = world();
     let pos = at_testnet_terms(&w, 390);
     let x = &pos.s;
@@ -1324,7 +1335,7 @@ fn two2_void_the_quarter_in_the_margin() {
     let (ab, right) = end_answer(&w, &on, &sc, &tc, None);
     assert!(right, "B's close answered right");
     ok("B's close's end answered", &ab, &w.keys);
-    let (sl, tl, el) = after.liq(SIDE_A, &at(P10 * 82 / 100), T0, on.value as i64).expect("B liquidates A");
+    let (sl, tl, el) = after.liq(SIDE_A, &at(P10 * 803 / 1000), T0, on.value as i64).expect("B liquidates A where no step restores");
     assert_eq!(el.pay_a + el.pay_b + el.fee, after.pot(), "the liquidation pays the pot with the quarter");
     let (ab, right) = end_answer(&w, &on, &sl, &tl, None);
     assert!(right, "B's liquidation of A answered right");
@@ -1374,8 +1385,9 @@ fn two2_void_the_quarter_in_the_margin() {
     // exit's rebuild, docs/DESIGN-EXIT-ONE.md: the statement's script 890 bytes longer, 183,000 sompi more each; the
     // corrections of review IR14: 18 bytes shorter, 2,000 sompi less each; parts on the 183 form,
     // docs/DESIGN-PORTS-LIVE.md: 343 bytes longer, 68,600 sompi more each; the corrections of review IR19: 271 bytes
-    // longer, 54,200 sompi more each; the statement layout, build L: 240 bytes more, 48,000 sompi more each.)
-    const OWN_ROUNDS: [i64; 3] = [4_573_200, 53_823_400, 99_573_400];
+    // longer, 54,200 sompi more each; the statement layout, build L: 240 bytes more, 48,000 sompi more each; build STEP,
+    // docs/DESIGN-LAYOUT-W3.md 2: 160 bytes longer, 32,000 sompi more each.)
+    const OWN_ROUNDS: [i64; 3] = [4_605_200, 53_855_400, 99_605_400];
     assert_eq!(rows.iter().map(|r| r.2).collect::<Vec<_>>(), OWN_ROUNDS.to_vec());
 }
 
@@ -1395,12 +1407,13 @@ fn two2_held() {
     let (_, _, e) = x.leave(SIDE_A, &at(P10 * 105 / 100), T0, x.pot()).expect("a close of the pot");
     let (st, tk) = raw_end(x, KIND_POSITION_CLOSE, SIDE_A, P10 * 105 / 100, 0, &[(x.a_key, e.pay_a - 1), (x.b_key, e.pay_b)], T0, held, x.a_key);
     end_is(&w, "a close of a position short of its pot", x, &st, &tk, false);
-    let (_, _, e) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, x.pot()).expect("a step of the pot");
-    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 82 / 100, e.fee, &[(x.a_key, e.pay_a), (x.b_key, e.pay_b - 1), (x.b_key, e.fee)], T0, held, x.b_key);
+    // (The whole at 8.03, where no step restores: docs/DESIGN-LAYOUT-W3.md 2.1.)
+    let (_, _, e) = x.liq(SIDE_A, &at(P10 * 803 / 1000), T0, x.pot()).expect("a whole of the pot");
+    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 803 / 1000, e.fee, &[(x.b_key, e.pay_b - 1), (x.b_key, e.fee)], T0, held, x.b_key);
     end_is(&w, "a step of a position short of its pot", x, &st, &tk, false);
     // The same at its pot: right.
-    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 82 / 100, e.fee, &[(x.a_key, e.pay_a), (x.b_key, e.pay_b), (x.b_key, e.fee)], T0, x.pot(), x.b_key);
-    end_is(&w, "the step at its pot", x, &st, &tk, true);
+    let (st, tk) = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 803 / 1000, e.fee, &[(x.b_key, e.pay_b), (x.b_key, e.fee)], T0, x.pot(), x.b_key);
+    end_is(&w, "the whole at its pot", x, &st, &tk, true);
     // Handed to nobody.
     assert!(tb::bilateral_hand_over(&w.lib, &pos, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 64))).is_err());
     let b = tb::bilateral_hand_over(&w.lib, &full, &w.script("KpfBiHandOver"), SIDE_A, xk(&w.n), 0, w.payer(&w.n, &coin(&w.n, 65))).expect("a hand-over").0;
@@ -1884,7 +1897,7 @@ fn two2_holds() {
     let late = OLive { daa: (T0 + 101) as u64, ..s.clone() };
     back(&ok("late", &tb::bilateral_void(&w.lib, &late, &bound, &w.script("KpfStmtVoid"), xk(&w.c), w.payer(&w.c, &coin(&w.c, 58))).expect("late"), &w.keys), "late", &bound.voided(&st, late.daa));
     // A step stated by a fresh key at a false price: refused (only B steps A).
-    let (sst, stk, _) = x.liq(SIDE_A, &at(P10 * 82 / 100), T0, pos.value as i64).expect("a step");
+    let (sst, stk, _) = x.liq_or_step(SIDE_A, &at(P10 * 82 / 100), T0, pos.value as i64).expect("a step").expect("below its line");
     assert!(!states(&w, &pos, &Statement { stater_key: xk(&w.c), ..sst }, &stk.said()), "a step by a third key");
     let false_step = raw_end(x, KIND_POSITION_LIQUIDATE, SIDE_A, P10 * 99 / 100, 0, &[(x.b_key, 40 * KAS)], T0, pos.value as i64, xk(&w.c));
     assert!(!states(&w, &pos, &false_step.0, &false_step.1.said()), "a step by a fresh key at a false price");
@@ -2032,8 +2045,8 @@ fn two2_library() {
     // 2,189 to 2,273, the other side's time raised; KpfBiAnswerClose 3,298 to 3,307 and one argument more, `ob`;
     // KpfBiAnswerPrice 1,686 to 1,703, judged by the stater's key. The corrections of review IR14: KpfBiState 2,822 to
     // 2,804, the exit note written again and its fee its gift; KpfBiAnswerClose 3,307 to 3,505, the fee out of the side's due.)
-    assert_eq!(sizes, [3_698, 2_861, 3_505, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861)");
-    let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 19), ("KpfBiAnswerClose", "answer", 21), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
+    assert_eq!(sizes, [3_858, 3_858, 3_901, 1_703, 701], "the compiled sizes (KpfBiAnswerPrice 1,686 with the one-sided price check of docs/DESIGN-IR-CORRECTIONS.md E5; review T29: KpfBiState and KpfBiHandOver; review T31: KpfBiState holds the members' grid, 1,960 from 1,952; parts on the 183 form, docs/DESIGN-PORTS-LIVE.md: KpfBiState 2,804 to 3,147, KpfBiAnswerWithdraw 2,273 to 2,820; the corrections of review IR16: KpfBiAnswerWithdraw 2,820 to 2,894); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP, docs/DESIGN-LAYOUT-W3.md 2: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858 and one argument more, `kind`, KpfBiAnswerClose 3,505 to 3,901 and one argument more, `lk`)");
+    let args = [("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 20), ("KpfBiAnswerClose", "answer", 22), ("KpfBiAnswerPrice", "answer", 22), ("KpfBiHandOver", "handOver", 10)];
     for (n, entry, count) in args {
         let base = kpf_protocol::bilateral_artifacts::base(n).expect("pinned");
         let c = base.contracts.values().next().expect("one contract");
@@ -2082,7 +2095,7 @@ fn two2_sizes() {
     let q2 = w.pointed(&s, 2);
     let cited = w.cited(p);
     note("a price answered (KpfBiAnswerPrice and KpfPriceCite)", &tb::bilateral_answer_price(&w.lib, &q2, &on, &tk, &w.script("KpfBiAnswerPrice"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &coin(&w.c, 134)), None).unwrap().0, 1);
-    let (b, st, tk, _) = tb::bilateral_liquidate(&w.lib, &pos, &w.script("KpfBiState"), SIDE_A, &at(P10 * 82 / 100), T0, w.payer(&w.b, &coin(&w.b, 135))).unwrap();
+    let (b, st, tk, _) = tb::bilateral_liquidate(&w.lib, &pos, &w.script("KpfBiState"), SIDE_A, &at(P10 * 803 / 1000), T0, w.payer(&w.b, &coin(&w.b, 135))).unwrap();
     note("a step stated (KpfBiState)", &b, 1);
     let s = w.stated(&pos, &st, &tk.said());
     note("a step applied, three payments and a bond", &tb::bilateral_apply(&w.lib, &s, &w.script("KpfStmtApply"), w.payer(&w.f, &coin(&w.f, 136))).unwrap(), 1);

@@ -33,3 +33,8 @@ committee's own price of that time.
 `KpfBiAnswerPriceBehind` 1,703 (1,686 before rebuild C; 1,599 before E5), 113 (113; 111);
 `KpfBiAnswerPriceLegsBehind` 1,716 (1,699; 1,612), 115 (115; 113); `KpfBiAnswerPriceHoldingFeeBehind` 1,740 (1,723;
 1,636), 114 (114; 112).
+
+**A step (docs/DESIGN-LAYOUT-W3.md, 2).** A liquidation that says a cut is `KpfBiAnswerWithdrawBehind`'s, and this
+script answers it neither way; a close that says a cut is wrong. A whole liquidation is wrong where the whole's fee is
+above FEE_MIN (0.0368 KAS) and a step of n - 1 of the leg's n units would restore the side: the leg's scale (91..99)
+and B's units (108..116) are read in `said`, which the row's answer holds to the leg.

@@ -59,6 +59,9 @@ prices, the last row's. w_u is the cut units' notional at their row's price. D i
      single leg's cut restores the floor.
    - The stater is paid the liquidation fee on the cut notional, and, on the 183 form, its own margin on the cut units.
      L keeps its whole margin, less the fee.
+   - The fee is at least the cost of a step (0.0196 KAS, 0.0368 behind a reserve) and at most the whole's fee. Where
+     that floor reaches the whole's fee (notionals up to about 4 and 7 KAS), the whole is allowed.
+   - A step writes W's time alone: L's tickets stand on what stays (the principle of 4.1).
    - A whole liquidation is answered WRONG where a step of the largest leg would restore the floor. Otherwise the stater
      would always take the whole, for four to five times the fee.
    - On P183 at 9.40, A keeps 7.51 of its 10 units and 3.883 KAS. Closed whole, A would be paid 3.53 KAS.
@@ -175,39 +178,88 @@ L at or above its floor on what stays, after paying the fee:
 
 ```
 D - fee(u) >= ceil((mmr + g) (N - w_u) / 10,000) + extra
-fee(u) = floor(liq w_u / 10,000),   w_u = quoteAt(u, sc_k, p_k)
+fee(u) = min(max(floor(liq w_u / 10,000), FEE_MIN), floor(liq N / 10,000)),   w_u = quoteAt(u, sc_k, p_k)
 the least: the rule holds at u and fails at u - 1
 ```
 
 In notional the cut is `w* = ((mmr + g) N - D) / ((mmr + g) - liq)`, about 1/0.05 of the gap. At the line,
 D = (mmr - g) N, so w* = 2g N / (mmr + g - liq) = **a fifth of the notional** (c). The rule uses neither the counter
-margin nor the ask: the target is the line's mirror, one tolerance above the maintenance.
+margin nor the ask: the target is the line's mirror, one tolerance above the maintenance. D is L's due at the stated
+prices, and `extra` what L keeps whole, each counted as the line counts them (`KpfBiAnswerClose`).
+
+**The least fee (STEP).** Below about 20 KAS of notional (37 KAS behind a reserve) the fee on the cut does not pay the
+stater's costs (2.6). So the fee has a floor:
+
+- `FEE_MIN` is the measured cost of a step (2.6): **0.0196 KAS on the 183 form, 0.0368 KAS on the 249 form**
+  (1,960,000 and 3,680,000 sompi, a constant of each form's scripts).
+- The fee is the greater of `floor(liq w_u / 10,000)` and FEE_MIN, and never more than the whole liquidation's fee,
+  `floor(liq N / 10,000)` (N the greater of the two sides' notionals in the last row, as the whole's).
+- The least cut counts this fee: the rule above holds at u with fee(u) and fails at u - 1 with fee(u - 1), two floors
+  and two fees.
+- Where FEE_MIN is at least the whole's fee (`floor(liq N / 10,000) <= FEE_MIN`: a notional up to 3.92 KAS on the 183
+  form and 7.36 KAS behind a reserve), the whole liquidation is allowed, not refused. A step there is still right, at
+  the whole's fee.
 
 **When the whole.**
 
 - A step restores only where D is above the fee on the whole, liq N.
 - Where w* exceeds every leg's notional less one base unit, no single cut restores, and the whole is liquidated as now.
-- **A whole liquidation is answered WRONG where a step of the largest leg would restore.** The largest leg's notional
-  is the `wl` that `KpfBiAnswerClose` already computes for R6 (b).
-- This turns STEP2-LEGS 3.5's R6 predicate from a fee into a refusal, as that section foresaw.
+- **A whole liquidation is answered WRONG where a step of the largest leg would restore**, unless the least fee allows
+  the whole (above).
+  - The largest leg is the first row whose leg adds the most to either side's notional: the `wl` that
+    `KpfBiAnswerClose` already computes for R6 (b).
+  - The step tested is the deepest one: n_l - 1 of its n_l units, at its row's price, with its fee. A leg of one unit
+    has no step.
+  - So the close answer needs the leg's units and scale. On the 183 form it is shown the largest leg and the chain
+    before it (`lk`), opened against that row's chain, as a ticket's leg is opened (4.2). On the 249 form of one leg
+    `said` already holds them: the scale at 91..99 and B's units at 108..116, which the row answer holds to the leg.
+  - A step of another leg may restore where the largest's does not (a coarser unit). The whole is then allowed: the
+    refusal errs only toward allowing the whole, never toward a position neither stepped nor liquidated.
+- This turns STEP2-LEGS 3.5's R6 predicate from a fee into a refusal, as that section foresaw. R6's fee (the largest
+  leg's) leaves: a whole liquidation's fee is again liq N of the summed notional.
 - Without it the stater would always take the whole: four to five times the fee, below.
 
 **What the stater gets.**
 
-- The liquidation fee on the cut notional, liq w_u, out of L's margin. This is the said amount (8..16), as for a whole
-  liquidation.
+- The fee, fee(u) above, out of L's margin. This is the said amount (8..16), as for a whole liquidation.
 - On the 183 form, also its own margin on the cut units. Its margin is scaled by (N - w_u) / N, rounded up, and the rest
-  is paid to its key with the fee, in one entry. This is the margin a close of the u units would pay it. It keeps W's
+  f is paid to its key with the fee, in one entry. This is the margin a close of the u units would pay it. It keeps W's
   margin a unit, so L's next false close stakes against what it did before (2.5).
+  - Where the fee and f together are below a payment (0.1 KAS), no entry is written: the fee goes into W's margin in the
+    position and f stays there. The position then holds what it held.
+  - f is no more than leaves the position a note's least, as for a part.
 - On the 249 form W is behind. Its reserve's floor falls by the piece's, as P2 takes a piece out. The fee is the amount,
-  paid to W's key at the apply with its bond, as a mark's amount is paid.
+  paid to W's key at the apply with its bond, as a mark's amount is paid. Fee and bond together are always a payment.
 
 **What L keeps.**
 
 - Its whole margin, less the fee.
 - Every leg entered again at its stated price, with leg k cut.
 - Both counter margins scaled by (N - w_u) / N, rounded up.
-- L's time as it was (no (D) raise: section 4.1). L's tickets stand on what stays.
+
+**L's time and L's tickets** (the principle of 4.1: a ticket follows its position through everything others do, and
+only the side's own operations end it).
+
+- A step is W's statement, not L's operation. So it writes W's time alone. **L's time is not raised**, and L's tickets
+  stay live on what remains: each level still keeps at most its units of leg k. A level whose keep is at or above leg k's
+  units after the cut cuts nothing and never fires; the other level, and the stop of the whole, stand.
+- **Nothing in a step needs L's time raised for safety.** The argument, against what a raised time would hold back:
+  - *L's own statements.* After the step L stands at its floor on what stays. It withdraws nothing (its most is its
+    due less its floor), and a part or a close of its own is judged by the same answers as before the step: a close by
+    the close rule, a part by its floor on what stays after the fee and by W's line. None of them takes anything from
+    W that a statement of L's on any position at its floor could not.
+  - *L's tickets.* A close through L's ticket ends the position with each side its due at a true price, the fee out of
+    L's due. A part through it cuts leg k to the level's keep and is judged as L's own part. Both are what L asked
+    before the step, and W's share is computed, not stated.
+  - *A dead ticket brought back.* This was (D)'s purpose: re-struck entries let a ticket bound to entries fit again
+    (EXIT-ONE 2.2 (c)). The ticket binds no entries, units or margins now (4.2). Nothing a step writes is bound, so
+    nothing can make a dead ticket live or a live one fit another position.
+  - *Races.* A step and a close or part of L at one grid time race on the same position: the first to land spends it,
+    and the other's statement binds a position that is gone.
+  - *The bound position.* A step that does not stand (void, WRONG, lapse) gives back the position with W's time at
+    t0 + 2,601 and L's as it was. L's ticket was live on it throughout, as on any position W stated on.
+- Raising L's time would only end L's stop-loss at the moment L stands at its floor, when it needs it most. That is
+  what the principle forbids.
 
 **The stater's time.**
 
@@ -218,6 +270,20 @@ margin nor the ask: the target is the line's mirror, one tolerance above the mai
   statement.
 - A step needs L below its line at a true price. After a step L stands at its floor, so the next step needs another
   adverse move of about 1 % of the price (c). The shorter time does not let a stater step at will.
+
+**Why steps add no new risk for W** (the answer to "W carries the rest's gap risk between steps").
+
+- After a step L stands at its floor on what stays: its due is the maintenance and the tolerance of the notional left,
+  to a base unit. That is the state any side can put itself in at will, at any time, by withdrawing to its floor
+  (`position withdraw`, its most). W carries that gap risk on every position it holds, from the match on.
+- So a step leaves W no position it could not have been left with by L's own withdrawal. The rest is smaller, and L's
+  margin on it is the same rate.
+- W's next step is possible from t0 + 701, the next grid time after the step could first be applied. After any other
+  statement of W's, a fresh liquidation waits for t0 + 2,601. Between steps W watches a position at its floor, and acts
+  on it sooner than on any other.
+- What a step does add is a position that goes on past t0 where a whole liquidation would have ended it at t0. The move
+  after t0 on the rest is the same move a position at its floor carries; the dispute period of the step (60 s) is the
+  dispute period of the whole liquidation too.
 
 **Example, P183 (c).**
 
@@ -234,13 +300,43 @@ margin nor the ask: the target is the line's mirror, one tolerance above the mai
 What a step saves L against the whole is the fee on what stays: 0.353 KAS at 9.40. It also keeps three quarters of its
 leg. Deep steps leave small positions (0.105 units at 9.05). Each is stepped again or closed whole by the next move.
 
+The least fee does not bind on P183: its fee at the line is 0.098 to 0.448 KAS, above both floors. **Small books**
+(c: P183 scaled, A long at 10 with as many KAS a side as a tenth of the notional, A's price 9.40):
+
+| Notional at 10 | Form | Cut (share) | Fee: liq w_u, the floor's | Without the floor: cut, fee | The whole's fee | The whole |
+|---|---|---|---|---|---|---|
+| 100 | both | 2.4894 of 10 (24.9 %) | 0.1170, 0.1170 | the same | 0.4700 | refused |
+| 20 | 183 | 0.4979 of 2 (24.9 %) | 0.0234, 0.0234 | the same | 0.0940 | refused |
+| 20 | 249 | 0.5238 of 2 (26.2 %) | 0.0246, 0.0368 | 0.4979, 0.0234 | 0.0940 | refused |
+| 10 | 183 | 0.2642 of 1 (26.4 %) | 0.0124, 0.0196 | 0.2489, 0.0117 | 0.0470 | refused |
+| 10 | 249 | 0.2975 of 1 (29.7 %) | 0.0140, 0.0368 | 0.2489, 0.0117 | 0.0470 | refused |
+| 7.5 | 249 | 0.2379 of 0.75 (31.7 %) | 0.0112, 0.0352 (the whole's) | 0.1867, 0.0088 | 0.0352 | allowed |
+| 5 | 183 | 0.1511 of 0.5 (30.2 %) | 0.0071, 0.0196 | 0.1245, 0.0058 | 0.0235 | refused |
+| 4 | 183 | 0.1269 of 0.4 (31.7 %) | 0.0060, 0.0188 (the whole's) | 0.0996, 0.0047 | 0.0188 | allowed |
+
+- Where the floor binds, the cut is larger, since the fee is counted: up to 27 % more units on these books (0.1269
+  against 0.0996 at 4 KAS). L still keeps 68 % of its leg or more.
+- Where the floor reaches the whole's fee the whole is allowed, and a step there pays the whole's fee: the stater is
+  paid the same either way, and L keeps its leg where it is stepped.
+
 ### 2.2 The bytes
 
 - **The statement** is kind 3, with `said`'s cut (91..116) and 16..24 nothing. On the 183 form, `outs` is computed as a
   withdrawal's (review T29-6):
-  - first, the position after (flag 0);
-  - then one payment to the stater: the fee and its margin on the cut units.
-- **On the 249 form** `outs` is flag 3: the position after, applied with the reserve behind, as a mark is.
+  - first, the position after (flag 0), the stater's time in it t0 + 701 (2.1);
+  - then one payment to the stater: the fee and its margin on the cut units, where together a payment; else no entry,
+    the fee in W's margin.
+- **On the 249 form** `outs` is flag 3: the position after, applied with the reserve behind, as a mark is, the stater's
+  time in it t0 + 701.
+- **The whole's refusal** needs the largest leg's units and scale. `KpfBiAnswerClose` gains one argument, `lk`: the
+  chain before the largest leg and the leg (143 or 161 bytes), shown for kind 3 and opened against that leg's row. A
+  close (kind 4) shows nothing there. `KpfBiAnswerCloseBehind` reads them in `said` (one leg).
+- **The withdrawal answers** gain one argument, `kind` (2 or 3), after `moving`: their change hashed the kind 2 they
+  were written for.
+- **No piece least of a part** (review IR19-3: the tolerance's share of N and 0.2 KAS) holds a step. Its least is the
+  rule's, which the stater does not choose. Held to 0.2 KAS, a step whose least piece is smaller could not be stated,
+  while its whole is refused: a position neither stepped nor liquidated. At the reference terms that needs N below
+  about 1 KAS, where the least fee allows the whole anyway; at a tolerance of a few basis points it would not.
 - `bond` is the built rule for kind 3. `asked` is the mark's: L's gain where L won (W's reserve pays it), nothing
   otherwise.
 - Nothing else is new. The kind stays 3, so the shared row, price, dispute, void and lapse scripts take a step as they
@@ -251,7 +347,10 @@ leg. Deep steps leave small positions (0.105 units at 9.05). Each is stepped aga
 `KpfBiAnswerCloseLegsBehind` answer kinds 3 and 4 as ends. Shown a step, they would find its outputs are not an end's
 and answer it WRONG.
 
-- So each of them `require`s that the statement says no cut. It then cannot be used against a step.
+- So each of them `require`s that a liquidation says no cut. It then cannot be used against a step.
+- A close (kind 4) that says a cut (16..24 nothing, 108..116 something) is answered WRONG by them, not refused. Refused
+  by every end answer, its point 0 would be answered by nobody and lapse, the stater's bond back: a free hold of the
+  position (found in build STEP).
 - The two withdrawal answers take kind 3 only with a cut.
 - A step is answered at point 0 by `KpfBiAnswerWithdraw` or `KpfBiAnswerWithdrawBehind`, which hold the cut's
   arithmetic.
@@ -268,18 +367,27 @@ and answer it WRONG.
 | `KpfBiAnswerCloseBehind` | 3,438 | as `KpfBiAnswerClose`, one leg | +150 | +600 | 121 → about 125 |
 | `KpfBiApplyWithdrawBehind` | 6,163 | kind 3 taken, and the give-back writes the stater's time where the statement wrote it: both in build L | | | 190 (m, section 8) |
 
-**The withdrawal answers, of kind 3 with a cut.** They check four things.
+**The withdrawal answers, of kind 3 with a cut.** They check five things.
 
-1. L is below its line on the whole, as the close answers test it.
+1. The stater is W's key, and L is below its line on the whole, as the close answers test it. On the 249 form L is the
+   side in the position and W the side behind; with both behind (cell c) a step is WRONG.
 2. u is the least:
-   - at u, D less the fee stands at the floor on N - w_u;
-   - at u - 1 it does not.
-   These are two floors and two fees. Rounding makes "the least" exact only to a base unit or two, worth sompis.
-3. The fee is liq w_u, the said amount.
+   - at u, D less fee(u) stands at the floor on N - w_u;
+   - at u - 1, D less fee(u - 1) does not.
+   These are two floors and two fees, each fee with its floor and its cap (2.1). Rounding makes "the least" exact only
+   to a base unit or two, worth sompis.
+3. The fee is fee(u), the said amount.
 4. The stater's margin share is f = m - ceil(m (N - w_u) / N). It is split above 2^31 as P1 splits it, with N in place
-   of n.
+   of n. Where the fee and f are less than a payment, f is the fee's negative: the fee goes into W's margin.
+5. W's own line is not asked: W may step L whatever W stands at.
 
-The outputs are a withdrawal's: L's margin less the fee, W's less f, the asks scaled, the root from the last row.
+The outputs are a withdrawal's: L's margin less the fee, W's less f, the asks scaled, the root from the last row, W's
+time t0 + 701.
+
+**The close answers, of kind 3.** They `require` that the statement cuts nothing (16..24 names a leg, or 108..116 is
+nothing), so they cannot answer a step. A whole liquidation is WRONG where `floor(liq N / 10,000)` is above FEE_MIN,
+the largest leg has two units or more, and D less fee(w) stands at the floor on N - w for w its n_l - 1 units at its
+row's price. R6's fee leaves: the fee is liq N, L's margin at the most, as before R6.
 
 **The 249 apply.** It applies a step as it applies a mark:
 
@@ -333,6 +441,27 @@ that side's own statement of the same t0 had come back.
 
 - **A lied step nets toward a lied whole liquidation, never past it.** This is P1's rule for parts, again.
 - On P249 the bond is 1 KAS: 0.209, 0.529, 0.797, against the lied liquidation's 0.833.
+
+**With the least fee** (c; the books of 2.1's small-book table, the truth 9.50; the bond is a note's least, 0.2 KAS, on
+each of these books but the first):
+
+| Book | Lie 9.42 | Lie 9.30 | Lie 9.10 | The lied whole at 9.045 |
+|---|---|---|---|---|
+| 183, 100 KAS | 0.117 (no change) | 0.359 | 0.662 | 0.714 |
+| 183, 10 KAS | 0.159 (0.117 without the floor) | 0.359 | 0.662 | 0.714 |
+| 183, 5 KAS | 0.131 (0.062) | 0.255 (0.219) | 0.495 | 0.556 |
+| 183, 3.5 KAS: the whole allowed | 0.182 (0.044) | 0.301 (0.164) | 0.438 (0.407) | 0.467 |
+| 249, 20 KAS | 0.267 (0.209) | 0.529 | 0.797 | 0.833 |
+| 249, 10 KAS | 0.224 (0.117) | 0.401 (0.359) | 0.662 | 0.714 |
+| 249, 5 KAS: the whole allowed | 0.241 (0.062) | 0.381 (0.219) | 0.527 (0.495) | 0.556 |
+
+- The floor raises a shallow lie's break-even on small books: the liar is paid at least the floor, on a bond of a
+  note's least.
+- It never passes the lied whole of the same book. fee(u) is at most the whole's fee, and the lie on u units is less
+  than on all of them: a lied step at any lie gains less than a lied whole at that lie, which gains less than at the
+  deepest lie.
+- Where the whole is allowed (3.92 KAS on the 183 form, 7.36 behind a reserve), a shallow lie may take the whole. Its
+  gain is the lie on all units and the whole's fee: on 3.5 KAS at a lie of 0.08, 0.044 KAS against a bond of 0.2.
 - A shade within the tolerance cannot be disputed: B at 9.4227 against a truth of 9.47, A at 4.96 % of notional. It
   gains 0.19 KAS on 100 KAS of notional (break-even 0.087). The line's minus g is there for that.
 
@@ -364,9 +493,13 @@ that side's own statement of the same t0 had come back.
 - **Costs of a step** (m, the costs of a part, which a step is in transactions):
   - 183 form: statement 0.009974 KAS, apply 0.005611, copies 0.004: **0.0196 KAS**.
   - 249 form: statement 0.01278, apply 0.018012, three copies 0.006: **0.0368 KAS**.
-- **The stater's fee** at the line is 0.1 % of the notional: 0.098 to 0.117 KAS on P183. It covers the costs above 20
-  KAS of notional on the 183 form, and 37 KAS behind a reserve (c).
-- Below that, W's loop still steps: it protects W's own margin from L's bust at a loss of a few hundredths.
+- **The stater's fee** at the line is 0.1 % of the notional: 0.098 to 0.117 KAS on P183. Alone it covers the costs
+  above 20 KAS of notional on the 183 form, and 37 KAS behind a reserve (c).
+- **The least fee** (2.1) covers them below that: the fee is at least the cost of the step, 0.0196 or 0.0368 KAS, and
+  at most the whole's fee. Where the floor reaches the whole's fee (3.92 and 7.36 KAS of notional) the whole is allowed,
+  and the stater is paid the whole's fee either way.
+- What L pays for it: on 10 KAS of notional on the 183 form, 0.0196 in place of 0.0124 KAS, and 0.0153 more of its leg
+  cut (c). L still keeps the rest of its leg and the fee on what stays.
 - **L's gain against the whole**: 0.5 % of what stays, 0.353 KAS at 9.40. L also keeps the leg's exposure.
 - **The stater's fee against the whole**: 0.117 against 0.470 KAS. That is why the whole must be refused where a step
   restores.
@@ -1001,8 +1134,6 @@ Run each build's tests alone, then every binary of the two crates one at a time,
   15,514. (Answered in "As built, build LEGS": 17,249 bytes, within every limit of the node's release by more than ten
   times.)
 - **How often steps fire on testnet-10**, and whether the other side's loop is online when they should.
-- **Whether a step's fee pays the stater on small positions**: below about 20 KAS of notional on the 183 form, and 37
-  behind a reserve, it does not (c).
 - **What item 6 (review IR13-11) decides for the price answers.** This page assumes a note per market.
 - **The catch probability and the answering probability** (`docs/ECONOMICS-AS-BUILT.md`), on which every break-even
   above rests.
@@ -1588,3 +1719,210 @@ its library's 10; kpf-cli 43 binaries, 184 tests, and its library's 77; all pass
 the same code: the loop learns what a transaction wrote by each file's modified time and length (`follow::act_since`),
 and the dispute's object, written at its sending and again at its landing a round later, can match both within one
 tick of the file clock. That is the reader's, not BIRTH's or L's, and is left to its own fix.
+
+## As built, build STEP (9 December 2026)
+
+Build STEP is item 1, a default in steps, as section 2 says after its second writing: the least fee, L's time and tickets
+under the principle of 4.1, and why steps add no new risk for W. The paper was corrected first, then built. The order,
+match, merge and net scripts (BIRTH's) are untouched.
+
+### What was built
+
+- **The step on the 183 form.** `KpfBiState` takes a liquidation (kind 3) that names no leg (16..24 nothing) and says a
+  cut (108..116 something) as a step: its outputs are held as a part's, the fee the amount out of L's margin, the
+  stater's margin on the cut and the fee one entry to the stater (no entry where together below 0.1 KAS, the fee then in
+  W's margin), and the position after has W's time `t0 + max delay + dispute period + 1`, made odd (t0 + 701).
+- **Its end.** `KpfBiAnswerWithdraw` is told the kind (2 or 3; 3 only of a cut) and judges a step: W's key, L below its
+  line on the whole, u the least (at u the floor on what stays after `fee(w_u)`, at u - 1 not, two floors and two fees),
+  the amount `fee(w_u)`, the outputs. FEE_MIN is 1,960,000 sompi.
+- **The whole's refusal.** `KpfBiAnswerClose` is shown the largest leg and the chain before it (`lk`) and answers a whole
+  liquidation WRONG where the whole's fee is above FEE_MIN and a step of n - 1 of that leg's units restores. R6's fee
+  of the largest leg is retired: the fee is liq N, L's due at the most. It refuses to answer a liquidation that cuts
+  (a step) either way, and answers a close that cuts WRONG.
+- **The 249 form, one leg, cells a and b.** `KpfBiStateBehind` takes the step of the side in the position by the key of
+  the side behind as a part (flag 3), any fee (paid with the bond), W's time t0 + 701. `KpfBiAnswerWithdrawBehind` is
+  told the kind and judges it as on the 183 form, L's due its margin and its whole gain, FEE_MIN 3,680,000 sompi; cell c
+  WRONG. `KpfBiAnswerCloseBehind` reads the leg's scale and units in `said` for the refusal. `KpfBiApplyWithdrawBehind`
+  applies a step as a part, unchanged since build L.
+- **No piece least** (review IR19-3) holds a step, in either state script (2.2).
+- **The model.** `bilateral::{step_fee, step_restores, step_paid, step_time, step_outs_of, is_step, least_of}`,
+  `Bilateral::{step, step_stated, least_step, whole_refused, step_after, after_of_kind, liq_or_step, line_parts,
+  largest_leg_at, step_end_right}`; `Either::{least_step, whole_refused, step_next_at, step_end_right, stepped_by,
+  step_stated, liq_or_step}`; `mark_applied` applies a step. Builders: `bilateral_step`, `bilateral_liq_or_step`,
+  `close_leg_shown`, `bilateral_answer_by`; `step_behind`, `answer_withdraw_behind_by`.
+- **The tool.**
+  - `position liquidate` states the least step by default, of the largest leg whose step restores (a smaller leg may
+    be L's hedge: cutting the largest narrows L's exposure most), or the whole where no step restores (or the least
+    fee reaches the whole's). `--leg K` steps leg K; `--whole` states the whole and is refused where a step of the
+    largest leg restores. It tells the cut, the fee, what L keeps, what W is paid, W's next time and the tickets. On
+    the 249 form the same of one leg, `--whole` refused where a step restores.
+  - The loop's job liquidate states the same (`liq_or_step`): a step where one restores, else the whole.
+  - `statement answer`, the loop's answers and its shields answer a step by the withdrawal answers; `statement
+    apply` writes a step's position after (`after_of_kind`) and tells it; on the 249 form a step is applied as a mark.
+
+### L's time and tickets, checked
+
+The principle of 4.1 against what a step writes (2.1, "L's time and L's tickets"):
+
+- A step writes W's time alone, in the bound position (t0 + 2,601) and in the position after (t0 + 701). L's time is as
+  it was in both, so L's tickets bind both (`the_stater_steps_again_from_t0_701` holds A's ticket's `h` equal before and
+  after an applied step).
+- What a step writes beside it (margins, counter margins, entries, leg k's units) is bound by no ticket (4.2). A level
+  whose keep is at or above leg k's units after the cut cuts nothing; the other level and the stop of the whole stand.
+- Nothing in a step needs L's time raised: L at its floor withdraws nothing; its own close and part, and its tickets'
+  executions, are judged by the answers as on any position at its floor; a step and L's statement of one grid time race
+  on one output. Raising it would only end L's stop where it is needed most.
+
+### Departures, with reasons
+
+- **`KpfBiAnswerClose` is shown the largest leg** (`lk`, its last argument). The first writing named `wl` alone. The
+  refusal tests the deepest step, n - 1 of the leg's units, so it needs the leg's units and scale, which no row holds.
+  Testing the whole leg instead would refuse the whole where no step restores, by up to the maintenance and the
+  tolerance of one unit less the fee: on a coarse leg (a few units) a position neither stepped nor liquidated. The leg
+  is opened against its row's chain, so it is not stated. On the 249 form of one leg `said` already holds both.
+- **The withdrawal answers are told `kind`.** Their change hashed kind 2; a step is kind 3.
+- **No piece least for a step** (2.2): held to 0.2 KAS, a step whose least piece is smaller could not be stated while
+  its whole is refused. At the reference terms it bites only where the least fee allows the whole; at a tolerance of a
+  few basis points it would leave a position neither stepped nor liquidated.
+- **Below a payment, the fee goes into W's margin** (2.1). The brief put the fee and W's margin on the cut in one entry;
+  a fee of a small book (0.0196 KAS) is below an entry's least (0.1 KAS) where W's margin on the cut is small too.
+- **A close that says a cut is answered WRONG, not refused** (2.2, found in the build).
+- **The tool steps the largest leg whose step restores**, not the leg of the least cut: every leg's least cut is the same
+  notional to a unit, and a smaller leg may be L's hedge.
+- **R6's fee is retired** in `KpfBiAnswerClose` and the model: a whole that stands is one no step of the largest leg
+  restores, and its fee is liq N (STEP2-LEGS 3.5 foresaw the refusal).
+
+### Holes
+
+Found in the build, each closed in the paper first and then in the scripts:
+
+- **A close that says a cut** (16..24 nothing, 108..116 something) would be answered by no end answer once the close
+  answers refuse a cut and the withdrawal answers take kinds 2 and 3 alone: its point 0 lapses, the stater's bond back,
+  a free hold of the position for a dispute period and its lapse. The close answers now answer it WRONG and refuse only
+  a liquidation that cuts (2.2).
+- **A step held to a part's piece least** could not be stated where its least piece is below 0.2 KAS while its whole is
+  refused: a position neither stepped nor liquidated (2.2). No piece least holds a step.
+- **The refusal measured on the whole leg** would refuse the whole where no step exists, by the floor of one unit (a
+  coarse leg): the same stuck position. The refusal tests n - 1 units of the shown leg.
+- **A step's entry below a payment** (a small book's fee and W's small margin on the cut) could not be written. The fee
+  goes into W's margin there.
+
+Open, low:
+
+- **The largest leg alone is tested.** On several legs a finer smaller leg may restore where the largest's n - 1 units
+  do not; the whole is then allowed. It errs toward the whole (W paid the whole's fee), never toward a stuck position.
+- **W chooses the leg.** The script lets W cut any leg, a hedge among them: L stands at its floor on what stays (the
+  gross notional), with more net exposure, and the next step comes sooner. Each step needs L below its line at a true
+  price and costs W a statement. The tool cuts the largest leg. Decision 4 below.
+
+### Bytes and stacks, measured
+
+The deepest is the compiler's (section 8's method: the entry padded until refused, 245 less the first padding
+refused); the tests pin the deepest each path asked.
+
+| Script | Bytes before | Bytes now | Deepest before | Deepest now |
+|---|---|---|---|---|
+| `KpfBiState` | 3,698 | 3,858 | 127 | 131 |
+| `KpfBiAnswerWithdraw` | 2,861 | 3,858 | 121 | 125 |
+| `KpfBiAnswerClose` | 3,505 | 3,901 | 121 | 124 |
+| `KpfBiStateBehind` | 4,375 | 4,531 | 116 | 123 |
+| `KpfBiAnswerWithdrawBehind` | 3,227 | 4,322 | 118 | 120 |
+| `KpfBiAnswerCloseBehind` | 3,438 | 3,819 | 121 | 122 |
+
+- The deepest of all is still the 249 apply's 193 (unchanged since build L), 37 below the budget of 230. The deepest of
+  STEP's six is 131.
+- A step's transactions, as `auditSTEP_step` prints them: on the 183 form the statement 5,579 bytes (compute mass
+  8,979, storage mass 5,223) and its apply 2,691 bytes (5,611 and 13,359); behind a reserve the apply 9,427 bytes (12,757
+  and 20,727). Each is far below the standard 100,000.
+
+### Pins, old to new
+
+- **The artifacts.** The six scripts move, their bytes as in the table. `kpf-artifacts check` says "pinned artifacts
+  match a fresh compile". The shared manifest does not move (`6ce4a658`).
+- **`either_engine.rs`**: the 183 manifest `c3caca5c` to `9e97b559`, the 249 one `edfd79ec` to `95abadad`; the 249
+  library's first 93 `a3cfe5e8` to `d1f67d95`, all 119 `96767bb3` to `d8a5b283`, its genesis `d21a174c` to `60b1bdd0`
+  and registry `e1f3d36d` to `b3057417`; the 183 library's first 28 `860a83b4` to `c95ec9df`, all 55 `3e52d3c2` to
+  `cbb2f80f`, its genesis `e41744bb` to `5c2c4e45` and registry `72f6f522` to `98b7bca1`. Size and storage mass do not
+  move. The 249 sizes: `KpfBiStateBehind` 4,375 to 4,531, `KpfBiAnswerWithdrawBehind` 3,227 to 4,322,
+  `KpfBiAnswerCloseBehind` 3,438 to 3,819.
+- **Sizes** in `auditIR16_part`, `auditIR19_part_behind`, `auditP2_part_behind`, `auditL_layout`, `auditM1_mark`,
+  `auditM2_fee_mark`, `auditM3_both_behind`, `bilateral_fee`, `bilateral_legs` and `bilateral_step2`: as the table. The
+  answers' argument counts in `bilateral_legs` and `bilateral_step2`: `KpfBiAnswerWithdraw` 19 to 20, `KpfBiAnswerClose`
+  21 to 22.
+- **Stacks**: `auditP1_part`, `auditIR16_part` and `auditL_layout` `KpfBiState` 127 to 131 and `KpfBiAnswerWithdraw` 121
+  to 125; `auditP2_part_behind` and `auditIR19_part_behind` `KpfBiStateBehind` 116 to 123 and
+  `KpfBiAnswerWithdrawBehind` 118 to 120.
+- **`bilateral_step2`**: the rounds 2.020736 and 0.995734 KAS to 2.021056 and 0.996054, A's own late rounds 0.045732,
+  0.538234 and 0.995734 to 0.046052, 0.538554 and 0.996054, B's least late round 4,573,200 to 4,605,200 sompi (the
+  statement 160 bytes longer).
+- **`auditIR16_part`** IR16-3: A's nets with 5, 2 and 1 units left 236,842,096, 410,526,306 and 468,421,043 sompi to
+  238,289,470, 411,105,256 and 468,710,518: B now steps what stays at the truth, and A keeps its due less the step's
+  fee where the whole paid it nothing below 0.1 KAS. One base unit left, 526,315,779, has no step.
+- **Turned by the steps**, each said in its test: a whole liquidation where a step restores moves to a deeper price
+  where none does, or becomes a step (`liq_or_step`): `bilateral_step2` (two2_ends_core, two2_liq, two2_state,
+  two2_time, two2_held, two2_holds, two2_sizes; the whole at 8.03 where it was 8.2), `auditT29_bilateral`,
+  `auditT32_legs` (R9 is the liquidation: the whole or a step of a leg), `bilateral_offer`, `bilateral_fee_model`,
+  `bilateral_fee` (the whole by the fee after 19.5 days, not 12), `auditT38_bifee` (a tick past the line a step, its
+  fee the cut's), `auditIR1_call`, `auditIR10_ir9`, `auditIR12_t0_future`, `auditPP_price_lapse`, `auditIR16_part`,
+  `auditP2_part_behind` (the apply refuses a whole at 9.04); `bilateral_legs`'s `legs_step_fee` tests the refusal at
+  its edge in place of R6's fee.
+
+### Tests
+
+Every binary was run one at a time, as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test <name>` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test <name>`.
+
+- **New**: `auditSTEP_step` (11 tests: the table of 2.1 at the engine; the least step and its neighbours, u - 1 and
+  u + 1 wrong; the whole wrong where a step restores; the close answers refuse a step and answer a close with a cut
+  WRONG; the stater again from t0 + 701 and not before; a step then a close against the close alone, to the sompi;
+  the least fee; a lied step and its loss; cells a and b; random books against the model; sizes and stacks) and
+  `step_cli` (2 tests: `position liquidate` steps by default on both forms; `--whole` and `--leg` refused where they
+  must be; the apply's leg cut and time).
+- **Before the merge below**, every default binary passed: `kpf-protocol` 91 binaries, 835 tests; `kpf-cli` 44
+  binaries, 185 tests. The totals after the merge, with the libraries' own tests and the feature `legacy`, are in
+  "Merged with BIRTH and L" below.
+- `kpf-artifacts check`: "pinned artifacts match a fresh compile".
+
+### Decisions for the founder
+
+Decisions 1 to 4 of section 11 were taken as recommended. Open:
+
+1. **Is the least fee a constant of the scripts at the measured cost of a step: 0.0196 KAS on the 183 form, 0.0368 KAS
+   behind a reserve?** A new cost (a heavier apply, a relay floor raised) needs new scripts to follow it. Recommended:
+   yes. The fee then pays the stater's costs down to the smallest book, and the whole is allowed where that floor
+   reaches the whole's fee (3.92 and 7.36 KAS of notional).
+2. **Below 0.1 KAS, does the step's fee go into the stepping side's margin?** The alternative is a fee entry that
+   cannot be paid. Recommended: yes. The stepping side withdraws it with its margin, and the position holds what it
+   held.
+3. **Is a step held to no least piece of a part (0.2 KAS)?** Its least is the rule's, not the stater's choice. Held to
+   it, a small step could not be stated while its whole is refused. Recommended: yes.
+4. **May the stepping side cut any leg of a position of several legs, or only the largest?** Any leg is section 2.1's
+   rule. A hedge leg cut leaves the stepped side at its floor with more net exposure. Each step still needs the side
+   below its line at a true price, and costs the stepping side a statement. Recommended: keep any leg in the scripts;
+   the tool cuts the largest leg that restores. Revisit with STEP-LEGS, which writes the steps of several legs behind
+   a reserve.
+5. **Do positions of several legs with a side behind keep the whole liquidation, with no refusal, until STEP-LEGS?**
+   This is section 9's order: `KpfBiAnswerCloseLegsBehind`'s refusal lands with the step it refers to. Recommended:
+   yes.
+
+### Merged with BIRTH and L
+
+`push/clean` (BIRTH and L merged, `caff983`) is merged into build STEP. The two touch no script in common: a step copies
+both sides' births at 138..156 as every script but the match and the merges does, and leaves the stepped side's time
+and birth as they were, so its tickets bind the position after (4.1). The merge kept both sides of every conflict (the
+contracts README's rows, the 183 sizes and the answers' argument counts in `bilateral_fee` and `bilateral_legs`, the
+249 sizes and the pins' notes in `either_engine`); `auditSTEP_step` gives its orders a seed and drops the prices
+promised that BIRTH retired. Both `SHA256SUMS` were written again from the merged compile (`kpf-artifacts check`:
+"pinned artifacts match a fresh compile"), and the pins are the merged compile's: the 183 manifest `a8894726` (STEP
+alone `9e97b559`, BIRTH and L `d3d4cd85`), the 249 manifest `c69ceab8` (`95abadad`, `b28bab1d`), the default manifest
+`6ce4a658` (moved by neither); the live library's first 28 and all 55 `d9d52880` and `d21e13c4` (BIRTH and L
+`97b625b7` and `1053e37b`), its genesis `a88a6d39` and registry `b2160719` (`9f2200d6`, `43794f7a`); the library written
+before, first 93 and all 119, `aa78c644` and `58aaec0a` (`e394dc78`, `e3f458e8`), its genesis `e944f664` and registry
+`7a7eef8b` (`90f00621`, `ee8d1c01`); sizes and storage masses as before, each script's bytes and stacks its own build's.
+Every test binary run alone (`--test-threads=2`) on the merged tree: kpf-protocol 92 binaries, 845 tests, and its
+library's 10; kpf-cli 44 binaries, 186 tests, and its library's 77; with the feature `legacy`, kpf-protocol 40
+binaries, 460 tests, and kpf-cli 13 binaries, 29 tests (`auditT1_cli` and `clearing_cli` ask `legacy-cli`, which no
+build runs today); all pass. The run found one fault of STEP's tool, not of the merge: the loop told a mark of the
+249 form by its first entry alone (flag 3), where the unit test
+`a_mark_standing_again_late_is_applied_before_its_grid_step` states a mark of another entry. It now takes kind 2, as
+before STEP, or a first entry of flag 3 (a step).

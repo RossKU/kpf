@@ -382,7 +382,7 @@ fn raw_end(x: &Bilateral, kind: i64, side: i64, p: &[i64], pays: &[([u8; 32], i6
 fn end_run(w: &W, x: &Bilateral, st: &Statement, tk: &PosWithdraw, verdict: bool, n: u32) -> bool {
     let q = OLive { value: (st.held + 2 * st.bond) as u64, s: Pointed { st: *st, disputer: xk(&w.w), point: 0 }, id: Some(w.oid), op: op(n), daa: DISPUTED };
     let on = x.bound(st.kind, tk.side, st.t0);
-    let name = if st.kind == KIND_POSITION_WITHDRAW { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
+    let name = if st.kind == KIND_POSITION_WITHDRAW || is_step(st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
     let (b, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, tk, &w.script(name), xk(&w.c), w.payer(&w.c, &coin(&w.c, n + 1)), Some(verdict)).expect("an answer");
     accepted(&b, &w.keys)
 }
