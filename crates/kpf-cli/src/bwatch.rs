@@ -1918,7 +1918,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     if watch {
         for en in &watched {
             let BilateralObj::Statement { on, st, said } = &en.l.obj else { continue };
-            if w.me.contains(&st.stater_key) {
+            if w.me.contains(&st.stater_key) && !guards_other(&w.me, w.funder, &on.a_key, &on.b_key, &st.stater_key) {
                 continue;
             }
             let Some(tk) = PosWithdraw::read(said) else { continue };
@@ -1992,7 +1992,9 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
             let Some(landed) = en.l.f.daa else { continue };
             let st = &q.st;
             let answerable = |p: i64| p == 0 || p % 2 == 1 || (p as usize + 1) / 2 > tk.rows.len();
-            let ours_stated = w.me.contains(&st.stater_key);
+            // (Live run 37: a statement of a key the loop holds, on a side it also holds, is answered as a
+            // counterparty's: the loop disputed it, and answers it WRONG with the committee's price.)
+            let ours_stated = w.me.contains(&st.stater_key) && !guards_other(&w.me, w.funder, &on.a_key, &on.b_key, &st.stater_key);
             let verdict = judged(w, on, st, &tk);
             let wrong_at = verdict.as_ref().ok().and_then(|v| v.as_ref().map(|(p, _)| *p));
             // (5: a dispute that landed after the last time to dispute is dismissed, and lapses nothing:
@@ -2081,7 +2083,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 // The statement is wrong: the dispute it carries is answered wrong where it names a wrong point the
                 // script answers (3: the loop's own, or anyone's); a right point disputed (a shield, 2) is answered
                 // right and the wrong one disputed after it.
-                Some(pt) if answerable(q.point) && !w.me.contains(&st.stater_key) => {
+                Some(pt) if answerable(q.point) && !ours_stated => {
                     let point_wrong = q.point == pt || (on.wrong_point_at(st.kind, &tk, &st.stater_key, &st.outs, st.held, &(0..on.legs.len()).map(|i| tk.rows.get(i).map(|r| r.a).unwrap_or(0)).collect::<Vec<_>>(), st.t0) == Some(q.point));
                     if point_wrong {
                         if watch {
@@ -2408,6 +2410,8 @@ fn over_bond_max(w: &Watch, pt: i64, bond: i64) -> Option<String> {
 /// What a dispute and the answer chained on it pay beside the bond, at the most counted (two transactions of about
 /// 0.0095 KAS each with the copy's 0.002, rounded up): what the funder must hold beside each bond.
 const DISPUTE_FEES: i64 = 3_000_000;
+/// The change a coin a dispute goes on holds beyond its bond and fees (`coin_for`): 1 KAS.
+const COIN_SLACK: i64 = 100_000_000;
 
 /// The coin of the funder one send of the loop goes on (review IR3-2): the largest of the funder's coins and of the change
 /// the loop's own sends wrote that no send of the loop spent, so that the sends of a round go each on the change of the
@@ -2429,6 +2433,9 @@ fn coin_of(w: &Watch, pool: &mut Vec<KeyUtxo>) -> R<KeyUtxo> {
 /// spends and that holds `need` (the bond and the fees), so that each dispute of a round goes on a coin of its own and
 /// one that loses its race takes none of the others with it; where none does, `coin_of`'s, chained on a change.
 fn coin_for(w: &Watch, pool: &mut Vec<KeyUtxo>, need: i64) -> R<KeyUtxo> {
+    // (Live run 37: a coin of the bond and the fees alone, 1.01 KAS for a bond of 0.96, left a change below what an
+    // output may hold, and the dispute was not built until its time passed. A coin holds a change of `COIN_SLACK` too.)
+    let need = need.saturating_add(COIN_SLACK);
     let own = {
         let spent = w.rt.spent.borrow();
         let change = w.rt.change.borrow();
@@ -4973,5 +4980,42 @@ mod tests {
         assert_eq!(v["carrier_spends"][0]["txid"].as_str(), Some(op(2).transaction_id.to_string().as_str()), "what its carrier spent");
         assert_eq!(asks_read(&dir, Network::Testnet10, &mut node, &[b], &[(a, position)]).expect("read"), 0, "nothing read again");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+/// Whether a statement stated by the key `stater`, which the loop holds or watches (`me`), harms a side the loop also
+/// holds or watches: the position's other side (keys `a` and `b`) is in `me` and the statement is not the loop's own
+/// (its funder's). Such a statement is judged and disputed like a counterparty's (live run 37: a loop watching both
+/// sides let one side's false close of the other stand).
+pub(crate) fn guards_other(me: &[[u8; 32]], funder: [u8; 32], a: &[u8; 32], b: &[u8; 32], stater: &[u8; 32]) -> bool {
+    if *stater == funder {
+        return false;
+    }
+    let other = if stater == a {
+        b
+    } else if stater == b {
+        a
+    } else {
+        return false;
+    };
+    other != stater && me.contains(other)
+}
+
+#[cfg(test)]
+mod guards_other_tests {
+    use super::guards_other;
+
+    #[test]
+    fn a_loop_watching_both_sides_judges_one_sides_statement_on_the_other() {
+        let (a, b, f, x) = ([1u8; 32], [2u8; 32], [9u8; 32], [7u8; 32]);
+        // Both sides watched: a statement of either is judged (live run 37).
+        assert!(guards_other(&[a, b], f, &a, &b, &a));
+        assert!(guards_other(&[a, b], f, &a, &b, &b));
+        // One side watched: its own statement is its own, as before.
+        assert!(!guards_other(&[a], f, &a, &b, &a));
+        // The loop's funder stated it: the loop's own.
+        assert!(!guards_other(&[a, b], a, &a, &b, &a));
+        // A stater neither side's key: judged elsewhere (anyone's close), not here.
+        assert!(!guards_other(&[a, b], f, &a, &b, &x));
     }
 }

@@ -850,7 +850,7 @@ pub(crate) fn feed_prices(a: &Args) -> R<(i64, i64, i64)> {
 /// `member run`: a member signs unattended. Every `--grid` DAA (default 100: ten seconds) it signs the feed's price for
 /// the signed price at the last whole multiple of the grid, so members that never talk sign the same signed prices, and writes the signed price
 /// file into `--dir` (a directory claimants read, or that is synced to them). The node is asked for the DAA score
-/// once every `--sync-secs` (default 60) and the clock counts between. When the price source fails nothing is
+/// once every `--sync-secs` (default 10) and the clock counts between. When the price source fails nothing is
 /// signed: a market without signed prices is closed, not wrong.
 pub fn member_run_cmd(a: &Args) -> R<()> {
     a.only(&["market", "key", "dir", "price", "price-file", "price-cmd", "grid", "count", "once", "sync-secs", "keep", "lag", "node", "daa", "answer", "lib", "lib-unchecked", "post-max", "epoch-table", "committee", "submit", "out-dir", "no-save", "fee-rate"])?;
@@ -877,7 +877,7 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
         return Err("give the feed: --price-file FILE, --price-cmd COMMAND or --price P".into());
     }
     let count = if a.has("once") { 1 } else { int_or(a, "count", 0)? };
-    let sync = int_or(a, "sync-secs", 60)?.max(10) as u64;
+    let sync = int_or(a, "sync-secs", 10)?.max(10) as u64;
     let live = node.is_some();
     if !live && !a.has("daa") {
         return Err("give --node URL (the DAA score is read once a --sync-secs), or --daa N for a trial without a clock".into());
@@ -889,18 +889,70 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
     // (Form P, docs/RESEARCH-COMMITTEE-ONCHAIN.md 7.2 item 1: `--answer`, the member posts its kept signature of a price
     // the dispute of a library it serves asks; it listens to the two dispute scripts' addresses between grid times.)
     let answer = if a.has("answer") { Some(answer_of(a, &m, key_path, &kp, &dir, live)?) } else { None };
-    let listened = dispute_listen(answer.is_some(), &mut node, network(a)?);
+    // (Live run 37: the answers run in a thread of their own, on a connection of their own, so that a long answer round
+    // never passes a grid time over; the signer keeps its clock alone.)
+    let answer_net = network(a)?;
+    let stop = std::sync::atomic::AtomicBool::new(false);
     let (mut signed, mut failed, mut late, mut rounds, mut last) = (0i64, 0i64, 0i64, 0i64, -1i64);
     let mid = m.id();
+    // (A test's node is of its own thread: there the answers run in the signer's thread, after each signature.)
+    let (answer, inline) = if crate::node::has_test_wire() { (None, answer) } else { (answer, None) };
+    std::thread::scope(|sc| -> R<()> {
+    if let Some(mb) = answer {
+        let stop = &stop;
+        sc.spawn(move || {
+            // (A connection of the thread's own: a node's transport stays in the thread that made it.)
+            let mut n2 = match connect(a) {
+                Ok(n) => n,
+                Err(x) => return println!("NOT ANSWERING: the node ({x})"),
+            };
+            let listened = dispute_listen(true, &mut n2, answer_net);
+            loop {
+                match now(a, &mut n2) {
+                    Ok(present) => match crate::posts::answer_round(&mb, &mut n2, present) {
+                        Ok(r) if r.posts > 0 => println!("posted: {} post(s), {} record(s)", r.posts, r.records),
+                        Ok(_) => {}
+                        Err(x) => println!("NOT ANSWERED this round: {x}"),
+                    },
+                    Err(x) => println!("NOT ANSWERED this round: the node's present ({x})"),
+                }
+                if stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    break;
+                }
+                let wait = std::time::Duration::from_secs(5);
+                match (&listened, n2.as_mut()) {
+                    (Some(addrs), Some(n)) => wait_disputes(n, addrs, wait),
+                    _ => std::thread::sleep(wait),
+                }
+            }
+        });
+    }
+    // (DAA a thousand seconds the clock counts between two readings of the node.)
+    let mut rate: i64 = 9_500;
+    // (Live run 37: where the connection listens to the DAA score, the clock is the score notified, never ahead of the
+    // chain; the estimate below is for a node that does not notify it. A test's node keeps the estimate.)
+    let listening = live && !crate::node::has_test_wire() && node.as_mut().is_some_and(|n| n.t.subscribe(&[crate::node::Scope::Daa]).is_ok());
     loop {
-        if live && at.elapsed().as_secs() >= sync {
-            base = now(a, &mut node)? as i64;
+        if live && !listening && at.elapsed().as_secs() >= sync {
+            let fresh = now(a, &mut node)? as i64;
+            // (Live run 37: the score ran at twelve a second for minutes, and every member, counting 9.5, passed the
+            // same grid times over at each reading. The rate is measured between two readings and counted 5 % below it,
+            // never below 9.5 nor above 20 a second.)
+            let ms = at.elapsed().as_millis() as i64;
+            if ms > 0 && fresh > base {
+                rate = ((fresh - base) * 1_000_000 / ms * 95 / 100).clamp(9_500, 20_000);
+            }
+            base = fresh;
             at = std::time::Instant::now();
         }
-        // Between two readings of the node the score is counted at 9.5 DAA a second, below the nominal ten (review
-        // C8, C8-F4; live run 6 measured 9.95): a signed price is signed `lag` DAA after its time and never before it, and a
-        // signed price of the future is one a charge can call false.
-        let est = if live { base + (at.elapsed().as_millis() as i64) * 95 / 10_000 } else { base };
+        // Between two readings of the node the score is counted at `rate`, 5 % below the rate measured and at least 9.5 DAA a
+        // second (review C8, C8-F4; live run 6 measured 9.95): a signed price is signed `lag` DAA after its time and never
+        // before it, and a signed price of the future is one a charge can call false.
+        let est = match node.as_mut() {
+            Some(n) if listening => n.check_network()? as i64,
+            _ if live => base + (at.elapsed().as_millis() as i64) * rate / 1_000_000,
+            _ => base,
+        };
         let t0 = ((est - lag) / grid) * grid;
         // (Review IR13, IR13-9: a loop begun late in a grid time signed the feed of then as the price of its time. A time is
         // signed only within SIGN_LATE of its lag; later, it is passed over and the next one waited for.)
@@ -935,7 +987,7 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
                 }
             }
         }
-        if let Some(mb) = &answer {
+        if let Some(mb) = &inline {
             match crate::posts::answer_round(mb, &mut node, est.max(0) as u64) {
                 Ok(r) if r.posts > 0 => println!("posted: {} post(s), {} record(s)", r.posts, r.records),
                 Ok(_) => {}
@@ -947,15 +999,20 @@ pub fn member_run_cmd(a: &Args) -> R<()> {
         }
         if live {
             let next = t0 + grid + lag;
-            let wait = std::time::Duration::from_millis((((next - est).max(1)) as u64 * 100).min(sync * 1000));
-            match (&listened, node.as_mut()) {
-                (Some(addrs), Some(n)) => wait_disputes(n, addrs, wait),
-                _ => std::thread::sleep(wait),
+            match node.as_mut() {
+                // (The score notified reaches the next grid time and its lag; a minute at the most, then the loop again.)
+                Some(n) if listening => {
+                    n.wait_daa(std::time::Duration::from_secs(60), &mut |d| d as i64 >= next)?;
+                }
+                _ => std::thread::sleep(std::time::Duration::from_millis((((next - est).max(1)) as u64 * 100).min(sync * 1000))),
             }
         } else {
             base += grid;
         }
     }
+    stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    Ok(())
+    })?;
     println!("{signed} signed price(s) signed, {failed} not signed{}", if late > 0 { format!(", {late} passed over (begun too late in its grid time)") } else { String::new() });
     if signed == 0 && late == 0 {
         return Err("no signed price was signed".into());
