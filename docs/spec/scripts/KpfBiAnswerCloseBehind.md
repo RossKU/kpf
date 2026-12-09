@@ -38,3 +38,10 @@ committee's own price of that time.
 script answers it neither way; a close that says a cut is wrong. A whole liquidation is wrong where the whole's fee is
 above FEE_MIN (0.0368 KAS) and a step of n - 1 of the leg's n units would restore the side: the leg's scale (91..99)
 and B's units (108..116) are read in `said`, which the row's answer holds to the leg.
+
+**Several legs (`KpfBiAnswerCloseLegsBehind`, build STEP-LEGS, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.2).** The same
+guard: a liquidation that cuts is not answered, a close that cuts is wrong. A liquidation of two to four legs is shown
+the legs (`lk` and `mk`, as `KpfBiAnswerClose`), folded to the root; the whole is wrong where the deepest step worth the
+most (`wd`) restores, as there, and no two legs share a market (the markets' pushes compared, every pair, the last
+three kept): `KpfBiApplyWithdrawLegsBehind` holds one leg a row, so a position whose legs share a market (two of
+opposite directions waiting for their net) or of five or six legs is never stepped, and its whole stands.

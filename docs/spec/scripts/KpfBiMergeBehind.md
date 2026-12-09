@@ -16,6 +16,15 @@ side behind had a least in each position: one stays, the other goes back to that
 leg's fee and clock (the turn flips a leg's direction and keeps its fee, so the same key pays), and both keys sign
 always (the flag says a fee is there, not who pays it).
 
+**What no merge joins (build STEP-LEGS, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.3 and SL.4).** Each position is shown
+by all its legs (`legs1`, `legs2`; the fee twin's with `mask1` and `mask2`). No leg of the second, turned where it is,
+is of the market and the direction of a leg of the first (the market's push and the direction compared, the first's
+legs kept in five registers `y1` to `y5`): two legs of one market and one direction take no mark, part or step behind a
+reserve (the apply holds one leg a row) and no net joins them, so they stay two positions, at no cost in margin (a
+reserve's floor `F` is each leg's). Opposite directions stay mergeable, to be netted. Where both sides are behind, both
+sign: a position of several legs there takes no mark or part, so a merge, of one market or of two, is both sides' own
+act (their times 2 more), never a stranger's. The fee twin is signed by both always.
+
 **The net.** Two legs of one head (market, committee, scale, limit) and opposite directions set off by the smaller's
 size `u`, at their own entries: A gains what the `u` units owe between the two entries. The units leave each reserve
 behind a side by a note of kind 33 whose root is the chain of the two pieces, as an end's note. A side in the position

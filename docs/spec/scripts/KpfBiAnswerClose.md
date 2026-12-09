@@ -41,13 +41,17 @@ one such end a block (review U4).
 one leg and 0, every leg, where it has several (no leg leaves alone in this step). The fee's base is the greater of
 the two sides' worth in the last row (it read the first row: the same of one leg).
 
-**The whole refused where a step restores (docs/DESIGN-LAYOUT-W3.md, 2.1; R6 by its letter).** A leg's worth is what
-its row added to either side's worth, the greater of the two; `wl` the largest, over the first six rows, and `kl` the
-first row that adds it. The answer of a liquidation is shown that leg and the chain before it (`lk`), opened against
-row `kl`'s chain. Where the whole's fee is above FEE_MIN (0.0196 KAS) and a step of n - 1 of the leg's n units at its
-row's price would leave the side at its maintenance and tolerance of what stays after that step's fee, the whole is
-wrong: the stater steps. The fee of a whole that stands is the liquidation rate of the summed worth, the side's due at
-the most (R6's fee of the largest leg is retired).
+**The whole refused where a step of any leg restores (docs/DESIGN-LAYOUT-W3.md, 2.1 and "STEP-LEGS", SL.2; R6 by its
+letter).** The answer of a liquidation is shown the position's legs one after the other (`lk`, each of 111 bytes or 129
+where bit i of `mk` is set), folded from 32 zero bytes to the root. `wd` is the most a leg's deepest step is worth: n - 1
+of its n units at its row's price. Where the whole's fee is above FEE_MIN (0.0196 KAS) and a step worth `wd` would leave
+the side at its maintenance and tolerance of what stays after that step's fee, the whole is wrong: the stater steps the
+leg that has `wd`. The side's due less the fee less its floor is non-decreasing in the piece but for two sompi of
+rounding (the floor falls by 5.5 % of the piece, the fee rises by 0.5 %), so this one test is a step of any leg that
+restores by two sompi or more, and never a whole refused that no step restores. Until build STEP-LEGS the answer was
+shown the largest leg alone and its chain before (`lk` of 143 or 161 bytes): a largest leg of one unit refused nothing,
+and a smaller leg of many units could restore where the largest could not. The fee of a whole that stands is the
+liquidation rate of the summed worth, the side's due at the most (R6's fee of the largest leg is retired).
 
 **No step.** A liquidation that names no leg and says a cut is a step, which `KpfBiAnswerWithdraw` answers: this
 script answers it neither way. A close that says a cut is wrong, so that its point 0 is answered.

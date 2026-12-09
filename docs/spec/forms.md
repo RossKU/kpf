@@ -309,13 +309,16 @@ not; the outputs as `KpfBiState` writes them. The other side's line is not asked
 `KpfBiAnswerCloseBehind` `require` that a statement cuts nothing (16..24 names a leg, or 108..116 is nothing), so they
 answer no step either way.
 
-**The whole's refusal** (docs/DESIGN-LAYOUT-W3.md, 2.1). `KpfBiAnswerClose` of a liquidation is shown `lk`, its last
-argument: the chain before the largest leg and that leg (143 or 161 bytes), the largest the first row whose leg adds the
-most to either side's notional, opened against that row's first chain (`require`d); a close shows nothing there. A
-whole liquidation is WRONG where `floor(liq N / 10,000)` is above FEE_MIN, that leg has two units or more, and the side's
-due less `fee(w)` is at least the maintenance and the tolerance of its notional less w, rounded up, with what it keeps
-whole, w the leg's n - 1 units at its row's price. Its fee is `floor(liq N / 10,000)`, the side's due at the most (R6's
-fee of the largest leg, docs/DESIGN-STEP2-LEGS.md 3.5 b, is retired).
+**The whole's refusal** (docs/DESIGN-LAYOUT-W3.md, 2.1 and "STEP-LEGS", SL.2). A whole liquidation is WRONG where a step
+of any leg restores the side. `KpfBiAnswerClose` of a liquidation is shown `lk` and `mk`, its last two arguments: the
+position's legs one after the other, leg i of 129 bytes where bit i of `mk` is set, else 111, folded from 32 zero bytes
+to the root (`require`d); a close shows nothing there and 0. `wd` is the most a leg's deepest step is worth, n - 1 of
+its n units at its row's price, rounded down, over the legs that have a row. The whole is WRONG where
+`floor(liq N / 10,000)` is above FEE_MIN, `wd` is above nothing, and the side's due less `fee(wd)` is at least the
+maintenance and the tolerance of its notional less `wd`, rounded up, with what it keeps whole. The test of `wd` alone is
+enough: a step of the leg that has it then restores, and a step of any leg that restores by two sompi or more makes it
+restore. Its fee is `floor(liq N / 10,000)`, the side's due at the most (R6's fee of the largest leg,
+docs/DESIGN-STEP2-LEGS.md 3.5 b, is retired).
 
 ## The exit note's `xn` and its `h`
 
@@ -428,6 +431,12 @@ position's 183 bytes and two pushes; "the form is the length", so every script t
   margins and 1 KAS (`BEHIND_LEAST`) for each side behind, the least its end's note holds.
 - **The fixed part**: of one leg `blake2b(terms(90) + push(root))`, as a bilateral position; of several legs
   `blake2b(terms + push(root) + i9(34))`, so that no script of one leg rebuilds a position of several, nor the reverse.
+- **The merges** (`KpfBiMergeBehind`, `KpfBiMergeHoldingFeeBehind`; docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.3 and
+  SL.4) show each position by all its legs (`legs1` and `legs2`, of 111 bytes; in the fee twin each of 111 or 129 as
+  bit i of `mask1` or `mask2` says), each folded to its root. No leg of the second (turned where it is) is of the market
+  (its push, 0..33) and the direction (93..102) of a leg of the first: two legs of one market and one direction take no
+  mark, part or step behind a reserve and no net joins them, so they are not merged. Where both sides are behind, both
+  sign: a position of several legs there takes no mark or part, so a merge is both sides' own act.
 - **A side behind handed over or taken** (`KpfBiHandOverBehind`, `KpfOfferTakeBehind`; branch par/script): its reserve
   is shown, its terms, rows, ledger and moving part (`res`, 750 bytes), at the second place of the hand-over (the
   third of a taking), the id's third output written again as it was. It is not called, owes nothing (76..84) and holds
@@ -470,6 +479,21 @@ the 183 form, the side's due its margin and its whole gain, what it keeps whole 
 sompi (0.0368 KAS). `KpfBiAnswerCloseBehind` of a whole liquidation reads the leg's scale at 91..99 and B's units at
 108..116 (the row's answer holds both to the leg) and is WRONG where a step of n - 1 of its n units restores, as
 `KpfBiAnswerClose`'s refusal, with FEE_MIN 3,680,000.
+
+**A step of several legs behind a reserve** (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.1): a liquidation (kind 3) of the
+side in the position, one side behind (cells a and b), stated by the key of the side behind, of a position of two to
+four legs (its fixed part with `i9(34)`), whose `said` names no leg and has the cut u of leg k at 108..116, k at
+100..108 and leg k's scale at 91..99. `KpfBiStateLegsBehind` writes it as its mark of several legs that cuts leg k
+(below), with the three differences of the step of one leg: any amount (the fee, paid with the bond), no piece least, and
+the stater's time in the position after t0 + 701. `KpfBiAnswerWithdrawBehind` answers it, told `kind` 3, as the step of
+one leg: leg k's price from row k, N and the side's notional and what it keeps whole from the last row.
+`KpfBiApplyWithdrawLegsBehind` applies it (its argument `kind` 3, the first entry flag 3) as a part of the side in the
+position: the piece out of the stater's row of leg k, the fee and the bond to the stater. `KpfBiAnswerCloseLegsBehind`
+`require`s that a liquidation cuts nothing (it answers no step) and answers a close that cuts WRONG. Of a liquidation of
+two to four legs it is shown `lk` and `mk`, its last two arguments, as `KpfBiAnswerClose` is; the whole is WRONG as
+there, with FEE_MIN 3,680,000, only where no two of the legs share a market (their markets' pushes compared, every
+pair): the apply holds one leg a row and takes no step of a position whose legs share one, and five or six legs are
+never stepped.
 
 **A mark with both sides behind** (docs/DESIGN-MARK-LIVE.md, "As built, step 3: both sides behind"; a leg with a holding
 fee or without since step 2): stated by a side behind (its key), the amount nothing; `ns` the stater's other side and
@@ -536,6 +560,8 @@ leg. It is applied by `KpfBiApplyWithdrawLegsBehind`, with the reserve behind:
   reserve's loss by the prices, or beyond the legs' floor its whole loss less the lesser of the fees' bound and the
   floor's part of the entries where larger.
 - `back(...)`: as `KpfBiApplyWithdrawBehind.back`, the position's fixed part with `i9(34)`.
+- A step of several legs (kind 3, flag 3) is applied as a part of the side in the position, the fee its amount to the
+  stater with its bond.
 - Outputs: 0 the position, 1 the copy, 2 the reserve; a part of the side behind pays the side in the position its margin
   on the cut units at the output before the stater's; the stater its amount and bond at the last.
 

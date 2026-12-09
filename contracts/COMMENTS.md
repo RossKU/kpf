@@ -33,9 +33,10 @@ are not rewritten. The committee's 4 (`committee_artifacts::COMMITTEE`) are in `
 were written before these rules and are not rewritten yet. `python tools/check-sil-comments.py
 --all` checks them too.
 
-Open: thirteen scripts have headers longer than rule 5 allows (`KpfBiState`, `KpfBiStateBehind`,
+Open: fifteen scripts have headers longer than rule 5 allows (`KpfBiState`, `KpfBiStateBehind`,
 `KpfBiAnswerWithdraw`, `KpfBiAnswerWithdrawBehind`, `KpfBiAnswerCloseBehind`, `KpfBiApplyWithdrawBehind`,
 `KpfResSettleBilateral`, `KpfOfferPlaceBilateral`, `KpfOrderPlace`, `KpfOrderMatch`, `KpfOrderMatchBehind`,
-`KpfResCallPayBilateral`, `KpfResTakeLeg`; the two answers since build STEP). A comment-only commit moves their rationale to
+`KpfResCallPayBilateral`, `KpfResTakeLeg`; the two answers since build STEP; `KpfBiStateLegsBehind` and
+`KpfBiAnswerCloseLegsBehind` since build STEP-LEGS). A comment-only commit moves their rationale to
 `docs/spec/forms.md`. Until then, new header lines in them state the code as it is and link
 the design (the statement layout and the steps: `docs/DESIGN-LAYOUT-W3.md`).
