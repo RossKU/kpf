@@ -550,7 +550,9 @@ fn ticket_again(x: &Either, p: &[Vec<u8>]) -> Option<BilateralObj> {
         return None;
     }
     let side = PosWithdraw::read(p.get(7)?)?.side;
-    let n = kpf_protocol::exit::ExitNote::from_xn(kpf_protocol::exit::hu_249(x, side).ok()?, x.x.key_of(side)?, side, p.get(15)?)?;
+    let n0 = kpf_protocol::exit::ExitNote::from_xn([0; 32], x.x.key_of(side)?, side, p.get(15)?)?;
+    let n = kpf_protocol::exit::ExitNote { hu: kpf_protocol::exit::ticket_h_249(x, side, n0.k, n0.keep_lo, n0.keep_hi).ok()?, ..n0 };
+    crate::exit_cmds::ticket_known(&n);
     Some(BilateralObj::Offer(n.offer()))
 }
 

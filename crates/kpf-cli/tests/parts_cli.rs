@@ -124,13 +124,14 @@ fn a_part_by_position_withdraw_and_position_exit() {
     assert_eq!((after.legs[0].size, after.legs[0].entry), (6 * UNIT, 1_020_000_000));
     assert_eq!((after.a_margin, after.b_margin), (22 * KAS as i64 - 1_863_400_000, 1_080_000_000));
     assert_eq!((after.a_counter_margin, after.b_counter_margin), (3 * KAS as i64, 3 * KAS as i64));
-    // B's ticket on the position is dead on what the part writes: B's time raised and the fixed part changed.
+    // B's ticket on the position stands through A's part (docs/DESIGN-LAYOUT-W3.md, 4.2: it binds B's time, the birth
+    // and the leg's identity, none of which A's part writes); A's own ends, its part writing A's time.
     let hu_b = kpf_protocol::exit::hu_183(&x, 2).unwrap();
-    assert_ne!(hu_b, kpf_protocol::exit::hu_183(&after, 2).unwrap(), "B's ticket binds the position before the part");
-    let n = ExitNote { hu: hu_b, key: x.b_key, side: 2, lo: 0, hi: 1_100_000_000, after: 0, expiry: 0, fee: 20_000_000 };
-    assert!(n.of_183(&x) && !n.of_183(&after), "B's ticket ends with A's part");
-    let n = ExitNote { hu: kpf_protocol::exit::hu_183(&x, 1).unwrap(), key: x.a_key, side: 1, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee: 20_000_000 };
-    assert!(n.of_183(&x) && !n.of_183(&after), "and A's own");
+    assert_eq!(hu_b, kpf_protocol::exit::hu_183(&after, 2).unwrap(), "B's ticket binds nothing A's part changes");
+    let n = ExitNote { hu: hu_b, key: x.b_key, side: 2, lo: 0, hi: 1_100_000_000, after: 0, expiry: 0, fee: 20_000_000, k: 1, keep_lo: 0, keep_hi: 0 };
+    assert!(n.of_183(&x) && n.of_183(&after), "B's ticket stands after A's part");
+    let n = ExitNote { hu: kpf_protocol::exit::hu_183(&x, 1).unwrap(), key: x.a_key, side: 1, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee: 20_000_000, k: 1, keep_lo: 0, keep_hi: 0 };
+    assert!(n.of_183(&x) && !n.of_183(&after), "A's own ends: the part writes A's time");
     // The part with nothing out, applied: the margins settled at 10.2, nothing paid to A; B paid its margin on the cut
     // units, 7.2 KAS, and goes on with 10.8 (review IR19-2).
     let (d, out) = h.build(&funder, &["statement", "apply", "--statement", &s0, "--script", &h.obj(&lib.dir, "script-KpfStmtApply", 30_050)]);
