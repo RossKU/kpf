@@ -392,15 +392,13 @@ pub fn state_behind_note(lib: &[u8; 32], position: &OLive<Either>, script: &LibS
     if shown.is_some() || note.is_some() {
         args[0] = bv([0i64, jr, jn].iter().flat_map(|w| sm8(*w)).collect());
     }
-    // (A part, a mark whose `said` cuts the one leg at 108..116, shows the terms and the leg, whose chain is the root:
-    // docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)".)
-    let cut = st.kind == crate::thin::KIND_POSITION_WITHDRAW && said.len() >= 116 && crate::state::int8(&said[108..116]) != 0 && a.x.legs.len() == 1;
-    let form = [a.x.terms(), if cut { a.x.leg_bytes_at(0) } else { a.x.legs_root().to_vec() }].concat();
+    // (No statement shows a leg: docs/DESIGN-LAYOUT-W3.md, 3.1.)
+    let form = [a.x.terms(), a.x.legs_root().to_vec()].concat();
     let (rf, rm) = match shown {
         Some(r) => (r.s.fixed_hash().to_vec(), r.s.moving()),
         None => (vec![0; 32], vec![0; 171]),
     };
-    let xn = note.map(|n| n.s.xn().to_vec()).unwrap_or_else(|| vec![0; 40]);
+    let xn = note.map(|n| n.s.xn_249(a)).unwrap_or_default();
     args.extend([bv(a.fixed().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(form), iv(ns), iv(asked), bv(rf), bv(rm), bv(xn), Arg::Sig(st.stater_key)]);
     let (_, lid) = copy_in(&mut d, lib, script, a.named("KpfBiStateBehind"), "state", args)?;
     d.payload = crate::post::legs_either(a).payload();
@@ -508,14 +506,23 @@ pub fn mark_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript,
     part_behind(lib, position, script, side, amount, 0, a, t0, shown, p)
 }
 
-/// A part (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)"): `KpfBiStateBehind.state` of a mark by
-/// `side` that also cuts the one leg by `u` units (0: a plain mark), taking out `amount` (nothing or a payment; nothing
-/// for a side behind) at the price `a` of `t0` (the model's `parted_by`), the leg shown whole in the form. Output 0 the
-/// statement, 1 the copy.
+/// A part (docs/DESIGN-LAYOUT-W3.md, 3.1): `KpfBiStateBehind.state` of a mark by `side` that also cuts the one leg by
+/// `u` units (0: a plain mark), taking out `amount` (nothing or a payment; nothing for a side behind) at the price `a` of
+/// `t0` (the model's `parted_by`), the cut written in the row's second chain. Output 0 the statement, 1 the copy.
 #[allow(clippy::too_many_arguments)]
 pub fn part_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, amount: i64, u: i64, a: i64, t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
     let (st, tk, m) = position.s.parted_by(side, amount, u, a, t0, position.value as i64, shown.map(|r| &r.s))?;
     Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
+}
+
+/// A ticket's part on this form (docs/DESIGN-LAYOUT-W3.md, 4): the mark of `side` at the price `a` of `t0` by `stater`
+/// (any key) through the side's exit note `note` (the model's `Either::part_by`), the leg cut to the units the fired
+/// level keeps, the note's fee its amount (out of the side's margin, or of its reserve at the apply where it is behind);
+/// the note written again, so the ticket stands after the part.
+#[allow(clippy::too_many_arguments)]
+pub fn ticket_part_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: i64, t0: i64, stater: [u8; 32], shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.part_by(side, a, t0, position.value as i64, stater, &note.s, shown.map(|r| &r.s))?;
+    Ok((state_behind_note(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, Some(note), p)?, st, tk, m))
 }
 
 /// `KpfBiAnswerWithdrawBehind.answer`: the point 0 of a disputed mark on `on` (the position as the statement binds it).
@@ -535,9 +542,8 @@ pub fn answer_withdraw_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either,
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed statement", 0)?;
     let mut args = head(0);
-    // (A part shows the one leg at `root`, its chain the root.)
-    let root = if tk.cut() != 0 && on.x.legs.len() == 1 { on.x.leg_bytes_at(0) } else { on.x.legs_root().to_vec() };
-    args.extend([bv(on.x.terms()), bv(root), bv(on.moving())]);
+    // (No statement shows a leg: the root, docs/DESIGN-LAYOUT-W3.md, 3.1.)
+    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving())]);
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerWithdrawBehind", "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
@@ -566,7 +572,7 @@ pub fn apply_mark_behind_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either,
     }
     // (Its leg of 111 bytes, or of 129 with its holding fee and its clock: step 2, docs/DESIGN-MARK-LIVE.md 3.8.)
     // (`t`, the input of the companion of a mark with both sides behind, is not read here: one side is behind.)
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64), iv(0)];
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64), iv(0)];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "apply", args)?;
     slot_in(&mut d, lib, reserve, &rs.hash(), 1, 1, "reserve", 0)?;
     d.lock(mark_first(c, obj.daa as i64).max(0) as u64);
@@ -619,8 +625,7 @@ pub fn apply_mark_both_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, t
     let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
     let pos = |at: &mut Vec<Arg>| at.extend([bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held)]);
-    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64)];
-    pos(&mut args);
+    let mut args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(on.x.terms()), bv(on.x.leg_bytes_at(0)), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held)];
     args.extend([bv(rs.terms()), bv(rs.rows_bytes()), bv(rs.books_head()), bv(rs.moving()), iv(ma.row as i64), iv(3)]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "apply", args)?;
     slot_in(&mut d, lib, r, &rs.hash(), 1, 1, "the paying reserve", 0)?;
@@ -649,8 +654,8 @@ pub fn apply_mark_both_as(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, t
 /// is shown. Output 0 the position given back, 1 the copy; the ender at the one before the last, the stater the last.
 pub fn give_back_mark(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk: &PosWithdraw, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
     let c = &obj.s;
-    if c.kind != crate::thin::KIND_POSITION_WITHDRAW || !c.outs.is_mark() || on.hash() != c.position || tk.arg() != c.arg {
-        return invalid("the statement is not a mark on this position (as it binds it)");
+    if (c.kind != crate::thin::KIND_POSITION_WITHDRAW && c.kind != crate::thin::KIND_POSITION_LIQUIDATE) || !c.outs.is_mark() || on.hash() != c.position || tk.arg() != c.arg {
+        return invalid("the statement is not a mark (or a step) on this position (as it binds it)");
     }
     give_back_mark_at(lib, obj, on, tk, script, ender, mark_first(c, obj.daa as i64) + MARK_STANDS_DAA, p)
 }
@@ -662,10 +667,10 @@ pub fn give_back_mark_at(lib: &[u8; 32], obj: &OLive<Statement>, on: &Either, tk
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, obj, &c.hash(), 1, 0, "mark", 0)?;
     let mut args = head(0);
-    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
+    args.extend([bv(on.x.terms()), bv(on.x.legs_root().to_vec()), bv(on.moving()), iv(c.kind), iv(c.t0), bv(tk.said()), bv(c.outs.bytes()), iv(c.bond), bv(c.stater_key.to_vec()), iv(c.max_delay), iv(c.held), bv(ender.to_vec())]);
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiApplyWithdrawBehind", "back", args)?;
     d.lock(lock.max(0) as u64);
-    d.out(c.held as u64, hash_spk(lib, &mark_given_back(on, tk.side, c.t0).hash()), Some((0, id)), "the position, given back", None);
+    d.out(c.held as u64, hash_spk(lib, &crate::either::mark_given_back_by(on, &c.stater_key, c.t0).hash()), Some((0, id)), "the position, given back", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
     d.last(MARK_ENDER_PAY, &ender, "who gave it back", &p.change_to);
@@ -728,7 +733,7 @@ pub fn answer_row_fee_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, 
     let prev = on.x.chain_before(i - 1);
     let before = if i == 1 { crate::thin::Row::ZERO } else { tk.rows[i - 2] };
     let leave = (tk.skip == i as i64).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
-    let right = match (force, crate::bilateral::fee_row_judged(&prev, &l, &f, &before, &tk.rows[i - 1], leave, c.t0)) {
+    let right = match (force, crate::bilateral::fee_row_judged_cut(&prev, &l, &f, &before, &tk.rows[i - 1], leave, tk.cut_at(i - 1), c.t0)) {
         (Some(v), _) => v,
         (None, Some(v)) => v,
         (None, None) => return invalid("the chain and the leg do not open the row's chain"),

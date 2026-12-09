@@ -312,10 +312,9 @@ fn t38a_the_loops_judgment_disputes_a_fee_blind_lie_and_not_a_right_fee_statemen
     assert_eq!(owed, 10 * KAS);
     let lie = vec![fee_row_after(&Row::ZERO, &x.legs[0], x.fee_of(0).as_ref(), P10, false, 6_000)];
     assert_eq!(lie[0].gain, tk.rows[0].gain + owed, "the lie: A's gain without the fee");
-    // (Its end fits: the position after as the lie's row writes it, B's time raised from the statement's time as every
-    // applied withdrawal raises the other side's, docs/DESIGN-EXIT-ONE.md 2.2 (D).)
+    // (Its end fits: the position after as the lie's row writes it, B's time as it was: EXIT-ONE's (D), which raised it,
+    // retired by the statement layout, docs/DESIGN-LAYOUT-W3.md 4.1.)
     let after = on.took_at(SIDE_A, KAS, &lie, 6_000).expect("the lie's position");
-    let after = Bilateral { b_cooldown: raised_time(on.b_cooldown, t0), ..after };
     let outs = Outs::of(&[Out { key: false, to: after.hash(), value: x.pot() - KAS }, Out { key: true, to: x.a_key, value: KAS }]).expect("outs");
     let tk_lie = PosWithdraw { rows: lie, ..tk.clone() };
     assert_eq!(on.wrong_point_at(KIND_POSITION_WITHDRAW, &tk_lie, &x.a_key, &outs, x.pot(), &[P10], t0), Some(1), "the lie: its row disputed");

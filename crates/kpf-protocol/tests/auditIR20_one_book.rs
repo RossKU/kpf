@@ -391,7 +391,7 @@ fn ir20_4_on_chain_an_order_of_no_fee_may_still_be_crossed_into_a_fee_position()
     assert_eq!(f.fee, -1_000, "the short pays 1,000 sompi a unit a day");
     assert!(m.position.flagged(), "the flag of a holding fee, for good");
     assert_eq!(worth(n, 1_000, SC), 10_000, "0.0001 KAS a day on ten units");
-    assert!(m.position.cut_refusal(SC).is_some(), "no part on the 183 form");
+    assert!(m.position.cut_refusal(1, SC).is_none(), "a part of a fee leg on the 183 form, since the statement layout (docs/DESIGN-LAYOUT-W3.md, 3.1)");
     let s2 = place_at(&w, &order_in(&w.tpl(), &w.b, None, 2, n, P10, 20 * KAS, 0), 54, 6_000);
     let l2 = place_at(&w, &order_in(&w.tpl(), &w.a, None, 1, n, P10, 20 * KAS, 0), 55, 6_100);
     let (_, m2) = m183(&w, &side(&l2, 6_100), &side(&s2, 6_000), n, P10, 56).expect("a plain match");

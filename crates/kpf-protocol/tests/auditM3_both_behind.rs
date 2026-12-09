@@ -57,9 +57,10 @@ const DAY: i64 = 1_000 * FEE_TICK;
 /// The project's budget of the engine's 244 stack items.
 const BUDGET: usize = 230;
 /// The deepest stack each script of a mark with both sides behind asks over this file's runs (of 244; the budget 230),
-/// pinned: the apply (cell c, applied and given back) and the companion (applied and given back).
-const APPLY_STACK_C: usize = 185;
-const SETTLE_STACK: usize = 153;
+/// pinned: the apply (cell c, applied and given back) and the companion (applied and given back). (The statement layout,
+/// build L, docs/DESIGN-LAYOUT-W3.md: 185 and 153 before it.)
+const APPLY_STACK_C: usize = 193;
+const SETTLE_STACK: usize = 155;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
@@ -959,7 +960,7 @@ fn both_reserves_keep_their_floors_at_random() {
 /// grid step's give-back), pinned, each within the budget of 230; the mass of an apply of both reserves.
 #[test]
 fn sizes_and_stacks() {
-    for (name, len) in [("KpfBiStateBehind", 4_276), ("KpfBiAnswerWithdrawBehind", 3_281), ("KpfBiApplyWithdrawBehind", 6_163), ("KpfResSettleBilateral", 2_672)] {
+    for (name, len) in [("KpfBiStateBehind", 4_375), ("KpfBiAnswerWithdrawBehind", 3_227), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfResSettleBilateral", 2_747)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");

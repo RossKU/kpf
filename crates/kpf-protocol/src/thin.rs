@@ -1639,8 +1639,14 @@ fn leg_adds(l: &crate::cross::XLeg, a: i64) -> [i64; 5] {
 /// The row after `before` for the leg `l` at the price `a`; `left_out`: the statement leaves this leg out of what
 /// the position becomes (its second chain passes it by).
 pub fn row_after(before: &Row, l: &crate::cross::XLeg, a: i64, left_out: bool) -> Row {
+    row_after_cut(before, l, a, left_out, 0)
+}
+
+/// `row_after` of the leg a statement cuts by `u` units (docs/DESIGN-LAYOUT-W3.md, 3.1; 0: none): the second chain has the
+/// leg with `size - u` units at its new entry. The sums are of the whole leg.
+pub fn row_after_cut(before: &Row, l: &crate::cross::XLeg, a: i64, left_out: bool, u: i64) -> Row {
     let [d, ua, ub, xa, xb] = leg_adds(l, a);
-    let h = if left_out { before.h } else { blake2b(&[&before.h[..], &leg_bytes(&crate::cross::XLeg { entry: a, ..*l })].concat()) };
+    let h = if left_out { before.h } else { blake2b(&[&before.h[..], &leg_bytes(&crate::cross::XLeg { entry: a, size: l.size - u, ..*l })].concat()) };
     Row { a, gain: before.gain + d, wa: before.wa + ua, wb: before.wb + ub, ea: before.ea + xa, eb: before.eb + xb, tk: 0, g: blake2b(&[&before.g[..], &leg_bytes(l)].concat()), h }
 }
 
@@ -1665,6 +1671,15 @@ pub fn row_judged_of(prev: &[u8; 32], l: &crate::cross::XLeg, before: &Row, row:
 /// market and side B's units in it), which the row holds to the leg; `side`: the side the statement is of (an
 /// option leaves by its holder's side alone: the row of an option that leaves by the other is wrong).
 pub fn row_judged_in(kind: i64, prev: &[u8; 32], l: &crate::cross::XLeg, before: &Row, row: &Row, leave: Option<(crate::reserve::Head, i64)>, side: i64) -> Option<bool> {
+    row_judged_cut(kind, prev, l, before, row, leave, side, None)
+}
+
+/// `row_judged_in` of a row a statement cuts (docs/DESIGN-LAYOUT-W3.md, 3.1): `cut` is the scale the statement says
+/// (91..99) and its cut u (108..116), where its leg k (100..108) is this row's and it names no leg. The row is wrong
+/// where the scale is not the leg's or u is not above nothing and below the leg's size; else its second chain has the
+/// leg cut to `size - u` units (`row_after_cut`).
+#[allow(clippy::too_many_arguments)]
+pub fn row_judged_cut(kind: i64, prev: &[u8; 32], l: &crate::cross::XLeg, before: &Row, row: &Row, leave: Option<(crate::reserve::Head, i64)>, side: i64, cut: Option<(i64, i64)>) -> Option<bool> {
     // (A chain of 32 zero bytes is the seed of every chain and of no leg: nobody opens it, and a row that carries it
     // is wrong whatever is shown.)
     if row.g == [0; 32] {
@@ -1675,7 +1690,12 @@ pub fn row_judged_in(kind: i64, prev: &[u8; 32], l: &crate::cross::XLeg, before:
     }
     let _ = kind;
     let said = leave.is_none_or(|(head, units)| head == crate::reserve::Head::of(l) && units == crate::reserve::units_of(l) && holder_of(l).is_none_or(|h| h == side));
-    Some(*prev == before.g && row.a > 0 && row.a <= l.price_max && said && *row == row_after(before, l, row.a, leave.is_some()))
+    let u = match cut {
+        None => 0,
+        Some((sc, u)) if sc == l.scale && u > 0 && u < l.size => u,
+        Some(_) => return Some(false),
+    };
+    Some(*prev == before.g && row.a > 0 && row.a <= l.price_max && said && *row == row_after_cut(before, l, row.a, leave.is_some(), u))
 }
 
 /// As `row_judged`, opened by the chain of the row before (what an honest trace is opened by).
@@ -1985,7 +2005,7 @@ impl Position {
     pub fn rows_wrong_point(&self, kind: i64, tk: &PosWithdraw, c: &[i64]) -> Option<i64> {
         self.rows_wrong_point_by(&tk.rows, c, &|i, l, before, row| {
             let leave = (tk.skip == i as i64 + 1).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
-            row_judged_in(kind, &before.g, l, before, row, leave, tk.side)
+            row_judged_cut(kind, &before.g, l, before, row, leave, tk.side, tk.cut_at(i))
         })
     }
 
@@ -1994,7 +2014,7 @@ impl Position {
     pub fn rows_wrong_point_sided(&self, kind: i64, tk: &PosWithdraw, c: &[i64], spread_bps: i64) -> Option<i64> {
         let judge = |i: usize, l: &crate::cross::XLeg, before: &Row, row: &Row| {
             let leave = (tk.skip == i as i64 + 1).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
-            row_judged_in(kind, &before.g, l, before, row, leave, tk.side)
+            row_judged_cut(kind, &before.g, l, before, row, leave, tk.side, tk.cut_at(i))
         };
         let priced = |l: &crate::cross::XLeg, row: &Row, c: i64| price_right_sided(l, row.a, c, self.t.g_bps, spread_bps, favours_up(kind, tk.side, l));
         self.rows_wrong_point_priced(&tk.rows, c, &judge, &priced)
@@ -2005,7 +2025,7 @@ impl Position {
     pub fn rows_wrong_point_stated(&self, kind: i64, tk: &PosWithdraw, c: &[i64], spread_bps: i64, stater: &[u8; 32]) -> Option<i64> {
         let judge = |i: usize, l: &crate::cross::XLeg, before: &Row, row: &Row| {
             let leave = (tk.skip == i as i64 + 1).then(|| tk.leave.unwrap_or((crate::reserve::Head::EMPTY, 0)));
-            row_judged_in(kind, &before.g, l, before, row, leave, tk.side)
+            row_judged_cut(kind, &before.g, l, before, row, leave, tk.side, tk.cut_at(i))
         };
         let priced = |l: &crate::cross::XLeg, row: &Row, c: i64| price_right_stated(l, row.a, c, self.t.g_bps, spread_bps, stater_favours_up(stater, &self.a_key, &self.b_key, l));
         self.rows_wrong_point_priced(&tk.rows, c, &judge, &priced)

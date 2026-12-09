@@ -417,9 +417,9 @@ fn t34_note_through_changes() {
     for (what, y) in [("A's addition", &y1), ("B's addition", &y2), ("B's close voided or lapsed", &y4)] {
         assert!(o.of_position(y), "the note stands after {what}");
     }
-    // B's withdrawal at the entry, applied, raises A's time: the note of A's side is of no position after it
-    // (docs/DESIGN-EXIT-ONE.md, 2.2 (D)).
-    assert!(!o.of_position(&y3), "the note ends at B's applied withdrawal");
+    // B's withdrawal at the entry, applied, leaves A's time and the root: the note stands (the statement layout retired
+    // EXIT-ONE's (D), which ended it, docs/DESIGN-LAYOUT-W3.md 4.1).
+    assert!(o.of_position(&y3), "the note stands after B's applied withdrawal at the entry");
     let (b, next) = w.take(&w.at(&y4, 101), &note, &w.n, 0, 102, 6_200).expect("taken");
     let sg = ok("taken after every change", &b, &w.keys);
     let last = sg.tx.outputs.len() - 1;
@@ -434,12 +434,14 @@ fn t34_note_through_changes() {
     refused_at("B's note after A's side was taken", &w.take_as(&w.live(&after, after.pot(), 6_200, 111), &w.note(&ob, 5 * KAS, 112), &w.c, 0, &n2, after.pot() as u64, paid, 113, 6_300), &w.keys, 1);
 }
 
-/// T34-2 (low), a defect of the documents and the tool's words, CLOSED by the exit's rebuild (docs/DESIGN-EXIT-ONE.md, 2.2
-/// (D)): a re-strike by the stayer's withdrawals did not END a note, it set it aside, and a second withdrawal back at the
-/// entry gave the same root, and the old note was taken again at its old price. Every applied withdrawal of the stayer
-/// now raises the leaver's time, which the note binds: after the first the note is of no position, and after the second,
-/// at the first root again, still of none; the take is refused. The stayer's key handed to C and back (no time of the
-/// leaver's moved) still gives the note back: the counterparty's hand-over does not end the leaver's note (2.2 (a)).
+/// T34-2 (low), a defect of the documents and the tool's words: a re-strike by the stayer's withdrawals does not END a
+/// note, it sets it aside, and a second withdrawal back at the entry gives the same root, and the old note is taken
+/// again at its old price. The exit's rebuild closed it by EXIT-ONE's (D) (the stayer's applied withdrawal raised the
+/// leaver's time); the statement layout retired (D) so that the counterparty's parts and marks leave a ticket standing
+/// (docs/DESIGN-LAYOUT-W3.md, 4.1), and T34-2 is as review T34 left it: no harm in coins, the leaver's loop cancels its
+/// notes of no position, and `offer place` and `--reoffer` cancel the note they replace. After the first re-strike the
+/// note is of no position; after the second, at the first root again, it is, and it is taken. The stayer's key handed to
+/// C and back gives the note back too (2.2 (a)).
 #[test]
 fn t34_2_defect_a_restruck_note_is_taken_again() {
     let w = world();
@@ -458,10 +460,9 @@ fn t34_2_defect_a_restruck_note_is_taken_again() {
     let (_, tk2) = y5.take(SIDE_B, PAY_MIN, &[P10], t2, y5.pot()).expect("B withdraws at the first entry again");
     let y6 = y5.bound(KIND_POSITION_WITHDRAW, SIDE_B, t2).took(SIDE_B, PAY_MIN, &tk2.rows).expect("applied");
     assert_eq!((y6.legs_root(), y6.a_margin), (x.legs_root(), 22 * KAS), "the first root again; A's margin as before");
-    assert!(y6.a_cooldown > y5.a_cooldown && y5.a_cooldown > y4.a_cooldown, "the leaver's time only rises");
-    assert!(!o.of_position(&y6), "T34-2 closed: the note of the first root is of no position again");
-    let paid6 = offer_paid_least(&y6, &o, 5 * KAS).unwrap_or(0);
-    refused_at("T34-2 closed: the old note after two re-strikes", &w.take_as(&w.at(&y6, 105), &note, &w.n, 0, &written(&y6, SIDE_A, xk(&w.n), 0, 6_000, 6_200, y6.pot()), y6.pot() as u64, paid6, 106, 6_200), &w.keys, 1);
+    assert!(y6.a_cooldown == y4.a_cooldown && y5.a_cooldown == y4.a_cooldown, "the leaver's time as it was");
+    assert!(o.of_position(&y6), "T34-2: the note of the first root is of the position again");
+    ok("T34-2: the old note taken after two re-strikes", &w.take(&w.at(&y6, 105), &note, &w.n, 0, 106, 6_300).expect("taken").0, &w.keys);
     // The stayer's key handed to C and back: the note of B's key is of it again.
     let z1 = x.passed(SIDE_B, xk(&w.c), 6_000, 6_000, x.pot()).expect("to C");
     let z2 = z1.passed(SIDE_B, xk(&w.b), 6_200, 6_200, z1.pot()).expect("back to B");

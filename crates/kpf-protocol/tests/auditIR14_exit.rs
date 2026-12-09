@@ -228,7 +228,7 @@ fn placed(w: &W, note: ExitNote, value: i64, n: u32) -> OLive<ExitNote> {
 
 /// The side's exit note of `x` of the fee `fee`, placed by its key through an anchor and holding `TICKET`.
 fn ticket(w: &W, x: &Bilateral, side: i64, lo: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi: 0, after: 0, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi: 0, after: 0, expiry: 0, fee, k: 1, keep_lo: 0, keep_hi: 0 };
     placed(w, note, TICKET, n)
 }
 
@@ -561,7 +561,7 @@ fn ir14_5_ticket_transactions_rank_with_the_floor() {
 fn ir14_5_ticket_transactions_rank_with_the_floor_in(w: &W) {
     let script = w.script("KpfOfferPlaceBilateral");
     let xs: Vec<OLive<Bilateral>> = (0..9).map(|i| pos_m(w, &w.a, &w.b, (10 + i) * SC, 10 * KAS, 6_000, 700 + i as u32)).collect();
-    let note_of = |p: &OLive<Bilateral>| ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE };
+    let note_of = |p: &OLive<Bilateral>| ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE, k: 1, keep_lo: 0, keep_hi: 0 };
     let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (note_of(p).offer(), v)).collect() };
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(720), daa: 6_000 };
     let f = coin(&w.a, 721);
@@ -663,7 +663,7 @@ fn ticket249(w: &W, e: &Either, side: i64, lo: i64, fee: i64, n: u32) -> OLive<E
 }
 
 fn ticket249_at(w: &W, e: &Either, side: i64, lo: i64, hi: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee, k: 1, keep_lo: 0, keep_hi: 0 };
     placed(w, note, TICKET, n)
 }
 

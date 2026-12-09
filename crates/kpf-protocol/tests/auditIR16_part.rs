@@ -255,7 +255,7 @@ fn next_of(x: &Bilateral, side: i64, t: i64) -> i64 {
 fn forged(w: &W, pos: &OLive<Bilateral>, side: i64, amount: i64, u: i64, p: i64, t0: i64, n: u32) -> (OLive<Statement>, Statement, PosWithdraw) {
     let who = if side == SIDE_A { &w.a } else { &w.b };
     let held = pos.value as i64;
-    let tk = PosWithdraw::of_cut(side, amount, pos.s.trace_at(&[p], t0), u);
+    let tk = PosWithdraw::of_cut(side, amount, pos.s.trace_cut_at(&[p], t0, 1, u), 1, SC, u);
     let outs = Outs::read(&take_outs_of(&pos.s, side, t0, &tk.said(), &xk(who), held).expect("KpfBiState's outputs")).expect("entries");
     let on = pos.s.bound(KIND_POSITION_WITHDRAW, side, t0);
     let st = Statement { position: on.hash(), dispute_period: pos.s.dispute_period, max_delay: pos.s.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond: pos.s.bond_of(side), stater_key: xk(who), held };
@@ -310,7 +310,7 @@ fn ir16_1_in(w: &W) {
     let (_, _, el) = pos.s.liq(SIDE_A, &[p], T0, held).expect("B's liquidation of A at 9.05");
     assert_eq!((el.pay_a, el.fee), (0, 45_250_000), "liquidated, A is paid nothing; the fee 0.5 % of 90.5 KAS, to B");
     // The part of 9 units, nothing out: refused by the model, WRONG at the engine.
-    let e = pos.s.take_cut(SIDE_A, 0, u, &[p], T0, held).expect_err("a part of a side below its line");
+    let e = pos.s.take_cut(SIDE_A, 0, 1, u, &[p], T0, held).expect_err("a part of a side below its line");
     assert!(e.to_string().contains("below its maintenance less the tolerance") && e.to_string().contains("IR16-1"), "{e}");
     let (live, st, tk) = forged(w, &pos, SIDE_A, 0, u, p, T0, 1_001);
     let on = pos.s.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0);
@@ -340,7 +340,7 @@ fn ir16_1_in(w: &W) {
         assert!(due >= line && due - line < 10, "at the line");
         for (x, want) in [(at, true), (past, false)] {
             let n = 1_100 + 100 * k + if want { 0 } else { 50 };
-            assert_eq!(pos.s.take_cut(side, 0, u, &[x], T0, held).is_ok(), want, "the model at {x}");
+            assert_eq!(pos.s.take_cut(side, 0, 1, u, &[x], T0, held).is_ok(), want, "the model at {x}");
             let (live, _, tk) = forged(w, &pos, side, 0, u, x, T0, n);
             assert_eq!(answered(w, &pos, &live, &tk, n + 1), want, "side {side}'s part at {x}");
         }
@@ -372,7 +372,7 @@ fn ir16_2_in(w: &W) {
     let (n, u, p1, lie) = (10 * SC, 9 * SC, P10, px(2_000));
     let pos = pos_m(w, n, 10 * KAS, 1_300);
     assert_eq!(pos.s.bond_of(SIDE_A), 2 * KAS, "before: twice the lesser margin at 10 %");
-    let amount = pos.s.take_max_cut_at(SIDE_A, &[p1], T0, u);
+    let amount = pos.s.take_max_cut_at(SIDE_A, &[p1], T0, 1, u);
     assert_eq!(amount, 10 * KAS - 55_000_000, "all above A's floor on one unit at 10 (0.55 KAS)");
     let (sg, st, tk) = part(w, &pos, SIDE_A, amount, u, p1, T0, 1_301);
     // What the part frees of B's margin, paid to B at the apply: 10 - ceil(10 x 1/10).
@@ -388,8 +388,9 @@ fn ir16_2_in(w: &W) {
     assert_eq!((after.a_margin, after.b_margin, after.a_counter_margin, after.b_counter_margin), (55_000_000, KAS, KAS / 2, KAS / 2), "B keeps 1 KAS on one unit, its margin a unit");
     assert_eq!(cut.value as i64, 20 * KAS - amount - freed, "the position holds 1.55 KAS");
     assert_eq!(after.bond_of(SIDE_A), 20_000_000, "A's next statement stakes the least bond, 0.2 KAS (the script unchanged)");
-    // B's time only raised (no statement of its own): its own close is possible at once, before A's own time.
-    assert_eq!(after.b_cooldown, raised_time(pos.s.b_cooldown, T0), "B's time raised by A's part, not written");
+    // B's time as it was (no statement of its own, and EXIT-ONE's (D) retired: docs/DESIGN-LAYOUT-W3.md, 4.1): its own
+    // close is possible at once, before A's own time.
+    assert_eq!(after.b_cooldown, pos.s.b_cooldown, "B's time as it was after A's part");
     let tb_ = next_of(&after, SIDE_B, T0 + 700);
     let ta = next_of(&after, SIDE_A, T0);
     assert!(tb_ < after.time_of(SIDE_A).unwrap(), "B's close ({tb_}) comes before A's own time ({})", after.time_of(SIDE_A).unwrap());
@@ -453,14 +454,14 @@ fn ir16_3_the_lied_part_table_at_the_engine_to_one_base_unit() {
     for (k, left) in [5 * SC, 2 * SC, SC, 1].into_iter().enumerate() {
         let k = 1_410 + 10 * k as u32;
         let u = 10 * SC - left;
-        let amount = x.take_max_cut_at(SIDE_A, &[lie], T0, u);
+        let amount = x.take_max_cut_at(SIDE_A, &[lie], T0, 1, u);
         let (sg, st, tk) = part(&w, &pos, SIDE_A, amount, u, lie, T0, k);
         let sa = apply(&w, &nth(&sg, 0, st.clone(), LANDED), k + 1);
         let out = paid_to(&sa, &xk(&w.a)) - st.bond;
         assert_eq!(out, amount, "A is paid what it took out");
         let after = on.after_of(&tk, T0).unwrap();
         let f = paid_to(&sa, &xk(&w.b));
-        assert_eq!(f, x.part_pays(SIDE_A, amount, u, &tk.rows), "B paid its margin on the cut units at the part");
+        assert_eq!(f, x.part_pays(SIDE_A, amount, 1, u, &tk.rows), "B paid its margin on the cut units at the part");
         assert_eq!(after.b_margin, 10 * KAS - gain - f, "B keeps the rest");
         if left == 1 {
             assert_eq!((after.pot(), after.a_margin), (NOTE_MIN, 1), "capped: the position keeps a note's least");
@@ -488,9 +489,11 @@ fn ir16_3_the_lied_part_table_at_the_engine_to_one_base_unit() {
         nets.push(net);
     }
     assert_eq!(nets, vec![236_842_096, 410_526_306, 468_421_043, 526_315_779], "5, 2, 1 units and one base unit left: as before review IR19-2");
-    // B's 473,684,220 sompi less ceil(473,684,220 x left / 10^9); the last capped at the pot less a note's least,
-    // 1 + 473,684,220 - 20,000,000.
-    assert_eq!(to_b, vec![236_842_110, 378_947_376, 426_315_798, 453_684_221], "what each part paid B");
+    // B's 473,684,220 sompi less its share of what stays, by the notional since the statement layout
+    // (docs/DESIGN-LAYOUT-W3.md, 3.1): ceil(m (N - w) / N), N and w each rounded down at the lied price, above 2^31 sompi
+    // N and N - w divided by k first; the last capped at the pot less a note's least, 1 + 473,684,220 - 20,000,000. By
+    // the units (before the layout) 378,947,376 and 426,315,798: a sompi more each, where the split rounds.
+    assert_eq!(to_b, vec![236_842_110, 378_947_375, 426_315_797, 453_684_221], "what each part paid B");
     assert!(to_b[3] < part_paid(10 * KAS - gain, 10 * SC, 10 * SC - 1), "the last capped, below B's share alone");
     assert_eq!(nets[3], gain - 1, "one base unit left nets the gain at B's line less a sompi");
     assert_eq!(format!("{:.3}", nets[3] as f64 / (nets[3] + bond) as f64), "0.725");
@@ -512,9 +515,9 @@ fn ir16_5_below_the_least_the_part_takes_nothing_out() {
     let pos = pos_m(&w, 10 * SC, 10 * KAS, 1_500);
     let held = pos.value as i64;
     let (u, p) = (SC, px(947));
-    let most = pos.s.take_max_cut_at(SIDE_A, &[p], T0, u);
+    let most = pos.s.take_max_cut_at(SIDE_A, &[p], T0, 1, u);
     assert_eq!(most, 1_235_000, "0.01235 KAS above A's floor on what stays");
-    let e = pos.s.take_cut(SIDE_A, most, u, &[p], T0, held).expect_err("no payment");
+    let e = pos.s.take_cut(SIDE_A, most, 1, u, &[p], T0, held).expect_err("no payment");
     assert!(e.to_string().contains("below the least payment"), "{e}");
     let (sg, st, _) = part(&w, &pos, SIDE_A, 0, u, p, T0, 1_501);
     let f = 153_000_000;
@@ -523,18 +526,18 @@ fn ir16_5_below_the_least_the_part_takes_nothing_out() {
     assert_eq!(st.outs.list()[1], Out { key: true, to: xk(&w.b), value: f });
     let sa = apply(&w, &nth(&sg, 0, st.clone(), LANDED), 1_502);
     assert_eq!((paid_to(&sa, &xk(&w.a)), paid_to(&sa, &xk(&w.b))), (st.bond, f), "A its bond back, B 1.53 KAS");
-    let e = pos.s.take_cut(SIDE_A, 0, 4 * SC, &[px(931)], T0, held).expect_err("the review's book");
+    let e = pos.s.take_cut(SIDE_A, 0, 1, 4 * SC, &[px(931)], T0, held).expect_err("the review's book");
     assert!(e.to_string().contains("IR16-1"), "{e}");
 }
 
 // ---------------------------------------------------------------- IR16-6
 
-/// IR16-6: a part of a fee leg is refused at the engine, not by the model alone. A position of one leg with a holding fee
-/// (`bilateral_match_at` of two orders saying the fee, its leg 129 bytes with its clock): the model refuses a part of it; the part as its stater would
-/// write it, the cut said with a withdrawal's outputs, is refused by `KpfBiState`: it asks the one leg in the form, 201
-/// bytes, whose chain is the root, and no leg of 111 bytes chains to a fee leg's root.
+/// IR16-6, since the statement layout (docs/DESIGN-LAYOUT-W3.md, 3.1): a part of a fee leg is made. A position of one
+/// leg with a holding fee (`bilateral_match_at` of two orders saying the fee, its leg 129 bytes with its clock): the
+/// model makes a part of it, the cut written in row 1's second chain with the clock moved (`KpfBiAnswerRowHoldingFee`
+/// answers that row), and `KpfBiState` takes it, shown the root (122 bytes) as every statement is.
 #[test]
-fn ir16_6_a_part_of_a_fee_leg_is_refused_by_kpf_bi_state() {
+fn ir16_6_a_part_of_a_fee_leg_is_made() {
     let w = world();
     let lo = BilateralOrder { tpl: w.tpl().hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 5_000, first: 0 };
     let sh = BilateralOrder { owner: xk(&w.b), direction: 2, fee: -5_000, ..lo };
@@ -544,17 +547,14 @@ fn ir16_6_a_part_of_a_fee_leg_is_refused_by_kpf_bi_state() {
     let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(w.oid), op: op(1_600), daa: 6_000 };
     let held = pos.value as i64;
     let p = px(1_020);
-    let e = x.take_cut(SIDE_A, KAS, SC, &[p], T0, held).expect_err("a part of a fee leg");
-    assert!(e.to_string().contains("no holding fee"), "{e}");
-    let (st, tk) = x.take(SIDE_A, KAS, &[p], T0, held).expect("a plain withdrawal of the fee leg");
-    let cut = PosWithdraw::of_cut(SIDE_A, KAS, tk.rows.clone(), SC);
-    assert_eq!(x.form_for(KIND_POSITION_WITHDRAW, &cut.said()).len(), 201, "the form a part shows: the terms and a leg of 111 bytes");
-    let stc = Statement { arg: cut.arg(), ..st };
-    assert_eq!(state_refused(&w, &pos, &stc, &cut.said(), 1_601), vec![1], "KpfBiState refuses a part of a fee leg");
-    // Its plain withdrawal is taken.
-    let f = coin(&w.a, 1_602);
+    let (st, tk) = x.take_cut(SIDE_A, KAS, 1, SC, &[p], T0, held).expect("a part of a fee leg");
+    assert_eq!(x.form_for(KIND_POSITION_WITHDRAW, &tk.said()).len(), 122, "the form: the terms and the root");
+    let f = coin(&w.a, 1_601);
     let b = tb::bilateral_state(&w.lib, &pos, &w.script("KpfBiState"), &st, &tk.said(), w.payer(&w.a, &f)).expect("built");
-    ok(&w, "the plain withdrawal of the fee leg", &b);
+    ok(&w, "a part of the fee leg", &b);
+    let after = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).after_of(&tk, T0).expect("the position after");
+    assert_eq!(after.legs[0].size, 9 * SC, "the fee leg cut");
+    assert_eq!(after.legs_root(), tk.rows[0].h, "the root after is the row's second chain, the clock moved");
 }
 
 // ---------------------------------------------------------------- sizes and stacks
@@ -575,7 +575,7 @@ fn ir16_sizes_and_stacks() {
     for (name, d) in &names {
         println!("{name}: {} bytes; deepest stack here {d} of 244", size(name));
     }
-    assert_eq!((size("KpfBiState"), size("KpfBiAnswerWithdraw")), (AFTER_STATE, AFTER_ANSWER), "KpfBiState 3,147 before review IR19; KpfBiAnswerWithdraw 2,820 before review IR16, 2,894 before review IR19");
+    assert_eq!((size("KpfBiState"), size("KpfBiAnswerWithdraw")), (AFTER_STATE, AFTER_ANSWER), "KpfBiState 3,147 before review IR19, 3,418 before the statement layout; KpfBiAnswerWithdraw 2,820 before review IR16, 2,894 before review IR19, 3,094 before the statement layout");
     assert_eq!((most.get("KpfBiState").copied(), most.get("KpfBiAnswerWithdraw").copied()), (Some(STACK_STATE), Some(STACK_ANSWER)), "the deepest stacks here");
     for (name, d) in most.iter() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
@@ -583,14 +583,14 @@ fn ir16_sizes_and_stacks() {
 }
 
 /// `KpfBiState`'s bytes with the part's payment to the other side and its least (review IR19-2, IR19-3): 3,147 before.
-const AFTER_STATE: usize = 3_418;
+const AFTER_STATE: usize = 3_698;
 /// `KpfBiAnswerWithdraw`'s bytes with the stater's line (review IR16-1; 2,820 before it, 2,894 after) and the part's
 /// payment and least (review IR19-2, IR19-3).
-const AFTER_ANSWER: usize = 3_094;
+const AFTER_ANSWER: usize = 2_861;
 /// The deepest stacks of `ir16_sizes_and_stacks`'s paths (122 and 121 before the part's payment and least, review IR19-2
-/// and IR19-3).
-const STACK_STATE: usize = 134;
-const STACK_ANSWER: usize = 122;
+/// and IR19-3; 134 and 122 before the statement layout, docs/DESIGN-LAYOUT-W3.md).
+const STACK_STATE: usize = 127;
+const STACK_ANSWER: usize = 121;
 
 // ---------------------------------------------------------------- checked
 
@@ -604,11 +604,11 @@ fn ir16_checked_a_part_by_side_b_at_its_floor() {
     let pos = pos_m(&w, n, 10 * KAS, 1_300);
     let held = pos.value as i64;
     let on = pos.s.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0);
-    let most = pos.s.take_max_cut_at(SIDE_B, &[p], T0, u);
+    let most = pos.s.take_max_cut_at(SIDE_B, &[p], T0, 1, u);
     assert_eq!(most, 12 * KAS - 323_400_000, "B's due less its floor on what stays");
     for (k, (amt, want)) in [(most, true), (most + 1, false)].into_iter().enumerate() {
         let k = 1_310 + 10 * k as u32;
-        let tk = PosWithdraw::of_cut(SIDE_B, amt, pos.s.trace_at(&[p], T0), u);
+        let tk = PosWithdraw::of_cut(SIDE_B, amt, pos.s.trace_cut_at(&[p], T0, 1, u), 1, SC, u);
         let outs = Outs::read(&take_outs_of(&pos.s, SIDE_B, T0, &tk.said(), &xk(&w.b), held).expect("KpfBiState's outputs")).expect("entries");
         let st = Statement { position: on.hash(), dispute_period: pos.s.dispute_period, max_delay: pos.s.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0: T0, arg: tk.arg(), outs, bond: pos.s.bond_of(SIDE_B), stater_key: xk(&w.b), held };
         assert!(change_refusal(&pos.s, KIND_POSITION_WITHDRAW, T0, &tk.said(), &outs.bytes(), &xk(&w.b), held).is_none());
@@ -664,16 +664,16 @@ fn ir16_checked_many_parts_keep_the_pot_and_the_asks_near_the_exact_share() {
         let p = px(1_000 + 3 * i as i64);
         let u = if i == 1 || i == 4 {
             let least = least_of(&x, p);
-            assert!(x.take_cut(side, 0, least - 1, &[p], t, x.pot()).is_err(), "part {i}: a base unit below the least is refused");
+            assert!(x.take_cut(side, 0, 1, least - 1, &[p], t, x.pot()).is_err(), "part {i}: a base unit below the least is refused");
             leasts.push(least);
             least + u
         } else {
             u
         };
-        let (st, tk) = x.take_cut(side, 0, u, &[p], t, x.pot()).expect("a part");
+        let (st, tk) = x.take_cut(side, 0, 1, u, &[p], t, x.pot()).expect("a part");
         let y = x.bound(KIND_POSITION_WITHDRAW, side, t).after_of(&tk, t).expect("after it");
         let paid: i64 = st.outs.list()[1..].iter().map(|o| o.value).sum();
-        assert_eq!(paid, x.part_pays(side, 0, u, &tk.rows), "part {i}: the other side's payment, its last entry");
+        assert_eq!(paid, x.part_pays(side, 0, 1, u, &tk.rows), "part {i}: the other side's payment, its last entry");
         assert_eq!(y.pot(), x.pot() - paid, "the pot kept less what the part paid the other side");
         let nk = y.legs[0].size as i128;
         let exact = ((c0 * nk + n0 - 1) / n0) as i64;

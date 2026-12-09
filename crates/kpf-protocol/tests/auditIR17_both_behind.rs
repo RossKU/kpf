@@ -478,10 +478,11 @@ use kpf_protocol::tx::Arg;
 
 /// The inputs of the apply of both reserves (`either_build::apply_mark_both_as`): 0 the statement, 1 the apply's copy, 2
 /// the paying reserve, 3 the companion's copy, 4 the receiving reserve. The apply's `who` is its argument 0 and `t` its
-/// argument 18; the companion's `who` its argument 0 and `j` its argument 13.
+/// argument 19 (18 before the statement layout gave it `kind` after `moving`); the companion's `who` its argument 0 and
+/// `j` its argument 13.
 const APPLY: usize = 1;
 const SETTLE: usize = 3;
-const T_AT: usize = 18;
+const T_AT: usize = 19;
 const J_AT: usize = 13;
 
 /// The inputs the engine refuses in the signed transaction of `b` (none where it is taken).

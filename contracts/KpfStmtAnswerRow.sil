@@ -5,9 +5,10 @@ pragma silverscript ^0.1.0;
 // price is above zero and within the market's limit, its sums are the sums
 // before with the leg's gain and notional at that price, and its second chain
 // is the one before with the leg at that entry, or the one before as it is
-// where the statement leaves that leg out. A point beyond the trace is of
-// nothing. It is answered right here, without a leg, and its disputer loses its
-// bond.
+// where the statement leaves that leg out, or with the leg cut where the
+// statement cuts it (docs/DESIGN-LAYOUT-W3.md, 3.1). A point beyond the
+// trace is of nothing. It is answered right here, without a leg, and its
+// disputer loses its bond.
 //
 // Entries:
 //   answer(who, ageb, slotLen, position, kind, t0, said, outs, bond, stater,
@@ -336,12 +337,24 @@ contract KpfStmtAnswerRow(int init_version) {
                 // The second chain. It is the chain before with the leg at its
                 // new entry, or the chain before as it is where the statement
                 // leaves this leg out. The leg that the statement leaves out
-                // leaves, and the chain passes it by.
+                // leaves, and the chain passes it by. The leg that the
+                // statement cuts (it names no leg, and its 100..108 is i) goes
+                // on with its size less the cut, 108..116, which is above
+                // nothing and below the size, and the statement's 91..99 is its
+                // scale (docs/DESIGN-LAYOUT-W3.md, 3.1).
                 byte[32] h = byte[32](before.slice(80, 112));
                 int stays = 1;
                 if (i == skip) { stays = 0; }
                 if (stays == 1) {
-                    h = blake2b(before.slice(80, 112) + lg.slice(0, 103) + row.slice(0, 8));
+                    int left = size;
+                    if (skip == 0) {
+                        if (int(byte[8](said.slice(100, 108))) == i) {
+                            int u = int(byte[8](said.slice(108, 116)));
+                            if (u <= 0 || u >= size || said.slice(91, 99) != lg.slice(67, 75)) { ok = 0; }
+                            left = size - u;
+                        }
+                    }
+                    h = blake2b(before.slice(80, 112) + lg.slice(0, 85) + byte[](left as byte[8]) + lg.slice(93, 103) + row.slice(0, 8));
                 }
                 if (h != byte[32](row.slice(80, 112))) { ok = 0; }
             }

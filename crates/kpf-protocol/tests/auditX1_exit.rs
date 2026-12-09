@@ -227,7 +227,7 @@ fn pos183(w: &W, units: i64, daa: u64, n: u32) -> OLive<Bilateral> {
 
 /// The side's exit note of `x` of the fee `fee`, placed by its key through an anchor and holding `TICKET`.
 fn ticket(w: &W, x: &Bilateral, side: i64, lo: i64, hi: i64, after: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi, after, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_183(x, side).unwrap(), key: x.key_of(side).unwrap(), side, lo, hi, after, expiry: 0, fee, k: 1, keep_lo: 0, keep_hi: 0 };
     placed(w, note, TICKET, n)
 }
 
@@ -459,7 +459,8 @@ fn each_operation_on_the_users_side_kills_it_in(w: &W) {
     dead(&handed, "A's hand-over", 710);
     // A's statement that comes back: A's time written (odd).
     dead(&x.bound(KIND_POSITION_CLOSE, SIDE_A, T0), "A's own close that came back", 720);
-    // A's withdrawal applied, and B's (D: A's time raised).
+    // A's withdrawal applied (A's time written). B's applied withdrawal leaves A's ticket standing: EXIT-ONE's (D) is
+    // retired and the ticket binds no entry (docs/DESIGN-LAYOUT-W3.md, 4.1).
     let (st, tk) = x.take(SIDE_A, KAS, &[P10], T0, pos.value as i64).unwrap();
     let after_a = x.bound(KIND_POSITION_WITHDRAW, SIDE_A, T0).took_at(SIDE_A, KAS, &tk.rows, T0).unwrap();
     assert_eq!(st.outs.list()[0].to, after_a.hash());
@@ -467,8 +468,8 @@ fn each_operation_on_the_users_side_kills_it_in(w: &W) {
     let (st, tk) = x.take(SIDE_B, KAS, &[P10], T0, pos.value as i64).unwrap();
     let after_b = x.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0).took_at(SIDE_B, KAS, &tk.rows, T0).unwrap();
     assert_eq!(st.outs.list()[0].to, after_b.hash(), "the model's position after is the one the statement writes");
-    assert_eq!(after_b.a_cooldown, raised_time(x.a_cooldown, T0), "B's withdrawal raises A's time");
-    dead(&after_b, "B's withdrawal applied", 740);
+    assert_eq!(after_b.a_cooldown, x.a_cooldown, "B's withdrawal leaves A's time as it was");
+    assert!(note.s.of_183(&after_b), "B's withdrawal applied: A's ticket stands");
     // A merge (by nobody's signature): another fixed part.
     let pos2 = pos183(&w, 9, 6_000, 750);
     let merged = Bilateral::merge(&Shown { x, held: pos.value as i64, landed: 6_000 }, &Shown { x: &pos2.s, held: pos2.value as i64, landed: 6_000 }, 6_400, By::Nobody).expect("a merge");
@@ -484,7 +485,8 @@ fn a_dead_ticket_never_fires_again_even_when_bytes_recur_in(w: &W) {
     let pos = pos183(&w, 10, 6_000, 800);
     let x = &pos.s;
     let note = ticket(&w, x, SIDE_A, STOP, 0, 0, FEE, 801);
-    // B withdraws at 9.9, then back at 10: the legs and entries are A's old ones again, A's time has risen twice.
+    // B withdraws at 9.9, then back at 10: the legs and entries are A's old ones again. A's ticket stood through both (the
+    // counterparty's acts end no ticket: docs/DESIGN-LAYOUT-W3.md, 4.1); A's own act ends it, and it never fits again.
     let (_, tk1) = x.take(SIDE_B, KAS / 2, &[990_000_000], T0, pos.value as i64).unwrap();
     let y = x.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0).took_at(SIDE_B, KAS / 2, &tk1.rows, T0).unwrap();
     // (B's own time after its first withdrawal is T0 + 2,601: its next statement is of 9,200.)
@@ -492,10 +494,13 @@ fn a_dead_ticket_never_fires_again_even_when_bytes_recur_in(w: &W) {
     let (_, tk2) = y.take(SIDE_B, KAS / 2, &[P10], t1, y.pot()).unwrap();
     let z = y.bound(KIND_POSITION_WITHDRAW, SIDE_B, t1).took_at(SIDE_B, KAS / 2, &tk2.rows, t1).unwrap();
     assert_eq!(z.legs, x.legs, "the old legs and entries again");
-    assert!(z.a_cooldown > y.a_cooldown && y.a_cooldown > x.a_cooldown, "A's time only rises");
-    assert!(!note.s.of_183(&z), "the old ticket never fits again");
-    let p = OLive { s: z.clone(), value: z.pot() as u64, ..pos.clone() };
-    assert!(!forged_refused(&w, &p, &note, SIDE_A, STOP_LINE, 9_300, &w.f, FEE, 810).is_empty(), "the script refuses it");
+    assert!(z.a_cooldown == x.a_cooldown && note.s.of_183(&y) && note.s.of_183(&z), "A's time as it was: the ticket stood through B's two withdrawals");
+    // A's own withdrawal, applied, writes A's time: the ticket ends, and B's acts never bring it back.
+    let (_, tk3) = z.take(SIDE_A, KAS / 2, &[P10], t1, z.pot()).unwrap();
+    let z2 = z.bound(KIND_POSITION_WITHDRAW, SIDE_A, t1).took_at(SIDE_A, KAS / 2, &tk3.rows, t1).unwrap();
+    assert!(z2.a_cooldown > z.a_cooldown && !note.s.of_183(&z2), "A's own act ends its ticket");
+    let p = OLive { s: z2.clone(), value: z2.pot() as u64, ..pos.clone() };
+    assert!(!forged_refused(&w, &p, &note, SIDE_A, STOP_LINE, 9_300.max(z2.a_cooldown / 100 * 100 + 100), &w.f, FEE, 810).is_empty(), "the script refuses it");
     // A position of the same terms, legs and entries, born later at the engine's match: another stamp.
     let t = w.tpl();
     let long = BilateralOrder { tpl: t.hash(), owner: xk(&w.a), direction: 1, left: 10 * SC, price: P10, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0 };
@@ -640,7 +645,7 @@ fn p249(w: &W, n: u32) -> (OLive<Either>, OLive<Reserve>) {
 }
 
 fn ticket249(w: &W, e: &Either, side: i64, lo: i64, hi: i64, fee: i64, n: u32) -> OLive<ExitNote> {
-    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee };
+    let note = ExitNote { hu: exit::hu_249(e, side).unwrap(), key: e.x.key_of(side).unwrap(), side, lo, hi, after: 0, expiry: 0, fee, k: 1, keep_lo: 0, keep_hi: 0 };
     placed(w, note, TICKET, n)
 }
 
@@ -682,7 +687,8 @@ fn on_the_249_form_in(w: &W) {
     let bound_b = pos2.s.bound_by(KIND_POSITION_CLOSE, SIDE_A, T0, &xk(&w.b));
     assert!(bound_b.ended(KIND_POSITION_CLOSE, SIDE_A, 1, &rows, &xk(&w.b), pos2.value as i64).is_none(), "another key's close there has no end: WRONG at point 0 (IR12-5)");
     let _ = rb2;
-    // The counterparty's mark (B behind, kind 2) applied raises A's time (D), so A's note never fits again.
+    // The counterparty's mark (B behind, kind 2) applied leaves A's time as it was (EXIT-ONE's (D) retired), so A's note
+    // stands (docs/DESIGN-LAYOUT-W3.md, 4.1).
     let (pos3, rb3) = p249(&w, 1_300);
     let note3 = ticket249(&w, &pos3.s, SIDE_A, STOP, 0, FEE, 1_310);
     let fm = coin(&w.b, 1_311);
@@ -690,9 +696,9 @@ fn on_the_249_form_in(w: &W) {
     let shows = pos3.s.mark_shows(SIDE_B, down, T0, pos3.value as i64).is_some();
     let (bm, stm, tkm, m) = eb::mark_behind(&w.lib, &pos3, &script, SIDE_B, 0, down, T0, shows.then_some(&rb3), w.payer(&w.b, &fm)).expect("B's mark");
     ok(&w, "B's mark", &bm);
-    assert_eq!(m.next.x.a_cooldown, raised_time(pos3.s.x.a_cooldown, T0), "the mark raises A's time");
-    assert!(!note3.s.of_249(&m.next), "A's note no longer fits the marked position");
-    assert!(pos3.s.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0).mark_end_right(&tkm, &xk(&w.b), &stm.outs, stm.held), "the answer's model holds the raise");
+    assert_eq!(m.next.x.a_cooldown, pos3.s.x.a_cooldown, "the mark leaves A's time as it was");
+    assert!(note3.s.of_249(&m.next), "A's note still fits the marked position");
+    assert!(pos3.s.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0).mark_end_right(&tkm, &xk(&w.b), &stm.outs, stm.held), "the answer's model holds it");
 }
 
 #[test]
@@ -707,7 +713,7 @@ fn replace_and_place_many_in(w: &W) {
     // nine fit a block's 500,000 grams in one placeMany. Each ticket transaction pays every mass the mempool ranks it by
     // (`FeeMode::Priority`): its storage mass at the relay floor's rate.
     let xs: Vec<OLive<Bilateral>> = (0..9).map(|i| pos183(&w, 10 + i, 6_000, 1_400 + i as u32)).collect();
-    let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE }.offer(), v)).collect() };
+    let tickets = |v: u64| -> Vec<(BilateralOffer, u64)> { xs.iter().map(|p| (ExitNote { hu: exit::hu_183(&p.s, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: STOP, hi: 0, after: 0, expiry: 0, fee: FEE, k: 1, keep_lo: 0, keep_hi: 0 }.offer(), v)).collect() };
     let anchor: Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(1_420), daa: 6_000 };
     let f = coin(&w.a, 1_421);
     let small = tickets(40_000_000);
@@ -863,7 +869,7 @@ fn the_raise_answered_in(w: &W) {
     let on = pos.s.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0);
     let fc = coin(&w.c, 1_803);
     let (ba, right) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &fc), None).unwrap();
-    assert!(right, "B's withdrawal with A's time raised: right");
+    assert!(right, "B's withdrawal, A's time as it was (EXIT-ONE's (D) retired): right");
     ok(w, "the withdrawal's end answered RIGHT", &ba);
     let fc = coin(&w.c, 1_804);
     let (forced, _) = tb::bilateral_answer_withdraw(&w.lib, &q, &on, &tk, &w.script("KpfBiAnswerWithdraw"), xk(&w.c), w.payer(&w.c, &fc), Some(false)).unwrap();
@@ -881,7 +887,7 @@ fn the_raise_answered_in(w: &W) {
     let on = p2.s.bound(KIND_POSITION_WITHDRAW, SIDE_B, T0);
     let fc = coin(&w.c, 1_822);
     let (ba, right) = eb::answer_withdraw_behind(&w.lib, &q, &on, &tkm, &w.script("KpfBiAnswerWithdrawBehind"), xk(&w.c), w.payer(&w.c, &fc), None).unwrap();
-    assert!(right, "B's mark with A's time raised: right");
+    assert!(right, "B's mark, A's time as it was: right");
     ok(w, "the mark's end answered RIGHT", &ba);
     let fc = coin(&w.c, 1_823);
     let (forced, _) = eb::answer_withdraw_behind(&w.lib, &q, &on, &tkm, &w.script("KpfBiAnswerWithdrawBehind"), xk(&w.c), w.payer(&w.c, &fc), Some(false)).unwrap();

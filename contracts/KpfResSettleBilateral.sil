@@ -16,7 +16,9 @@ pragma silverscript ^0.1.0;
 // it could first be applied (KpfBiApplyWithdrawBehind.back). Of a part (a
 // mark that cuts the leg by u units), the piece leaves this reserve as it
 // leaves the paying one (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the
-// 249 form (P2)").
+// 249 form (P2)"). Of a part through a ticket of the side this reserve backs,
+// the ticket's fee, the statement's amount, leaves it too: the apply pays it
+// to the stater (docs/DESIGN-LAYOUT-W3.md, 4.1).
 //
 // Entries:
 //   settle(who, ageb, slotLen, terms, leg, moving, t0, said, outs, bond,
@@ -235,18 +237,24 @@ contract KpfResSettleBilateral(int init_version) {
                 gb = i9(iAt(gb, 1) - cut) + gb.slice(9, 69);
                 rm = rm.slice(0, 121) + byte[]((iAt(rm, 121) + pb) as byte[8]) + rm.slice(129, 171);
             }
-            require(iAt(rm, 67) + gq - iAt(rm, 76) - fl >= 0);
+            // A side behind pays its ticket's fee, the statement's amount, out
+            // of its reserve (docs/DESIGN-LAYOUT-W3.md, 4.1): `fa` where the
+            // side said is this reserve's. The statement is the one the apply
+            // names, read above.
+            int fa = 0;
+            if (s == iAt(said, 0)) { fa = iAt(said, 8); }
+            require(iAt(rm, 67) + gq - fa - iAt(rm, 76) - fl >= 0);
 
-            // Written: its held by its whole gain, its basis by its gain by
-            // the price, the row's entries by the leg's, not below nothing, its
-            // floors; its output holds its gain more.
+            // Written: its held by its whole gain less the fee, its basis by
+            // its gain by the price, the row's entries by the leg's, not below
+            // nothing, its floors; its output holds that more.
             int ent = iAt(row, 97) + wp - we;
             if (ent < 0) { ent = 0; }
             rw = rw.slice(0, 105 * r) + row.slice(0, 96) + i9(ent) + rw.slice(105 * r + 105, 420);
             gb = gb.slice(0, 18) + i9(fl) + gb.slice(27, 69);
-            rm = rm.slice(0, 67) + byte[]((iAt(rm, 67) + gq) as byte[8]) + rm.slice(75, 121) + byte[]((iAt(rm, 121) + gp) as byte[8]) + rm.slice(129, 171);
+            rm = rm.slice(0, 67) + byte[]((iAt(rm, 67) + gq - fa) as byte[8]) + rm.slice(75, 121) + byte[]((iAt(rm, 121) + gp) as byte[8]) + rm.slice(129, 171);
             require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(ks.slice(0, STATE_AT) + byte[](blake2b(p33(blake2b(rt + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + rm)) + ks.slice(STATE_AT + 32, slotLen))));
-            require(tx.outputs[c].value >= tx.inputs[k].value + gq);
+            require(tx.outputs[c].value >= tx.inputs[k].value + gq - fa);
         } else {
             // Given back. The reserve written again as it was.
             require(tx.outputs[c].scriptPubKey == tx.inputs[k].scriptPubKey);

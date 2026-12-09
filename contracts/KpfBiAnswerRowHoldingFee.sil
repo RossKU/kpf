@@ -5,8 +5,9 @@ pragma silverscript ^0.1.0;
 // 129 bytes, a futures leg with a holding fee. It is KpfStmtAnswerRow for such
 // a leg. A's gain is the leg's gain at the row's price, less the fee owed to
 // the statement's time where A pays it and more where A is paid. The second
-// chain moves the leg's clock by the whole ticks counted. A point beyond the
-// trace, and a row of the seed chain, stay with KpfStmtAnswerRow.
+// chain moves the leg's clock by the whole ticks counted, and cuts the leg
+// where the statement cuts it (docs/DESIGN-LAYOUT-W3.md, 3.1). A point
+// beyond the trace, and a row of the seed chain, stay with KpfStmtAnswerRow.
 //
 // Entries:
 //   answer(who, ageb, slotLen, position, kind, t0, said, outs, bond, stater,
@@ -275,10 +276,22 @@ contract KpfBiAnswerRowHoldingFee(int init_version) {
 
             // The second chain. It is the chain before with the leg at its new
             // entry and its clock moved by the ticks counted, or the chain
-            // before as it is where the statement leaves this leg out.
+            // before as it is where the statement leaves this leg out. The leg
+            // the statement cuts (it names no leg, and its 100..108 is i) goes
+            // on with its size less the cut, 108..116, above nothing and below
+            // the size, the statement's 91..99 its scale
+            // (docs/DESIGN-LAYOUT-W3.md, 3.1).
             byte[32] h = byte[32](before.slice(80, 112));
             if (i != skip) {
-                h = blake2b(before.slice(80, 112) + lg.slice(0, 103) + row.slice(0, 8) + lg.slice(111, 120) + i9(from + TICK * ticks));
+                int left = size;
+                if (skip == 0) {
+                    if (iAt(said, 100) == i) {
+                        int u = iAt(said, 108);
+                        if (u <= 0 || u >= size || said.slice(91, 99) != lg.slice(67, 75)) { ok = 0; }
+                        left = size - u;
+                    }
+                }
+                h = blake2b(before.slice(80, 112) + lg.slice(0, 85) + byte[](left as byte[8]) + lg.slice(93, 103) + row.slice(0, 8) + lg.slice(111, 120) + i9(from + TICK * ticks));
             }
             if (h != byte[32](row.slice(80, 112))) { ok = 0; }
         }
