@@ -131,7 +131,7 @@ fn a_days_price_is_written_beside_the_committees_attest_as_a_note_that_stays() {
     let differ: Vec<usize> = (0..pool.len()).filter(|i| pool[*i] != mine[*i]).collect();
     assert!(!differ.is_empty() && differ.iter().all(|i| (2..34).contains(i)), "{differ:?}");
     assert_eq!(&mine[2..34], &day.hash()[..]);
-    let as_note = Note { committee: day.committee, market: day.market, t0: day.day, price: day.price, spread_bps: day.spread_bps, owner: xk(&w.f) };
+    let as_note = Note { committee: day.committee, market: day.market, t0: day.day, price: day.price, spread_bps: day.spread_bps, lo: day.price, hi: day.price, owner: xk(&w.f) };
     assert_ne!(as_note.hash(), day.hash(), "a day's note and a price note of the same word have two states");
 
     // A note of another price, market, day, committee or spread than the attest's: refused.

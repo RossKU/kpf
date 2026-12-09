@@ -1575,8 +1575,19 @@ fn copy_in(d: &mut ODraft, lib: &[u8; 32], script: &LibScript, name: &'static st
 /// number of transactions cite (`cite`). Input 0 is the payer's first coin, input 1 the script, input 2 the
 /// committee's epoch table spent by its attest; output 0 is the note (a citation reads the first output of the
 /// transaction it cites), outputs 1 and 2 the script and the epoch table as they go on. What the note holds returns
-/// to `owner` (`price_note_reclaim`).
+/// to `owner` (`price_note_reclaim`). The note's band is the least and the most price the attestation includes
+/// (`Attestation::band`; review IR13-11).
 pub fn price_write(lib: &[u8; 32], script: &LibScript, t: Attested, owner: [u8; 32], p: Payer) -> Result<(OBuilt, Note)> {
+    let Some(band) = t.1.band() else {
+        return invalid("the attestation includes no member's price: it has no band");
+    };
+    price_write_band(lib, script, t, owner, band, p)
+}
+
+/// `price_write` with the band `(lo, hi)` given: the script holds every price the attestation includes within it and
+/// `lo` not below zero, so a band wider than the included prices is taken (it proves less, both ways) and one that
+/// leaves a price out is refused at the script.
+pub fn price_write_band(lib: &[u8; 32], script: &LibScript, t: Attested, owner: [u8; 32], band: (i64, i64), p: Payer) -> Result<(OBuilt, Note)> {
     let (epoch_table, att) = t;
     let [coin, more @ ..] = p.funds else {
         return invalid("a note's transaction begins with a coin of its payer");
@@ -1584,10 +1595,10 @@ pub fn price_write(lib: &[u8; 32], script: &LibScript, t: Attested, owner: [u8; 
     let Some(committee) = epoch_table.id.map(|h| h.as_bytes()) else {
         return invalid("the epoch table carries no covenant id");
     };
-    let note = Note { committee, market: att.market, t0: att.t0, price: att.p, spread_bps: epoch_table.s.spread_bps, owner };
+    let note = Note { committee, market: att.market, t0: att.t0, price: att.p, spread_bps: epoch_table.s.spread_bps, lo: band.0, hi: band.1, owner };
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     d.key(coin, "funding");
-    let (_, lid) = copy_in(&mut d, lib, script, "KpfPriceWrite", "write", vec![iv(2), iv(0), bv(committee.to_vec()), bv(att.market.to_vec()), iv(att.t0), bv(owner.to_vec())])?;
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfPriceWrite", "write", vec![iv(2), iv(0), bv(committee.to_vec()), bv(att.market.to_vec()), iv(att.t0), bv(owner.to_vec()), iv(band.0), iv(band.1)])?;
     d.lock(att.t0 as u64);
     let rid = crate::committee_build::attest_input(&mut d, epoch_table, att, att.t0 as u64)?;
     d.out(NOTE_VALUE as u64, price_note_spk(&note), Some((1, lid)), "price note", None);
@@ -1687,6 +1698,7 @@ impl Cited {
         let h = |x: &Hash| bv(x.as_bytes().to_vec());
         vec![
             h(&w.block), bv(n.committee.to_vec()), bv(n.market.to_vec()), bv(sm8(n.t0).to_vec()), bv(sm8(n.price).to_vec()), bv(sm8(n.spread_bps).to_vec()), bv(n.owner.to_vec()),
+            bv(sm8(n.lo).to_vec()), bv(sm8(n.hi).to_vec()),
             bv(self.rest.clone()), iv(self.inputs as i64), h(&self.payload_digest), iv(w.merge_idx as i64),
             bv(act), iv(act_bits), iv(w.activity_path.len() as i64),
             h(&w.parent_ref), h(&w.lane_key), h(&w.context), iv(w.blue_score as i64),

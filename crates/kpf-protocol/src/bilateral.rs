@@ -2354,26 +2354,31 @@ impl Bilateral {
     /// citation may carry, `thin::spread_most`).
     #[allow(clippy::too_many_arguments)]
     pub fn wrong_point_spread(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, c: &[i64], t0: i64, spread_bps: i64) -> Option<i64> {
+        let bands: Vec<(i64, i64)> = c.iter().map(|p| (*p, *p)).collect();
+        self.wrong_point_band(kind, tk, stater_key, outs, held, &bands, t0, spread_bps)
+    }
+
+    /// `wrong_point_spread` by a note's band a leg (review IR13-11, `thin::price_verdict`): a price is called wrong
+    /// where its band does not prove it right, so provably wrong or proved neither way (a dispute of it is answered
+    /// wrong, or lapses and undoes the statement). A band of one price is `wrong_point_spread` at it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wrong_point_band(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64, bands: &[(i64, i64)], t0: i64, spread_bps: i64) -> Option<i64> {
         if !self.end_right(kind, tk, stater_key, outs, held) {
             return Some(0);
         }
         // (Each price judged for whoever states it, a key of side A for A and of B for B, a stater that is neither held
         // to the spread on both sides: docs/DESIGN-EXIT-ONE.md, 2.5.)
         if !self.has_fee() {
-            return self.shell().rows_wrong_point_stated(kind, tk, c, spread_bps, stater_key);
+            return self.shell().rows_wrong_point_band(kind, tk, bands, spread_bps, stater_key);
         }
-        self.rows_wrong_point_fee(kind, tk, c, t0, spread_bps, stater_key)
+        self.rows_wrong_point_fee_by(kind, tk, bands, t0, spread_bps, &|l| crate::thin::stater_favours_up(stater_key, &self.a_key, &self.b_key, l))
     }
 
     /// `thin::Position::rows_wrong_point_by` over the chain of this position's legs, 129 bytes a leg with a fee: the
-    /// first row or price of the trace that is wrong at the committee's prices `c`, its end being right.
-    pub(crate) fn rows_wrong_point_fee(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64, spread_bps: i64, stater_key: &[u8; 32]) -> Option<i64> {
-        self.rows_wrong_point_fee_by(kind, tk, c, t0, spread_bps, &|l| crate::thin::stater_favours_up(stater_key, &self.a_key, &self.b_key, l))
-    }
-
-    /// `rows_wrong_point_fee`, each price judged in the favour `up` says (`thin::price_right_stated`): the 249 form's
-    /// by who states it (review IR4-2).
-    pub(crate) fn rows_wrong_point_fee_by(&self, kind: i64, tk: &PosWithdraw, c: &[i64], t0: i64, spread_bps: i64, up: &dyn Fn(&crate::cross::XLeg) -> Option<bool>) -> Option<i64> {
+    /// first row or price of the trace that is wrong by the note's bands `bands` (one a leg), its end being right, each
+    /// price judged in the favour `up` says (`thin::price_verdict`, right only where the band proves it): the 249
+    /// form's by who states it (review IR4-2).
+    pub(crate) fn rows_wrong_point_fee_by(&self, kind: i64, tk: &PosWithdraw, bands: &[(i64, i64)], t0: i64, spread_bps: i64, up: &dyn Fn(&crate::cross::XLeg) -> Option<bool>) -> Option<i64> {
         let rows = &tk.rows;
         let (n, m) = (rows.len(), self.legs.len());
         let mut chain = vec![[0u8; 32]];
@@ -2395,7 +2400,7 @@ impl Bilateral {
             if judged != Some(true) {
                 return Some(2 * i as i64 + 1);
             }
-            if !crate::thin::price_right_stated(l, row.a, c[i], self.t.g_bps, spread_bps, up(l)) {
+            if crate::thin::price_verdict(l, row.a, bands[i].0, bands[i].1, self.t.g_bps, spread_bps, up(l)) != Some(true) {
                 return Some(2 * i as i64 + 2);
             }
         }

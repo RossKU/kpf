@@ -213,7 +213,7 @@
     },
     "KpfResAnswerPrice": {
       "artifact": "KpfResAnswerPrice.json",
-      "artifact_sha256": "765d01f8e46e1a0ce70b2ab19cb19274064052b6f9b6a81befa67e2ad4112d5c",
+      "artifact_sha256": "9427d0557ddabeb846f66086c4dd075a22cefabe1ad1cf0bde9f1c60a90bd3c9",
       "script_len": 2367,
       "source": "contracts/legacy/backed/KpfResAnswerPrice.sil",
       "source_sha256": "29cdcfbfcaf6d85a9525e79b217cb53b4343f701c96506a2eaef0f9869359659"

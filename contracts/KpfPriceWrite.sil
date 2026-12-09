@@ -3,24 +3,27 @@ pragma silverscript ^0.1.0;
 // KpfPriceWrite writes the committee's price once, for everyone to cite. It is
 // spent beside an epoch table of the committee spent by its attest for a market
 // and a time, and it writes one KpfPriceNote under the library's id. The note's
-// state says the committee, the market, the time, the price the committee
-// signed and its spread. Nothing else of the library writes a note, and a
-// note's own spend writes nothing. So a note in an accepted transaction is the
-// committee's word, which KpfPriceCite reads off the chain block's commitment
-// without spending it.
+// state says the committee, the market, the time, the price the attest claims,
+// the committee's spread and the band: two numbers lo and hi between which
+// every price the attest includes lies. Nothing else of the library writes a
+// note, and a note's own spend writes nothing. So a note in an accepted
+// transaction is the committee's word, which KpfPriceCite reads off the chain
+// block's commitment without spending it.
 //
 // Entries:
-//   write(u, n, rid, mkt, t0, owner)
+//   write(u, n, rid, mkt, t0, owner, lo, hi)
 //       Anyone sends it. The epoch table is the input u and the note is the
 //       output n. The coins the note holds return to the key `owner`
-//       (KpfPriceNote.reclaim).
+//       (KpfPriceNote.reclaim). lo and hi are the band, the least and the
+//       most price the attest includes as the tool writes it.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
 // Reads: an epoch table of the committee, spent by its attest. It writes a
-// KpfPriceNote. The note's state is blake2b(push8(9) + push(rid) + push(mkt) +
-// push8(t0) + push8(price) + push8(spread)).
-// Design: docs/ARCHITECTURE.md, 3.
+// KpfPriceNote. The note's state is blake2b(push8(29) + push(rid) + push(mkt) +
+// push8(t0) + push8(price) + push8(spread) + push8(lo) + push8(hi)).
+// Design: docs/ARCHITECTURE.md, 3; the band: docs/DESIGN-PRICE-BAND.md.
+// Rationale: docs/spec/scripts/KpfPriceWrite.md.
 contract KpfPriceWrite(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_TABLE_SUF, byte[4] ATTEST_TAG, byte[2] NOTE_PRE, byte[1] NOTE_MID, byte[55] NOTE_SUF, int init_version) {
     int version = init_version;
 
@@ -30,7 +33,9 @@ contract KpfPriceWrite(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_
     // The least a note holds. Its writer takes it back with
     // KpfPriceNote.reclaim.
     int constant NOTE_VALUE = 100000000;
-    int constant NOTE_TAG = 9;
+    int constant NOTE_TAG = 29;
+    // The members of an epoch table.
+    int constant N = 15;
 
     // The epoch table (KpfEpochTable) and the signature script of its attest,
     // as KpfCrossC reads them.
@@ -91,7 +96,7 @@ contract KpfPriceWrite(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_
         require(OpTxInputScriptSigSubstr(u, ATTEST_TAG_AT, ATTEST_HEAD - 3) == byte[](0x04) + byte[](ATTEST_TAG));
     }
 
-    entry write(int u, int n, byte[32] rid, byte[32] mkt, int t0, byte[32] owner) {
+    entry write(int u, int n, byte[32] rid, byte[32] mkt, int t0, byte[32] owner, int lo, int hi) {
         int self = this.activeInputIndex;
         require(version == 1);
 
@@ -110,10 +115,25 @@ contract KpfPriceWrite(byte[32] EPOCH_TABLE_TPL, int EPOCH_TABLE_PRE, int EPOCH_
         int spread = int(byte[8](OpTxInputScriptSigSubstr(u, ATTEST_HEAD + sz - 8, ATTEST_HEAD + sz)));
         require(spread >= 0);
 
+        // The band. Every price the attest includes is not below lo and not
+        // above hi, and lo is not below zero. The epoch table checked each of
+        // them, and a quorum includes at least one, so lo is not above hi.
+        require(lo >= 0);
+        int b = int(byte[8](OpTxInputScriptSigSubstr(u, ATTEST_BITS_AT + 1, ATTEST_PRICES_AT)));
+        byte[] ps = OpTxInputScriptSigSubstr(u, ATTEST_PRICES_AT + 2, ATTEST_SIGS_AT);
+        for (i, 0, N, N) {
+            if (b % 2 == 1) {
+                int x = int(byte[8](ps.slice(8 * i, 8 * i + 8)));
+                require(x >= lo);
+                require(x <= hi);
+            }
+            b = b / 2;
+        }
+
         // The note. Output n is under the library's id and is not the copy's
         // own output. Its script is the KpfPriceNote script with the state hash
         // h and the key `owner`. It holds at least NOTE_VALUE.
-        byte[32] h = blake2b(i9(NOTE_TAG) + p33(rid) + p33(mkt) + i9(t0) + i9(price) + i9(spread));
+        byte[32] h = blake2b(i9(NOTE_TAG) + p33(rid) + p33(mkt) + i9(t0) + i9(price) + i9(spread) + i9(lo) + i9(hi));
         byte[32] lib = OpInputCovenantId(self);
         require(n >= 0);
         require(n != self);

@@ -626,3 +626,7 @@ path = "tests/auditL_layout.rs"
 [[test]]
 name = "auditSTEP_step"
 path = "tests/auditSTEP_step.rs"
+
+[[test]]
+name = "auditIR1311_price_band"
+path = "tests/auditIR1311_price_band.rs"

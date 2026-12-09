@@ -2,7 +2,8 @@ pragma silverscript ^0.1.0;
 
 // KpfPriceNote is a price the committee signed, written once and cited by
 // anyone. It is an output under the library's id whose state is the hash of a
-// committee, a market, a time, a price and the committee's spread. Only
+// committee, a market, a time, a price, the committee's spread and the band
+// that holds every price the attest included (lo, hi). Only
 // KpfPriceWrite writes one, beside the committee's epoch table spent by its
 // attest. So the fact that an accepted transaction wrote such an output is the
 // committee's word, and KpfPriceCite holds exactly that against the chain

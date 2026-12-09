@@ -8,15 +8,16 @@ pragma silverscript ^0.1.0;
 // number of transactions cite one note at once.
 //
 // Entries:
-//   cite(block, rid, mkt, t0b, priceb, spreadb, owner, rest, nIn,
+//   cite(block, rid, mkt, t0b, priceb, spreadb, owner, lob, hib, rest, nIn,
 //        payloadDigest, mergeIdx, actPath, actBits, actLen, parentRef,
 //        laneKey, ctx, blueScore, smtPath, smtBits, smtLen, inactivity,
 //        payloadCtx, parentSeq)
 //       Anyone sends it. A script of an operation spent beside it reads, at the
 //       head of this input's signature script, what is held: the chain block,
-//       the committee, the market, the time, the price and the spread, six
-//       pushes of fixed length. That script holds this input to this script by
-//       its hash, and to this entry by that head.
+//       the committee, the market, the time, the price, the spread, the note's
+//       owner and its band (lo, hi), nine pushes of fixed length (177 bytes).
+//       That script holds this input to this script by its hash, and to this
+//       entry by that head. The band follows the owner, at 159 and 168.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep. Its
 //       signature script begins with a number, which tells it from `cite`.
@@ -30,7 +31,8 @@ contract KpfPriceCite(byte[2] NOTE_PRE, byte[1] NOTE_MID, byte[55] NOTE_SUF, int
     // What every operation leaves in the copy it used. KpfFeeSweep and
     // KpfFeePay collect it for whoever the prices are from.
     int constant ORACLE_FEE = 200000;
-    int constant NOTE_TAG = 9;
+    // The note's tag, as KpfPriceWrite writes it.
+    int constant NOTE_TAG = 29;
     // The bytes of a version-1 transaction's rest before its first output. HEAD
     // is the version (2), the inputs' count (8) and the outputs' count (8).
     // INPUT is an input: the outpoint (36), an empty signature script's length
@@ -38,15 +40,15 @@ contract KpfPriceCite(byte[2] NOTE_PRE, byte[1] NOTE_MID, byte[55] NOTE_SUF, int
     int constant HEAD = 18;
     int constant INPUT = 52;
 
-    entry cite(byte[32] block, byte[32] rid, byte[32] mkt, byte[8] t0b, byte[8] priceb, byte[8] spreadb, byte[32] owner, byte[] rest, int nIn, byte[32] payloadDigest, int mergeIdx, byte[] actPath, int actBits, int actLen, byte[32] parentRef, byte[32] laneKey, byte[32] ctx, int blueScore, byte[] smtPath, int smtBits, int smtLen, byte[32] inactivity, byte[32] payloadCtx, byte[32] parentSeq) {
+    entry cite(byte[32] block, byte[32] rid, byte[32] mkt, byte[8] t0b, byte[8] priceb, byte[8] spreadb, byte[32] owner, byte[8] lob, byte[8] hib, byte[] rest, int nIn, byte[32] payloadDigest, int mergeIdx, byte[] actPath, int actBits, int actLen, byte[32] parentRef, byte[32] laneKey, byte[32] ctx, int blueScore, byte[] smtPath, int smtBits, int smtLen, byte[32] inactivity, byte[32] payloadCtx, byte[32] parentSeq) {
         int self = this.activeInputIndex;
         require(version == 1);
         byte[32] lib = OpInputCovenantId(self);
 
         // The note. Its state hash is of the committee, the market, the time,
-        // the price and the spread shown. Its script is the KpfPriceNote script
-        // with that hash and the key `owner`.
-        byte[32] h = blake2b(byte[](0x08) + byte[](NOTE_TAG as byte[8]) + byte[](0x20) + byte[](rid) + byte[](0x20) + byte[](mkt) + byte[](0x08) + byte[](t0b) + byte[](0x08) + byte[](priceb) + byte[](0x08) + byte[](spreadb));
+        // the price, the spread and the band shown. Its script is the
+        // KpfPriceNote script with that hash and the key `owner`.
+        byte[32] h = blake2b(byte[](0x08) + byte[](NOTE_TAG as byte[8]) + byte[](0x20) + byte[](rid) + byte[](0x20) + byte[](mkt) + byte[](0x08) + byte[](t0b) + byte[](0x08) + byte[](priceb) + byte[](0x08) + byte[](spreadb) + byte[](0x08) + byte[](lob) + byte[](0x08) + byte[](hib));
         byte[] note = byte[](new ScriptPubKeyP2SHFromRedeemScript(byte[](NOTE_PRE) + byte[](h) + byte[](NOTE_MID) + byte[](owner) + byte[](NOTE_SUF)));
 
         // The transaction. It is version 1 with nIn inputs. Its first output
