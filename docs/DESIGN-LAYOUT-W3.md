@@ -1877,7 +1877,8 @@ Every binary was run one at a time, as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -
   `step_cli` (2 tests: `position liquidate` steps by default on both forms; `--whole` and `--leg` refused where they
   must be; the apply's leg cut and time).
 - **Before the merge below**, every default binary passed: `kpf-protocol` 91 binaries, 835 tests; `kpf-cli` 44
-  binaries, 185 tests. The totals after the merge, with the binaries of the feature `legacy`, are in the next part.
+  binaries, 185 tests. The totals after the merge, with the libraries' own tests and the feature `legacy`, are in
+  "Merged with BIRTH and L" below.
 - `kpf-artifacts check`: "pinned artifacts match a fresh compile".
 
 ### Decisions for the founder
@@ -1901,3 +1902,25 @@ Decisions 1 to 4 of section 11 were taken as recommended. Open:
 5. **Do positions of several legs with a side behind keep the whole liquidation, with no refusal, until STEP-LEGS?**
    This is section 9's order: `KpfBiAnswerCloseLegsBehind`'s refusal lands with the step it refers to. Recommended:
    yes.
+
+### Merged with BIRTH and L
+
+`push/clean` (BIRTH and L merged, `caff983`) is merged into build STEP. The two touch no script in common: a step copies
+both sides' births at 138..156 as every script but the match and the merges does, and leaves the stepped side's time
+and birth as they were, so its tickets bind the position after (4.1). The merge kept both sides of every conflict (the
+contracts README's rows, the 183 sizes and the answers' argument counts in `bilateral_fee` and `bilateral_legs`, the
+249 sizes and the pins' notes in `either_engine`); `auditSTEP_step` gives its orders a seed and drops the prices
+promised that BIRTH retired. Both `SHA256SUMS` were written again from the merged compile (`kpf-artifacts check`:
+"pinned artifacts match a fresh compile"), and the pins are the merged compile's: the 183 manifest `a8894726` (STEP
+alone `9e97b559`, BIRTH and L `d3d4cd85`), the 249 manifest `c69ceab8` (`95abadad`, `b28bab1d`), the default manifest
+`6ce4a658` (moved by neither); the live library's first 28 and all 55 `d9d52880` and `d21e13c4` (BIRTH and L
+`97b625b7` and `1053e37b`), its genesis `a88a6d39` and registry `b2160719` (`9f2200d6`, `43794f7a`); the library written
+before, first 93 and all 119, `aa78c644` and `58aaec0a` (`e394dc78`, `e3f458e8`), its genesis `e944f664` and registry
+`7a7eef8b` (`90f00621`, `ee8d1c01`); sizes and storage masses as before, each script's bytes and stacks its own build's.
+Every test binary run alone (`--test-threads=2`) on the merged tree: kpf-protocol 92 binaries, 845 tests, and its
+library's 10; kpf-cli 44 binaries, 186 tests, and its library's 77; with the feature `legacy`, kpf-protocol 40
+binaries, 460 tests, and kpf-cli 13 binaries, 29 tests (`auditT1_cli` and `clearing_cli` ask `legacy-cli`, which no
+build runs today); all pass. The run found one fault of STEP's tool, not of the merge: the loop told a mark of the
+249 form by its first entry alone (flag 3), where the unit test
+`a_mark_standing_again_late_is_applied_before_its_grid_step` states a mark of another entry. It now takes kind 2, as
+before STEP, or a first entry of flag 3 (a step).

@@ -371,7 +371,7 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
         EitherObj::Statement { on, st, said, note } => {
             // (A mark applied: the position marked, or given back, its stater's time written again, and the reserve after
             // its apply; docs/DESIGN-MARK-LIVE.md.)
-            if st.outs.is_mark() {
+            if marks(st) {
                 if let Some(tk) = PosWithdraw::read(said) {
                     // (A step, docs/DESIGN-LAYOUT-W3.md 2: the stater's time t0 + 701 in the position after; given back,
                     // the stater's time written again.)
@@ -838,6 +838,12 @@ fn apply_mark_both(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entr
     send(w, node, "statement apply (a mark of both sides behind)", bt, None, &lib, &[Made2::Obj(0, either(EitherObj::Position(ma.position.clone())), None), Made2::Obj(2, either(EitherObj::Reserve { r: ma.reserve, seed: seed(&ma.reserve.sid) }), None), Made2::Obj(4, either(EitherObj::Reserve { r: mb.settled, seed: seed(&mb.settled.sid) }), None), Made2::Script(1, "KpfBiApplyWithdrawBehind"), Made2::Script(3, "KpfResSettleBilateral")]).map(|_| ())
 }
 
+/// Whether a statement of this form is a mark (kind 2), or a step (kind 3, its first entry flag 3;
+/// docs/DESIGN-LAYOUT-W3.md 2): applied by KpfBiApplyWithdrawBehind, or given back.
+fn marks(st: &Statement) -> bool {
+    st.kind == kpf_protocol::bilateral::KIND_POSITION_WITHDRAW || st.outs.is_mark()
+}
+
 /// When the loop applies the statement `st` that stood, its object landed at `landed`, from the first time it may: its
 /// own at once, another's at a time of the loop's own drawing within a dispute period after (review IR3-7). That first
 /// time is a dispute period after its landing; of a mark, the first time it could be applied (`either::mark_first`),
@@ -845,8 +851,7 @@ fn apply_mark_both(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[Entr
 /// dispute, and a mark that stood again so late is given back by anyone one grid step after its landing, so its
 /// stater's loop applies it then, not a period later (docs/DESIGN-MARK-LIVE.md, "As built, merged with P_PRICE").
 fn apply_from(salt: &[u8; 32], st: &Statement, landed: i64, ours: bool) -> i64 {
-    // (A mark or a step, its first entry flag 3: applied by KpfBiApplyWithdrawBehind.)
-    let first = if st.outs.is_mark() { ei::mark_first(st, landed) } else { landed + st.dispute_period };
+    let first = if marks(st) { ei::mark_first(st, landed) } else { landed + st.dispute_period };
     first + if ours { 0 } else { apply_delay(salt, st) }
 }
 
@@ -984,7 +989,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                     }
                     // (A mark, or a step: with the reserve behind, applied or given back; after its grid step given back by
                     // anyone.)
-                    if st.outs.is_mark() {
+                    if marks(st) {
                         if let Err(x) = apply_mark(w, node, pool, all, en, on, st, &tk, landed, now, ours_stated(st)) {
                             alarms.push(format!("the mark {} was not applied or given back: {x}", en.path));
                             unfinished.push(format!("the application of {}", en.path));
