@@ -1395,6 +1395,23 @@ pub fn step_time(t0: i64, late: i64, dispute: i64) -> i64 {
     w + 1 - w % 2
 }
 
+/// The most a leg's deepest step is worth, n - 1 of its n units at its row's price, over the legs `legs` that have a
+/// row (`KpfBiAnswerClose`'s and `KpfBiAnswerCloseLegsBehind`'s `wd`, nothing where no leg has two units), and the
+/// first leg that has it, from 1 (0 where none). The whole's refusal tests this one step (docs/DESIGN-LAYOUT-W3.md,
+/// "STEP-LEGS", SL.2).
+pub fn deepest_step_at(legs: &[XLeg], rows: &[Row]) -> (i64, usize) {
+    let (mut wd, mut k) = (0i64, 0usize);
+    for (i, (l, r)) in legs.iter().zip(rows).take(BILATERAL_LEGS_MAX).enumerate() {
+        // (In 128 bits: a price past 64 bits fails the script, and the answer is then of the row's point.)
+        let (n, x, sc) = ((l.size - 1) as i128, r.a as i128, l.scale.max(1) as i128);
+        let w = i64::try_from((n / sc) * x + (n % sc) * (x / sc) + ((n % sc) * (x % sc)) / sc).unwrap_or(0);
+        if w > wd {
+            (wd, k) = (w, i + 1);
+        }
+    }
+    (wd, k)
+}
+
 /// Whether `tk`, said by a statement of `kind`, is a step: a liquidation that names no leg and cuts one.
 pub fn is_step(kind: i64, tk: &PosWithdraw) -> bool {
     kind == KIND_POSITION_LIQUIDATE && tk.skip == 0 && tk.cut() != 0
@@ -2076,19 +2093,18 @@ impl Bilateral {
         least_of(l.size, &|u| step_restores(due, ws, e, worth(u, row.a, l.scale), wk, &self.t, STEP_FEE_MIN))
     }
 
-    /// Whether `KpfBiAnswerClose` refuses a whole liquidation of `side` with these rows (docs/DESIGN-LAYOUT-W3.md, 2.1):
-    /// the whole's fee is above `STEP_FEE_MIN` and a step of n - 1 of the largest leg's n units (the first row that adds
-    /// the most to either side's notional) leaves the side at its floor on what stays.
+    /// Whether `KpfBiAnswerClose` refuses a whole liquidation of `side` with these rows (docs/DESIGN-LAYOUT-W3.md, 2.1 and
+    /// "STEP-LEGS", SL.2): the whole's fee is above `STEP_FEE_MIN` and the deepest step of the leg where it is worth the
+    /// most (`deepest_step_at`) leaves the side at its floor on what stays. A step of that leg then restores; a step of
+    /// any leg that restores by two sompi or more makes this one restore.
     pub fn whole_refused(&self, side: i64, rows: &[Row]) -> bool {
         let Some(last) = rows.last() else { return false };
-        let (_, kl) = Bilateral::largest_leg_at(rows);
-        let (Some(l), Some(row)) = (self.legs.get(kl - 1), rows.get(kl - 1)) else { return false };
         let wk = last.wa.max(last.wb);
-        if l.size < 2 || rate_down(wk, self.t.liq_fee_bps) <= STEP_FEE_MIN {
+        let (w, _) = deepest_step_at(&self.legs, rows);
+        if w <= 0 || rate_down(wk, self.t.liq_fee_bps) <= STEP_FEE_MIN {
             return false;
         }
         let (due, ws, e) = self.line_parts(side, last);
-        let w = worth(l.size - 1, row.a, l.scale);
         due - step_fee(w, wk, self.t.liq_fee_bps, STEP_FEE_MIN) >= rate_up((ws - w).max(0), self.t.mmr_bps + self.t.g_bps) + e
     }
 

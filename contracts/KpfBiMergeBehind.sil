@@ -6,19 +6,21 @@ pragma silverscript ^0.1.0;
 // is the sum, and nobody signs, one side or both as KpfBiMerge asks. No
 // reserve is shown: each leg is already in its reserve's row, and rows are by
 // market. The legs are of one market, or both positions carry the mark (every
-// order behind them let its position be merged across markets). The one
-// position has the fixed part of several legs. Each side behind had a least in
-// each position: one stays, the other is paid back to that side's key.
+// order behind them let its position be merged across markets). With both
+// sides behind, both sign. No two legs of one market and one direction stand
+// in the one position (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.3 and
+// SL.4). The one position has
+// the fixed part of several legs. Each side behind had a least in each
+// position: one stays, the other is paid back to that side's key.
 //
 // Entries:
-//   merge(who, ageb, slotLen, terms, last1, prev1, moving1, legs2, moving2,
-//         f, sa, sb)
+//   merge(who, ageb, slotLen, terms, legs1, moving1, legs2, moving2, f, sa,
+//         sb)
 //       Anyone sends it. The first position is at who[0] and the second at
-//       who[1]. The first is shown by its last leg and the chain before it, the
-//       second by all its legs. Input f landed at or after both position
-//       cooldowns and the four sides' times, and two max delays after each
-//       position landed unless both sign. `sa` is A's signature of the whole
-//       and `sb` B's, of the first's keys, or 65 bytes of nothing.
+//       who[1]. Each is shown by all its legs. Input f landed at or after both
+//       position cooldowns and the four sides' times, and two max delays after
+//       each position landed unless both sign. `sa` is A's signature of the
+//       whole and `sb` B's, of the first's keys, or 65 bytes of nothing.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -115,7 +117,7 @@ contract KpfBiMergeBehind(int init_version) {
         return blake2b(tb + p33(g) + more);
     }
 
-    entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[111] last1, byte[32] prev1, byte[249] moving1, byte[] legs2, byte[249] moving2, int f, sig sa, sig sb) {
+    entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs1, byte[249] moving1, byte[] legs2, byte[249] moving2, int f, sig sa, sig sb) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -160,8 +162,7 @@ contract KpfBiMergeBehind(int init_version) {
         // The counts. Each has one leg or more, and the two together LEGS_MAX
         // at the most. The marks are equal, 0 or 1, and no flag of a fee.
         // Above it each says which side took a side behind; the one position
-        // says so of a side where both did. The second's legs are shown, 111
-        // bytes each.
+        // says so of a side where both did. The legs are shown, 111 bytes each.
         int c1 = iAt(m1, 157);
         int c2 = iAt(m2, 157);
         int n1 = c1 % MARK;
@@ -185,18 +186,51 @@ contract KpfBiMergeBehind(int init_version) {
         }
         ka = ka * (b1 % 2);
         kb = kb * (b1 / 2);
+        require(legs1.length == 111 * n1);
         require(legs2.length == 111 * n2);
 
-        // The chains. The first position's is its last leg after the chain
-        // before it. The second's folds its legs. The one position's goes on
-        // from the first's with the second's legs, each turned where the second
-        // is. Without the mark, each of the second's legs is of the first's
-        // last leg's market, committee, scale and limit.
+        // Both behind, both sign. A position of several legs with both sides
+        // behind takes no mark and no part, so a merge there is both sides'
+        // own act, which ends their tickets.
         byte[] z8 = byte[](0 as byte[8]);
-        byte[32] g1 = blake2b(byte[](prev1) + byte[](last1));
-        byte[32] g2 = byte[32](z8 + z8 + z8 + z8);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        byte[] s1 = byte[](sa);
+        byte[] s2 = byte[](sb);
+        if (m1.slice(184, 216) != z32 && m1.slice(217, 249) != z32) {
+            require(s1[64] == SIGHASH_ALL);
+            require(s2[64] == SIGHASH_ALL);
+        }
+
+        // The chains. Each position's folds its legs. `y1` to `y5` are the
+        // first's legs' markets and directions, 42 bytes each, the last first.
+        byte[32] g1 = byte[32](z32);
+        byte[] y1 = z8.slice(0, 0);
+        byte[] y2 = y1;
+        byte[] y3 = y1;
+        byte[] y4 = y1;
+        byte[] y5 = y1;
+        byte[] head = y1;
+        for (i, 0, 5, 5) {
+            if (i < n1) {
+                byte[] lg = legs1.slice(111 * i, 111 * i + 111);
+                g1 = blake2b(byte[](g1) + lg);
+                y5 = y4;
+                y4 = y3;
+                y3 = y2;
+                y2 = y1;
+                y1 = lg.slice(0, 33) + lg.slice(93, 102);
+                head = lg.slice(0, 84);
+            }
+        }
+
+        // The one position's chain goes on from the first's with the
+        // second's legs, each turned where the second is. Without the mark,
+        // each of the second's legs is of the first's last leg's market,
+        // committee, scale and limit. No leg of the second is of a market and a
+        // direction a leg of the first has: the apply holds one leg a row, and
+        // no net joins one direction.
+        byte[32] g2 = byte[32](z32);
         byte[32] g = g1;
-        byte[] head = byte[](last1).slice(0, 84);
         for (i, 0, 5, 5) {
             if (i < n2) {
                 byte[] lg = legs2.slice(111 * i, 111 * i + 111);
@@ -205,6 +239,8 @@ contract KpfBiMergeBehind(int init_version) {
                 if (tn == 1) {
                     lg = lg.slice(0, 94) + byte[]((3 - iAt(lg, 94)) as byte[8]) + lg.slice(102, 111);
                 }
+                byte[] kk = lg.slice(0, 33) + lg.slice(93, 102);
+                require(kk != y1 && kk != y2 && kk != y3 && kk != y4 && kk != y5);
                 g = blake2b(byte[](g) + lg);
             }
         }
@@ -216,7 +252,6 @@ contract KpfBiMergeBehind(int init_version) {
 
         // What each holds. Each position holds at least its two margins and a
         // least a side behind.
-        byte[] z32 = z8 + z8 + z8 + z8;
         int nb = 0;
         if (m1.slice(184, 216) != z32) { nb = nb + 1; }
         if (m1.slice(217, 249) != z32) { nb = nb + 1; }
@@ -241,8 +276,6 @@ contract KpfBiMergeBehind(int init_version) {
         // Who may. A side signs where its place holds a signature of the whole,
         // its last byte 1. A side's time is nothing or even in both positions
         // unless the other side signs.
-        byte[] s1 = byte[](sa);
-        byte[] s2 = byte[](sb);
         if (s1[64] == SIGHASH_ALL) {
             signedBy(sa, m1.slice(1, 33));
         } else {

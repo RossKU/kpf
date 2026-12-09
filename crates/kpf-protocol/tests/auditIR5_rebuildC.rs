@@ -337,8 +337,10 @@ fn share_all(w: &W, mut r: OLive<Reserve>, claims: &[OLive<EitherNote>], k: u32)
 // ---------------------------------------------------------------- IR5-2: one share, whatever the legs and the market
 
 /// The review's book: R (B's) at its gate for four legs of 100 KAS (34.52 KAS) and `more` beside, short against cp0
-/// twice, cp1 and cp2, each long 10 at 10 in the position; cp0's two positions merged by nobody's signature once two max
-/// delays have passed (`KpfBiMergeBehind`, sent by cp0, unchanged). Each position closed at 11.5 by side A (15 % the
+/// twice, cp1 and cp2, each long 10 at 10 in the position; cp0's two positions made one of two legs as a merge by
+/// nobody's signature wrote them before build STEP-LEGS (`Either::merged_any`: `KpfBiMergeBehind` now refuses two legs
+/// of one market and one direction behind a reserve, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4, but testnet may hold
+/// such a position, and its note's share is what this book tests). Each position closed at 11.5 by side A (15 % the
 /// wrong way for R), each close showing R (review IR5-3), and applied: R as the last statement wrote it again, the notes
 /// (cp0's of two legs first) and their legs.
 fn merged_book(w: &W, more: i64, k: u32) -> (OLive<Reserve>, Vec<(OLive<EitherNote>, Vec<XLeg>)>) {
@@ -357,10 +359,9 @@ fn merged_book(w: &W, more: i64, k: u32) -> (OLive<Reserve>, Vec<(OLive<EitherNo
         ps.push(e.pos);
     }
     assert_eq!((r.r.s.rows[0].net, r.r.s.held), (-4 * n, gate + more), "R short 40 units");
-    let f = vec![fund_at(xk(&w.cp[0]), k + 20, 6_300)];
-    let (b, one) = eb::merge_behind(&w.lib, &ps[0], &ps[1], &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.cp[0], &f)).expect("a merge by nobody");
-    let sg = ok("cp0's two positions merged, nobody signing", &b, &w.keys);
-    let merged = nth(&sg, 0, one, 6_300);
+    let (one, back) = Either::merged_any(&ps[0].s, ps[0].value as i64, ps[0].daa as i64, &ps[1].s, ps[1].value as i64, ps[1].daa as i64, 6_300, By::Nobody).expect("the merge's arithmetic");
+    let paid: i64 = back.iter().map(|(_, v)| *v).sum();
+    let merged = OLive { value: ps[0].value + ps[1].value - paid as u64, op: op(k + 20), daa: 6_300, s: one, ..ps[0].clone() };
     assert_eq!(merged.s.x.legs.len(), 2, "one position of two legs");
     let mut rl = r.r.clone();
     let mut notes = vec![];

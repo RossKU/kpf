@@ -478,8 +478,9 @@ fn point_of(obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw) -> Result<()> {
     Ok(())
 }
 
-/// `KpfBiAnswerCloseBehind.answer`: the point 0 of a disputed end on `on` (the position as the statement binds it). The
-/// verdict is the model's (`Either::end_right`); with `force` the one given.
+/// `KpfBiAnswerCloseBehind.answer` (one leg) or `KpfBiAnswerCloseLegsBehind.answer` (several): the point 0 of a disputed
+/// end on `on` (the position as the statement binds it). Of several legs a liquidation shows the legs and their mask
+/// (`close_legs_behind_shown`). The verdict is the model's (`Either::end_right`); with `force` the one given.
 #[allow(clippy::too_many_arguments)]
 pub fn answer_close_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of(obj, on, tk)?;
@@ -496,9 +497,24 @@ pub fn answer_close_behind(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Either, tk
     args.extend(point_args(q, tk.said(), 0, rkey, right));
     // (`ob`: the outputs shown, so that the answer reads an exit's last entry: docs/DESIGN-EXIT-ONE.md, 2.3.)
     args.push(bv(c.outs.bytes()));
+    if on.x.legs.len() >= 2 {
+        let (lk, mk) = close_legs_behind_shown(on, c.kind);
+        args.push(bv(lk));
+        args.push(iv(mk));
+    }
     let (_, lid) = copy_in(&mut d, lib, script, on.named("KpfBiAnswerCloseBehind"), "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     Ok((d.finish()?, right))
+}
+
+/// What `KpfBiAnswerCloseLegsBehind` is shown at `lk` and `mk` (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2): of a
+/// liquidation of two to four legs, the position's legs one after the other (111 bytes, or 129 with a holding fee) and
+/// the mask of those of 129 bytes; else nothing and 0.
+pub fn close_legs_behind_shown(on: &Either, kind: i64) -> (Vec<u8>, i64) {
+    if kind != crate::thin::KIND_POSITION_LIQUIDATE || on.x.legs.len() > crate::either_legs::MARK_LEGS_MAX {
+        return (vec![], 0);
+    }
+    (legs_bytes(&on.x.legs, &on.fees()), fee_mask_of(&on.fees()))
 }
 
 /// `KpfBiStateBehind.state` of a mark (kind 2, docs/DESIGN-MARK-LIVE.md, step 1): `side` takes out `amount` (nothing: it
@@ -536,6 +552,16 @@ pub fn ticket_part_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive
 #[allow(clippy::too_many_arguments)]
 pub fn step_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, a: i64, t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
     let (st, tk, m) = position.s.stepped_by(side, a, t0, position.value as i64, shown.map(|r| &r.s))?;
+    Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
+}
+
+/// A step of several legs behind a reserve (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.1): `KpfBiStateLegsBehind.state` of
+/// the liquidation of `side`, in the position, by the key of the side behind at the prices `a` (one a leg) of `t0`,
+/// cutting leg `k` by the least that leaves the side at its floor on what stays after the fee (the model's
+/// `Either::legs_stepped_by`). Output 0 the statement, 1 the copy. `KpfBiApplyWithdrawLegsBehind` applies it.
+#[allow(clippy::too_many_arguments)]
+pub fn step_legs_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, k: i64, a: &[i64], t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.legs_stepped_by(side, k, a, t0, position.value as i64, shown.map(|r| &r.s))?;
     Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
 }
 
@@ -1141,21 +1167,26 @@ fn sig_or_none(signs: bool, key: [u8; 32]) -> Arg {
 pub fn merge_behind(lib: &[u8; 32], p1: &OLive<Either>, p2: &OLive<Either>, script: &LibScript, by: By, p: Payer) -> Result<(OBuilt, Either)> {
     let f_landed = p.funds.iter().map(|f| f.daa as i64).max().unwrap_or(0);
     let (one, back) = Either::merged(&p1.s, p1.value as i64, p1.daa as i64, &p2.s, p2.value as i64, p2.daa as i64, f_landed, by)?;
+    Ok((merge_behind_as(lib, p1, p2, script, by, &one, &back, p)?, one))
+}
+
+/// `merge_behind` writing `one` and paying `back` as given (a test's forgeries of what the script refuses).
+#[allow(clippy::too_many_arguments)]
+pub fn merge_behind_as(lib: &[u8; 32], p1: &OLive<Either>, p2: &OLive<Either>, script: &LibScript, by: By, one: &Either, back: &[([u8; 32], i64)], p: Payer) -> Result<OBuilt> {
     let f = p.funds.iter().enumerate().max_by_key(|(_, c)| c.daa).map(|(i, _)| i as i64 + 3).unwrap_or(0);
     let (a, b) = (&p1.s, &p2.s);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, p1, &a.hash(), 1, 0, "first position", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let last = a.x.legs.last().ok_or_else(|| Error::Invalid("a position has a leg".into()))?;
-    let prev = chain_of(&a.x.legs[..a.x.legs.len() - 1]);
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.x.terms()), bv(leg_bytes(last)), bv(prev.to_vec()), bv(a.moving()), bv(b.x.legs.iter().flat_map(leg_bytes).collect()), bv(b.moving()), iv(f), sig_or_none(by.a_signs(), a.x.a_key), sig_or_none(by.b_signs(), a.x.b_key)];
+    // (Each position by all its legs: docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4.)
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.x.terms()), bv(a.x.legs.iter().flat_map(leg_bytes).collect()), bv(a.moving()), bv(b.x.legs.iter().flat_map(leg_bytes).collect()), bv(b.moving()), iv(f), sig_or_none(by.a_signs(), a.x.a_key), sig_or_none(by.b_signs(), a.x.b_key)];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiMergeBehind", "merge", args)?;
     slot_in(&mut d, lib, p2, &b.hash(), 1, 2, "second position", 0)?;
     let paid: i64 = back.iter().map(|(_, v)| *v).sum();
     d.out(p1.value + p2.value - paid as u64, hash_spk(lib, &one.hash()), Some((0, id)), "position", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
-    match back.as_slice() {
+    match back {
         [] => {}
         [(k, v)] => {
             d.last(*v, k, "a side behind's least back", &p.change_to);
@@ -1167,29 +1198,32 @@ pub fn merge_behind(lib: &[u8; 32], p1: &OLive<Either>, p2: &OLive<Either>, scri
         }
         _ => return invalid("two sides at the most"),
     }
-    Ok((d.finish()?, one))
+    d.finish()
 }
 
 /// `KpfBiMergeHoldingFeeBehind.merge`: `merge_behind` of two positions of which one carries the count's flag of a
-/// holding fee (`Either::merged_fee`), both keys signing; the first shown by its last leg (111 or 129 bytes), the second
-/// by its legs and their mask.
+/// holding fee (`Either::merged_fee`), both keys signing; each shown by its legs and their mask.
 pub fn merge_behind_fee(lib: &[u8; 32], p1: &OLive<Either>, p2: &OLive<Either>, script: &LibScript, p: Payer) -> Result<(OBuilt, Either)> {
     let f_landed = p.funds.iter().map(|f| f.daa as i64).max().unwrap_or(0);
     let (one, back) = Either::merged_fee(&p1.s, p1.value as i64, p1.daa as i64, &p2.s, p2.value as i64, p2.daa as i64, f_landed)?;
+    Ok((merge_behind_fee_as(lib, p1, p2, script, &one, &back, p)?, one))
+}
+
+/// `merge_behind_fee` writing `one` and paying `back` as given (a test's forgeries of what the script refuses).
+pub fn merge_behind_fee_as(lib: &[u8; 32], p1: &OLive<Either>, p2: &OLive<Either>, script: &LibScript, one: &Either, back: &[([u8; 32], i64)], p: Payer) -> Result<OBuilt> {
     let f = p.funds.iter().enumerate().max_by_key(|(_, c)| c.daa).map(|(i, _)| i as i64 + 3).unwrap_or(0);
     let (a, b) = (&p1.s, &p2.s);
     let mut d = ODraft::new(p.rate, FeeMode::Relay);
     let id = slot_in(&mut d, lib, p1, &a.hash(), 1, 0, "first position", 0)?;
     let who: Vec<u8> = [0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect();
-    let k = a.x.legs.len();
-    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.x.terms()), bv(a.x.leg_bytes_at(k - 1)), bv(a.x.chain_before(k - 1).to_vec()), bv(a.moving()), bv(legs_bytes(&b.x.legs, &b.fees())), iv(fee_mask_of(&b.fees())), bv(b.moving()), iv(f), Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)];
+    let args = vec![bv(who), bv(sm8(0).to_vec()), iv(pinned::kit().object_len() as i64), bv(a.x.terms()), bv(legs_bytes(&a.x.legs, &a.fees())), iv(fee_mask_of(&a.fees())), bv(a.moving()), bv(legs_bytes(&b.x.legs, &b.fees())), iv(fee_mask_of(&b.fees())), bv(b.moving()), iv(f), Arg::Sig(a.x.a_key), Arg::Sig(a.x.b_key)];
     let (_, lid) = copy_in(&mut d, lib, script, "KpfBiMergeHoldingFeeBehind", "merge", args)?;
     slot_in(&mut d, lib, p2, &b.hash(), 1, 2, "second position", 0)?;
     let paid: i64 = back.iter().map(|(_, v)| *v).sum();
     d.out(p1.value + p2.value - paid as u64, hash_spk(lib, &one.hash()), Some((0, id)), "position", None);
     keep_out(&mut d, script, 1, lid)?;
     d.fund(p.funds, &p.change_to);
-    match back.as_slice() {
+    match back {
         [] => {}
         [(k, v)] => {
             d.last(*v, k, "a side behind's least back", &p.change_to);
@@ -1201,7 +1235,7 @@ pub fn merge_behind_fee(lib: &[u8; 32], p1: &OLive<Either>, p2: &OLive<Either>, 
         }
         _ => return invalid("two sides at the most"),
     }
-    Ok((d.finish()?, one))
+    d.finish()
 }
 
 /// `KpfBiNetHoldingFeeBehind.net`: `net_behind` of a position under the count's flag (`Either::netted_fee`), `t` the time

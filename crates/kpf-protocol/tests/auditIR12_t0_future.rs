@@ -496,9 +496,11 @@ fn the_183_form_refuses_a_close_a_liquidation_and_a_withdrawal_dated_ahead() {
 
 // ---------------------------------------------------------------- the legs form
 
-/// `KpfBiStateLegsBehind` (a position of several legs on the 249 form): A behind its reserve long 10 at 10 and 5 at 11,
-/// B in the position short in both (30 and 20 KAS), the two merged into one. B's own close at 10, A's own close, A's
-/// liquidation of B at 13.5 (B's loss of 10 x 3.5 + 5 x 2.5 = 47.5 KAS of its 50 KAS).
+/// `KpfBiStateLegsBehind` (a position of several legs on the 249 form): A behind its reserve long 10 at 10 and short 5
+/// at 11, B in the position short and long (30 and 20 KAS), the two merged into one (two legs of one market and one
+/// direction are not merged behind a reserve: docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4). B's own close at 10, A's
+/// own close, A's liquidation of B at 17 (B's loss of 10 x 7 - 5 x 6 = 40 KAS of its 50 KAS; its two legs share a
+/// market, so no step of it is applied and the whole stands).
 #[test]
 fn the_legs_form_refuses_a_close_and_a_liquidation_dated_ahead() {
     let w = world();
@@ -509,15 +511,15 @@ fn the_legs_form_refuses_a_close_and_a_liquidation_dated_ahead() {
     let s1 = place(&w, &order(&w, &w.b, None, 2, u(10), p10, 30 * KAS), 8_502);
     let e1 = enter(&w, &l1, &s1, Some(&oa), None, u(10), p10, 8_503);
     let o2 = Opened { r: e1.ra.clone().unwrap(), seed: oa.seed };
-    let l2 = place(&w, &order(&w, &w.a, Some(&o2), 1, u(5), p11, 0), 8_504);
-    let s2 = place(&w, &order(&w, &w.b, None, 2, u(5), p11, 20 * KAS), 8_505);
-    let e2 = enter(&w, &l2, &s2, Some(&o2), None, u(5), p11, 8_506);
+    let s2 = place(&w, &order(&w, &w.a, Some(&o2), 2, u(5), p11, 0), 8_504);
+    let l2 = place(&w, &order(&w, &w.b, None, 1, u(5), p11, 20 * KAS), 8_505);
+    let e2 = enter(&w, &l2, &s2, None, Some(&o2), u(5), p11, 8_506);
     let f = coin(&w.f, 8_507);
     let (b, m12) = eb::merge_behind(&w.lib, &e1.pos, &e2.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
     let sg = ok("two positions merged", &b, &w.keys);
     assert_eq!(m12.x.legs.len(), 2);
     let pos = find(&w, &sg, &m12.hash(), m12.clone(), 6_100);
-    let r = e2.ra.clone().expect("A's reserve");
+    let r = e2.rb.clone().expect("A's reserve");
     let name = pos.s.named("KpfBiStateBehind");
     assert_eq!(name, "KpfBiStateLegsBehind", "several legs have their own state script");
     let script = w.script(name);
@@ -537,8 +539,8 @@ fn the_legs_form_refuses_a_close_and_a_liquidation_dated_ahead() {
         carries_its_legs(what, &now, &w.keys);
         holds(what, name, T0, &now, &ahead, &w.keys);
     }
-    let now = ends(KIND_POSITION_LIQUIDATE, SIDE_B, P10 * 135 / 100, T0);
-    let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, ends(KIND_POSITION_LIQUIDATE, SIDE_B, P10 * 135 / 100, *t))).collect();
+    let now = ends(KIND_POSITION_LIQUIDATE, SIDE_B, P10 * 170 / 100, T0);
+    let ahead: Vec<(i64, OBuilt)> = AHEAD.iter().map(|t| (*t, ends(KIND_POSITION_LIQUIDATE, SIDE_B, P10 * 170 / 100, *t))).collect();
     carries_its_legs("A's liquidation of B", &now, &w.keys);
     holds("A's liquidation of B", name, T0, &now, &ahead, &w.keys);
 }

@@ -11,14 +11,19 @@ pragma silverscript ^0.1.0;
 // never liquidated in the position. Every leg leaves at its price stated. The
 // end writes one ledger note, the first output: the reserve of the side behind
 // that lost pays what it asks, and a side behind that won is paid what the
-// side in the position lost. The side in the position is paid at its key.
+// side in the position lost. The side in the position is paid at its key. A
+// statement that cuts a leg (a step) is KpfBiAnswerWithdrawBehind's. A whole
+// liquidation is wrong where a step of any leg would restore the side
+// (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2).
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
 //          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
-//          verdict, ob)
+//          verdict, ob, lk, mk)
 //       Anyone, and nobody signs. `at` is the point answered, and it is 0.
-//       The verdict is 1 where the end is right and 0 where it is wrong. The
+//       Of a liquidation of two to four legs, `lk` is the position's legs one
+//       after the other, leg i of 129 bytes where bit i of `mk` is set. The
+//       verdict is 1 where the end is right and 0 where it is wrong. The
 //       dispute ends as `ends` says.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
@@ -40,6 +45,9 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
     int constant G_AT = 19;
     // Where the terms hold the liquidation rate.
     int constant LIQFEE_AT = 28;
+    // The least fee of a step: the measured cost of a step behind a reserve
+    // (docs/DESIGN-LAYOUT-W3.md, 2.1 and 2.6).
+    int constant FEE_MIN = 3680000;
     // The mark in the count of legs.
     int constant MARK = 1000;
     int constant NOTE_TAG = 12;
@@ -161,7 +169,7 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
     }
 
 
-    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob) {
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[249] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob, byte[] lk, int mk) {
         // The position. It is a position of 249 bytes by its type. The
         // position is hashed from the terms, the root of the legs, the mark of
         // several legs and the moving part.
@@ -183,6 +191,15 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
         int side = int(byte[8](said.slice(0, 8)));
         int amount = int(byte[8](said.slice(8, 16)));
         byte[] rows = said.slice(116, said.length);
+
+        // A cut. A liquidation that names no leg and says a cut at 108..116 is
+        // a step, which KpfBiAnswerWithdrawBehind answers: this script answers
+        // it neither way. A close says no cut: one that does is wrong.
+        int cuts = 0;
+        if (int(byte[8](said.slice(16, 24))) == 0 && int(byte[8](said.slice(108, 116))) != 0) {
+            require(kind == 4);
+            cuts = 1;
+        }
 
         // The change. `pre` is the change without its max delay. c0 is the
         // change as it stands. c1 is the change as it stands again, with the
@@ -211,7 +228,7 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
         // The trace. It is n rows of 112 bytes, two or more. Its last row sums
         // every leg, and its chain is the position's legs'. Neither side's
         // notional is below zero, the count is n legs, and no leg is named.
-        int ok = 1;
+        int ok = 1 - cuts;
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         byte[] row = z32 + z32 + z32 + z8 + z8 + z8 + z8 + z8 + z8 + z8 + z8;
@@ -220,6 +237,46 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
             row = rows.slice(112 * (n - 1), 112 * n);
         } else {
             ok = 0;
+        }
+
+        // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS",
+        // SL.2). Of two to four, `lk` folds to the root, so no leg is stated.
+        // `wd` is the most a leg's deepest step is worth: n - 1 of its n units
+        // at its row's price. `two` is 1 where two legs share a market or
+        // there are more than four: the apply then takes no step.
+        int wd = 0;
+        int two = 1;
+        if (kind == 3 && int(byte[8](mv.slice(157, 165))) % MARK <= 4) {
+            two = 0;
+            byte[32] h = byte[32](z32);
+            byte[] m1 = z8.slice(0, 0);
+            byte[] m2 = m1;
+            byte[] m3 = m1;
+            int off = 0;
+            int bits = mk;
+            for (i, 0, 4, 4) {
+                if (off < lk.length) {
+                    int len = 111 + 18 * (bits % 2);
+                    bits = bits / 2;
+                    byte[] l1 = lk.slice(off, off + len);
+                    off = off + len;
+                    h = blake2b(byte[](h) + l1);
+                    byte[] mt = l1.slice(0, 33);
+                    if (mt == m1 || mt == m2 || mt == m3) { two = 1; }
+                    m3 = m2;
+                    m2 = m1;
+                    m1 = mt;
+                    if (i < n) {
+                        int v = int(byte[8](l1.slice(85, 93))) - 1;
+                        int sc = int(byte[8](l1.slice(67, 75)));
+                        int x = int(byte[8](rows.slice(112 * i, 112 * i + 8)));
+                        int w = (v / sc) * x + (v % sc) * (x / sc) + ((v % sc) * (x % sc)) / sc;
+                        if (w > wd) { wd = w; }
+                    }
+                }
+            }
+            require(off == lk.length);
+            require(h == root);
         }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
@@ -290,6 +347,24 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
                 if (bs == 1) { ok = 0; }
                 if (mine >= lo) { ok = 0; }
                 fee = f0;
+
+                // The whole's refusal (docs/DESIGN-LAYOUT-W3.md, SL.2). Where
+                // the whole's fee is above FEE_MIN, the apply takes a step and
+                // the deepest step worth `wd` would leave the side at its floor
+                // on what stays after its fee, the whole is wrong. A step of
+                // some leg then restores, and the stater steps.
+                int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+                int wk = int(byte[8](row.slice(16, 24)));
+                if (int(byte[8](row.slice(24, 32))) > wk) { wk = int(byte[8](row.slice(24, 32))); }
+                wk = (wk / BPS) * liq + ((wk % BPS) * liq) / BPS;
+                if (two == 0 && wd > 0 && wk > FEE_MIN) {
+                    int f1 = (wd / BPS) * liq + ((wd % BPS) * liq) / BPS;
+                    if (f1 < FEE_MIN) { f1 = FEE_MIN; }
+                    if (f1 > wk) { f1 = wk; }
+                    int w1 = ws - wd;
+                    if (w1 < 0) { w1 = 0; }
+                    if (mine - f1 >= (w1 / BPS) * rate + ((w1 % BPS) * rate + BPS - 1) / BPS + es) { ok = 0; }
+                }
             } else {
                 if (bs == 0) {
                     if (mine < line) {

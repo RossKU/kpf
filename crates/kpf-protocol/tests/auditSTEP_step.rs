@@ -67,7 +67,7 @@ const BUDGET: usize = 230;
 // The six scripts' bytes and deepest stacks as built (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP").
 const STATE_LEN: usize = 3_858;
 const ANSWER_LEN: usize = 3_858;
-const CLOSE_LEN: usize = 3_901;
+const CLOSE_LEN: usize = 4_077;
 const STATE_B_LEN: usize = 4_531;
 const ANSWER_B_LEN: usize = 4_322;
 const CLOSE_B_LEN: usize = 3_819;

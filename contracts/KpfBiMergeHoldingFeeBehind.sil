@@ -6,18 +6,19 @@ pragma silverscript ^0.1.0;
 // by side (of one market, or of several where both carry the mark), each leg
 // keeping its fee and its clock. The flag says that a fee is
 // there, not who pays it, so both keys sign. No reserve is shown: each leg and
-// its fee's bound are already in its reserve. Each side behind had a least in
-// each position; the one keeps one, and the other is paid back to its key.
+// its fee's bound are already in its reserve. No two legs of one market and
+// one direction stand in the one position (docs/DESIGN-LAYOUT-W3.md,
+// "STEP-LEGS", SL.4). Each side behind had a least in each position; the one
+// keeps one, and the other is paid back to its key.
 //
 // Entries:
-//   merge(who, ageb, slotLen, terms, last1, prev1, moving1, legs2, mask2,
+//   merge(who, ageb, slotLen, terms, legs1, mask1, moving1, legs2, mask2,
 //         moving2, f, sa, sb)
 //       Anyone sends it, and both sides sign. The first position is at who[0]
-//       and the second at who[1]. The first is shown by its last leg, 111 or
-//       129 bytes, and the chain before it, the second by all its legs, leg i
-//       of 129 bytes where bit i of `mask2` is set. Input f landed at or after
-//       both position cooldowns and the four sides' times. `sa` is A's
-//       signature of the whole and `sb` B's, of the first's keys.
+//       and the second at who[1]. Each is shown by all its legs, leg i of 129
+//       bytes where bit i of its mask is set. Input f landed at or after both
+//       position cooldowns and the four sides' times. `sa` is A's signature
+//       of the whole and `sb` B's, of the first's keys.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -119,7 +120,7 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
         return blake2b(tb + p33(g) + more);
     }
 
-    entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] last1, byte[32] prev1, byte[249] moving1, byte[] legs2, int mask2, byte[249] moving2, int f, sig sa, sig sb) {
+    entry merge(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[] legs1, int mask1, byte[249] moving1, byte[] legs2, int mask2, byte[249] moving2, int f, sig sa, sig sb) {
         require(version == 1);
         require(int(ageb) >= 0);
 
@@ -192,22 +193,50 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
         ka = ka * (b1 % 2);
         kb = kb * (b1 / 2);
 
-        // The chains. The first position's is its last leg after the chain
-        // before it. The second's folds its legs, each of the length its bit
-        // of `mask2` says, and they are all of `legs2`. The one position's goes
-        // on from the first's with the second's legs, each turned where the
-        // second is: its direction becomes the other, its fee and clock kept.
-        // Without the mark, each of the second's legs is of the first's last
-        // leg's market, committee, scale and limit.
-        require(last1.length == LEG || last1.length == FEE_LEG);
+        // The chains. Each position's folds its legs, each of the length its
+        // bit of its mask says, and they are all its legs. `y1` to `y5` are the
+        // first's legs' markets and directions, 42 bytes each, the last first.
+        require(mask1 >= 0);
         require(mask2 >= 0);
         byte[] z8 = byte[](0 as byte[8]);
-        byte[32] g1 = blake2b(byte[](prev1) + last1);
+        byte[32] g1 = byte[32](z8 + z8 + z8 + z8);
+        byte[] y1 = z8.slice(0, 0);
+        byte[] y2 = y1;
+        byte[] y3 = y1;
+        byte[] y4 = y1;
+        byte[] y5 = y1;
+        byte[] head = y1;
+        int at = 0;
+        int bits = mask1;
+        for (i, 0, 5, 5) {
+            if (i < n1) {
+                int ln = LEG + (FEE_LEG - LEG) * (bits % 2);
+                bits = bits / 2;
+                byte[] lg = legs1.slice(at, at + ln);
+                at = at + ln;
+                g1 = blake2b(byte[](g1) + lg);
+                y5 = y4;
+                y4 = y3;
+                y3 = y2;
+                y2 = y1;
+                y1 = lg.slice(0, 33) + lg.slice(93, 102);
+                head = lg.slice(0, 84);
+            }
+        }
+        require(bits == 0);
+        require(at == legs1.length);
+
+        // The one position's chain goes on from the first's with the
+        // second's legs, each turned where the second is: its direction
+        // becomes the other, its fee and clock kept. Without the mark, each of
+        // the second's legs is of the first's last leg's market, committee,
+        // scale and limit. No leg of the second is of a market and a direction
+        // a leg of the first has: the apply holds one leg a row, and no net
+        // joins one direction.
         byte[32] g2 = byte[32](z8 + z8 + z8 + z8);
         byte[32] g = g1;
-        byte[] head = last1.slice(0, 84);
-        int at = 0;
-        int bits = mask2;
+        at = 0;
+        bits = mask2;
         for (i, 0, 5, 5) {
             if (i < n2) {
                 int ln = LEG + (FEE_LEG - LEG) * (bits % 2);
@@ -219,6 +248,8 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
                 if (tn == 1) {
                     lg = lg.slice(0, 94) + byte[]((3 - iAt(lg, 94)) as byte[8]) + lg.slice(102, ln);
                 }
+                byte[] kk = lg.slice(0, 33) + lg.slice(93, 102);
+                require(kk != y1 && kk != y2 && kk != y3 && kk != y4 && kk != y5);
                 g = blake2b(byte[](g) + lg);
             }
         }

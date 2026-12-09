@@ -56,10 +56,11 @@ const T0: i64 = 6_500;
 const CLOCK: i64 = 500;
 /// The project's budget of the engine's 244 stack items.
 const BUDGET: usize = 230;
-/// The two scripts' bytes, and the deepest stack each asked over this file's paths (build LEGS).
-const STATE_LEN: usize = 4_421;
+/// The two scripts' bytes, and the deepest stack each asked over this file's paths (build LEGS; the statement 4,577
+/// bytes and 126 deep since build STEP-LEGS, the step of several legs).
+const STATE_LEN: usize = 4_577;
 const APPLY_LEN: usize = 13_694;
-const STATE_STACK: usize = 119;
+const STATE_STACK: usize = 126;
 const APPLY_STACK: usize = 193;
 /// The fee of every ticket here: 0.2 KAS.
 const L_FEE: i64 = 20_000_000;
@@ -551,8 +552,9 @@ fn legs_given_back_and_back() {
 #[test]
 fn legs_one_leg_a_row() {
     let w = world();
-    // Two positions of market 0 merged: two legs of one market.
-    let (pos, r) = legs_pos(&w, &w.b, 400 * KAS, &w.a, 30 * KAS, &[spec(0, 1, 10, P10), spec(0, 1, 5, P10 * 11 / 10)]);
+    // Two positions of market 0 merged: two legs of one market (of opposite directions: two of one direction are not
+    // merged behind a reserve, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4).
+    let (pos, r) = legs_pos(&w, &w.b, 400 * KAS, &w.a, 30 * KAS, &[spec(0, 1, 10, P10), spec(0, 2, 5, P10 * 11 / 10)]);
     assert!(pos.s.legs_mark_why().is_some_and(|y| y.contains("one futures leg a market")), "{:?}", pos.s.legs_mark_why());
     assert!(pos.s.legs_parted_by(SIDE_A, 0, 0, 0, &[P10, P10], T0, pos.value as i64, None).is_err(), "refused by the model");
     let _ = r;
@@ -591,7 +593,8 @@ fn legs_one_leg_a_row() {
             None => p,
             Some(q) => {
                 let f = coin(&w.f, w.k());
-                let (b, m) = eb::merge_behind(&w.lib, &q, &p, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
+                // (Two markets with both sides behind: signed by both, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.3.)
+                let (b, m) = eb::merge_behind(&w.lib, &q, &p, &w.script("KpfBiMergeBehind"), By::Both, w.payer(&w.f, &f)).expect("a merge");
                 find(&w, &ok("cell c merged", &b, &w.keys), &m.hash(), m, 6_000)
             }
         });

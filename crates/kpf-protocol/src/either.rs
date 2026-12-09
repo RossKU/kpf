@@ -2493,7 +2493,7 @@ impl Either {
     /// Whether a side in the position, due `due` (its margin and its whole gain), stands at its floor on what stays
     /// after a step whose piece is `w` and its fee, by the row `row` (`KpfBiAnswerWithdrawBehind`): the maintenance and
     /// the tolerance of its notional less the piece, rounded up, with what it keeps whole.
-    fn step_restores(&self, p: i64, due: i64, row: &Row, w: i64) -> bool {
+    pub(crate) fn step_restores(&self, p: i64, due: i64, row: &Row, w: i64) -> bool {
         let (ws, es) = row.asked(p);
         let t = &self.x.t;
         due - step_fee(w, row.wa.max(row.wb), t.liq_fee_bps, STEP_FEE_MIN_BEHIND) >= rate_up((ws - w).max(0), t.mmr_bps + t.g_bps) + es
@@ -2516,8 +2516,11 @@ impl Either {
 
     /// Whether `KpfBiAnswerCloseBehind` refuses a whole liquidation of `side` by these rows (docs/DESIGN-LAYOUT-W3.md,
     /// 2.1): the whole's fee is above `STEP_FEE_MIN_BEHIND` and a step of n - 1 of the leg's n units leaves the side at its
-    /// floor on what stays.
+    /// floor on what stays. Of several legs, `KpfBiAnswerCloseLegsBehind`'s (`legs_whole_refused`).
     pub fn whole_refused(&self, side: i64, rows: &[Row]) -> bool {
+        if self.x.legs.len() >= 2 {
+            return self.legs_whole_refused(side, rows);
+        }
         let (Some(row), Some(l)) = (rows.first(), self.x.legs.first()) else { return false };
         if rows.len() != 1 || l.size < 2 || rate_down(row.wa.max(row.wb), self.x.t.liq_fee_bps) <= STEP_FEE_MIN_BEHIND {
             return false;
@@ -2544,6 +2547,9 @@ impl Either {
     /// n - 1; `ns` the side behind and `asked` the side's gain where it won; its one output the position after (flag 3).
     #[allow(clippy::too_many_arguments)]
     fn step_refusal(&self, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>) -> Option<&'static str> {
+        if self.x.legs.len() >= 2 {
+            return self.legs_step_refusal(t0, tk, outs, ns, asked, stater_key, held, shown);
+        }
         if t0 < 0 || t0 >= LOCK_TIME_THRESHOLD || t0 % 100 != 0 {
             return Some("its time is of the price grid, below 500,000,000,000");
         }
@@ -2564,7 +2570,7 @@ impl Either {
             }
         }
         if self.x.legs.len() != 1 || tk.rows.len() != 1 || self.x.count % MARK != 1 || tk.cut_k() != 1 {
-            return Some("a step behind a reserve is of one leg, its leg 1 (docs/DESIGN-LAYOUT-W3.md, 9.1: several legs are STEP-LEGS')");
+            return Some("a step of one leg behind a reserve cuts its leg 1 (several legs: KpfBiStateLegsBehind, docs/DESIGN-LAYOUT-W3.md \"STEP-LEGS\")");
         }
         if let Some(why) = self.part_refusal(tk.cut()) {
             return Some(why);
@@ -2586,6 +2592,9 @@ impl Either {
     /// `KpfBiAnswerWithdrawBehind` of a step: whether its end is right on this position as it binds it, holding `held`
     /// when stated (docs/DESIGN-LAYOUT-W3.md, 2.3).
     pub fn step_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        if self.x.legs.len() >= 2 {
+            return self.legs_step_end_right(tk, stater_key, outs, held);
+        }
         let side = tk.side;
         let Some((p, q)) = self.mark_sides() else { return false };
         if tk.rows.len() != 1 || self.x.count % MARK != 1 || tk.skip != 0 || side != p || self.x.key_of(q) != Some(*stater_key) {
@@ -3295,12 +3304,37 @@ impl Either {
         Either { x, sid_a: self.sid_b, sid_b: self.sid_a }
     }
 
+    /// The refusal of a merge of these two positions (`o`, the second, read turned where it is) that would put two legs
+    /// of one market and one direction on the one position (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4): every leg of
+    /// the second against every leg of the first, by its market and its direction. Such a position takes no mark, part
+    /// or step behind a reserve (the apply holds one leg a row) and no net joins it; the two stay apart, at no cost in
+    /// margin (a reserve's floor is each leg's, shared or not).
+    pub fn one_way_twice(e1: &Either, o: &Either) -> bool {
+        o.x.legs.iter().any(|l2| e1.x.legs.iter().any(|l1| l1.market == l2.market && l1.dir == l2.dir))
+    }
+
     /// `KpfBiMergeBehind`: two positions of this form of the same two keys and the same two reserves (the second read
     /// turned where its keys stand the other way round), `held` what each holds and `landed` when, made one by
     /// `KpfBiMerge`'s rules (who signs, the hold: `Bilateral::merge`); a side takes a side behind where it did in both.
-    /// The one position, and the second least of each side behind paid back to its key (A's first).
+    /// No two legs of one market and one direction stand in the one position (`one_way_twice`). With both sides behind,
+    /// both sign (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.3: a position of several legs there takes no mark or part, so
+    /// only both sides' own act makes one). The one position, and the second least of each side behind paid back to its
+    /// key (A's first).
     #[allow(clippy::too_many_arguments)]
     pub fn merged(e1: &Either, held1: i64, landed1: i64, e2: &Either, held2: i64, landed2: i64, f_landed: i64, by: By) -> Result<(Either, Vec<([u8; 32], i64)>)> {
+        let o = if (e2.x.a_key, e2.x.b_key) == (e1.x.a_key, e1.x.b_key) { e2.clone() } else { e2.turned() };
+        if Either::one_way_twice(e1, &o) {
+            return no("KpfBiMergeBehind refuses it: two legs of one market and one direction would stand in the one position, which no mark, part or step behind a reserve takes and no net joins; keep the two apart (a reserve counts each leg's floor, shared or not)");
+        }
+        if e1.mark_both() && by != By::Both {
+            return no("KpfBiMergeBehind refuses it: with both sides behind, a merge is signed by both (a position of several legs there takes no mark or part, so a merge is both sides' own act)");
+        }
+        Either::merged_any(e1, held1, landed1, e2, held2, landed2, f_landed, by)
+    }
+
+    /// `merged`'s arithmetic whatever the legs' markets and directions and whoever signs a merge with both sides behind: what `KpfBiMergeBehind` would write where it took it (a test's forgeries of what it refuses).
+    #[allow(clippy::too_many_arguments)]
+    pub fn merged_any(e1: &Either, held1: i64, landed1: i64, e2: &Either, held2: i64, landed2: i64, f_landed: i64, by: By) -> Result<(Either, Vec<([u8; 32], i64)>)> {
         e1.check()?;
         e2.check()?;
         let o = if (e2.x.a_key, e2.x.b_key) == (e1.x.a_key, e1.x.b_key) { e2.clone() } else { e2.turned() };
@@ -3450,6 +3484,16 @@ impl Either {
     /// keys signing (`Bilateral::merge_fee`'s rules): each leg keeps its fee and its clock.
     #[allow(clippy::too_many_arguments)]
     pub fn merged_fee(e1: &Either, held1: i64, landed1: i64, e2: &Either, held2: i64, landed2: i64, f_landed: i64) -> Result<(Either, Vec<([u8; 32], i64)>)> {
+        let o = if (e2.x.a_key, e2.x.b_key) == (e1.x.a_key, e1.x.b_key) { e2.clone() } else { e2.turned() };
+        if Either::one_way_twice(e1, &o) {
+            return no("KpfBiMergeHoldingFeeBehind refuses it: two legs of one market and one direction would stand in the one position, which no mark, part or step behind a reserve takes and no net joins; keep the two apart (a reserve counts each leg's floor, shared or not)");
+        }
+        Either::merged_fee_any(e1, held1, landed1, e2, held2, landed2, f_landed)
+    }
+
+    /// `merged_fee`'s arithmetic whatever the legs' markets and directions (a test's forgeries of what the script refuses).
+    #[allow(clippy::too_many_arguments)]
+    pub fn merged_fee_any(e1: &Either, held1: i64, landed1: i64, e2: &Either, held2: i64, landed2: i64, f_landed: i64) -> Result<(Either, Vec<([u8; 32], i64)>)> {
         e1.check()?;
         e2.check()?;
         if !e1.flagged() && !e2.flagged() {
@@ -3465,7 +3509,7 @@ impl Either {
         if e1.marked() != e2.marked() {
             return no("KpfBiMergeHoldingFeeBehind refuses it: the two marks differ (only positions of equal marks are merged)");
         }
-        let head = Bilateral::head_of(&e1.x.legs[0]);
+        let head = Bilateral::head_of(&e1.x.legs[e1.x.legs.len() - 1]);
         if !e1.marked() && e2.x.legs.iter().any(|l| Bilateral::head_of(l) != head) {
             return no("KpfBiMergeHoldingFeeBehind refuses it: the legs are of one market, without the mark");
         }

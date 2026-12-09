@@ -331,15 +331,23 @@ fn pos249(w: &W, n: u32) -> (OLive<Either>, OLive<Reserve>, [OLive<EitherOrder>;
 /// A long 10 at 10 in the position with 10 KAS against B short behind its reserve `r` (the reserve as it stands), the
 /// long resting with the fee `k` (0: none): the position and the reserve after the take.
 fn pos249_on(w: &W, r: &Opened, k: i64, n: u32) -> (OLive<Either>, OLive<Reserve>) {
+    pos249_way(w, r, k, n, true)
+}
+
+/// `pos249_on` with A long in the position (`a_long`), or short with B long behind (then B is side A).
+fn pos249_way(w: &W, r: &Opened, k: i64, n: u32, a_long: bool) -> (OLive<Either>, OLive<Reserve>) {
     let units = 10 * SC;
-    let long = place249(w, &EitherOrder { fee: fee_k_of(true, k), ..order249(w, &w.a, None, 1, units, 10 * KAS, n as u8) }, n);
-    let short = place249(w, &EitherOrder { fee: fee_k_of(false, k), ..order249(w, &w.b, Some(r), 2, units, 0, n as u8 + 1) }, n + 1);
+    let (wa, wb) = if a_long { (1, 2) } else { (2, 1) };
+    let mine = place249(w, &EitherOrder { fee: fee_k_of(a_long, k), ..order249(w, &w.a, None, wa, units, 10 * KAS, n as u8) }, n);
+    let theirs = place249(w, &EitherOrder { fee: fee_k_of(!a_long, k), ..order249(w, &w.b, Some(r), wb, units, 0, n as u8 + 1) }, n + 1);
     let takes: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").cloned().collect();
     let bb = Behind { reserve: &r.r, seed: r.seed, row: 0, take: &takes[0] };
     let f = coin(&w.f, n + 2);
-    let (bt, mb) = eb::match_behind(&w.lib, &w.tpl(), &long, &short, None, Some(&bb), &w.script("KpfOrderMatchBehind"), units, P10, w.payer(&w.f, &f)).expect("a match");
+    let (long, short, bl, bs) = if a_long { (&mine, &theirs, None, Some(&bb)) } else { (&theirs, &mine, Some(&bb), None) };
+    let (bt, mb) = eb::match_behind(&w.lib, &w.tpl(), long, short, bl, bs, &w.script("KpfOrderMatchBehind"), units, P10, w.payer(&w.f, &f)).expect("a match");
     let sg = ok(w, "a match on the reserve", &bt);
-    (find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000), find(w, &sg, &mb.b.as_ref().unwrap().hash(), mb.b.clone().unwrap(), 6_000))
+    let rr = mb.a.clone().or(mb.b.clone()).unwrap();
+    (find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000), find(w, &sg, &rr.hash(), rr, 6_000))
 }
 
 // ---------------------------------------------------------------- the match
@@ -596,7 +604,9 @@ fn birth_of_the_other_writers() {
 fn birth_of_the_other_writers_in(w: &W) {
     let r = open(w, &w.b, 900 * KAS, 600);
     let (p1, r1) = pos249_on(w, &r, 0, 601);
-    let (p2, r2) = pos249_on(w, &Opened { r: r1, seed: r.seed }, 0, 604);
+    // (Opposite directions: two legs of one market and one direction are not merged behind a reserve,
+    // docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4. The second, its keys the other way round, is read turned.)
+    let (p2, r2) = pos249_way(w, &Opened { r: r1, seed: r.seed }, 0, 604, false);
     assert_ne!(p1.s.x.birth, p2.s.x.birth);
     let f = coin(&w.f, 607);
     let (b, one) = eb::merge_behind(&w.lib, &p1, &p2, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge behind");
@@ -604,7 +614,7 @@ fn birth_of_the_other_writers_in(w: &W) {
     assert!(refused(w, &set_out(w, &b, 0, &Either { x: Bilateral { birth: p2.s.x.birth, ..one.x.clone() }, ..one.clone() }.hash())).contains(&1), "KpfBiMergeBehind: the second's on a tie");
     ok(w, "two positions behind one reserve merged", &b);
     let (q1, r3) = pos249_on(w, &Opened { r: r2, seed: r.seed }, 5_000, 610);
-    let (q2, _) = pos249_on(w, &Opened { r: r3, seed: r.seed }, 5_000, 613);
+    let (q2, _) = pos249_way(w, &Opened { r: r3, seed: r.seed }, 5_000, 613, false);
     assert!(q1.s.x.has_fee() && q2.s.x.has_fee());
     let f = coin(&w.f, 616);
     let (b, one) = eb::merge_behind_fee(&w.lib, &q1, &q2, &w.script("KpfBiMergeHoldingFeeBehind"), w.payer(&w.f, &f)).expect("a fee merge behind");
@@ -788,8 +798,9 @@ fn birth_two_fills_of_one_order() {
 
 // ---------------------------------------------------------------- sizes and stacks
 
-/// The scripts this build changed, their bytes (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"), and the deepest stack
-/// each asked over the paths of this file on one world, under the project's budget of 230 (the engine holds 244).
+/// The scripts this build changed, their bytes (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH"; the two merges of the
+/// 249 form as build STEP-LEGS left them, each position shown whole), and the deepest stack each asked over the paths of
+/// this file on one world, under the project's budget of 230 (the engine holds 244).
 #[test]
 fn birth_sizes_and_stacks() {
     let w = world();
@@ -804,9 +815,9 @@ fn birth_sizes_and_stacks() {
         ("KpfOrderMatch", 3_029, 3_022),
         ("KpfOrderMatchBehind", 4_530, 4_594),
         ("KpfBiMerge", 2_445, 2_559),
-        ("KpfBiMergeBehind", 2_970, 3_091),
+        ("KpfBiMergeBehind", 2_970, 3_899),
         ("KpfBiMergeHoldingFee", 2_599, 2_658),
-        ("KpfBiMergeHoldingFeeBehind", 3_111, 3_174),
+        ("KpfBiMergeHoldingFeeBehind", 3_111, 4_104),
         ("KpfBiNet", 3_843, 3_418),
         ("KpfBiNetHoldingFee", 6_902, 6_285),
     ];
@@ -817,8 +828,9 @@ fn birth_sizes_and_stacks() {
     }
     // (The deepest each asked on this file's paths, pinned as measured; before the build, as last measured on their own
     // files' paths: KpfOrderPlace 76, KpfOrderCancel 87, KpfOrderMatch 93, KpfOrderMatchBehind 117, KpfBiMerge 172,
-    // KpfBiMergeBehind 188, KpfBiMergeHoldingFee 181, KpfBiMergeHoldingFeeBehind 197, KpfBiNet 148, KpfBiNetHoldingFee 184.)
-    let stacks = [("KpfOrderPlace", 77usize), ("KpfOrderCancel", 89), ("KpfOrderMatch", 93), ("KpfOrderMatchBehind", 119), ("KpfBiMerge", 172), ("KpfBiMergeBehind", 188), ("KpfBiMergeHoldingFee", 181), ("KpfBiMergeHoldingFeeBehind", 197), ("KpfBiNet", 136), ("KpfBiNetHoldingFee", 171)];
+    // KpfBiMergeBehind 188, KpfBiMergeHoldingFee 181, KpfBiMergeHoldingFeeBehind 197, KpfBiNet 148, KpfBiNetHoldingFee 184;
+    // the two merges of the 249 form 192 and 202 since build STEP-LEGS, each position shown whole.)
+    let stacks = [("KpfOrderPlace", 77usize), ("KpfOrderCancel", 89), ("KpfOrderMatch", 93), ("KpfOrderMatchBehind", 119), ("KpfBiMerge", 172), ("KpfBiMergeBehind", 192), ("KpfBiMergeHoldingFee", 181), ("KpfBiMergeHoldingFeeBehind", 202), ("KpfBiNet", 136), ("KpfBiNetHoldingFee", 171)];
     let most = w.most.borrow().clone();
     println!("the deepest stacks here: {:?}", stacks.iter().map(|(n, _)| (*n, most.get(*n).copied())).collect::<Vec<_>>());
     for (name, d) in stacks {

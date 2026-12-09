@@ -976,8 +976,12 @@ fn sizes_and_masses() {
     // KpfBiMergeBehind 3,091, KpfBiMergeHoldingFeeBehind 3,174; KpfResTakeLeg reads the order's twelve numbers in the same
     // 3,771. Build STEP (docs/DESIGN-LAYOUT-W3.md, 2): KpfBiStateBehind 4,375 to 4,531, KpfBiAnswerCloseBehind 3,438 to
     // 3,819, KpfBiAnswerWithdrawBehind 3,227 to 4,322. Build LEGS, docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS": KpfBiStateLegsBehind 3,402 to 4,421 (a mark of
-    // several legs, a ticket's part), and the new KpfBiApplyWithdrawLegsBehind 13,694.)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_421), ("KpfBiAnswerCloseLegsBehind", 3_539), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_091), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 3_174), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 13_694)];
+    // several legs, a ticket's part), and the new KpfBiApplyWithdrawLegsBehind 13,694. Build STEP-LEGS,
+    // docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS": KpfBiStateLegsBehind 4,421 to 4,577 (the step of several legs),
+    // KpfBiAnswerCloseLegsBehind 3,539 to 5,204 (the legs shown, the whole's refusal), KpfBiMergeBehind 3,091 to 3,899 and
+    // KpfBiMergeHoldingFeeBehind 3,174 to 4,104 (each position shown whole; no two legs of one market and one direction;
+    // with both sides behind, across markets by both).)
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_703), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_577), ("KpfBiAnswerCloseLegsBehind", 5_204), ("KpfBiAnswerPriceLegsBehind", 1_716), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_740), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 13_694)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1166,8 +1170,10 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // KpfBiMergeBehind and KpfBiMergeHoldingFeeBehind), merged with build L. Build STEP (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP":
 // KpfBiStateBehind, KpfBiAnswerWithdrawBehind, KpfBiAnswerCloseBehind), merged with them: it was b28bab1d (95abadad
 // of STEP alone, edfd79ec before it). Build LEGS (docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS": KpfBiStateLegsBehind,
-// and KpfBiApplyWithdrawLegsBehind new), merged with STEP: it was c69ceab8 (e46b491c of LEGS alone).)
-const EITHER_MANIFEST: &str = "e7759c1b76eca687563948fb458e40d720482164e11cd73793c6074b43a359e8";
+// and KpfBiApplyWithdrawLegsBehind new), merged with STEP: it was c69ceab8 (e46b491c of LEGS alone). Build STEP-LEGS
+// (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP-LEGS": KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind,
+// KpfBiMergeBehind, KpfBiMergeHoldingFeeBehind): it was e7759c1b.)
+const EITHER_MANIFEST: &str = "663b7f50c94f7df6e1b6310edf50613c0c564b1b2e3eea22f8a7aaa7778d4b25";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1193,13 +1199,15 @@ const EITHER_MANIFEST: &str = "e7759c1b76eca687563948fb458e40d720482164e11cd7379
 // 60b1bdd0) and the registry (ee8d1c01; b3057417); size and storage mass do not. Build LEGS (KpfBiStateLegsBehind;
 // the new apply of several legs is not of this list, as the companion is not), merged with STEP, moves all 119
 // (58aaec0a; 1176ccd9 of LEGS alone), the genesis (e944f664; ce37c033) and the registry (7a7eef8b; 408db67b); the
-// first 93, size and storage mass do not.)
-const LIB_94: &str = "aa78c64456b49bde0e34b22229ccaa0052addd8b81c245a2d6938ad605f07ac5";
-const LIB_124: &str = "c55ca7355724905a8caa0029b8b763f6c1029a512d523b1a8fa8b67f017e0d2a";
-const LIB_GENESIS_BEFORE: &str = "867617dfddcf409cbd567b3099205f82fffc61f3209dafeb6e88ba8f74775eef";
+// first 93, size and storage mass do not. Build STEP-LEGS (KpfBiAnswerClose among the first 93; KpfBiStateLegsBehind,
+// KpfBiAnswerCloseLegsBehind and the two merges of the 249 form) moves the first 93 (aa78c644), all 119 (c55ca735), the
+// genesis (867617df) and the registry (818240e9); size and storage mass do not.)
+const LIB_94: &str = "4d5bcd8d7ee765c901d6369d99b56c90e79d11c7786651119878fe5208614408";
+const LIB_124: &str = "6b78a89a4485e915a17f63d4163dc9d428f3e556f791b9a39df7850c22cf9485";
+const LIB_GENESIS_BEFORE: &str = "5a8100758ba114b0ceb7cb3f24595e7e21d102ad1bd3fa9b104463b08e13295b";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "818240e924225b521ddd94803d4a4a0b7ae494a9f254f175215175a2e05648aa";
+const REGISTRY_GENESIS_BEFORE: &str = "9e17c1e8a1b2bbae84fce15c75395d524b67424a40abcc85739f86af7cc54b67";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1226,13 +1234,16 @@ const REGISTRY_GENESIS_BEFORE: &str = "818240e924225b521ddd94803d4a4a0b7ae494a9f
 // apply of several legs, KpfBiApplyWithdrawLegsBehind, a name more), merged with STEP, moves all 56 (d21e13c4 of 55;
 // 301b1ca6 of LEGS alone), the genesis (a88a6d39: 65 outputs, 5,834 bytes, 232,706 grams at 11 KAS, 426,625 at the
 // least copy of 6 KAS; 47ffae05 of LEGS alone) to 66 outputs, 5,921 bytes and 236,342 grams (433,291 at 6 KAS, which
-// stays the least copy: 5.87 KAS), and the registry (b2160719; f65d65d0); the first 28 do not.)
-const LIB_29: &str = "d9d5288078293e4fa4d544e790678959e8535dc472ddcfd19ff9930337649d7d";
-const LIB_60: &str = "dc8063d73e829d957ecb06730cc03407cb38159dd528108e9093ab302de79082";
-const LIB_GENESIS: &str = "a83c2fd58c4bbdac247d8ab121c3b3d1b185aca07fd1f96f3d7db0fc84f45414";
+// stays the least copy: 5.87 KAS), and the registry (b2160719; f65d65d0); the first 28 do not. Build STEP-LEGS
+// (KpfBiAnswerClose among the first 28; KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind and the two merges of the 249
+// form) moves the first 28 (d9d52880), all 56 (dc8063d7), the genesis (a83c2fd5) and the registry (cf965f98); no name
+// more, so size and storage mass, at 11 KAS and at 6 KAS, do not.)
+const LIB_29: &str = "f8a5bb9f2f1c4b4f76e7beb50957ade40efc8ca56f3e155c34bb0d20c5c5bff9";
+const LIB_60: &str = "ee5e8bbb122d799b666bc0eddcdf454c8f8d171e62fa459293c093da5ed2bb8c";
+const LIB_GENESIS: &str = "b698f94832ccac8fb32e1609ddf4ee035c057af001bb7ade9a8bd36dd7f44436";
 const LIB_GENESIS_SIZE: u64 = 5_921;
 const LIB_GENESIS_STORAGE: u64 = 236_342;
-const REGISTRY_GENESIS: &str = "cf965f98e891e61006f919f2f07103fbd3c3cea6f6f4168021ec894c8aa0f705";
+const REGISTRY_GENESIS: &str = "54ba36e5420964cf8979ca6f9b15dc9f53b17711240458b7612b9a9fd078c472";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_921, 433_291);
 
@@ -1258,8 +1269,9 @@ const BACKED_MANIFEST: &str = "c13cce4d46382472f13ab5e42febcffc6e7a7ee389999171e
 // statement layout, build L (KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerRowHoldingFee), and build BIRTH
 // (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH": KpfOrderPlace, KpfOrderCancel, KpfOrderMatch, KpfBiMerge,
 // KpfBiMergeHoldingFee, KpfBiNet and KpfBiNetHoldingFee), merged: it was 37d4a1a9. Build STEP (KpfBiState,
-// KpfBiAnswerWithdraw, KpfBiAnswerClose), merged with them: it was d3d4cd85 (9e97b559 of STEP alone, c3caca5c before it).)
-const BILATERAL_MANIFEST: &str = "a8894726e9d29ae3860881188e738bc8569ab49cd60bc214c29eea71d371cf39";
+// KpfBiAnswerWithdraw, KpfBiAnswerClose), merged with them: it was d3d4cd85 (9e97b559 of STEP alone, c3caca5c before it).
+// Build STEP-LEGS (KpfBiAnswerClose, every leg shown): it was a8894726.)
+const BILATERAL_MANIFEST: &str = "036eb3acffb2f167ada962d56764fe613f8c85c57652744f804a02a7cae24679";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
@@ -1395,13 +1407,16 @@ fn a_part_withdrawn_while_legs_are_open() {
 // ---------------------------------------------------------------- several legs
 
 /// Several legs in one position of this form (docs/DESIGN-RESERVE-EITHER-SIDE.md, "Several legs"). A behind its reserve
-/// and B in the position enter three positions: A long 10 at 10, A long 5 at 11, and A short 8 at 12 with A's key as
-/// side B. Merged by nobody's signature into one of three legs (the third read turned), A's second least back to its
-/// key. The legs 0 and 2 set off by 8 units: A gains 16 KAS between the entries, which B's margin pays into the note of
-/// A's reserve, and the note's two pieces leave A's row by the payer of several legs. B's close of the two legs left at
-/// 10 stated with a false amount asked is answered WRONG by the end's twin, its price answered RIGHT by the price's twin;
-/// B's true close applied, its note applied by the payer of several legs: A's rows empty, B paid. A close by both of a
-/// merged position by its twin, at 11 (at 10, where it would ask A's reserve 5 KAS, refused: rebuild D).
+/// and B in the position enter three positions, every order marked: A long 10 at 10 in the first market, A long 5 at 11
+/// in the second (its second row), and A short 8 at 12 in the first with A's key as side B. Merged by nobody's signature
+/// into one of three legs (the third read turned), A's second least back to its key; two legs of one market and one
+/// direction are not merged behind a reserve (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4), so the second is of another
+/// market. The legs 0 and 2 set off by 8 units: A gains 16 KAS between the entries, which B's margin pays into the note
+/// of A's reserve, and the note's two pieces leave A's row by the payer of several legs. B's close of the two legs left
+/// at 10 stated with a false amount asked is answered WRONG by the end's twin, its first row's price answered RIGHT by
+/// the price's twin; B's true close applied, its note applied by the payer of several legs: A's rows empty, B paid. A
+/// close by both of a merged position by its twin, at 11 (at 10, where it would ask A's reserve 5 KAS, refused: rebuild
+/// D).
 #[test]
 fn several_legs_merged_netted_and_ended() {
     let w = world();
@@ -1409,20 +1424,23 @@ fn several_legs_merged_netted_and_ended() {
     let (p10, p11, p12) = (P10, P10 * 11 / 10, P10 * 12 / 10);
     let oa = open(&w, &w.a, 300 * KAS, 1_200);
     // (Each order of a seed of its own, as the tool draws them: docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH".)
-    let seeded = |o: EitherOrder, k: u8| EitherOrder { seed: [k; 8], ..o };
+    let seeded = |o: EitherOrder, k: u8| EitherOrder { seed: [k; 8], direction: o.direction + 10, ..o };
+    let m2 = CMarket::testnet(w.cid.as_bytes(), [0xc1; 32]);
+    let t2 = BilateralTerms { market: m2.id(), price_max: m2.p.price_max, ..w.tpl() };
+    let in2 = |o: EitherOrder| EitherOrder { tpl: known(t2.bytes()), ..o };
     let l1 = place(&w, &seeded(order(&w, &w.a, Some(&oa), 1, u(10), p10, 0, true), 1), 1_201);
     let s1 = place(&w, &seeded(order(&w, &w.b, None, 2, u(10), p10, 30 * KAS, true), 2), 1_202);
     let e1 = enter(&w, &l1, &s1, Some(&oa), None, u(10), p10);
     let o2 = Opened { r: e1.ra.clone().unwrap(), seed: oa.seed };
-    let l2 = place(&w, &seeded(order(&w, &w.a, Some(&o2), 1, u(5), p11, 0, true), 3), 1_203);
-    let s2 = place(&w, &seeded(order(&w, &w.b, None, 2, u(5), p11, 20 * KAS, true), 4), 1_204);
-    let e2 = enter(&w, &l2, &s2, Some(&o2), None, u(5), p11);
+    let l2 = place(&w, &seeded(in2(order(&w, &w.a, Some(&o2), 1, u(5), p11, 0, true)), 3), 1_203);
+    let s2 = place(&w, &seeded(in2(order(&w, &w.b, None, 2, u(5), p11, 20 * KAS, true)), 4), 1_204);
+    let e2 = enter_in(&w, &t2, &l2, &s2, Some(&o2), None, 1, u(5), p11);
     let o3 = Opened { r: e2.ra.clone().unwrap(), seed: oa.seed };
     let l3 = place(&w, &seeded(order(&w, &w.b, None, 1, u(8), p12, 30 * KAS, true), 5), 1_205);
     let s3 = place(&w, &seeded(order(&w, &w.a, Some(&o3), 2, u(8), p12, 0, true), 6), 1_206);
     let e3 = enter(&w, &l3, &s3, None, Some(&o3), u(8), p12);
     let r = e3.rb.clone().unwrap();
-    assert_eq!((r.s.rows[0].net, r.s.rows[0].gross), (u(7), u(23)), "each leg in A's row");
+    assert_eq!((r.s.rows[0].net, r.s.rows[0].gross, r.s.rows[1].net, r.s.rows[1].gross), (u(2), u(18), u(5), u(5)), "each leg in A's row of its market");
     // The merge of the first two, by nobody: one position of two legs, A's second least back.
     let f = coin(&w.f, 1_210);
     let (b, m12) = eb::merge_behind(&w.lib, &e1.pos, &e2.pos, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
@@ -1461,13 +1479,13 @@ fn several_legs_merged_netted_and_ended() {
     w.note_stack("KpfBiNetBehind", &sg, 1);
     assert_eq!((note.asked, least, after.x.b_margin, after.x.legs.len()), (0, NOTE_MIN + 16 * KAS, 64 * KAS, 2));
     assert_eq!(after.x.birth, p3.s.x.birth, "KpfBiNetBehind carries the birth");
-    assert!(m3.netted(p3.value as i64, 0, 1, 6_500, 6_800, By::Nobody).is_err(), "two long legs are not set off");
+    assert!(m3.netted(p3.value as i64, 0, 1, 6_500, 6_800, By::Nobody).is_err(), "two legs of two markets are not set off");
     let pn = find(&w, &sg, &after.hash(), after.clone(), 6_900);
     let nn = find(&w, &sg, &note.hash(), note, 6_900);
     let pieces = p3.s.net_pieces(0, 2).unwrap();
     let (sg, a) = apply_legs(&w, &r, &nn, &pieces, 1_216);
     let ra = find(&w, &sg, &a.reserve.hash(), a.reserve, 6_000);
-    assert_eq!((ra.s.rows[0].net, ra.s.rows[0].gross, ra.s.held), (u(7), u(7), 316 * KAS), "the pieces left A's row, B's 16 KAS came in");
+    assert_eq!((ra.s.rows[0].net, ra.s.rows[0].gross, ra.s.rows[1].gross, ra.s.held), (u(2), u(2), u(5), 316 * KAS), "the pieces left A's row, B's 16 KAS came in");
     // B's close at 10 asking 30 KAS where the rule asks 5: stated by the twin, its end answered WRONG by the twin.
     let (right, tk, e) = ends_seen(&pn.s, KIND_POSITION_CLOSE, SIDE_B, &[p10, p10], T0, pn.value as i64).expect("a close");
     assert_eq!(e.note.asked, 5 * KAS);
@@ -1491,15 +1509,15 @@ fn several_legs_merged_netted_and_ended() {
     w.note_stack("KpfBiAnswerCloseLegsBehind", &sa, 1);
     let (bw, _) = eb::answer_close_behind(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerCloseLegsBehind"), xk(&w.c), w.payer(&w.c, &f), Some(true)).unwrap();
     refused_at("the lie answered RIGHT", &bw, &w.keys, 1);
-    // Its second row's price (point 4) answered RIGHT by the price's twin.
+    // Its first row's price (point 2, the first market's) answered RIGHT by the price's twin.
     let f = coin(&w.w, 1_221);
-    let (bp, q4) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 4, w.payer(&w.w, &f)).unwrap();
+    let (bp, q4) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.w), 2, w.payer(&w.w, &f)).unwrap();
     let q4 = nth(&ok("a price disputed", &bp, &w.keys), 0, q4, DISPUTED);
     let cited = w.cited(p10);
     let f = coin(&w.c, 1_222);
     let (bpa, r4) = eb::answer_price_behind(&w.lib, &q4, &bound, &tk, &w.script("KpfBiAnswerPriceLegsBehind"), (&w.script("KpfPriceCite"), &cited), xk(&w.c), w.payer(&w.c, &f), None).unwrap();
     assert!(r4, "the price is the committee's");
-    let sp = ok("a price of row 2 answered", &bpa, &w.keys);
+    let sp = ok("a price of row 1 answered", &bpa, &w.keys);
     w.note_stack("KpfBiAnswerPriceLegsBehind", &sp, 1);
     // B's true close, applied; its note applied by the payer of several legs: B paid 5 KAS, A's rows empty.
     let (note, e, _) = end(&w, &pn, KIND_POSITION_CLOSE, SIDE_B, p10, 1_224);
@@ -1706,10 +1724,12 @@ fn fee_forms_apart() {
     let leg = w.tpl().leg(n, P10);
     assert!(kpf_protocol::either::apply(&e.ra.as_ref().unwrap().s, &note.s, &[leg], note.value as i64).is_err(), "the model refuses a fee leg shown as 111 bytes");
     // Two fee positions: the no-fee merge refuses them by the count's flag, the fee's twin merges them, both signing.
+    // (The second of the other direction, its keys turned: two legs of one market and one direction are not merged behind
+    // a reserve, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4.)
     let opened2 = Opened { r: e.ra.clone().unwrap(), seed: oa.seed };
-    let long2 = place_fee(&w, &w.a, Some(&opened2), 1, n, P10, 0, 5_000, 4_812, 6_000);
-    let short2 = place_fee(&w, &w.b, None, 2, n, P10, 20 * KAS, 5_000, 4_813, 6_000);
-    let e2 = enter_fee(&w, 5_000, &long2, &short2, Some(&opened2), None, n, P10);
+    let long2 = place_fee(&w, &w.b, None, 1, n, P10, 20 * KAS, 5_000, 4_812, 6_000);
+    let short2 = place_fee(&w, &w.a, Some(&opened2), 2, n, P10, 0, 5_000, 4_813, 6_000);
+    let e2 = enter_fee(&w, 5_000, &long2, &short2, None, Some(&opened2), n, P10);
     let p1 = OLive { daa: 6_000, ..e.pos.clone() };
     let f = coin(&w.f, 4_820);
     assert!(eb::merge_behind(&w.lib, &p1, &e2.pos, &w.script("KpfBiMergeBehind"), By::Both, w.payer(&w.f, &f)).is_err(), "the no-fee merge's model refuses the flag");
@@ -2224,13 +2244,18 @@ fn a_stranger_closes_a_called_reserves_positions() {
     let mut r = open(&w, &w.a, 300 * KAS, 9_300);
     let mut rw = open(&w, &w.w, 300 * KAS, 9_301);
     let mut ps = vec![];
-    for i in 0..2u32 {
-        let long = place(&w, &order(&w, &w.b, None, 1, n, P10, 30 * KAS, true), 9_302 + 2 * i);
-        let short = place(&w, &order(&w, &w.a, Some(&r), 2, n, P10, 0, true), 9_303 + 2 * i);
-        let e = enter(&w, &long, &short, None, Some(&r), n, P10);
-        r = Opened { r: e.rb.clone().unwrap(), seed: r.seed };
-        ps.push(e.pos);
-    }
+    // (B long 10 and short 4 against R: two legs of one market and one direction are not merged behind a reserve,
+    // docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4.)
+    let long = place(&w, &order(&w, &w.b, None, 1, n, P10, 30 * KAS, true), 9_302);
+    let short = place(&w, &order(&w, &w.a, Some(&r), 2, n, P10, 0, true), 9_303);
+    let e = enter(&w, &long, &short, None, Some(&r), n, P10);
+    r = Opened { r: e.rb.clone().unwrap(), seed: r.seed };
+    ps.push(e.pos);
+    let long = place(&w, &order(&w, &w.a, Some(&r), 1, n * 4 / 10, P10, 0, true), 9_304);
+    let short = place(&w, &order(&w, &w.b, None, 2, n * 4 / 10, P10, 30 * KAS, true), 9_305);
+    let e = enter(&w, &long, &short, Some(&r), None, n * 4 / 10, P10);
+    r = Opened { r: e.ra.clone().unwrap(), seed: r.seed };
+    ps.push(e.pos);
     let f = coin(&w.f, 9_310);
     let (b, m2) = eb::merge_behind(&w.lib, &ps[0], &ps[1], &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
     let sg = ok("two legs merged", &b, &w.keys);

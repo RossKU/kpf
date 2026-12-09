@@ -901,9 +901,10 @@ fn the_raise_answered_in(w: &W) {
     assert!(!refused(w, &forced).is_empty(), "WRONG of it refused");
 }
 
-/// The legs form (`KpfBiStateLegsBehind`): two positions of A behind its reserve (long 10 at 10 and 5 at 11) against B in
-/// the position (short, 30 and 20 KAS), merged; B's stop at 10.5 (B is short: its stop is the high level) executed by a
-/// stranger at the line, every leg at that price, and applied with the fee to the stater.
+/// The legs form (`KpfBiStateLegsBehind`): two positions of A behind its reserve (long 10 at 10, short 5 at 11: two legs
+/// of one market and one direction are not merged behind a reserve, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4) against
+/// B in the position (30 and 20 KAS), merged; B's stop at 10.5 (B is short on the whole: its stop is the high level)
+/// executed by a stranger at the line, every leg at that price, and applied with the fee to the stater.
 #[test]
 fn the_legs_form_exit() {
     the_legs_form_exit_in(&world());
@@ -913,21 +914,23 @@ fn the_legs_form_exit_in(w: &W) {
     let u = |k: i64| k * SC;
     let p11 = P10 * 11 / 10;
     let oa = open(w, &w.a, 300 * KAS, 1_900);
-    let enter = |l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, o: &Opened, n: i64, x: i64, k: u32| {
+    let enter = |l: &OLive<EitherOrder>, s: &OLive<EitherOrder>, o: &Opened, n: i64, x: i64, k: u32, a_long: bool| {
         let takes: Vec<LibScript> = w.scripts.iter().filter(|s| s.s == "KpfResTakeLeg").cloned().collect();
         let ba = Behind { reserve: &o.r, seed: o.seed, row: 0, take: &takes[0] };
         let f = coin(&w.f, k);
-        let (bt, mb) = eb::match_behind(&w.lib, &w.tpl(), l, s, Some(&ba), None, &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f)).expect("a match");
+        let (bl, bs) = if a_long { (Some(&ba), None) } else { (None, Some(&ba)) };
+        let (bt, mb) = eb::match_behind(&w.lib, &w.tpl(), l, s, bl, bs, &w.script("KpfOrderMatchBehind"), n, x, w.payer(&w.f, &f)).expect("a match");
         let sg = ok(w, "a match of A behind", &bt);
-        (find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000), find(w, &sg, &mb.a.as_ref().unwrap().hash(), mb.a.clone().unwrap(), 6_000))
+        let ra = mb.a.clone().or(mb.b.clone()).unwrap();
+        (find(w, &sg, &mb.m.position.hash(), mb.m.position.clone(), 6_000), find(w, &sg, &ra.hash(), ra, 6_000))
     };
     let l1 = place_e(w, &EitherOrder { price: P10, ..order(w, &w.a, Some(&oa), 1, u(10), 0) }, 1_901);
     let s1 = place_e(w, &EitherOrder { price: P10, ..order(w, &w.b, None, 2, u(10), 30 * KAS) }, 1_902);
-    let (e1, ra) = enter(&l1, &s1, &oa, u(10), P10, 1_903);
+    let (e1, ra) = enter(&l1, &s1, &oa, u(10), P10, 1_903, true);
     let o2 = Opened { r: ra, seed: oa.seed };
-    let l2 = place_e(w, &EitherOrder { price: p11, ..order(w, &w.a, Some(&o2), 1, u(5), 0) }, 1_904);
-    let s2 = place_e(w, &EitherOrder { price: p11, ..order(w, &w.b, None, 2, u(5), 20 * KAS) }, 1_905);
-    let (e2, _) = enter(&l2, &s2, &o2, u(5), p11, 1_906);
+    let s2 = place_e(w, &EitherOrder { price: p11, ..order(w, &w.a, Some(&o2), 2, u(5), 0) }, 1_904);
+    let l2 = place_e(w, &EitherOrder { price: p11, ..order(w, &w.b, None, 1, u(5), 20 * KAS) }, 1_905);
+    let (e2, _) = enter(&l2, &s2, &o2, u(5), p11, 1_906, false);
     let f = coin(&w.f, 1_907);
     let (b, m12) = eb::merge_behind(&w.lib, &e1, &e2, &w.script("KpfBiMergeBehind"), By::Nobody, w.payer(&w.f, &f)).expect("a merge");
     let sg = ok(w, "two positions merged", &b);

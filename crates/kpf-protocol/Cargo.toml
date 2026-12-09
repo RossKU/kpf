@@ -630,3 +630,7 @@ path = "tests/auditSTEP_step.rs"
 [[test]]
 name = "legs_w3"
 path = "tests/legs_w3.rs"
+
+[[test]]
+name = "steplegs_w3"
+path = "tests/steplegs_w3.rs"

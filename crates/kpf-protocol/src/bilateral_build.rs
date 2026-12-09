@@ -861,8 +861,8 @@ fn point_of_bilateral(obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw) ->
 /// `KpfBiAnswerWithdraw.answer` (a withdrawal or a step) or `KpfBiAnswerClose.answer` (a whole liquidation, a close): the point
 /// 0 of a disputed statement on `on`, the position as the statement binds it. The verdict is the model's
 /// (`Bilateral::end_right`); with `force` the one given, for whoever tests that the script refuses it. A withdrawal's or
-/// a step's answer is told the kind; a liquidation's is shown its largest leg and the chain before it (`lk`,
-/// docs/DESIGN-LAYOUT-W3.md 2.2), a close's nothing there.
+/// a step's answer is told the kind; a liquidation's is shown the position's legs and their mask (`lk` and `mk`,
+/// docs/DESIGN-LAYOUT-W3.md 2.2 and "STEP-LEGS", SL.2), a close's nothing there.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_answer_withdraw(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
     point_of_bilateral(obj, on, tk)?;
@@ -892,24 +892,25 @@ pub fn bilateral_answer_by(lib: &[u8; 32], obj: &OLive<Pointed>, on: &Bilateral,
     if liq {
         // (`ob`: the outputs shown, so that the answer reads an exit's last entry: docs/DESIGN-EXIT-ONE.md, 2.3.)
         args.push(bv(c.outs.bytes()));
-        args.push(bv(close_leg_shown(on, c.kind, tk)));
+        let (lk, mk) = close_legs_shown(on, c.kind);
+        args.push(bv(lk));
+        args.push(iv(mk));
     }
     let (_, lid) = copy_in(&mut d, lib, script, if liq { "KpfBiAnswerClose" } else { "KpfBiAnswerWithdraw" }, "answer", args)?;
     point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
     d.finish()
 }
 
-/// What `KpfBiAnswerClose` is shown at `lk` (docs/DESIGN-LAYOUT-W3.md, 2.2): of a liquidation, the largest leg of its trace
-/// (`Bilateral::largest_leg_at`) and the chain before it, 143 or 161 bytes; of a close, nothing.
-pub fn close_leg_shown(on: &Bilateral, kind: i64, tk: &PosWithdraw) -> Vec<u8> {
-    if kind != KIND_POSITION_LIQUIDATE || tk.rows.is_empty() {
-        return vec![];
+/// What `KpfBiAnswerClose` is shown at `lk` and `mk` (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2): of a liquidation,
+/// the position's legs one after the other (111 bytes, or 129 with a holding fee) and the mask of those of 129 bytes,
+/// bit i of leg i; of a close, nothing and 0.
+pub fn close_legs_shown(on: &Bilateral, kind: i64) -> (Vec<u8>, i64) {
+    if kind != KIND_POSITION_LIQUIDATE {
+        return (vec![], 0);
     }
-    let (_, kl) = Bilateral::largest_leg_at(&tk.rows);
-    if kl > on.legs.len() {
-        return vec![];
-    }
-    [on.chain_before(kl - 1).to_vec(), on.leg_bytes_at(kl - 1)].concat()
+    let legs = (0..on.legs.len()).flat_map(|i| on.leg_bytes_at(i)).collect();
+    let mask = (0..on.legs.len()).filter(|i| on.fee_of(*i).is_some()).map(|i| 1i64 << i).sum();
+    (legs, mask)
 }
 
 /// A step (docs/DESIGN-LAYOUT-W3.md, 2): the liquidation (kind 3) of `side` by the other side's key at the prices `a` of

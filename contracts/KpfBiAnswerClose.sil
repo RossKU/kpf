@@ -9,19 +9,19 @@ pragma silverscript ^0.1.0;
 // close through an exit note pays the note's fee to its stater, out of the
 // side's own due. A statement that cuts a leg (a step, docs/DESIGN-LAYOUT-W3.md,
 // 2) is not answered here: KpfBiAnswerWithdraw answers it. A whole liquidation
-// is wrong where a step of the largest leg would leave the side at its floor
-// on what stays (2.1), unless the least fee of a step reaches the whole's fee.
+// is wrong where a step of any leg would leave the side at its floor on what
+// stays (2.1 and "STEP-LEGS", SL.2), unless the least fee of a step reaches
+// the whole's fee.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
 //          stater, disputePeriod, maxDelay, held, dkey, point, at, rkey,
-//          verdict, ob, lk)
+//          verdict, ob, lk, mk)
 //       Anyone, and nobody signs. `at` is the point answered, and it is 0.
-//       Of a liquidation, `lk` is the largest leg (the first row that adds
-//       the most to either side's notional) and the chain before it, which
-//       open that row's chain: its units and scale. A close shows nothing.
-//       The verdict is 1 where the end is right and 0 where it is wrong. The
-//       dispute ends as `ends` says.
+//       Of a liquidation, `lk` is the position's legs one after the other,
+//       leg i of 129 bytes where bit i of `mk` is set. A close shows
+//       nothing. The verdict is 1 where the end is right and 0 where it is
+//       wrong. The dispute ends as `ends` says.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -154,7 +154,7 @@ contract KpfBiAnswerClose(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob, byte[] lk) {
+    entry answer(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[32] root, byte[183] moving, int kind, int t0, byte[] said, byte[32] outs, int bond, byte[32] stater, int disputePeriod, int maxDelay, int held, byte[32] dkey, int point, int at, byte[32] rkey, int verdict, byte[] ob, byte[] lk, int mk) {
         // The position. It is a bilateral position, 183 bytes by its type. The
         // position is hashed from the terms, the root of the legs and the
         // moving part.
@@ -260,28 +260,33 @@ contract KpfBiAnswerClose(int init_version) {
         int wk = worth;
         if (worth2 > wk) { wk = worth2; }
 
-        // The largest leg. A leg's notional is what its row added to either
-        // side's notional, the greater of the two. `wl` is the largest of
-        // them, and `kl` the first row that adds it.
-        int wl = 0;
-        int kl = 1;
-        int xa = 0;
-        int xb = 0;
-        for (i, 0, 6, 6) {
-            if (i < n) {
-                int ya = int(byte[8](rows.slice(112 * i + 16, 112 * i + 24)));
-                int yb = int(byte[8](rows.slice(112 * i + 24, 112 * i + 32)));
-                if (ya - xa > wl) {
-                    wl = ya - xa;
-                    kl = i + 1;
+        // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS",
+        // SL.2). `lk` folds to the root, so no leg is stated. `wd` is the most
+        // a leg's deepest step is worth: n - 1 of its n units at its row's
+        // price.
+        int wd = 0;
+        if (kind == 3) {
+            byte[32] h = byte[32](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
+            int off = 0;
+            int bits = mk;
+            for (i, 0, 6, 6) {
+                if (off < lk.length) {
+                    int len = 111 + 18 * (bits % 2);
+                    bits = bits / 2;
+                    byte[] l1 = lk.slice(off, off + len);
+                    off = off + len;
+                    h = blake2b(byte[](h) + l1);
+                    if (i < n) {
+                        int v = int(byte[8](l1.slice(85, 93))) - 1;
+                        int sc = int(byte[8](l1.slice(67, 75)));
+                        int x = int(byte[8](rows.slice(112 * i, 112 * i + 8)));
+                        int w = (v / sc) * x + (v % sc) * (x / sc) + ((v % sc) * (x % sc)) / sc;
+                        if (w > wd) { wd = w; }
+                    }
                 }
-                if (yb - xb > wl) {
-                    wl = yb - xb;
-                    kl = i + 1;
-                }
-                xa = ya;
-                xb = yb;
             }
+            require(off == lk.length);
+            require(h == root);
         }
 
         // The margins. The pot is the two margins, and the position holds it.
@@ -348,27 +353,17 @@ contract KpfBiAnswerClose(int init_version) {
             fee = whole;
             if (fee > mine) { fee = mine; }
 
-            // The whole's refusal (docs/DESIGN-LAYOUT-W3.md, 2.1). The largest
-            // leg is shown, opened against its row's chain. Where the whole's
-            // fee is above FEE_MIN and a step of n - 1 of its n units, at its
-            // row's price, would leave the side at its floor on what stays
-            // after that step's fee (the liquidation rate of the piece,
-            // FEE_MIN at the least, the whole's at the most), the whole is
-            // wrong: the stater steps.
-            int v = 0;
-            int sc = 1;
-            if (n >= 1) {
-                require(blake2b(lk) == byte[32](said.slice(52 + 112 * kl, 84 + 112 * kl)));
-                v = int(byte[8](lk.slice(117, 125))) - 1;
-                sc = int(byte[8](lk.slice(99, 107)));
-            }
-            if (v >= 1 && whole > FEE_MIN) {
-                int x = int(byte[8](said.slice(4 + 112 * kl, 12 + 112 * kl)));
-                int w = (v / sc) * x + (v % sc) * (x / sc) + ((v % sc) * (x % sc)) / sc;
-                int f1 = (w / BPS) * liq + ((w % BPS) * liq) / BPS;
+            // The whole's refusal (docs/DESIGN-LAYOUT-W3.md, 2.1 and SL.2).
+            // Where the whole's fee is above FEE_MIN and the deepest step
+            // worth `wd` would leave the side at its floor on what stays after
+            // its fee (the liquidation rate of the piece, FEE_MIN at the
+            // least, the whole's at the most), the whole is wrong. A step of
+            // some leg then restores, and the stater steps.
+            if (wd > 0 && whole > FEE_MIN) {
+                int f1 = (wd / BPS) * liq + ((wd % BPS) * liq) / BPS;
                 if (f1 < FEE_MIN) { f1 = FEE_MIN; }
                 if (f1 > whole) { f1 = whole; }
-                int w1 = worth - w;
+                int w1 = worth - wd;
                 if (w1 < 0) { w1 = 0; }
                 int hi = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8))) + int(byte[8](tb.slice(G_AT, G_AT + 8)));
                 if (mine - f1 >= (w1 / BPS) * hi + ((w1 % BPS) * hi + BPS - 1) / BPS + extra) { ok = 0; }

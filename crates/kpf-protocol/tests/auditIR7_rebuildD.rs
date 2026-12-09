@@ -1116,8 +1116,11 @@ fn d_close_by_both_asks_no_reserve() {
 }
 
 /// A close by both of six legs asks the reserve nothing too: A behind its reserve long six legs against B behind its own,
-/// merged into one position; A and B sign a close asking a sompi of A's reserve: refused at `KpfBiCloseBothLegsBehind`;
-/// asking nothing: taken, and each reserve lets its legs and their floors go.
+/// made one position as a merge by both wrote it before build STEP-LEGS (`Either::merged_any`: `KpfBiMergeBehind` now
+/// refuses two legs of one market and one direction behind a reserve, docs/DESIGN-LAYOUT-W3.md "STEP-LEGS", SL.4, but
+/// testnet may hold such a position, and its close by both is what this test holds); A and B sign a close asking a sompi
+/// of A's reserve: refused at `KpfBiCloseBothLegsBehind`; asking nothing: taken, and each reserve lets its legs and their
+/// floors go.
 #[test]
 fn d_close_by_both_of_six_legs_asks_no_reserve() {
     let w = world();
@@ -1135,10 +1138,10 @@ fn d_close_by_both_of_six_legs_asks_no_reserve() {
     }
     let mut m = ps[0].clone();
     for (i, p) in ps[1..].iter().enumerate() {
-        let f = vec![fund_at(xk(&w.f), 4_340 + i as u32, 6_400 + 400 * i as u64)];
-        let (b, one) = eb::merge_behind(&w.lib, &m, p, &w.script("KpfBiMergeBehind"), By::Both, w.payer(&w.f, &f)).expect("a merge");
-        let sg = ok("merged", &b, &w.keys);
-        m = find(&w, &sg, &one.hash(), one.clone(), 6_400 + 400 * i as u64 + 100);
+        let landed = 6_400 + 400 * i as i64;
+        let (one, back) = Either::merged_any(&m.s, m.value as i64, m.daa as i64, &p.s, p.value as i64, p.daa as i64, landed, By::Both).expect("the merge's arithmetic");
+        let paid: i64 = back.iter().map(|(_, v)| *v).sum();
+        m = OLive { value: m.value + p.value - paid as u64, op: op(4_340 + i as u32), daa: landed as u64 + 100, s: one, ..m.clone() };
     }
     assert_eq!(m.s.x.legs.len(), 6);
     assert_eq!((ra.r.s.floors(), rb.r.s.floors()), (1_050_000_000, 1_050_000_000), "21 units at 10: 10.5 KAS of floors in each");

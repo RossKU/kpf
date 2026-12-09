@@ -8,7 +8,11 @@ pragma silverscript ^0.1.0;
 // side behind, rebuilt here from the position. A mark is of one side behind
 // and the other in the position. Its first output is the position as it goes
 // on, flag 3, which KpfBiApplyWithdrawLegsBehind applies. A part cuts leg k.
-// KpfBiAnswerCloseLegsBehind answers an end, KpfBiAnswerWithdrawBehind a mark.
+// A liquidation that names no leg and cuts leg k is a step
+// (docs/DESIGN-LAYOUT-W3.md, 2 and "STEP-LEGS"), written as a part of the side
+// in the position, with any fee, no piece least and the stater's time t0 + 701.
+// KpfBiAnswerCloseLegsBehind answers an end, KpfBiAnswerWithdrawBehind a mark
+// or a step.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
@@ -317,7 +321,9 @@ contract KpfBiStateLegsBehind(int init_version) {
         require(asked >= 0);
         int o = 3 - ns;
         int held = tx.inputs[j].value;
-        if (kind == 2) {
+        int step = 0;
+        if (kind == 3 && iAt(said, 16) == 0 && iAt(said, 108) != 0) { step = 1; }
+        if (kind == 2 || step == 1) {
             // A mark of several legs (docs/DESIGN-LAYOUT-W3.md, 3.3), of two to
             // four, a row a leg, naming no leg: the side `o` is in the
             // position and `ns` behind (cells a and b; both behind is not
@@ -330,7 +336,8 @@ contract KpfBiStateLegsBehind(int init_version) {
             // gain), in its margin, less the amount where it states, not below
             // nothing; what the note of a close would ask is that gain where
             // it won, which the reserve of `ns` pays, and nothing otherwise:
-            // the bond counts it.
+            // the bond counts it. A step is such a part of the side `o`, by
+            // the key of `ns`: its amount, the fee, any; no piece least.
             int n = iAt(mv, 157) % 1000;
             require(n <= 4);
             require(said.length == 116 + 112 * n);
@@ -338,7 +345,7 @@ contract KpfBiStateLegsBehind(int init_version) {
             require(mv.slice(151 + 33 * o, 183 + 33 * o) == z32);
             int last = 4 + 112 * n;
             int amount = iAt(said, 8);
-            require(amount == 0 || amount >= PAY_MIN);
+            require(amount == 0 || amount >= PAY_MIN || step == 1);
             if (ex == 1) { require(amount == fee); }
             int pa = amount;
             if (side == ns) {
@@ -391,8 +398,8 @@ contract KpfBiStateLegsBehind(int init_version) {
                 int x = iAt(said, 4 + 112 * kc);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int nn = iAt(said, last + 16);
-                require(w * BPS >= nn * iAt(form, G_AT));
-                require(w >= SETTLE_LEAST);
+                require(w * BPS >= nn * iAt(form, G_AT) || step == 1);
+                require(w >= SETTLE_LEAST || step == 1);
                 int k = nn / 2147483648 + 1;
                 int nk = nn / k;
                 int mk = (nn - w + k - 1) / k;
@@ -402,7 +409,14 @@ contract KpfBiStateLegsBehind(int init_version) {
                 f = (mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk) * (side - o) * (side - o);
                 if (f < PAY_MIN) { f = 0; }
             }
-            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(last + 80, last + 112) + i9(LEGS_TAG))) + bound.slice(0, 58 + 9 * o) + byte[]((mo - f) as byte[8]) + bound.slice(66 + 9 * o, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + bound.slice(138, 249))) + byte[]((held + gain - pa - f) as byte[8]) + (byte[](0x01) + mv.slice(33 * o - 32, 33 * o) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
+            // (A step: the stater's time in the position after is t0, the max
+            // delay, a dispute period and one, made odd.)
+            byte[] aft = bound;
+            if (step == 1) {
+                int t7 = t0 + maxDelay + disputePeriod + 1;
+                aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 249);
+            }
+            require(outs == byte[](0x03) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + said.slice(last + 80, last + 112) + i9(LEGS_TAG))) + aft.slice(0, 58 + 9 * o) + byte[]((mo - f) as byte[8]) + aft.slice(66 + 9 * o, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 249))) + byte[]((held + gain - pa - f) as byte[8]) + (byte[](0x01) + mv.slice(33 * o - 32, 33 * o) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1))));
         } else {
             // The note. It is the first output, the object going on (flag 0)
             // as the note of the side `ns`, which is behind. Its reserve, its
