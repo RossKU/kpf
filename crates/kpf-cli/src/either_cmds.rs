@@ -1234,7 +1234,9 @@ fn part_told_behind(p: &Either, side: i64, u: i64, amount: i64, most: i64, x: i6
             println!("THE OTHER SIDE'S MARGIN (review IR19-2): side {}'s margin scales with the leg as the counter margins do: {} KAS stay{} (its margin a unit kept; below 0.1 KAS it stays), so a false close of side {}'s stakes {} KAS against what stays, as before the part; side {} states nothing for it", side_word(other), fmt_kas(m.next.margin_of(other) as i128), if m.paid > 0 { format!(" and {} KAS are paid to its key when the part is applied", fmt_kas(m.paid as i128)) } else { String::new() }, side_word(side), fmt_kas(bond as i128), side_word(other));
         }
     }
-    println!("THE LEAST A PART CUTS (review IR19-3): the tolerance's share of the leg ({} units) and a piece worth 0.2 KAS at the price", units((l.size as i128 * p.x.t.g_bps as i128 + 9_999).div_euclid(10_000) as i64));
+    // (The least is judged on the position's notional at the price, the row's, as `KpfBiStateBehind` judges it:
+    // docs/DESIGN-LAYOUT-W3.md, 3.1.)
+    println!("THE LEAST A PART CUTS (docs/DESIGN-LAYOUT-W3.md, 3.1): the tolerance's share of the position's notional at the price ({} KAS) and a piece worth 0.2 KAS at the price", fmt_kas((row.wa as i128 * p.x.t.g_bps as i128 + 9_999).div_euclid(10_000)));
 }
 
 /// `position mark` (a side behind its reserve, which takes nothing out) and `position withdraw` of this form (a side in

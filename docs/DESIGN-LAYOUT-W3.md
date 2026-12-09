@@ -2630,3 +2630,68 @@ After the merge, `kpf-protocol` ran whole: 882 passed, 0 failed, over 97 binarie
    costs nothing but `--both` at `position merge`.
 4. **Two legs of one market and one direction merged before this build** (testnet only). Recommended: close them
    whole or leave them; no script change.
+
+## The merge of BIRTH and L with the review line (10 December 2026)
+
+`main` at `1c49565` (build BIRTH `bd0b146` and build L `1c49565`, over live run 37) is merged into the review line
+(`fe01e82`: builds STEP, LEGS, BAND and STEP-LEGS, and the listen and forfeit fixes). `main`'s BIRTH and L are a second
+build of items 4 and 3, from this page's first writing: one birth a position, the first 16 bytes of the hash of the two
+orders' outpoints, and a merge that hashes the two births (section 5 as first written); a ticket whose levels say the
+units they cut (`uLo`, `uHi`), its `h` binding the birth whole and the leg's place k, and EXIT-ONE's (D) kept (section
+4's first writing). The review line holds both items as built after the second writing: a birth a side, of its order's
+chained seed and landing, and merges that hash nothing ("As built, build BIRTH" above); levels that say what stays, `h`
+binding the side's own birth and leg k's identity, and (D) retired (section 4's second writing, the founder's direction
+of 9 December; "As built, build L" above). The two write the same bytes (138..156, `xn`, the ticket's `h`, `said`'s cut)
+in ways no one script can carry both of, and builds STEP, LEGS, BAND and STEP-LEGS stand on the second.
+
+**How each conflict was resolved.** All 89 files take the review line's side: the 16 scripts, the 20 artifacts,
+checksums and manifests, `contracts/README.md`, the protocol's 7 sources and 25 tests and its list of test binaries, the
+tool's 6 sources and 4 tests, and this page, `docs/spec/forms.md` and 7 scripts' specs. Every feature of `main`'s two
+builds is in the merged tree in its later form: the birth written by matches and merges and carried by every other
+script, the Indexer rebuilding births, the guard of IR14-2 gone, the cut in row k, no statement showing a leg, parts of
+any leg on the 183 form judged on the notional (above 2^31 sompi divided first), the ticket's part fired by row k's
+price, the leg and the levels said in the placement's payload, and the 249 apply of kinds 2 and 3 writing no time for a
+stranger. `main`'s two "As built" sections are not copied here: they describe code that is not in this tree, and stand
+at `bd0b146` and `1c49565`.
+
+**What `main` had that the review line lacked, carried.**
+
+- The told line of a part on the 249 form says the least on the position's notional, as `KpfBiStateBehind` judges it,
+  not on the leg's units (`parts_behind_cli`, merged from `main` as it was).
+- The loop never closes the whole for a level that keeps units (`main`'s guard for a level that cuts units). Where the
+  participant's own reading crosses such a level short of its line, the loop states nothing and says why; the time, or
+  a crossed level that keeps nothing, is still its own close at once. New:
+  `exit_cli::the_loop_never_closes_the_whole_for_a_level_that_keeps_units`.
+
+**`main`'s tests, and their counterparts here.** `auditBR_birth` (7 tests) and `layout_l` (10) are of the first
+writing's model and are not added; each case has its counterpart: `br_1` and `br_2` in
+`birth_twins_of_one_stamp_and_one_counterparty` and `ir14_2_one_ticket_fits_two_positions_of_one_stamp`, `br_3` in
+`birth_merge_takes_the_later` and `birth_of_the_other_writers`, `br_4` in `birth_merged_and_netted_back`, `br_5` in
+`birth_kept_by_every_carrier`, `br_6` in `birth_of_a_match` and `birth_of_the_other_writers`, `br_7` in
+`birth_sizes_and_stacks`; `layout_l`'s cases in `auditL_layout`'s, built from the same list (section 9.2), the form of
+201 bytes in `auditIR19_part_behind`'s `ir19_1_a_close_with_its_leg_for_a_form_is_refused`, and the 249 give-back in
+`auditP2_part_behind`'s `l_a_strangers_part_given_back_writes_no_time`. At the command line,
+`a_ticket_closes_a_part_of_its_leg` is `a_ticket_keeps_units_and_its_part_is_executed`, and
+`the_indexer_rebuilds_births_from_matches_and_a_merge` is `the_indexer_rebuilds_births_of_matches_and_a_merge`.
+
+**Pins.** No script moves, so no artifact or pin moves: `kpf-artifacts check` prints "pinned artifacts match a fresh
+compile". The deepest stack is still `KpfBiMergeHoldingFeeBehind`'s 202, 28 below the budget of 230 and 42 below the
+wall of 244; the heaviest transaction is still LEGS's apply of four legs, 17,249 bytes, every mass under 100,000.
+
+**Tests.** Each crate ran whole on the merged tree, two threads: `kpf-protocol` 882 passed, 0 failed (its library's 10
+and 95 binaries' 872, as on the review line); `kpf-cli` 281 passed, 0 failed (its library's 79 and 48 binaries' 202,
+the new loop test among them). The two binaries the merge touched run alone as
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test exit_cli` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test parts_behind_cli`.
+
+### Decisions for the founder (each with a recommendation, taken)
+
+1. **BIRTH and L as the review line built them, `main`'s set aside.** Recommended: accept. The second writing is the
+   founder's direction; four builds stand on it; a birth a side keeps a side's tickets through the other side's acts,
+   where a merge of `main`'s ends both sides' tickets.
+2. **`main`'s comment clean-up of nine scripts is not carried** (`KpfOrderMatch`, `KpfOrderMatchBehind`, `KpfBiMerge`,
+   `KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`, `KpfBiAnswerWithdraw`, `KpfBiAnswerWithdrawBehind`,
+   `KpfBiApplyWithdrawBehind`): its comments describe `main`'s code. By `tools/check-sil-comments.py`'s rules, 25 of the
+   merged tree's 67 scripts break one (`main` 21, of 66). Recommended: one comment-only commit next, as build L's
+   decision 4 asks, so that the manifests move once.
+3. **`main`'s test files are not adapted.** Recommended: accept; each case has a counterpart above.

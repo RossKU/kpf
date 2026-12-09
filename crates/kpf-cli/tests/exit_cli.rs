@@ -288,6 +288,35 @@ fn the_loop_executes_its_own_ticket_and_spends_dead_ones() {
     assert!(out.contains("jobs keep,watch,take,exits"), "{out}");
 }
 
+/// The loop's job exits never closes the whole for a level that keeps units (docs/DESIGN-LAYOUT-W3.md, 4; the merge of
+/// BIRTH and L): A's own ticket takes at 10.5 keeping 5 of its 10 units. The feed's reading of 10.5 crosses the level
+/// but not its line (10.52625), where a level that keeps nothing is A's own close at once: nothing is stated, and the
+/// loop says why.
+#[test]
+fn the_loop_never_closes_the_whole_for_a_level_that_keeps_units() {
+    let mut h = H::new("exit-loop-keep");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12);
+    let s = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let ps = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let place = s(&h, "KpfOfferPlaceBilateral");
+    let w = h.p("loop-a");
+    std::fs::create_dir_all(&w).unwrap();
+    let p0 = into(&w, &ps[0], 30_600);
+    let (d, _) = h.build(&a, &["position", "exit", "--position", &p0, "--side", "a", "--take", "10.5", "--take-keep", "5", "--daa", "31000", "--anchor", &lib.anchors[7], "--registry", &lib.registry, "--script", &place]);
+    let live = into(&w, &h.obj(&d, "offered-side", 31_010), 31_010);
+    let feed = h.p("feed.log");
+    let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+    std::fs::write(&feed, format!("{}\n", json!({"tick": 31_100, "t": ms - 1_000, "p": 10.5}))).unwrap();
+    let feed_arg = format!("{market}={feed}");
+    let coins = h.funding_at(1_000, 30_000);
+    let out = h.ok(&["executor", "run", "--dir", &w, "--keys", &a, "--key", &a, "--bond-max", "100", "--scripts", &lib.dir, "--daa", "31120", "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", &w, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", "keep,watch,exits"]);
+    let (live, p0) = (name_of(&live), name_of(&p0));
+    assert!(out.lines().any(|l| l.starts_with("exits: your ticket ") && l.contains(&format!("{live} of side A of ")) && l.contains(&format!("{p0} is crossed at 10.5 KAS (grid time 31100): the level crossed keeps units"))), "{out}");
+    assert!(!out.contains("your own close, at once") && !out.contains("== position close") && !out.contains("== position exit --execute"), "{out}");
+}
+
 /// Another key's ticket executed by an Executor's loop (a stranger's: C's, holding no side of the position): A's stop
 /// crossed past its line is stated by C through the ticket, writing no time; applied after its dispute period, the
 /// close pays its last entry, the ticket's 0.2 KAS, to C. By hand, `position exit --execute` of a price short of the

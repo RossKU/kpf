@@ -3128,6 +3128,13 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             }
             continue;
         }
+        // (A level that keeps units never closes the whole by the loop: its part goes through the ticket once the
+        // reading is past its line, as above, or not yet. Only the time, or a crossed level that keeps nothing, closes
+        // the whole here: docs/DESIGN-LAYOUT-W3.md 4.)
+        if !((n.after > 0 && t0 >= n.after) || (n.lo > 0 && p <= n.lo && n.keep_lo == 0) || (n.hi > 0 && p >= n.hi && n.keep_hi == 0)) {
+            println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): the level crossed keeps units, which only the ticket's execution cuts: stated through it once the reading is past its line", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128));
+            continue;
+        }
         println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): your own close, at once", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128));
         let mut b = w.a.with_only(&base);
         b.command = "position close".into();
