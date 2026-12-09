@@ -2544,7 +2544,7 @@ impl Note {
     }
 
     /// What a reader of a citation finds at the head of the citing input's signature script after the chain block:
-    /// the committee, the market, the time, the price, the spread, the owner and the band, each as its push (176 bytes;
+    /// the committee, the market, the time, the price, the spread, the owner and the band, each as its push (144 bytes;
     /// the head is 177 with the block's push).
     pub fn served(&self) -> Vec<u8> {
         [p33(&self.committee), p33(&self.market), i9(self.t0), i9(self.price), i9(self.spread_bps), p33(&self.owner), i9(self.lo), i9(self.hi)].concat()
