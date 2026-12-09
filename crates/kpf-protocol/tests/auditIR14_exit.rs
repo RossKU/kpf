@@ -460,17 +460,23 @@ fn ir14_2_one_ticket_fits_two_positions_of_one_stamp() {
 // ---------------------------------------------------------------- IR12-3
 
 /// IR12-3 closed at the engine: a stranger's stop stated at its line, 9.576 (half the tolerance below 9.60), with the
-/// testnet's spread of 10 basis points. The lowest note members who signed `x` allow is `ceil(x B / (B + s))`. At x =
-/// 9.59517116 (5.0 basis points below the level) that note, 9.58558558, answers the stop RIGHT; at x = 9.60 the lowest
-/// note, 9.5904096, answers it WRONG, and a note a sompi lower is refused when written. So a stop that stands at its line
-/// proves the quorum signed below the level, whoever answers first.
+/// testnet's spread of 10 basis points. The lowest note members who signed `x` allow is `ceil(x B / (B + s))`. Before
+/// the band (build BAND, review IR13-11, docs/DESIGN-PRICE-BAND.md) that note's writer moved the verdict: at x =
+/// 9.59517116 (5.0 basis points below the level) the lowest note, 9.58558558, answered the stop RIGHT. With the band an
+/// answer judges by the members' prices themselves, whatever note's `p`: at that x the stop is WRONG by the lowest note
+/// too; it stands only where every included price is within the spread above the line, x at most 9.58558558 (15 basis
+/// points below the level), and a sompi more is WRONG; at x = 9.60 WRONG; and a note a sompi below the lowest is refused
+/// when written. So a stop that stands at its line proves the quorum signed at least q - s below the level, whoever
+/// answers first and whatever note it cites.
 #[test]
 fn ir14_3_half_the_tolerance_proves_the_crossing() {
     let w = world();
     let s = w.table.s.spread_bps;
     assert_eq!(s, 10, "the testnet's spread");
     let lowest = |x: i64| (x * 10_000 + 10_000 + s - 1) / (10_000 + s);
-    for (k, (x, want)) in [(959_517_116i64, true), (STOP, false)].into_iter().enumerate() {
+    let most = STOP_LINE * 10_000 / (10_000 - s);
+    assert_eq!(most, 958_558_558, "the most the members may sign for the line to stand: 15 basis points below the level");
+    for (k, (x, want)) in [(959_517_116i64, false), (most, true), (most + 1, false), (STOP, false)].into_iter().enumerate() {
         let n = 500 + 20 * k as u32;
         let pos = pos_m(&w, &w.a, &w.b, 10 * SC, 10 * KAS, 6_000, n);
         let note = ticket(&w, &pos.s, SIDE_A, STOP, FEE, n + 1);
