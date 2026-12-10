@@ -3,15 +3,17 @@ pragma silverscript ^0.1.0;
 // KpfBiState states a change of a bilateral position, with a bond: a
 // withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). The stater
 // says what the position becomes and why. A withdrawal may cut one leg by some
-// of its units, which is a part. A liquidation that names no leg and cuts one
-// is a step. The outputs of a withdrawal or a step are held to what its end
-// computes from its last row. Nothing else stated is computed here.
+// of its units, which is a part, or take one leg of several out whole, which
+// is a leg out. A liquidation that names no leg and cuts one is a step. The
+// outputs of a withdrawal or a step are held to what its end computes from its
+// last row. Nothing else stated is computed here.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
 //         form, xn, s)
-//       The stater signs (s). A close or a part may be stated by anyone who
-//       spends the side's exit note, shown by `xn`, where its trigger holds.
+//       The stater signs (s). A close, a part or a leg out may be stated by
+//       anyone who spends the side's exit note, shown by `xn`, where its
+//       trigger holds.
 //       The statement keeps the hashes of `said` and `outs`, and the stater's
 //       time is written into the position the statement binds.
 //   release(l, k)
@@ -21,8 +23,8 @@ pragma silverscript ^0.1.0;
 // terms and the root of its legs, 122 bytes.
 // Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
-// Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10, and
-// docs/DESIGN-LAYOUT-W3.md, 2, 3.1 and 4.
+// Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10,
+// docs/DESIGN-LAYOUT-W3.md, 2, 3.1 and 4, and docs/DESIGN-LEG-OUT.md, 2 to 4.
 // Rationale: docs/spec/scripts/KpfBiState.md, "What the script is, and its
 // entries".
 contract KpfBiState(int init_version) {
@@ -193,6 +195,13 @@ contract KpfBiState(int init_version) {
         int side = int(byte[8](said.slice(0, 8)));
         require(side == 1 || side == 2);
 
+        // A leg out. A withdrawal that names leg lo at 16..24 takes it out
+        // whole, of a position of two legs or more. Another kind reads lo as
+        // nothing.
+        int lo = iAt(said, 16) * ((4 - kind) / 2);
+        require(lo >= 0);
+        require(iAt(mv, 157) % 1000 > (lo + 5) / 6);
+
         // The stater. A withdrawal and a close are the side's own, and a
         // liquidation is the other side's. The stater's key signs, and its time
         // has come. `wAt` is where the time the statement writes stands: the
@@ -234,23 +243,31 @@ contract KpfBiState(int init_version) {
 
             // The trigger. Row k's price is at or below the low level by half
             // the tolerance g, or at or above the high one by as much, and the
-            // statement is what that level asks. A level that keeps nothing
-            // asks a close. A level that keeps units asks a part of leg k that
-            // leaves it those units, whose amount is the fee. The other
-            // trigger is the time: t0 at or after the note's time, with a
-            // close. A level or a time of nothing is none. A product past 64
-            // bits fails, so it is no trigger.
+            // statement is what that level asks. A level that keeps units asks
+            // a part of leg k that leaves it those units, whose amount is the
+            // fee. A level that keeps nothing asks leg k out, its amount the
+            // fee, or a close where the position has one leg. The other
+            // trigger is the time, t0 at or after the note's time, and it asks
+            // what a level that keeps nothing asks. A level or a time of
+            // nothing is none. A product past 64 bits fails, so it is no
+            // trigger.
             int q = iAt(form, G_AT) / 2;
             int a = iAt(said, 4 + 112 * kx) * BPS;
             int kp = 0;
             if (kind == 2) {
-                require(iAt(said, 100) == kx);
-                kp = iAt(lk, 85) - iAt(said, 108);
-                require(kp > 0);
                 require(iAt(said, 8) == iAt(xb, 32));
+                if (lo > 0) {
+                    require(lo == kx);
+                } else {
+                    require(iAt(said, 100) == kx);
+                    kp = iAt(lk, 85) - iAt(said, 108);
+                    require(kp > 0);
+                }
+            } else {
+                require(iAt(mv, 157) % 1000 == 1);
             }
             int ok = 0;
-            if (kind == 4 && iAt(xb, 16) > 0 && t0 >= iAt(xb, 16)) { ok = 1; }
+            if (kp == 0 && iAt(xb, 16) > 0 && t0 >= iAt(xb, 16)) { ok = 1; }
             if (iAt(xb, 0) > 0 && a <= iAt(xb, 0) * (BPS - q) && iAt(xb, 48) == kp) { ok = 1; }
             if (iAt(xb, 8) > 0 && a >= iAt(xb, 8) * (BPS + q) && iAt(xb, 56) == kp) { ok = 1; }
             require(ok == 1);
@@ -332,8 +349,9 @@ contract KpfBiState(int init_version) {
         // row's second chain), the amount out of the side's margin, no margin
         // below zero, holding the amount less, and the other side's time as it
         // is (docs/DESIGN-LAYOUT-W3.md, 4.1). The second is the amount to the
-        // stater, a payment. A withdrawal names no leg. A liquidation's and a
-        // close's first entry is a payment, as the position ends.
+        // stater, a payment. A withdrawal names a leg only to take it out. A
+        // liquidation's and a close's first entry is a payment, as the
+        // position ends.
         //
         // A part (docs/DESIGN-LAYOUT-W3.md, 3.1). Where B's units of `said`
         // (108..116) are u, not nothing, the withdrawal cuts leg k (100..108,
@@ -354,12 +372,19 @@ contract KpfBiState(int init_version) {
         // together a payment. Otherwise no entry is written, the fee goes into
         // the stater's margin and f stays. The position after has the stater's
         // time at t0, the max delay, a dispute period and one, made odd.
+        //
+        // A leg out (docs/DESIGN-LEG-OUT.md, 2). Its outputs are a part's
+        // whose piece is the whole leg lo, but for two things. It has no
+        // piece least, and the count of the position after is one less. Its
+        // units are B's in the leg, below nothing where A is long, so u is
+        // their size.
         int u = iAt(said, 108);
+        if (lo > 0 && u < 0) { u = 0 - u; }
+        require(u != 0 || lo == 0);
         int step = 0;
         if (kind == 3 && iAt(said, 16) == 0 && u != 0) { step = 1; }
         if (kind == 2 || step == 1) {
             require(said.length >= 228);
-            require(int(byte[8](said.slice(16, 24))) == 0);
             byte[] row = said.slice(said.length - 112, said.length);
             int am = iAt(mv, AMARGIN_AT) + iAt(row, 8);
             int bm = iAt(mv, BMARGIN_AT) - iAt(row, 8);
@@ -383,15 +408,15 @@ contract KpfBiState(int init_version) {
             int cb = iAt(mv, BKEEP_AT);
             int f = 0;
             if (u != 0) {
-                int kc = iAt(said, 100);
+                int kc = iAt(said, 100) * (1 - (lo + 5) / 6) + lo;
                 require(kc >= 1);
                 require(116 + 112 * kc <= said.length);
                 int sc = iAt(said, 91);
                 int x = iAt(said, 4 + 112 * kc);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(row, 16);
-                require(w * BPS >= n * iAt(form, G_AT) || step == 1);
-                require(w >= SETTLE_LEAST || step == 1);
+                require(w * BPS >= n * iAt(form, G_AT) || step + lo > 0);
+                require(w >= SETTLE_LEAST || step + lo > 0);
                 // Above 2^31 sompi, N and N - w are first divided by k, N
                 // down and N - w up (no more than N), so that a margin scaled
                 // is never below (N - w) / N of it, nor above it.
@@ -412,7 +437,7 @@ contract KpfBiState(int init_version) {
                 aft = mv.slice(0, wAt) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(wAt + 8, 183);
             }
             int fp = f + step * amount;
-            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + aft.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](fp as byte[8])).slice(0, 41 * ((fp + fp) / (fp + 1))));
+            require(outs == byte[](0x00) + byte[](blake2b(p33(blake2b(form.slice(0, 90) + byte[](0x20) + row.slice(80, 112))) + aft.slice(0, 67) + byte[]((am - f * (side - 1)) as byte[8]) + byte[](0x08) + byte[]((bm - f * (2 - side)) as byte[8]) + aft.slice(84, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + aft.slice(138, 157) + byte[]((iAt(aft, 157) - (lo + 5) / 6) as byte[8]) + aft.slice(165, 183))) + byte[]((held - amount - f) as byte[8]) + (byte[](0x01) + byte[](stater) + byte[](amount as byte[8])).slice(0, pl) + (byte[](0x01) + mv.slice(67 - 33 * side, 99 - 33 * side) + byte[](fp as byte[8])).slice(0, 41 * ((fp + fp) / (fp + 1))));
         } else {
             require(outs.slice(0, 1) == byte[](0x01));
         }

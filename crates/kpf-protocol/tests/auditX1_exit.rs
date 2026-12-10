@@ -943,12 +943,16 @@ fn the_legs_form_exit_in(w: &W) {
     let ff = coin(&w.f, 1_911);
     let script = w.script("KpfBiStateLegsBehind");
     assert!(eb::exit_behind(&w.lib, &pos, &note, &script, SIDE_B, &[line - 1, line - 1], T0, xk(&w.f), None, w.payer(&w.f, &ff)).is_err(), "a sompi below the high line: refused");
-    let (bx, st, _, _) = eb::exit_behind(&w.lib, &pos, &note, &script, SIDE_B, &[line, line], T0, xk(&w.f), None, w.payer(&w.f, &ff)).expect("a stranger's stop of B on the legs form");
-    let sx = ok(w, "a stranger's stop on the legs form", &bx);
-    assert_eq!(st.position, pos.s.hash(), "a stranger writes no time");
+    // (Build OUT, docs/DESIGN-LEG-OUT.md: on two legs with one side behind the stop takes its leg out, and no close goes
+    // through the ticket; two legs of one market take no leg out at the apply (one leg a row), so a stranger's execution
+    // waits for their net, and B's own close of the whole stands.)
+    assert!(eb::exit_behind(&w.lib, &pos, &note, &script, SIDE_B, &[line, line], T0, xk(&w.f), None, w.payer(&w.f, &ff)).is_err(), "no close of two legs through a ticket");
+    assert!(pos.s.legs_out_by(SIDE_B, &[line, line], T0, pos.value as i64, xk(&w.f), &note.s, None).is_err(), "nor a leg out the apply would not take");
+    let fb = coin(&w.b, 1_913);
+    let (bx, st, _, _) = eb::end_behind_at(&w.lib, &pos, &script, KIND_POSITION_CLOSE, SIDE_B, &[line, line], T0, w.payer(&w.b, &fb)).expect("B's own close on the legs form");
+    let sx = ok(w, "B's own close on the legs form", &bx);
     let live = nth(&sx, 0, st.clone(), LANDED);
     let fa = coin(&w.c, 1_912);
     let ab = tb::bilateral_apply(&w.lib, &live, &w.script("KpfStmtApply"), w.payer(&w.c, &fa)).expect("an apply");
-    let sa = ok(w, "the legs form's stop applied", &ab);
-    assert!(paid_to(&sa, &xk(&w.f)) >= st.bond + FEE, "the stater is paid its bond and the fee");
+    ok(w, "the legs form's close applied", &ab);
 }

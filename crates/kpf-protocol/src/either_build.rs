@@ -760,6 +760,26 @@ pub fn ticket_part_legs_behind(lib: &[u8; 32], position: &OLive<Either>, note: &
     Ok((state_behind_note(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, Some(note), p)?, st, tk, m))
 }
 
+/// A leg out of several legs behind a reserve (docs/DESIGN-LEG-OUT.md, 2): `KpfBiStateLegsBehind.state` of the side's
+/// own mark that takes leg `k` out whole at the prices `a` (one a leg) of `t0`, taking out `amount` (nothing, or a
+/// payment of the side in the position; nothing for a side behind), the model's `Either::legs_taken_out`. `shown` as
+/// `part_legs_behind`'s. Output 0 the statement, 1 the copy.
+#[allow(clippy::too_many_arguments)]
+pub fn leg_out_behind(lib: &[u8; 32], position: &OLive<Either>, script: &LibScript, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.legs_taken_out(side, amount, k, a, t0, position.value as i64, shown.map(|r| &r.s))?;
+    Ok((state_behind_shown(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, p)?, st, tk, m))
+}
+
+/// A ticket's leg out on a position of several legs behind a reserve (docs/DESIGN-LEG-OUT.md, 2.3): the mark of `side`
+/// at the prices `a` of `t0` by `stater` (any key) through the side's exit note `note` where a level that keeps nothing
+/// fires or its time has come (the model's `Either::legs_out_by`), the note's leg k out whole, the note's fee its amount
+/// (out of the side's margin, or of its reserve at the apply where it is behind); the note written again.
+#[allow(clippy::too_many_arguments)]
+pub fn ticket_out_legs_behind(lib: &[u8; 32], position: &OLive<Either>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], shown: Option<&OLive<Reserve>>, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, Marked)> {
+    let (st, tk, m) = position.s.legs_out_by(side, a, t0, position.value as i64, stater, &note.s, shown.map(|r| &r.s))?;
+    Ok((state_behind_note(lib, position, script, &st, &tk.said(), m.behind, m.gain.max(0), shown, Some(note), p)?, st, tk, m))
+}
+
 /// `KpfBiApplyWithdrawLegsBehind.apply`: the mark `obj` (its trace `tk`) that stood on `on` (the position of several
 /// legs as it binds it), with the reserve behind its side behind (input 2): applied, or the position given back where
 /// the reserve does not pay (`either_legs::mark_applied_legs`). Output 0 the position, 1 the copy, 2 the reserve; the

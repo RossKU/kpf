@@ -1708,7 +1708,7 @@ impl Either {
     pub fn state_refusal_with(&self, kind: i64, t0: i64, tk: &PosWithdraw, outs: &Outs, ns: i64, asked: i64, stater_key: &[u8; 32], held: i64, shown: Option<&Reserve>, exit: Option<&crate::exit::ExitNote>) -> Option<&'static str> {
         if let Some(n) = exit {
             if kind != KIND_POSITION_CLOSE && kind != KIND_POSITION_WITHDRAW {
-                return Some("an exit note is spent by a close or a part of its side alone");
+                return Some("an exit note is spent by a close, a part or a leg out of its side alone");
             }
             let side = tk.side;
             // (Leg k, the one shown, is the one whose identity the note binds: docs/DESIGN-LAYOUT-W3.md 4.2.)
@@ -1722,16 +1722,36 @@ impl Either {
             if row.g != self.x.chain_before(k) {
                 return Some("row k's chain is not opened by the chain before leg k and leg k");
             }
+            // (A leg out, docs/DESIGN-LEG-OUT.md 2.3: a level that keeps nothing, and the time, take the ticket's leg out of a
+            // position of several legs where a leg out is built (`KpfBiStateLegsBehind`: one side behind, two to four legs);
+            // where none is (both sides behind, five or six legs) and on one leg, they close the whole.)
             let kp = if kind == KIND_POSITION_WITHDRAW {
-                if tk.cut_k() != n.k || tk.amount != n.fee {
-                    return Some("a ticket's part cuts the ticket's leg, its amount the ticket's fee");
+                if tk.amount != n.fee {
+                    return Some("a ticket's part or leg out has the ticket's fee for its amount");
                 }
-                self.x.legs[k - 1].size - tk.cut()
+                if tk.skip != 0 {
+                    if tk.skip != n.k || self.x.legs.len() < 2 {
+                        return Some("a ticket's leg out takes the ticket's leg out, of a position of several legs");
+                    }
+                    0
+                } else {
+                    if tk.cut_k() != n.k {
+                        return Some("a ticket's part cuts the ticket's leg, its amount the ticket's fee");
+                    }
+                    let kp = self.x.legs[k - 1].size - tk.cut();
+                    if kp <= 0 {
+                        return Some("a ticket's part leaves its leg units: all of them is the leg out");
+                    }
+                    kp
+                }
             } else {
+                if self.legs_out_built() {
+                    return Some("a ticket closes the whole only where no leg out is built (one leg, both sides behind, or five or six legs): here a level that keeps nothing, and the time, take the ticket's leg out (docs/DESIGN-LEG-OUT.md, 2.3)");
+                }
                 0
             };
-            if (kind == KIND_POSITION_WITHDRAW && kp <= 0) || !n.fires(row.a, t0, self.x.t.g_bps, kind, kp) {
-                return Some("the exit note's trigger does not hold: row k's price is not past a level by half the tolerance with that level's keep, and its time has not come for a close");
+            if !n.fires(row.a, t0, self.x.t.g_bps, kind, kp) {
+                return Some("the exit note's trigger does not hold: row k's price is not past a level by half the tolerance with that level's keep, and its time has not come for a level that keeps nothing");
             }
             if kind == KIND_POSITION_WITHDRAW {
                 if self.x.time_of(side).is_some_and(|tm| t0 < tm) {

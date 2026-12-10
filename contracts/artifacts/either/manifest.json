@@ -38,10 +38,10 @@
     },
     "KpfBiAnswerWithdrawBehind": {
       "artifact": "KpfBiAnswerWithdrawBehind.json",
-      "artifact_sha256": "09b78a8ad17b4dad37dc65c1ae3d109201ff2d05c7b0fc5df6501d349faa4feb",
-      "script_len": 4322,
+      "artifact_sha256": "873bb80cae1087fd2eb78247cd760af1a6abbfa36ced4c42e7a0d0922404ad69",
+      "script_len": 4512,
       "source": "contracts/KpfBiAnswerWithdrawBehind.sil",
-      "source_sha256": "9e2666e72290cdf155d7878f3415ca11103ad0374054696a27b6f1f4e19191c5"
+      "source_sha256": "952872e0578effd8c65d3e32fd89f0c9112880ace29b7fefc5c100f4aa1b2da5"
     },
     "KpfBiApplyWithdrawBehind": {
       "artifact": "KpfBiApplyWithdrawBehind.json",
@@ -52,10 +52,10 @@
     },
     "KpfBiApplyWithdrawLegsBehind": {
       "artifact": "KpfBiApplyWithdrawLegsBehind.json",
-      "artifact_sha256": "e19807c4a7e52c6f9bfce101d2a29be7e1c015984728eb6b199a133a7d03482e",
-      "script_len": 13694,
+      "artifact_sha256": "670a9512da528f9c71d365f2cb0114792f445b24429c3995dbecc1722f05285b",
+      "script_len": 14048,
       "source": "contracts/KpfBiApplyWithdrawLegsBehind.sil",
-      "source_sha256": "7cbd7f2314544ba52ac4c1f9f9a4bfb30871658154b592b5e8ca21b1ec72f02d"
+      "source_sha256": "77af7938cb7acfd21790bb985ae2050591523737f2829042a49d96e324928d84"
     },
     "KpfBiCloseBothBehind": {
       "artifact": "KpfBiCloseBothBehind.json",
@@ -122,10 +122,10 @@
     },
     "KpfBiStateLegsBehind": {
       "artifact": "KpfBiStateLegsBehind.json",
-      "artifact_sha256": "47a8e105e3fba0df61c6605b0cbfead3fc113380dc0b80bda07ee9770b87a0f0",
-      "script_len": 4577,
+      "artifact_sha256": "66d14c3b90d13f212599de7e14d9ef67cc85847e139290e431c049c1c607121d",
+      "script_len": 4767,
       "source": "contracts/KpfBiStateLegsBehind.sil",
-      "source_sha256": "af3aa494277e4c0274b2d73f15464e551276467ef03b5f2b42755ad048344b65"
+      "source_sha256": "bf489b29c6c99c7194925db4906fc5231718fdc3d0b117d9a92037e9525cf5d9"
     },
     "KpfOfferTakeBehind": {
       "artifact": "KpfOfferTakeBehind.json",

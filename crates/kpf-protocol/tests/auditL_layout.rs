@@ -411,9 +411,11 @@ fn forged_close(x: &Bilateral, side: i64, a: &[i64], t0: i64, held: i64, by: [u8
 }
 
 /// A ticket on leg 2 of a position of two markets fires on row 2's price and not on row 1's. A long 10 of market 1 and 5
-/// of market 2, 30 KAS each; A's stop of the whole at 9.60 on leg 2: at row 1 past the line and row 2 at 10 the model
-/// refuses the close and `KpfBiState` refuses it stated anyway; at row 2 past it, a stranger's close is taken. The same
-/// close shown leg 1 for leg 2 (its chain does not open row 2's), or through a ticket whose identity is leg 1's: refused.
+/// of market 2, 30 KAS each; A's stop at 9.60 on leg 2, keeping nothing: at row 1 past the line and row 2 at 10 the
+/// model refuses leg 2's leg out and `KpfBiState` refuses it stated anyway; at row 2 past it, a stranger's leg out of leg 2
+/// is taken (build OUT, docs/DESIGN-LEG-OUT.md: on two legs the stop is of its leg, and no close goes through the
+/// ticket). The same shown leg 1 for leg 2 (its chain does not open row 2's), or through a ticket whose identity is leg
+/// 1's: refused.
 #[test]
 fn a_ticket_on_leg_2_fires_on_row_2() {
     let w = world();
@@ -424,16 +426,22 @@ fn a_ticket_on_leg_2_fires_on_row_2() {
     let x = &pos.s;
     let nt = note(&w, x, SIDE_A, 2, STOP, 0, 0, 0, 4_001);
     let script = w.script("KpfBiState");
-    // Row 1 past the line, row 2 at 10: no trigger.
-    assert!(x.exit_by(SIDE_A, &[STOP_LINE, P10], T0, held, xk(&w.f), &nt.s).is_err(), "row 1's price fires nothing");
-    let (st, tk) = forged_close(x, SIDE_A, &[STOP_LINE, P10], T0, held, xk(&w.f));
+    // Row 1 past the line, row 2 at 10: no trigger. (Build OUT, docs/DESIGN-LEG-OUT.md: on two legs the stop that keeps
+    // nothing takes leg 2 out; a close through the ticket is refused there whatever the prices.)
+    assert!(x.out_by(SIDE_A, &[STOP_LINE, P10], T0, held, xk(&w.f), &nt.s).is_err(), "row 1's price fires nothing");
+    let rows = x.trace_without_at(&[STOP_LINE, P10], 2, T0);
+    let tk = PosWithdraw::of_leg_out(SIDE_A, FEE, rows, 2, &x.legs[1]);
+    let outs = Outs::read(&take_outs_of(x, SIDE_A, T0, &tk.said(), &xk(&w.f), held).expect("outputs")).expect("entries");
+    let st = Statement { position: x.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0: T0, arg: tk.arg(), outs, bond: x.bond_of(SIDE_A), stater_key: xk(&w.f), held };
     let f = coin(&w.f, 4_002);
     let b = tb::bilateral_state_exit(&w.lib, &pos, &nt, &script, &st, &tk.said(), w.payer(&w.f, &f)).expect("built");
-    assert_eq!(refused(&w, &b), vec![1], "KpfBiState refuses a close at row 1's price past the level");
-    // Row 2 past the line: taken.
+    assert_eq!(refused(&w, &b), vec![1], "KpfBiState refuses a leg out at row 1's price past the level");
+    assert!(x.exit_by(SIDE_A, &[P10, STOP_LINE], T0, held, xk(&w.f), &nt.s).is_err(), "no close through a ticket of two legs");
+    // Row 2 past the line: taken, leg 2 out.
     let f = coin(&w.f, 4_003);
-    let (b, st2, tk2, _) = tb::bilateral_exit(&w.lib, &pos, &nt, &script, SIDE_A, &[P10, STOP_LINE], T0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's close at row 2's price");
-    ok(&w, "a stranger's close of the whole fired by row 2", &b);
+    let (b, st2, tk2) = tb::bilateral_ticket_out(&w.lib, &pos, &nt, &script, SIDE_A, &[P10, STOP_LINE], T0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's leg out at row 2's price");
+    ok(&w, "a stranger's leg out of leg 2 fired by row 2", &b);
+    assert_eq!(tk2.leg_out(), 2);
     assert_eq!(st2.position, x.hash(), "a stranger writes no time");
     // The same, shown leg 1 and the chain before it for leg 2: xn is KpfBiState's twelfth argument (after the three of
     // every object script's head).
@@ -629,8 +637,8 @@ fn the_tickets_h_binds_each_field() {
 /// the side's birth and time from the input whose time is later) leaves it firing. A's ticket on X (legs: market 1 long,
 /// market 3 long), stop of the whole at 9.60 on leg 1; Y has the same terms, A's time and birth and the legs market 2
 /// long, market 1 long, market 3 long (X's leg 1 now at place 2). On Y the model places the ticket at leg 2; a stranger's
-/// close at row 2's price past the line is taken, closing every leg (a stop covers the legs merged in); at row 1 past
-/// the line (market 2's) it is not. A part through the keep of a ticket on X's leg 1 cuts Y's leg 2.
+/// leg out at row 2's price past the line is taken, taking that leg out alone (build OUT, docs/DESIGN-LEG-OUT.md: a stop
+/// is of its own market's leg); at row 1 past the line (market 2's) it is not. A part through the keep of a ticket on X's leg 1 cuts Y's leg 2.
 #[test]
 fn a_ticket_follows_its_leg_to_another_place() {
     let w = world();
@@ -643,11 +651,11 @@ fn a_ticket_follows_its_leg_to_another_place() {
     let on = OLive { s: nt.s.on_183(&y.s).unwrap(), ..nt.clone() };
     let held = y.value as i64;
     let script = w.script("KpfBiState");
-    assert!(y.s.exit_by(SIDE_A, &[STOP_LINE, P10, P10], T0, held, xk(&w.f), &on.s).is_err(), "row 1's price (market 2's) fires nothing");
+    assert!(y.s.out_by(SIDE_A, &[STOP_LINE, P10, P10], T0, held, xk(&w.f), &on.s).is_err(), "row 1's price (market 2's) fires nothing");
     let f = coin(&w.f, 9_330);
-    let (b, st, tk, _) = tb::bilateral_exit(&w.lib, &y, &on, &script, SIDE_A, &[P10, STOP_LINE, P10], T0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's close at row 2's price");
-    ok(&w, "a stranger's close of Y through X's ticket, fired at its leg's new place", &b);
-    assert_eq!((st.position, tk.skip), (y.s.hash(), 0), "no time written; every leg closes");
+    let (b, st, tk) = tb::bilateral_ticket_out(&w.lib, &y, &on, &script, SIDE_A, &[P10, STOP_LINE, P10], T0, xk(&w.f), w.payer(&w.f, &f)).expect("a stranger's leg out at row 2's price");
+    ok(&w, "a stranger's leg out of Y through X's ticket, fired at its leg's new place", &b);
+    assert_eq!((st.position, tk.leg_out()), (y.s.hash(), 2), "no time written; the ticket's leg alone leaves");
     // The same note shown with k = 1 on Y (market 2's leg): refused, the leg not the one it binds.
     let k1 = OLive { s: ExitNote { k: 1, ..on.s }, ..on.clone() };
     let mut xn1 = k1.s.xn().to_vec();
@@ -670,7 +678,7 @@ fn a_ticket_follows_its_leg_to_another_place() {
 #[test]
 fn sizes_and_stacks_l() {
     let size = |n: &str| code_of(n).map(|c| c.len()).unwrap_or(0);
-    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [3_858, 3_858, 2_871, 3_337]);
+    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [4_049, 3_948, 2_871, 3_337], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948");
     let w = world();
     let pos = pos_legs(&w, &[(10 * SC, LONG, P10, w.market.id()), (5 * SC, SHORT, P10, w.market.id())], 30 * KAS, 30 * KAS, false, 9_000);
     let prices = [P10 + 10_000_000, P10 - 10_000_000];
@@ -697,6 +705,7 @@ fn sizes_and_stacks_l() {
         assert!(**d < 230, "{name}: beyond the project's budget");
     }
     let got: Vec<(&str, usize)> = names.iter().map(|(n, d)| (n.as_str(), **d)).collect();
-    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 125), ("KpfBiState", 131), ("KpfOfferPlaceBilateral", 60), ("KpfStmtAnswerRow", 111), ("KpfStmtDisputePoint", 79)], "the deepest stacks of these paths, pinned");
+    // (Build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 131 to 138.)
+    assert_eq!(got, vec![("KpfBiAnswerWithdraw", 125), ("KpfBiState", 138), ("KpfOfferPlaceBilateral", 60), ("KpfStmtAnswerRow", 111), ("KpfStmtDisputePoint", 79)], "the deepest stacks of these paths, pinned");
     let _ = (SIDE_B, MARGIN_MAX);
 }

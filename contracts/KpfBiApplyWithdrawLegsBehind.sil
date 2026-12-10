@@ -5,8 +5,8 @@ pragma silverscript ^0.1.0;
 // in the position, with that reserve in one transaction, or gives the
 // position back. It is KpfBiApplyWithdrawBehind of such a position. Each leg
 // is held to its own row of the reserve, its market's. The move, the piece of
-// a part, the ticket's fee and the test of the rows are in docs/spec/forms.md,
-// "A mark of several legs behind a reserve".
+// a part or of a leg out, the ticket's fee and the test of the rows are in
+// docs/spec/forms.md, "A mark of several legs behind a reserve".
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, legs, mask, moving, kind, t0, said, outs,
@@ -25,7 +25,8 @@ pragma silverscript ^0.1.0;
 // State: a statement of kind 2 or 3 (KpfBiStateLegsBehind) whose first
 // output is flag 3. Reads: a reserve of a bilateral registry.
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-LAYOUT-W3.md, 3.3, 3.4 and "As built, build LEGS".
+// Design: docs/DESIGN-LAYOUT-W3.md, 3.3, 3.4 and "As built, build LEGS", and
+// docs/DESIGN-LEG-OUT.md, 4.2 (a leg out).
 contract KpfBiApplyWithdrawLegsBehind(int init_version) {
     int version = init_version;
 
@@ -148,6 +149,18 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         require(version == 1);
         require(int(ageb) >= 0);
 
+        // The leg cut. A leg out names its leg k at 16..24, and its cut is
+        // marked -1, all of the leg's units. Otherwise the leg k is at
+        // 100..108 and the cut at 108..116, nothing or more. They are read
+        // first, where the stack is shallow.
+        int kc = iAt(said, 16);
+        int cut = 0 - 1;
+        if (kc == 0) {
+            kc = iAt(said, 100);
+            cut = iAt(said, 108);
+            require(cut >= 0);
+        }
+
         // Two objects. The first place of `who` names the statement and the
         // second the reserve. The third repeats the second.
         int j = int(byte[8](who.slice(0, 8)));
@@ -213,21 +226,19 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         require(OpCovOutputCount(id) == 2);
 
         // Each leg is taken in its own row of the reserve (a digit of `seen` a
-        // row). It has its move, its fee to t0, its piece where it is the cut
-        // one (said's k at 100..108 and u at 108..116) and its row. The test
-        // takes its part of the row. The floors are out at its entry rounded
-        // down and in at its price rounded up. The second chain is folded. `we`
-        // and `wp` are its notional at its entry and at its row's price,
-        // rounded down (the row answer's arithmetic). `gp` is the reserve's
-        // side's gain by the prices, which moves its held and its basis alike.
-        // `gq` is its whole gain, the fees to t0 with it, which moves its held
-        // alone. `ga` is A's whole gain. `wet` is the legs' notional at their
-        // entries, and `bd` their fees' bound, thirty days of each fee.
+        // row). It has its move, its fee to t0, its piece where it is leg k
+        // and its row. The test takes its part of the row. The floors are out
+        // at its entry rounded down and in at its price rounded up. The second
+        // chain is folded. `we` and `wp` are its notional at its entry and at
+        // its row's price, rounded down (the row answer's arithmetic). `gp` is
+        // the reserve's side's gain by the prices, which moves its held and its
+        // basis alike. `gq` is its whole gain, the fees to t0 with it, which
+        // moves its held alone. `ga` is A's whole gain. `wet` is the legs'
+        // notional at their entries, and `bd` their fees' bound, thirty days
+        // of each fee.
         int fb = iAt(rt, 10);
         if (fb < 500) { fb = 500; }
         int fl = iAt(gb, 19);
-        int kc = iAt(said, 100);
-        int cut = iAt(said, 108);
         int gp = 0;
         int gq = 0;
         int bd = 0;
@@ -295,13 +306,15 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
                         tail = l1.slice(111, 120) + i9(from + TICK * ticks);
                     }
                     ga = ga + g1 + gf;
+                    // The piece of leg k. A part cuts below its size. A leg
+                    // out takes the size, and its chain passes the leg by.
                     int u = 0;
                     if (i + 1 == kc) {
-                        u = cut;
+                        u = cut + (size + 1) * (1 / (cut + 2));
                         require(u > 0);
-                        require(u < size);
+                        require(u < size + 1 / (cut + 2));
                     }
-                    h2 = blake2b(byte[](h2) + l1.slice(0, 85) + byte[]((size - u) as byte[8]) + l1.slice(93, 103) + said.slice(116 + 112 * i, 124 + 112 * i) + tail);
+                    h2 = byte[32]((byte[](blake2b(byte[](h2) + l1.slice(0, 85) + byte[]((size - u) as byte[8]) + l1.slice(93, 103) + said.slice(116 + 112 * i, 124 + 112 * i) + tail)) + byte[](h2)).slice(32 * (u / size), 32 * (u / size) + 32));
                     if (q == 2) {
                         gp = gp - g1;
                         gq = gq - g1 - gf;
@@ -365,7 +378,12 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
                     }
                     int ent = iAt(row, 97) + wp - we - wu;
                     if (ent < 0) { ent = 0; }
-                    rw2 = rw2.slice(0, 105 * ri) + row.slice(0, 78) + i9(iAt(row, 79) - du) + i9(iAt(row, 88) - u) + i9(ent) + rw2.slice(105 * ri + 105, 420);
+                    // A row left with no unit is the empty row, as a payer
+                    // leaves it.
+                    {
+                        int e8 = 78 / (iAt(row, 88) - u + 1);
+                        rw2 = rw2.slice(0, 105 * ri) + (row.slice(0, 78) + byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9).slice(e8, e8 + 78) + i9(iAt(row, 79) - du) + i9(iAt(row, 88) - u) + i9(ent) + rw2.slice(105 * ri + 105, 420);
+                    }
                 }
             }
         }

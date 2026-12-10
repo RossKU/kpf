@@ -12,13 +12,18 @@
 //! the side at its floor on what stays after the fee, written as a part of that side (`KpfBiStateLegsBehind`), answered
 //! by `KpfBiAnswerWithdrawBehind`, applied by `KpfBiApplyWithdrawLegsBehind`. The whole is refused where a step restores
 //! and the apply takes it (`legs_whole_refused`, `KpfBiAnswerCloseLegsBehind`).
+//!
+//! A leg out (build OUT, docs/DESIGN-LEG-OUT.md): a mark (kind 2) that names leg k at said's 16..24 and takes it out
+//! whole, a part whose piece is all of the leg's units, with no piece least; the position after has one leg less, and of
+//! one leg its fixed part is without the mark of several legs (it goes on under `KpfBiStateBehind`). By the side's own
+//! key, or by anyone through the side's ticket where a level that keeps nothing fires or its time has come.
 
 use crate::bilateral::{deepest_step_at, is_step, least_of, part_paid, rate_down, rate_up, step_fee, step_time, worth, HoldingFee, MARK, PAY_MIN};
 use crate::committee::blake2b;
 use crate::cross::{XLeg, SIDE_A, SIDE_B};
 use crate::either::{floor_bps, mark_given_back_by, mark_move, net_part, units_as, Either, EitherEnd, MarkApplied, Marked, FEE_HELD_DAYS, LEGS_TAG, SETTLE_LEAST, STEP_FEE_MIN_BEHIND};
 use crate::error::{Error, Result};
-use crate::reserve::{Reserve, RowHead, RESERVE_ROWS};
+use crate::reserve::{Reserve, ReserveRow, RowHead, RESERVE_ROWS};
 use crate::state::{BPS, LONG, SHORT};
 use crate::thin::{Outs, PosWithdraw, Row, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
 
@@ -88,9 +93,30 @@ impl Either {
         }
         let Some(l) = (k >= 1).then(|| self.x.legs.get(k as usize - 1)).flatten() else { return Some("a part cuts leg k, one of the position's legs (said's 100..108, 1 to n)") };
         if u <= 0 || u >= l.size {
-            return Some("a part cuts 1 to n - 1 units of the leg's n: all of them is a close");
+            return Some("a part cuts 1 to n - 1 units of the leg's n: all of them is the leg out");
         }
         None
+    }
+
+    /// Why leg `k` is no leg out of this position of several legs (`None`: it is one; docs/DESIGN-LEG-OUT.md, 4.2): the
+    /// position is one a mark of several legs takes (`legs_mark_why`), and leg k one of its legs.
+    pub fn legs_out_refusal(&self, k: i64) -> Option<&'static str> {
+        if let Some(why) = self.legs_mark_why() {
+            return Some(why);
+        }
+        if k < 1 || k as usize > self.x.legs.len() {
+            return Some("a leg out names its leg k, one of the position's legs (said's 16..24, 1 to n)");
+        }
+        None
+    }
+
+    /// Whether `KpfBiStateLegsBehind` takes a leg out of this position, and so refuses a close through a ticket
+    /// (docs/DESIGN-LEG-OUT.md, 2.3): several legs, four at the most as its count says, one side behind. Where it does not
+    /// (one leg, both sides behind, five or six legs), a ticket's level that keeps nothing and its time close the whole.
+    /// (Two legs of one market of opposite directions take a leg out at the script, and no apply: it waits for their
+    /// net, as a mark does.)
+    pub fn legs_out_built(&self) -> bool {
+        self.x.legs.len() >= 2 && self.x.count % MARK <= MARK_LEGS_MAX as i64 && !self.mark_both()
     }
 
     /// What a mark of several legs writes (`KpfBiStateLegsBehind` of kind 2; `KpfBiAnswerWithdrawBehind`), of the trace
@@ -113,11 +139,14 @@ impl Either {
     /// never applied.
     fn legs_mark_next_scripted(&self, tk: &PosWithdraw, held: i64, t0: i64) -> Option<Marked> {
         let n = self.x.legs.len();
-        let (side, amount, u, k) = (tk.side, tk.amount, tk.cut(), tk.cut_k());
-        if !(2..=MARK_LEGS_MAX).contains(&n) || self.x.count % MARK != n as i64 || tk.rows.len() != n {
+        // (A leg out, docs/DESIGN-LEG-OUT.md 2: the piece is leg k whole, said at 16..24.)
+        let out = tk.skip > 0;
+        let (side, amount) = (tk.side, tk.amount);
+        let (k, u, sc) = tk.piece();
+        if !(2..=MARK_LEGS_MAX).contains(&n) || self.x.count % MARK != n as i64 || tk.rows.len() != n || tk.skip < 0 || (out && u == 0) {
             return None;
         }
-        if u != 0 && (k < 1 || k > n as i64 || u <= 0 || u >= self.x.legs[k as usize - 1].size) {
+        if u != 0 && (k < 1 || k > n as i64 || u <= 0 || u > self.x.legs[k as usize - 1].size || (u == self.x.legs[k as usize - 1].size && !out)) {
             return None;
         }
         let (p, q) = self.mark_sides()?;
@@ -147,8 +176,19 @@ impl Either {
         let mut paid = 0;
         if u != 0 {
             let kk = k as usize - 1;
-            let w = worth(u, tk.rows[kk].a, tk.cut_scale());
+            let w = worth(u, tk.rows[kk].a, sc);
             next.x.legs[kk].size -= u;
+            if out {
+                // (The leg leaves with its fee: the count one less, its fee's flag kept.)
+                next.x.legs.remove(kk);
+                if !next.x.fees.is_empty() {
+                    next.x.fees.remove(kk);
+                    if next.x.fees.iter().all(|f| f.is_none()) {
+                        next.x.fees.clear();
+                    }
+                }
+                next.x.count -= 1;
+            }
             (next.x.a_counter_margin, next.x.b_counter_margin) = self.x.cut_asks(last.wa, w);
             if side != p {
                 paid = part_paid(mp, last.wa, w);
@@ -167,7 +207,9 @@ impl Either {
     /// the position `m` writes, its fixed part its terms, the last row's second chain `h` and the mark of several legs;
     /// of a part of the side behind, its payment to the side in the position after it (review IR19-2).
     pub fn legs_mark_outs(&self, m: &Marked, h: &[u8; 32]) -> Outs {
-        let fixed = blake2b(&[self.x.terms(), p33(h), i9(LEGS_TAG)].concat());
+        // (Of one leg after a leg out, the fixed part of a position of one leg: docs/DESIGN-LEG-OUT.md, 3.)
+        let tag = if m.next.x.legs.len() >= 2 { i9(LEGS_TAG) } else { vec![] };
+        let fixed = blake2b(&[self.x.terms(), p33(h), tag].concat());
         let to = blake2b(&[p33(&fixed), m.next.moving()].concat());
         let pay = (m.paid != 0).then(|| (self.x.key_of(3 - m.behind).unwrap_or([0; 32]), m.paid));
         Outs::mark_paying(to, m.value, pay)
@@ -213,8 +255,8 @@ impl Either {
         if n > MARK_LEGS_MAX || self.x.count % MARK != n as i64 {
             return Some("a mark behind a reserve is of four legs at the most, as many as the position's count says");
         }
-        if tk.rows.len() != n || tk.skip != 0 || (tk.leave.is_some() && tk.cut() == 0) {
-            return Some("a mark of several legs shows a row a leg and names no leg");
+        if tk.rows.len() != n || tk.skip < 0 || tk.skip > n as i64 || (tk.skip == 0 && tk.leave.is_some() && tk.cut() == 0) || (tk.skip > 0 && tk.out_units() == 0) {
+            return Some("a mark of several legs shows a row a leg, and names a leg only to take it out, its units said (docs/DESIGN-LEG-OUT.md, 3)");
         }
         if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || asked < 0 {
             return Some("the side behind is the one whose reserve a mark moves, asking nothing or more");
@@ -257,12 +299,16 @@ impl Either {
     pub(crate) fn legs_mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         let n = self.x.legs.len();
         let side = tk.side;
-        if tk.rows.len() != n || self.x.count % MARK != n as i64 || tk.skip != 0 || (side != SIDE_A && side != SIDE_B) {
+        if tk.rows.len() != n || self.x.count % MARK != n as i64 || tk.skip < 0 || tk.skip > n as i64 || (side != SIDE_A && side != SIDE_B) {
             return false;
         }
         let Some((p, q)) = self.mark_sides() else { return false };
         let last = tk.rows[n - 1];
-        let u = tk.cut();
+        // (A leg out, docs/DESIGN-LEG-OUT.md 2: the piece is leg k whole, of two rows or more, its units said.)
+        let (k, u, sc) = tk.piece();
+        if tk.skip > 0 && (n < 2 || u == 0) {
+            return false;
+        }
         let ticket = self.x.key_of(side) != Some(*stater_key);
         if last.g != self.x.legs_root() || last.wa < 0 || last.wb < 0 || held < self.pot() || (ticket && u == 0) {
             return false;
@@ -274,7 +320,6 @@ impl Either {
         if mp < 0 || (tk.amount != 0 && tk.amount < PAY_MIN) || (side == q && tk.amount != 0 && !ticket) {
             return false;
         }
-        let k = tk.cut_k();
         if u != 0 && (k < 1 || k > n as i64) {
             return false;
         }
@@ -282,7 +327,7 @@ impl Either {
         if tk.amount == 0 && u == 0 && mine < rate_up(last.wa.max(last.wb), t.g_bps).max(SETTLE_LEAST) {
             return false;
         }
-        let w = if u != 0 { worth(u, tk.rows[k as usize - 1].a, tk.cut_scale()) } else { 0 };
+        let w = if u != 0 { worth(u, tk.rows[k as usize - 1].a, sc) } else { 0 };
         if side == p {
             // (Review IR16-1: a stater in the position below its own line on the whole is the other side's to
             // liquidate: its mark, a part above all, is wrong.)
@@ -357,6 +402,84 @@ impl Either {
         }
         let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond, stater_key, held };
         Ok((st, tk, m))
+    }
+
+    /// A leg out of several legs behind a reserve (docs/DESIGN-LEG-OUT.md, 2): the mark by `side`'s own key that takes leg
+    /// `k` out whole at the prices `a` (one a leg) of `t0`, taking out `amount` (nothing, or for the side in the
+    /// position up to what is above its floor on what stays: `legs_mark_max_out`; nothing for a side behind), the
+    /// position holding `held`; `shown` the reserve behind where the gain it is asked is beyond what the position holds.
+    /// The reserve behind takes the leg out at the apply. Refused where `KpfBiStateLegsBehind`, the end or the apply's
+    /// rule of one leg a row refuses it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn legs_taken_out(&self, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, held: i64, shown: Option<&Reserve>) -> Result<(Statement, PosWithdraw, Marked)> {
+        let stater_key = self.x.key_of(side).ok_or_else(|| Error::Invalid("a leg out is of side a (1) or b (2)".into()))?;
+        self.legs_out_through(side, amount, k, a, t0, held, shown, stater_key, None)
+    }
+
+    /// A ticket's leg out on a position of several legs behind a reserve (docs/DESIGN-LEG-OUT.md, 2.3): the mark of `side`
+    /// through its exit note `n` that takes the note's leg k out whole, where row k's price is past a level that keeps
+    /// nothing or the note's time has come, at the prices `a` of `t0`, stated by `stater_key` (any key), its amount the
+    /// note's fee: out of the side's margin where it is in the position, out of its reserve at the apply where it is
+    /// behind.
+    #[allow(clippy::too_many_arguments)]
+    pub fn legs_out_by(&self, side: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], n: &crate::exit::ExitNote, shown: Option<&Reserve>) -> Result<(Statement, PosWithdraw, Marked)> {
+        let k = n.k;
+        let pk = *a.get((k as usize).wrapping_sub(1)).ok_or_else(|| Error::Invalid("the ticket names no leg of this position".into()))?;
+        if !n.out_fires(pk, t0, self.x.t.g_bps) {
+            return no("neither a level of the ticket that keeps nothing fires at row k's price, nor has its time come");
+        }
+        self.legs_out_through(side, n.fee, k, a, t0, held, shown, stater_key, Some(n))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn legs_out_through(&self, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, held: i64, shown: Option<&Reserve>, stater_key: [u8; 32], note: Option<&crate::exit::ExitNote>) -> Result<(Statement, PosWithdraw, Marked)> {
+        self.check()?;
+        if let Some(why) = self.legs_out_refusal(k) {
+            return no(why);
+        }
+        if a.len() != self.x.legs.len() {
+            return no("a leg out of several legs states one price a leg");
+        }
+        let rows = self.x.trace_without_at(a, k, t0);
+        let tk = PosWithdraw::of_leg_out(side, amount, rows, k, &self.x.legs[k as usize - 1]);
+        let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &stater_key);
+        let m = b.legs_mark_next_tk(&tk, held, t0).ok_or_else(|| Error::Invalid("no margin of a side in the position falls below nothing".into()))?;
+        let last = tk.rows[tk.rows.len() - 1];
+        let outs = b.legs_mark_outs(&m, &last.h);
+        let asked = m.gain.max(0);
+        if let Some(why) = self.state_refusal_with(KIND_POSITION_WITHDRAW, t0, &tk, &outs, m.behind, asked, &stater_key, held, shown, note) {
+            return no(format!("KpfBiStateLegsBehind refuses it: {why}"));
+        }
+        if !b.mark_end_right(&tk, &stater_key, &outs, held) {
+            return no("its end is wrong (KpfBiAnswerWithdrawBehind): a stater in the position is not below its own line and keeps its floor on what stays, and a side behind leaves the side in the position at its line (docs/DESIGN-LEG-OUT.md, 13, question 5: the leg out waits while it is below it)");
+        }
+        let rh = shown.filter(|r| r.sid == self.sid_of(m.behind)).map(|r| r.held);
+        let bond = self.bond_of_end_shown(KIND_POSITION_WITHDRAW, side, m.behind, asked, &stater_key, rh);
+        if bond == i64::MAX {
+            return no("its bond is beyond what is counted");
+        }
+        let st = Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond, stater_key, held };
+        Ok((st, tk, m))
+    }
+
+    /// The most `side` takes out by its own leg out of leg `k` at the prices `a` of `t0`: what it is due after its gain
+    /// less its floor on what stays (`legs_mark_floor` of a piece of the whole leg); nothing for a side behind, or where
+    /// it stands below its own line (review IR16-1), or where it is no leg out of this position.
+    pub fn legs_mark_max_out(&self, side: i64, a: &[i64], t0: i64, k: i64) -> i64 {
+        let Some((p, _)) = self.mark_sides() else { return 0 };
+        if side != p || a.len() != self.x.legs.len() || self.legs_out_refusal(k).is_some() {
+            return 0;
+        }
+        let rows = self.x.trace_without_at(a, k, t0);
+        let Some(last) = rows.last() else { return 0 };
+        let gp = if p == SIDE_A { last.gain } else { -last.gain };
+        let due = self.margin_of(p) + gp;
+        if due < self.mark_line(p, last) {
+            return 0;
+        }
+        let l = &self.x.legs[k as usize - 1];
+        let w = worth(l.size, a[k as usize - 1], l.scale);
+        (due - self.legs_mark_floor(p, last, w).min(due)).max(0)
     }
 
     /// Review IR5-3 of a mark of several legs: the side behind, whose reserve a mark by `side` (in the position) at the
@@ -673,6 +796,14 @@ pub fn rows_packed(at: &[usize]) -> i64 {
 /// `LegsRefused::Apply` where the script fails, `LegsRefused::Back` where it gives the position back.
 #[allow(clippy::too_many_arguments)]
 pub fn mark_test_legs(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], t0: i64, at: &[usize], prices: &[i64], ga_said: i64, h_said: &[u8; 32], k: i64, u: i64, fa: i64) -> std::result::Result<(Reserve, i64), LegsRefused> {
+    mark_test_legs_piece(rs, q, legs, fees, t0, at, prices, ga_said, h_said, k, u, false, fa)
+}
+
+/// `mark_test_legs` of a mark that takes leg `k` out whole where `out` (docs/DESIGN-LEG-OUT.md, 4.2: said's 16..24 names
+/// it; `u` is not read, as the script reads the leg's size): the piece is all its units, as a payer takes a leg out at the new entry, and the second
+/// chain passes the leg by. Else the part of `u` units of leg `k` (0: none).
+#[allow(clippy::too_many_arguments)]
+pub fn mark_test_legs_piece(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<HoldingFee>], t0: i64, at: &[usize], prices: &[i64], ga_said: i64, h_said: &[u8; 32], k: i64, u: i64, out: bool, fa: i64) -> std::result::Result<(Reserve, i64), LegsRefused> {
     use LegsRefused::{Apply, Back};
     let n = legs.len();
     if !(2..=MARK_LEGS_MAX).contains(&n) || at.len() != n || prices.len() != n || (!fees.is_empty() && fees.len() != n) {
@@ -712,11 +843,13 @@ pub fn mark_test_legs(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<Holdin
             None => (0, None),
         };
         ga += g1 + gf;
-        let uu = if i as i64 + 1 == k { u } else { 0 };
-        if uu != 0 && (uu <= 0 || uu >= size) {
+        let uu = if i as i64 + 1 == k { if out { size } else { u } } else { 0 };
+        if uu != 0 && (uu <= 0 || uu > size || (uu == size && !out)) {
             return Err(Apply("a part cuts 1 to n - 1 units of leg k"));
         }
-        h2 = blake2b(&[&h2[..], &crate::bilateral::fee_leg_bytes(&XLeg { entry: e2, size: size - uu, ..*l }, next_fee.as_ref())].concat());
+        if uu < size {
+            h2 = blake2b(&[&h2[..], &crate::bilateral::fee_leg_bytes(&XLeg { entry: e2, size: size - uu, ..*l }, next_fee.as_ref())].concat());
+        }
         if q == SIDE_B {
             gp -= g1;
             gq -= g1 + gf;
@@ -752,6 +885,10 @@ pub fn mark_test_legs(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<Holdin
         s.rows[r].net = row.net - du;
         s.rows[r].gross = row.gross - uu;
         s.rows[r].entered = ent;
+        // (A row left with no unit is the empty row, as a payer leaves it: a leg out may take a row's last leg.)
+        if s.rows[r].gross == 0 {
+            s.rows[r] = ReserveRow { net: s.rows[r].net, entered: s.rows[r].entered, ..ReserveRow::EMPTY };
+        }
     }
     let fl = fl.max(0);
     for (i, row) in rs.rows.iter().enumerate().take(RESERVE_ROWS) {
@@ -805,7 +942,9 @@ pub fn mark_applied_legs(bound: &Either, tk: &PosWithdraw, st: &Statement, rs: &
     // (A side behind pays its ticket's fee out of its reserve: docs/DESIGN-LAYOUT-W3.md 4.1.)
     let fa = if tk.side == q { tk.amount } else { 0 };
     let packed = rows_packed(&at) as usize;
-    match mark_test_legs(rs, q, &bound.x.legs, &fees, st.t0, &at, &prices, last.gain, &last.h, tk.cut_k(), tk.cut(), fa) {
+    // (A leg out, docs/DESIGN-LEG-OUT.md 4.2: its leg's piece is all its units.)
+    let (k, u, _) = tk.piece();
+    match mark_test_legs_piece(rs, q, &bound.x.legs, &fees, st.t0, &at, &prices, last.gain, &last.h, k, u, tk.skip > 0, fa) {
         Ok((after, gq)) => {
             let m = if step { bound.legs_step_next(tk, st.held, st.t0) } else { bound.legs_mark_next_scripted(tk, st.held, st.t0) }.ok_or_else(|| Error::Invalid("the mark's margins".into()))?;
             Ok(MarkApplied { whole: true, why: None, position: m.next, value: st.outs.list()[0].value, reserve: after, row: packed, moved: gq - fa, to_stater: tk.amount + st.bond })

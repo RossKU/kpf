@@ -1043,8 +1043,9 @@ fn legs_bond_stater() {
     }
 }
 
-/// A take names no leg (docs/DESIGN-STEP2-LEGS.md 3.4): naming leg 1 or 2 of two refused when stated, by the model and
-/// by `KpfBiState`; the whole (0) taken.
+/// A take names a leg only to take it out (docs/DESIGN-STEP2-LEGS.md 3.4; build OUT, docs/DESIGN-LEG-OUT.md): naming leg
+/// 1 or 2 of two is that leg's leg out, its outputs `take_outs_of`'s, taken by the model and by `KpfBiState` (it was refused
+/// before build OUT); the whole (0) taken.
 #[test]
 fn legs_take_names_no_leg() {
     let w = world();
@@ -1054,8 +1055,9 @@ fn legs_take_names_no_leg() {
     for skip in [0, 1, 2] {
         let (st, tk) = raw_take(&x, SIDE_A, KAS, &p, skip, T0, x.pot());
         let said = tk.said();
-        assert_eq!(change_refusal(&x, KIND_POSITION_WITHDRAW, T0, &said, &st.outs.bytes(), &st.stater_key, st.held).is_none(), skip == 0, "the leg {skip}");
-        assert_eq!(states(&w, &pos, &st, &said), skip == 0, "the leg {skip}: KpfBiState");
+        assert_eq!(tk.leg_out(), skip, "the leg {skip} named");
+        assert!(change_refusal(&x, KIND_POSITION_WITHDRAW, T0, &said, &st.outs.bytes(), &st.stater_key, st.held).is_none(), "the leg {skip}");
+        assert!(states(&w, &pos, &st, &said), "the leg {skip}: KpfBiState");
     }
 }
 
@@ -1893,7 +1895,7 @@ fn two3_library() {
     println!("at 5 KAS a copy: {:?}", at7.as_ref().map(|r| r.as_ref().map_err(|e| format!("{e:?}").chars().take(120).collect::<String>())).map_err(|e| e.to_string().chars().take(120).collect::<String>()));
     assert!(!matches!(at7, Ok(Ok(m)) if m <= 500_000), "at 5 KAS a copy the genesis of 59 is more storage mass than a block takes");
     let sizes: Vec<usize> = BILATERAL.iter().map(|n| code_of(n).expect("pinned").len()).collect();
-    assert_eq!(&sizes[..14], &[1_018, 3_022, 1_647, 549, 420, 3_858, 3_858, 4_077, 1_764, 701, 2_559, 3_418, 8_241, 1_196], "the compiled sizes of the fourteen (build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderPlace 1,018, KpfOrderMatch 3,022, KpfOrderCancel 1,647, KpfBiMerge 2,559, KpfBiNet 3,418; KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858, KpfBiAnswerClose 3,505 to 3,901; build BAND, docs/DESIGN-PRICE-BAND.md: KpfBiAnswerPrice 1,703 to 1,764; build STEP-LEGS: KpfBiAnswerClose 3,901 to 4,077, every leg shown)");
+    assert_eq!(&sizes[..14], &[1_018, 3_022, 1_647, 549, 420, 4_049, 3_948, 4_077, 1_764, 701, 2_559, 3_418, 8_241, 1_196], "the compiled sizes of the fourteen (build BIRTH, docs/DESIGN-LAYOUT-W3.md: KpfOrderPlace 1,018, KpfOrderMatch 3,022, KpfOrderCancel 1,647, KpfBiMerge 2,559, KpfBiNet 3,418; KpfBiAnswerPrice 1,686 with the one-sided price check, E5; the exit's rebuild, docs/DESIGN-EXIT-ONE.md: KpfOrderMatch 3,089, KpfBiAnswerPrice 1,703, KpfOfferPlaceBilateral 8,241; with the corrections of review IR14 KpfBiAnswerClose 3,505; with parts on the 183 form, docs/DESIGN-PORTS-LIVE.md, KpfBiState 3,147 and KpfBiAnswerWithdraw 2,820; with the corrections of review IR16 KpfBiAnswerWithdraw 2,894; one book a market, docs/DESIGN-ONE-BOOK.md: KpfOrderPlace 985, KpfOrderMatch 2,864, KpfOrderCancel 1,513; with the corrections of review IR19 KpfBiState 3,418 and KpfBiAnswerWithdraw 3,094; the corrections of review IR20: KpfOrderPlace 1,000, KpfOrderMatch 3,029, KpfOrderCancel 1,603); the statement layout, build L, docs/DESIGN-LAYOUT-W3.md: KpfBiState 3,418 to 3,698, KpfBiAnswerWithdraw 3,094 to 2,861; build STEP: KpfBiState 3,698 to 3,858, KpfBiAnswerWithdraw 2,861 to 3,858, KpfBiAnswerClose 3,505 to 3,901; build BAND, docs/DESIGN-PRICE-BAND.md: KpfBiAnswerPrice 1,703 to 1,764; build STEP-LEGS: KpfBiAnswerClose 3,901 to 4,077, every leg shown; build OUT, docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, a leg out)");
     // (KpfBiState.state takes the exit note's `xn` and KpfBiAnswerClose.answer the outputs shown, `ob`: the exit's rebuild.)
     let args = [("KpfOrderPlace", "place", 18), ("KpfOrderMatch", "match", 10), ("KpfBiState", "state", 13), ("KpfBiAnswerWithdraw", "answer", 20), ("KpfBiAnswerClose", "answer", 23), ("KpfBiHandOver", "handOver", 10), ("KpfBiMerge", "merge", 12), ("KpfBiNet", "net", 12)];
     for (n, entry, count) in args {

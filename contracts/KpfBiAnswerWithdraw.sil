@@ -4,9 +4,10 @@ pragma silverscript ^0.1.0;
 // bilateral position, the end of the trace. The end is right when the stater
 // is the side's key, the amount is a payment, no margin falls below zero, the
 // side keeps its floor, and `outs` is exactly the position after the
-// withdrawal and the amount to the stater. It answers a part of one leg and a
-// step in the same way, a step being a liquidation that names no leg and cuts
-// one.
+// withdrawal and the amount to the stater. It answers a part of one leg, a
+// leg out and a step in the same way, a leg out being a withdrawal that names
+// one leg of several and takes it out, and a step a liquidation that names no
+// leg and cuts one.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
@@ -23,6 +24,7 @@ pragma silverscript ^0.1.0;
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10.
 // Design: docs/DESIGN-LAYOUT-W3.md, 2 (a step) and 3.1 (a part).
+// Design: docs/DESIGN-LEG-OUT.md, 2 to 4 (a leg out).
 // Rationale: docs/spec/scripts/KpfBiAnswerWithdraw.md.
 contract KpfBiAnswerWithdraw(int init_version) {
     int version = init_version;
@@ -224,13 +226,13 @@ contract KpfBiAnswerWithdraw(int init_version) {
             extra = int(byte[8](row.slice(40, 48)));
         }
 
-        // The legs. The trace has a row, a withdrawal leaves no leg out, and
-        // the last row's chain is the position's legs'. Neither side's notional
-        // is below zero. The position's count, less its mark, is the number of
-        // rows.
+        // The legs. The trace has a row, and the last row's chain is the
+        // position's legs'. Neither side's notional is below zero. The
+        // position's count, less its mark, is the number of rows. A
+        // withdrawal names a leg only to take it out, of two rows or more.
         int ok = 1;
         if (n < 1) { ok = 0; }
-        if (skip != 0) { ok = 0; }
+        if (skip != 0 && n < 2) { ok = 0; }
         if (row.slice(48, 80) != rt) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
@@ -261,11 +263,12 @@ contract KpfBiAnswerWithdraw(int init_version) {
         //   to its key where it is a payment and the position keeps a note's
         //   least.
         // A price past the limit, or a scale stated falsely, is row k's to
-        // answer wrong. A statement that names a leg is wrong above, because
-        // its units are that leg's and not a cut. KpfBiState states no such
-        // withdrawal.
+        // answer wrong. A leg out names its leg k at 16..24, and its units
+        // are B's in that leg, below nothing where A is long. Its piece is
+        // the whole leg, so u is their size, and the count after is one less.
         int u = int(byte[8](said.slice(108, 116)));
-        if (skip != 0) { u = 0; }
+        if (skip != 0 && u < 0) { u = 0 - u; }
+        if (skip != 0 && u == 0) { ok = 0; }
         int ca = int(byte[8](mv.slice(121, 129)));
         int cb = int(byte[8](mv.slice(130, 138)));
         int w = worth;
@@ -273,7 +276,7 @@ contract KpfBiAnswerWithdraw(int init_version) {
         int wu = 0;
         int wv = 0;
         if (u != 0) {
-            int kc = int(byte[8](said.slice(100, 108)));
+            int kc = int(byte[8](said.slice(100, 108))) * (1 - (skip + 5) / 6) + skip;
             require(kc >= 1);
             int x = int(byte[8](said.slice(4 + 112 * kc, 12 + 112 * kc)));
             int sc = int(byte[8](said.slice(91, 99)));
@@ -407,7 +410,7 @@ contract KpfBiAnswerWithdraw(int init_version) {
         // delay, a dispute period and one, made odd, and the fee with f in
         // the last entry, to the stater.
         if (ok == 1) {
-            byte[] tail = mv.slice(138, 183);
+            byte[] tail = mv.slice(138, 157) + byte[]((int(byte[8](mv.slice(157, 165))) - (skip + 5) / 6) as byte[8]) + mv.slice(165, 183);
             int pl = 41;
             if (amount == 0) { pl = 0; }
             if (kind == 3) {

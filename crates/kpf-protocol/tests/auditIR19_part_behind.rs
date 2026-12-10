@@ -54,13 +54,14 @@ const DAY: i64 = 1_000 * FEE_TICK;
 /// The project's budget of the engine's 244 stack items.
 const BUDGET: usize = 230;
 /// The four scripts' bytes after the corrections of review IR19, and the deepest stack each asked over this file's runs
-/// (P2's: 3,994, 3,139, 6,115 and 2,672 bytes; 118, 113, 185 and 153 items).
+/// (P2's: 3,994, 3,139, 6,115 and 2,672 bytes; 118, 113, 185 and 153 items). Build OUT (docs/DESIGN-LEG-OUT.md): the end
+/// 4,322 to 4,512 bytes, 120 to 121 items.
 const STATE_LEN: usize = 4_531;
-const ANSWER_LEN: usize = 4_322;
+const ANSWER_LEN: usize = 4_512;
 const APPLY_LEN: usize = 6_678;
 const SETTLE_LEN: usize = 2_747;
 const STATE_STACK: usize = 123;
-const ANSWER_STACK: usize = 120;
+const ANSWER_STACK: usize = 121;
 const APPLY_STACK: usize = 193;
 const SETTLE_STACK: usize = 155;
 /// `KpfResWithdrawBilateral`'s deepest stack where no row keeps a unit (review IR19-4).

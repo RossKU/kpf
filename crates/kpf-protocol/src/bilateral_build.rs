@@ -774,6 +774,25 @@ pub fn bilateral_ticket_part(lib: &[u8; 32], position: &OLive<Bilateral>, note: 
     Ok((bilateral_state_exit(lib, position, note, script, &st, &tk.said(), p)?, st, tk))
 }
 
+/// A leg out (docs/DESIGN-LEG-OUT.md, 2): `side`'s own withdrawal (kind 2) that takes leg `k` out whole at the prices
+/// `a` of `t0`, taking out `amount` (nothing, or a payment up to what is above its floor on what stays), the model's
+/// `Bilateral::take_out`. No leg is shown: `KpfBiState` is shown the terms and the root.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_leg_out(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.take_out(side, amount, k, a, t0, position.value as i64)?;
+    Ok((bilateral_state(lib, position, script, &st, &tk.said(), p)?, st, tk))
+}
+
+/// A ticket's leg out (docs/DESIGN-LEG-OUT.md, 2.3): of `side` at the prices `a` of `t0` by `stater` (any key) through
+/// the side's exit note `note`, where a level that keeps nothing fires or its time has come, on a position of two legs
+/// or more: the note's leg k out whole, the note's fee the amount, paid to the stater at the apply out of the side's
+/// margin (the model's `Bilateral::out_by`); the note written again.
+#[allow(clippy::too_many_arguments)]
+pub fn bilateral_ticket_out(lib: &[u8; 32], position: &OLive<Bilateral>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw)> {
+    let (st, tk) = position.s.out_by(side, a, t0, position.value as i64, stater, &note.s)?;
+    Ok((bilateral_state_exit(lib, position, note, script, &st, &tk.said(), p)?, st, tk))
+}
+
 /// A close (kind 4) by `side` at the prices `a` of `t0`: the position ends, each side its due.
 #[allow(clippy::too_many_arguments)]
 pub fn bilateral_close(lib: &[u8; 32], position: &OLive<Bilateral>, script: &LibScript, side: i64, a: &[i64], t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, BilateralEnd)> {

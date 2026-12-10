@@ -821,12 +821,19 @@ fn ir14_1_the_legs_forms_point_zero_in(w: &W) {
     let line = (hi * 10_025 + 9_999) / 10_000;
     let note = ticket249_at(w, &pos.s, SIDE_B, 0, hi, FEE, 2_310);
     let ff = coin(&w.f, 2_311);
-    let (bx, st, tk, en) = eb::exit_behind(&w.lib, &pos, &note, &w.script("KpfBiStateLegsBehind"), SIDE_B, &[line, line], T0, xk(&w.f), None, w.payer(&w.f, &ff)).expect("a stranger's stop of B on the legs form");
-    let plain = pos.s.ended(KIND_POSITION_CLOSE, SIDE_B, 0, &tk.rows, &xk(&w.f), pos.value as i64).expect("the end");
-    assert_eq!(en.due.map(|d| d.1), plain.due.map(|d| d.1 - FEE), "B's due less the fee");
-    let sx = ok(w, "a stranger's stop on the legs form", &bx);
+    // (Build OUT, docs/DESIGN-LEG-OUT.md: on two legs with one side behind a level that keeps nothing takes the ticket's leg
+    // out, so a close through the ticket is refused there; two legs of one market take no leg out at the apply, which
+    // holds one leg a row, so a stranger's execution waits for their net. B's own close of the whole stands, its end
+    // answered RIGHT here; an exit's close of several legs through a ticket, both sides behind or five legs, is in
+    // legout_w3.)
+    assert!(pos.s.legs_out_built() && !pos.s.legs_markable(), "two legs of one market, one side behind");
+    assert!(eb::exit_behind(&w.lib, &pos, &note, &w.script("KpfBiStateLegsBehind"), SIDE_B, &[line, line], T0, xk(&w.f), None, w.payer(&w.f, &ff)).is_err(), "no close of two legs through a ticket");
+    assert!(pos.s.legs_out_by(SIDE_B, &[line, line], T0, pos.value as i64, xk(&w.f), &note.s, None).is_err(), "nor a leg out the apply would not take");
+    let fb = coin(&w.b, 2_313);
+    let (bx, st, tk, _) = eb::end_behind_at(&w.lib, &pos, &w.script("KpfBiStateLegsBehind"), KIND_POSITION_CLOSE, SIDE_B, &[line, line], T0, w.payer(&w.b, &fb)).expect("B's own close on the legs form");
+    let sx = ok(w, "B's own close on the legs form", &bx);
     let live = nth(&sx, 0, st, LANDED);
-    let on = pos.s.bound_by(KIND_POSITION_CLOSE, SIDE_B, T0, &xk(&w.f));
+    let on = pos.s.bound(KIND_POSITION_CLOSE, SIDE_B, T0);
     point_zero_249(w, &live, &on, &tk, &w.a, true, 2_312);
 }
 

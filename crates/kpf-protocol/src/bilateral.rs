@@ -1192,7 +1192,9 @@ pub fn part_paid(m: i64, n: i64, u: i64) -> i64 {
 /// `part_paid` no more than `room`: on the 183 form, what the position's margins hold after the part less a note's least
 /// (`KpfBiState` holds the position as it goes on to `NOTE_MIN` at the least).
 pub fn part_paid_within(m: i64, n: i64, u: i64, room: i64) -> i64 {
-    if m <= 0 || u <= 0 || u >= n {
+    // (A piece of all the notional, a leg out whose other legs are worth nothing at their prices, scales the margin to
+    // nothing, as the scripts compute it.)
+    if m <= 0 || u <= 0 || u > n || n <= 0 {
         return 0;
     }
     let f = (m - cut_scaled(m, n, u)).min(room);
@@ -1279,6 +1281,45 @@ impl PosWithdraw {
         }
         self.rows.get(k as usize - 1).map(|r| worth(u, r.a, sc)).unwrap_or(0)
     }
+
+    /// The leg a withdrawal (kind 2) takes out whole (docs/DESIGN-LEG-OUT.md, 2 and 3): the leg k its 16..24 names, of a
+    /// position of two legs or more, its head at 24..108 and side B's units in it at 108..116 (0: none). Of a liquidation
+    /// or a close, 16..24 is the leg that closes, not a leg out: only kind 2 reads it so.
+    pub fn leg_out(&self) -> i64 {
+        self.skip.max(0)
+    }
+
+    /// A leg out's piece, all of the leg's units: the size of the units said (0: none).
+    pub fn out_units(&self) -> i64 {
+        if self.skip <= 0 {
+            return 0;
+        }
+        self.leave.map(|(_, u)| u.saturating_abs()).unwrap_or(0)
+    }
+
+    /// What a withdrawal (kind 2) takes of leg k: of a part its k, the cut and the scale said; of a leg out (16..24 names
+    /// a leg) that leg, its units and its head's scale. (0, 0, 0): neither.
+    pub fn piece(&self) -> (i64, i64, i64) {
+        if self.skip > 0 {
+            return (self.skip, self.out_units(), self.leave.map(|(h, _)| h.scale).unwrap_or(0));
+        }
+        (self.cut_k(), self.cut(), self.cut_scale())
+    }
+
+    /// The piece's notional at its row's price (`piece`; 0: none, or a row not there).
+    pub fn piece_worth(&self) -> i64 {
+        let (k, u, sc) = self.piece();
+        if u == 0 || k < 1 || sc <= 0 {
+            return 0;
+        }
+        self.rows.get(k as usize - 1).map(|r| worth(u, r.a, sc)).unwrap_or(0)
+    }
+
+    /// A leg out (docs/DESIGN-LEG-OUT.md, 3): the withdrawal of `amount` by `side` with these rows that takes leg `k`, `l`,
+    /// out whole, said by its head and side B's units in it.
+    pub fn of_leg_out(side: i64, amount: i64, rows: Vec<Row>, k: i64, l: &XLeg) -> PosWithdraw {
+        PosWithdraw { side, amount, rows, skip: k, leave: Some((crate::reserve::Head::of(l), crate::reserve::units_of(l))) }
+    }
 }
 
 /// The outputs `KpfBiState` holds a withdrawal (kind 2) to when it is stated (review T29-6), as its end holds them
@@ -1298,7 +1339,12 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
     }
     let tk = PosWithdraw::read(said)?;
     let row = tk.rows.last()?;
-    let (gain, amount, u) = (row.gain, tk.amount, tk.cut());
+    // (A leg out, docs/DESIGN-LEG-OUT.md 2: the piece is leg k whole, and the count of the position after one less.)
+    let (k, u, sc) = tk.piece();
+    if tk.skip < 0 || (tk.skip > 0 && (a.legs_n() < 2 || u == 0)) {
+        return None;
+    }
+    let (gain, amount) = (row.gain, tk.amount);
     let mut am = a.a_margin.checked_add(gain)?;
     let mut bm = a.b_margin.checked_sub(gain)?;
     if side == SIDE_A {
@@ -1312,12 +1358,15 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
     let mut b = Bilateral { a_margin: am, b_margin: bm, ..a.bound_by(KIND_POSITION_WITHDRAW, side, t0, stater_key) };
     let other = 3 - side;
     let mut paid = 0;
+    if tk.skip > 0 {
+        b.count -= 1;
+    }
     if u != 0 {
-        let (k, n) = (tk.cut_k(), row.wa);
-        if k < 1 || k as usize > tk.rows.len() || tk.cut_scale() <= 0 || n <= 0 {
+        let n = row.wa;
+        if k < 1 || k as usize > tk.rows.len() || sc <= 0 || n <= 0 {
             return None;
         }
-        let w = tk.cut_worth();
+        let w = tk.piece_worth();
         b.a_counter_margin = cut_scaled(a.a_counter_margin, n, w);
         b.b_counter_margin = cut_scaled(a.b_counter_margin, n, w);
         // (Review IR19-2: the other side's margin on the cut, paid to its key, the last entry.)
@@ -1543,10 +1592,11 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
             }
         }
         Some(n) => {
-            // (A ticket, docs/DESIGN-LAYOUT-W3.md 4: a close of the side, or a part of the leg it names leaving the units
-            // its fired level keeps, its amount the fee.)
+            // (A ticket, docs/DESIGN-LAYOUT-W3.md 4: a part of the leg it names leaving the units its fired level keeps,
+            // its amount the fee; a level that keeps nothing, and the time, take that leg out (docs/DESIGN-LEG-OUT.md
+            // 2.3), its amount the fee, or close the position where it has one leg.)
             if kind != KIND_POSITION_CLOSE && kind != KIND_POSITION_WITHDRAW {
-                return Some("an exit note is spent by a close or a part of its side alone");
+                return Some("an exit note is spent by a close, a part or a leg out of its side alone");
             }
             // (Leg k, the one shown, is the one whose identity the note binds: docs/DESIGN-LAYOUT-W3.md 4.2.)
             if n.side != side || !n.on_183(a).is_some_and(|m| m.k == n.k) {
@@ -1559,15 +1609,32 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
                 return Some("row k's chain is not opened by the chain before leg k and leg k");
             }
             let kp = if kind == KIND_POSITION_WITHDRAW {
-                if tk.cut_k() != n.k || tk.amount != n.fee {
-                    return Some("a ticket's part cuts the ticket's leg, its amount the ticket's fee");
+                if tk.amount != n.fee {
+                    return Some("a ticket's part or leg out has the ticket's fee for its amount");
                 }
-                a.legs[k - 1].size - tk.cut()
+                if tk.skip != 0 {
+                    if tk.skip != n.k {
+                        return Some("a ticket's leg out takes the ticket's leg out");
+                    }
+                    0
+                } else {
+                    if tk.cut_k() != n.k {
+                        return Some("a ticket's part cuts the ticket's leg, its amount the ticket's fee");
+                    }
+                    let kp = a.legs[k - 1].size - tk.cut();
+                    if kp <= 0 {
+                        return Some("a ticket's part leaves its leg units: all of them is the leg out");
+                    }
+                    kp
+                }
             } else {
+                if a.legs_n() != 1 {
+                    return Some("a ticket closes a position of one leg alone: on several legs a level that keeps nothing, and the time, take the ticket's leg out (docs/DESIGN-LEG-OUT.md, 2.3)");
+                }
                 0
             };
-            if (kind == KIND_POSITION_WITHDRAW && kp <= 0) || !n.fires(row.a, t0, a.t.g_bps, kind, kp) {
-                return Some("the exit note's trigger does not hold: row k's price is not past a level by half the tolerance with that level's keep, and its time has not come for a close");
+            if !n.fires(row.a, t0, a.t.g_bps, kind, kp) {
+                return Some("the exit note's trigger does not hold: row k's price is not past a level by half the tolerance with that level's keep, and its time has not come for a level that keeps nothing");
             }
             let other = 3 - side;
             if a.key_of(other) == Some(*stater_key) && t0 < a.time_of(other).unwrap_or(i64::MAX) {
@@ -1582,29 +1649,41 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
     // one entry; else each entry, the amount's among them, is a payment. The cut names a row, its piece at least the
     // least, of the notional. A step, 2: a liquidation that names no leg and cuts one, its amount the fee, any, and no
     // piece least: its least is its end's rule.)
+    // (A leg out, docs/DESIGN-LEG-OUT.md 2: a withdrawal that names leg k at 16..24 takes it out whole, of a position of
+    // two legs or more; its units are B's in the leg, the piece their size, and it has no piece least.)
+    let lo = if kind == KIND_POSITION_WITHDRAW { int8(&said[16..24]) } else { 0 };
+    if lo < 0 {
+        return Some("a withdrawal names no leg below nothing");
+    }
+    if lo > 0 && a.legs_n() < 2 {
+        return Some("a leg out is of a position of two legs or more: the one leg of a position leaves by its close");
+    }
     let step = kind == KIND_POSITION_LIQUIDATE && said.len() >= 228 && int8(&said[16..24]) == 0 && int8(&said[108..116]) != 0;
     if (kind == KIND_POSITION_WITHDRAW || step) && said.len() >= 228 {
-        let (amount, u) = (int8(&said[8..16]), int8(&said[108..116]));
+        let amount = int8(&said[8..16]);
+        let u = if lo > 0 { int8(&said[108..116]).saturating_abs() } else { int8(&said[108..116]) };
+        if lo > 0 && u == 0 {
+            return Some("a leg out says the units of its leg");
+        }
         if !step && amount < PAY_MIN && (amount != 0 || u == 0) {
-            return Some("a withdrawal below the least payment (a part may withdraw nothing)");
+            return Some("a withdrawal below the least payment (a part or a leg out may withdraw nothing)");
         }
         if u != 0 {
             let Some(tk) = PosWithdraw::read(said) else { return Some("what is said is no statement's") };
-            let k = tk.cut_k();
+            let (k, _, sc) = tk.piece();
             if k < 1 || k as usize > tk.rows.len() {
-                return Some("a part names its leg k, 1 to the rows");
+                return Some("a part or a leg out names its leg k, 1 to the rows");
             }
-            if tk.cut_scale() <= 0 {
-                return Some("a part says its leg's scale");
+            if sc <= 0 {
+                return Some("a part or a leg out says its leg's scale");
             }
             let n = tk.rows.last().map(|r| r.wa).unwrap_or(0);
-            if let Some(why) = part_least_refusal_w(tk.cut_worth(), n, a.t.g_bps).filter(|_| !step) {
+            if let Some(why) = part_least_refusal_w(tk.cut_worth(), n, a.t.g_bps).filter(|_| !step && lo == 0) {
                 return Some(why);
             }
         }
-    }
-    if kind == KIND_POSITION_WITHDRAW && said.len() >= 228 && int8(&said[16..24]) != 0 {
-        return Some("a withdrawal names a leg: a withdrawal is of the whole, and its end answers one that names a leg wrong");
+    } else if lo > 0 {
+        return Some("a leg out shows its trace");
     }
     if outs.len() < 41 || outs.len() > 164 || outs.len() % 41 != 0 {
         return Some("the outputs are not one to four entries of 41 bytes");
@@ -1894,7 +1973,85 @@ impl Bilateral {
     /// leg k cut and the counter margins scaled (`cut_asks`). What `statement apply`, the loop and the Indexer write of it.
     /// `None` where a margin falls below zero or the part is none of this position.
     pub fn after_of(&self, tk: &PosWithdraw, t0: i64) -> Option<Bilateral> {
+        if tk.skip != 0 {
+            return self.took_out_at(tk.side, tk.amount, tk.skip, &tk.rows, t0);
+        }
         self.took_cut_at(tk.side, tk.amount, tk.cut_k(), tk.cut(), &tk.rows, t0)
+    }
+
+    /// Why leg `k` is not one a leg out takes (docs/DESIGN-LEG-OUT.md, 2.1; `None`: it is): k is one of the legs, of a
+    /// position of two legs or more (the one leg of a position leaves by its close), a futures leg (the tool's rule: an
+    /// option leaves by its holder's side alone, and none is live).
+    pub fn leg_out_refusal(&self, k: i64) -> Option<&'static str> {
+        if self.legs.len() < 2 || self.legs_n() < 2 {
+            return Some("a leg out is of a position of two legs or more: the one leg of a position leaves by its close");
+        }
+        let Some(l) = (k >= 1).then(|| self.legs.get(k as usize - 1)).flatten() else { return Some("a leg out names its leg k, 1 to the legs") };
+        if l.dir != LONG && l.dir != SHORT {
+            return Some("a leg out takes a futures leg");
+        }
+        None
+    }
+
+    /// The position once a leg out of leg `k` (docs/DESIGN-LEG-OUT.md, 2.1) by `side` taking out `amount` with these rows
+    /// is applied: `took_at` (every leg at its row's price, the gain in A's margin, the amount out of the side's), then
+    /// leg k gone with its fee, the count one less, both counter margins scaled to `(N - w) / N` rounded up (w leg k's
+    /// notional at its row's price, N the last row's) and the other side's margin on the leg out paid to its key
+    /// (`part_paid_within`). `None` where it is no leg out of this position or a margin falls below zero.
+    pub fn took_out_at(&self, side: i64, amount: i64, k: i64, rows: &[Row], t0: i64) -> Option<Bilateral> {
+        if self.leg_out_refusal(k).is_some() {
+            return None;
+        }
+        let mut b = self.took_at(side, amount, rows, t0)?;
+        let last = rows.last()?;
+        let kk = k as usize - 1;
+        let w = worth(self.legs[kk].size, rows[kk].a, self.legs[kk].scale);
+        let (ca, cb) = self.cut_asks(last.wa, w);
+        b.legs.remove(kk);
+        if !b.fees.is_empty() {
+            b.fees.remove(kk);
+            if b.fees.iter().all(|f| f.is_none()) {
+                b.fees.clear();
+            }
+        }
+        b.count -= 1;
+        b.a_counter_margin = ca;
+        b.b_counter_margin = cb;
+        let paid = part_paid_within(b.margin_of(3 - side), last.wa, w, b.a_margin + b.b_margin - NOTE_MIN);
+        if side == SIDE_A {
+            b.b_margin -= paid;
+        } else {
+            b.a_margin -= paid;
+        }
+        Some(b)
+    }
+
+    /// What a leg out of leg `k` by `side` taking out `amount` with these rows pays the other side (`part_pays` of a
+    /// piece of the whole leg): nothing where it is no leg out of this position.
+    pub fn out_pays(&self, side: i64, amount: i64, k: i64, rows: &[Row]) -> i64 {
+        let Some(last) = rows.last().filter(|_| self.leg_out_refusal(k).is_none()) else { return 0 };
+        let l = &self.legs[k as usize - 1];
+        let w = worth(l.size, rows[k as usize - 1].a, l.scale);
+        let m = if side == SIDE_A { self.b_margin.saturating_sub(last.gain) } else { self.a_margin.saturating_add(last.gain) };
+        part_paid_within(m, last.wa, w, self.pot() - amount - NOTE_MIN)
+    }
+
+    /// The most `side` takes out by its own leg out of leg `k` at the prices `a` of `t0` (docs/DESIGN-LEG-OUT.md, 4.5):
+    /// what it is due less its floor on what stays (the notional less leg k's at its price); nothing where it stands below
+    /// its own line (review IR16-1) or it is no leg out of this position.
+    pub fn take_max_out_at(&self, side: i64, a: &[i64], t0: i64, k: i64) -> i64 {
+        if self.leg_out_refusal(k).is_some() || a.len() != self.legs.len() {
+            return 0;
+        }
+        let rows = self.trace_without_at(a, k, t0);
+        let Some(last) = rows.last() else { return 0 };
+        if self.below_line(side, last) {
+            return 0;
+        }
+        let l = &self.legs[k as usize - 1];
+        let w = worth(l.size, a[k as usize - 1], l.scale);
+        let due = self.due_by(side, last);
+        (due - self.floor_cut(side, last, w).min(due)).max(0)
     }
 
     /// `took_at` with a part of `u` units of leg `k` (0: none).
@@ -1967,16 +2124,19 @@ impl Bilateral {
         let pot = self.pot();
         let due = self.due_by(tk.side, last);
         // (A part, docs/DESIGN-LAYOUT-W3.md 3.1: the floor on the notional that stays, the counter margins scaled; the
-        // root the last row's second chain, which row k's answer holds to the cut leg; the amount may be nothing.)
-        let u = tk.cut();
-        let k = tk.cut_k();
-        if u != 0 && (k < 1 || k as usize > tk.rows.len() || tk.cut_scale() <= 0) {
+        // root the last row's second chain, which row k's answer holds to the cut leg; the amount may be nothing. A leg
+        // out, docs/DESIGN-LEG-OUT.md 2: a part whose piece is leg k whole, of two rows or more, the count one less.)
+        let (k, u, sc) = tk.piece();
+        if tk.skip < 0 || (tk.skip > 0 && (tk.rows.len() < 2 || u == 0)) {
             return false;
         }
-        let w = tk.cut_worth();
+        if u != 0 && (k < 1 || k as usize > tk.rows.len() || sc <= 0) {
+            return false;
+        }
+        let w = tk.piece_worth();
         let floor = self.floor_cut(tk.side, last, w).min(due);
         let amount_bad = tk.amount < PAY_MIN && (tk.amount != 0 || u == 0);
-        if tk.skip != 0 || last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < pot || (key != *stater_key && u == 0) || amount_bad || due - tk.amount < floor {
+        if last.g != self.legs_root() || last.wa < 0 || last.wb < 0 || self.legs_n() != tk.rows.len() as i64 || held < pot || (key != *stater_key && u == 0) || amount_bad || due - tk.amount < floor {
             return false;
         }
         // The other side not left to be liquidated (`KpfBiAnswerWithdraw`; STEP2 16): its due, the pot less the withdrawer's, at or
@@ -1996,8 +2156,11 @@ impl Bilateral {
             return false;
         }
         // The next state by the last row's second chain (the script has no legs to rebuild; a cut is in it). Of a part,
-        // the counter margins scaled; no second entry where the amount is nothing.
+        // the counter margins scaled; no second entry where the amount is nothing. Of a leg out, the count one less.
         let mut next = Bilateral { a_margin: am, b_margin: bm, ..self.clone() };
+        if tk.skip > 0 {
+            next.count -= 1;
+        }
         // (Review IR19-2: the other side's margin on the cut, paid to its key after the amount.)
         let other = 3 - tk.side;
         let mut paid = 0;
@@ -2473,6 +2636,71 @@ impl Bilateral {
             return no("the fired level keeps as many units as leg k has, or more: it cuts nothing (a level fires once)");
         }
         self.take_cut_by(side, n.fee, k, l.size - keep, a, t0, held, stater_key, Some(n))
+    }
+
+    /// A leg out (docs/DESIGN-LEG-OUT.md, 2): the withdrawal (kind 2) by `side`'s own key that takes leg `k` out whole at
+    /// the prices `a` (one a leg) of `t0`, every other leg entered again at its price, each side's gain settled, both
+    /// counter margins scaled to `(N - w) / N` rounded up (w leg k's notional at its price), the other side paid its
+    /// margin on the leg (`out_pays`), `amount` (nothing, or up to what is above the side's floor on what stays:
+    /// `take_max_out_at`) out of the side's margin, and the count one less. Refused where `KpfBiState` or the end
+    /// refuses it: one leg, the side or the other below its line, the floor.
+    #[allow(clippy::too_many_arguments)]
+    pub fn take_out(&self, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, held: i64) -> Result<(Statement, PosWithdraw)> {
+        let key = self.key_of(side).ok_or_else(|| Error::Invalid("a leg out is by side a (1) or b (2)".into()))?;
+        self.take_out_by(side, amount, k, a, t0, held, key, None)
+    }
+
+    /// A ticket's leg out (docs/DESIGN-LEG-OUT.md, 2.3): of `side` through its exit note `n`, stated by `stater_key` (any
+    /// key) at the prices `a` of `t0`, where row k's price is past a level that keeps nothing or the note's time has come,
+    /// on a position of two legs or more: the note's leg k out whole, the amount the note's fee to the stater, paid out of
+    /// the side's margin at the apply. The note is written again; the position it binds has the stater's time written
+    /// where it is a side's key, else none.
+    #[allow(clippy::too_many_arguments)]
+    pub fn out_by(&self, side: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], n: &crate::exit::ExitNote) -> Result<(Statement, PosWithdraw)> {
+        let k = n.k;
+        let price = a.get((k as usize).wrapping_sub(1)).copied().ok_or_else(|| Error::Invalid("the ticket names no leg of this position".into()))?;
+        if !n.out_fires(price, t0, self.t.g_bps) {
+            return no("neither a level of the ticket that keeps nothing fires at row k's price, nor has its time come");
+        }
+        self.take_out_by(side, n.fee, k, a, t0, held, stater_key, Some(n))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn take_out_by(&self, side: i64, amount: i64, k: i64, a: &[i64], t0: i64, held: i64, stater_key: [u8; 32], note: Option<&crate::exit::ExitNote>) -> Result<(Statement, PosWithdraw)> {
+        self.check()?;
+        if a.len() != self.legs.len() {
+            return no("a leg out states one price a leg");
+        }
+        if let Some(why) = self.leg_out_refusal(k) {
+            return no(why);
+        }
+        let rows = self.trace_without_at(a, k, t0);
+        let tk = PosWithdraw::of_leg_out(side, amount, rows, k, &self.legs[k as usize - 1]);
+        self.key_of(side).ok_or_else(|| Error::Invalid("a leg out is by side a (1) or b (2)".into()))?;
+        if tk.rows.last().is_some_and(|last| self.below_line(side, last)) {
+            return no("the side stands below its maintenance less the tolerance on the whole at the prices it states: it is the other side's to liquidate, and its leg out is answered wrong (review IR16-1). Add margin (`position deposit`), close the whole, or wait for the liquidation");
+        }
+        if tk.rows.last().is_some_and(|last| self.leaves_liquidated(side, last)) {
+            return no("the other side stands below its maintenance less the tolerance on the whole at the prices stated: a leg out is answered wrong while it does (docs/DESIGN-LEG-OUT.md, 13, question 5); step it (`position liquidate`), or wait until it stands at its line");
+        }
+        let b = self.bound_by(KIND_POSITION_WITHDRAW, side, t0, &stater_key);
+        let after = b.took_out_at(side, amount, k, &tk.rows, t0).ok_or_else(|| Error::Invalid("the leg out leaves a margin below zero at the prices it states".into()))?;
+        let paid = b.out_pays(side, amount, k, &tk.rows);
+        let mut list = vec![Out { key: false, to: after.hash(), value: held - amount - paid }];
+        if amount != 0 {
+            list.push(Out { key: true, to: stater_key, value: amount });
+        }
+        if paid != 0 {
+            list.push(Out { key: true, to: self.key_of(3 - side).ok_or_else(|| Error::Invalid("the other side's key".into()))?, value: paid });
+        }
+        let outs = Outs::of(&list).ok_or_else(|| Error::Invalid("the leg out's outputs".into()))?;
+        if let Some(why) = change_refusal_with(self, KIND_POSITION_WITHDRAW, t0, &tk.said(), &outs.bytes(), &stater_key, held, note) {
+            return no(format!("KpfBiState refuses it: {why}"));
+        }
+        if !b.end_right(KIND_POSITION_WITHDRAW, &tk, &stater_key, &outs, held) {
+            return no("its end would be answered wrong at the prices it states: the side keeps its floor on what stays (a leg out takes out no more than what is above it)");
+        }
+        Ok((Statement { position: b.hash(), dispute_period: self.dispute_period, max_delay: self.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond: self.bond_of(side), stater_key, held }, tk))
     }
 
     #[allow(clippy::too_many_arguments)]

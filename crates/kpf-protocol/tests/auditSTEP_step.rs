@@ -64,12 +64,14 @@ const LANDED: u64 = 6_510;
 /// The project's budget of stack items (the engine holds 244).
 const BUDGET: usize = 230;
 
-// The six scripts' bytes and deepest stacks as built (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP").
-const STATE_LEN: usize = 3_858;
-const ANSWER_LEN: usize = 3_858;
+// The six scripts' bytes and deepest stacks as built (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP"; build OUT,
+// docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, KpfBiAnswerWithdrawBehind 4,322
+// to 4,512).
+const STATE_LEN: usize = 4_049;
+const ANSWER_LEN: usize = 3_948;
 const CLOSE_LEN: usize = 4_077;
 const STATE_B_LEN: usize = 4_531;
-const ANSWER_B_LEN: usize = 4_322;
+const ANSWER_B_LEN: usize = 4_512;
 const CLOSE_B_LEN: usize = 3_819;
 
 fn kp(seed: u8) -> Keypair {

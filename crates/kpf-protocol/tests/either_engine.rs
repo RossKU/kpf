@@ -983,7 +983,7 @@ fn sizes_and_masses() {
     // step of several legs), KpfBiAnswerCloseLegsBehind 3,539 to 5,204 (the legs shown, the whole's refusal),
     // KpfBiMergeBehind 3,091 to 3,899 and KpfBiMergeHoldingFeeBehind 3,174 to 4,104 (each position shown whole; no two legs
     // of one market and one direction; with both sides behind, both sign).)
-    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_764), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_577), ("KpfBiAnswerCloseLegsBehind", 5_204), ("KpfBiAnswerPriceLegsBehind", 1_777), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_801), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_322), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 13_694)];
+    let sizes = [("KpfResOpenBilateral", 771), ("KpfResTakeLeg", 3_771), ("KpfOrderMatchBehind", 4_594), ("KpfBiStateBehind", 4_531), ("KpfBiAnswerCloseBehind", 3_819), ("KpfBiAnswerPriceBehind", 1_764), ("KpfResApplyLeftBilateral", 4_760), ("KpfResWithdrawBilateral", 2_024), ("KpfBiDepositBehind", 589), ("KpfBiCloseBothBehind", 776), ("KpfBiStateLegsBehind", 4_767), ("KpfBiAnswerCloseLegsBehind", 5_204), ("KpfBiAnswerPriceLegsBehind", 1_777), ("KpfBiCloseBothLegsBehind", 790), ("KpfResApplyLeftManyBilateral", 7_136), ("KpfBiMergeBehind", 3_899), ("KpfBiNetBehind", 2_869), ("KpfBiAnswerPriceHoldingFeeBehind", 1_801), ("KpfResApplyLeftFeeBilateral", 8_227), ("KpfBiMergeHoldingFeeBehind", 4_104), ("KpfBiNetHoldingFeeBehind", 4_547), ("KpfBiHandOverBehind", 2_705), ("KpfOfferTakeBehind", 3_069), ("KpfResCallPayBilateral", 3_148), ("KpfBiAnswerWithdrawBehind", 4_512), ("KpfResSettleBilateral", 2_747), ("KpfBiApplyWithdrawBehind", 6_678), ("KpfBiApplyWithdrawLegsBehind", 14_048)];
     assert_eq!(sizes.len(), kpf_protocol::either_artifacts::EITHER.len(), "every script of the family pinned");
     for (name, len) in sizes {
         assert_eq!(code_of(name).unwrap().len(), len, "{name}'s size as pinned");
@@ -1211,8 +1211,10 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // e7759c1b (0cb74d4e of BAND alone).
 // Build STEP-LEGS (KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind, KpfBiMergeBehind, KpfBiMergeHoldingFeeBehind),
 // merged with BAND: it was 0050c969 (663b7f50 of STEP-LEGS alone). The comment-only commit over the 25 scripts of the
-// family (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources' digests: it was 86d10bdf.)
-const EITHER_MANIFEST: &str = "eff5efabae5d1942acd5bb8bde75aa0d3a2527caf6770014eeb6ef21b0edd42f";
+// family (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources' digests: it was 86d10bdf.
+// Build OUT, a leg out (docs/DESIGN-LEG-OUT.md: KpfBiStateLegsBehind, KpfBiAnswerWithdrawBehind and
+// KpfBiApplyWithdrawLegsBehind): it was eff5efab.)
+const EITHER_MANIFEST: &str = "5e0b26d98f083bd883a7ca769193955d61da9f7db1c377c7bf54dc90b673fd7c";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1245,13 +1247,17 @@ const EITHER_MANIFEST: &str = "eff5efabae5d1942acd5bb8bde75aa0d3a2527caf6770014e
 // Build STEP-LEGS (KpfBiAnswerClose among the first 93; KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind and the two
 // merges of the 249 form), merged with BAND, moves the first 93 (78651a13; 4d5bcd8d of STEP-LEGS alone), all 119
 // (c5408b98; 6b78a89a), the genesis (3fe99125; 5a810075) and the registry (d63f66ea; 9e17c1e8); size and storage mass do
-// not.)
-const LIB_94: &str = "0030c9449d0206d53e1e91799635b5ec69e2ba8c34a544ef954004b18bded97b";
-const LIB_124: &str = "c4c21f20a278e6eaf33c7ef41d01a3100d4f0a4a05b57fdc8cb49cf6c212bdd4";
-const LIB_GENESIS_BEFORE: &str = "3f0c4a66334f02d4d1ecf66e359c72168a782b07b101df0f2c5671636d8f4806";
+// not.
+// Build OUT, a leg out (docs/DESIGN-LEG-OUT.md: KpfBiState and KpfBiAnswerWithdraw among the first 93;
+// KpfBiStateLegsBehind and KpfBiAnswerWithdrawBehind of the 249 form; the apply of several legs is not of this list)
+// moves the first 93 (0030c944), all 119 (c4c21f20), the genesis (3f0c4a66) and the registry (3c9d3383); size and storage
+// mass do not.)
+const LIB_94: &str = "bc15b266579c8c61b575d34399cbf433791f63ab56441030dc4fc68891481c1e";
+const LIB_124: &str = "506fd544db265a64a9135f17ac2198c13ac5b0c77185f614053920f53535d695";
+const LIB_GENESIS_BEFORE: &str = "105db318913685f53ab4d651c411d39eb433472001a12f9a4352dda849a67095";
 const LIB_GENESIS_BEFORE_SIZE: u64 = 11_402;
 const LIB_GENESIS_BEFORE_STORAGE: u64 = 465_419;
-const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e0052830eb3959e7d2cd4c83f1ad9f";
+const REGISTRY_GENESIS_BEFORE: &str = "3b433ccac2a9227fa33e20811c44189055fe952e3c93a177e5d864a326cdc8e8";
 // (The library without the 171 family, of 59, 8 December 2026: docs/DESIGN-RESERVE-SOUND.md, "As built, the live
 // library without the 171 family". Its first 29 are the ten shared and the nineteen, before the 249 form's thirty.
 // Parts on the 183 form move the first 29 (they were cf3c5d8e), all 59 (0e58c3a6), the genesis's id (234b143e) and the
@@ -1297,12 +1303,15 @@ const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e005283
 // KAS, 399,981 at its least copy of 7 KAS: 6.31) and the registry (7864cd74) to 140fb249. Merged with the out: all 62
 // (cd4086c3 of the 57) to 3d429579, the genesis (b72a49fe) to 822fd84b (72 outputs, 6,443 bytes, 258,159 grams at 11
 // KAS, 405,695 at the least copy of 7 KAS: 6.40) and the registry (4841edc3) to 76b8b19e; the first 28 do not.
-const LIB_29: &str = "5a99f5bd107d094f3f5b899cd359165d8899b5e702268eff4f33ad84b1f1ca1c";
-const LIB_60: &str = "3d429579c8adb17e7ae6a119f0afeabdb9730b40df487fc4b08d825a474ba47a";
-const LIB_GENESIS: &str = "822fd84bcc952599e288354778bb400d24c0eba0f6218109bb2d70aab26b9e0e";
+// Build OUT, a leg out (docs/DESIGN-LEG-OUT.md: KpfBiState and KpfBiAnswerWithdraw among the first 28; three of the 249
+// form) moves the first 28 (5a99f5bd), all 62 (3d429579), the genesis (822fd84b) and the registry (76b8b19e); no name
+// more, so size and storage mass, at 11 KAS and at 7 KAS, do not.
+const LIB_29: &str = "fffa996db058a613993d40aaed6c227059e4bad63757b935e539a450e8cbab67";
+const LIB_60: &str = "6a8516bb31e2faf4b378651f004b77079813b06e790f273ea0bd8a2c72cd54c2";
+const LIB_GENESIS: &str = "a7399b26ed72ee5a52d6cce00da3c44a724db5606fa80bf8dc7e537d4053aa61";
 const LIB_GENESIS_SIZE: u64 = 6_443;
 const LIB_GENESIS_STORAGE: u64 = 258_159;
-const REGISTRY_GENESIS: &str = "76b8b19e92aee9650accc1e4864a43a49c193dc482bd131e684e94aef63676e5";
+const REGISTRY_GENESIS: &str = "d511422aafca332db185968d8244836fc181886c5f1c80f248254b19c75b15fb";
 /// The genesis at the tool's least copy, 7 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_443, 405_695);
 
@@ -1339,8 +1348,9 @@ const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b
 // review IR21 (KpfBiOut): it was b491f3ab. The comment-only commit over ten of its scripts
 // (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources' digests, merged with the sort: it
 // was e25ed848 (00357751 of the comments alone). KpfBiOut's comments, a comment-only commit by the same rules
-// (contracts/COMMENTS.md): it was 7783940a.)
-const BILATERAL_MANIFEST: &str = "ad1ef3af61649dfa662edf5e88834af5e6bc4b3372344668be09c21a89bef3df";
+// (contracts/COMMENTS.md): it was 7783940a. Build OUT, a leg out (docs/DESIGN-LEG-OUT.md: KpfBiState and
+// KpfBiAnswerWithdraw): it was ad1ef3af.)
+const BILATERAL_MANIFEST: &str = "a7efdfbdee788a295395f2aa1d76c89fb52bf8dc590d3ebbb86a72b7c08a995c";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

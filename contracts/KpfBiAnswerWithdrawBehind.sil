@@ -5,9 +5,10 @@ pragma silverscript ^0.1.0;
 // position and the other behind its reserve, or both behind their own
 // reserves. The end is right when the legs, the stater, the amount, the
 // margins and the floors are as a mark asks, and `outs` is exactly the
-// position after the mark (flag 3). It answers a part of one leg and a step in
-// the same way, a step being a liquidation (kind 3) that names no leg and cuts
-// one.
+// position after the mark (flag 3). It answers a part of one leg, a leg out
+// and a step in the same way, a leg out being a mark that names one leg of
+// several and takes it out, and a step a liquidation (kind 3) that names no
+// leg and cuts one.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
@@ -27,6 +28,7 @@ pragma silverscript ^0.1.0;
 // Design: docs/DESIGN-MARK-LIVE.md, 3.4 and 3.8.
 // Design: docs/DESIGN-PORTS-LIVE.md, 3.3 (a part).
 // Design: docs/DESIGN-LAYOUT-W3.md, 2 (a step), 3.1 (a part) and 4.
+// Design: docs/DESIGN-LEG-OUT.md, 2 to 4 (a leg out).
 // Rationale: docs/spec/scripts/KpfBiAnswerWithdrawBehind.md.
 contract KpfBiAnswerWithdrawBehind(int init_version) {
     int version = init_version;
@@ -216,7 +218,8 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         // The trace. It is a row of 112 bytes a leg, the last row's chain the
         // position's legs'. Neither side's notional is below zero. The count,
         // marked or not, with a holding fee or without, is the rows'. The
-        // holding fee to t0 is in the rows' gain. The mark names no leg.
+        // holding fee to t0 is in the rows' gain. A mark names a leg only to
+        // take it out, of two rows or more.
         int ok = 1;
         int n = (said.length - 116) / 112;
         if (said.length != 116 + 112 * n || n < 1 || nl != n) { ok = 0; n = 1; }
@@ -224,7 +227,8 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         if (row.slice(48, 80) != byte[](root)) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
-        if (int(byte[8](said.slice(16, 24))) != 0) { ok = 0; }
+        int ko = int(byte[8](said.slice(16, 24)));
+        if (ko < 0 || ko > n || (ko > 0 && n < 2)) { ok = 0; ko = 0; }
         if (side != SIDE_A) {
             if (side != SIDE_B) { ok = 0; side = SIDE_B; }
         }
@@ -259,7 +263,13 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         // - Where the side said is behind, the margin of the side in the
         //   position is scaled the same, and the rest, `f`, is paid to its key
         //   where it is a payment.
+        // A leg out names its leg k at 16..24, and its units are B's in that
+        // leg, below nothing where A is long. Its piece is the whole leg, so u
+        // is their size. The position after has one leg less, and of one leg
+        // its fixed part is without the mark of several legs.
         int u = int(byte[8](said.slice(108, 116)));
+        if (ko > 0 && u < 0) { u = 0 - u; }
+        if (ko > 0 && u == 0) { ok = 0; }
         int ca = int(byte[8](mv.slice(121, 129)));
         int cb = int(byte[8](mv.slice(130, 138)));
         int wu = 0;
@@ -267,7 +277,7 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         int nk = 1;
         int mk = 1;
         if (u != 0) {
-            int kc = int(byte[8](said.slice(100, 108)));
+            int kc = int(byte[8](said.slice(100, 108))) * (1 - (ko + 5) / 6) + ko;
             require(kc >= 1);
             int x = int(byte[8](said.slice(4 + 112 * kc, 12 + 112 * kc)));
             int sc = int(byte[8](said.slice(91, 99)));
@@ -415,12 +425,13 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         if (ok == 1) {
             // A step writes the stater's time in the place of q, the side
             // behind: t0, the max delay, a dispute period and one, made odd.
-            byte[] tail = mv.slice(138, 249);
+            int na = nl - (ko + 5) / 6;
+            byte[] tail = mv.slice(138, 157) + byte[]((int(byte[8](mv.slice(157, 165))) + na - nl) as byte[8]) + mv.slice(165, 249);
             if (kind == 3) {
                 int t7 = t0 + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))) + 1;
                 tail = mv.slice(138, 157 + 9 * q) + byte[]((t7 + 1 - t7 % 2) as byte[8]) + mv.slice(165 + 9 * q, 249);
             }
-            byte[] due2 = byte[](0x03) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(80, 112) + tg)) + mv.slice(0, 58 + 9 * p) + byte[]((mp - f) as byte[8]) + mv.slice(66 + 9 * p, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + tail)) + byte[]((held + moved - pa - f) as byte[8]) + (byte[](0x01) + mv.slice(33 * p - 32, 33 * p) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1)));
+            byte[] due2 = byte[](0x03) + byte[](blake2b(p33(blake2b(tb + byte[](0x20) + row.slice(80, 112) + tg.slice(0, 9 * ((na + 4) / 6)))) + mv.slice(0, 58 + 9 * p) + byte[]((mp - f) as byte[8]) + mv.slice(66 + 9 * p, 121) + byte[](ca as byte[8]) + byte[](0x08) + byte[](cb as byte[8]) + tail)) + byte[]((held + moved - pa - f) as byte[8]) + (byte[](0x01) + mv.slice(33 * p - 32, 33 * p) + byte[](f as byte[8])).slice(0, 41 * ((f + f) / (f + 1)));
             if (blake2b(due2) != outs) { ok = 0; }
         }
 
