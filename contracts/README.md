@@ -58,10 +58,12 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
   - The library of a bilateral registry (`library create --form bilateral`) is the 75 operations every library
     wrote first (the 18 of no one family and the 171-byte family's 57), the 19 of both margins in the position and
     the 30 of a switch a side: 124 (since 8 December 2026 the 10 shared scripts a live object reaches, the 18 and the
-    26 of one book a market: 54; 55 with the companion of a mark with both sides behind, and 56 since build LEGS with
-    the apply of a mark of several legs, `KpfBiApplyWithdrawLegsBehind`), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
+    26 of one book a market: 54; 55 with the companion of a mark with both sides behind, 56 since build LEGS with
+    the apply of a mark of several legs, `KpfBiApplyWithdrawLegsBehind`, and 57 since S1 of the sort with its out,
+    `KpfBiOut`, the last of the 19 of both margins in the position), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
     behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and three more of each of `KpfStmtDisputePoint` and
-    `KpfBiState` (66 outputs, 6 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
+    `KpfBiState` (67 outputs, 6 KAS a copy; review IR10-1); `library copy` writes more, and `library create` writes three
+    more of each of the exit's three and of `KpfBiOut` after the genesis (`docs/DESIGN-SORT-LIVE.md` 12.7). The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
     was the 171-byte family's: `library create` with no form is refused.
@@ -169,6 +171,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiAnswerPriceHoldingFee.sil` | 1,765 | KpfBiAnswerPriceHoldingFee answers a point 2i of a statement on a bilateral position whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfBiMergeHoldingFee.sil` | 2,658 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
 | `KpfBiNetHoldingFee.sil` | 6,285 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
+| `KpfBiOut.sil` | 3,027 | KpfBiOut takes a participant out of the middle of two bilateral positions of one market. It is long in one and short in the other, against two other participants, who face each other after it; no price is read, each stayer's new counterparty holds at least what the middle held against it (the pot rule), and the middle signs the whole (`docs/DESIGN-SORT-LIVE.md`, 12.2 and "As built, S1"). |
 
 ### A switch a side (28)
 

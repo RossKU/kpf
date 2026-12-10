@@ -139,7 +139,11 @@ kept is a party whose role is to clear for others.
   way), and an order behind a reserve from its rest's end; the loop's taker judges a reserve's order by its price and a
   day of its fee together, and holds a day a take whose fee it is paid.
 - With both margins in the position, legs are made one only between the same two participants; a participant's
-  margin does not move between its positions but by a withdrawal and an addition of its own.
+  margin does not move between its positions but by a withdrawal and an addition of its own. A participant long against
+  one participant and short against another in one market, one leg each and no holding fee, leaves the middle by an out
+  its own key signs at sending (`position out`, its loop's job `sort`), the two facing each other after it, each held
+  to a counterparty no weaker than before (docs/DESIGN-SORT-LIVE.md, "As built, S1"); not built where a side is behind
+  a reserve, with a holding fee, or of several legs.
 - Not built for the library of the live forms at the command line: `fees sweep`, `fees pay` (they took the default
   library alone, the 171 family's, and are refused with it); its genesis writes no fee pool. `library copy`, `library
   check` and `library status` serve it (review IR10-7).

@@ -1460,7 +1460,7 @@ side's own operations end it.**
 4. **Everything else copies the 18 bytes.** That is the nets, additions, hand-overs, offered sides taken, statements
    (their bound positions, their `outs`, voids, applies, give-backs) and `KpfResTakeLeg`, which is shown the moving part
    the match writes.
-5. **The sort** (`KpfBiOut`, not built) will copy too. R takes X's birth (and time) from P and Y's from Q; Q', where
+5. **The sort** (`KpfBiOut`, built since: `docs/DESIGN-SORT-LIVE.md`, "As built, S1") copies too. R takes X's birth (and time) from P and Y's from Q; Q', where
    `u < n_Q`, keeps Q's births. R and Q' are then twins by descent for Y. Y's ticket executes on both, which is what Y
    wants: a stop closes all of Y's exposure that came from Q. That is allowed because both came from one position
    Y had. IR14-2 was about twins not by descent.
@@ -1619,9 +1619,9 @@ principle on this page: as built, they end at anything that changes those bytes.
   untouched. It decides which order rests; the stamp (E) stays the later landing of the two orders' own outputs. A
   rest now carries two things: its order's first landing and its side's birth as its seed. Two fills of one order carry
   one `first` and have two births of that side, the second of the first (`birth_two_fills_of_one_order`).
-- **The sort's out** (`docs/DESIGN-SORT-LIVE.md`, 12.2, `KpfBiOut`, not built) copies, as rule 5 says: R takes X's 9
-  bytes from P and Y's from Q; Q', where `u < n_Q`, takes Q's 18. Its build adds these to 12.2's list of what R and Q'
-  write, and to its tests a byte off of each, refused. X's and Y's tickets then follow R; Y's of Q follow both R and Q'
+- **The sort's out** (`docs/DESIGN-SORT-LIVE.md`, 12.2, `KpfBiOut`, built: "As built, S1") copies, as rule 5 says: R takes
+  X's 9 bytes from P and Y's from Q; Q', where `u < n_Q`, takes Q's 18. Its build added these to 12.2's list of what R
+  and Q' write, and to its tests a byte off of each, refused (`sort_engine.rs`, `out_writes_and_copies`). X's and Y's tickets then follow R; Y's of Q follow both R and Q'
   (twins by descent).
 
 ### Bytes and stacks (m)

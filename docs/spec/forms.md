@@ -85,10 +85,11 @@ A number is 8 bytes after `0x08`.
 
 Of the build with the feature `bilateral` alone (`docs/DESIGN-BILATERAL-STEP1.md`, `-STEP2.md` and
 `docs/DESIGN-STEP2-LEGS.md`): `KpfOrderMatch` writes it, `KpfBiDeposit`, `KpfBiCloseBoth`, `KpfBiState`, `KpfBiAnswerWithdraw`,
-`KpfBiAnswerClose`, `KpfBiAnswerPrice`, `KpfBiHandOver`, `KpfBiMerge` (two of them) and `KpfBiNet` open it (each by its type,
-`byte[183]`). `KpfBiDeposit` writes it again with a margin raised, `KpfBiHandOver` with a key handed over and that side's cooldown
+`KpfBiAnswerClose`, `KpfBiAnswerPrice`, `KpfBiHandOver`, `KpfBiMerge` (two of them), `KpfBiNet` and `KpfBiOut` (two of them,
+of one leg each) open it (each by its type, `byte[183]`). `KpfBiDeposit` writes it again with a margin raised, `KpfBiHandOver` with a key handed over and that side's cooldown
 written, a withdrawal applied (`KpfStmtApply`, as `KpfBiAnswerWithdraw` holds it, and `KpfBiState` since review T29-6) with
-margins and entries moved, `KpfBiMerge` two of them as one and `KpfBiNet` with two legs offset or combined. No
+margins and entries moved, `KpfBiMerge` two of them as one, `KpfBiNet` with two legs offset or combined, and `KpfBiOut`
+two of them re-paired (below, "The sort's out"). No
 script of the default build's library takes it.
 
 Its moving part is 183 bytes: the 138 of a position (84..93 the position cooldown, as a reserve-backed position
@@ -154,12 +155,33 @@ forms:
 - **Every other script copies the 18 bytes**: the nets (`KpfBiNet` and its twins), an addition, a hand-over, an offered
   side taken, a statement (its bound position, its `outs`, a void, an apply, a give-back) and `KpfResTakeLeg`, which is
   shown the moving part the match writes.
+- **The sort's out** (`KpfBiOut`) copies too, a side's 9 bytes at a time: R takes X's 9 bytes from P and Y's from Q
+  (Y's at the middle's letter in P), and Q' takes Q's 18. R and Q' are twins by descent for Y.
 - The two births are written `0x08` and 8 bytes each, as every number of the moving part, but no script reads them as
   numbers: any 8 bytes are a birth.
 - **What binds them.** A ticket's `h` binds its side's 9 bytes (build L, `docs/DESIGN-LAYOUT-W3.md` 4.2), and an
   offered side's note binds the moving part with only the margins, the position cooldown and the other side's time
   zeroed, both births with it. So two positions of one stamp (review IR14-2) take no ticket or offer of the other, and a
   ticket that died at a merge taking the other position's birth does not fit a net back to its leg (IR12-9).
+
+**The sort's out** (`KpfBiOut`, `docs/DESIGN-SORT-LIVE.md`, 12.2 and "As built, S1"). It is shown two positions of one
+leg each (111 bytes; a fee leg of 129 is no state it is shown), of one terms, one leg head (84 bytes) and bytes 93..120,
+each count 1 or 1,001, that share one key K: long in one, short in the other, against two keys X and Y apart. P, the
+position re-paired whole, has `u` units and Q, the other, `nq` of them or more. What it writes:
+
+| | R (P's slot) | Q' (Q's slot, where `u < nq`) |
+|---|---|---|
+| the fixed part | P's: its terms and its leg | Q's, its leg's size `nq - u` |
+| at K's letter in P | Y's key, birth and time from Q; Y's margin what R holds beyond X's, at least its piece of Q less `diff` and K's margin in P; Y's ask its piece of its ask of K, rounded up | (K's own letter in Q) K's margin and ask less their pieces |
+| at X's letter | X's key, margin, ask, birth and time as in P | (Y's letter in Q) Y's margin and ask less their pieces |
+| the position cooldown | the later of both and of each landing and two max delays (as a merge) | the same |
+| 93..120 | P's (equal to Q's) | Q's |
+| the count | `1 + 1000 m`, `m` 1 where both were marked | Q's |
+| both births and times | as above | Q's 18 bytes and both times |
+
+A piece of Q is counted of `u` and `nq` each divided by `nq / 2^31 + 1`: margins rounded down, asks up, and the rest of
+each the whole less the piece. `diff` is the middle's locked gain on the `u` units, `quoteAt(u, e_Q) - quoteAt(u, e_P)`
+where it is long in P, turned where short. Its rules are `docs/spec/scripts/KpfBiOut.md`.
 
 "At" is where a number's 8 bytes begin. Its fixed part is a reserve-backed position's (below); the match
 writes one futures leg, A long. In that leg bytes 33..66 are `push(committee)`, whose prices answer

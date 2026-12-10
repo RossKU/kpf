@@ -1,8 +1,10 @@
 # Design: the sort on the live forms (8 December 2026, second writing)
 
 Status: a design on paper by one protocol designer, at branch `par/sort` from `b564d75` (first writing `d76727a`; this
-second writing after review IR18, `docs/audit/REVIEW-IR18-sort-design.md`, at `717b6be`). Nothing compiled, run or sent
-to a node; no script or source changed. **Section 12 says what the second writing changed**; where the body was wrong it
+second writing after review IR18, `docs/audit/REVIEW-IR18-sort-design.md`, at `717b6be`). **S1 is built** (10 December
+2026, branch `par/sorts1`): "As built, S1", at the end, holds over every section above it where they differ, and the
+body is corrected in place where the build found it wrong, each change marked "(As built, S1)". Run on no node. **Section
+12 says what the second writing changed**; where the body was wrong it
 is corrected in place, each change marked with its finding (IR18-n) or "12.3" for the gap found while correcting.
 `docs/PRINCIPLES.md` holds over this page. It answers the founder's model: a
 limit order is filled in parts by many participants, so a participant ends with many positions, each with its own
@@ -93,12 +95,16 @@ re-paired; `e_P`, `e_Q` the entries; `m` a margin (`m_KP` K's in P, and so on); 
    (fees 6 to 9, tickets 32 to 44, the stayers' part about 0.17 KAS an out) and free 11,600 to 14,700 KAS of margin:
    worth it by margins and by the 165 to 344 KAS of ticket coins fewer at the end, never by fees (12.6). **The
    genesis**: one name more, 61 names and 73 outputs, about 261,795 grams at 11 KAS a copy; the least copy stays 7 KAS
-   (it does to 78 outputs) (c); `library create` writes three more copies of `KpfBiOut` (four, IR18-4; 21 KAS).
+   (it does to 78 outputs) (c); `library create` writes three more copies of `KpfBiOut` (four, IR18-4; 21 KAS). *(As
+   built, S1: the live library was 56 names since one book a market, so 57 and 67 outputs, 239,978 grams at 11 KAS; the
+   least copy stays 6 KAS, and the three copies put 18 KAS away. An out is about 5 kB and 0.010 KAS, not 10.6 kB and
+   0.027.)*
 8. **First step (S1)**: `KpfBiOut`, the 183 form alone, one leg, no holding fee, K's signature (its loop's, at sending),
    the pot rule, the asks against R's floor, sizes equal or the larger split above a piece's least, R's leg held to its
    bound, the stayers' leave by the mark, four copies; the tool's `position out` and the loop's job `sort` for K's own
    positions. About 3,900 bytes by my reading, 8,500 to plan, stack 195 to 230 (e): it fits in bytes, and in the stack
-   only on the line, with a fallback said (12.8). The full list of what it checks is 12.2. Then: an Executor's
+   only on the line, with a fallback said (12.8). *(As built, S1: 3,027 bytes and a deepest stack of 182 of 244, one
+   script; the fallback `KpfBiOutPart` is not needed.)* The full list of what it checks is 12.2. Then: an Executor's
    proposals that K's loop signs (S2, tool only); a middle in the position in both lines facing a stayer behind, with
    that stayer's signature (S3); fee legs of one fee (S4); both stayers behind with entries made one (S5). Twelve
    questions for the founder are in section 10.
@@ -169,7 +175,8 @@ signing.
 other side's (`KpfBiAnswerClose.sil` 349-358). So "no less at every price" holds less what that rule moves: X can lose
 the crumbs of K's due it would have been paid in P (up to 0.0985 KAS), the split stayer two pieces each just below 0.1
 where its whole was above (up to 0.149), and K can be paid up to 0.0989 above its lines' worth (the review's c, 1,068,829
-checks). The piece's least (2.3) puts the split stayer's band past nine tenths of each piece's margin: for any margin
+checks). *(As built, S1: 0.149 was the most the review's draws found, not a bound: two pieces each below 0.1 KAS lose
+under 0.2 KAS together, and `out_random_at_41_prices` found 0.183; X 0.0995 and K 0.0995, each under 0.1.)* The piece's least (2.3) puts the split stayer's band past nine tenths of each piece's margin: for any margin
 under 45 % of the notional, at prices where that stayer is already below its own line (the maintenance less the
 tolerance, 4.5 %) and its counterparty's to liquidate.
 
@@ -764,7 +771,8 @@ script checks, so that S1 can be built from this page.
 length), not under a statement; a copy of `KpfBiOut` (one of four); a coin of K's paying the fee, and where `diff` is
 K's loss beyond its pay, the rest. **Arguments**, as `KpfBiMerge`'s twelve: `who, ageb, slotLen, terms, mp, lp, mq, lq,
 f, sk, sx, sy` (the moving parts of 183 bytes and the legs of P and Q, `f` the input whose landing is read, `sk`, `sx`,
-`sy` the signatures of K, X and Y of the whole, or 65 bytes of nothing). P is the position re-paired whole, `n_P <=
+`sy` the signatures of K, X and Y of the whole, or 65 bytes of nothing). *(As built, S1: eleven, no `f`: the lock time
+the rest asks holds the cooldowns too.)* P is the position re-paired whole, `n_P <=
 n_Q`, `u = n_P`; the sender orders the two.
 
 **Requires** (each a `require`; a sompi short refused, exact passed):
@@ -790,14 +798,21 @@ n_Q`, `u = n_P`; the sender orders the two.
 - **R**: P's fixed part (P's leg, terms and letters) with Y's key at K's letter; X's margin, ask, promised price and time
   as in P; Y's margin `floor(m_Y u / n_Q) - diff`, and K's pay where that is above nothing and below `PAY_MIN`; Y's ask
   of X `ceil(a_Y u / n_Q)`; Y's promised price written from its ask at `e_P` as a match writes it; Y's time Q's where Y's
-  leg, entry and letter are unchanged, else the later of it and `tx.daa`, its parity kept, and 2 ((D)); the count `1 +
+  leg, entry and letter are unchanged, else the later of it and `tx.daa`, its parity kept, and 2 ((D)) *(As built, S1:
+  Y's time is Q's, and its birth: build L retired (D), and the prices promised are retired for each side's birth, which
+  R takes as `docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH", rule 5 says; so Y's ticket on Q follows R where its
+  letter is kept)*; the count `1 +
   1000 m`, `m` 1 where both P and Q carried the mark; the position cooldown the later of P's and Q's and of each
   landing and two max delays, as `KpfBiMerge.sil` 243-251 writes it.
 - **Q'** (where `u < n_Q`): Q's fixed part with `n_Q - u` units at `e_Q`; K's and Y's margins less the pieces (the piece
   rounded down); each ask less the piece's ask (the piece's rounded up, so the two sum to the whole); both side times as
   in Q (K's odd time stays with Q'); Q's count and mark; the position cooldown as R's.
 - **K's pay**, `m_KP + floor(m_KQ u / n_Q) + diff`, to K's key where it is `PAY_MIN` or more; above nothing and below
-  it, into Y's margin in R; below nothing, paid into Y's margin in R from K's coin.
+  it, into Y's margin in R; below nothing, paid into Y's margin in R from K's coin. *(As built, S1: the script writes
+  no pay of K's. K signs the whole transaction, so where its coins go is its own; the tool adds the pay to K's change,
+  which carries K's coin too, so no output under 0.1 KAS is written and the crumbs stay K's. Y's margin in R is what R
+  holds beyond X's margin, at least its piece less `diff` and `m_KP`, so K's coins added to it are taken, as 2.2
+  says.)*
 - **The copy**, written again.
 
 **Signs.** K always, `SIGHASH_ALL`, by its loop at the moment it sends (12.4). A stayer whose position lacks the mark.
@@ -1449,3 +1464,159 @@ participants keep watches, and whether strangers hunt lies for half a bond; ever
 first; how many middles real books hold whose loops are away (S1's run); whether Executors lock a tenth of the notional
 for a minute for a tip of about 0.1 KAS; the jump laws, which are the cover research's choices, not measurements (the
 51-hour log has no move near 4.5 %).
+
+## As built, S1 (10 December 2026)
+
+Built on branch `par/sorts1` from `72f3047`: `KpfBiOut` on the 183 form, one leg each, no holding fee, as 12.2 lists it
+with the departures below; the live library's 57th name; `position out`; the loop's job `sort`; the Indexer's reader.
+This section holds over every section above it where they differ. Run on no node.
+
+### What was built
+
+- **`contracts/KpfBiOut.sil`** (3,027 bytes, 11 arguments: `who, ageb, slotLen, terms, mp, lp, mq, lq, sk, sx, sy`).
+  Two inputs of one id and no third, each its slot's state of one leg; one terms; bytes 93..120 and the legs' 84 bytes
+  of head equal; each count 1 or 1,001. K is the key both share; X and Y apart; K long in one and short in the other.
+  The rest (`tx.daa` 600 after each landing) and both position cooldowns; `u <= n_Q`; the pieces of Q at
+  `n_Q / 2^31 + 1`; R's leg within its bound, its entry in `(0, lim]`; every margin read nothing or more and each input
+  holding its two; the pot rule ((i) and Y's margin at least its piece less `diff`, (ii) with K's piece rounded up); the
+  asks against `max(…, M)`; K's signature always, X's where P lacks the mark, Y's where Q lacks it or a piece of a split
+  is below 1 KAS; R at the first output of the id and Q' at the second where `u < n_Q`, no other; the copy goes on. Its
+  page: `docs/spec/scripts/KpfBiOut.md`; its layout: `docs/spec/forms.md`, "The sort's out".
+- **The model and the builder** (`crates/kpf-protocol/src/sort.rs`): `middle_of`, `piece`, `out_diff`, `out_floor`,
+  `out_written` (what the script writes, its rules aside), `out` and `out_refusal` (its rules, in its order), `outs_of`
+  (the pairs of a middle's key, equal units first, then the largest, disjoint, rested), `out_lock`, `k_below_line`
+  (IR18-8), `bilateral_out` and `bilateral_out_as`: inputs P, Q, the copy, K's coins; outputs R, Q' (or the change), the
+  copy, the change.
+- **The library** (`bilateral_build.rs`, `bilateral_artifacts.rs`, `kpf-artifacts`): `KpfBiOut` the 19th of both margins
+  in the position (`BILATERAL`, `OUT`), the 29th of the live library, 57 names. A library written before it (56) is read
+  (`bilateral_lib_check`; `lib_has_out`); the list of a library written before 8 December 2026 holds none.
+  `SORT_COPIES`: `library create` writes three more copies after the genesis, as it writes those of `EXIT_COPIES`;
+  `library status` says where fewer than four stand.
+- **The tool.** `position out --long FILE --short FILE --price KAS [--script FILE]`: P the smaller (of equal units
+  `--long`'s); refused where K's line in either stands below its line at `--price` (IR18-8), where another key funds it
+  (its change carries K's pay), where `--long` is K's short position, and with `--units` or `--withdraw-first`; Y's
+  signature asked only where its key is given and a piece is below the least; told before it signs (R, Q', K's pay,
+  the tickets and offers, the rest's wait, and that a signed out is an option on K's limit, IR18-3). The help names it.
+- **The loop's job `sort`** (off unless named; a delegate is refused it): at the market's newest grid reading no older
+  than the max delay, the pair `outs_of` takes first, where both of K's lines stand above their lines there, by
+  `position out`, one out a round. With `--withdraw-first`, every position of a middle's that its key never stated on
+  (its time even) is withdrawn to its floor first where that frees 0.1 KAS or more, all at one grid time, and no out is
+  sent that round.
+- **The Indexer**: a spend by `KpfBiOut` rebuilds R and Q' from the two positions it spent (either the one re-paired
+  whole), Y's margin read from what R holds.
+
+### Departures from the paper, and why
+
+1. **Y's time and birth are Q's** (12.2 said Y's time raised as (D) where its leg changed): build L retired (D), and
+   BIRTH's rule 5 has R take Y's 9 bytes and time from Q. Y's ticket on Q then follows R where Y's letter in R (K's in P)
+   is its letter in Q, the common case of fresh matches (the long is A), and Q' always.
+2. **K's pay is not written by the script.** K signs the whole transaction (`SIGHASH_ALL`), so its coins go where it
+   signs them to; the tool adds the pay to K's change, which also carries K's fee coin, so no output under 0.1 KAS is
+   ever written and the crumbs stay K's (12.2 put a pay under 0.1 KAS into Y's margin, a gift). Y's margin in R is read
+   from what R holds, held to at least its piece less `diff` and K's margin in P, so K's coins added to it are taken, as
+   2.2 says; the tool adds none.
+3. **No `f`.** The lock time the rest asks also holds both cooldowns: eleven arguments.
+4. **Bytes, stack, fees.** 3,027 bytes (12.8: 3,900 by reading, 8,500 to plan) and a deepest stack of 182 (195 to 230):
+   one script, and the fallback `KpfBiOutPart` is not built. An out of equal sizes is 4,986 bytes, a split 5,073, about
+   0.010 KAS at the relay floor (12.8: 10.6 kB and 0.027 KAS).
+5. **The library.** 56 names before the out, not 60: one book a market retired five order scripts and the paper's count
+   was older. So 57 names and 67 outputs; the least copy stays 6 KAS (5.96), not 7; the three copies put 18 KAS away.
+6. **The split stayer's limit.** Under 0.2 KAS over its two positions (each piece's due below 0.1 where the whole's was
+   above), 0.183 measured; 0.149 was the most the review's draws found (2.2, corrected in place).
+7. **The tool.** No `--units` (the script re-pairs the smaller whole) and no `--withdraw-first` on the command (the
+   loop's job has it; by hand, `position withdraw` of each position); the reading is `--price`, as `position withdraw`'s.
+   The job's `--rounds` is the loop's; `--top-up-max` is not built (the tool proposes no top-up); S2's `--proposers` and
+   `--tip-max` are not built (S2 is not S1).
+8. **One out a round.** The job sends one out a round, on the copy `--scripts` names; 4.2's several outs of disjoint
+   pairs in one round, each on its own copy, are not built (the four copies stand for outs of different middles).
+9. **Tests moved.** The Indexer's test is in `indexer_cli.rs` (its node and chain harness); X's and Y's tickets are held
+   by `exit::hu_183` on P, Q, R and Q' (the engine takes a ticket exactly where it says: `birth_w3.rs`), not by an
+   execution; the model of 12.6 as a test (`sort_model`) is not built: its numbers are the paper's `node` model, and S1's
+   run on testnet-10 is their measure (8, row 3).
+
+### Bytes and stacks (m)
+
+| | Bytes | Deepest stack (of 244; budget 230) | Compute mass | Transient | Storage | Fee at the floor |
+|---|---|---|---|---|---|---|
+| `KpfBiOut` | 3,027 | 182 (`sort_engine.rs`, every letter of K, equal and split, marked and not) | | | | |
+| an out of equal sizes (2.1's) | 4,986 | | 8,386 | 19,944 | 5,195 | 997,200 sompi |
+| an out that splits Q (25 units) | 5,073 | | 8,943 | 20,292 | 6,918 | 1,014,600 sompi |
+| the live library's genesis, one copy each | 6,008 | | | | 239,978 at 11 KAS; 439,957 at 6 KAS | |
+
+Every mass of an out is under 100,000. The deepest stack of any script these tests ran is under 230.
+
+### Pins, old to new (m)
+
+| What | Before (`72f3047`) | After | Where |
+|---|---|---|---|
+| The 183 manifest | `b5038c4d` | `b491f3ab` | `either_engine` |
+| The 249, default and 171 manifests | `86d10bdf` and as pinned | unchanged | `either_engine` |
+| The live library: first 28; all | `5a99f5bd`; all 56 `9f829ed6` | first 28 unchanged; all 57 `a7f01376` | `either_engine` |
+| Its genesis at 11 KAS a copy | `cd6179cd`: 66 outputs, 5,921 bytes, 236,342 grams | `9b50a311`: 67 outputs, 6,008 bytes, 239,978 grams | `either_engine` |
+| Its registry of four anchors | `7864cd74` | `a249b446` | `either_engine` |
+| The least copy, and the genesis at it | 6 KAS, 433,291 grams | 6 KAS, 439,957 grams | `either_engine`, `sort_engine` |
+| A library written before (119) | as pinned | unchanged | `either_engine` |
+| The library's count of names | 56 | 57 | `bilateral_fee`, `bilateral_legs`, `bilateral_offer`, `bilateral_step1`, `auditT39_either`, `sort_engine`; the tool's `library create` (`57 scripts`) in seven test files of `kpf-cli`; the Indexer's scripts folder, 65 to 66 |
+
+`cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile": the bilateral manifest, its
+`SHA256SUMS` and `KpfBiOut.json` are new; no other artifact moved.
+
+### Tests
+
+- `crates/kpf-protocol/tests/sort_engine.rs`, 10 tests: `out_example_of_2_1` (2.1 to the sompi, equal and with Q of 25:
+  R, Q', K's pay 11.4, the coins 31.2 and 54.6 before and after; the asks as first written would refuse it),
+  `out_each_rule_at_its_edge` ((i), (ii) of a split rounded up, the asks against the floor and against K's asks, the
+  least on R and on Q', each a sompi short refused and exact passed; a piece below the least passed with Y's signature;
+  equal sizes take no least; K's top-up taken, a sompi short refused), `out_refusals` (every refusal of 2.6 at the
+  model and the engine: two legs, the fee flag, the periods, another market or limit, no key shared, X is Y, K long in
+  both, `n_P > n_Q`, R's leg past its bound, its entry nothing or above the limit, a margin below nothing, an input
+  short, the rest and a cooldown a DAA short, no signature of K or another key's, X's and Y's where the mark lacks, R not
+  under the id, a third output under it), `out_writes_and_copies` (a byte off of each birth of R and Q' refused, BIRTH's
+  rule 5; each time, the cooldown, the margins, the asks, the count, the key and Q''s units a unit off refused; R and Q'
+  a sompi short; the asks' pieces sum to the whole), `out_diff_both_ways_and_k_pays` (every letter of K, both entries'
+  orders; K's pay below nothing paid by its coin), `out_rest_and_cooldowns` (the lock time; R's cooldown; a stranger's
+  merge of R refused a DAA before two max delays after it lands and taken at them; Q' keeps Q's count and mark),
+  `out_tickets_follow` (X's, Y's and K's `h` on R and Q' as on P and Q; Y's ended where its letter changes),
+  `out_four_copies` (`library copy` writes three more; two outs of two middles on two copies share no input; two on one
+  copy spend one outpoint), `out_random_at_41_prices` (10,000 random pairs, 7,902 taken; at 41 prices X short by at most
+  0.0995 KAS, Y by 0.183 over its two, K above its lines by 0.0995; 400 at the engine, 328 taken, exactly as the model)
+  and `out_sizes_stacks_and_genesis` (the bytes and stack pinned; masses; the genesis of 57; a library of 56 read).
+- `crates/kpf-protocol/tests/either_engine.rs`: the pins above; a library of 56 written before the out is read.
+- `crates/kpf-cli/tests/sort_cli.rs`, 2 tests: `an_out_at_the_command_line` (told and written, the smaller long or short;
+  refused five ways; the help) and `the_loop_sorts_its_own_keys` (the out at a round's reading; none before the rest; `--withdraw-first` states
+  both withdrawals and no out; a delegate refused).
+- `crates/kpf-cli/tests/indexer_cli.rs`, `the_indexer_rebuilds_an_out`: the chain of four placements, two matches and
+  the out read by `registry sync`; R and Q' rebuilt to their scripts, P and Q spent.
+
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_cli`.
+
+**Totals.** Every test binary of the default build run (`--no-fail-fast`, `--test-threads=2`): kpf-protocol 96 binaries,
+882 tests, and its library's 10; kpf-cli 49 binaries, 205 tests, and its library's 79; all pass. The first full runs
+failed 3 and 14 tests, each a count this build moves (the library's names, 56 to 57; the nineteenth size beside the
+four twins'; a parameter of 183 bytes of a new script, `mp` and `mq`; `library create`'s transactions, 5 to 6): each was
+moved and its binary run again. The binaries that ask the feature `legacy` (40 of kpf-protocol, 15 of kpf-cli) are not
+built without it. Against `72f3047` the build adds `sort_engine`'s 10 tests, `sort_cli`'s 2 and `indexer_cli`'s one.
+
+### Decisions for the founder (each with a recommendation, taken)
+
+Section 10's questions have no recorded answer; the build takes each recommendation, as the founder said to.
+
+1. **Q1, the pot rule exact but for the least payment, a middle withdrawing first** (taken): the script holds (i) and
+   (ii); the tool proposes no top-up; the job's `--withdraw-first` withdraws first.
+2. **Q2, the middle alone signs on 183, at sending; stayers not where marked** (taken): `sk` always, `sx`/`sy` only
+   where the mark lacks; the tool and the loop sign only to send.
+3. **Q3, the mark as the stayers' leave, a split only above the least** (taken).
+4. **Q6, an out ends no ticket it can keep** (taken, and more than asked: with BIRTH, X's and Y's tickets follow R
+   where their letters are kept; nothing is paid for a renewal).
+5. **Q7, a minute's rest and the merge's cooldown on R and Q'** (taken).
+6. **Q10, the piece's least of 1 KAS unless the split stayer signs** (taken).
+7. **Q11, the asks against the floor at R's entry** (taken).
+8. **Q12, S1 as 12.2 lists it, then run on testnet-10 with P1 before run W3** (taken: built; the run is the next row).
+9. **Q4, Q5, Q8 and Q9** (taken by keeping S1 to them: the 183 form alone, the middle never behind a reserve, no fee
+   leg, and no out without the middle's loop).
+10. **Q13 to Q19, S2's optimistic out** (taken: not built; after S1's run, run W3 and S3).
+11. **New, K's crumbs** (recommended and taken): K's pay goes into K's change, not into Y's margin (departure 2); the
+    founder may ask for the paper's way back, which the script allows (Y's margin is what R holds).
+12. **New, one out a round in the job** (recommended and taken): simplest safe reading of 4.2's "each on a copy no
+    other out of K's own is using"; several a round is a tool change, no script's.
