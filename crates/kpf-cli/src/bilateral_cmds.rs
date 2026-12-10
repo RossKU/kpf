@@ -288,7 +288,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    a ticket a week from ninety idle days written again; the sides still with none given one by
                    placeMany, as many a transaction as a block's storage mass takes (nine at 1 KAS); a ticket that fits
                    the position a standing statement binds kept; a side's ticket renewed three times in a row at the
-                   most, then an alarm; an alarm while the library holds fewer than four copies of the exit's three);
+                   most, then an alarm; an alarm while the library holds fewer than four copies of the exit's three;
+                   one ticket a position: of the twins a sort's split leaves, the one a ticket does not cover given its
+                   own, and a ticket executed on the next twin where the first is closing);
                    the
                    exposure rule's taker (job take, on by default where the loop holds the keys: an order behind a reserve
                    a key faces, with a fee or not, judged by its price and a day of its fee together (what its side pays
@@ -314,7 +316,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    signed); the sort (job sort, off unless named: where a key of yours is long against one participant
                    and short against another in DIR's positions of both margins in the position, one out a round,
                    `position out` at the market's newest grid reading where both of your lines stand above their
-                   lines there, signed to send at once; with --withdraw-first each such position you never stated
+                   lines there, signed to send at once, and kept until it lands: one that has not by its reading's time
+                   and max delay while both positions stand is killed, its coin spent to your own key, and the pair
+                   sorted again once the kill lands; with --withdraw-first each such position you never stated
                    on withdrawn to its floor first where that frees 0.1 KAS or more); a side's time past what a statement of the present writes said as a LOCK every round;
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed

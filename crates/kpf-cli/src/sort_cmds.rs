@@ -5,19 +5,73 @@
 //! judges the middle's two lines at `--price` (the reading) and refuses where either stands below its line (IR18-8), says
 //! what the out does before it signs, and signs with the middle's key over the whole transaction, to send it: a signed
 //! out is an option on the middle's limit until it lands or its coin is spent (IR18-3). The loop's job `sort`
-//! (`bwatch.rs`) runs this command on the pairs of its own keys it finds.
+//! (`bwatch.rs`) runs this command on the pairs of its own keys it finds, and keeps each out it sent (`OutSent`) until
+//! it lands or its coin is spent (review IR21-3).
 
+use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
 use kpf_protocol::bilateral::BilateralObj;
 use kpf_protocol::cross::SIDE_A;
-use kpf_protocol::network::p2pk_address;
+use kpf_protocol::error::to_hex;
+use kpf_protocol::network::{p2pk_address, p2sh_address};
 use kpf_protocol::oracle_build::OLive;
 use kpf_protocol::sort::{self, OutSigns};
 use kpf_protocol::thin_build::Payer;
+use kpf_protocol::tx::KeyUtxo;
+use serde_json::{json, Value};
 
 use crate::args::{fmt_kas, Args};
 use crate::bilateral_cmds::{live, load, opts, script_in, sent, Made2};
 use crate::cmds::{connect, e, price, R};
 use crate::ocmds::{funding, rate};
+
+/// An out sent and not waited for (the loop's job `sort`, `--no-wait`; docs/DESIGN-SORT-LIVE.md 12.4, review IR21-3): what
+/// the loop keeps to see it land, or to spend its coin where it has not, so that no signed out stays valid.
+#[derive(Clone, Debug)]
+pub(crate) struct OutSent {
+    pub(crate) tx: Transaction,
+    /// The two positions it spends, each by its address and its output.
+    pub(crate) two: [(String, TransactionOutpoint); 2],
+    /// The last DAA it may land at: its reading's time and max delay (the job sets it). Past it, unlanded, its coin is
+    /// spent.
+    pub(crate) deadline: i64,
+    /// The middle's coin of its funding that its kill spends.
+    pub(crate) coin: KeyUtxo,
+    /// The rate it paid, sompi a gram of the mass a block counts: its kill pays more.
+    pub(crate) rate: u64,
+}
+
+thread_local! {
+    static SENT: std::cell::RefCell<Vec<OutSent>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The outs this thread sent with `--no-wait` since it last asked.
+pub(crate) fn sent_take() -> Vec<OutSent> {
+    SENT.with(|x| std::mem::take(&mut *x.borrow_mut()))
+}
+
+impl OutSent {
+    pub(crate) fn to_json(&self) -> Value {
+        let op = |o: &TransactionOutpoint| json!({ "txid": o.transaction_id.to_string(), "index": o.index });
+        json!({
+            "tx": kpf_protocol::tx::rpc_json(&self.tx),
+            "positions": self.two.iter().map(|(a, o)| json!({ "address": a, "outpoint": op(o) })).collect::<Vec<_>>(),
+            "deadline": self.deadline,
+            "coin": { "outpoint": op(&self.coin.outpoint), "amount": self.coin.amount, "daa": self.coin.daa, "key": to_hex(&self.coin.key) },
+            "rate": self.rate,
+        })
+    }
+
+    pub(crate) fn from_json(v: &Value) -> Option<OutSent> {
+        let tx = kpf_protocol::tx::tx_from_rpc_json(v.get("tx")?).ok()?;
+        let at = |k: usize| -> Option<(String, TransactionOutpoint)> {
+            let o = v.get("positions")?.get(k)?;
+            Some((o.get("address")?.as_str()?.to_string(), crate::files::outpoint_from(o.get("outpoint")?).ok()?))
+        };
+        let c = v.get("coin")?;
+        let coin = KeyUtxo { outpoint: crate::files::outpoint_from(c.get("outpoint")?).ok()?, amount: c.get("amount")?.as_u64()?, daa: c.get("daa")?.as_u64()?, key: kpf_protocol::error::hex32(c.get("key")?.as_str()?).ok()? };
+        Some(OutSent { tx, two: [at(0)?, at(1)?], deadline: v.get("deadline")?.as_i64()?, coin, rate: v.get("rate")?.as_u64()? })
+    }
+}
 
 /// `position out --long FILE --short FILE --price X [--script FILE]`.
 pub fn out_cmd(a: &Args) -> R<()> {
@@ -27,11 +81,14 @@ pub fn out_cmd(a: &Args) -> R<()> {
     }
     let mut node = connect(a)?;
     let mut two = vec![];
+    // (Where each stands, for the loop to see the out land or its positions taken: review IR21-3.)
+    let mut stands = vec![];
     for flag in ["long", "short"] {
         let path = a.need(flag)?;
         let l = load(path, &mut node, net)?;
         let BilateralObj::Position(x) = l.obj.clone() else { return Err(format!("--{flag} {path} is an {}, not a position of both margins in the position (S1: the 183 form alone)", l.obj.kind())) };
         let daa = l.f.known_daa()?;
+        stands.push((p2sh_address(&l.f.redeem, net), l.f.op));
         two.push((OLive { daa, ..live(&l, x) }, l.lib));
     }
     let (long, short) = (two[0].0.clone(), two[1].0.clone());
@@ -91,7 +148,10 @@ pub fn out_cmd(a: &Args) -> R<()> {
     // (Y's ticket binds its letter by its key's place and the leg's direction, A's: it fits R where Y's letter there, the
     // middle's in P, is its letter in Q.)
     let y_kept = m.kp == 3 - m.kq;
-    println!("TICKETS AND OFFERS: the middle's tickets on P end; on Q they follow Q'. X's ticket on P follows R; Y's on Q follows R {} and Q'. An offered side of X or Y on P or Q ends (its note binds both keys): its loop spends it", if y_kept { "(its letter is kept)" } else { "NOT (its letter changes: its loop places it again)" });
+    // (Review IR21-4: a ticket covers one position. Where Y's one ticket fits both R and Q', its loop's job exits places
+    // one on the twin it does not cover.)
+    let twins = if y_kept && o.rest.is_some() { "; a ticket covers one position, so Y's loop places one more on the one its ticket does not cover (review IR21-4)" } else { "" };
+    println!("TICKETS AND OFFERS: the middle's tickets on P end; on Q they follow Q'. X's ticket on P follows R; Y's on Q follows R {} and Q'{twins}. An offered side of X or Y on P or Q ends (its note binds both keys): its loop spends it", if y_kept { "(its letter is kept)" } else { "NOT (its letter changes: its loop places it again)" });
     println!("THE REST: no node takes it before DAA {lock} (600 DAA after both landed, both position cooldowns, and your own side times in both: a key leaves its letter only after that side's time, review IR21-2); R{} rests again before any out of it, and a merge of it by nobody waits two max delays after it lands", if o.rest.is_some() { " and Q'" } else { "" });
     println!("A SIGNED OUT IS AN OPTION ON YOUR LIMIT until it lands or its coin is spent (docs/DESIGN-SORT-LIVE.md 12.4): send it (--submit); the signed file of a dry run is spent by any send from your key");
     let sg = b.sign(&keys).map_err(e)?;
@@ -100,7 +160,16 @@ pub fn out_cmd(a: &Args) -> R<()> {
         made.push(Made2::Obj(1, BilateralObj::Position(r.clone()), None));
     }
     made.push(Made2::Script(2, "KpfBiOut"));
-    sent(a, "position out", &sg, net, &mut node, &lib, &made)
+    sent(a, "position out", &sg, net, &mut node, &lib, &made)?;
+    // (Sent and not waited for, by the loop: kept for it to see the out land, or to spend its coin where it has not by
+    // its reading's time and max delay. Review IR21-3.)
+    if a.has("submit") && a.has("no-wait") && node.is_some() {
+        if let Some(coin) = crate::ocmds::kill_coin(&sg.tx, &fu) {
+            let two = [stands[0].clone(), stands[1].clone()];
+            SENT.with(|x| x.borrow_mut().push(OutSent { tx: sg.tx.clone(), two, deadline: 0, coin, rate: crate::ocmds::rate_paid(sg.fee, sg.mass.priority_mass) }));
+        }
+    }
+    Ok(())
 }
 
 fn side_name(side: i64) -> &'static str {

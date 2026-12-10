@@ -683,15 +683,15 @@ pub(crate) fn kill_late(a: &Args, node: &mut Option<Node<WsTransport>>, u: &Unwa
     finish_signed(a, "statement kill", &sg, net, node, true).map(|_| true)
 }
 
-/// The kill of `coin`, signed at no less than `paid` (the statement's rate) of the mass a block counts, nor than the
-/// floor or `--fee-rate` (review T36-4 c: a holder's copy of the statement, which paid more, would outbid a kill at the
-/// floor).
+/// The kill of `coin`, signed at no less than `paid` (the statement's rate; an out's and one more, review IR21-3) of the
+/// mass a block counts, nor than the floor or `--fee-rate` (review T36-4 c: a holder's copy of the statement, which paid
+/// more, would outbid a kill at the floor).
 pub(crate) fn killed(a: &Args, coin: &KeyUtxo, funder: [u8; 32], keys: &KeySet, paid: u64) -> R<OSigned> {
     let mut b = kpf_protocol::thin_build::kill(coin, kpf_protocol::thin_build::Payer { funds: std::slice::from_ref(coin), change_to: funder, rate: rate(a)? }).map_err(e)?;
     b.rate = b.rate.max(paid);
     b.mode = kpf_protocol::tx::FeeMode::Priority;
     let sg = b.sign(keys).map_err(e)?;
-    println!("the kill pays {} sompi a gram of the mass a block counts (the statement paid {paid})", b_rate(&sg));
+    println!("the kill pays {} sompi a gram of the mass a block counts (no less than {paid}, of the rate of what it kills)", b_rate(&sg));
     Ok(sg)
 }
 

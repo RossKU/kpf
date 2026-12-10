@@ -155,6 +155,9 @@ struct State {
     /// The positions the loop's takes made (review IR9-6): the position's hash, what it asks of the take budget, the
     /// DAA it was taken, the DAA its close was sent (0: not yet).
     took: Vec<(String, i64, i64, i64)>,
+    /// The outs the job sort sent and has not seen land (review IR21-3): looked at in later rounds, their coin spent
+    /// where they have not landed by their reading's time and max delay (`sort_cmds::OutSent`, as JSON).
+    outs: Vec<Value>,
 }
 
 impl State {
@@ -178,6 +181,7 @@ impl State {
             salt: v.get("salt").and_then(Value::as_str).map(String::from).unwrap_or_default(),
             taking: strs("taking").iter().filter_map(|x| Some((x.get("aim")?.as_str()?.to_string(), x.get("mine")?.as_str()?.to_string(), x.get("sent")?.as_i64()?, x.get("matched").and_then(Value::as_i64).unwrap_or(0), x.get("cost").and_then(Value::as_i64).unwrap_or(0)))).collect(),
             took: strs("took").iter().filter_map(|x| Some((x.get("position")?.as_str()?.to_string(), x.get("cost").and_then(Value::as_i64).unwrap_or(0), x.get("taken")?.as_i64()?, x.get("closed").and_then(Value::as_i64).unwrap_or(0)))).collect(),
+            outs: strs("outs"),
         }
     }
 
@@ -212,6 +216,7 @@ impl State {
                 "salt": self.salt,
                 "taking": self.taking.iter().map(|(a, m, s, t, c)| json!({"aim": a, "mine": m, "sent": s, "matched": t, "cost": c})).collect::<Vec<_>>(),
                 "took": self.took.iter().map(|(p, c, t, d)| json!({"position": p, "cost": c, "taken": t, "closed": d})).collect::<Vec<_>>(),
+                "outs": self.outs,
             }),
         )
     }
@@ -2369,7 +2374,7 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // ---- 7b: the sort's out of the participant's own keys (docs/DESIGN-SORT-LIVE.md, 4.2 and "As built, S1").
     if w.jobs.contains(&"sort") {
-        if let Err(x) = sort(w, &all, now) {
+        if let Err(x) = sort(w, node, &mut state, &all, now, &mut retry) {
             alarms.push(format!("the sort's out or its withdrawal first was not sent: {x}"));
         }
     }
@@ -2979,7 +2984,15 @@ fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R
 /// middles it never stated on (its time even: a statement makes it odd for good) is withdrawn to its floor at that
 /// reading where that frees 0.1 KAS or more (`position withdraw`), all of them at one grid time; the outs follow once
 /// they are applied and have rested.
-fn sort(w: &Watch, all: &[Entry], now: i64) -> R<()> {
+///
+/// Review IR21-3 (12.4): each out sent is kept in the loop's state until it lands; one that has not landed by its
+/// reading's time and max delay while both its positions stand is killed, its coin spent to the middle's own key
+/// (`outs_kept`). While one is kept the job sends nothing else: no other out, no withdrawal (their coins would race
+/// it); once the kill lands, the pair is sorted again.
+fn sort(w: &Watch, node: &mut N, state: &mut State, all: &[Entry], now: i64, retry: &mut Vec<u64>) -> R<()> {
+    if outs_kept(w, node, state, now, retry)? {
+        return Ok(());
+    }
     let positions: Vec<(&Entry, OLive<Bilateral>)> = all.iter().filter_map(|en| match &en.l.obj { BilateralObj::Position(x) if x.legs.len() == 1 && !x.flagged() => Some((en, live(&en.l, x.clone()))), _ => None }).collect();
     let lives: Vec<OLive<Bilateral>> = positions.iter().map(|(_, l)| l.clone()).collect();
     let script = |name: &str| w.a.get("scripts").and_then(|d| std::fs::read_dir(d).ok()).and_then(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&format!("script-{name}.json"))).max());
@@ -3044,10 +3057,116 @@ fn sort(w: &Watch, all: &[Entry], now: i64) -> R<()> {
                 b.set("script", &s);
             }
             crate::reserve_cmds::picks_anew();
-            return crate::sort_cmds::out_cmd(&b);
+            let r = crate::sort_cmds::out_cmd(&b);
+            // (Review IR21-3: kept until it lands; past its reading's time and max delay, unlanded, its coin is spent.)
+            for mut o in crate::sort_cmds::sent_take() {
+                o.deadline = t0 + p.t.late_daa;
+                println!("sort: the out {} is kept until it lands: where it has not by DAA {} (its reading's time and max delay) and both positions stand, its coin is spent to the middle's own key, so that no signed out stays valid (docs/DESIGN-SORT-LIVE.md 12.4, review IR21-3)", o.tx.id(), o.deadline);
+                retry.push((o.deadline + 1) as u64);
+                state.outs.push(o.to_json());
+            }
+            return r;
         }
     }
     Ok(())
+}
+
+/// Review IR21-3 (docs/DESIGN-SORT-LIVE.md 12.4): the outs the job sort sent and has not seen land, one call to the node
+/// each. One of which a position it spends stands no more is done with: it landed, or another transaction took that
+/// position first, and it never lands again. One whose coin is spent while both its positions stand is dead (its kill
+/// landed, or another send of the key spent the coin): its files go to `dry-run/`, as a transaction that never landed.
+/// One within its reading's time and max delay is left to land. One past it while both positions stand and its coin is
+/// unspent is killed: that coin is spent to the middle's own key, at a rate above the out's, as the replacement of the
+/// out where the node holds it waiting; nobody who holds the out (a node, a peer) can land it after, on the middle's
+/// limit. Returns whether one is kept.
+fn outs_kept(w: &Watch, node: &mut N, state: &mut State, now: i64, retry: &mut Vec<u64>) -> R<bool> {
+    let mut keep = vec![];
+    let mut failed = vec![];
+    for v in std::mem::take(&mut state.outs) {
+        let Some(o) = crate::sort_cmds::OutSent::from_json(&v) else {
+            failed.push("an out the job sort sent is kept in the loop's state in a form not read: look at it by hand (its coin, spent to your own key, kills it)".to_string());
+            continue;
+        };
+        let id = o.tx.id();
+        let Some(n) = node.as_mut() else {
+            keep.push(v);
+            continue;
+        };
+        let r_at = o.tx.outputs.first().and_then(|x| kpf_protocol::network::spk_address(&x.script_public_key, w.net));
+        let mut addrs = vec![o.two[0].0.clone(), o.two[1].0.clone(), p2pk_address(&o.coin.key, w.net)];
+        addrs.extend(r_at);
+        let list = match n.utxos(&addrs) {
+            Ok(l) => l,
+            Err(x) => {
+                failed.push(format!("the out {id} was not looked at: {x}"));
+                keep.push(v);
+                continue;
+            }
+        };
+        let stands = |op: &TransactionOutpoint| list.iter().any(|x| x.op == *op);
+        if stands(&TransactionOutpoint { transaction_id: id, index: 0 }) {
+            println!("sort: the out {id} landed: R stands");
+            continue;
+        }
+        if !stands(&o.two[0].1) || !stands(&o.two[1].1) {
+            println!("sort: the out {id} is done with: a position it spends stands no more (another transaction took it first, or the out landed and R was spent on at once), so it never lands again");
+            continue;
+        }
+        if !stands(&o.coin.outpoint) {
+            let moved = dry_files(w, &id);
+            println!("sort: the out {id} is dead: its coin {}:{} is spent and both positions stand (its kill landed, or another send of the key spent the coin); {moved} file(s) of it moved to dry-run/, and the pair is sorted again", o.coin.outpoint.transaction_id, o.coin.outpoint.index);
+            continue;
+        }
+        if now <= o.deadline {
+            println!("sort: the out {id} has not landed yet: killed where it has not by DAA {}", o.deadline);
+            retry.push((o.deadline + 1) as u64);
+            keep.push(v);
+            continue;
+        }
+        let held = match n.waiting(&id.to_string()) {
+            Ok(h) => h,
+            Err(x) => {
+                failed.push(format!("the node did not say whether it holds the out {id}: {x}"));
+                false
+            }
+        };
+        let mut sa = send_args(w);
+        if held {
+            sa.set("replace", "");
+        }
+        println!("sort: the out {id} has not landed by DAA {} (its reading's time and max delay) and both positions stand: killed. Its coin {}:{} ({} KAS) is spent to the middle's own key{}, so that nobody who holds the out can land it on the middle's limit (docs/DESIGN-SORT-LIVE.md 12.4, review IR21-3); the pair is sorted again once the kill lands", o.deadline, o.coin.outpoint.transaction_id, o.coin.outpoint.index, fmt_kas(o.coin.amount as i128), if held { ", as the replacement of the out the node holds waiting" } else { "" });
+        match crate::ocmds::killed(&sa, &o.coin, o.coin.key, &w.keys, o.rate + 1).and_then(|sg| crate::ocmds::finish_signed(&sa, "position out: its kill (its coin spent to the middle's own key)", &sg, w.net, node, true)) {
+            Ok(()) => {}
+            // (Its kill of an earlier round, or another send of the coin, waits at the node: looked at again.)
+            Err(x) if x.contains("already") => println!("sort: the kill of the out {id} is not sent again: {x}"),
+            Err(x) => failed.push(format!("the out {id} has not landed by DAA {} and its kill was not sent: {x}. Spend its coin {}:{} to your own key by hand", o.deadline, o.coin.outpoint.transaction_id, o.coin.outpoint.index)),
+        }
+        retry.push((now + RETRY_DAA) as u64);
+        keep.push(v);
+    }
+    let kept = !keep.is_empty();
+    state.outs = keep;
+    if failed.is_empty() {
+        Ok(kept)
+    } else {
+        Err(failed.join("; "))
+    }
+}
+
+/// The files of the transaction `id` at the top of the out-dir (its own, and those of what it made), moved to its
+/// `dry-run/`: a transaction that never landed (review IR21-3). How many.
+fn dry_files(w: &Watch, id: &TransactionId) -> usize {
+    let (top, dry) = (crate::ocmds::out_dir(&w.a, false), crate::ocmds::out_dir(&w.a, true));
+    let tag: String = id.to_string().chars().take(8).collect();
+    let Ok(rd) = std::fs::read_dir(&top) else { return 0 };
+    let mut moved = 0;
+    for f in rd.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if f.path().is_file() && name.starts_with(&format!("{tag}-")) && name.ends_with(".json") && std::fs::create_dir_all(&dry).is_ok() && std::fs::rename(f.path(), dry.join(&name)).is_ok() {
+            moved += 1;
+        }
+    }
+    moved
 }
 
 /// Duty 8: the participant's own notes cancelled at their expiry and where of no position; with `--reoffer` a note a
@@ -3146,12 +3265,14 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     let mut failed: Vec<String> = vec![];
     let mut closing: Vec<String> = vec![];
     let mut spent: Vec<String> = vec![];
-    // (a) A ticket whose trigger holds: executed.
+    // (Review IR21-4: a ticket fits twins by descent, and covers one of them.)
+    let cover = covers(&tickets, &positions, &[], &[]);
+    // (a) A ticket whose trigger holds: executed, on the position it covers, or on the next that holds it where that one
+    // is closing this round (review IR21-4).
     for (ten, n) in &tickets {
-        let Some((pen, pos)) = positions.iter().find(|(_, p)| p.holds(n)) else { continue };
-        if closing.contains(&pen.path) {
-            continue;
-        }
+        let open = |pen: &Entry, p: &Pos| p.holds(n) && !closing.contains(&pen.path);
+        let first = positions.iter().find(|(pen, p)| open(pen, p) && cover.get(&ten.path).is_some_and(|(c, _, _)| *c == pen.path));
+        let Some((pen, pos)) = first.or_else(|| positions.iter().find(|(pen, p)| open(pen, p))) else { continue };
         // (The ticket's leg at its place on this position: docs/DESIGN-LAYOUT-W3.md, 4.2.)
         let Some(n) = pos.on(n) else { continue };
         let n = &n;
@@ -3286,6 +3407,8 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             }
         }
     }
+    // (Review IR21-4: the sides a ticket covers after this round's executions and closes, one position each.)
+    let covered: HashSet<(String, i64, [u8; 32])> = covers(&tickets, &positions, &closing, &spent).into_values().collect();
     // (Review IR14-1: renewals in a row, a side's count kept in the folder.)
     let mut counts = renewals_read(&w.dir);
     let mut alarmed: Vec<String> = vec![];
@@ -3300,11 +3423,13 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 continue;
             }
             let id = renewal_id(x, side, &key);
-            if tickets.iter().any(|(t, n)| n.key == key && n.side == side && pos.holds(n) && !spent.contains(&t.path)) {
+            if covered.contains(&(pen.path.clone(), side, key)) {
                 // (A ticket stands on the side this round: its count starts again.)
                 counts.insert(id, (true, 0));
                 continue;
             }
+            // (Review IR21-4: a ticket of the side that fits this position but covers its twin, a split's R or Q'.)
+            let twin = tickets.iter().any(|(t, n)| n.key == key && n.side == side && pos.holds(n) && !spent.contains(&t.path));
             // (The loop keeps a ticket on leg 1, at its market's levels and keeps: docs/DESIGN-LAYOUT-W3.md 4.1.)
             let Some(long) = xc::side_long_in(x, side, 1) else { continue };
             let Some(lv) = levels.iter().find(|l| l.market == x.legs[0].market && l.long == long) else { continue };
@@ -3338,7 +3463,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 continue;
             }
             counts.insert(id, (had, if had { renewed + 1 } else { 0 }));
-            println!("exits: side {} of {} has no live ticket: one at the market's {} levels kept in {}{}", side_word(side), pen.path, if long { "long" } else { "short" }, xc::LEVELS_FILE, if had { format!(" (renewal {} of {RENEWALS_IN_A_ROW} in a row)", renewed + 1) } else { String::new() });
+            println!("exits: side {} of {} has no live ticket{}: one at the market's {} levels kept in {}{}", side_word(side), pen.path, if twin { " of its own (the side's ticket that fits it covers its twin: one ticket a position, review IR21-4)" } else { "" }, if long { "long" } else { "short" }, xc::LEVELS_FILE, if had { format!(" (renewal {} of {RENEWALS_IN_A_ROW} in a row)", renewed + 1) } else { String::new() });
             news.push((n, lv.coins));
             lib_file.get_or_insert(pen.path.clone());
         }
@@ -3363,6 +3488,27 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     } else {
         Err(failed.join("; "))
     }
+}
+
+/// Review IR21-4: the position each ticket covers, by the ticket's path: the position's path, and the ticket's side and
+/// key. A ticket binds its side's key, birth and time and its leg's head and direction, not its units or entry, so it
+/// fits every twin by descent: a split's R and Q' carry the split stayer's birth and time alike. It covers one. Each
+/// ticket not `spent`, in the folder's order, covers the first position that holds it, is not `closing`, and is not
+/// covered for that side and key by a ticket before it; a ticket that finds none covers nothing (a second ticket of a
+/// side).
+fn covers(tickets: &[(&Entry, kpf_protocol::exit::ExitNote)], positions: &[(&Entry, crate::exit_cmds::Pos)], closing: &[String], spent: &[String]) -> HashMap<String, (String, i64, [u8; 32])> {
+    let mut taken: HashSet<(String, i64, [u8; 32])> = HashSet::new();
+    let mut out = HashMap::new();
+    for (ten, n) in tickets {
+        if spent.contains(&ten.path) {
+            continue;
+        }
+        let Some((pen, _)) = positions.iter().find(|(pen, p)| p.holds(n) && !closing.contains(&pen.path) && !taken.contains(&(pen.path.clone(), n.side, n.key))) else { continue };
+        let c = (pen.path.clone(), n.side, n.key);
+        taken.insert(c.clone());
+        out.insert(ten.path.clone(), c);
+    }
+    out
 }
 
 /// The copies of each script of `EXIT_COPIES` a library keeps (docs/DESIGN-EXIT-ONE.md 2.9): the genesis writes one, and

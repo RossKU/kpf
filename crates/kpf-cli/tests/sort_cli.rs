@@ -9,14 +9,29 @@
 //! - The loop's job `sort`: one round over a folder of the middle's two positions at a reading of the feed sends the out;
 //!   with `--withdraw-first`, it first states the middle's withdrawal of each position it never stated on; a delegate is
 //!   refused the job.
+//! - Review IR21-3, run in this process against a node of a script (`node::set_test_wire`: no socket, no node): the job
+//!   keeps the out it sent; one that has not landed by its reading's time and max delay while both positions stand is
+//!   killed, its coin spent to the middle's own key (as the replacement of the out the node holds waiting), and the pair
+//!   is sorted again once the kill landed.
+//! - Review IR21-4: after a split the stayer's one ticket fits R and Q' and covers one of them; the loop's job exits places
+//!   a ticket on the other at once, and two tickets of the twins are both executed in one round.
 
 #![allow(dead_code)]
 
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::PathBuf;
 use std::process::Command;
+use std::rc::Rc;
+use std::time::Duration;
 
+use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
+use kpf_cli::files::ObjFile;
+use kpf_cli::node::{load_reset, set_test_wire, Wire};
 use kpf_protocol::bilateral::{Bilateral, BilateralObj};
 use kpf_protocol::error::from_hex;
+use kpf_protocol::exit::ExitNote;
+use kpf_protocol::network::{p2pk_address, p2sh_address, spk_address, Network};
 use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
@@ -178,6 +193,285 @@ fn the_loop_sorts_its_own_keys() {
     // A delegate is refused the job.
     let err = h.refused(&funder, &["executor", "run", "--dir", &w, "--watch-for", &k, "--jobs", "keep,sort", "--feed-log", &feed_arg, "--rounds", "1", "--daa", "31350"]);
     assert!(err.contains("takes its participant out of the middle") && err.contains("--jobs sort"), "{err}");
+}
+
+/// Review IR21-3 (docs/DESIGN-SORT-LIVE.md 12.4). The middle's loop, listening to no one: one round a run, against a node
+/// of a script that lists P, Q, the library's copies and the middle's coins. The out sent at the reading of 31,300 is
+/// kept in the loop's state; within its reading's time and max delay it is left to land; past it, P and Q standing and
+/// the node holding the out waiting, its coin is spent to the middle's own key alone, as the out's replacement at a
+/// higher rate; once that kill landed (the coin listed no more) the out is dead, its files go to `dry-run/`, and the pair
+/// is sorted again on another coin; once that out landed (R listed, P and Q not), nothing is kept.
+#[test]
+fn ir21_3_the_loop_kills_an_out_that_did_not_land() {
+    let mut h = H::new("sortkill");
+    let (funder, k, x, y) = (h.key("funder"), h.key("k"), h.key("x"), h.key("y"));
+    let market = h.market("1", FEED);
+    let lib = h.lib(&funder, 12);
+    let (p, q) = middle(&mut h, &lib, &market, &funder, &k, &x, &y);
+    let late = position_of(&p).t.late_daa as u64;
+    let (w, od) = (h.p("w"), h.p("od"));
+    std::fs::create_dir_all(&w).unwrap();
+    std::fs::create_dir_all(&od).unwrap();
+    let (p, q) = (into(&w, &p, LANDED), into(&w, &q, LANDED));
+    let (pf, qf) = (ObjFile::load(&p).unwrap(), ObjFile::load(&q).unwrap());
+    let net = Network::Testnet10;
+    let mut table: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    let mut put = |f: &str, daa: u64| {
+        let o = ObjFile::load(f).unwrap();
+        let a = p2sh_address(&o.redeem, net);
+        table.entry(a.clone()).or_default().push(json!({"address": a, "outpoint": {"transactionId": o.op.transaction_id.to_string(), "index": o.op.index}, "utxoEntry": {"amount": o.amount, "blockDaaScore": daa, "covenantId": o.covenant_id.to_string()}}));
+    };
+    put(&p, LANDED);
+    put(&q, LANDED);
+    for f in std::fs::read_dir(&lib.dir).unwrap().map(|e| e.unwrap().path().display().to_string()) {
+        if f.contains("-script-") {
+            put(&f, 30_050);
+        }
+    }
+    let kk = kpf_cli::keys::party(&k, net).unwrap();
+    let me = p2pk_address(&kk, net);
+    let coin_op = |n: u64| TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes(from_hex(&format!("{:064x}", 0x0517_0000u64 + n)).unwrap().try_into().unwrap()), index: 0 };
+    let coin = |n: u64| json!({"address": me, "outpoint": {"transactionId": coin_op(n).transaction_id.to_string(), "index": 0}, "utxoEntry": {"amount": 1_000 * KAS, "blockDaaScore": 30_000}});
+    let mut first = table.clone();
+    first.entry(me.clone()).or_default().push(coin(1));
+    let st = Rc::new(RefCell::new(Shared { daa: 31_350, outputs: first, ..Default::default() }));
+    let feed = h.p("feed.log");
+    let feed_arg = format!("{market}={feed}");
+    let args: Vec<String> = ["executor", "run", "--dir", &w, "--keys", &k, "--key", &k, "--scripts", &lib.dir, "--rounds", "1", "--node", "ws://fake:1", "--submit", "--funder", &k, "--out-dir", &od, "--feed-log", &feed_arg, "--jobs", "keep,sort"].iter().map(|s| s.to_string()).collect();
+    let state_outs = || read(&format!("{w}/watch-state.json"))["outs"].as_array().cloned().unwrap_or_default();
+    let spends = |t: &Transaction, op: &TransactionOutpoint| t.inputs.iter().any(|i| i.previous_outpoint == *op);
+    // Round 1, at 31,350, the reading of 31,300: the out sent on the middle's coin, and kept.
+    std::fs::write(&feed, feed_line(31_300, 10.0)).unwrap();
+    run_args(args.clone(), st.clone()).unwrap();
+    let sent = submitted(&st, "submitTransaction");
+    assert_eq!(sent.len(), 1, "one out a round");
+    let out1 = sent[0].clone();
+    assert!(spends(&out1, &pf.op) && spends(&out1, &qf.op) && spends(&out1, &coin_op(1)), "the out spends P, Q and the middle's coin");
+    let kept = state_outs();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["deadline"].as_u64(), Some(31_300 + late), "kept to its reading's time and max delay");
+    let tag1: String = out1.id().to_string().chars().take(8).collect();
+    let tops = |tag: &str| std::fs::read_dir(&od).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).filter(|n| n.starts_with(&format!("{tag}-"))).count();
+    assert!(tops(&tag1) >= 3, "the out's files (its transaction, R, Q' and the copy) at the top of the out-dir");
+    // Round 2, within its time: nothing sent, no other out.
+    st.borrow_mut().daa = 31_300 + late;
+    st.borrow_mut().sent.clear();
+    run_args(args.clone(), st.clone()).unwrap();
+    assert!(submitted(&st, "submitTransaction").is_empty() && submitted(&st, "submitTransactionReplacement").is_empty(), "left to land within its time");
+    assert_eq!(state_outs().len(), 1);
+    // Round 3, past it, P and Q standing and the node holding the out waiting: its coin spent to the middle's own key
+    // alone, as the out's replacement; no out sent while it is kept.
+    {
+        let mut s = st.borrow_mut();
+        s.daa = 31_300 + late + 5;
+        s.sent.clear();
+        s.busy.insert(out1.id().to_string());
+    }
+    run_args(args.clone(), st.clone()).unwrap();
+    assert!(submitted(&st, "submitTransaction").is_empty(), "no other out while the first is kept");
+    let kill = submitted(&st, "submitTransactionReplacement");
+    assert_eq!(kill.len(), 1, "the kill, as the replacement of the waiting out");
+    let kspk = kpf_protocol::tx::p2pk_spk(&kk);
+    assert!(kill[0].inputs.len() == 1 && spends(&kill[0], &coin_op(1)) && kill[0].outputs.iter().all(|o| o.script_public_key == kspk), "the out's coin, to the middle's own key alone");
+    assert_eq!(state_outs().len(), 1, "kept until the kill lands");
+    assert!(tops(&tag1) >= 3, "its files stay while it may still land");
+    // Round 4: the kill landed (the coin listed no more, another coin of the middle's): the out is dead, its files moved
+    // to dry-run/, and the pair sorted again at the reading of 31,400, on the other coin.
+    let mut fourth = table.clone();
+    fourth.entry(me.clone()).or_default().push(coin(2));
+    {
+        let mut s = st.borrow_mut();
+        s.daa = 31_420;
+        s.sent.clear();
+        s.busy.clear();
+        s.outputs = fourth;
+    }
+    std::fs::write(&feed, [feed_line(31_300, 10.0), feed_line(31_400, 10.0)].concat()).unwrap();
+    run_args(args.clone(), st.clone()).unwrap();
+    assert_eq!(tops(&tag1), 0, "the dead out's files moved");
+    let dry = format!("{od}/dry-run");
+    assert!(std::fs::read_dir(&dry).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with(&format!("{tag1}-"))), "into dry-run/");
+    let sent = submitted(&st, "submitTransaction");
+    assert_eq!(sent.len(), 1, "the pair sorted again");
+    let out2 = sent[0].clone();
+    assert!(out2.id() != out1.id() && spends(&out2, &pf.op) && spends(&out2, &qf.op) && spends(&out2, &coin_op(2)) && !spends(&out2, &coin_op(1)), "on the other coin");
+    let kept = state_outs();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0]["deadline"].as_u64(), Some(31_400 + late));
+    // Round 5: the out landed (R listed, P and Q not): nothing kept, nothing sent.
+    let mut fifth: BTreeMap<String, Vec<Value>> = BTreeMap::new();
+    for (a, es) in &table {
+        let left: Vec<Value> = es.iter().filter(|e| ![pf.op, qf.op].iter().any(|o| e["outpoint"]["transactionId"] == o.transaction_id.to_string() && e["outpoint"]["index"] == o.index)).cloned().collect();
+        if !left.is_empty() {
+            fifth.insert(a.clone(), left);
+        }
+    }
+    let r_at = spk_address(&out2.outputs[0].script_public_key, net).unwrap();
+    fifth.entry(r_at.clone()).or_default().push(json!({"address": r_at, "outpoint": {"transactionId": out2.id().to_string(), "index": 0}, "utxoEntry": {"amount": out2.outputs[0].value, "blockDaaScore": 31_425}}));
+    {
+        let mut s = st.borrow_mut();
+        s.daa = 31_430;
+        s.sent.clear();
+        s.outputs = fifth;
+    }
+    run_args(args.clone(), st.clone()).unwrap();
+    assert!(state_outs().is_empty(), "the out landed: nothing kept");
+    assert!(submitted(&st, "submitTransactionReplacement").is_empty(), "nothing killed");
+}
+
+/// Review IR21-4. After a split, Y's one ticket on Q fits R and Q' (twins by descent: R takes Y's birth and time from Q,
+/// and Q' keeps them) and covers one: R, the first. Y's loop places a ticket on Q' at once, where it counted both
+/// covered. With both tickets standing, a reading past the stop's line executes both twins in one round, each through
+/// its own ticket, where the second found the first twin closing and executed nothing. With Y's one ticket executed on
+/// R, Q' gets its own in the same round.
+#[test]
+fn ir21_4_one_ticket_a_position_after_a_split() {
+    let mut h = H::new("sorttickets");
+    let (funder, k, x, y) = (h.key("funder"), h.key("k"), h.key("x"), h.key("y"));
+    let market = h.market("1", FEED);
+    let lib = h.lib(&funder, 12);
+    let (p, q) = middle(&mut h, &lib, &market, &funder, &k, &x, &y);
+    let place = h.obj(&lib.dir, "script-KpfOfferPlaceBilateral", 30_050);
+    let out_script = h.obj(&lib.dir, "script-KpfBiOut", 30_050);
+    let w = h.p("w");
+    std::fs::create_dir_all(&w).unwrap();
+    // Y's ticket on Q (Y long, side A): a stop at 9.6, the folder's levels kept.
+    let (d, _) = h.build(&y, &["position", "exit", "--position", &q, "--side", "a", "--stop", "9.6", "--dir", &w, "--daa", "31000", "--anchor", &lib.anchors[5], "--registry", &lib.registry, "--script", &place]);
+    let t = h.obj(&d, "offered-side", 31_010);
+    // The out: R (Y against X) and Q' (Y against K), both landed at 31,300.
+    let (d, _) = h.build(&k, &["position", "out", "--long", &p, "--short", &q, "--price", "10", "--script", &out_script]);
+    let made = h.objs(&d, "bilateral-position", 31_300);
+    let (r, rest) = if position_of(&made[0]).b_key == key_of(&x) { (made[0].clone(), made[1].clone()) } else { (made[1].clone(), made[0].clone()) };
+    let (xr, xrest) = (position_of(&r), position_of(&rest));
+    let n = ExitNote::of_offer(&match BilateralObj::decode(&from_hex(read(&t)["bilateral"].as_str().unwrap()).unwrap()).unwrap() {
+        BilateralObj::Offer(o) => o,
+        o => panic!("not a ticket: {o:?}"),
+    })
+    .unwrap();
+    assert!(n.on_183(&xr).is_some() && n.on_183(&xrest).is_some(), "Y's one ticket fits both twins");
+    let coins = h.funding_at(1_000, 30_000);
+    let feed = h.p("feed.log");
+    let feed_arg = format!("{market}={feed}");
+    let round = |h: &H, dir: &str, daa: &str| -> String {
+        h.ok(&["executor", "run", "--dir", dir, "--keys", &y, "--key", &y, "--bond-max", "100", "--scripts", &lib.dir, "--daa", daa, "--rounds", "1", "--funder", &funder, "--funding", &coins, "--out-dir", dir, "--feed-log", &feed_arg, "--anchor", &lib.anchors[11], "--registry", &lib.registry, "--jobs", "keep,exits"])
+    };
+    let names = |f: &str| PathBuf::from(f).file_name().unwrap().to_string_lossy().into_owned();
+    // A quiet reading (10): the ticket covers R, the first; Q' gets one of its own at once.
+    std::fs::write(&feed, feed_line(31_300, 10.0)).unwrap();
+    let (rn, restn) = (names(&into(&w, &r, 31_300)), names(&into(&w, &rest, 31_300)));
+    assert!(rn < restn, "R first in the folder's order");
+    into(&w, &t, 31_010);
+    let out = round(&h, &w, "31350");
+    let placed: Vec<&str> = out.lines().filter(|l| l.starts_with("exits: side A of ") && l.contains("has no live ticket")).collect();
+    assert_eq!(placed.len(), 1, "{out}");
+    assert!(placed[0].contains(&restn) && placed[0].contains("covers its twin") && placed[0].contains("IR21-4"), "{out}");
+    assert!(out.contains("== position exit: 1 ticket(s) placed in one transaction"), "{out}");
+    let t2 = std::fs::read_dir(format!("{w}/dry-run")).unwrap().map(|e| e.unwrap().path().display().to_string()).find(|f| f.ends_with("-offered-side.json")).expect("the twin's ticket");
+    let n2 = ExitNote::of_offer(&match BilateralObj::decode(&from_hex(read(&t2)["bilateral"].as_str().unwrap()).unwrap()).unwrap() {
+        BilateralObj::Offer(o) => o,
+        o => panic!("not a ticket: {o:?}"),
+    })
+    .unwrap();
+    assert!(n2.on_183(&xrest).is_some() && (n2.key, n2.side, n2.lo) == (n.key, n.side, 960_000_000), "Q''s own ticket, at the folder's levels");
+    // Both tickets standing, a reading past the stop's line (9.5): each twin executed through its own, in one round.
+    let w2 = h.p("w2");
+    std::fs::create_dir_all(&w2).unwrap();
+    std::fs::copy(format!("{w}/exits.json"), format!("{w2}/exits.json")).unwrap();
+    let (rn, restn) = (names(&into(&w2, &r, 31_300)), names(&into(&w2, &rest, 31_300)));
+    into(&w2, &t, 31_010);
+    into(&w2, &t2, 31_360);
+    std::fs::write(&feed, [feed_line(31_300, 10.0), feed_line(31_400, 9.5)].concat()).unwrap();
+    let out = round(&h, &w2, "31420");
+    let through: Vec<&str> = out.lines().filter(|l| l.starts_with("exits: your ticket ") && l.contains("closed through it")).collect();
+    assert_eq!(through.len(), 2, "{out}");
+    assert!(through.iter().any(|l| l.contains(&format!("{rn} is crossed"))) && through.iter().any(|l| l.contains(&format!("{restn} is crossed"))), "R and Q' each: {out}");
+    assert_eq!(out.matches("== position exit --execute").count(), 2, "{out}");
+    // Y's one ticket executed on R: Q' gets its stop in the same round.
+    let w3 = h.p("w3");
+    std::fs::create_dir_all(&w3).unwrap();
+    std::fs::copy(format!("{w}/exits.json"), format!("{w3}/exits.json")).unwrap();
+    let (rn, restn) = (names(&into(&w3, &r, 31_300)), names(&into(&w3, &rest, 31_300)));
+    into(&w3, &t, 31_010);
+    let out = round(&h, &w3, "31420");
+    assert!(out.lines().any(|l| l.starts_with("exits: your ticket ") && l.contains(&format!("{rn} is crossed")) && l.contains("closed through it")), "{out}");
+    assert!(out.lines().any(|l| l.starts_with("exits: side A of ") && l.contains(&restn) && l.contains("has no live ticket")), "{out}");
+}
+
+// ------------------------------------------------------------------------------- the node of a script (review IR21-3)
+
+/// The node: a table of outputs by address, the transactions it says it holds waiting (`busy`: `getMempoolEntry` answers
+/// them, every other is "not found"), and every request kept. It takes every submission. Its DAA score is set by the
+/// test, one round a run.
+#[derive(Default)]
+struct Shared {
+    daa: u64,
+    outputs: BTreeMap<String, Vec<Value>>,
+    sent: Vec<Value>,
+    busy: BTreeSet<String>,
+}
+
+struct FakeNode {
+    st: Rc<RefCell<Shared>>,
+    incoming: VecDeque<String>,
+}
+
+impl Wire for FakeNode {
+    fn send(&mut self, text: &str) -> Result<(), String> {
+        let v: Value = serde_json::from_str(text).unwrap();
+        let mut st = self.st.borrow_mut();
+        st.sent.push(v.clone());
+        let p = match v["method"].as_str().unwrap() {
+            "getBlockDagInfo" => json!({"network": "testnet-10", "virtualDaaScore": st.daa, "sink": format!("sink{}", st.daa)}),
+            "getSinkBlueScore" => json!({"blueScore": st.daa}),
+            "getUtxosByAddresses" => {
+                let mut entries = vec![];
+                for a in v["params"]["addresses"].as_array().unwrap() {
+                    entries.extend(st.outputs.get(a.as_str().unwrap()).cloned().unwrap_or_default());
+                }
+                json!({ "entries": entries })
+            }
+            "getMempoolEntry" => {
+                let id = v["params"]["transactionId"].as_str().unwrap_or("").to_string();
+                let f = if st.busy.contains(&id) { json!({"id": v["id"], "method": v["method"], "params": {"mempoolEntry": {"fee": 1, "isOrphan": false}}}) } else { json!({"id": v["id"], "error": {"message": "transaction not found in the mempool"}}) };
+                self.incoming.push_back(f.to_string());
+                return Ok(());
+            }
+            "submitTransaction" | "submitTransactionReplacement" => {
+                let t = kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap();
+                json!({"transactionId": t.id().to_string()})
+            }
+            "subscribe" | "unsubscribe" => json!({"id": 1}),
+            "getMempoolEntriesByAddresses" => json!({"entries": []}),
+            "getFeeEstimate" => json!({"estimate": {"priorityBucket": {"feerate": 1.0, "estimatedSeconds": 0.9}, "normalBuckets": [{"feerate": 1.0, "estimatedSeconds": 1.0}], "lowBuckets": [{"feerate": 1.0, "estimatedSeconds": 1.0}]}}),
+            "getVirtualChainFromBlock" => json!({"acceptedTransactionIds": [], "addedChainBlockHashes": []}),
+            m => {
+                self.incoming.push_back(json!({"id": v["id"], "error": {"message": format!("the test's node answers no {m}")}}).to_string());
+                return Ok(());
+            }
+        };
+        self.incoming.push_back(json!({"id": v["id"], "method": v["method"], "params": p}).to_string());
+        Ok(())
+    }
+
+    fn recv(&mut self, _wait: Duration) -> Result<Option<String>, String> {
+        Ok(self.incoming.pop_front())
+    }
+}
+
+/// `kpf` run in this process against the node of `st`.
+fn run_args(args: Vec<String>, st: Rc<RefCell<Shared>>) -> Result<(), String> {
+    load_reset();
+    let s = st.clone();
+    set_test_wire(Some(Box::new(move |_| Ok(Box::new(FakeNode { st: s.clone(), incoming: VecDeque::new() }) as Box<dyn Wire>))));
+    let r = kpf_cli::run(&args);
+    set_test_wire(None);
+    kpf_cli::node::WsTransport::forget();
+    r
+}
+
+/// The transactions submitted to the node by `method`, in order.
+fn submitted(st: &Rc<RefCell<Shared>>, method: &str) -> Vec<Transaction> {
+    st.borrow().sent.iter().filter(|v| v["method"] == method).map(|v| kpf_protocol::tx::tx_from_rpc_json(&v["params"]["transaction"]).unwrap()).collect()
 }
 
 // ------------------------------------------------------------------------------------------- the harness (copied)
