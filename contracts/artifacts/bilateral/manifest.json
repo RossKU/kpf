@@ -90,7 +90,7 @@
       "artifact_sha256": "56cc08add5228913536c4b15bd6631e368f80eaefb8422796198c104a68c86cb",
       "script_len": 3165,
       "source": "contracts/KpfBiOut.sil",
-      "source_sha256": "fd550114d6905b3d436289f2564f18b614b2e8fa9ec95f4148804ad02310a342"
+      "source_sha256": "533eee1e5e85e839bdc92eb040a42babd29377aef017f9488fa1eaf7f2e6d0f5"
     },
     "KpfBiState": {
       "artifact": "KpfBiState.json",

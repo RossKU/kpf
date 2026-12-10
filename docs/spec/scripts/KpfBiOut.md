@@ -70,3 +70,29 @@ payment a position.
 **Sizes and stack.** 3,165 bytes compiled (3,027 before review IR21), 11 arguments. An out of equal sizes is 5,124 bytes (compute mass 8,524,
 transient 20,496, storage 5,195; 0.0102 KAS at the relay floor), a split 5,211 (9,081, 20,844, 6,918; 0.0104 KAS). The
 most stack a run asked: 183 of 244 (the budget 230).
+
+## What the script is, and its entries
+
+`KpfBiOut` takes a participant out of the middle of two bilateral positions of one market: K, long in one and short in
+the other, against X and Y, who face each other after it. No price is read.
+
+P is the position re-paired whole and Q the other, of P's units or more. R, the position of X and Y, is P with Y's key
+at K's letter: P's leg, terms and letters, X's margin, ask, birth and time as in P, and Y's birth and time as in Q. Y's
+margin in R is what R holds beyond X's margin: at least Y's margin on the piece of Q that leaves less K's locked gain on
+it, so that Y is worth what it was at every price. Where Q has more units than P, the rest of Q stays a position of K
+and Y (Q'), each margin less its piece (rounded down) and each ask less its piece's (the piece's rounded up). K is paid
+the rest: it signs the whole transaction, so where its coins go is its own.
+
+The pot rule: each stayer's new counterparty holds at least what K held against it, so each stayer is due no less at
+every price than before, but for what the least payment moves.
+
+**Entries.**
+
+- `out(who, ageb, slotLen, terms, mp, lp, mq, lq, sk, sx, sy)`. K sends it. P is at `who[0]` and Q at `who[1]`. Each
+  is shown by its moving part and its one leg. The transaction's lock time is at least `REST` (600 DAA) after both
+  positions landed and at or after both position cooldowns and K's side times in both. `sk` is K's signature of the
+  whole, `sx` X's and `sy` Y's, or 65 bytes of nothing. K signs always. X signs where P lacks the mark, Y where Q lacks
+  it, and Y to leave less than `LEAST` (1 KAS) of its margin in R or in Q' where Q is split.
+- `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Reads.** Two bilateral positions, their moving parts of 183 bytes. Layouts: `docs/spec/forms.md`.

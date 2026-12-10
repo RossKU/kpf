@@ -1308,8 +1308,9 @@ const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b
 // The sort's out, S1 (docs/DESIGN-SORT-LIVE.md, "As built, S1": KpfBiOut new): it was b5038c4d. The corrections of
 // review IR21 (KpfBiOut): it was b491f3ab. The comment-only commit over ten of its scripts
 // (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources' digests, merged with the sort: it
-// was e25ed848 (00357751 of the comments alone).)
-const BILATERAL_MANIFEST: &str = "7783940a3cc7a2462f2bd58dc2e7b08c0ede127703383b26c4361f7c7bff8a8e";
+// was e25ed848 (00357751 of the comments alone). KpfBiOut's comments, a comment-only commit by the same rules
+// (contracts/COMMENTS.md): it was 7783940a.)
+const BILATERAL_MANIFEST: &str = "ad1ef3af61649dfa662edf5e88834af5e6bc4b3372344668be09c21a89bef3df";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 
