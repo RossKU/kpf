@@ -1775,7 +1775,7 @@ side stated on, which the stayer's key alone merges (4.2, 1).
 | Form | Signature | In the loop |
 |---|---|---|
 | 183, no mark (legs of one market) | nobody's where every side's time is even and each position either carries no position cooldown or landed two max delays before the input the transaction shows; else the key's side alone where the other side stated (the key's own time even); else both | by nobody, else the key's alone; one market |
-| 183, with the mark (an order's default) | the same; the script lets the legs be of any markets | **one market alone** (below) |
+| 183, with the mark (an order's default) | the same; the script lets the legs be of any markets | **one market alone** (below); any markets since a ticket a market |
 | 183, a leg with a holding fee (the count's flag) | `KpfBiMerge` refuses it; `KpfBiMergeHoldingFee` asks both keys | passed by; by hand with `--both` |
 | 249 (a side behind a reserve) | `KpfBiMergeBehind`, who signs as the 183's | none: the loop's job reads positions of both margins in the position (`watch_dir`); by hand, `position merge` |
 | a delegate | by nobody alone | only where named |
@@ -1787,7 +1787,9 @@ side stated on, which the stayer's key alone merges (4.2, 1).
   loop's job merges two positions only where every leg of both is of one market, whether it is on by default or named.
   Across markets: `position merge` by hand, as it was. Until the 183 loop liquidates one price a market, which is
   IR22-1's correction and not this build. *Since the corrections of review IR22 (below) the loop liquidates a position
-  of several markets; the restriction stays for the exit's ticket, which stands on leg 1 alone.*
+  of several markets; the restriction stays for the exit's ticket, which stands on leg 1 alone.* *Lifted since the loop
+  keeps a ticket a market (`DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): the job merges positions of any
+  markets, by default and where named, and makes none that would end a ticket of its keys it would not place again.*
 - **The round's last duty, and only in a quiet one (review IR22-2, as far as it goes; replaced by its full correction,
   below).** The jobs `liquidate`, `sort`,
   `offers`, `exits` and `close-both` run as commands, each funding from the funder's four largest coins as listed at a
@@ -1901,7 +1903,9 @@ it changed of this page's jobs:
   market of one grid time, each row moved against the stater by its own leg (IR22-5). The merge job keeps to one market
   all the same: the loop keeps a side's exit ticket on leg 1, at that leg's market's levels (`DESIGN-LAYOUT-W3.md` 4.1),
   and a merge across markets would leave the other market's leg with no stop. The merge job may go across markets once
-  the loop keeps a ticket a market.
+  the loop keeps a ticket a market. *Lifted since* (`DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): the job
+  `exits` keeps one ticket a market, and the merge job merges positions of any markets; it makes no merge, of any
+  markets, that would end a ticket of the loop's keys the loop would not place again.
 
 Tests: `merge_default_cli`'s `the_merge_goes_beside_every_other_send_on_a_coin_of_its_own` (in place of
 `the_merge_yields_to_every_other_send`: the out and the merge in one round, the merge on the out's change; the loop
