@@ -54,3 +54,29 @@ that key in it (`merge_lie`).
 second round), 12 arguments. A merge of two positions of one
 leg is 4,330 bytes, of three legs and one 4,330, of one and three legs 4,553 (the second's legs are shown). The most
 stack a run asked: 172 of 244.
+
+## What the script is, and its entries
+
+`KpfBiMerge` makes one bilateral position of two bilateral positions of the same two keys and the same terms. Their legs
+stand side by side, and each margin and each counter margin is the sum. No price is read and no coin moves between
+margins. A side's time is odd where it stated, as a statement writes its stater's time odd. Nobody signs where every
+side's time is nothing or even. One side signs alone where its own time is nothing or even in both: the other's odd time
+is the other's doing. Both keys sign for positions of any times. The legs are of one market, or both positions carry the
+mark: every order behind them said that its position may be merged across markets.
+
+Where the second position's keys stand the other way round, it is read turned: its sides swapped and each leg's direction
+turned. The one position has the first's keys and periods, the first's legs and then the second's, each margin and each
+counter margin summed, the counts summed and the mark, and each side's birth from the position where its time is later,
+the first's on a tie, with the later time, odd where either was, and 2 more where that side signs. Nothing is done on it
+at will for two max delays after either position landed.
+
+**Entries.**
+
+- `merge(who, ageb, slotLen, terms, last1, prev1, moving1, legs2, moving2, f, sa, sb)`. Anyone sends it. The first
+  position is at `who[0]` and the second at `who[1]`. The first is shown by its last leg and the chain before it, the
+  second by all its legs. Input `f` landed at or after both position cooldowns and the four sides' times, and two max
+  delays after each position landed unless both sign. `sa` is A's signature of the whole and `sb` B's, of the first's
+  keys, or 65 bytes of nothing.
+- `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Reads.** Two bilateral positions, their moving parts of 183 bytes. Layouts: `docs/spec/forms.md`.

@@ -2694,4 +2694,23 @@ the new loop test among them). The two binaries the merge touched run alone as
    `KpfBiApplyWithdrawBehind`): its comments describe `main`'s code. By `tools/check-sil-comments.py`'s rules, 25 of the
    merged tree's 67 scripts break one (`main` 21, of 66). Recommended: one comment-only commit next, as build L's
    decision 4 asks, so that the manifests move once.
+
+   *As built* (10 December 2026): done, in one comment-only commit over `contracts/*.sil`. By the checker's rules (run
+   through a port of them), 25 of the 67 scripts broke one before (94 breaks and 167 warnings in all: fourteen headers
+   over 34 lines, lines over 80 columns, review ids in comments, semicolons and nested parentheses) and none breaks one
+   after (0 and 0). The comments of 37 scripts changed: the 25, and 12 more that only had warnings. The fourteen long
+   headers (`KpfBiState`, `KpfBiStateBehind`, `KpfBiStateLegsBehind`, `KpfBiApplyWithdrawBehind`, `KpfBiAnswerWithdraw`,
+   `KpfBiAnswerWithdrawBehind`, `KpfBiMerge`, `KpfOrderMatch`, `KpfOrderMatchBehind`, `KpfOrderPlace`,
+   `KpfOfferPlaceBilateral`, `KpfResCallPayBilateral`, `KpfResSettleBilateral`, `KpfResTakeLeg`) are now at most 33
+   lines and link to a section "What the script is, and its entries" of the script's page under `docs/spec/scripts/`
+   (thirteen pages, four of them new: `KpfBiApplyWithdrawBehind`, `KpfBiAnswerWithdrawBehind`, `KpfOfferPlaceBilateral`
+   and `KpfResSettleBilateral`). A comment that cited a review id now says the rule and points at the design by file
+   and section number. No code line changed: the code lines of every script are those of the merge, and no artifact
+   file moved, so the compiled bytes are the same. Only sums moved: 37 `source_sha256` entries (2 in
+   `contracts/artifacts/manifest.json`, 10 in `bilateral/manifest.json`, 25 in `either/manifest.json`), in the three
+   `SHA256SUMS` the lines of those 37 sources and of the three manifests, and the three manifest digests pinned in
+   `crates/kpf-protocol/tests/either_engine.rs`. `kpf-artifacts check` prints "pinned artifacts match a fresh compile".
+   Of the tests, the two that read these digests, `either_engine` (29 passed, with its three manifest digests moved) and
+   `thin_model` (5 passed), ran green on the new sums; the rest of `kpf-protocol` reads the compiled bytes, which did
+   not move.
 3. **`main`'s test files are not adapted.** Recommended: accept; each case has a counterpart above.

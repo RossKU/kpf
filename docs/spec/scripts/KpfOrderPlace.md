@@ -57,3 +57,41 @@ orders and the reserves, a cancel one order and its reserve, and the match's pos
 exposure rule, 919 before the mark), 74 of 244; `KpfOrderCancel` 1,513 bytes (as `KpfOrderCancelBehind`: 1,457 since
 review IR10, 1,772 with the firm order in it, 1,418 before it), 83; the firm end of a reserve's order is
 `KpfOrderMatchBehind.end` (`KpfOrderMatchBehind.md`), 47.
+
+## What the script is, and its entries
+
+`KpfOrderPlace` places an order of a market's one book: a side in the position, or a side behind a reserve of its owner,
+with a holding fee or without. The order enters a bilateral registry through an anchor, in its owner's name. No price is
+read. An order that names a reserve shows its terms whole (201 bytes), so that anyone reads at once what it may be
+matched at; another may show their hash alone (`docs/RESEARCH-RESERVE-EXPOSURE.md`). A side behind brings no margin. Its
+margin holds a least for each position it may still enter.
+
+The order's state is `blake2b` of the tag 32 and:
+
+- the hash of its terms, its owner's key and the reserve behind its side (32 zero bytes for a side in the position);
+- its direction: 1 long and 2 short where the other side is in the position, 21 and 22 the same where the other side
+  may be behind; 10 more with the mark, which lets its position be merged across markets;
+- left, its limit price, its margin and its tip;
+- its counter margin, its margin cap, its min fill and its expiry;
+- its fee: what its side pays the other a day, in hundredths of a basis point of the match's price a unit, below zero
+  what it is paid. Resting, it is the fee the order asks; crossing, the most it pays;
+- its first landing: nothing here, where the order's own output lands first; a match writes into what rests of an order
+  the landing of the order it is a part of (`KpfOrderMatch`);
+- its seed: the owner's, any 8 bytes. A match makes its side's birth of the seed and the landing of the order it fills,
+  and writes that birth into what rests as its seed (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH").
+
+Entries:
+
+- `place(who, ageb, slotLen, tpl, owner, sid, direction, left, price, margin, tip, counterMargin, marginCap, minFill,
+  expiry, fee, seed, s)`. The owner signs (`s`). The anchor is written again, and the order. `tpl` is the terms whole,
+  or their hash (32 bytes) where `sid` is nothing.
+- `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+It reads an anchor of a bilateral registry. Layouts: `docs/spec/forms.md`. Design: `docs/DESIGN-ONE-BOOK.md`, 2 and 5;
+`docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.3 and 9.
+
+`KpfOrderCancel` is described in its own header. It ends an order of a market's one book (tag 32) of a side in the
+position: the owner cancels it at any time, or anyone refunds it after its expiry for a part of its tip. An order that
+names a reserve is firm: its cancel and its refund at its expiry run in a copy of `KpfOrderMatchBehind`, beside a copy
+of the take and its reserve, each `QUIET` twice unspent, so that a jam of what a take spends ends in neither (review
+IR10-1). Here anyone refunds it only once it is `IDLE_DAA` old.

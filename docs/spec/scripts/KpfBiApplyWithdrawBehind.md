@@ -1,0 +1,51 @@
+# KpfBiApplyWithdrawBehind
+
+Design: `docs/DESIGN-MARK-LIVE.md`, 3.5, 3.6 and 3.8; of a part, `docs/DESIGN-PORTS-LIVE.md`, 3.3 and "As built, parts on
+the 249 form"; the cut in the row, the ticket's fee and the time given back, `docs/DESIGN-LAYOUT-W3.md`, 2.3, 3.1 and
+4.1. Layouts: `docs/spec/forms.md`.
+
+## What the script is, and its entries
+
+The script's header says this in short and points here.
+
+`KpfBiApplyWithdrawBehind` applies a mark (kind 2) that stood on a position of 249 bytes, one side behind its reserve,
+with that reserve in one transaction, or gives the position back. Applied, the leg is entered again at the price stated
+in the position and in the reserve's row together. The reserve's held and basis move by its side's gain, its row's
+entries by the leg's, its floors to the new entry. A leg with a holding fee also pays its fee to the mark's time: the
+reserve's held alone moves by it, its basis and its floors keep the fee's bound, and the leg's clock moves by the whole
+ticks counted.
+
+A reserve that pays does so only where it is not called and, after it, holds its floors and free the same price move for
+every other row it keeps, of either side, and for the rest of the leg's own row on the leg's side. Where its whole loss
+passes the leg's floor, the move is that loss less the lesser of the fee's bound and the floor's part of the entry,
+where that is the larger. Otherwise the position is given back with the stater's time at the first time it could surely
+have been applied, made odd, where the statement wrote the stater's time (none for a stranger's), and the reserve as it
+was. One grid step after it could first be applied, anyone gives it back, paid from the stater's bond.
+
+Where both sides are behind their own reserves, the reserve shown here is the one that pays, and the one paid is written
+by `KpfResSettleBilateral` beside this script, whose address it holds. That script decides by the position this one
+writes.
+
+A part (a mark that cuts the leg by u units, the cut written in the row's second chain: `docs/DESIGN-LAYOUT-W3.md`, 3.1)
+takes the piece out of the reserve as a payer takes a leg out at the new entry, its floor among it, and the test counts
+the leg's floor at n - u units. Where its side said is behind, the side in the position is paid what the statement's
+second entry says, its margin on the cut units. A part through a ticket of a side behind pays the ticket's fee, the
+amount, out of that side's reserve: this one where it is the side said's (`docs/DESIGN-LAYOUT-W3.md`, 4.1). A step
+(kind 3 with a cut, flag 3) is taken as a mark. A whole liquidation (flag 0) never is.
+
+**Entry `apply(who, ageb, slotLen, terms, leg, moving, kind, t0, said, outs, bond, stater, maxDelay, held, rterms, rows,
+gbook, rmoving, r, t)`.** Anyone, and nobody signs. `who` names the statement and the reserve. `kind` is the statement's,
+2 or 3, its first entry flag 3. `terms`, `leg` and `moving` are the position as the statement binds it, its leg of 111
+bytes, or of 129 with its holding fee and its clock. The reserve is shown by its terms, rows, ledger and moving part, and
+`r` is the leg's row. The mark is applied, or given back where the reserve does not pay or the row does not say the leg's
+move. Where both sides are behind, `t` is the input of `KpfResSettleBilateral`, which names the receiving reserve. It is
+not read otherwise.
+
+**Entry `back(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond, stater, maxDelay, held, ender)`.**
+Anyone, and nobody signs, one grid step after the statement could first be applied: the position is given back, and
+`ender` is paid `ENDER_PAY` of the bond. No reserve is shown.
+
+**Entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Reads and writes.** It reads a statement of kind 2 or 3 (`KpfBiStateBehind`), whose first output is flag 3, and of a
+part of a side behind a payment after it where it has one, and a reserve of a bilateral registry.

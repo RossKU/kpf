@@ -67,3 +67,34 @@ exposure rule, 3,365 before rebuild D, 2,425 before the gate over every row), 16
 (166 before); `KpfResTakeLegFee` 3,765 (3,756, 3,656, 3,517, 2,573), 174 (170). The
 loop over the four rows, unrolled, is about 940 bytes of each. A library holds two copies of each take of a match (a
 match of two sides behind runs both).
+
+## What the script is, and its entries
+
+`KpfResTakeLeg` puts the leg of a new position, with a holding fee or without, into the ledger of the reserve behind one
+of its sides. It runs beside `KpfOrderMatchBehind`, a copy a side behind. It spends the reserve only with its owner's
+leave: the side's own order is spent in the same transaction, placed by the reserve's owner, and naming this reserve.
+The leg is within that order's units and limit. An order of tag 32 that names a reserve is spent by
+`KpfOrderMatchBehind` alone, its match or its firm end: `KpfOrderMatch` opens no order that names a reserve,
+`KpfOrderCancel` cancels none, and the firm end spends no other object of the id but the reserve the order names,
+written again as it was. So the match spends it here, and the match holds this script's address.
+
+The gate is that of an entry into a reserve, over every row: what the reserve holds covers the leg's row with the leg
+and each other row at what its legs were entered at, or the leg asks no more of its row. Beside it the reserve holds the
+floors of its legs with this one: what each was entered at, at the maintenance and 5 % at the least. Coins the
+transaction brings into it, from anyone, are counted (`docs/DESIGN-RESERVE-SOUND.md`, 4.1). The side enters only through
+its own order that stood 600 DAA unspent since it landed, open to anyone to take first, asking the other side the
+maintenance and no more, and the reserve's output stood 20 DAA unspent (`docs/RESEARCH-RESERVE-EXPOSURE.md`). Where the
+leg has a fee and the side this reserve backs pays it, thirty days of it from the leg's clock are held in the reserve's
+basis with what the leg was entered at, and the gate asks them beside the rows' requirement. The leg's floor holds them
+too. A fee the reserve is paid is not counted.
+
+**The entry `take(who, ageb, slotLen, tpl, rows, gbook, smoving, seed, moving, s, r, jo, of, n, x, fee, from)`.**
+Anyone, and nobody signs. `who` names the reserve. `s` is the side it backs and `r` its row. `moving` is the position
+written. `jo` is the input of the side's order and `of` its twelve numbers after its reserve. Units n are taken at the
+price x, with the fee a unit a day and its clock the match writes: a fee of nothing writes a leg of no fee, and its clock
+is not read.
+
+**The entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**What it reads and writes.** It reads a reserve, an order of tag 32, and the position the match writes. It writes the
+reserve with the leg.

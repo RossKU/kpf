@@ -2,22 +2,23 @@ pragma silverscript ^0.1.0;
 
 // KpfStmtVoid ends a statement (KpfStmtState, KpfBiState) that landed before
 // the time it prices at, or more than its max delay after it. The position is
-// again. A statement is of a time, and one that waits for the price to turn
-// before it lands is not a statement of its time. Its stake is lost, half to
-// whoever ends it and half burned. Whoever ends it is paid half and not all,
-// because a stater could else state a time ahead, end the statement by a key
-// of its own, and keep the object out of everybody's hands for two fees. A
-// statement on a bilateral position, of 183 or of 249 bytes, that landed
-// late, and before its stater may state again, has most of its bond back. A
-// queue at the node makes an honest statement late. Whoever ends it is paid a
-// fixed sum. A quarter of the rest of the stake that prices lateness goes to
-// the other side, whom the delay held up and who cannot cause it, in its
-// margin, so that no small output is written; or is burned where no side in
-// the position takes it. Of 249 bytes a side's own stake there is the bond
-// the position asks of any statement of the side, not what a statement
-// stakes beside it on what its note asks: a late statement is applied and
-// answered by nobody, so nothing it says is at stake. Anyone's close, which
-// holds the side for everybody until its time, counts its whole stake.
+// written again. A statement is of a time, and one that waits for the price
+// to turn before it lands is not a statement of its time. Its stake is lost,
+// half to whoever ends it and half burned. Whoever ends it is paid half and
+// not all, because a stater could else state a time ahead, end the statement
+// by a key of its own, and keep the object out of everybody's hands for two
+// fees. A statement on a bilateral position, of 183 or of 249 bytes, that
+// landed late, and before its stater may state again, has most of its bond
+// back. A queue at the node makes an honest statement late. Whoever ends it
+// is paid a fixed sum. A quarter of the rest of the stake that prices
+// lateness goes to the other side, whom the delay held up and who cannot
+// cause it, in its margin, so that no small output is written. Where no side
+// in the position takes it, it is burned. Of 249 bytes a side's own stake
+// there is the bond the position asks of any statement of the side, not what
+// a statement stakes beside it on what its note asks: a late statement is
+// applied and answered by nobody, so nothing it says is at stake. Anyone's
+// close, which holds the side for everybody until its time, counts its whole
+// stake.
 //
 // Entries:
 //   void(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater,
@@ -184,16 +185,16 @@ contract KpfStmtVoid(int init_version) {
         // whoever ends it has ENDER_PAY, or the stake where that is less. A
         // quarter of the rest, rounded down, goes to the side that did not
         // state, in its margin, which stays within MARGIN_MAX, where that side
-        // is in the position; else it is burned, ENDER_PAY at the least, within
-        // the stake. The stater has the rest. The stater may be neither side's
-        // key, on either form (anyone's close of a side behind a called
-        // reserve, or anyone's exit of a side through its exit note:
-        // docs/DESIGN-EXIT-ONE.md, 2.3), and then its whole stake is counted. A side's own
-        // stake there is the bond the position asks of it: twice the greater
-        // of the lesser margin and the counter margin asked of that side, at
-        // the bond rate, rounded down, a note's least at the least. What its
-        // bond holds above it, staked on what its note asks of another's
-        // reserve, comes back.
+        // is in the position. Else it is burned, ENDER_PAY at the least,
+        // within the stake. The stater has the rest. The stater may be neither
+        // side's key, on either form. That is anyone's close of a side behind
+        // a called reserve, or anyone's exit of a side through its exit note
+        // (docs/DESIGN-EXIT-ONE.md, 2.3). Then its whole stake is counted. A
+        // side's own stake there is the bond the position asks of it: twice
+        // the greater of the lesser margin and the counter margin asked of
+        // that side, at the bond rate, rounded down, a note's least at the
+        // least. What its bond holds above it, staked on what its note asks of
+        // another's reserve, comes back.
         byte[32] again = position;
         int credit = 0;
         int s = 2;

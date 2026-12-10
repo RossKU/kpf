@@ -3,57 +3,21 @@ pragma silverscript ^0.1.0;
 // KpfBiStateBehind states a change of a position of 249 bytes, a side or both
 // behind a reserve, with a bond: a mark (kind 2, a withdrawal of the whole), a
 // liquidation (kind 3) or a close (kind 4). It is KpfBiState of that form, but
-// for what it holds of the outputs. An end writes one ledger note, its first
-// output, to the reserve of a side behind. The note is rebuilt here from the
-// position: its reserve, its leg, the side, who it pays and to which key. The
-// stater says only which side's note it is and what it asks. A second output
-// pays the side in the position. The amounts are answered at a dispute
-// (KpfBiAnswerCloseBehind). A mark writes no note: its first output is the
-// position as it goes on, flag 3, computed here from the last row, which only
-// KpfBiApplyWithdrawBehind applies, with the reserve, in one transaction (of a
-// part by a side behind, a payment to the side in the position after it). Its
-// end is answered by KpfBiAnswerWithdrawBehind. A mark may cut the leg by u
-// units: a part (docs/DESIGN-LAYOUT-W3.md, 3.1), the cut written in the row's
-// second chain, the counter margins scaled by the notional that stays, a
-// piece of at least the least a mark settles; where the side said is behind,
-// the side in the position is paid its margin on the cut units at the apply
-// (docs/DESIGN-PORTS-LIVE.md). A liquidation that names no leg and cuts it is
-// a step (docs/DESIGN-LAYOUT-W3.md, 2), of the side in the position by the key
-// of the side behind: its first output is the position after, flag 3, as a
-// part's, the fee its amount out of the side's margin, the stater's time in it
-// t0, the max delay, a dispute period and one, made odd. Its end is answered
-// by KpfBiAnswerWithdrawBehind, and KpfBiApplyWithdrawBehind applies it.
+// for its outputs. A close writes one ledger note, its first output, to the
+// reserve of a side behind, rebuilt here from the position. A mark writes the
+// position as it goes on, flag 3, computed from the last row, and
+// KpfBiApplyWithdrawBehind applies it with the reserve. A mark may cut the leg
+// by some units, which is a part. A liquidation that names no leg and cuts it
+// is a step.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
 //         form, ns, asked, rfixed, rmoving, xn, s)
-//       The stater signs (s). Of kinds 2 and 4 it is the key of the side
-//       said, or any key's through the side's exit note at the third place of
-//       `who` (an offer note of tag 31 to EXIT_MARK and a time, shown by
-//       `xn`: its low and high levels, its time, its expiry, its gift (the
-//       fee), its leg k and the units each level keeps of leg k, 8 bytes
-//       each, then the chain before leg k and leg k; docs/DESIGN-LAYOUT-W3.md,
-//       4): a close at row k's price past a level that keeps nothing by half
-//       the tolerance or at or after the time, the fee the last entry of
-//       `outs`, to the stater, paid out of the side's own share when the close
-//       is applied (KpfBiAnswerCloseBehind); or a part past a level that keeps
-//       units, its amount the fee, paid at the apply out of the side's margin
-//       or, of a side behind, out of its reserve; the note written again under
-//       the id as it was, after a reserve shown. Of kind 4 it is also anyone's
-//       where that side is behind a called reserve, shown by its fixed hash
-//       and moving part (rfixed, rmoving) and written again as it was. Of kind
-//       3 it is the other side's key, the side said being in the position. A
-//       side's own key writes its own time; a key that is not a side's writes
-//       none. A side's own statement shows the reserve its note asks the same
-//       way where that is another's reserve and the note asks it more than the
-//       position holds. t0 is a multiple of 100 DAA. `ns` is the
-//       side whose note the end writes, and `asked` what the note asks of its
-//       reserve. Of a mark, `ns` is the side behind and `asked` the gain of the
-//       side in the position where that side won, nothing otherwise; where both
-//       sides are behind, `ns` is the side said's other side and `asked` the
-//       side said's gain where it won, nothing otherwise. A part is a mark
-//       whose `said` says the cut u at 108..116, its leg's scale at 91..99 and
-//       the leg at 100..108.
+//       The stater signs (s). It is the key of the side said, or anyone's
+//       through the side's exit note (`xn`) for a close or a part, or anyone's
+//       close of a side behind a called reserve, shown by `rfixed` and
+//       `rmoving`. Of a liquidation it is the other side's key. `ns` is the
+//       side whose note the end writes, and `asked` what the note asks.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -61,8 +25,11 @@ pragma silverscript ^0.1.0;
 // legs, 122 bytes: no statement shows a leg.
 // Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
-// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6 and 9; of a mark,
-// docs/DESIGN-MARK-LIVE.md, 3.3; docs/DESIGN-LAYOUT-W3.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6 and 9, and
+// docs/DESIGN-LAYOUT-W3.md.
+// Marks: docs/DESIGN-MARK-LIVE.md, 3.3.
+// Rationale: docs/spec/scripts/KpfBiStateBehind.md, "What the script is, and
+// its entries".
 contract KpfBiStateBehind(int init_version) {
     int version = init_version;
 
@@ -224,28 +191,29 @@ contract KpfBiStateBehind(int init_version) {
         }
         require(t0 >= iAt(mv, ATIME_AT + 9 * (who2 - 1)));
 
-        // Who states. Where the stater is not that side's key, it is a close
-        // of the side: through the side's exit note (an exit, ex 1), or of a
-        // side behind whose reserve is called (st 1). An exit shows the note
-        // at the third place, an object of the position's script under the
-        // position's id: a note of tag 31 whose `h` is the side's (the fixed
-        // part, the side's own time and its reserve), whose key is the side's,
-        // whose gift is the fee, to EXIT_MARK and its time, and its trigger holds: the
-        // first row's price at or below the low level by half the tolerance
-        // g, or at or above the high one by as much, or t0 at or after the
-        // note's time (a level or a time of nothing is none; a product past
-        // 64 bits fails). The fee is the last entry of `outs`, to the stater,
-        // paid out of the side's own share when the close is applied. Of a stranger's close
-        // of a called reserve's side, the reserve is shown, under the
+        // Who states. The stater is that side's key, or it states a close of
+        // the side. A close may go through the side's exit note (an exit, ex 1)
+        // or, of a side behind whose reserve is called, through the reserve
+        // (st 1). An exit shows the note at the third place, an object of the
+        // position's script under the position's id. It is a note of tag 31
+        // whose `h` is the side's (the terms, the side's own time and its
+        // reserve), whose key is the side's, whose gift is the fee, to
+        // EXIT_MARK and its time. Its trigger holds where row k's price is at
+        // or below the low level by half the tolerance g, or at or above the
+        // high one by as much, or where t0 is at or after the note's time. A
+        // level or a time of nothing is none, and a product past 64 bits
+        // fails. The fee is the last entry of `outs`, to the stater, paid out
+        // of the side's own share when the close is applied. Of a stranger's
+        // close of a called reserve's side, the reserve is shown, under the
         // position's id, its id the side's, of a bilateral registry, its call
         // place not nothing. A side's own statement shows the reserve of the
         // side `ns` whose note it writes, called or not, where the bond asks
-        // it (below), and may show it otherwise; so may an exit. A reserve
-        // shown is written again as it was, the id's second output: no script
-        // reads an output it does not spend. No price beyond the position's is
-        // said. `rh` is what the note's reserve holds where it is shown, else
-        // below nothing. The time written, at wAt: the stater's own where it
-        // is a side's key, none (0) otherwise.
+        // it (below), and may show it otherwise. So may an exit. A reserve
+        // shown is written again as it was, the id's second output, because
+        // no script reads an output it does not spend. No price beyond the
+        // position's is said. `rh` is what the note's reserve holds where it
+        // is shown, else below nothing. The time written, at wAt, is the
+        // stater's own where it is a side's key, and none (0) otherwise.
         byte[32] id = OpInputCovenantId(j);
         int nr = 0;
         int st = 0;
@@ -254,16 +222,15 @@ contract KpfBiStateBehind(int init_version) {
         int fee = 0;
         int wAt = ATIME_AT + 9 * (who2 - 1);
         if (jn != jr) {
-            // A ticket (docs/DESIGN-LAYOUT-W3.md, 4): `xn` is the note's
+            // A ticket (docs/DESIGN-LAYOUT-W3.md, 4). `xn` is the note's
             // levels, time, expiry, fee, leg k and the units each level keeps
             // of it, then the chain before leg k and leg k, which open row k's
             // chain. Its `h` binds the terms, the side's time and reserve, the
             // side's own birth (A's 138..147, B's 147..156), what leg k is (not
-            // its place), and the keeps.
-            // Row k's price past a level by half the tolerance asks a close
-            // where that level keeps nothing, else a part (a mark that cuts)
-            // leaving leg k the units it keeps, its amount the fee; the note's
-            // time asks a close.
+            // its place), and the keeps. Row k's price past a level by half the
+            // tolerance asks a close where that level keeps nothing. Else it
+            // asks a part (a mark that cuts) leaving leg k the units it keeps,
+            // its amount the fee. The note's time asks a close.
             require(kind != 3);
             require(OpInputCovenantId(jn) == id);
             byte[] xb = xn;
@@ -347,18 +314,18 @@ contract KpfBiStateBehind(int init_version) {
             // A mark. It is of one leg, with a holding fee or without, and
             // names no leg: its apply takes no other (docs/DESIGN-MARK-LIVE.md,
             // 3.3 and 3.8). The amount is nothing or a payment. The side said
-            // pays it out of its margin where it is in the position; a side
+            // pays it out of its margin where it is in the position. A side
             // behind takes an amount only as its ticket's fee, through its
             // note, which its reserve pays at the apply
             // (docs/DESIGN-LAYOUT-W3.md, 4.1). The side `o` has its gain at the
-            // last row's price (a fee to
-            // t0 is in the row's gain); what the note of a close would ask is
-            // that gain where it won, which the reserve of the side `ns` pays,
-            // and nothing otherwise: the bond counts it. Where `o` is in the
-            // position, the gain is in its margin, less the amount where it
-            // states, not below nothing. Where it is behind too, it is the side
-            // said, and nothing moves in the position: the apply moves the gain
-            // from one reserve to the other.
+            // last row's price, and a fee to t0 is in the row's gain. What the
+            // note of a close would ask is that gain where it won, which the
+            // reserve of the side `ns` pays, and nothing otherwise. The bond
+            // counts it. Where `o` is in the position, the gain is in its
+            // margin, less the amount where it states, not below nothing.
+            // Where it is behind too, it is the side said, and nothing moves
+            // in the position. The apply moves the gain from one reserve to
+            // the other.
             require(said.length == 228);
             require(int(byte[8](said.slice(16, 24))) == 0);
             require(iAt(mv, 157) % 1000 == 1);
@@ -430,9 +397,9 @@ contract KpfBiStateBehind(int init_version) {
                 f = (mo - (mo / nk) * mk - ((mo % nk) * mk + nk - 1) / nk) * (side - o) * (side - o);
                 if (f < PAY_MIN) { f = 0; }
             }
-            // (A step: the stater's time in the position after is t0, the max
-            // delay, a dispute period and one, made odd: docs/DESIGN-LAYOUT-W3.md,
-            // 2.1.)
+            // A step. The stater's time in the position after is t0, the max
+            // delay, a dispute period and one, made odd
+            // (docs/DESIGN-LAYOUT-W3.md, 2.1).
             byte[] aft = bound;
             if (step == 1) {
                 int t7 = t0 + maxDelay + disputePeriod + 1;
@@ -478,12 +445,13 @@ contract KpfBiStateBehind(int init_version) {
         // the position's bond rate, rounded down, and a note's least at the
         // least. A statement that asks another's reserve stakes as much as it
         // asks, at that rate, but no more than that reserve holds when the
-        // statement lands: where it asks more than the position holds, a
+        // statement lands. Where it asks more than the position holds, a
         // side's own statement shows that reserve, so that no stater chooses a
-        // bond beyond twice the rate of the greater of the two (review IR5-3). Coins that come into the reserve before the note is
-        // applied may pay the note more than the bond counted. A stranger's
-        // close shows the called reserve; where its note asks the other
-        // side's reserve, it stakes the whole ask.
+        // bond beyond twice the rate of the greater of the two. Coins that
+        // come into the reserve before the note is applied may pay the note
+        // more than the bond counted. A stranger's close shows the called
+        // reserve. Where its note asks the other side's reserve, it stakes the
+        // whole ask.
         int lesser = iAt(mv, AMARGIN_AT);
         if (iAt(mv, BMARGIN_AT) < lesser) { lesser = iAt(mv, BMARGIN_AT); }
         int keep = iAt(mv, BKEEP_AT - 9 * (who2 - 1));
@@ -509,8 +477,7 @@ contract KpfBiStateBehind(int init_version) {
         require(tx.outputs[c].value >= held + bond);
         // The exit note again, after the reserve shown, holding no less: an
         // execution takes nothing of its coins, so that no failed one moves
-        // them (docs/DESIGN-EXIT-ONE.md, "As built, the corrections of review
-        // IR14").
+        // them (docs/DESIGN-EXIT-ONE.md, 2.3 and its "As built" sections).
         if (ex == 1) {
             int cn = OpCovOutputIdx(id, 1 + nr);
             require(tx.outputs[cn].scriptPubKey == tx.inputs[jn].scriptPubKey);

@@ -2,48 +2,31 @@ pragma silverscript ^0.1.0;
 
 // KpfResCallPayBilateral pays a claim of a called reserve of a bilateral
 // registry its part as due. A reserve is called by the note it cannot pay
-// (KpfResApplyLeftBilateral and its twins); from then a note that asks it is
+// (KpfResApplyLeftBilateral and its twins). From then a note that asks it is
 // paid its legs' floors at once and the rest is a claim. Each claim is paid
 // what it asks where it is counted whole, else the same multiple of its floor
-// as every other claim not counted whole, never more than it asks: the level,
-// what the reserve holds beyond the floors of its open legs, with what the
-// call has paid claims, less the asks counted whole, over the floors of the
-// claims not counted whole and of the open legs. So every open leg is counted
-// at its floor, and the claims are paid as due while rows are open: the level
-// never falls, and no part is taken back. A claim the level covers is counted
-// whole from then. Never first come, and never from the floors
-// (docs/DESIGN-RESERVE-SOUND.md, 4.4). What a claim writes off is counted
-// apart. The last claim paid or ended ends the call.
+// as every other claim not counted whole, never more than it asks. So every
+// open leg is counted at its floor, the level never falls, and no part is
+// taken back. Never first come, and never from the floors. What a claim
+// writes off is counted apart. The last claim paid or ended ends the call.
 //
 // Entries:
 //   pay(who, ageb, slotLen, terms, rows, gbook, moving, paid, payee, key,
 //       amount, croot, dpaid, dkey, damount, droot, s)
-//       Anyone pays; nobody signs, or the claim's key ends it (s). The
-//       reserve is at place 0, the claim at place 1, and place 2 repeats it.
-//       The claim asks `amount`, has been paid `paid`, and its root
-//       `croot` holds its floor, whether it is counted whole, and the call
-//       count at its writing: one written before the reserve was last brought
-//       back counts whole. The root is a claim's, not a chain of legs, so
-//       that a note a leg left is paid by the payer alone. A key is paid at
-//       its output; a reserve, by a note of coins. The claim is spent where
-//       it is whole or ended, and written again otherwise. Once no row has a
-//       unit, a part below a note's least ends the claim, unsigned, where
-//       nothing is owed to the reserve; of a claim to a reserve, also at
-//       thirty days (ageb) where that payee alone owes this reserve: its claim
-//       to it (paid dpaid of damount, to dkey, its root droot, a claim's) at
-//       place 2, as old, its rest at least what is owed to this reserve,
-//       written again as it was.
+//       Anyone pays, or the claim's key ends its claim (s). The reserve is at
+//       place 0, the claim at place 1, and place 2 repeats it or shows the
+//       payee's claim to this reserve. The claim asks `amount`, has been paid
+//       `paid`, and its root `croot` is a claim's. A key is paid at its
+//       output, a reserve by a note of coins. The claim is spent where it is
+//       whole or ended, and written again otherwise.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
-// A script's numbers are of 64 bits. Above 3,000,000,000 sompi of floors,
-// the level's two numbers are counted in a unit of a thousand, a million and
-// so on, so that no product is beyond them: the floors rounded up and the
-// claim's down, so that rounding only pays less.
-//
 // Reads: a called reserve of a bilateral registry and a claim of it.
-// Layouts: docs/spec/forms.md. Design: docs/DESIGN-RESERVE-EITHER-SIDE.md,
-// "A reserve that cannot pay in full".
+// Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, "A reserve that cannot pay in
+// full", and docs/DESIGN-RESERVE-SOUND.md, 4.4.
+// Rationale: docs/spec/scripts/KpfResCallPayBilateral.md.
 contract KpfResCallPayBilateral(int init_version) {
     int version = init_version;
 
@@ -150,7 +133,7 @@ contract KpfResCallPayBilateral(int init_version) {
         byte[] gb = byte[](gbook);
 
         // The reserve. Its state is the one the object carries. It has no
-        // second key and its dispute period is nothing. It is called; its rows
+        // second key and its dispute period is nothing. It is called. Its rows
         // may be open.
         require(blake2b(p33(blake2b(tb + p33(blake2b(gb.slice(0, 9) + p33(blake2b(rw)) + gb.slice(36, 69) + p33(blake2b(gb.slice(9, 36))))))) + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
         byte[] z8 = byte[](0 as byte[8]);
@@ -176,18 +159,18 @@ contract KpfResCallPayBilateral(int init_version) {
         require(blake2b(i9(NOTE_TAG) + mv.slice(138, 171) + i9(NOTE_BEHIND) + p33(croot) + i9(paid) + p33(payee) + p33(key) + i9(amount)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
         claimRoot(croot);
 
-        // The part. A claim counted whole (marked so, or of a call count
-        // below the reserve's: written before it was last brought back) is
-        // due what it asks. Another is due the level's part of its floor:
-        // what the reserve holds beyond its floors (19), with what the call
-        // has paid claims (10), less the asks counted whole (45), times its
-        // floor, over the floors of the claims not counted whole (37) and of
-        // the open legs, rounded down; no more than it asks. Where the level
-        // covers its ask it is counted whole from then: its floor leaves 37
-        // and its ask joins 45. The part to pay is what is due less what it
-        // has been paid, within what the reserve holds beyond its floors and
-        // what its claims are still owed: what they ask less what was paid
-        // them and what they wrote off, counted at 28.
+        // The part. A claim counted whole is due what it asks. It is counted
+        // whole where it is marked so, or where its call count is below the
+        // reserve's. Another is due the level's part of its floor, no more
+        // than it asks. The level is what the reserve holds beyond its floors
+        // (19), with what the call has paid claims (10), less the asks counted
+        // whole (45), times its floor, over the floors of the claims not
+        // counted whole (37) and of the open legs, rounded down. Where the
+        // level covers its ask the claim is counted whole from then: its floor
+        // leaves 37 and its ask joins 45. The part to pay is what is due less
+        // what it has been paid, within what the reserve holds beyond its
+        // floors and what its claims are still owed. That is what they ask
+        // less what was paid them and what they wrote off, counted at 28.
         int held = iAt(mv, 67);
         int fl = iAt(gb, 19);
         int d1 = iAt(gb, 10);
@@ -218,26 +201,25 @@ contract KpfResCallPayBilateral(int init_version) {
         if (paid + p == amount) { whole = 1; }
 
         // The end of a claim. Its key, signing the whole transaction, takes
-        // its part with the claim's own coins, however small, the claim spent,
-        // and writes off the rest of it. Unsigned, a part below a note's least
-        // that does not make the claim whole waits while a row has a unit
-        // (what comes in raises the level), and while another claim not
-        // counted whole could still be counted whole and raise it; once no
-        // row has a unit and the claim is counted whole or the last not
-        // counted whole (its floor all of 37), or the reserve and it are
-        // thirty days old (ageb: anyone could have tested every claim, and two
-        // claims to reserves wait for each other no longer), it ends the claim
-        // the same way,
-        // where nothing is owed to the reserve (the count at 85 nothing or
-        // below): nothing comes into it by any rule, so the part is final. Where the reserve is still owed, a claim to a reserve so
-        // ends once the reserve and the claim are thirty days old, and only
-        // where that payee alone owes the reserve: its own claim to this
-        // reserve is shown at place 2, as old, a claim, and its rest is at
-        // least what is owed to this reserve, so that no third reserve's
-        // later share is written off. Nothing came in, and nothing it waits
-        // for moved.
-        // Otherwise a part is paid, a ledger note's least or more where the
-        // claim stays.
+        // its part with the claim's own coins, however small. The claim is
+        // spent and the rest of it is written off. Unsigned, a part below a
+        // note's least that does not make the claim whole waits while a row
+        // has a unit, because what comes in raises the level. It waits too
+        // while another claim not counted whole could still be counted whole
+        // and raise the level. Once no row has a unit, it ends the claim the
+        // same way in one of three cases:
+        // - the claim is counted whole,
+        // - it is the last not counted whole, its floor all of 37,
+        // - the reserve and the claim are thirty days old (ageb).
+        // Where nothing is owed to the reserve, the count at 85 being nothing
+        // or below, nothing comes into it by any rule, so the part is final.
+        // Where the reserve is still owed, a claim to a reserve ends only
+        // once the reserve and the claim are thirty days old, and only where
+        // that payee alone owes the reserve. Its own claim to this reserve is
+        // shown at place 2, as old, a claim, and its rest is at least what is
+        // owed to this reserve, so that no third reserve's later share is
+        // written off. Otherwise a part is paid, a ledger note's least or more
+        // where the claim stays.
         int ends = 0;
         int aged = 0;
         byte[] sg = byte[](s);
@@ -266,7 +248,7 @@ contract KpfResCallPayBilateral(int init_version) {
         require(nd == aged);
         int off = 0;
         if (ends == 1) {
-            // An ended claim: counted whole, what it writes off leaves 45; not
+            // An ended claim. Counted whole, what it writes off leaves 45. Not
             // counted whole, its floor leaves 37 and what it was paid joins 45.
             off = amount - paid - p;
             if (counted == 1) {
@@ -324,9 +306,8 @@ contract KpfResCallPayBilateral(int init_version) {
 
         // The claim again. Where it is whole or ended it is spent. Otherwise it
         // is written again with what it has been paid, its mark where it is
-        // counted whole now, holding what it held.
-        // The payee's claim shown is written again as it was, the id's next
-        // output.
+        // counted whole now, holding what it held. The payee's claim shown is
+        // written again as it was, the id's next output.
         if (whole + ends > 0) {
             require(OpCovOutputCount(id) == 1 + pr + nd);
             if (nd == 1) {

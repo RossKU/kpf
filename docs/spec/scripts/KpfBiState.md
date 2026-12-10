@@ -115,3 +115,37 @@ held to a part's outputs, the amount (the fee) out of the side's margin, with th
 fee and the stater's margin on the cut `f` one entry to the stater, or none where together below 0.1 KAS (`f` is then
 the fee's negative: the fee goes into the stater's margin); and the stater's time in the position after t0, the max
 delay, a dispute period and one, made odd.
+
+## What the script is, and its entries
+
+The script's header says this in short and points here.
+
+`KpfBiState` states a change of a bilateral position, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a
+close (kind 4). The stater says what the position becomes and why. Of a withdrawal, the outputs are held to what its end
+computes from its last row, so that a withdrawal nobody disputes writes no other state. A withdrawal may cut one leg k by
+u of its units: a part (`docs/DESIGN-LAYOUT-W3.md`, 3.1), the cut written in row k's second chain, the counter margins
+scaled by the notional that stays. A liquidation that names no leg and cuts one is a step (`docs/DESIGN-LAYOUT-W3.md`,
+2): its outputs are held as a part's, the fee its amount. Nothing else stated is computed here. A key's own time is
+written into the position the statement binds, so it stays whatever becomes of the statement. A point of it is disputed
+(`KpfStmtDisputePoint`) and answered, it is applied (`KpfStmtApply`), or it is voided as late (`KpfStmtVoid`). A close or
+a part of a side may be stated by anyone who spends that side's exit note, where its trigger holds
+(`docs/DESIGN-LAYOUT-W3.md`, 4). The note is written again as it was: an execution takes nothing of its coins, and what
+becomes of the statement moves none of them.
+
+**Entry `state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater, form, xn, s)`.** The stater signs (`s`).
+For kinds 2 and 4 it is the key of the side said, and for kind 3 the other side's key. `t0` is a multiple of 100 DAA.
+`said` and `outs` are shown, and the statement keeps their hashes. Where the second and third places of `who` name an
+input that is not the position, it is the side's exit note (an offer note of tag 31 to `EXIT_MARK` and a time), shown by
+`xn`: its low and high levels, its time, its expiry, its gift (the fee), its leg k and the units each level keeps of leg
+k (8 bytes each), then the chain before leg k and leg k. With it the statement is a close (kind 4) of that side, or a
+part (kind 2) of leg k, stated by any key, at row k's price past a level by half the tolerance (a close where the level
+keeps nothing, a part where it keeps units), or a close at or after the time. A close's fee is the last entry of `outs`,
+to the stater, paid out of the side's own due when the close is applied (`KpfBiAnswerClose`). A part's fee is its
+amount. The note is written again under the id, as it was. The side's own key writes the side's time, the other side's
+key its own, and a stranger none.
+
+**Entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Reads and writes.** It reads a bilateral position, its moving part of 183 bytes; `form` is its terms and the root of
+its legs, 122 bytes (layouts: `docs/spec/forms.md`). It writes the hash of the change, as `changeHash` builds it.
+Design: `docs/DESIGN-BILATERAL-STEP2.md`, 2 and 10; `docs/DESIGN-LAYOUT-W3.md`, 2, 3.1 and 4.

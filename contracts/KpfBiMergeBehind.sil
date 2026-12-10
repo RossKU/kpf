@@ -160,9 +160,9 @@ contract KpfBiMergeBehind(int init_version) {
         require(m1.slice(93, 120) == m2.slice(93, 120));
 
         // The counts. Each has one leg or more, and the two together LEGS_MAX
-        // at the most. The marks are equal, 0 or 1, and no flag of a fee.
-        // Above it each says which side took a side behind; the one position
-        // says so of a side where both did. The legs are shown, 111 bytes each.
+        // at the most. The marks are equal, 0 or 1, and no flag of a fee. Above
+        // it each says which side took a side behind, and the one position says
+        // so of a side where both did. The legs are shown, 111 bytes each.
         int c1 = iAt(m1, 157);
         int c2 = iAt(m2, 157);
         int n1 = c1 % MARK;

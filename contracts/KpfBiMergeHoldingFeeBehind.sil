@@ -1,15 +1,15 @@
 pragma silverscript ^0.1.0;
 
 // KpfBiMergeHoldingFeeBehind is KpfBiMergeBehind of positions of 249 bytes
-// where either carries the flag of a holding fee: two positions of the same
-// two keys, the same two reserves and the same terms made one, their legs side
-// by side (of one market, or of several where both carry the mark), each leg
-// keeping its fee and its clock. The flag says that a fee is
-// there, not who pays it, so both keys sign. No reserve is shown: each leg and
-// its fee's bound are already in its reserve. No two legs of one market and
-// one direction stand in the one position (docs/DESIGN-LAYOUT-W3.md,
-// "STEP-LEGS", SL.4). Each side behind had a least in each position; the one
-// keeps one, and the other is paid back to its key.
+// where either carries the flag of a holding fee: two positions of the same two
+// keys, the same two reserves and the same terms made one, their legs side by
+// side (of one market, or of several where both carry the mark), each leg
+// keeping its fee and its clock. The flag says that a fee is there, not who
+// pays it, so both keys sign. No reserve is shown: each leg and its fee's bound
+// are already in its reserve. No two legs of one market and one direction stand
+// in the one position (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.4). Each side
+// behind had a least in each position. The one keeps one, and the other is paid
+// back to its key.
 //
 // Entries:
 //   merge(who, ageb, slotLen, terms, legs1, mask1, moving1, legs2, mask2,
@@ -164,8 +164,8 @@ contract KpfBiMergeHoldingFeeBehind(int init_version) {
 
         // The counts. Each has one leg or more, and the two together LEGS_MAX
         // at the most. Their marks are equal, and one carries the flag at the
-        // least. Above them each says which side took a side behind; the one
-        // position says so of a side where both did.
+        // least. Above them each says which side took a side behind, and the
+        // one position says so of a side where both did.
         int c1 = iAt(m1, 157);
         int c2 = iAt(m2, 157);
         int n1 = c1 % MARK;

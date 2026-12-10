@@ -94,3 +94,32 @@ the fee and u - 1 is not (two floors and two fees), the amount is the fee (the l
 0.0196 KAS at the least, the whole's fee at the most), and `outs` is the position after (the stater's time t0 + 701)
 with one entry of the fee and the stater's margin on the cut, or none below 0.1 KAS (the fee then in its margin). The
 stater's own line is not asked.
+
+## What the script is, and its entries
+
+The script answers the point 0 of a withdrawal (kind 2) on a bilateral position, the end of the trace. The end is right
+when the position has a leg a row and holds its pot, the last row's chain is its legs', the stater is the side's key (or,
+of a part, another key's through the side's ticket, the amount then its fee), the amount is a payment, no margin falls
+below zero, the side keeps its floor, neither side is below its maintenance less the tolerance (not the other side, which
+the stater liquidates instead, nor the side, which is the other side's to liquidate), and `outs` is exactly the position
+after the withdrawal and the amount to the stater.
+
+**A part** (`docs/DESIGN-LAYOUT-W3.md`, 3.1) cuts leg k by u units, the cut written in row k's second chain. The side's
+floor is of the notional that stays, N - wu, where wu is the piece, u at row k's price. Each counter margin is scaled to
+(N - wu) / N rounded up, and the amount may be nothing. The other side's margin is scaled the same, and the rest is paid
+to its key where it is a payment (review IR19-2).
+
+**A step** (`docs/DESIGN-LAYOUT-W3.md`, 2; its rule in `docs/spec/forms.md`) is a liquidation that names no leg and cuts
+one, stated by the other side's key. It is right where the side is below its line, u is the least that leaves it at its
+floor after the fee, and `outs` is the position after and one entry to the stater.
+
+**Entries.**
+
+- `answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond, stater, disputePeriod, maxDelay, held,
+  dkey, point, at, rkey, verdict)`. Anyone, and nobody signs. `at` is the point answered, and it is 0. `root` is the root
+  of the legs, 32 bytes: no statement shows a leg. `kind` is the statement's: 2, or 3 of a step alone. The verdict is 1
+  where the end is right and 0 where it is wrong. The dispute ends as the script's `ends` says.
+- `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**State.** A change with a point disputed (`KpfStmtDisputePoint`). The position it binds has the stater's time written
+(`KpfBiState`), and the end carries it. Layouts: `docs/spec/forms.md`.
