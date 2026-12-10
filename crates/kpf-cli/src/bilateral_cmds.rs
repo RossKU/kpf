@@ -261,7 +261,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    job dispute asks --feed-log
   executor run     --dir DIR --jobs merge,net [--keys K,K] [--merge-script FILE] [--net-script FILE]
                    [--price KAS | --feed-log FILE] [--withdraw-surplus [--t0 DAA] [--withdraw-script FILE]]   one pass
-                   over the funder's positions in DIR: two of one counterparty merged, else two legs of one market
+                   over the funder's positions in DIR (the loop below runs the two on its own by default, without these
+                   flags and never withdrawing a surplus): two of one counterparty merged, else two legs of one market
                    netted (opposite directions first), by nobody's signature, or by the funder's key alone where the
                    other side stated; one transaction a pass (and the withdrawal of --withdraw-surplus)
   executor run     --dir DIR (--keys KEY[,KEY] | --watch-for KEY[,KEY]) [--jobs keep,watch,liquidate,merge,net,offers,take,exits,settle,close-both,sort]
@@ -276,7 +277,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
-                   liquidate, one merge or net, and its own notes cancelled at expiry or placed again (--reoffer); the
+                   liquidate, and its own notes cancelled at expiry or placed again (--reoffer); the
                    exit's tickets (job exits, on by default, a delegate's loop's too: any
                    key's ticket whose trigger holds at the market's newest reading executed through it (the side's
                    close of `position exit` of a ticket), the funder the stater and paid the ticket's fee when the
@@ -316,7 +317,19 @@ of both forms read the form from the file; these are the bilateral form's flags
                    coins with --node, and from DIR's files, signed last and landed where it pays your side at least
                    its due at the feed's newest reading and --pay-bps of the notional more, 5 unless said; never where a
                    reserve would owe a gain at that reading; a partial whose coin a later one's carrier spent not
-                   signed); the sort (job sort, off unless named: where a key of yours is long against one participant
+                   signed); the merge and the net (jobs merge and net, on by default where the loop holds the keys, a
+                   delegate's only where --jobs names them, and off where --jobs names neither: the round's last duty,
+                   one transaction, and only in a round where no other duty sent one, never while a send of the loop's
+                   own or an out of the sort waits at the node: your positions with one counterparty made one, by nobody's
+                   signature or by your key alone where the other side stated, funded from one coin of the funder's (the
+                   smallest that landed late enough) and not the four largest; positions of one market alone (a position of
+                   several markets is one the loop never liquidates: review IR22-1; `position merge` merges across markets by
+                   hand); not a position whose side a note of yours offers; not a merge that lifts a bond above
+                   --bond-max where it is said; a net, where not named, only
+                   one that moves no fee and leaves no surplus, legs of one direction combined or two that are all the
+                   position has set off, and named in --jobs also a set-off that leaves the position smaller, whose
+                   surplus only your own withdrawal takes out (review T32-5), and a position with a holding fee; each
+                   ends the exit tickets of the positions it takes, which the loop places again); the sort (job sort, off unless named: where a key of yours is long against one participant
                    and short against another in DIR's positions of both margins in the position, one out a round,
                    `position out` at the market's newest grid reading where both of your lines stand above their
                    lines there, signed to send at once, and kept until it lands: one that has not by its reading's time
@@ -3391,13 +3404,10 @@ fn take_surplus(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], keys: &kpf
 /// `--keys`): the oldest pair with one counterparty that nobody's signature merges, or else the key's alone (the
 /// other side stated: review T32-2), is merged, else a pair of legs of one market is netted (opposite ones first),
 /// the same way. One transaction a pass, and after a netting the withdrawal of `--withdraw-surplus`; the rest waits for the next
-/// pass (two max delays after what it changed landed: the position cooldown).
+/// pass (two max delays after what it changed landed: the position cooldown). A position whose side a note of the keys
+/// offers is left as it is: a merge or a net would end the note.
 pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     let dir = a.need("dir")?;
-    let wants: Vec<&str> = a.get("jobs").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
-    if let Some(bad) = wants.iter().find(|w| !["merge", "net"].contains(w)) {
-        return Err(format!("--dir takes --jobs merge and net, not `{bad}` (a statement is watched by --statement FILE)"));
-    }
     let me: Vec<[u8; 32]> = match a.get("keys") {
         Some(ks) => ks.split(',').map(|k| crate::keys::party(k.trim(), net)).collect::<R<Vec<_>>>()?,
         None => vec![crate::cmds::funder_and_keys(a, true)?.map(|f| f.key).unwrap_or([0; 32])],
@@ -3405,30 +3415,170 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
     let mut files: Vec<String> = std::fs::read_dir(dir).map_err(|x| format!("{dir}: {x}"))?.flatten().map(|en| en.path()).filter(|p| p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
     files.sort();
     let mut found: Vec<(String, OLive<Bilateral>)> = vec![];
+    let mut offers: Vec<BilateralOffer> = vec![];
     for f in files {
         let Ok(l) = load(&f, node, net) else { continue };
-        if let BilateralObj::Position(x) = l.obj.clone() {
+        match l.obj.clone() {
             // (A position with a holding fee is merged by both signatures alone: not by this loop. It is netted by the
             // net's twin, `tb::nets_fee_of`.)
-            if me.contains(&x.a_key) || me.contains(&x.b_key) {
-                let daa = l.f.daa.unwrap_or(0);
-                found.push((f, OLive { daa, ..live(&l, x) }));
-            }
+            BilateralObj::Position(x) if me.contains(&x.a_key) || me.contains(&x.b_key) => found.push((f, live(&l, x))),
+            BilateralObj::Offer(o) => offers.push(o),
+            _ => {}
         }
     }
     println!("{} bilateral positions of your keys in {dir}", found.len());
+    let done = merge_or_net(a, &me, found, &offers, None)?;
+    if done.took.is_empty() {
+        println!("nothing to merge or net now: one position a counterparty and one leg a market, or what is left waits for its time (two max delays after it landed, a side's cooldown, or a margin a netting would take below nothing)");
+    }
+    Ok(())
+}
+
+/// What the loop tells the pass of its round (docs/DESIGN-SORT-LIVE.md, "As built, the merge by default"): the pass is its
+/// housekeeping there, and holds back what it should not take.
+#[derive(Clone, Copy)]
+pub(crate) struct Housekeeping<'a> {
+    /// `--bond-max` where it is said: no merge lifts a position's bond above it, since the loop disputes no price point
+    /// of a bond above it (review IR3-6).
+    pub bond_max: Option<i64>,
+    /// The job net is on by default, not named: only a net that moves no fee and leaves no surplus (`plain_net_of`).
+    pub plain_net: bool,
+    /// The loop merges positions of one market alone: the 183 loop liquidates and steps a position at one price, so a
+    /// position of several markets is one it never liquidates (review IR22-1). A merge across markets is `position merge`
+    /// by hand, or the one pass `--jobs merge,net`.
+    pub one_market: bool,
+    /// The funder's coins the round's earlier sends did not take. The pass funds itself from one of them alone, the
+    /// smallest that landed at or after the time its transaction shows (`coin_for`), and never from the four largest as
+    /// the commands do: the loop's own disputes and answers take the largest, and a coin a waiting merge spends is one
+    /// they would be refused (review IR22-2).
+    pub coins: &'a [KeyUtxo],
+    /// Where the pass writes the file of the one coin (`--funding`).
+    pub coin_file: &'a Path,
+}
+
+/// What a pass spent and what it says beside what it sent.
+#[derive(Default)]
+pub(crate) struct Passed {
+    /// The positions the pass's transaction spends; none where it sent nothing.
+    pub took: Vec<TransactionOutpoint>,
+    /// What is for the alarms of a loop: a set-off that left a surplus (review T32-5).
+    pub said: Vec<String>,
+    /// The earliest DAA of a coin it waits for: a merge or a net that none of the funder's coins landed late enough to
+    /// fund (a position that carries a position cooldown asks one that landed two max delays after it did).
+    pub waits: Option<i64>,
+}
+
+/// The least a coin holds that funds a pass (1 KAS): the fee, the copy's 0.002 KAS and a change worth keeping.
+const COIN_LEAST: u64 = 100_000_000;
+
+/// The coin the pass funds a transaction that shows an input landed at or after `time` from: where one of the positions it
+/// takes (`landed`) landed then, as the builder shows it (`landed_from`: a position fresh from its match), any coin;
+/// else the smallest of `coins` that landed then and holds `COIN_LEAST`, else the largest that landed then. None where
+/// none did.
+fn coin_for(coins: &[KeyUtxo], time: i64, landed: &[u64]) -> Option<KeyUtxo> {
+    let by_position = landed.iter().any(|d| *d as i64 >= time);
+    let late: Vec<&KeyUtxo> = coins.iter().filter(|c| by_position || c.daa as i64 >= time).collect();
+    late.iter().filter(|c| c.amount >= COIN_LEAST).min_by_key(|c| c.amount).or_else(|| late.iter().max_by_key(|c| c.amount)).map(|c| (**c).clone())
+}
+
+/// `coin` written as the funding file the commands read (`--funding`), at `path`; the path.
+fn coin_written(path: &Path, coin: &KeyUtxo) -> R<String> {
+    write_json(path, &serde_json::json!([{ "txid": coin.outpoint.transaction_id.to_string(), "index": coin.outpoint.index, "amount": coin.amount, "daa": coin.daa }]))?;
+    Ok(path.display().to_string())
+}
+
+/// Whether the legs of both positions are of one market, the same (review IR22-1).
+fn one_market(a: &Bilateral, b: &Bilateral) -> bool {
+    let first = a.legs.first().map(|l| l.market);
+    a.legs.iter().chain(b.legs.iter()).all(|l| Some(l.market) == first)
+}
+
+/// The net a loop's job takes where `net` is not named (`Housekeeping::plain_net`) on `x` for the key `k`: one that moves
+/// no fee and leaves no surplus. Two legs that are all the position has, set off (it ends, both sides paid), else two
+/// of one direction combined; the pair, its entry and who signs, as `tb::nets_of`. None on a position with a holding
+/// fee (its net settles what the earlier leg's units owe at once) and where a set-off would leave the position smaller:
+/// its surplus is a margin only the key's own withdrawal takes out, and until it is out a false close stakes as little as
+/// the least bond against the whole pot (review T32-5). That is the key's own to ask: `--jobs ...,net`.
+fn plain_net_of(x: &OLive<Bilateral>, k: &[u8; 32]) -> Option<(usize, usize, i64, By)> {
+    if x.s.flagged() {
+        return None;
+    }
+    let n = x.s.legs.len();
+    let bys: Vec<By> = if x.s.a_key == *k { vec![By::Nobody, By::A] } else if x.s.b_key == *k { vec![By::Nobody, By::B] } else { vec![By::Nobody] };
+    let pairs: Vec<(usize, usize)> = (0..n).flat_map(|i| (i + 1..n).map(move |j| (i, j))).collect();
+    let net_by = |ia: usize, ib: usize, ep: i64, by: By| x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, tb::net_coin_time(x, by), by);
+    for (ia, ib) in pairs.iter().copied().filter(|(i, j)| x.s.legs[*i].dir != x.s.legs[*j].dir) {
+        if let Some(by) = bys.iter().copied().find(|by| matches!(net_by(ia, ib, 0, *by), Ok(kpf_protocol::bilateral::BilateralNet::Ends { .. }))) {
+            return Some((ia, ib, 0, by));
+        }
+    }
+    for (ia, ib) in pairs.iter().copied().filter(|(i, j)| x.s.legs[*i].dir == x.s.legs[*j].dir) {
+        let Some(ep) = x.s.net_entry(ia, ib) else { continue };
+        if let Some(by) = bys.iter().copied().find(|by| net_by(ia, ib, ep, *by).is_ok()) {
+            return Some((ia, ib, ep, by));
+        }
+    }
+    None
+}
+
+/// The pass over `found`, the keys' positions of a folder (each with its file), `me` the keys: the merge or the net
+/// `watch_dir` describes, one transaction, by `merge_cmd` or `net_cmd`. `offers`: the notes of the folder; a position a
+/// note of the keys offers (an exit's ticket is no offer) is left as it is. `hk`: the loop's, which also leaves out what
+/// it should not take (`Housekeeping`) and says what the pass did to it.
+pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OLive<Bilateral>)>, offers: &[BilateralOffer], hk: Option<&Housekeeping>) -> R<Passed> {
+    let mut waits: Option<i64> = None;
+    let mut wait_for = |t: i64| waits = Some(waits.map_or(t, |w| w.min(t)));
+    let wants: Vec<&str> = a.get("jobs").map(|s| s.split(',').map(str::trim).collect()).unwrap_or_default();
+    if let Some(bad) = wants.iter().find(|w| !["merge", "net"].contains(w)) {
+        return Err(format!("--dir takes --jobs merge and net, not `{bad}` (a statement is watched by --statement FILE)"));
+    }
+    // (A note of a side offered is of the position as it stands: a merge or a net writes another, and the note is of no
+    // position. The leaver left it so; it is left alone.)
+    found.retain(|(_, l)| !offers.iter().any(|o| me.contains(&o.key) && crate::exit_cmds::note_of(o).is_none() && o.of_position(&l.s)));
     let lives: Vec<OLive<Bilateral>> = found.iter().map(|(_, x)| x.clone()).collect();
+    let mut said = vec![];
     // (A delegate holds no key of the participant's: it merges and nets by nobody's signature alone, and never sets off
     // two legs of opposite directions, which leaves a surplus only the participant's key withdraws: docs/DESIGN-STEP3-
     // OFFERED.md 3.2, 7; review T33's Q16.)
     let delegate = a.has("watch-for");
-    for k in &me {
+    for k in me {
         if wants.contains(&"merge") {
-            // (`merges_of` takes no position under the flag: `KpfBiMerge` refuses it, and its twin asks both keys.)
-            if let Some((i, j, by)) = tb::merges_of(&lives, k).into_iter().find(|(_, _, by)| !delegate || *by == By::Nobody) {
+            // (`merges_of` takes no position under the flag: `KpfBiMerge` refuses it, and its twin asks both keys. Where
+            // `--bond-max` is said, no merge lifts a bond above it: a price point of such a bond is not disputed.)
+            fn shown(x: &OLive<Bilateral>) -> kpf_protocol::bilateral::Shown<'_> {
+                kpf_protocol::bilateral::Shown { x: &x.s, held: x.value as i64, landed: x.daa as i64 }
+            }
+            let bond_ok = |i: usize, j: usize, by: By| {
+                let Some(cap) = hk.and_then(|h| h.bond_max) else { return true };
+                Bilateral::merge(&shown(&lives[i]), &shown(&lives[j]), i64::MAX, by).map_or(true, |one| one.bond_of(SIDE_A).max(one.bond_of(SIDE_B)) <= cap)
+            };
+            let mut chosen = None;
+            for (i, j, by) in tb::merges_of(&lives, k) {
+                if (delegate && by != By::Nobody) || !bond_ok(i, j, by) || (hk.is_some_and(|h| h.one_market) && !one_market(&lives[i].s, &lives[j].s)) {
+                    continue;
+                }
+                let time = tb::merge_coin_time(&lives[i], &lives[j], by);
+                match hk {
+                    Some(h) => match coin_for(h.coins, time, &[lives[i].daa, lives[j].daa]) {
+                        Some(c) => {
+                            chosen = Some((i, j, by, Some(c)));
+                            break;
+                        }
+                        None => wait_for(time),
+                    },
+                    None => {
+                        chosen = Some((i, j, by, None));
+                        break;
+                    }
+                }
+            }
+            if let Some((i, j, by, coin)) = chosen {
                 println!("merge: {} and {} (one counterparty, {})", found[i].0, found[j].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key"]);
                 next.command = "position merge".into();
+                if let (Some(h), Some(c)) = (hk, coin) {
+                    next.set("funding", &coin_written(h.coin_file, &c)?);
+                }
                 if let Some(s) = a.get("merge-script") {
                     next.set("script", s);
                 }
@@ -3437,15 +3587,33 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
                 }
                 next.set("position", &found[i].0);
                 next.set("with", &found[j].0);
-                return merge_cmd(&next);
+                merge_cmd(&next)?;
+                return Ok(Passed { took: vec![lives[i].op, lives[j].op], said, waits: None });
             }
         }
         if wants.contains(&"net") {
-            let nets = |x: &OLive<Bilateral>| if x.s.flagged() { tb::nets_fee_of(x, k) } else { tb::nets_of(x, k) };
-            if let Some((idx, (ia, ib, _, by))) = lives.iter().enumerate().find_map(|(i, x)| nets(x).filter(|(ia, ib, _, by)| !delegate || (*by == By::Nobody && x.s.legs[*ia].dir == x.s.legs[*ib].dir)).map(|n| (i, n))) {
+            let plain = hk.is_some_and(|h| h.plain_net);
+            let mut nets = |x: &OLive<Bilateral>| {
+                let n = if plain { plain_net_of(x, k) } else if x.s.flagged() { tb::nets_fee_of(x, k) } else { tb::nets_of(x, k) };
+                n.filter(|(ia, ib, _, by)| !delegate || (*by == By::Nobody && x.s.legs[*ia].dir == x.s.legs[*ib].dir)).and_then(|n| match hk {
+                    // (The coin it shows landed at or after the net's time: one of the funder's, or the pass waits for one.)
+                    Some(h) => match coin_for(h.coins, tb::net_coin_time(x, n.3), &[x.daa]) {
+                        Some(c) => Some((n, Some(c))),
+                        None => {
+                            wait_for(tb::net_coin_time(x, n.3));
+                            None
+                        }
+                    },
+                    None => Some((n, None)),
+                })
+            };
+            if let Some((idx, ((ia, ib, ep, by), coin))) = lives.iter().enumerate().find_map(|(i, x)| nets(x).map(|n| (i, n))) {
                 println!("net: the legs {ia} and {ib} of {} ({})", found[idx].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "price", "feed-log", "withdraw-surplus", "withdraw-script", "t0", "force"]);
                 next.command = "leg net".into();
+                if let (Some(h), Some(c)) = (hk, coin) {
+                    next.set("funding", &coin_written(h.coin_file, &c)?);
+                }
                 let flag = if lives[idx].s.flagged() { "net-fee-script" } else { "net-script" };
                 if let Some(s) = a.get(flag) {
                     next.set("script", s);
@@ -3458,12 +3626,21 @@ pub(crate) fn watch_dir(a: &Args, net: Network, node: &mut N) -> R<()> {
                 }
                 next.set("position", &found[idx].0);
                 next.set("legs", &format!("{ia},{ib}"));
-                return net_cmd(&next);
+                net_cmd(&next)?;
+                // (A set-off the key asked by name that leaves the position smaller: its surplus is the key's to withdraw,
+                // which no loop does for it, and until it is out a false close stakes the least bond against the whole
+                // pot: review T32-5. Said where the loop sent it.)
+                let x = &lives[idx];
+                if hk.is_some() && !x.s.flagged() && x.s.legs[ia].dir != x.s.legs[ib].dir {
+                    if let Ok(kpf_protocol::bilateral::BilateralNet::Goes(y)) = x.s.net(x.value as i64, ia, ib, ep, x.daa as i64, i64::MAX, by) {
+                        said.push(format!("the net of the legs {ia} and {ib} of {} set off units and left the position smaller: its surplus stays in the position until you withdraw it (`position withdraw`; a withdrawal is a statement of yours, review T32-8), and until then a false close of it stakes as little as {} KAS (by A) or {} KAS (by B) against the whole pot of {} KAS (review T32-5)", found[idx].0, fmt_kas(y.bond_of(SIDE_A) as i128), fmt_kas(y.bond_of(SIDE_B) as i128), fmt_kas(y.pot() as i128)));
+                    }
+                }
+                return Ok(Passed { took: vec![lives[idx].op], said, waits: None });
             }
         }
     }
-    println!("nothing to merge or net now: one position a counterparty and one leg a market, or what is left waits for its time (two max delays after it landed, a side's cooldown, or a margin a netting would take below nothing)");
-    Ok(())
+    Ok(Passed { took: vec![], said, waits })
 }
 
 // ================================================================ step 3: the offered side (docs/DESIGN-STEP3-OFFERED.md 2, 4 and 6.3;

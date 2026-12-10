@@ -7,11 +7,13 @@
 //! answer of each chained on it (duties 1 and 3); a
 //! shield answered and the lie it shields disputed (2); the disputes of its keys' own statements answered (4); every
 //! statement on its positions that stood applied, a late one voided, a point nobody answered lapsed, a late dispute
-//! dismissed (5); a liquidation (6, `--keys` alone); one merge or net (7); its own notes cancelled at their expiry or
-//! where of no position, or placed again (`--reoffer`; 8, `--keys` alone); and the alarms (9, 10). What fails in a
-//! round is said as an alarm and the next round comes: the only defence never stops itself (review T33's Q1). Before
-//! the duties, its own statements and disputes sent and not waited for are looked at, and killed past their time
-//! (review T36-3, T36-7).
+//! dismissed (5); a liquidation (6, `--keys` alone); its own notes cancelled at their expiry or
+//! where of no position, or placed again (`--reoffer`; 8, `--keys` alone); the exit's tickets (8b); and, the last duty
+//! and housekeeping, one merge or net (7: on by default in the participant's own loop; it sends only in a round where no
+//! other duty did, and not while a send of the loop's own or an out of the sort waits at the node); and the alarms (9,
+//! 10). What fails in a round is said as an alarm and the next round comes: the only defence never stops itself (review
+//! T33's Q1). Before the duties, its own statements and disputes sent and not waited for are looked at, and killed past
+//! their time (review T36-3, T36-7).
 //!
 //! With `--listen` (`listen.rs`; the paper's section "Listening on one connection") a round runs where an event asks
 //! one: an output it watches changed, the DAA score reached a time the folder waits for (`plan_of`), or the slow round
@@ -38,14 +40,16 @@
 //! loop watches can carry) is not posted and alarms every round.
 //!
 //! The delegate (`--watch-for`, 3.4 b): the participant's public keys and its folder, and no key of its: duties 1 to
-//! 5, merges and same-way nets by nobody's signature, and the alarms. It never liquidates, offers or sets off.
+//! 5, the exit's tickets, and the alarms; merges and same-way nets by nobody's signature where `--jobs` names them (not by
+//! default: each ends the tickets of the positions it takes, which only the participant's key places again). It never
+//! liquidates, offers or sets off.
 
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionId, TransactionOutpoint};
-use kpf_protocol::bilateral::{stater_of, Bilateral, BilateralObj, Outs, Pointed, PosWithdraw, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
+use kpf_protocol::bilateral::{stater_of, Bilateral, BilateralObj, BilateralOffer, Outs, Pointed, PosWithdraw, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW};
 use kpf_protocol::bilateral_build as tb;
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{SIDE_A, SIDE_B};
@@ -323,6 +327,12 @@ struct Runtime {
     bound_said: std::cell::Cell<Option<i64>>,
     /// The other side's marks on watched positions whose line on the tickets was said (review IR15-4): once each.
     marks_told: RefCell<HashSet<[u8; 32]>>,
+    /// The positions the loop's last merge or net took, and the DAA it was sent at: the job sends no other while one of
+    /// them stands in the folder within `MERGE_WAIT` DAA (one merge or net a time, as the library's one copy of each
+    /// script allows: docs/DESIGN-SORT-LIVE.md 12.7).
+    merged: RefCell<Option<(Vec<TransactionOutpoint>, i64)>>,
+    /// The DAA of the coin the merge or net waited for, as last said (0: none): said once for each.
+    merge_waits: std::cell::Cell<i64>,
 }
 
 impl Watch {
@@ -379,11 +389,19 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // (The exposure rule's taker, on by default where the loop holds the participant's keys: the founder's word of 7
         // December 2026, docs/RESEARCH-RESERVE-EXPOSURE.md.)
         // (A delegate's loop executes tickets too, with its funder's key: review IR14-7, docs/DESIGN-EXIT-ONE.md 4.3.)
+        // (Not the merge or the net: each ends the ticket of every position it takes, and only the participant's own
+        // key places a ticket again (docs/DESIGN-EXIT-ONE.md 2.9, review IR12-6); and by nobody's signature alone a
+        // delegate cannot take the positions a side stated on, which the participant's key does. `--jobs
+        // keep,watch,exits,merge` asks it, for a participant who runs it as a second loop.)
         None if delegate => vec!["keep", "watch", "exits"],
         // (The exit's tickets, on by default where the loop holds the participant's keys: docs/DESIGN-EXIT-ONE.md 2.9.)
         // (The settle of a fee a reserve pays, on by default where the loop holds the participant's keys: step 2 of the
         // marks, docs/DESIGN-MARK-LIVE.md 3.8.)
-        None => vec!["keep", "watch", "take", "exits", "settle"],
+        // (The merge and the net, on by default where the loop holds the participant's keys: positions with one
+        // counterparty become one, so that there is one ticket and one statement a counterparty, and the sort's fewer
+        // positions rest on it: docs/DESIGN-SORT-LIVE.md 11 and "As built, the merge by default". Off by an explicit
+        // `--jobs` that names neither.)
+        None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
     if delegate {
@@ -1762,6 +1780,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     // (What this thread submitted: the process's count is shared by threads, the tests' among them.)
     let submitted = || crate::node::load().requests.get("submitTransaction").copied().unwrap_or(0);
     let sent_before = submitted();
+    // (Every send of this thread's nodes, a replacement too: what the merge or net, the last duty, yields to.)
+    let sent_any = || {
+        let r = crate::node::load().requests;
+        r.get("submitTransaction").copied().unwrap_or(0) + r.get("submitTransactionReplacement").copied().unwrap_or(0)
+    };
+    let sends_before = sent_any();
     w.rt.round.set(w.rt.round.get() + 1);
     let mut state = State::read(&w.dir);
     let salt = state.salt();
@@ -2355,23 +2379,6 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // (Review IR19-2: a part of the counterparty's pays the side its margin on the cut units itself, at the apply; the
     // side states nothing for it, so its own time and its exit ticket are not held back. The loop withdraws nothing.)
-    // ---- 7: one merge or net (a delegate's by nobody's signature alone, never a set-off).
-    if w.jobs.contains(&"merge") || w.jobs.contains(&"net") {
-        let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max", "watch-for"]);
-        b.set("dir", &w.dir.display().to_string());
-        b.set("keys", &w.me.iter().map(|k| to_hex(k)).collect::<Vec<_>>().join(","));
-        b.set("jobs", &w.jobs.iter().filter(|j| ["merge", "net"].contains(j)).copied().collect::<Vec<_>>().join(","));
-        if let Some(d) = w.a.get("scripts") {
-            for (flag, name) in [("merge-script", "KpfBiMerge"), ("net-script", "KpfBiNet"), ("net-fee-script", "KpfBiNetHoldingFee")] {
-                if let Ok(Some(p)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&format!("script-{name}.json"))).max()) {
-                    b.set(flag, &p);
-                }
-            }
-        }
-        if let Err(x) = crate::bilateral_cmds::watch_dir(&b, w.net, node) {
-            alarms.push(format!("the merge or net was not sent: {x}"));
-        }
-    }
     // ---- 7b: the sort's out of the participant's own keys (docs/DESIGN-SORT-LIVE.md, 4.2 and "As built, S1").
     if w.jobs.contains(&"sort") {
         if let Err(x) = sort(w, node, &mut state, &all, now, &mut retry) {
@@ -2402,6 +2409,12 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         if let Err(x) = close_both(w, node, &all, now) {
             alarms.push(format!("a close by both was not signed: {x}"));
         }
+    }
+    // ---- 7: one merge or net, the round's last duty (on by default in the participant's own loop; a delegate's by
+    // nobody's signature alone, never a set-off). Housekeeping: it comes after every duty that sends, and sends only in a
+    // round where none did (docs/DESIGN-SORT-LIVE.md, "As built, the merge by default").
+    if w.jobs.contains(&"merge") || w.jobs.contains(&"net") {
+        merge_net(w, node, &state, &all, &pool, now, sent_any() == sends_before, &mut alarms, &mut unfinished);
     }
     // (Review IR12-1, point 3: a side's time past what a statement of the present writes is a lock, said every round.)
     for en in &all {
@@ -2974,6 +2987,80 @@ fn liquidate(w: &Watch, _node: &mut N, en: &Entry, x: &Bilateral, now: i64) -> R
     crate::bilateral_cmds::state_cmd(&b, KIND_POSITION_LIQUIDATE)
 }
 
+
+/// How long the loop's last merge or net holds back the next, in DAA (ten seconds): the positions it took are read spent by
+/// then, or it did not land and the job tries again.
+const MERGE_WAIT: i64 = 100;
+
+/// Duty 7, the merge and the net (docs/DESIGN-SORT-LIVE.md, "As built, the merge by default"): one pass of `bilateral_cmds::
+/// merge_or_net` over the positions of the watched keys that the loop has read (no call to the node for them), one
+/// transaction. It is housekeeping and yields to everything else, so that no two sends of one round spend a coin, a
+/// position or a copy of a script: it runs last in the round and only where nothing was sent in it (`quiet`); not while
+/// a send of the loop's own waits at the node, an out of the sort is kept (its coin and its two positions are the node's
+/// until it lands or is killed: `outs_kept`), or its own last merge or net has not been seen landed (`MERGE_WAIT`; the
+/// library holds one copy of each of `KpfBiMerge` and `KpfBiNet`). It funds itself from one coin of `pool` that no send
+/// of the loop's own spends, the smallest that landed late enough (`coin_for`), not from the four largest as the
+/// commands do: the loop's own disputes and answers take the largest, and one a waiting merge spends they would be refused
+/// (review IR22-2, whose full correction, every job of the round on its own coin, is a later build). It merges positions
+/// of one market alone (the 183 loop liquidates one market: review IR22-1). A position whose side a note of the keys offers
+/// is left as it is, a merge that would lift a bond above a said `--bond-max` is not made, and where `net` is not named
+/// only a net that moves no fee and leaves no surplus is. What the node refuses because another send took the coin or
+/// the position is not an alarm: the duty is tried again soon.
+#[allow(clippy::too_many_arguments)]
+fn merge_net(w: &Watch, node: &mut N, state: &State, all: &[Entry], pool: &[KeyUtxo], now: i64, quiet: bool, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) {
+    if !quiet || !state.outs.is_empty() || (node.is_some() && !w.rt.sent.borrow().is_empty()) {
+        return;
+    }
+    let positions: Vec<(String, OLive<Bilateral>)> = all
+        .iter()
+        .filter_map(|en| match &en.l.obj {
+            BilateralObj::Position(x) if w.me.contains(&x.a_key) || w.me.contains(&x.b_key) => Some((en.path.clone(), live(&en.l, x.clone()))),
+            _ => None,
+        })
+        .collect();
+    if let Some((took, at)) = w.rt.merged.borrow().clone() {
+        if now < at + MERGE_WAIT && positions.iter().any(|(_, l)| took.contains(&l.op)) {
+            return;
+        }
+    }
+    w.rt.merged.borrow_mut().take();
+    if positions.is_empty() {
+        return;
+    }
+    let offers: Vec<BilateralOffer> = all.iter().filter_map(|en| if let BilateralObj::Offer(o) = &en.l.obj { Some(*o) } else { None }).collect();
+    let mut b = w.a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "fee-rate", "fee-max", "watch-for"]);
+    b.set("jobs", &w.jobs.iter().filter(|j| ["merge", "net"].contains(j)).copied().collect::<Vec<_>>().join(","));
+    if let Some(d) = w.a.get("scripts") {
+        for (flag, name) in [("merge-script", "KpfBiMerge"), ("net-script", "KpfBiNet"), ("net-fee-script", "KpfBiNetHoldingFee")] {
+            if let Ok(Some(p)) = std::fs::read_dir(d).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&format!("script-{name}.json"))).max()) {
+                b.set(flag, &p);
+            }
+        }
+    }
+    // (The coins no send of the loop's own spends; the one coin goes to a file of the folder the commands read as `--funding`.)
+    let coins: Vec<KeyUtxo> = pool.iter().filter(|c| !w.rt.spent.borrow().contains(&c.outpoint)).cloned().collect();
+    if coins.is_empty() {
+        return;
+    }
+    let coin_file = w.dir.join("merge-coin.json");
+    let hk = crate::bilateral_cmds::Housekeeping { bond_max: w.bond_said.then(|| w.bond_max.get()), plain_net: !w.a.has("jobs"), one_market: true, coins: &coins, coin_file: &coin_file };
+    match crate::bilateral_cmds::merge_or_net(&b, &w.me, positions, &offers, Some(&hk)) {
+        Ok(done) => {
+            if !done.took.is_empty() {
+                *w.rt.merged.borrow_mut() = Some((done.took, now));
+            }
+            // (Said once for each time it waits for: a coin of the funder lands with any send of its.)
+            match done.waits {
+                Some(t) if w.rt.merge_waits.replace(t) != t => println!("merge: waits for a coin of the funder that landed at or after DAA {t} (a position that carries a position cooldown asks one that landed two max delays after it did; the funder's next send writes one)"),
+                None => w.rt.merge_waits.set(0),
+                _ => {}
+            }
+            alarms.extend(done.said);
+        }
+        Err(x) if refused_input(&x) || x.contains("already") => unfinished.push(format!("the merge or net waits for a coin, a position or a copy another send took ({x})")),
+        Err(x) => alarms.push(format!("the merge or net was not sent: {x}")),
+    }
+}
 
 /// Duty 7b, the sort (docs/DESIGN-SORT-LIVE.md, 4.2, 12.4 and "As built, S1"), the participant's own loop: where a key of
 /// its own is in the middle of two positions of both margins in the position in DIR (one leg each, one market and terms,
