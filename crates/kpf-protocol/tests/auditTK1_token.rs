@@ -25,6 +25,8 @@
 //! - `no_coin_leaves_on_the_token`: `KpfBiStateToken` takes no withdrawal (kind 2) and no end that cuts; the model's
 //!   coins never more than the pot over random books.
 //! - `random_books`: 4,000 random token positions: every coin and unit accounted, R paid where the token counts it.
+//! - `an_exit_of_a_token_position`: a stranger's close through A's ticket, the vault note before the fee, RIGHT and
+//!   applied; where A has no coin due to pay the fee, refused by the tool and WRONG forged.
 //! - `sizes_and_masses`: the five scripts' bytes and the deepest stack each asked; the masses of each transaction.
 
 #![allow(dead_code)]
@@ -723,6 +725,49 @@ fn random_books() {
     }
     println!("{ends} ends of 16,000 tried, {gaps} beyond all the units (the other side's gap)");
     assert!(ends > 2_000);
+}
+
+/// An exit (5; docs/DESIGN-EXIT-ONE.md): A's ticket, a stop at 9.6 on leg 1, placed on the token position, fires at 9.5:
+/// C, a stranger, closes A's side through it, the vault note the entry before the note's fee; its end RIGHT (the other
+/// verdict refused); applied, C is paid the fee out of A's coin due, and the ticket is written again. At 8.5 A has no coin
+/// due to pay the fee from: the tool refuses the exit, and a forged one is answered WRONG.
+#[test]
+fn an_exit_of_a_token_position() {
+    use kpf_protocol::exit::{self, ExitNote};
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+    let pos = &d.pos;
+    let x = &pos.s.x;
+    let fee = 20_000_000;
+    let note = ExitNote { hu: exit::hu_183(x, SIDE_A).unwrap(), key: xk(&w.a), side: SIDE_A, lo: 960_000_000, hi: 0, after: 0, expiry: 0, fee, k: 1, keep_lo: 0, keep_hi: 0 };
+    let value = exit::TICKET_VALUE_DEFAULT;
+    note.check(value).expect("a ticket");
+    let anchor: thb::Anchor = OLive { s: (), value: KAS as u64, id: Some(w.oid), op: op(w.k()), daa: 6_000 };
+    let fa = w.coin(&w.a);
+    let b = tb::bilateral_offer_place_as(&w.lib, &anchor, &w.script("KpfOfferPlaceBilateral"), &note.offer(), value as u64, w.payer(&w.a, &fa)).expect("a placement");
+    let sp = w.ok("A's ticket placed", &b);
+    let ticket = find(&w, &sp, &note.hash(), note, 6_200);
+    let fc = w.coin(&w.c);
+    let (b, st, tk, e) = tkb::token_exit(&w.lib, pos, &ticket, &w.script("KpfBiStateToken"), SIDE_A, &[950_000_000], CAP, T0, xk(&w.c), w.payer(&w.c, &fc)).expect("an exit");
+    assert_eq!((e.pay_a, e.pay_b, e.u), (5 * KAS - fee, 15 * KAS, 0), "A's due less the fee, B's, no unit owed");
+    let o = st.outs.list();
+    assert!(st.outs.is_note(o.len() - 2) && o[o.len() - 1].to == xk(&w.c) && o[o.len() - 1].value == fee, "the vault note, then the fee to the stater");
+    let sg = w.ok("C's exit of A's side", &b);
+    assert_eq!(sg.tx.outputs[2].script_public_key, hash_spk(&w.lib, &note.hash()), "the ticket written again");
+    assert!(end_answered(&w, pos, &sg, &st, &tk), "the exit's end is RIGHT");
+    let sa = applied(&w, &sg, &st);
+    assert_eq!(paid_to(&sa, &xk(&w.c)), fee + st.bond, "C is paid the fee and its bond");
+    assert_eq!(paid_to(&sa, &xk(&w.a)), 5 * KAS - fee, "A its due less the fee");
+    // At 8.5: A owes 5 KAS beyond its coins, so no coin due pays the fee.
+    let fc = w.coin(&w.c);
+    assert!(tkb::token_exit(&w.lib, pos, &ticket, &w.script("KpfBiStateToken"), SIDE_A, &[850_000_000], CAP, T0, xk(&w.c), w.payer(&w.c, &fc)).is_err(), "the tool refuses an exit whose fee A's due cannot pay");
+    let rows = pos.s.trace_at(&[850_000_000], CAP, T0);
+    let tk2 = PosWithdraw { side: SIDE_A, amount: 0, rows, skip: 0, leave: None };
+    let outs = Outs::with_notes(&[(Out { key: true, to: xk(&w.b), value: 20 * KAS - fee }, false), (Out { key: false, to: pos.s.vault_note(15).hash(), value: VAULT_VALUE }, true), (Out { key: true, to: xk(&w.c), value: fee }, false)]).unwrap();
+    let st2 = Statement { position: pos.s.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_CLOSE, t0: T0, arg: tk2.arg(), outs, bond: pos.s.bond_of(SIDE_A), stater_key: xk(&w.c), held: pos.value as i64 };
+    let fc = w.coin(&w.c);
+    let sg2 = w.ok("a forged exit at 8.5", &tkb::token_state_exit(&w.lib, pos, &ticket, &w.script("KpfBiStateToken"), &st2, &tk2.said(), 15, w.payer(&w.c, &fc)).unwrap());
+    assert!(!end_answered(&w, pos, &sg2, &st2, &tk2), "its end is WRONG: the fee is paid out of no coin due");
 }
 
 /// The five scripts' bytes, the deepest stack each asked over a full cycle, and the masses: the deposit, the end's

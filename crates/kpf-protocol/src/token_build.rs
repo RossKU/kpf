@@ -125,6 +125,51 @@ pub fn token_state(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &Lib
     d.finish()
 }
 
+/// `KpfBiStateToken.state` of an exit (docs/DESIGN-EXIT-ONE.md, 2.3; docs/DESIGN-TOKEN-LIVE.md, 5): the close `st` of a
+/// side of the token position (input 0) through that side's exit note `note` (input 2, named at places 1 and 2, its
+/// `xn` shown with the chain before its leg k and leg k, a futures leg), by any key, the note's fee the last entry and
+/// the vault note the one before. Output 0 the statement, output 1 the copy, output 2 the note again.
+#[allow(clippy::too_many_arguments)]
+pub fn token_state_exit(lib: &[u8; 32], position: &OLive<TokenPosition>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, st: &Statement, said: &[u8], u: i64, p: Payer) -> Result<OBuilt> {
+    if blake2b(said) != st.arg {
+        return invalid("what is shown as stated is not what the statement's argument is the hash of");
+    }
+    let a = &position.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Priority);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
+    let mut args = head(0);
+    args[0] = bv([0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect());
+    args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), bv(a.form()), bv(note.s.xn_183(&a.x)), iv(u), Arg::Sig(st.stater_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiStateToken", "state", args)?;
+    slot_in(&mut d, lib, note, &note.s.hash(), 1, 1, "the side's exit note", 0)?;
+    d.lock(st.t0 as u64);
+    d.payload = legs_token(a).payload();
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "token statement", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.out(note.value, hash_spk(lib, &note.s.hash()), Some((0, id)), "the side's exit note, again", None);
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// An exit of a token position: the close of `side` at the prices `a` and `p_tok` of `t0` by `stater` (any key) through
+/// the side's exit note, whose trigger holds at its leg's row (a stop, a take or its time) and which keeps nothing; the
+/// note's fee out of the side's coin due (the model's `TokenPosition::end_by` with the fee).
+#[allow(clippy::too_many_arguments)]
+pub fn token_exit(lib: &[u8; 32], position: &OLive<TokenPosition>, note: &OLive<crate::exit::ExitNote>, script: &LibScript, side: i64, a: &[i64], p_tok: i64, t0: i64, stater: [u8; 32], p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, TokenEnd)> {
+    let x = &position.s;
+    let n = &note.s;
+    if n.side != side || !n.on_183(&x.x).is_some_and(|m| m.k == n.k) || n.keep_lo != 0 || n.keep_hi != 0 {
+        return invalid("the exit note is not of this side (its key, the terms, the side's time, the birth, its leg), or keeps units: a token position is not parted (T1)");
+    }
+    let k = n.k as usize;
+    let price = *a.get(k.wrapping_sub(1)).ok_or_else(|| Error::Invalid("the ticket's leg has no price".into()))?;
+    if !n.fires(price, t0, x.x.t.g_bps, KIND_POSITION_CLOSE, 0) {
+        return invalid("the exit note's trigger does not hold at these prices and this time");
+    }
+    let (st, tk, e) = x.end_by(KIND_POSITION_CLOSE, side, a, p_tok, t0, position.value as i64, stater, Some(n.fee))?;
+    Ok((token_state_exit(lib, position, note, script, &st, &tk.said(), e.u, p)?, st, tk, e))
+}
+
 /// A close (kind 4) of `side` by its own key at the prices `a` of the other legs and `p_tok` of the token, of `t0`.
 #[allow(clippy::too_many_arguments)]
 pub fn token_close(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, side: i64, a: &[i64], p_tok: i64, t0: i64, p: Payer) -> Result<(OBuilt, Statement, PosWithdraw, TokenEnd)> {
