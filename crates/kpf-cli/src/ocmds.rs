@@ -553,6 +553,7 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
                 println!("SUBMITTED: node accepted {id}{}", if a.has("replace") { " as a replacement of the waiting transaction it conflicts with" } else { "" });
                 // (Inside the participant's loop, recorded in its round: review IR22-2.)
                 ledger_record(&sg.tx, false);
+                crate::next_grid::accepted();
                 if !a.has("no-save") {
                     save(false)?;
                 }

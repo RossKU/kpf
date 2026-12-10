@@ -204,6 +204,10 @@ answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the reserve onl
 - Close alone: `kpf position close --position FILE --side a|b --feed-log FEED`; close by both: `kpf position close --both --position
   FILE --to-a KAS --to-b KAS --key A --key B`.
 - Liquidate the other side: `kpf position liquidate --position FILE --side OTHER --feed-log FEED` (your key alone liquidates it).
+- At the next reading of the grid: `--next-grid FEED` in place of `--feed-log FEED` (with `--node URL --submit`; of
+  `position exit --execute` too): the connection opened and what the statement reads read first, then the next new
+  reading of a time of the grid waited for in the log and the statement sent at once; it says the seconds from the
+  reading's appearance to the node's acceptance (docs/LIVE-38.md, 3 and 5). One log a market for several markets.
 - Hand your side on: the newcomer `kpf position hand-over --position FILE --side a|b --to KEY --price KAS --partial FILE`,
   you `kpf key sign --tx FILE --lib GENESIS --key YOURS --price KAS --node URL --submit` (refused below the
   price: T29-5). It waits for your side cooldown; additions can hold it (T29-8).

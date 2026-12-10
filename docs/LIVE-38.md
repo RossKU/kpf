@@ -50,6 +50,9 @@ library is not the pinned one any more, so only this run is recorded.
 5. The step of two legs was refused twice by the tool as late (it took 9 s from the grid time; the chain had passed
    the max delay by 28 and 6 DAA), and landed at the third grid time. The same pitfall as 3; a loop that keeps its
    connection open is the way out.
+   Built after the run (`4e8da0f`, `--next-grid FEED-LOG[,...]`: the node's connection and reads made first, then
+   the next reading waited for): a step of position A stated this way was accepted 1.58 s after the reading of DAA
+   645734400 appeared in the log, 85 DAA before its max delay.
 6. Each match behind a reserve spends a copy of KpfResTakeLeg and writes a new one (output 4); the library's copies
    (outputs 30 and 59) were spent by the first matches, so later matches name the newest copy.
 

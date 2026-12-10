@@ -152,11 +152,11 @@ of both forms read the form from the file; these are the bilateral form's flags
   position exit    --position FILE --side a|b   ONE EXIT (docs/DESIGN-EXIT-ONE.md), every kind of position (183;
                    249 with one side or both behind a reserve), the form read from the file. Closing and selling are
                    one thing; the ways out, one at a time:
-                   [--now] (--t0 DAA --price KAS | --prices X,Y | --feed-log FILE) [--reserve R] [--shade] [--force]
-                   [--no-wait]   the default: your own close at the last grid time (`position close` of the form);
-                   coins about 75 s after its time, its bond held meanwhile
-                   --units N [--leg K] [--amount KAS | --leave KAS] (--t0 DAA --price KAS | --feed-log FILE)
-                   [--force] [--no-wait]   a PART of your side (docs/DESIGN-LAYOUT-W3.md 3.1): your own withdrawal
+                   [--now] (--t0 DAA --price KAS | --prices X,Y | --feed-log FILE | --next-grid LOG[,LOG]) [--reserve R]
+                   [--shade] [--force] [--no-wait]   the default: your own close at the last grid time (`position
+                   close` of the form); coins about 75 s after its time, its bond held meanwhile
+                   --units N [--leg K] [--amount KAS | --leave KAS] (--t0 DAA --price KAS | --feed-log FILE |
+                   --next-grid LOG[,LOG]) [--force] [--no-wait]   a PART of your side (docs/DESIGN-LAYOUT-W3.md 3.1): your own withdrawal
                    that also cuts leg K (1 unless said; any leg) by N units (`position withdraw --cut N --leg K`),
                    both margins in the position (183), the cut written in row K of the trace; told before it is
                    signed what is taken out (all above your floor on what stays unless --amount, which may be 0),
@@ -193,7 +193,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    --registry and --node, one of that registry found at the node, none a transaction waiting there
                    spends (as `order place --lib` finds one), where --anchor is not given or the node does not hold
                    it (spent since its file was written: said in one line)
-                   --execute --ticket FILE (--price KAS | --prices X,Y) --t0 DAA [--reserve R] [--script FILE] [--stater FILE]
+                   --execute --ticket FILE ((--price KAS | --prices X,Y) --t0 DAA | --next-grid LOG[,LOG])
+                   [--reserve R] [--script FILE] [--stater FILE]
                    a ticket executed by the funder, any key (or by the key of --stater FILE, the funder paying: the
                    bond and the fee come back to that key; review IR22-3): the side's close through the
                    ticket (KpfBiState, KpfBiStateBehind), at row K's price half the tolerance past a level or at or
@@ -220,21 +221,24 @@ of both forms read the form from the file; these are the bilateral form's flags
                    [--committee FILE] [--judge-stake FILE]   a sale at a limit: the side offered (`offer place`);
                    refused for a side behind a reserve (an exit is a close)
   position withdraw --position FILE --side a|b [--amount KAS | --leave KAS] [--cut UNITS [--leg K]] (--t0 DAA
-                   --price KAS | --feed-log FILE) [--force]   the side's key states that it withdraws a gain above its
-                   withdrawal floor (0.1 KAS at the least); refused before the side cooldown. With --cut, a part
+                   --price KAS | --feed-log FILE | --next-grid LOG[,LOG]) [--force]   the side's key states that it
+                   withdraws a gain above its withdrawal floor (0.1 KAS at the least); refused before the side
+                   cooldown. With --cut, a part
                    (docs/DESIGN-LAYOUT-W3.md 3.1): leg K (1 unless said) cut by UNITS (1 to all less one), the cut
                    written in row K, every leg entered again at its price, both counter margins scaled to the
                    notional that stays; the amount nothing (--amount 0) or up to what is above the side's floor on
                    what stays; it ends the side's own exit ticket, the other side's standing
-  position close   --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--force]   the side's key
-                   closes the position alone at the price stated; each side is paid its due once it is applied.
+  position close   --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE | --next-grid LOG[,LOG])
+                   [--force]   the side's key closes the position alone at the price stated; each side is paid its
+                   due once it is applied.
                    [--leg K | --market MARKET [--take KAS]]   a LEG OUT (docs/DESIGN-LEG-OUT.md) of a position of
                    several legs: the side's own withdrawal that takes that leg out whole at its price, the position
                    going on with the others, each entered again at its price; both counter margins and the other
                    side's margin scaled to the notional that stays, the rest of that margin paid to it; --take KAS
                    out of the side's margin (by default all above its floor on what stays, nothing below 0.1 KAS);
                    refused where either side stands below its line, and it ends the side's own tickets
-  position liquidate --position FILE --side a|b (--t0 DAA (--price KAS | --prices X,Y,...) | --feed-log FILE) [--leg K | --whole] [--force]
+  position liquidate --position FILE --side a|b (--t0 DAA (--price KAS | --prices X,Y,...) | --feed-log FILE
+                   | --next-grid LOG[,LOG]) [--leg K | --whole] [--force]
                    the OTHER side's key, the side below its maintenance margin less the tolerance: by default a STEP
                    (docs/DESIGN-LAYOUT-W3.md 2), the least cut of one leg that leaves the side at its floor on what
                    stays, the fee the liquidation rate of the cut (0.0196 KAS at the least, the whole's at the most)
@@ -252,6 +256,18 @@ of both forms read the form from the file; these are the bilateral form's flags
     to nothing, so with --force. Sent with --submit and a node, each is waited for until its
     time and max delay, and killed where it has not landed by then (a coin of its funding spent back: `statement
     kill`); --no-wait waits for neither: an old reading is refused at once, and a statement sent is not waited for)
+  (--next-grid FEED-LOG[,FEED-LOG...] in place of --t0 and --price (--prices, --feed-log), with --node URL: a statement
+    of these three, of `position exit` (your own close, a part, a ticket executed) and of `position mark`, of the NEXT
+    reading of the grid, its work done before that reading. The node's connection is opened and kept, and what the
+    statement reads at it is read ahead (the outputs of the files it is given, the funder's coins unless --funding,
+    the copies of its script unless --script, the fee estimate unless --fee-rate; a change of an output notified
+    before the statement reads it drops that read; which of several copies a transaction waiting at the node spends
+    is asked at the moment); then each log (`tools/feed --tick`) is read as it grows until it shows a new reading of a
+    time of the grid, the same time in every log, and the statement is of that time at those readings, built, signed
+    and sent at once over that connection; the seconds from the reading's appearance to the node's acceptance are
+    said. A price so given is the feed's own, held to nothing more. One log a market, in the order the position's legs
+    first name their markets (one log for a position of one market); no new reading in 35 s: refused, nothing sent.
+    docs/LIVE-38.md, 3 and 5: by hand, the connection alone took four to eight of the ten seconds a statement has)
   statement dispute --statement FILE (--point N | --price KAS [--epoch-table FILE] | --price-note FILE) [--force]
                    a bond as large as the stater's; or the first point wrong at the price (held to the reading, or to
                    the statement's own price, unless --force), judged one-sided: within the tolerance against the
@@ -2017,7 +2033,8 @@ fn tick_of(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
 /// `feed`: the feed's reading the price is held to where there is `--feed-log` (a statement's: the grid time it
 /// is of, `reserve_cmds::grid_tick_pick`; a watch's or a dispute's: the last reading, `reserve_cmds::tick_pick`).
 fn price_checked(a: &Args, p: i64, g_bps: i64, feed: Option<i64>, reference: Option<(i64, &str)>) -> R<()> {
-    if !a.has("price") {
+    // (`--next-grid`: the price is the feed's own reading of the statement's time, as `--feed-log` with no `--price`.)
+    if !a.has("price") || crate::next_grid::given() {
         return Ok(());
     }
     let (r, what) = if let Some(f) = feed {

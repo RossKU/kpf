@@ -53,6 +53,9 @@ pub const HEARD_FRESH: Duration = Duration::from_secs(3);
 /// The most notifications kept waiting to be handed out; past it the oldest go, and whoever listens reads everything
 /// again (what they told is kept in [`Heard`] all the same).
 pub const QUEUE_MAX: usize = 4_096;
+/// Reads kept for a command that waits for its moment (`WsTransport::keep_reads`) answer for this long at the most
+/// after they were read; past it the node is asked again.
+pub const KEPT_READS_FOR: Duration = Duration::from_secs(60);
 
 /// One request/response exchange.
 pub trait Transport {
@@ -167,6 +170,8 @@ pub struct Load {
     pub notes: BTreeMap<String, u64>,
     pub sent_bytes: u64,
     pub recv_bytes: u64,
+    /// Answers given from reads kept before a command's moment (`WsTransport::keep_reads`): nothing asked of the node.
+    pub kept: u64,
 }
 
 thread_local! {
@@ -366,12 +371,26 @@ struct Socket {
     heard: Heard,
     /// The scopes subscribed, each with how many hold it: a scope is sent once, and ended when the last lets go.
     subs: BTreeMap<Scope, usize>,
+    /// What a command that waits for its moment read before it waited (`WsTransport::keep_reads`).
+    kept: Option<Kept>,
+}
+
+/// What a command that waits for its moment (`--next-grid`: the next reading of the price grid) read before it waited:
+/// the outputs of each address as the node listed them, with the count of notifications of outputs when they were read,
+/// and the node's fee estimate. An address is answered from here while no notification of its outputs came after that
+/// count (nor one that names no address), its outputs subscribed for as long as they are kept. Nothing is answered from
+/// here once a transaction is sent on the connection, or `KEPT_READS_FOR` after they were read.
+#[derive(Default)]
+struct Kept {
+    utxos: BTreeMap<String, (u64, Vec<Value>)>,
+    fee: Option<Value>,
+    at: Option<Instant>,
 }
 
 impl Socket {
     fn new(wire: Box<dyn Wire>) -> Socket {
         count(|l| l.connections += 1);
-        Socket { wire, next: 1, answered: None, checked: false, queue: VecDeque::new(), heard: Heard::default(), subs: BTreeMap::new() }
+        Socket { wire, next: 1, answered: None, checked: false, queue: VecDeque::new(), heard: Heard::default(), subs: BTreeMap::new(), kept: None }
     }
 
     fn send(&mut self, text: &str) -> Result<(), String> {
@@ -565,22 +584,87 @@ impl WsTransport {
     pub fn keep(&self) {
         KEPT.with(|k| *k.borrow_mut() = Some((self.url.trim().to_string(), self.s.clone())));
     }
-}
 
-/// A list of addresses for a `UtxosChanged` scope: never empty, which is every address of the chain.
-fn utxo_scope_holds(addrs: &[String]) -> Result<(), String> {
-    if addrs.is_empty() || addrs.iter().any(|a| a.trim().is_empty()) {
-        return Err("REFUSED: a subscription of outputs names no address, and the node would notify every output of the chain".into());
+    /// Reads the outputs of `addresses` (a request each) and, where `fee`, the node's fee estimate, before a command's
+    /// moment, and keeps them for what this connection is asked next (`Kept`): the outputs of each address are
+    /// subscribed first, so that a change of them drops its read. How many outputs were read. A node that notifies no
+    /// outputs keeps nothing (its refusal is the error), and an address it does not answer leaves nothing held.
+    pub fn keep_reads(&mut self, addresses: &[String], fee: bool) -> Result<usize, String> {
+        let scopes: Vec<Scope> = addresses.iter().map(|a| Scope::Utxos(a.clone())).collect();
+        self.subscribe(&scopes)?;
+        let read = (|| -> Result<(Kept, usize), String> {
+            let mark = self.heard()?.utxo_seq;
+            let (mut k, mut n) = (Kept::default(), 0);
+            for a in addresses {
+                let p = self.call_node("getUtxosByAddresses", json!({ "addresses": [a] }), TIMEOUT)?;
+                let entries = p.get("entries").and_then(Value::as_array).cloned().unwrap_or_default();
+                n += entries.len();
+                k.utxos.insert(a.clone(), (mark, entries));
+            }
+            // (An estimate the node does not give is asked again when the command needs it.)
+            if fee {
+                k.fee = self.call_node("getFeeEstimate", json!({}), TIMEOUT).ok();
+            }
+            k.at = Some(Instant::now());
+            Ok((k, n))
+        })();
+        match read {
+            Ok((k, n)) => {
+                self.s.borrow_mut().kept = Some(k);
+                Ok(n)
+            }
+            Err(x) => {
+                let _ = self.unsubscribe(&scopes);
+                Err(x)
+            }
+        }
     }
-    Ok(())
-}
 
-impl Transport for WsTransport {
-    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
-        self.call_within(method, params, TIMEOUT)
+    /// Lets go of the reads `keep_reads` kept and of the subscription of their addresses.
+    pub fn let_go_reads(&mut self, addresses: &[String]) {
+        self.s.borrow_mut().kept = None;
+        let scopes: Vec<Scope> = addresses.iter().map(|a| Scope::Utxos(a.clone())).collect();
+        let _ = self.unsubscribe(&scopes);
     }
 
-    fn call_within(&mut self, method: &str, params: Value, within: Duration) -> Result<Value, String> {
+    /// The answer of `method` from the reads kept (`Kept`), where they hold it: the outputs of addresses all kept and
+    /// none of them changed since (what came on the connection taken in first), or the fee estimate.
+    fn from_kept(&mut self, method: &str, params: &Value) -> Option<Value> {
+        let mut s = self.s.borrow_mut();
+        if s.kept.as_ref()?.at.is_none_or(|t| t.elapsed() > KEPT_READS_FOR) {
+            s.kept = None;
+            return None;
+        }
+        let v = match method {
+            "getFeeEstimate" => s.kept.as_ref()?.fee.clone(),
+            "getUtxosByAddresses" => {
+                let addrs: Vec<String> = params.get("addresses")?.as_array()?.iter().map(|a| a.as_str().map(str::to_owned)).collect::<Option<_>>()?;
+                if s.drain().is_err() {
+                    s.answered = None;
+                    return None;
+                }
+                let s = &*s;
+                let k = s.kept.as_ref()?;
+                let mut entries = vec![];
+                for a in &addrs {
+                    let (mark, e) = k.utxos.get(a)?;
+                    if s.heard.blind > *mark || s.heard.touched.get(a).is_some_and(|t| t > mark) {
+                        return None;
+                    }
+                    entries.extend(e.iter().cloned());
+                }
+                Some(json!({ "entries": entries }))
+            }
+            _ => None,
+        };
+        if v.is_some() {
+            count(|l| l.kept += 1);
+        }
+        v
+    }
+
+    /// One request of the node, its answer waited for `within` at the most.
+    fn call_node(&mut self, method: &str, params: Value, within: Duration) -> Result<Value, String> {
         let mut s = self.s.borrow_mut();
         let id = s.next;
         s.next += 1;
@@ -603,6 +687,32 @@ impl Transport for WsTransport {
                 _ => continue,
             }
         }
+    }
+}
+
+/// A list of addresses for a `UtxosChanged` scope: never empty, which is every address of the chain.
+fn utxo_scope_holds(addrs: &[String]) -> Result<(), String> {
+    if addrs.is_empty() || addrs.iter().any(|a| a.trim().is_empty()) {
+        return Err("REFUSED: a subscription of outputs names no address, and the node would notify every output of the chain".into());
+    }
+    Ok(())
+}
+
+impl Transport for WsTransport {
+    fn call(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        self.call_within(method, params, TIMEOUT)
+    }
+
+    fn call_within(&mut self, method: &str, params: Value, within: Duration) -> Result<Value, String> {
+        // (What a command that waited for its moment read before it waited: `keep_reads`.)
+        if let Some(v) = self.from_kept(method, &params) {
+            return Ok(v);
+        }
+        // (A transaction sent: what was read before it may be the node's no more.)
+        if method.starts_with("submitTransaction") {
+            self.s.borrow_mut().kept = None;
+        }
+        self.call_node(method, params, within)
     }
 
     fn present_heard(&mut self) -> Option<u64> {
@@ -1261,6 +1371,60 @@ mod tests {
         refuse.set(true);
         assert!(n.t.subscribe(&[b.clone()]).unwrap_err().contains("utxoindex"));
         assert!(!n.t.listens(&b));
+    }
+
+    /// `keep_reads` (`--next-grid`): the outputs of the addresses subscribed, then read a request each, with the fee
+    /// estimate; what is asked after is answered from them, nothing sent, while no notification of an address's
+    /// outputs came; one that came drops that address's read (asked again, and so is a request that names it), a
+    /// transaction sent drops them all, and `let_go_reads` ends the subscription. A node that notifies no outputs keeps
+    /// nothing.
+    #[test]
+    fn reads_kept_answer_until_their_outputs_change_or_a_transaction_is_sent() {
+        load_reset();
+        let entry = |a: &str, i: u64| json!({"address": a, "outpoint": {"transactionId": "ab".repeat(32), "index": i}, "utxoEntry": {"amount": 900 + i, "scriptPublicKey": "0000aa", "blockDaaScore": 7, "covenantId": null}});
+        let refuse = Rc::new(std::cell::Cell::new(false));
+        let r2 = refuse.clone();
+        let (t, sent) = scripted(Box::new(move |v| {
+            let p = match v["method"].as_str().unwrap() {
+                "subscribe" if r2.get() => return vec![json!({"id": v["id"], "error": {"message": "Method unavailable: utxoindex is not enabled"}})],
+                "getUtxosByAddresses" => json!({"entries": v["params"]["addresses"].as_array().unwrap().iter().map(|a| { let a = a.as_str().unwrap(); entry(a, if a.ends_with('a') { 1 } else { 2 }) }).collect::<Vec<_>>()}),
+                "getFeeEstimate" => json!({"estimate": "kept"}),
+                "submitTransaction" => json!({"transactionId": "cd".repeat(32)}),
+                _ => json!({"id": 3}),
+            };
+            vec![reply(v, p)]
+        }));
+        let mut n = Node::new(t);
+        let (a, b) = ("kaspatest:a".to_string(), "kaspatest:b".to_string());
+        let asked = |m: &str| sent.borrow().iter().filter(|v| v["method"] == m).count();
+        assert_eq!(n.t.keep_reads(&[a.clone(), b.clone()], true).unwrap(), 2);
+        assert_eq!((asked("subscribe"), asked("getUtxosByAddresses"), asked("getFeeEstimate")), (1, 2, 1));
+        // Asked again: from the reads kept.
+        let before = sent.borrow().len();
+        let u = n.utxos(&[a.clone(), b.clone()]).unwrap();
+        assert_eq!(u.iter().map(|x| x.amount).collect::<Vec<_>>(), vec![901, 902]);
+        assert_eq!(n.t.call("getFeeEstimate", json!({})).unwrap(), json!({"estimate": "kept"}));
+        assert_eq!(sent.borrow().len(), before, "nothing asked of the node");
+        assert_eq!(load().kept, 2);
+        // A change of b's outputs notified: b asked again, and a request that names it; a still kept.
+        n.t.s.borrow_mut().take_note(utxo_note("kaspatest:b"));
+        n.utxos(std::slice::from_ref(&a)).unwrap();
+        assert_eq!(asked("getUtxosByAddresses"), 2);
+        n.utxos(&[a.clone(), b.clone()]).unwrap();
+        assert_eq!(asked("getUtxosByAddresses"), 3);
+        // A transaction sent: nothing kept.
+        n.submit(&json!({"version": 1})).unwrap();
+        n.utxos(std::slice::from_ref(&a)).unwrap();
+        assert!(n.t.call("getFeeEstimate", json!({})).is_ok());
+        assert_eq!((asked("getUtxosByAddresses"), asked("getFeeEstimate")), (4, 2));
+        n.t.let_go_reads(&[a.clone(), b.clone()]);
+        assert_eq!(asked("unsubscribe"), 1);
+        assert!(!n.t.listens(&Scope::Utxos(a.clone())));
+        // A node that notifies no outputs: nothing kept, said.
+        refuse.set(true);
+        assert!(n.t.keep_reads(std::slice::from_ref(&a), true).unwrap_err().contains("utxoindex"));
+        n.utxos(std::slice::from_ref(&a)).unwrap();
+        assert_eq!(asked("getUtxosByAddresses"), 5, "asked of the node");
     }
 
     #[test]
