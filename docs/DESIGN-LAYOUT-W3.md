@@ -2847,7 +2847,9 @@ The tool says so on the ticket ("closes the whole, every leg of every market").
 `the_loop_merges_one_market_alone`: merged by default and where named; by hand, as before), and the help's line.
 
 Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR22_cli` and
-`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test merge_default_cli`.
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test merge_default_cli`. The whole of `kpf-cli`, two threads, no
+failing fast: 310 passed, 0 failed (its library's 80 and 52 binaries' 230). No script or `kpf-protocol` source moved,
+so `kpf-protocol` and `kpf-artifacts check` were not run again.
 
 ### Decisions for the founder (each with a recommendation, taken)
 
