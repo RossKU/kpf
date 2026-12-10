@@ -47,6 +47,8 @@ pub fn out_cmd(a: &Args) -> R<()> {
     }
     // (P, re-paired whole, is the smaller; of equal units --long's.)
     let (p, q) = if short.s.legs.first().map(|l| l.size) < long.s.legs.first().map(|l| l.size) { (short, long) } else { (long, short) };
+    // (K's letters and X and Y are of P and Q in that order: X faces K in P, Y in Q.)
+    let m = sort::middle_of(&p.s, &q.s).ok_or("REFUSED: the two positions share no one key with two other keys apart")?;
     let reading = price(a, "price")?;
     if let Some((which, due, line)) = sort::k_below_line(&p.s, &q.s, reading) {
         return Err(format!("REFUSED: your line in {} stands below its maintenance less the tolerance at {} KAS (your due {} KAS, your line {} KAS): that position is its counterparty's to liquidate, and an out would take you out of it at its straight worth (docs/DESIGN-SORT-LIVE.md 5.2, IR18-8). Nothing is sent", if which == 'P' { "P" } else { "Q" }, fmt_kas(reading as i128), fmt_kas(due as i128), fmt_kas(line as i128)));

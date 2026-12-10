@@ -117,6 +117,23 @@ fn an_out_at_the_command_line() {
     assert!(err.contains("--long is the position in which the shared key is long"), "{err}");
     let err = h.refused(&k, &["position", "out", "--long", &p, "--short", &q, "--price", "10", "--units", "5", "--script", &out_script]);
     assert!(err.contains("re-pairs the smaller position whole"), "{err}");
+    // The larger long: K long 20 against X and short 10 against Y; P, re-paired whole, is the short one, Y kept whole
+    // and X struck again in R, Q' K long 10 against X.
+    let s2 = |h: &H, name: &str| h.obj(&lib.dir, &format!("script-{name}"), 30_050);
+    let mut order = |h: &mut H, who: &str, way: &str, units: &str, margin: &str, anchor: usize| -> String {
+        let (d, _) = h.build(who, &["order", "place", "--direction", way, "--market", &market, "--units", units, "--price", "10", "--margin", margin, "--anchor", &lib.anchors[anchor], "--registry", &lib.registry, "--script", &s2(h, "KpfOrderPlace")]);
+        h.obj(&d, "bilateral-order", 30_100 + anchor as u64)
+    };
+    let (kl, xs) = (order(&mut h, &k, "long", "20", "40", 4), order(&mut h, &x, "short", "20", "40", 5));
+    let (yl, ks) = (order(&mut h, &y, "long", "10", "20", 6), order(&mut h, &k, "short", "10", "20", 7));
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &kl, "--short", &xs, "--script", &s2(&h, "KpfOrderMatch"), "--daa", "30500"]);
+    let long2 = h.obj(&d, "bilateral-position", LANDED);
+    let (d, _) = h.build(&funder, &["order", "match", "--long", &yl, "--short", &ks, "--script", &s2(&h, "KpfOrderMatch"), "--daa", "30500"]);
+    let short2 = h.obj(&d, "bilateral-position", LANDED);
+    let (d, out) = h.build(&k, &["position", "out", "--long", &long2, "--short", &short2, "--price", "10", "--script", &out_script]);
+    assert!(out.contains("R: P's leg, 10 units at 10 KAS; X keeps its margin 20 KAS") && out.contains("(side B)") && out.contains("Q': what stays of Q, 10 units at 10 KAS between the middle and Y"), "P the short position, its counterparty kept whole at its letter: {out}");
+    let made = h.objs(&d, "bilateral-position", 31_300);
+    assert!(made.iter().map(|f| position_of(f)).any(|r| (r.a_key, r.b_key) == (key_of(&y), key_of(&x))), "R: Y long (A, kept whole), X short at the middle's letter");
     // Two positions of the same two keys: no middle.
     let err = h.refused(&k, &["position", "out", "--long", &p, "--short", &p, "--price", "10", "--script", &out_script]);
     assert!(err.contains("share no one key with two other keys apart"), "{err}");
