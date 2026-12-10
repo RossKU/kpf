@@ -24,7 +24,10 @@ which the rest reads anyway, holds what `f` held) and with each position's one l
   P's other key and Y Q's; the three differ. Each leg's direction, 1 or 2, is A's: K is long in one and short in the
   other.
 - **The rest.** The lock time (`tx.daa`) is at least 600 DAA after each position landed and at or after both position
-  cooldowns. A position fresh from a match, a merge, a net, a withdrawal or an addition waits a minute.
+  cooldowns. A position fresh from a match, a merge, a net, a withdrawal or an addition waits a minute. It is also at
+  or after K's side time in P and in Q (review IR21-2): K's key leaves its letter in each, and a key changes at a letter
+  only after that side's time, as a hand-over waits it; else K hands its letter to a key of its own, which states at
+  once. X's and Y's times are carried, not waited.
 - **The numbers.** `u`, P's units, all leave, at most `nq`, Q's. Each piece of Q is counted after `u` and `nq` are
   divided by `nq / 2^31 + 1`: margins rounded down, asks rounded up; the rest of each is the whole less the piece.
   `diff` is K's locked gain on the `u` units, `quoteAt(u, e_Q) - quoteAt(u, e_P)` for K long in P, the two turned
@@ -34,9 +37,12 @@ which the rest reads anyway, holds what `f` held) and with each position's one l
 - **The pot rule** (2.2). Y's margin in R is what R holds beyond X's margin: at least Y's piece less `diff` (Y is worth
   what it was at every price), at least K's margin in P (i), at most `MARGIN_MAX`. X's margin less `diff` is at least
   K's piece of Q, rounded up (ii). K may add coins to Y's margin; the tool proposes none.
-- **The asks** (12.3). X's ask is at most K's ask of Y on the piece, or the floor a withdrawal asks at R's entry where
-  that is more (the maintenance and the tolerance of `quoteAt(u, e_P)`, rounded up); Y's ask on the piece is at most
-  K's ask of X, or that floor.
+- **The asks** (12.3, review IR21-1). Each stayer is held to no more counter margin than before, or than the floor a
+  withdrawal asks of it at its own entry on the piece. X's ask, which binds Y in R, is at most K's ask of Y on the
+  piece, or Y's floor at Q's entry where that is more (the maintenance and the tolerance of `quoteAt(u, e_Q)`, rounded
+  up); Y's ask on the piece, which binds X, is at most K's ask of X, or X's floor at P's entry (`quoteAt(u, e_P)`).
+  As first built both read P's entry, R's; that is not Y's, and K chooses it (a match of two keys of its own, or a lie
+  of its own on P nobody disputed): X's ask carried into R then held Y's withdrawals and bond without bound.
 - **Who signs.** K always. X where P lacks the mark. Y where Q lacks it, and to leave less than 1 KAS of its margin in
   R or in Q' where Q is split (IR18-1: without it K could peel Y's position into pieces whose dues fall below the least
   payment).
@@ -53,13 +59,14 @@ out left standing is an option on K's limit for whoever holds it). The stayers' 
 
 **Tickets** (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH", rule 5). X's ticket on P fits R (its birth, time,
 letter and leg's identity are P's). Y's ticket on Q fits R where Y's letter in R, K's in P, is its letter in Q, and Q'
-always; K's tickets on Q fit Q'. Twins by descent: a stop of Y's closes what came to it from Q in both.
+always; K's tickets on Q fit Q'. Twins by descent: Y's one ticket fits both, and is executed on one of them; its loop
+places one on the other only once it reads the first spent (review IR21-4, a change of the job `exits` recommended).
 
 **The guarantee, measured** (`sort_engine.rs`, `out_random_at_41_prices`: 7,902 outs of 10,000 random pairs at 41
 prices each, the least payment in): X short by at most 0.0995 KAS of its due, Y by 0.183 over its two positions (each
 piece's due under 0.1 KAS where its whole was above), K above its two lines' worth by 0.0995. Never more than the least
 payment a position.
 
-**Sizes and stack.** 3,027 bytes compiled, 11 arguments. An out of equal sizes is 4,986 bytes (compute mass 8,386,
-transient 19,944, storage 5,195; 0.0100 KAS at the relay floor), a split 5,073 (8,943, 20,292, 6,918; 0.0101 KAS). The
-most stack a run asked: 182 of 244 (the budget 230).
+**Sizes and stack.** 3,165 bytes compiled (3,027 before review IR21), 11 arguments. An out of equal sizes is 5,124 bytes (compute mass 8,524,
+transient 20,496, storage 5,195; 0.0102 KAS at the relay floor), a split 5,211 (9,081, 20,844, 6,918; 0.0104 KAS). The
+most stack a run asked: 183 of 244 (the budget 230).

@@ -103,7 +103,8 @@ re-paired; `e_P`, `e_Q` the entries; `m` a margin (`m_KP` K's in P, and so on); 
    the pot rule, the asks against R's floor, sizes equal or the larger split above a piece's least, R's leg held to its
    bound, the stayers' leave by the mark, four copies; the tool's `position out` and the loop's job `sort` for K's own
    positions. About 3,900 bytes by my reading, 8,500 to plan, stack 195 to 230 (e): it fits in bytes, and in the stack
-   only on the line, with a fallback said (12.8). *(As built, S1: 3,027 bytes and a deepest stack of 182 of 244, one
+   only on the line, with a fallback said (12.8). *(As built, S1: 3,027 bytes and a deepest stack of 182 of 244 (3,165 and
+   183 after review IR21), one
    script; the fallback `KpfBiOutPart` is not needed.)* The full list of what it checks is 12.2. Then: an Executor's
    proposals that K's loop signs (S2, tool only); a middle in the position in both lines facing a stayer behind, with
    that stayer's signature (S3); fee legs of one fee (S4); both stayers behind with entries made one (S5). Twelve
@@ -193,7 +194,9 @@ from 5 to 20 % of the notional, one price drawn within 40 %:
 K; Y's of X is its ask of K on the piece, rounded up), and **each stayer held to no more counter margin than before or
 than the floor a withdrawal asks at R's entry** (12.3: `a_X <= max(ceil(b_Y u / n_Q), M)` and `ceil(a_Y u / n_Q) <=
 max(b_X, M)`, `b` being K's asks of the stayers and `M` the maintenance with the tolerance of R's notional at `e_P`,
-rounded up; first written without `M`, which refused every out whose entries differ); no margin below nothing;
+rounded up; first written without `M`, which refused every out whose entries differ. *(Review IR21-1: each stayer's
+`M` at its own entry, Y's at `e_Q` on the piece: `e_P` is K's to choose, and X's ask held Y without bound. As built,
+"Review IR21".)*); no margin below nothing;
 K's pay not below nothing. The prices promised (183, one leg: read by no script) are X's carried and Y's written as a
 match writes them from its ask at `e_P`. The rule implies REST 4.3's promised-price check wherever that held for K.
 
@@ -288,7 +291,8 @@ K behind are struck.)*
 - **The rest.** The transaction's lock time is at least 600 DAA after P's landing and after Q's
   (`tx.daa >= OpTxInputDaaScore(j) + 600`, as the exposure rule's take reads its reserve's: `KpfResTakeLeg.sil`
   188-198), and at or after both position cooldowns. R and Q' are new outputs: they rest again. An addition re-lands a
-  position: the stayer's own act delays an out.
+  position: the stayer's own act delays an out. *(Review IR21-2: and at or after K's side time in P and in Q, as a
+  hand-over waits the side's: K's key leaves its letter. As built, "Review IR21".)*
 - **Times.** X's side time is carried. Y's (in R and in Q') is carried where its leg is unchanged (equal sizes and
   equal entries), and otherwise raised as (D) raises one: the later of it and the lock time, one more where the parity
   would change, and 2 (`DESIGN-EXIT-ONE.md` 2.2). A past time: it holds Y's next statement at most one grid time. K's
@@ -348,7 +352,7 @@ let its position be rearranged (the mark). Everywhere else a guarantee would nee
 |---|---|
 | worth at every price | its margin moved by exactly `diff` where struck again (2.1); less what the least payment moves, under 0.1 KAS a position and 0.15 for the split stayer (IR18-1, 2.2) |
 | counterparty's margin and line | (i), (ii): the new counterparty's worth no less at every price, so its line is no nearer |
-| ask (counter margin) and burden | carried; held to no more than before or than the floor at R's entry (12.3) |
+| ask (counter margin) and burden | carried; held to no more than before or than the floor at its own entry (12.3; review IR21-1: first written at R's entry for both) |
 | price it was promised | implied by (i) and (ii) wherever K kept it; Y's written as a match writes it |
 | holding fee terms | the first steps take no fee leg; S4 only one fee number on both sides (5.3) |
 | exit ticket | kept through the out for the stayer kept, ended at R's next merge (IR18-6); ended for the other and renewed by its loop (5.1) |
@@ -834,7 +838,9 @@ two positions were entered at one price, to the sompi. 2.1's own example is refu
 rule as first written lets no out through, at every weight (c). The review's "Checked 5" took the burdens to pass in the
 common case; they do not.
 
-**The correction.** An ask no higher than the floor a withdrawal asks at R's entry anyway is no burden there. With `M`
+*(Review IR21-1: for Y the floor is read at Q's entry, its own, not R's; P's entry is K's to choose, by a match of two
+keys of its own or a lie of its own on P, and the ask X carries into R then held Y without bound. As built, "Review
+IR21".)* **The correction.** An ask no higher than the floor a withdrawal asks at R's entry anyway is no burden there. With `M`
 the maintenance with the tolerance of R's notional at `e_P`, rounded up: `a_X <= max(ceil(b_Y u / n_Q), M)` and
 `ceil(a_Y u / n_Q) <= max(b_X, M)`. The asks are carried as before, each stayer's own. An ask is a floor on the other
 side's withdrawals (`if (ask > floor) { floor = ask; }`, `KpfBiAnswerWithdraw.sil` 314) and the least of that side's
@@ -1473,13 +1479,15 @@ This section holds over every section above it where they differ. Run on no node
 
 ### What was built
 
-- **`contracts/KpfBiOut.sil`** (3,027 bytes, 11 arguments: `who, ageb, slotLen, terms, mp, lp, mq, lq, sk, sx, sy`).
+- **`contracts/KpfBiOut.sil`** (3,027 bytes as built, 3,165 after review IR21; 11 arguments: `who, ageb, slotLen, terms, mp, lp, mq, lq, sk, sx, sy`).
   Two inputs of one id and no third, each its slot's state of one leg; one terms; bytes 93..120 and the legs' 84 bytes
   of head equal; each count 1 or 1,001. K is the key both share; X and Y apart; K long in one and short in the other.
-  The rest (`tx.daa` 600 after each landing) and both position cooldowns; `u <= n_Q`; the pieces of Q at
+  The rest (`tx.daa` 600 after each landing) and both position cooldowns (and, after review IR21-2, K's side time in
+  each); `u <= n_Q`; the pieces of Q at
   `n_Q / 2^31 + 1`; R's leg within its bound, its entry in `(0, lim]`; every margin read nothing or more and each input
   holding its two; the pot rule ((i) and Y's margin at least its piece less `diff`, (ii) with K's piece rounded up); the
-  asks against `max(…, M)`; K's signature always, X's where P lacks the mark, Y's where Q lacks it or a piece of a split
+  asks against `max(…, M)` (after review IR21-1, each stayer's `M` at its own entry: X's at P's, Y's at Q's on the
+  piece); K's signature always, X's where P lacks the mark, Y's where Q lacks it or a piece of a split
   is below 1 KAS; R at the first output of the id and Q' at the second where `u < n_Q`, no other; the copy goes on. Its
   page: `docs/spec/scripts/KpfBiOut.md`; its layout: `docs/spec/forms.md`, "The sort's out".
 - **The model and the builder** (`crates/kpf-protocol/src/sort.rs`): `middle_of`, `piece`, `out_diff`, `out_floor`,
@@ -1516,7 +1524,8 @@ This section holds over every section above it where they differ. Run on no node
    from what R holds, held to at least its piece less `diff` and K's margin in P, so K's coins added to it are taken, as
    2.2 says; the tool adds none.
 3. **No `f`.** The lock time the rest asks also holds both cooldowns: eleven arguments.
-4. **Bytes, stack, fees.** 3,027 bytes (12.8: 3,900 by reading, 8,500 to plan) and a deepest stack of 182 (195 to 230):
+4. **Bytes, stack, fees.** 3,027 bytes (12.8: 3,900 by reading, 8,500 to plan; 3,165 after review IR21) and a deepest
+   stack of 182 (195 to 230; 183 after IR21):
    one script, and the fallback `KpfBiOutPart` is not built. An out of equal sizes is 4,986 bytes, a split 5,073, about
    0.010 KAS at the relay floor (12.8: 10.6 kB and 0.027 KAS).
 5. **The library.** 56 names before the out, not 60: one book a market retired five order scripts and the paper's count
@@ -1538,9 +1547,9 @@ This section holds over every section above it where they differ. Run on no node
 
 | | Bytes | Deepest stack (of 244; budget 230) | Compute mass | Transient | Storage | Fee at the floor |
 |---|---|---|---|---|---|---|
-| `KpfBiOut` | 3,027 | 182 (`sort_engine.rs`, every letter of K, equal and split, marked and not) | | | | |
-| an out of equal sizes (2.1's) | 4,986 | | 8,386 | 19,944 | 5,195 | 997,200 sompi |
-| an out that splits Q (25 units) | 5,073 | | 8,943 | 20,292 | 6,918 | 1,014,600 sompi |
+| `KpfBiOut` | 3,027; 3,165 after review IR21 | 182; 183 after IR21 (`sort_engine.rs`, every letter of K, equal and split, marked and not) | | | | |
+| an out of equal sizes (2.1's) | 4,986; 5,124 after IR21 | | 8,386; 8,524 | 19,944; 20,496 | 5,195 | 997,200 sompi; 1,024,800 |
+| an out that splits Q (25 units) | 5,073; 5,211 after IR21 | | 8,943; 9,081 | 20,292; 20,844 | 6,918 | 1,014,600 sompi; 1,042,200 |
 | the live library's genesis, one copy each | 6,008 | | | | 239,978 at 11 KAS; 439,957 at 6 KAS | |
 
 Every mass of an out is under 100,000. The deepest stack of any script these tests ran is under 230.
@@ -1608,10 +1617,11 @@ Section 10's questions have no recorded answer; the build takes each recommendat
    where the mark lacks; the tool and the loop sign only to send.
 3. **Q3, the mark as the stayers' leave, a split only above the least** (taken).
 4. **Q6, an out ends no ticket it can keep** (taken, and more than asked: with BIRTH, X's and Y's tickets follow R
-   where their letters are kept; nothing is paid for a renewal).
+   where their letters are kept; nothing is paid for a renewal; but for a split, review IR21-4: Y's one ticket fits
+   both R and Q' and is executed on one, so the other asks a ticket of its own).
 5. **Q7, a minute's rest and the merge's cooldown on R and Q'** (taken).
 6. **Q10, the piece's least of 1 KAS unless the split stayer signs** (taken).
-7. **Q11, the asks against the floor at R's entry** (taken).
+7. **Q11, the asks against the floor at R's entry** (taken; after review IR21-1, each stayer's floor at its own entry).
 8. **Q12, S1 as 12.2 lists it, then run on testnet-10 with P1 before run W3** (taken: built; the run is the next row).
 9. **Q4, Q5, Q8 and Q9** (taken by keeping S1 to them: the 183 form alone, the middle never behind a reserve, no fee
    leg, and no out without the middle's loop).
@@ -1620,3 +1630,55 @@ Section 10's questions have no recorded answer; the build takes each recommendat
     founder may ask for the paper's way back, which the script allows (Y's margin is what R holds).
 12. **New, one out a round in the job** (recommended and taken): simplest safe reading of 4.2's "each on a copy no
     other out of K's own is using"; several a round is a tool change, no script's.
+
+### Review IR21, taken in (10 December 2026)
+
+Review IR21 (`docs/audit/REVIEW-IR21-sort-out.md`) attacked the out as built, as K, as a sender holding a signed out
+and as X or Y, at the engine. It found one medium and three low gaps, and two notes; the rest holds (its "Checked, no
+finding"). This section holds over the ones above it where they differ.
+
+1. **IR21-1 (medium), made: each stayer's floor at its own entry.** The asks compared both stayers' new burdens with
+   the floor at R's entry, P's. That is X's own entry, but not Y's, and K chooses it (a match of two keys of its own, or
+   a lie of its own on P nobody disputed, up to the limit). X's ask is carried into R and there holds Y's withdrawals
+   and is the least of Y's bond: K long 10 at 100 KAS a unit against X asking 55 KAS, short 10 at 10 against Y, was
+   taken; Y, due 10 KAS before and after, could take out 4.5 KAS before and nothing after, and its bond to state rose
+   from 1.12 to 11 KAS (m). Now X's ask is at most K's ask of Y on the piece or Y's floor at Q's entry on the piece,
+   `ceil(quoteAt(u, e_Q) (mmr + g) / BPS)`, and Y's ask on the piece at most K's ask of X or X's floor at P's entry, as
+   before (`KpfBiOut.sil` 277, 305-311; `sort::out_floor_y`). An out whose P entered more than about a tenth above Q's,
+   with asks at the maintenance, is refused, as one with Q above P already was; within 1 % nothing changes (7,902 of
+   10,000 in `out_random_at_41_prices`, as before).
+2. **IR21-2 (low), made: the out waits the middle's side times.** The lock time is at or after K's side time in P and in
+   Q (`KpfBiOut.sil` 212-213; `sort::out_k_time`, in `out_lock`), as a hand-over waits the side's (T29-2). As built,
+   K handed its letter to a key of its own through an out at the rest, and that key stated at once. After
+   `--withdraw-first` a middle's outs wait `t0 + 2,601` (its own statement's time), about two minutes more.
+3. **IR21-3 (low), not made: the job `sort` keeps no record of an out it sent and kills none.** 12.4's spending of the
+   coin of an out not landed within a round (IR12-7's way) is not built: an out a mempool holds and does not mine stays
+   valid until P, Q, the copy or K's coin moves. Recommended before S1's run on testnet-10.
+4. **IR21-4 (low), not made: after a split Y's one ticket fits R and Q'.** The job `exits` counts a position covered
+   by any ticket that fits it and executes on the first, so the twin runs without a stop until Y's loop reads the ticket
+   spent. Recommended: a ticket covers one position, the twin gets its own (0.0834 KAS and 1 KAS of coins), and an
+   execution tries the next position that holds the ticket.
+5. **Notes.** At `k` above 1 a piece can be the whole (Q' of one unit and no margin): the least refuses it unless Y
+   signs, and signed it is an output of no coin, which no block takes. Anyone holds a pair unsorted by an addition of
+   0.2 KAS a minute to P or Q.
+
+**Bytes, stacks, pins** (m). `KpfBiOut` 3,027 to 3,165 bytes, its deepest stack 182 to 183 of 244; an out of equal
+sizes 5,124 bytes (compute mass 8,524, transient 20,496, storage 5,195; 1,024,800 sompi), a split 5,211 (9,081,
+20,844, 6,918; 1,042,200 sompi). The 183 manifest `b491f3ab` to `e25ed848`; the live library's 57 `a7f01376` to
+`cd4086c3`; its genesis `9b50a311` to `b72a49fe` (67 outputs, 6,008 bytes, 239,978 grams, unchanged); its registry
+`a249b446` to `4841edc3`. `cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile".
+
+**Tests** (`sort_engine.rs`, 14 now): `ir21_1_y_held_to_its_floor_at_its_own_entry` and
+`ir21_2_the_out_waits_the_middles_side_times` (each failed before the fix, at the model and the engine, and passes
+after); `ir21_what_holds` (P named twice, Q's third place another, the slot's length off by one, the copy a sompi short
+of its fee, Q under another id, Q' before R, the pieces at `k` above 1); `ir21_random_far_and_extreme` (4,000 pairs far
+wider than the paper's model, 598 taken, 24,518 checks at 41 prices: X short by at most 0.0944 KAS, Y by 0.0613, K above
+its lines by 0.0944; the engine took what the model took, 19 of 64). `out_each_rule_at_its_edge` holds X's ask at Y's
+floor at its own entry (5.511 KAS on 2.1's example). Run with
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test sort_engine`. Every test binary of the default build: kpf-protocol
+896 tests (four added), kpf-cli 284, all pass.
+
+**Decisions for the founder** (each with a recommendation, taken). (1) Each stayer's floor at its own entry: taken.
+(2) The out waits the middle's side times: taken. (3) The job's kill of a stalled out: recommended before S1's run;
+not built in the review, said here. (4) One ticket a position after a split: recommended in the job `exits`; not built
+in the review, said here.
