@@ -370,7 +370,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    exits off: its leg would have no stop); no merge across markets where a stop or a take of yours
                    (a ticket, or the levels kept in DIR/exits.json) or a ticket of the counterparty's keeps nothing on
                    either position (it closes the whole position, and merged would close the other market's legs too:
-                   the loop does not change what a stop does; one market merges as before); not a position whose side a note of yours offers; not a merge that lifts a bond above
+                   the loop does not change what a stop does; one market merges as before; not held in a library that
+                   takes a leg out, docs/DESIGN-LEG-OUT.md, where such a stop takes its own market's leg out); not a position whose side a note of yours offers; not a merge that lifts a bond above
                    --bond-max where it is said; a net, where not named, only
                    one that moves no fee and leaves no surplus, legs of one direction combined or two that are all the
                    position has set off, and named in --jobs also a set-off that leaves the position smaller, whose
