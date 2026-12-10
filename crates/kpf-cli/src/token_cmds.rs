@@ -1,0 +1,436 @@
+//! The command line of token collateral on the form of both margins in the position, step T1
+//! (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1"): tokens of one side enter its margin (`position deposit-token`, both
+//! sides sign), a token position is added to (`position deposit`), closed or liquidated (`position close`, `position
+//! liquidate` with `--token-price`), its end disputed, answered and applied (`statement dispute`, `statement answer`,
+//! `statement apply`), and its vault note paid (`vault pay`). As every command of the live forms: offline unless
+//! `--node`, nothing sent without `--submit`, every transaction verified in the script engine first, on testnet-10 alone.
+//!
+//! The file of a token object is an object's file with its state under `token` (`TokenObj::encode`), its kind and its
+//! library; a token holding's file is a token UTXO's (`kob` writes such files). Every other command given a token
+//! position's file refuses it, said: a token position is not merged, netted, handed over, withdrawn from, exited or closed
+//! by both in T1.
+
+use kpf_protocol::cross::SIDE_A;
+use kpf_protocol::error::{from_hex, hex32, to_hex};
+use kpf_protocol::kob::TokenState;
+use kpf_protocol::network::{p2pk_address, Network};
+use kpf_protocol::oracle_build::{OLive, OSigned};
+use kpf_protocol::thin::{PosWithdraw, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE};
+use kpf_protocol::thin_artifacts as pinned;
+use kpf_protocol::thin_build::{hash_spk, LibScript, Payer};
+use kpf_protocol::token::{TokenObj, TokenPosition, VAULT_VALUE};
+use kpf_protocol::token_build as tkb;
+use kpf_protocol::bilateral_build as tb;
+use kpf_protocol::bilateral::{Bilateral, BilateralObj};
+use serde_json::Value;
+
+use crate::args::{fmt_kas, Args};
+use crate::bilateral_cmds::{load, live, script_in};
+use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
+use crate::fees::{sign_bound, Bound};
+use crate::files::{read_json, write_json, ObjFile};
+use crate::ocmds::{finish_signed, funding, only, out_dir, rate};
+use crate::tcmds::{file_of, side_of, N};
+
+pub const HELP: &str = "
+Token collateral on a position of both margins (docs/DESIGN-TOKEN-LIVE.md, step T1):
+  position deposit-token --position FILE --tokens FILE --amount N --cap KAS --haircut BP --depth KAS [--side a|b]
+                   [--scale N] [--script FILE]
+                   N of one side's tokens (--tokens: a holding of KOB's reference KCC-20 program, the side's own; any
+                   other program is refused) enter its margin (--side, a by default) as a token leg, the last leg, and a
+                   vault is born that owns them. Both sides sign (--key twice: the two keys), for the token, the amount,
+                   the cap, the haircut and the committee (the first leg's). The leg counts its worth at min(the stated
+                   price, --cap) less --haircut basis points (at least the liquidation rate and twice the tolerance) in its
+                   side's standing alone: no coin leaves against it. Refused where its worth at the cap is above --depth
+                   (what the token's market sells for, a tenth of its book at the most: docs/DESIGN-TOKEN-LIVE.md S2).
+                   The position holds 1 KAS more for its vault note
+  vault pay        --vault FILE --note FILE --tokens FILE [--script FILE]
+                   anyone pays a vault note (`statement apply` of a token position's end writes it): its units owed to
+                   the other side's key, the rest back to the token side's key; the vault ends
+  (A token position's file is read by `position close` and `position liquidate`, with --token-price KAS the token's
+   price at --t0 beside --price; by `position deposit` (coins added: the token side's cheaper way to close); and its
+   end's file by `statement dispute --point N`, `statement answer` (--price-note FILE for a price) and `statement
+   apply`. Its end pays the token side's coins first, then what it owes beyond them in its tokens at the same price and
+   haircut, to the other side's key; a token price of 0 in a close by either side's key is right with no citation. A
+   token position is liquidated whole, at one --price (no --prices), and is not withdrawn from, merged, netted, handed
+   over, exited, closed by both or taken out of the middle (`position out`) in T1; the loop takes no token object
+   and says so each round.)
+";
+
+/// The commands this module answers where the file they are given is a token object's, and their refusals. The sort's
+/// out (`position out`, docs/DESIGN-SORT-LIVE.md, "As built, S1") is among them: `KpfBiOut` opens a position of one
+/// futures leg and no mark of the fixed part, so it never takes a token position, at P or at Q.
+const ON_POSITION: [&str; 10] = ["position close", "position liquidate", "position deposit", "position withdraw", "position hand-over", "position merge", "position exit", "leg net", "offer place", "position out"];
+/// The flags of a position's file each of them reads: `--position`, and the merge's second `--with`, the out's
+/// `--long` and `--short`.
+const POSITION_FLAGS: [&str; 4] = ["position", "with", "long", "short"];
+const ON_STATEMENT: [&str; 7] = ["statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss", "statement kill"];
+
+fn is_token_file(a: &Args, flag: &str) -> bool {
+    a.get(flag).and_then(|p| read_json(p).ok()).is_some_and(|v| v.get("token").is_some())
+}
+
+/// The token family's answer to `cmd` where it is one of its own or is given a token object's file: `None` where it is
+/// not (the help's flag check never routes here: a file is read).
+pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
+    match cmd {
+        "position deposit-token" => return Some(deposit_token_cmd(a)),
+        "vault pay" => return Some(vault_pay_cmd(a)),
+        _ => {}
+    }
+    if crate::args::FLAG_CHECK.with(|c| c.get()) {
+        return None;
+    }
+    if ON_POSITION.contains(&cmd) && POSITION_FLAGS.iter().any(|f| is_token_file(a, f)) {
+        return Some(match cmd {
+            _ if !is_token_file(a, "position") || cmd == "position out" => Err(format!("REFUSED: `{cmd}` with a token position is not built (docs/DESIGN-TOKEN-LIVE.md, step T1: a token position is not merged, netted or taken out of the middle by the sort's out; its scripts refuse a marked fixed part)")),
+            "position close" | "position liquidate" if a.has("prices") => Err("REFUSED: --prices (a price a market) of a token position is not built in T1: its futures legs are of one market, stated at one --price beside --token-price (docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\")".into()),
+            "position close" if a.has("both") => Err("REFUSED: a close by both of a token position ends it with no vault note: its vault's tokens would stay owned by the vault for good (docs/DESIGN-TOKEN-LIVE.md 2.5). Close it by a statement (`position close --token-price`)".into()),
+            "position close" => state_cmd(a, KIND_POSITION_CLOSE),
+            "position liquidate" => state_cmd(a, KIND_POSITION_LIQUIDATE),
+            "position deposit" => add_cmd(a),
+            _ => Err(format!("REFUSED: `{cmd}` of a token position is not built (docs/DESIGN-TOKEN-LIVE.md, step T1: its withdrawals, marks and parts, merges, nets, hand-overs and exits wait for T3)")),
+        });
+    }
+    if ON_STATEMENT.contains(&cmd) && is_token_file(a, "statement") {
+        return Some(match cmd {
+            "statement apply" => apply_cmd(a),
+            "statement dispute" => dispute_cmd(a),
+            "statement answer" => answer_cmd(a),
+            _ => Err(format!("REFUSED: `{cmd}` of a token statement is not built at the command line (the builders are `bilateral_build`'s, as for any statement)")),
+        });
+    }
+    None
+}
+
+fn opts(a: &Args, extra: &[&str]) -> R<Network> {
+    only(a, extra)?;
+    let said = a.get("network").unwrap_or("testnet-10");
+    match Network::parse(said) {
+        Ok(Network::Testnet10) => Ok(Network::Testnet10),
+        Err(x) if a.has("submit") || a.has("node") => Err(format!("REFUSED: token positions are sent to testnet-10 alone, never to `{said}`: {x}")),
+        Err(x) => Err(x.to_string()),
+    }
+}
+
+/// A token object of the file at `path`, its library and its file.
+struct TLoaded {
+    f: ObjFile,
+    lib: [u8; 32],
+    obj: TokenObj,
+}
+
+fn tload(path: &str, node: &mut N, net: Network) -> R<TLoaded> {
+    let v = read_json(path)?;
+    let f = with_node_facts(ObjFile::from_json(&v).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).ok_or_else(|| format!("{path}: no `{k}`: not the file of a token object"));
+    let obj = TokenObj::decode(&from_hex(text("token")?).map_err(e)?).map_err(|x| format!("{path}: {x}"))?;
+    let lib = hex32(text("library")?).map_err(e)?;
+    if pinned::kit().read(&f.redeem) != Some((lib, obj.hash())) {
+        return Err(format!("{path}: the state in the file is not the one its script carries"));
+    }
+    Ok(TLoaded { f, lib, obj })
+}
+
+fn tlive<T>(l: &TLoaded, s: T) -> OLive<T> {
+    OLive { s, value: l.f.amount, id: (l.f.covenant_id != Default::default()).then_some(l.f.covenant_id), op: l.f.op, daa: l.f.daa.unwrap_or(0) }
+}
+
+/// The tokens of the file `--flag` (a token UTXO's file, of the reference program alone), with what the node lists.
+fn tokens_of(a: &Args, flag: &str, node: &mut N, net: Network) -> R<OLive<TokenState>> {
+    let path = a.need(flag)?;
+    let f = with_node_facts(ObjFile::from_json(&read_json(path)?).map_err(|x| format!("{path}: {x}"))?, node, net)?;
+    let s = TokenState::decode_redeem(&f.redeem).map_err(|x| format!("{path}: REFUSED: not a holding of KOB's reference KCC-20 program, which has no power to freeze, seize or blacklist (docs/DESIGN-TOKEN-LIVE.md S5): {x}"))?;
+    Ok(OLive { s, value: f.amount, id: (f.covenant_id != Default::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
+}
+
+/// What a transaction made that a later command takes as a file.
+enum Made {
+    Obj(usize, TokenObj),
+    Script(usize, &'static str),
+    Tokens(usize, TokenState),
+}
+
+/// Verifies, prints and (with `--submit`) sends the signed transaction, then writes the files of what it made: under
+/// `dry-run/` unless the node took it. Nothing is written of a transaction the engine refuses.
+fn sent(a: &Args, title: &str, sg: &OSigned, net: Network, node: &mut N, lib: &[u8; 32], made: &[Made]) -> R<Vec<String>> {
+    if !kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok() {
+        return finish_signed(a, title, sg, net, node, false).map(|_| vec![]);
+    }
+    let submit = a.has("submit");
+    let r = finish_signed(a, title, sg, net, node, submit);
+    let mut paths = vec![];
+    if !a.has("no-save") {
+        let dir = out_dir(a, !(submit && r.is_ok()));
+        let tag: String = sg.tx.id().to_string().chars().take(8).collect();
+        for m in made {
+            let (i, name, v) = match m {
+                Made::Obj(i, o) => {
+                    let mut v = file_of(sg.tx.id(), None, &sg.tx, *i, pinned::kit().object(lib, &o.hash()), net);
+                    v["kind"] = Value::from(o.kind());
+                    v["token"] = Value::from(to_hex(&o.encode()));
+                    v["library"] = Value::from(to_hex(lib));
+                    v["state"] = Value::from(format!("{o:?}"));
+                    (*i, o.kind().replace(' ', "-"), v)
+                }
+                Made::Script(i, n) => {
+                    let mut v = file_of(sg.tx.id(), None, &sg.tx, *i, tb::code_of(n).map_err(e)?.to_vec(), net);
+                    v["kind"] = Value::from("library script");
+                    v["script"] = Value::from(*n);
+                    v["library"] = Value::from(to_hex(lib));
+                    (*i, format!("script-{n}"), v)
+                }
+                Made::Tokens(i, t) => (*i, "tokens".to_string(), file_of(sg.tx.id(), None, &sg.tx, *i, t.redeem(), net)),
+            };
+            let p = dir.join(format!("{tag}-out{i}-{name}.json"));
+            write_json(&p, &v)?;
+            println!("written: {}", p.display());
+            paths.push(p.display().to_string());
+        }
+    }
+    r.map(|_| paths)
+}
+
+fn word(side: i64) -> &'static str {
+    if side == SIDE_A {
+        "A"
+    } else {
+        "B"
+    }
+}
+
+/// `position deposit-token`: the tokens of `--tokens` enter the bilateral position `--position` as `--side`'s margin.
+pub fn deposit_token_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["position", "tokens", "amount", "cap", "haircut", "depth", "side", "scale", "script"])?;
+    let mut node = connect(a)?;
+    let path = a.need("position")?;
+    if is_token_file(a, "position") {
+        return Err("REFUSED: the position holds a token leg already: one token leg a position in T1 (docs/DESIGN-TOKEN-LIVE.md 3.2: a second needs a fifth entry of the end's outputs)".into());
+    }
+    let l = load(path, &mut node, net)?;
+    let BilateralObj::Position(x) = l.obj.clone() else { return Err(format!("--position is an {}, not a position of both margins in it (a side behind a reserve takes no token leg in T1)", l.obj.kind())) };
+    let side = side_of(a.get("side").unwrap_or("a"))?;
+    let amount = int_or(a, "amount", 0)?;
+    let (cap, h, depth, scale) = (price(a, "cap")?, int_or(a, "haircut", 0)?, price(a, "depth")?, int_or(a, "scale", 1)?);
+    let tokens = tokens_of(a, "tokens", &mut node, net)?;
+    let tl = kpf_protocol::token::token_leg(&kpf_protocol::backed::TokenOf::reference(tokens.id.map(|h| h.as_bytes()).unwrap_or_default(), tokens.s.ext.as_bytes()), x.legs[0].committee, side, amount, scale, cap, h, [0; 32]);
+    if let Some(why) = tl.refusal(&x.t) {
+        return Err(format!("REFUSED: {why}"));
+    }
+    let wc = kpf_protocol::bilateral::worth(amount, cap, scale);
+    if wc > depth {
+        return Err(format!("REFUSED: the leg is worth {} KAS at its cap, above the depth its market sells ({} KAS, --depth): a dump or a pump of a book that thin is worth its cost (docs/DESIGN-TOKEN-LIVE.md S1, S2)", fmt_kas(wc as i128), fmt_kas(depth as i128)));
+    }
+    let script = script_in(a, &l.lib, "KpfBiDepositToken", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    for k in [x.a_key, x.b_key] {
+        if !keys.has(&k) {
+            return Err(format!("REFUSED: both sides sign a token deposit (the token, the amount, the cap, the haircut, the committee): the key of {} is not given (--key FILE)", p2pk_address(&k, net)));
+        }
+    }
+    let pos = OLive { daa: l.f.known_daa()?, ..live(&l, x.clone()) };
+    let (b, d) = tkb::token_deposit(&l.lib, &pos, &script, &tokens, side, amount, scale, cap, h, None, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let t = &d.position.tl;
+    println!("{amount} of the token enter side {}'s margin as the position's last leg; a vault is born that owns them ({})", word(side), to_hex(&t.vault));
+    println!("they count at min(the stated price, {} KAS) less {} basis points: {} KAS at the cap, in side {}'s standing alone; no coin leaves against them. Its end pays side {}'s coins first, then what it owes beyond them in these tokens at the same count, to side {}", fmt_kas(cap as i128), h, fmt_kas(t.tk_cap() as i128), word(side), word(side), word(3 - side));
+    println!("a statement on it stakes {} KAS more (a fifth of what the token counts at its cap); the position holds {} KAS more for its vault note", fmt_kas((t.tk_cap() / kpf_protocol::token::BOND_PART) as i128), fmt_kas(VAULT_VALUE as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    let change = (tokens.s.amount > amount).then(|| TokenState { amount: tokens.s.amount - amount, ..tokens.s.clone() });
+    let mut made = vec![Made::Obj(0, TokenObj::Position(d.position)), Made::Script(1, "KpfBiDepositToken"), Made::Obj(2, TokenObj::Vault(d.vault)), Made::Tokens(3, d.custody)];
+    if let Some(c) = change {
+        made.push(Made::Tokens(4, c));
+    }
+    sent(a, "position deposit-token", &sg, net, &mut node, &l.lib, &made).map(|_| ())
+}
+
+fn token_position_at(a: &Args, node: &mut N, net: Network) -> R<(TLoaded, TokenPosition)> {
+    let l = tload(a.need("position")?, node, net)?;
+    let TokenObj::Position(t) = l.obj.clone() else { return Err(format!("--position is a {}, not a token position", l.obj.kind())) };
+    Ok((l, t))
+}
+
+/// `position deposit` of a token position: anyone adds coins to a side's margin (`KpfBiDeposit` takes it).
+fn add_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["position", "side", "amount", "script"])?;
+    let mut node = connect(a)?;
+    let (l, t) = token_position_at(a, &mut node, net)?;
+    let side = side_of(a.need("side")?)?;
+    let amount = price(a, "amount")?;
+    let script = script_in(a, &l.lib, "KpfBiDeposit", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t) };
+    let (b, next) = tkb::token_add(&l.lib, &pos, &script, side, amount, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("{} KAS added to side {}'s margin of the token position; its token leg stays", fmt_kas(amount as i128), word(side));
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "position deposit", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Position(next)), Made::Script(1, "KpfBiDeposit")]).map(|_| ())
+}
+
+/// `position close` and `position liquidate` of a token position: the end at `--price` (each of the other legs, of one
+/// market) and `--token-price` of `--t0`.
+fn state_cmd(a: &Args, kind: i64) -> R<()> {
+    let net = opts(a, &["position", "side", "price", "token-price", "t0", "script", "no-wait"])?;
+    let mut node = connect(a)?;
+    let (l, t) = token_position_at(a, &mut node, net)?;
+    let side = side_of(a.need("side")?)?;
+    let t0 = int_or(a, "t0", -1)?;
+    if t0 < 0 {
+        return Err("give --t0 DAA (a time of the members' grid) with --price and --token-price".into());
+    }
+    let p = price(a, "price")?;
+    let pt = price(a, "token-price")?;
+    if t.x.legs.iter().any(|g| g.market != t.x.legs[0].market) {
+        return Err("REFUSED: a token position of several markets is not closed at the command line in T1 (one --price)".into());
+    }
+    let prices = vec![p; t.x.legs.len()];
+    let script = script_in(a, &l.lib, "KpfBiStateToken", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let stater = kpf_protocol::bilateral::stater_of(kind, side);
+    let stater_key = t.x.key_of(stater).ok_or("a side is a or b")?;
+    if !keys.has(&stater_key) {
+        return Err(format!("REFUSED: it is stated by side {}'s key ({}), which is not given: --key FILE", word(stater), p2pk_address(&stater_key, net)));
+    }
+    let pos = tlive(&l, t.clone());
+    let pay = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let (b, st, tk, end) = if kind == KIND_POSITION_LIQUIDATE { tkb::token_liquidate(&l.lib, &pos, &script, side, &prices, pt, t0, pay) } else { tkb::token_close(&l.lib, &pos, &script, side, &prices, pt, t0, pay) }.map_err(|x| format!("REFUSED: {x}"))?;
+    let ts = t.tl.side;
+    println!("the token counts {} KAS at {} KAS a unit of its scale (held to its cap of {} KAS); side {} owes {} KAS beyond its coins{}", fmt_kas(end.tk as i128), fmt_kas(t.tl.p_star(pt) as i128), fmt_kas(t.tl.cap as i128), word(ts), fmt_kas(end.r as i128), if end.fee > 0 { format!(" (the fee of {} KAS among it, {} paid in coins)", fmt_kas(end.fee as i128), fmt_kas(end.fee_coins as i128)) } else { String::new() });
+    println!("the position ends: A is paid {} KAS, B {} KAS in coins; its vault note pays side {} {} units and side {} the {} left of {}", fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), word(3 - ts), end.u, word(ts), t.tl.amount - end.u, t.tl.amount);
+    if pt == 0 {
+        println!("a token price of 0: right with no citation in a close by either side's key; stated by side {} it gives every unit owed, by side {} it asks none", word(ts), word(3 - ts));
+    }
+    let on = t.bound_by(kind, side, t0, &stater_key);
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(t0 + t.x.t.late_daa))?;
+    let title = if kind == KIND_POSITION_LIQUIDATE { "position liquidate" } else { "position close" };
+    sent(a, title, &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Statement { on, st, said: tk.said(), u: end.u }), Made::Script(1, "KpfBiStateToken")]).map(|_| ())
+}
+
+#[allow(clippy::type_complexity)]
+fn stated_at(a: &Args, node: &mut N, net: Network) -> R<(TLoaded, TokenPosition, kpf_protocol::thin::Statement, Vec<u8>, i64, Option<kpf_protocol::thin::Pointed>)> {
+    let path = a.need("statement")?;
+    let l = tload(path, node, net)?;
+    match l.obj.clone() {
+        TokenObj::Statement { on, st, said, u } => Ok((l, on, st, said, u, None)),
+        TokenObj::Pointed { on, q, said, u } => Ok((l, on, q.st, said, u, Some(q))),
+        o => Err(format!("{path} is a {}, not a token statement", o.kind())),
+    }
+}
+
+/// `statement dispute` of a token statement: the point `--point` (0 the end, 2i - 1 row i, 2i the price of row i; the
+/// token row is the last).
+fn dispute_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["statement", "point", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, said, u, q) = stated_at(a, &mut node, net)?;
+    if q.is_some() {
+        return Err("the statement is disputed already".into());
+    }
+    let point = int_or(a, "point", -1)?;
+    if point < 0 {
+        return Err("give --point N (0 the end, 2i - 1 row i, 2i the price of row i; the token row is the last)".into());
+    }
+    let script = script_in(a, &l.lib, "KpfStmtDisputePoint", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, st) };
+    let (b, q) = tb::bilateral_point(&l.lib, &obj, &script, fk, point, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the point {point} is disputed: answered within {} DAA, or it lapses and both bonds go back", q.lapse_age());
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(st.last_dispute()))?;
+    sent(a, "statement dispute", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Pointed { on, q, said, u }), Made::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+}
+
+/// `statement answer` of a disputed token statement: the end (`KpfBiAnswerCloseToken`), a futures row
+/// (`KpfStmtAnswerRow`), the token row or a price (`KpfBiAnswerPriceToken`, a price with `--price-note`).
+fn answer_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["statement", "price-note", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, said, u, q) = stated_at(a, &mut node, net)?;
+    let q = q.ok_or("the statement is not disputed: `kpf statement dispute` first")?;
+    let tk = PosWithdraw::read(&said).ok_or("the statement's words are not an end's")?;
+    let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, q) };
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let p = Payer { funds: &fu, change_to: fk, rate: rate(a)? };
+    let at = q.point;
+    let n = on.x.legs.len() as i64;
+    let mut cited_copy = false;
+    let (b, right, name) = if at == 0 {
+        let s = script_in(a, &l.lib, "KpfBiAnswerCloseToken", &mut node, net)?;
+        let (b, r) = tkb::token_answer_close(&l.lib, &obj, &on, &tk, &s, fk, p, None).map_err(e)?;
+        (b, r, "KpfBiAnswerCloseToken")
+    } else if at % 2 == 1 && at <= 2 * n {
+        let i = ((at + 1) / 2) as usize;
+        let s = script_in(a, &l.lib, "KpfStmtAnswerRow", &mut node, net)?;
+        let (b, r) = tb::bilateral_answer_row(&l.lib, &obj, &tk, at, &on.x.chain_before(i - 1), &on.x.legs[i - 1], &s, fk, p, None).map_err(e)?;
+        (b, r, "KpfStmtAnswerRow")
+    } else {
+        let s = script_in(a, &l.lib, "KpfBiAnswerPriceToken", &mut node, net)?;
+        let token_row = (at + 1) / 2 == n + 1;
+        let free = token_row && at % 2 == 0 && tk.rows.last().is_some_and(|r| on.zero_free(st.kind, r.a, &st.stater_key));
+        if at % 2 == 1 || free {
+            let (b, r) = tkb::token_answer_point(&l.lib, &obj, &on, &tk, &s, None, fk, p, None).map_err(e)?;
+            (b, r, "KpfBiAnswerPriceToken")
+        } else {
+            let nn = node.as_mut().ok_or("a price is answered with the committee's: --price-note FILE (a price note of the leg's market at the statement's time) and --node URL")?;
+            let (cited, commit) = crate::ncmds::cited_of(a.need("price-note")?, nn)?;
+            kpf_protocol::verify::set_chain_view(vec![(cited.witness.block, commit)]);
+            let copy: LibScript = crate::ncmds::copy_at(&l.lib, "KpfPriceCite", &mut node, net, &[])?;
+            let (b, r) = tkb::token_answer_point(&l.lib, &obj, &on, &tk, &s, Some((&copy, &cited)), fk, p, None).map_err(e)?;
+            cited_copy = true;
+            (b, r, "KpfBiAnswerPriceToken")
+        }
+    };
+    let made = if right {
+        println!("answered: the point {at} is RIGHT: the statement stands again");
+        TokenObj::Statement { on, st: st.again(), said, u }
+    } else {
+        println!("answered: the point {at} is WRONG: the token position again (its stater's time written); the disputer's bond back");
+        TokenObj::Position(on)
+    };
+    let sg = sign_bound(a, &mut node, b, &keys, Bound::Before(obj.daa as i64 + obj.s.lapse_age()))?;
+    let mut m = vec![Made::Obj(0, made), Made::Script(1, name)];
+    if cited_copy {
+        m.push(Made::Script(2, "KpfPriceCite"));
+    }
+    sent(a, "statement answer", &sg, net, &mut node, &l.lib, &m).map(|_| ())
+}
+
+/// `statement apply` of a token statement nobody disputed: its payments, and its vault note under the registry's id.
+fn apply_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["statement", "script"])?;
+    let mut node = connect(a)?;
+    let (l, on, st, _, u, q) = stated_at(a, &mut node, net)?;
+    if q.is_some() {
+        return Err("the statement is disputed: it is answered (statement answer) or lapses (statement lapse)".into());
+    }
+    let script = script_in(a, &l.lib, "KpfStmtApply", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let obj = OLive { daa: l.f.known_daa()?, ..tlive(&l, st) };
+    let b = tb::bilateral_apply(&l.lib, &obj, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    let note = on.vault_note(u);
+    let spk = hash_spk(&l.lib, &note.hash());
+    let at = b.tx.outputs.iter().position(|o| o.script_public_key == spk).ok_or("the apply writes no vault note: not a token statement's")?;
+    println!("applied as stated: the position ends; its vault note pays {} units to {} and {} back to {}; the bond of {} KAS back to the stater", u, p2pk_address(&note.to, net), on.tl.amount - u, p2pk_address(&note.owner, net), fmt_kas(st.bond as i128));
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "statement apply", &sg, net, &mut node, &l.lib, &[Made::Obj(at, TokenObj::Note(note)), Made::Script(1, "KpfStmtApply")]).map(|_| ())
+}
+
+/// `vault pay`: anyone pays the vault note `--note` out of its vault `--vault` and its tokens `--tokens`.
+pub fn vault_pay_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["vault", "note", "tokens", "script"])?;
+    let mut node = connect(a)?;
+    let vl = tload(a.need("vault")?, &mut node, net)?;
+    let TokenObj::Vault(v) = vl.obj.clone() else { return Err(format!("--vault is a {}, not a vault", vl.obj.kind())) };
+    let nl = tload(a.need("note")?, &mut node, net)?;
+    let TokenObj::Note(n) = nl.obj.clone() else { return Err(format!("--note is a {}, not a vault note", nl.obj.kind())) };
+    let tokens = tokens_of(a, "tokens", &mut node, net)?;
+    let script = script_in(a, &vl.lib, "KpfBiPayVaultNote", &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (b, states) = tkb::token_pay_vault(&vl.lib, &tlive(&vl, v), &tlive(&nl, n), &tokens, &script, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(e)?;
+    println!("the vault pays its note: {} units to {}, {} back to {}; the vault ends", n.u, p2pk_address(&n.to, net), n.leg.amount - n.u, p2pk_address(&n.owner, net));
+    let sg = b.sign(&keys).map_err(e)?;
+    let made: Vec<Made> = states.into_iter().enumerate().map(|(k, s)| Made::Tokens(if k == 0 { 0 } else { 2 }, s)).chain(std::iter::once(Made::Script(1, "KpfBiPayVaultNote"))).collect();
+    sent(a, "vault pay", &sg, net, &mut node, &vl.lib, &made).map(|_| ())
+}
+
+/// Whether `x` may take a token leg at the command line: a position of both margins, one to five legs, no holding fee.
+pub fn takes_token(x: &Bilateral) -> bool {
+    !x.legs.is_empty() && x.legs.len() <= 5 && !x.has_fee() && !x.flagged()
+}

@@ -653,6 +653,44 @@ no claim's part reaches a note's least: what they keep is under a note's least a
 No price is said for a whole reserve; `KpfResStateShortBilateral` and `KpfResCallCloseBehind`, which said one, are in
 `contracts/legacy/`.
 
+## A position of both margins with a token leg (step T1)
+
+Design: `docs/DESIGN-TOKEN-LIVE.md` (2, 3 and "As built, T1"); the five scripts' page is
+`docs/spec/scripts/KpfBiDepositToken.md`. `KpfBiDepositToken` writes it from a position of 183 bytes with no token leg
+and no holding fee; `KpfBiStateToken` states its end, `KpfBiAnswerCloseToken` and `KpfBiAnswerPriceToken` answer it,
+and `KpfBiPayVaultNote` pays its vault note. The moving part is the 183 bytes, its count one leg more.
+
+**The fixed part** is `blake2b(push8(35) + terms(90) + push(root))`, the mark first, `root` the chain of the legs with
+the token leg last. No script of a position without a token leg opens it: `KpfBiState`'s `form` of any length puts
+byte 90 of what it hashes at a push of 32 bytes, where this has the terms' last push of 8.
+
+**The token leg**, 144 bytes, the last leg:
+
+| Bytes | What |
+|---|---|
+| 0..33 | `push(market)`: `blake2b(push8(18) + push(token id) + push(template hash) + push(extension))` |
+| 33..66 | `push(committee)`: the position's (the tool writes its first leg's) |
+| 66..75 | the scale, 1 to 10^9 |
+| 75..84 | the cap, in the price limit's place: 1 sompi to 10^14 |
+| 84..93 | the amount, in the token's units |
+| 93..102 | the direction: 71 side A's margin, 72 side B's |
+| 102..111 | the haircut h in basis points, in the entry's place: at least the liquidation rate and twice g, below 10,000 |
+| 111..144 | `push(V)`: the vault's id |
+
+**A statement on it** (`KpfBiStateToken`, kinds 3 and 4) is shown the terms, the chain of the other legs and the token
+leg (`form`, 266 bytes) and `u`. Its trace has a row a leg, the token row last: its price the token's (0 to the cap),
+its sums the row before's, both chains the row before's with the token leg appended as it is. `outs` is the end's
+payments (A's due, B's due, the fee's coins), then the vault note's entry of flag 2, then an exit's fee where it closes
+through the side's exit note; the bond is `KpfBiState`'s and a fifth of what the token counts at its cap.
+
+**The vault** (an object under an id of its own, born by the deposit, holding 1 KAS; the tokens owned by its id in an
+output of 1 KAS): `blake2b(push8(12) + push8(37) + push(the registry's id) + push(token id) + push(template hash) +
+push8(prefix length) + push8(suffix length) + push(extension) + push8(amount))`.
+
+**The vault note** (under the registry's id, holding 1 KAS, written by the apply of the end):
+`blake2b(push8(12) + push8(36) + push(blake2b(32 zero bytes + the token leg)) + push(to) + push8(u) + push(owner))`,
+`to` the other side's key, `owner` the token side's, `u` at most the amount.
+
 ## What a script of positions does not open
 
 The scripts of a position are typed for a moving part of 138 bytes. A reserve-backed position is

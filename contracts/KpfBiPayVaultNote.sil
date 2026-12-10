@@ -1,0 +1,171 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiPayVaultNote pays a vault note of the live forms. A vault note is an
+// object under the registry's id that the end of a position with a token leg
+// writes (KpfBiStateToken's last payments). Its state is
+//   blake2b(push8(12) + push8(36) + push(blake2b(32 zero bytes + the token
+//   leg)) + push(to) + push8(u) + push(owner))
+// The vault's tokens go out: u of them to `to`, the other side's key, and the
+// rest to `owner`, the token side's key, each owned by its key. One output
+// where either is nothing. Nothing goes on under the vault's id: the vault
+// ends, and the vault note is spent.
+//
+// Entries:
+//   pay(who, ageb, slotLen, rid, token, tpl, pre, suf, ext, leg, to, u, owner,
+//       ti, po, qo)
+//       Anyone pays it, and no key signs. The first place of `who` is the
+//       vault the leg names and the second the vault note, an input under
+//       the id the vault says. `ti` is the vault's tokens' input, `po` the
+//       output of the units to `to` and `qo` the output of the rest.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a vault of the live forms and a vault note. The vault's state is
+// KpfBiDepositToken's, and the token's layouts are in
+// docs/spec/scripts/KpfBackedDepositToken.md.
+// Design: docs/DESIGN-TOKEN-LIVE.md, 2.4.
+// Rationale: docs/spec/scripts/KpfBiDepositToken.md.
+contract KpfBiPayVaultNote(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    int constant NOTE_TAG = 12;
+    // The tag of a vault note and of a vault's state on the live forms.
+    int constant VNOTE_TAG = 36;
+    int constant VAULT_TAG = 37;
+    // The directions of a token leg: side A's margin, side B's.
+    int constant DIR_A = 71;
+    int constant DIR_B = 72;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[32] rid, byte[32] token, byte[32] tpl, int pre, int suf, byte[32] ext, byte[144] leg, byte[32] to, int u, byte[32] owner, int ti, int po, int qo) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // Two objects. The first place of `who` names the vault and the second
+        // names the vault note. The third place repeats the second.
+        int j = int(byte[8](who.slice(0, 8)));
+        int n = int(byte[8](who.slice(8, 16)));
+        require(who.slice(16, 24) == who.slice(8, 16));
+        require(n != j);
+        byte[] rs = slotOf(j, slotLen);
+        byte[] ns = slotOf(n, slotLen);
+        byte[] lg = byte[](leg);
+        byte[] z32 = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
+        int amount = int(byte[8](lg.slice(85, 93)));
+
+        // The vault. Its state is the one its object carries. The leg is a
+        // token leg, and it names the vault's id.
+        byte[32] vid = OpInputCovenantId(j);
+        require(blake2b(i9(NOTE_TAG) + i9(VAULT_TAG) + p33(rid) + p33(token) + p33(tpl) + i9(pre) + i9(suf) + p33(ext) + i9(amount)) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+        require(lg.slice(112, 144) == byte[](vid));
+        int dir = int(byte[8](lg.slice(94, 102)));
+        require(dir == DIR_A || dir == DIR_B);
+
+        // The vault note. It is an object under the id the vault says, and its
+        // state is of this leg, the two keys and u, at most the amount.
+        require(OpInputCovenantId(n) == rid);
+        require(u >= 0);
+        require(u <= amount);
+        require(blake2b(i9(NOTE_TAG) + i9(VNOTE_TAG) + p33(blake2b(z32 + lg)) + p33(to) + i9(u) + p33(owner)) == byte[32](ns.slice(STATE_AT, STATE_AT + 32)));
+
+        // The end. The vault and the vault note are the one input of their ids,
+        // and no output has either id.
+        require(OpCovInputCount(vid) == 1);
+        require(OpCovOutputCount(vid) == 0);
+        require(OpCovInputCount(rid) == 1);
+        require(OpCovOutputCount(rid) == 0);
+
+        // The token's program. Input `ti` is of the token, and its redeem
+        // script ends its signature script. The program is held to the
+        // template's hash.
+        require(OpInputCovenantId(ti) == token);
+        require(pre >= 0);
+        require(pre <= 64);
+        require(suf >= 0);
+        require(suf <= 20000);
+        int size = pre + 112 + suf;
+        int tl = OpTxInputScriptSigLen(ti);
+        require(tl >= size);
+        byte[] trs = OpTxInputScriptSigSubstr(ti, tl - size, tl);
+        require(tx.inputs[ti].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs)));
+        require(blake3(byte[](pre as byte[8]) + trs.slice(0, pre) + byte[](suf as byte[8]) + trs.slice(pre + 112, size)) == tpl);
+
+        // The vault's tokens. Input `ti` is owned by the vault's id (scheme 4),
+        // with borrowing off, and it holds the vault's amount.
+        byte[] tin = trs.slice(pre, pre + 112);
+        require(byte[32](tin.slice(10, 42)) == vid);
+        require(tin.slice(42, 46) == byte[](0x01040100));
+        require(byte[32](tin.slice(80, 112)) == ext);
+        require(int(byte[8](tin.slice(1, 9))) == amount);
+
+        // The payments. Output `po` is the token's, holding u owned by `to`
+        // (scheme 0), with borrowing off, where u is something. Output `qo` is
+        // the token's, holding the rest owned by `owner`, where the rest is
+        // something. They are two outputs where both are.
+        if (u > 0) {
+            require(OpOutputCovenantId(po) == token);
+            require(tx.outputs[po].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[](u as byte[8]) + byte[](0x20) + byte[](to) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
+        }
+        if (u < amount) {
+            require(qo != po || u == 0);
+            require(OpOutputCovenantId(qo) == token);
+            require(tx.outputs[qo].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(trs.slice(0, pre) + byte[](0x08) + byte[]((amount - u) as byte[8]) + byte[](0x20) + byte[](owner) + byte[](0x01000100) + byte[](0x20) + z32 + byte[](0x20) + byte[](ext) + trs.slice(pre + 112, size))));
+        }
+
+        // The copy. It goes on and gains the fee.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

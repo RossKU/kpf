@@ -571,7 +571,9 @@ fn hand_fails(w: &W, name: &str, entry: &str, vals: Vec<ArtifactValue>, k: usize
 
 /// The scripts that take a moving part of any length (`byte[] moving`), and the lengths their bodies hold it to (the
 /// paper's 1.3). A script that comes to take one is listed here before this test passes.
-const LISTED: [(&str, &[usize]); 4] = [("KpfStmtState", &[138, 171]), ("KpfStmtAnswerPrice", &[138, 171, 180]), ("KpfStmtAnswerWithdraw", &[138]), ("KpfStmtAnswerClose", &[138])];
+// (The price answer of a token position takes a moving part of 183 or 249 bytes: docs/DESIGN-TOKEN-LIVE.md, "As built,
+// T1", 7. Of the four forms here, 183.)
+const LISTED: [(&str, &[usize]); 5] = [("KpfStmtState", &[138, 171]), ("KpfStmtAnswerPrice", &[138, 171, 180]), ("KpfStmtAnswerWithdraw", &[138]), ("KpfStmtAnswerClose", &[138]), ("KpfBiAnswerPriceToken", &[183])];
 
 /// Every script of the library and the five (S6; review T28-1), and of a library written before 8 December 2026: no parameter of any entry is of 183 bytes but the
 /// five's moving parts. Every parameter that holds a moving part (of 138, 171, 180 or 183 bytes by its type, or
@@ -605,7 +607,7 @@ fn two_forms_apart() {
                 if len == Some(183) {
                     // (A merge shows two positions: `moving1` and `moving2`: docs/DESIGN-STEP2-LEGS.md 3.2; the sort's out
                     // two, `mp` and `mq`: docs/DESIGN-SORT-LIVE.md, "As built, S1".)
-                    assert!(BILATERAL.contains(&name) && (p.name == "moving" || (["KpfBiMerge", "KpfBiMergeHoldingFee"].contains(&name) && ["moving1", "moving2"].contains(&p.name.as_str())) || (name == "KpfBiOut" && ["mp", "mq"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
+                    assert!((BILATERAL.contains(&name) || kpf_protocol::token_artifacts::TOKEN.contains(&name)) && (p.name == "moving" || (["KpfBiMerge", "KpfBiMergeHoldingFee"].contains(&name) && ["moving1", "moving2"].contains(&p.name.as_str())) || (name == "KpfBiOut" && ["mp", "mq"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
                     taken.insert(format!("{name}.{entry}"));
                 }
                 // The lengths of the four forms the parameter takes.
@@ -650,8 +652,9 @@ fn two_forms_apart() {
     }
     // (Step 2's five take a bilateral position by type as well: docs/DESIGN-BILATERAL-STEP2.md 2.2 and 3.)
     // (Several legs' two as well: docs/DESIGN-STEP2-LEGS.md 3.2 and 3.3; and the offered side's taking:
-    // docs/DESIGN-STEP3-OFFERED.md 2.3; and the price's twin of a holding fee: docs/DESIGN-SWITCHES.md, B.9.)
-    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net", "KpfOfferTakeBilateral.take", "KpfBiAnswerPriceHoldingFee.answer", "KpfBiMergeHoldingFee.merge", "KpfBiNetHoldingFee.net", "KpfBiOut.out"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
+    // docs/DESIGN-STEP3-OFFERED.md 2.3; and the price's twin of a holding fee: docs/DESIGN-SWITCHES.md, B.9; and three of
+    // token collateral: docs/DESIGN-TOKEN-LIVE.md, "As built, T1".)
+    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net", "KpfOfferTakeBilateral.take", "KpfBiAnswerPriceHoldingFee.answer", "KpfBiMergeHoldingFee.merge", "KpfBiNetHoldingFee.net", "KpfBiOut.out", "KpfBiDepositToken.deposit", "KpfBiStateToken.state", "KpfBiAnswerCloseToken.answer"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
     assert_eq!(listed, LISTED.iter().map(|(n, _)| *n).collect::<BTreeSet<_>>(), "a script of LISTED takes no moving part of any length any more");
     println!("{checked} parameters that hold a moving part refused every other form at their checks and took their own past them; {runs} parameters of the library refused 183 bytes");
     assert!(runs >= 30, "only {runs} parameters were shown 183 bytes");
@@ -1510,8 +1513,8 @@ fn bilateral_library() {
     // holding fee to 92: docs/DESIGN-SWITCHES.md, B.9; `fee_library_of_92` holds them.)
     // (Without the 171 family since 8 December 2026: 59, 124 before. docs/DESIGN-RESERVE-SOUND.md, "As built, the live
     // library without the 171 family". 55 since one book a market (60 before it): docs/DESIGN-ONE-BOOK.md. 56 since build
-    // LEGS, the apply of a mark of several legs: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
-    assert_eq!(bilateral_lib_names().len(), 57);
+    // LEGS, the apply of a mark of several legs: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS". 57 with the sort's out, S1; 62 with token collateral, T1.)
+    assert_eq!(bilateral_lib_names().len(), 62);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 59"), w.lib);
     assert!(kpf_protocol::thin_build::lib_check(&w.genesis).is_err(), "the default build's check refuses a library with the five");
     // (2,000 KAS: with the feature `legacy` the default library writes the thin family's twenty-six too. Review IR10-8.)

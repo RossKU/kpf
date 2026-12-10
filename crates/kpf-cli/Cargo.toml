@@ -314,3 +314,7 @@ path = "tests/merge_default_cli.rs"
 [[test]]
 name = "auditIR22_cli"
 path = "tests/auditIR22_cli.rs"
+
+[[test]]
+name = "token_cli"
+path = "tests/token_cli.rs"

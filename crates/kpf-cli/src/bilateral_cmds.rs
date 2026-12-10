@@ -57,15 +57,16 @@ of both forms read the form from the file; these are the bilateral form's flags
     unless --force. Without a node it pays as before. The library's and the registry's genesis pay the mass a block
     counts at --fee-rate (the relay floor of 100 where it is not said).
   library create   --form bilateral [--anchors N] [--carrier KAS] [--no-copies] | --lib GENESIS-tx.json   the
-                   library of the live kinds: the ten shared scripts they use, the eighteen of both margins in the
-                   position and the twenty-eight of a side behind its own reserve (56, nothing of the 171-byte family; a
-                   second copy of each script a match of a side behind runs, the match and the take (one book a
-                   market: docs/DESIGN-ONE-BOOK.md); 6 KAS a copy
-                   unless --carrier), and a bilateral registry of it, anchors of tag 28 (with --lib: a registry of
-                   that library alone). It has no fee pool: the oracle fee of each operation stays in the copy it used.
-                   Then three `library copy` transactions, three more copies each of KpfBiStateBehind,
-                   KpfBiStateLegsBehind and KpfOfferPlaceBilateral (four of each stand at once); --no-copies leaves
-                   them to your hand and prints them
+                   library of the live kinds: the ten shared scripts they use, the nineteen of both margins in the
+                   position (the sort's out among them), the twenty-eight of a side behind its own reserve and the
+                   five of token collateral (62, nothing of the 171-byte family; a second copy of each script a match
+                   of a side behind runs, the match and the take (one book a market: docs/DESIGN-ONE-BOOK.md); 7 KAS a
+                   copy unless --carrier), and a bilateral registry of it, anchors of tag 28 (with --lib: a registry
+                   of that library alone). It has no fee pool: the oracle fee of each operation stays in the copy it
+                   used. Then seven `library copy` transactions, three more copies each of KpfBiStateBehind,
+                   KpfBiStateLegsBehind, KpfOfferPlaceBilateral, KpfStmtApply, KpfBiApplyWithdrawBehind,
+                   KpfBiApplyWithdrawLegsBehind and KpfBiOut (four of each stand at once); --no-copies leaves them to
+                   your hand and prints them
   library copy     --lib GENESIS-tx.json --copy NAME [--count K] [--scripts DIR]   anyone: K more copies (1 to 8) of
                    the library's script NAME, each holding what the copy it is made from holds, put away for good
                    (KpfLibCopy; the two that collect the oracle fees are not copied). A match of a side behind spends a
@@ -558,7 +559,7 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 57 scripts (56 before the sort's out, 55 before build LEGS; one book a market, docs/DESIGN-ONE-BOOK.md; of a library written before it, 60 or 59; of one written before 8 December 2026, the 124 with the
+/// 62 scripts (57 before token collateral, 56 before the sort's out, 55 before build LEGS; one book a market, docs/DESIGN-ONE-BOOK.md; of a library written before it, 60 or 59; of one written before 8 December 2026, the 124 with the
 /// 171-byte family's fifty-seven, or the 89, 92, 93, 94, 113, 119, 121 or 122 of one written before the twins of a holding fee
 /// or the scripts of a reserve on either side) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
@@ -860,7 +861,7 @@ pub(crate) fn sent_files(a: &Args, title: &str, sg: &OSigned, net: Network, node
     r.map(|_| paths)
 }
 
-/// `library create --form bilateral`: a library of the live forms' 57 scripts, then a registry of `--anchors` under it,
+/// `library create --form bilateral`: a library of the live forms' 62 scripts, then a registry of `--anchors` under it,
 /// paid by the genesis' change. With `--lib GENESIS-tx.json`: a registry of that library alone.
 pub fn lib_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["anchors", "carrier", "lib", "lib-unchecked", "no-copies"])?;
@@ -882,7 +883,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         let made: Vec<Made2> = tb::bilateral_lib_scripts(&g.tx, 0).iter().map(|s| Made2::Script(s.op.index as usize, s.s)).collect();
         let gs = g.sign(&keys).map_err(e)?;
         sent(a, "library create --form bilateral: a library with bilateral positions", &gs, net, &mut node, &lib, &made)?;
-        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind and KpfResTakeLeg (review IR10-1; `library copy` writes more): the twenty-eight of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark and the companion of a mark with both sides behind; docs/DESIGN-LAYOUT-W3.md, the apply of a mark of several legs), the ten shared scripts they use (nothing of the 171-byte family: docs/DESIGN-RESERVE-SOUND.md, \"As built, the live library without the 171 family\"), the fourteen (KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, one book a market: docs/DESIGN-ONE-BOOK.md; KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), and the sort's out (KpfBiOut, docs/DESIGN-SORT-LIVE.md); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
+        println!("library {} ({} scripts, a second copy of KpfOrderMatchBehind and KpfResTakeLeg (review IR10-1; `library copy` writes more): the twenty-eight of a reserve on either side (docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9, \"The holding fee\", \"A hand-over and an offered side\" and \"The call, written again\"; docs/DESIGN-RESERVE-SOUND.md, rebuild D; docs/DESIGN-MARK-LIVE.md, the two of a mark and the companion of a mark with both sides behind; docs/DESIGN-LAYOUT-W3.md, the apply of a mark of several legs), the ten shared scripts they use (nothing of the 171-byte family: docs/DESIGN-RESERVE-SOUND.md, \"As built, the live library without the 171 family\"), the fourteen (KpfOrderPlace, KpfOrderMatch and KpfOrderCancel, one book a market: docs/DESIGN-ONE-BOOK.md; KpfBiDeposit, KpfBiCloseBoth, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice, KpfBiHandOver, KpfBiMerge, KpfBiNet, KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), the sort's out (KpfBiOut, docs/DESIGN-SORT-LIVE.md), and the five of token collateral on the form of both margins (KpfBiDepositToken, KpfBiStateToken, KpfBiAnswerCloseToken, KpfBiAnswerPriceToken, KpfBiPayVaultNote: docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"); {} KAS a copy)", to_hex(&lib), tb::bilateral_lib_names().len(), fmt_kas(value as i128));
         // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more. The
         // three `library copy` transactions are run here after the registry, unless --no-copies.)
         if a.has("no-copies") {

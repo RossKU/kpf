@@ -132,13 +132,13 @@ fn the_help_names_every_command_dispatched_and_only_flags_the_parser_takes() {
     // (One help in two parts, one list: every command of the list is named by one part or the other, and each part's
     // entries are run as the form of that part.)
     let skip = ["help", "shell", "legacy"];
-    let named: BTreeSet<String> = [kpf_cli::HELP, kpf_cli::bilateral_cmds::HELP].iter().flat_map(|h| entries(h, false)).flat_map(|e| e.commands).filter(|c| !skip.contains(&c.as_str())).collect();
+    let named: BTreeSet<String> = [kpf_cli::HELP, kpf_cli::bilateral_cmds::HELP, kpf_cli::token_cmds::HELP].iter().flat_map(|h| entries(h, false)).flat_map(|e| e.commands).filter(|c| !skip.contains(&c.as_str())).collect();
     let listed: BTreeSet<String> = kpf_cli::COMMANDS.iter().map(|c| c.to_string()).filter(|c| !skip.contains(&c.as_str())).collect();
     let mut wrong: Vec<String> = named.difference(&listed).map(|c| format!("the help names `{c}`, which is not dispatched")).collect();
     wrong.extend(listed.difference(&named).map(|c| format!("`{c}` is dispatched and not in the help")));
     // (Both parts are run as the live kinds: the 171-byte family's form, which the main part was run as before 7 December
     // 2026, is refused, `the_171_family_is_refused_in_one_line`.)
-    for (help, form) in [(kpf_cli::HELP, Form::Bilateral), (kpf_cli::bilateral_cmds::HELP, Form::Bilateral)] {
+    for (help, form) in [(kpf_cli::HELP, Form::Bilateral), (kpf_cli::bilateral_cmds::HELP, Form::Bilateral), (kpf_cli::token_cmds::HELP, Form::Bilateral)] {
         let mine: Vec<&str> = entries(help, false).into_iter().flat_map(|e| e.commands).map(|c| &*Box::leak(c.into_boxed_str())).collect();
         wrong.extend(hold(help, &mine, Some(form), &[], false, &skip));
     }

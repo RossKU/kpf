@@ -174,8 +174,8 @@ pub fn base(name: &str) -> Option<&'static SilAbiArtifact> {
     let b = bases().get(name);
     // (The scripts of bilateral positions are found here too: `bilateral_artifacts`.)
     let b = b.or_else(|| crate::bilateral_artifacts::base(name));
-    // (And those of a reserve on either side: `either_artifacts`.)
-    b.or_else(|| crate::either_artifacts::base(name))
+    // (And those of a reserve on either side: `either_artifacts`; and of token collateral: `token_artifacts`.)
+    b.or_else(|| crate::either_artifacts::base(name)).or_else(|| crate::token_artifacts::base(name))
 }
 
 fn code(a: &SilAbiArtifact) -> Vec<u8> {

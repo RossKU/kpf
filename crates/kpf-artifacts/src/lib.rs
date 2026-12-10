@@ -287,7 +287,54 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(thin);
     files.extend(generate_bilateral(&r, &cite));
     files.extend(generate_either(&r, &cite));
+    files.extend(generate_token(&r, &cite));
     files.extend(generate_backed(&r, &cite, &pool));
+    files
+}
+
+/// The five scripts of token collateral on the form of both margins in the position, step T1
+/// (docs/DESIGN-TOKEN-LIVE.md, 3 and "As built, T1"): the deposit, the end's statement and its two answers, and the
+/// vault note's payment, pinned under `contracts/artifacts/token/` with a manifest and `SHA256SUMS` of their own, so
+/// that no built script's pinned bytes move. Each is compiled as a library holds it (version 1);
+/// `KpfBiAnswerPriceToken` with the address of the default library's `KpfPriceCite`, as `KpfBiAnswerPrice` is.
+pub const TOKEN: [&str; 5] = ["KpfBiDepositToken", "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote"];
+
+fn generate_token(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
+    let srcs: Vec<String> = TOKEN.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
+    let cite = kpf_protocol::tx::p2sh_spk(cite);
+    let cite_spk = [ArtifactValue::Bytes([&cite.version().to_le_bytes()[..], cite.script()].concat()), ArtifactValue::Int(1)];
+    let arts: Vec<SilAbiArtifact> = TOKEN.iter().zip(&srcs).map(|(n, s)| compile(n, s, if *n == "KpfBiAnswerPriceToken" { &cite_spk } else { &[ArtifactValue::Int(1)] })).collect();
+    let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
+    let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
+    let mut contracts = serde_json::Map::new();
+    for (i, n) in TOKEN.iter().enumerate() {
+        contracts.insert(
+            n.to_string(),
+            json!({
+                "source": format!("contracts/{}", source_path(n)), "source_sha256": sha256_hex(srcs[i].as_bytes()),
+                "artifact": format!("{n}.json"), "artifact_sha256": sha256_hex(jsons[i].as_bytes()),
+                "script_len": code_len(&arts[i]),
+            }),
+        );
+    }
+    let manifest = json!({
+        "format": "kpf-artifacts/token-1",
+        "compiler": format!("silverscript-lang (vendor/kob @ {KOB_COMMIT}, SilverScript v1.0.0), CompileOptions::default(); {}", arts[0].compiler_version),
+        "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write",
+        "contracts": contracts,
+    });
+    let manifest_text = format!("{}\n", serde_json::to_string_pretty(&manifest).expect("manifest"));
+    let mut sums = String::new();
+    for (i, n) in TOKEN.iter().enumerate() {
+        sums.push_str(&format!("{}  {}\n", sha256_hex(srcs[i].as_bytes()), source_path(n)));
+    }
+    for (i, n) in TOKEN.iter().enumerate() {
+        sums.push_str(&format!("{}  artifacts/token/{n}.json\n", sha256_hex(jsons[i].as_bytes())));
+    }
+    sums.push_str(&format!("{}  artifacts/token/manifest.json\n", sha256_hex(manifest_text.as_bytes())));
+    let mut files: Vec<(String, String)> = TOKEN.iter().zip(jsons).map(|(n, j)| (format!("artifacts/token/{n}.json"), j)).collect();
+    files.push(("artifacts/token/manifest.json".into(), manifest_text));
+    files.push(("artifacts/token/SHA256SUMS".into(), sums));
     files
 }
 

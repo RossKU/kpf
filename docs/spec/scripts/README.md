@@ -17,6 +17,9 @@ its twin, the addition); `KpfBiMergeBehind.md` (the merges and the nets); `KpfRe
 payers); `KpfResWithdrawBilateral.md`; `KpfBiHandOverBehind.md` (and the taking of an offered side);
 `KpfResCallPayBilateral.md` (the call by a fact, the pay, the sweep and the reserve brought back).
 
+**Token collateral on the form of both margins** (step T1, `docs/DESIGN-TOKEN-LIVE.md`, "As built, T1"): one page for
+the five, `KpfBiDepositToken.md` (the deposit, the end's statement and its two answers, the vault note's payment).
+
 **The 171-byte family** (side A always in the position, side B always behind a reserve: `KpfBacked*` but
 `KpfBackedDeposit`, `KpfRes*` but those of a switch a side (`KpfRes*Bilateral`, `KpfResTakeLeg`), `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,
 `KpfOfferCancel`) moved to `contracts/legacy/backed/` on 7 December 2026 by the founder's decision, ahead of porting

@@ -30,6 +30,8 @@
 //!   slot's length, the copy's fee, Q under another id, Q' before R, the pieces at a k above 1) and
 //!   `ir21_random_far_and_extreme` (entries within half the price, margins to 30 %, asks to 10 %, sizes to 4 x 10^9, top-ups:
 //!   the least payment the most a stayer loses at 41 prices; the engine as the model).
+//! - The merge of token collateral (step T1) with the sort: `a_token_position_is_never_sorted_merged_or_netted` (a token
+//!   position at P or at Q of an out, or in a merge or a net by nobody, refused at the script where its plain twin is taken).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -1198,12 +1200,14 @@ fn out_sizes_stacks_and_genesis() {
     for (name, d) in w.most.borrow().iter() {
         assert!(*d < 230, "{name}: the stack held {d} items (the project's budget is 230 of the engine's 244)");
     }
-    // The genesis of the live library: 57 names, one output more than before the out; the least copy stays 6 KAS.
+    // The genesis of the live library: 57 names with the out, one output more than before it, and 62 since token
+    // collateral (docs/DESIGN-TOKEN-LIVE.md, "As built, T1"); the least copy stayed 6 KAS with the out and is 7 with the
+    // five (6.40).
     let names = bilateral_lib_names();
-    assert_eq!(names.len(), 57);
+    assert_eq!(names.len(), 62);
     assert_eq!(names.iter().filter(|n| **n == "KpfBiOut").count(), 1);
     let least = tb::bilateral_lib_copy_least(1);
-    assert_eq!(least, 6 * KAS as u64, "the least copy");
+    assert_eq!(least, 7 * KAS as u64, "the least copy");
     let funds = vec![KeyUtxo { amount: 2_000 * KAS as u64, ..fund_at(xk(&w.f), 4_000, LANDED) }];
     for value in [11 * KAS as u64, least] {
         let (g, _) = bilateral_lib_genesis(1, value, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("genesis");
@@ -1213,12 +1217,12 @@ fn out_sizes_stacks_and_genesis() {
         assert_eq!(outs, GENESIS_OUTPUTS);
         assert!(gs.mass.storage < 500_000, "the genesis fits a block");
     }
-    // A library written before the out (the 56 of 9 December 2026) is still read; one with the out is read too; one
-    // with the out and without another of the 57 is refused.
-    let before: Vec<&'static str> = names.iter().copied().filter(|n| *n != "KpfBiOut").collect();
+    // A library written before the out (the 56 of 9 December 2026, before token collateral too) is still read; one with
+    // the out is read too; one with the out and without another of the 62 is refused.
+    let before: Vec<&'static str> = names.iter().copied().filter(|n| *n != "KpfBiOut" && !kpf_protocol::token_artifacts::TOKEN.contains(n)).collect();
     let (g, _) = tb::bilateral_lib_genesis_of(&before, 1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&w.f), rate: MIN_FEE_RATE }).expect("a genesis of 56");
     assert!(tb::bilateral_lib_check(&g.sign(&w.keys).expect("signed").tx).is_ok(), "a library of 56 written before the out");
-    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "a library of 57");
+    assert!(tb::bilateral_lib_check(&w.genesis).is_ok(), "a library of 62");
     assert!(tb::lib_has_out(&w.scripts));
     assert!(!tb::lib_has_out(&bilateral_lib_scripts(&g.tx, 0)));
     // (The list of a library written before 8 December 2026 holds no out.)
@@ -1228,8 +1232,83 @@ fn out_sizes_stacks_and_genesis() {
 /// `KpfBiOut`'s compiled bytes and its deepest stack over `out_sizes_stacks_and_genesis`'s paths, as measured.
 const OUT_BYTES: usize = 3_165;
 const OUT_STACK: usize = 183;
-/// The outputs a genesis of the live library writes under its id with one copy of each script: the 57, a second copy of
+/// The outputs a genesis of the live library writes under its id with one copy of each script: the 62, a second copy of
 /// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of the dispute and of
 /// `KpfBiState`.
-const GENESIS_OUTPUTS: usize = 57 + 1 + 2 + 6;
+const GENESIS_OUTPUTS: usize = 62 + 1 + 2 + 6;
 
+
+// ============================================================================ a token position (step T1)
+
+/// The transaction `b` with the object of the state `h` (holding `value`) in place of the position at input `i`, as
+/// it stands under the registry's id. What every argument shows is kept.
+fn with_object_at(w: &W, b: &OBuilt, i: usize, h: &[u8; 32], value: u64) -> OBuilt {
+    let mut c = b.clone();
+    c.entries[i].script_public_key = hash_spk(&w.lib, h);
+    c.entries[i].amount = value;
+    match &mut c.plans[i] {
+        OPlan::Contract { redeem, .. } => *redeem = kpf_protocol::thin_artifacts::kit().object(&w.lib, h),
+        _ => panic!("input {i} is not an object"),
+    }
+    c
+}
+/// The same with the token position `t`.
+fn with_token_at(w: &W, b: &OBuilt, i: usize, t: &kpf_protocol::token::TokenPosition, value: u64) -> OBuilt {
+    with_object_at(w, b, i, &t.hash(), value)
+}
+
+/// A token position (docs/DESIGN-TOKEN-LIVE.md, "As built, T1": the fixed part marked, the token leg the last of the
+/// root's chain, the count one more) is no position the out re-pairs, at P or at Q, and none a stranger's merge or net
+/// takes by nobody's signature, which the participant's loop now sends by default: the out, the merge and the net of
+/// its plain twin (the same terms, futures legs, moving part and coins, no token leg) are taken, and each of them with
+/// the token position's object at that input (shown the twin's moving part, or its own) is refused at the script. The
+/// loop reads no token object at all (`crates/kpf-cli/tests/token_cli.rs`); this is the chain's own guard.
+#[test]
+fn a_token_position_is_never_sorted_merged_or_netted() {
+    use kpf_protocol::token::{TokenLeg, TokenPosition, VAULT_VALUE};
+    let w = world();
+    let none = OutSigns::default();
+    let leg = |x: &Bilateral, side: i64| TokenLeg { market: [0x71; 32], committee: x.legs[0].committee, scale: 1, cap: 50_000_000, amount: 100, side, h: 3_000, vault: [0x76; 32] };
+    let token = |x: &Bilateral, key: &[u8; 32]| TokenPosition::of(x.clone(), leg(x, if x.a_key == *key { SIDE_A } else { SIDE_B })).expect("a token position");
+    let (p, q) = pq(&w, &example());
+    let (lp, lq) = (w.at(&p, 1_900), w.at(&q, 1_901));
+    let (b, _) = w.out(&lp, &lq, none, 1_902).expect("an out");
+    ok(&w, "the out of the plain twins", &b);
+    // (The twin holding the token position's coins, 1 KAS more for its vault note, is taken: what is refused below is the
+    // token position's state.)
+    ok(&w, "the out, P holding 1 KAS more", &with_object_at(&w, &b, 0, &p.hash(), p.pot() as u64 + VAULT_VALUE as u64));
+    ok(&w, "the out, Q holding 1 KAS more", &with_object_at(&w, &b, 1, &q.hash(), q.pot() as u64 + VAULT_VALUE as u64));
+    // At P: X's tokens in P. At Q: Y's tokens in Q, and K's.
+    let tp = token(&p, &xk(&w.x));
+    assert_eq!((tp.count(), tp.x.count), (p.count + 1, p.count));
+    refused_at(&w, "the out with a token position at P", &with_token_at(&w, &b, 0, &tp, p.pot() as u64 + VAULT_VALUE as u64), 2);
+    refused_at(&w, "the out with a token position at P, shown its own moving part", &with_arg(&with_token_at(&w, &b, 0, &tp, p.pot() as u64 + VAULT_VALUE as u64), 2, 4, bv(&tp.moving())), 2);
+    for key in [xk(&w.y), xk(&w.k)] {
+        let tq = token(&q, &key);
+        refused_at(&w, "the out with a token position at Q", &with_token_at(&w, &b, 1, &tq, q.pot() as u64 + VAULT_VALUE as u64), 2);
+        refused_at(&w, "the out with a token position at Q, shown its own moving part", &with_arg(&with_token_at(&w, &b, 1, &tq, q.pot() as u64 + VAULT_VALUE as u64), 2, 6, bv(&tq.moving())), 2);
+    }
+    // The model and the loop take positions of both margins alone: a token position is never among `outs_of`'s.
+
+    // A merge by nobody of two positions of K and X, one of them a token position.
+    let p2 = w.matched(&w.m1, &xk(&w.k), &xk(&w.x), 3 * SC, P10, true);
+    let (l1, l2) = (w.at(&p, 1_910), w.at(&p2, 1_911));
+    let s = shown;
+    let merged = Bilateral::merge(&s(&l1), &s(&l2), LANDED as i64 + 200, By::Nobody).expect("a merge by nobody");
+    let merge = tb::bilateral_merge_as(&w.lib, &l1, &l2, &w.script("KpfBiMerge"), &merged, l1.value + l2.value, 3, By::Nobody, w.payer(&xk(&w.f), &[fund_at(xk(&w.f), 1_912, LANDED + 200)])).expect("built");
+    ok(&w, "the merge of the plain twins", &merge);
+    // (The merge and the net write what their input holds: the token position is shown holding its twin's coins, so that
+    // its state is the one thing that differs.)
+    for (i, x) in [(0usize, &p), (1, &p2)] {
+        let t = token(x, &xk(&w.k));
+        refused_at(&w, "a merge by nobody with a token position", &with_token_at(&w, &merge, i, &t, x.pot() as u64), 2);
+    }
+
+    // A net by nobody of the merged position's two legs (one market, one direction: combined), and of its token twin.
+    let lm = w.live(&merged, merged.pot(), LANDED, 1_920);
+    let net = merged.net(lm.value as i64, 0, 1, P10, LANDED as i64, LANDED as i64 + 200, By::Nobody).expect("a net by nobody");
+    let nb = tb::bilateral_net_as(&w.lib, &lm, &w.script("KpfBiNet"), 0, 1, P10, &net, 2, By::Nobody, w.payer(&xk(&w.f), &[fund_at(xk(&w.f), 1_921, LANDED + 200)])).expect("built");
+    ok(&w, "the net of the plain twin", &nb);
+    let tm = token(&merged, &xk(&w.x));
+    refused_at(&w, "a net by nobody of a token position", &with_token_at(&w, &nb, 0, &tm, merged.pot() as u64), 1);
+}

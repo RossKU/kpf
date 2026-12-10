@@ -239,7 +239,7 @@ impl H {
     fn lib(&mut self, funder: &str, anchors: usize) -> Lib {
         let n = anchors.to_string();
         let (dir, out) = self.build(funder, &["library", "create", "--form", "bilateral", "--anchors", &n]);
-        assert!(out.contains("57 scripts") && out.contains("KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), and the sort's out (KpfBiOut, docs/DESIGN-SORT-LIVE.md); 6 KAS a copy"), "{out}");
+        assert!(out.contains("62 scripts") && out.contains("KpfOfferPlaceBilateral, KpfOfferTakeBilateral) and four twins of a holding fee (KpfBiAnswerRowHoldingFee, KpfBiAnswerPriceHoldingFee, KpfBiMergeHoldingFee, KpfBiNetHoldingFee), the sort's out (KpfBiOut, docs/DESIGN-SORT-LIVE.md), and the five of token collateral") && out.contains("KpfBiPayVaultNote: docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\"); 7 KAS a copy"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);

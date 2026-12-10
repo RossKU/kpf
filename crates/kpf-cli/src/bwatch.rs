@@ -776,6 +776,17 @@ fn folder(w: &Watch) -> (Vec<Entry>, Vec<String>) {
     (out, unread)
 }
 
+/// The files of the folder of a token position or of an end stated on one (step T1, docs/DESIGN-TOKEN-LIVE.md, "As built,
+/// T1"): the loop reads none of them (`folder` takes objects of both margins in the position alone), so none is merged,
+/// netted, sorted, exited, liquidated, disputed or answered by it.
+fn token_files(w: &Watch) -> Vec<String> {
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
+    let mut paths: Vec<String> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).map(|p| p.display().to_string()).collect();
+    paths.sort();
+    paths.retain(|p| read_json(p).ok().is_some_and(|v| v.get("token").is_some() && v.get("kind").and_then(Value::as_str).is_some_and(|k| ["token position", "token statement", "disputed token statement"].contains(&k))));
+    paths
+}
+
 /// Which market a `--feed-log` that names none serves (review T35-4, T36-6 a, T37-12): the folder's one market at the
 /// first round where it holds one, kept in the loop's state (`served`) and never given to another; a market of the
 /// folder it does not serve is said. Before a market is fixed, a folder of several is said, and none is judged.
@@ -2106,6 +2117,9 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 alarms.push(format!("the market {} has no log (--feed-log MARKET=FILE): the legs of it are not judged, and a lie on them stands unless disputed by hand", &to_hex(m)[..16]));
             }
         }
+    }
+    for t in token_files(w) {
+        alarms.push(format!("{t}: a token object, which the loop does not watch (step T1): no job of it merges, nets, sorts, exits, liquidates, disputes or answers it. A statement on a token position is disputed and answered by hand before its last time (`statement dispute --statement FILE --point N`, `statement answer`): docs/DESIGN-TOKEN-LIVE.md, \"As built, T1\""));
     }
     for u in &unread {
         alarms.push(format!("a file of the folder is not read: {u}. A position the loop cannot read is not disputed blind (3.1): rebuild it from your folder, or (a broken position: a lie applied undisputed) move to a new key, place nothing more from that key, and end it by `position close --both` (T29-9, T32-7)"));
