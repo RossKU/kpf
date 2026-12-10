@@ -22,6 +22,7 @@ pub mod tcmds;
 pub mod bilateral_cmds;
 mod either_cmds;
 mod exit_cmds;
+pub mod token_cmds;
 pub mod bwatch;
 mod bsync;
 // (The commands of the 171-byte family, moved to contracts/legacy/ on 7 December 2026: none of them is reached, each
@@ -40,7 +41,7 @@ pub const HELP: &str = "\
 kpf - Kaspa Perpetual Futures command line (TESTNET-10 RESEARCH PROTOTYPE; mainnet is refused)
 
 Usage: kpf <object> <verb> [--flag value]...   (kpf buy, sell, book, show, shell and help stand alone)
-Objects: position leg statement order offer bid reserve executor market library registry fees committee member
+Objects: position leg statement order offer bid reserve executor market library registry fees committee member vault
 price charge key node legacy. The words are in docs/GLOSSARY.md.
 
 Offline first: every command works on files. A node is used only with --node <ws://host:port> (no default node).
@@ -239,7 +240,7 @@ pub const LEGACY_HELP: &str = include_str!("legacy_help.txt");
 pub const COMMANDS: &[&str] = &[
     "buy", "sell", "book", "show", "help",
     "position deposit", "position withdraw", "position close", "position liquidate", "position hand-over", "position merge",
-    "position exit",
+    "position exit", "position deposit-token", "vault pay",
     "leg net",
     "statement apply", "statement dispute", "statement answer", "statement lapse", "statement void", "statement dismiss",
     "statement kill",
@@ -435,6 +436,7 @@ fn run_one(a: &Args) -> Result<(), String> {
         print!("{HELP}");
         print!("{}", bilateral_cmds::HELP);
         print!("{}", either_cmds::HELP);
+        print!("{}", token_cmds::HELP);
         return Ok(());
     }
     let cmd = a.command.as_str();
@@ -454,6 +456,11 @@ fn run_one(a: &Args) -> Result<(), String> {
     }
     // (A file of a position with a side behind a reserve, and its orders, reserves and notes: the first piece of
     // docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
+    // (Token collateral on the form of both margins in the position: docs/DESIGN-TOKEN-LIVE.md, "As built, T1". Its two
+    // commands, and every command given a token object's file.)
+    if let Some(r) = token_cmds::route(cmd, a) {
+        return r;
+    }
     if let Some(r) = either_cmds::route(cmd, a) {
         return r;
     }
