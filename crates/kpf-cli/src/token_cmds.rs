@@ -48,11 +48,12 @@ Token collateral on a position of both margins (docs/DESIGN-TOKEN-LIVE.md, step 
                    anyone pays a vault note (`statement apply` of a token position's end writes it): its units owed to
                    the other side's key, the rest back to the token side's key; the vault ends
   (A token position's file is read by `position close` and `position liquidate`, with --token-price KAS the token's
-  price at --t0 beside --price; by `position deposit` (coins added: the token side's cheaper way to close); and its end's
-  file by `statement dispute --point N`, `statement answer` (--price-note FILE for a price) and `statement apply`. Its end
-  pays the token side's coins first, then what it owes beyond them in its tokens at the same price and haircut, to the
-  other side's key; a token price of 0 in a close by either side's key is right with no citation. A token position is
-  liquidated whole, and is not withdrawn from, merged, netted, handed over, exited or closed by both in T1.)
+   price at --t0 beside --price; by `position deposit` (coins added: the token side's cheaper way to close); and its
+   end's file by `statement dispute --point N`, `statement answer` (--price-note FILE for a price) and `statement
+   apply`. Its end pays the token side's coins first, then what it owes beyond them in its tokens at the same price and
+   haircut, to the other side's key; a token price of 0 in a close by either side's key is right with no citation. A
+   token position is liquidated whole, and is not withdrawn from, merged, netted, handed over, exited or closed by both
+   in T1.)
 ";
 
 /// The commands this module answers where the file they are given is a token object's, and their refusals.
