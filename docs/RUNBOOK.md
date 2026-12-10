@@ -235,7 +235,7 @@ Since step 3, part B (`DESIGN-STEP3-OFFERED.md`, "As built, part B"), the loop d
 judges a price at the feed's line of the statement's own time, 16 basis points beyond the tolerance; it reads the
 objects of your folder and their spenders, not the whole registry (keep DIR from each position's birth); a disputed
 price of your own statement alarms with the commands to cite it. A delegate given your public keys and a copy of your
-folder runs it with `--watch-for YOUR-KEY --begin-from YOUR-DIR` and no key of yours. A statement, a dispute and an
+folder runs it with `--watch-for YOUR-KEY --begin-from YOUR-DIR` and no key of yours. Where the loop runs `exits` it draws a key of its own, of no side, into `DIR/executor.key.json` (review IR22-3): it states the execution of a ticket where your funder is a side's key, so that a part writes no time and your stop stands on what stays; its bonds and fees move to your funder after each apply. Keep that folder as you keep a key. A statement, a dispute and an
 answer pay the node's fee estimate for the time they have (`--fee-rate N` instead; `--fee-max KAS`, 1 KAS unless said).
 With `--listen` (in place of `--loop`) the loop keeps one connection and asks the node nothing between rounds: a round
 comes where an output it watches changes (your positions, your funder's coins), where the DAA score reaches a time your

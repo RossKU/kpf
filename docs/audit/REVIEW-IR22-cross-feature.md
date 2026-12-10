@@ -107,6 +107,21 @@ then, the job `merge` of the 183 form keeps to one market where the loop's job `
 only where a liquidation is due. A test: two marked positions of two markets merged by the loop, the price of one
 market past the merged line, the loop's step stated at both markets' readings and answered RIGHT.
 
+**As built (10 December 2026).** `liquidation_due` and `liquidate` (`bwatch.rs`) take a price a market at one grid
+time (`readings_at`: the newest grid reading of leg 1's market and each other leg's market's reading of that time; a
+market with no reading of it holds the position back a round, said, not alarmed), each row shaded against the stater by
+its own leg (IR22-5), and state it by `position liquidate --t0 T --prices X,Y,... --force`: the 183 statements take
+`--prices`, a price a leg held to nothing, as several `--price` are. The refusal "by hand" and its alarm every round
+are gone. The job `exits` reads each leg's market at the ticket's time as well (it read each market's newest, of any
+time), and a side's own close through it states a price a leg. **The merge job's one-market restriction stays**: the
+loop now liquidates, steps, watches, applies, executes and closes a position of several markets, but it keeps a side's
+exit ticket on leg 1 at that leg's market's levels (`docs/DESIGN-LAYOUT-W3.md` 4.1), so a merge of two markets would
+leave the second market's leg with no stop where each position had its own; the sort and `--withdraw-first` take
+positions of one leg, as before. It can go once the loop keeps a ticket a market. Test:
+`auditIR22_cli::ir22_1_the_loop_steps_a_position_of_two_markets_at_a_price_a_market` (P183 and a second position of
+5 at 10 in another market, merged by A; at 8.5 and 10 B's loop steps it at 8.5102 and 10.012, and A's loop at the same
+readings finds nothing wrong).
+
 ## IR22-2 (medium): the jobs run as commands take the same coins
 
 **Path.** The loop's own sends (applies, voids, lapses, disputes, answers, posts) take a coin of the round's pool and
@@ -153,6 +168,29 @@ and `w.rt.change` (`sent` can do it where the loop set the thread-local). Then a
 a coin of its own or chained. A test against a node of a script that refuses a double spend: a round with an apply,
 two steps due, a merge and a ticket to execute sends all five; `--withdraw-first` states both withdrawals at one `t0`.
 
+**As built (10 December 2026).** The round's record of coins, `ocmds::Ledger` (a thread-local the loop opens at its
+duties and closes when the round ends): the funder's coins of the round that no send of the loop's own spends (as listed,
+and the change of its sends not yet listed), every outpoint its waiting sends spend (coins, copies, positions), and what
+the commands sent. Inside it `ocmds::funding` gives a command one coin, the loop's choice where it made one (the merge's:
+the smallest that landed late enough) else the largest not spent, so a command goes on a coin of its own or chained on
+the change of the send before; `tcmds::found` takes no copy or object a send of the loop spends; `finish_signed`
+records each transaction sent (or written dry). The loop takes the commands' sends into its own record (`bwatch::took`:
+inputs spent, change offered, each followed by `reconcile` until it lands or leaves the node), before every choice of a
+coin or a copy of its own, so its applies, answers and disputes and the commands never take one output twice, in a round
+or across rounds; what its statements and outs kept in its state spend is held so at each round's start, a loop started
+again among them. With `--scripts DIR` a command is given the file of a copy no waiting send of the loop spends. The
+three paths of the same cause: `--withdraw-first` sends every withdrawal of its round at one grid time (a failure is
+said, the others sent); an answer no longer takes a coin a job's waiting transaction spends; a dispute goes on a coin
+of its own (`coin_for`) and no longer meets the loop's own step or out on the funder's coin. db8f690's partial fix is
+replaced: the merge or net is still the last duty, but sends beside the others, on the round's coin, never on a position
+a waiting send of the loop's or an out of the sort holds; its own last merge, kept in the loop's state (`merged`), still
+holds back the next for `MERGE_WAIT`; `DIR/merge-coin.json` is gone. Statements every job sent and did not wait for
+are kept and looked at the next rounds (only a liquidation's were). Tests, against a node of a script that refuses a
+double spend: `auditIR22_cli::ir22_2_every_job_of_a_round_goes_on_its_own_coin` (an apply, two steps, another key's
+ticket executed and a merge: five sends in one round, none refused, no output twice) and
+`ir22_2_withdraw_first_states_every_withdrawal_at_one_time` (two withdrawals of one coin, the second on the first's
+change, both of 31,300); `merge_default_cli::the_merge_goes_beside_every_other_send_on_a_coin_of_its_own`.
+
 ## IR22-3 (low): the loop's own key ends the side's stop for 2,601 DAA
 
 **Path.** `exits` executes a crossed ticket of the participant's own through its note by the funder's key
@@ -179,6 +217,18 @@ side's: a key of the loop's own (drawn once and kept in the folder), signing the
 pay the bond and the fee; the ticket's fee comes back to it at the apply, and the loop moves it to the funder. Where no
 such key is given, the part waits for any other Executor rather than the side's own key, and the loop says why.
 `--withdraw-first` and the fee mark say the gap of the side's stops in their lines.
+
+**As built (10 December 2026), decision 3.** The job `exits` states an execution by a key of no side of the position:
+the funder where it is none, else the loop's own key of no side, `DIR/executor.key.json`, drawn once when the loop
+starts with the job (refused in a folder inside a git working tree, where such a ticket is left to another Executor and
+the loop says so). That key signs (`position exit --execute --stater FILE`, new, on both forms), the funder's coins pay
+its bond and fee; the bond and the fee come back to it at the apply, and while one of its executions may be applied
+(`executorUntil` in the loop's state) the loop lists its coins each round and moves each to the funder. The
+participant's own ticket is stated at the line, as another key's (a key of no side is held to the spread both ways);
+the side's own close, where a crossed level keeps nothing, stays its own. A statement of the loop's own key or of its
+funder is the loop's own: not judged, applied at once. The same holds for another key's ticket where the funder is a side's
+key of that position (a participant's loop executing its counterparty's ticket wrote its own time). `--withdraw-first`
+and the 249 fee mark (job `settle`) say the gap in their lines. Test: `auditIR22_cli::ir22_3_the_loop_executes_its_own_ticket_by_a_key_of_no_side`.
 
 ## IR22-4 (low): a mark's give-back rebuilt at the side said, not at the stater
 
@@ -208,6 +258,12 @@ file that hashes to no output, which a statement built from it before the walk r
 apply's argument 11 (the stater) at 510; the told line at `either_cmds.rs` 1507 the same. A test of `indexer_cli`: a part
 through a side's ticket by the counterparty's key, given back, rebuilt; and the same by a stranger in cell c.
 
+**As built (10 December 2026).** `mark_given_back_by` at the three places (with argument 11 at the apply's), and the
+told line of `statement apply --give-back` says the stater's side's time, or none for a key of no side. Test: a unit test
+of the Indexer's reader, `bwatch_either::tests::ir22_4_a_ticket_part_given_back_is_read_at_the_staters_place` (cell a:
+the counterparty's part through B's ticket and a stranger's, each given back and read from its statement by `made_of`,
+which `indexer_cli`'s rebuild runs).
+
 ## IR22-5 (low): one price shaded for one leg, stated on opposite legs
 
 **Path.** A price answer judges each row for its own leg: a higher price favours side A where A is long on that leg
@@ -229,6 +285,13 @@ position.
 prices, each within g: R12, as built). A test: a step of a position with opposite legs of one market, its rows shaded
 each against the stater, RIGHT against posts at the reading.
 
+**As built (10 December 2026).** `liquidation_due` shades each row by its own leg (above); `exits` states leg k and
+every leg of its market and direction at the line, and each other row at its own market's reading moved against the
+stater by its own leg (none for a key of no side); a side's own close through the job states each row shaded by its
+own leg (on the 249 form by `--shade`, which already did). `exit_cmds::prices_at` is gone. Test:
+`auditIR22_cli::ir22_5_a_step_shades_each_row_by_its_own_leg` (A long 10 and short 5 of one market, merged; at 6.5 B's
+step states 6.5078 on the long leg and 6.4922 on the short).
+
 ## IR22-6 (low): one copy of the 183 statement and of the 249 applies
 
 **Path.** An output is spent once a block (`KpfLibCopy.sil` 3-7). `library create` writes three more copies of
@@ -249,6 +312,17 @@ alone will not show it.
 **Correction (recommended; `library create`, no script).** `EXIT_COPIES` gains `KpfBiState`, `KpfStmtApply`,
 `KpfBiApplyWithdrawBehind` and `KpfBiApplyWithdrawLegsBehind`: three more copies each at the least copy, 18 KAS a
 script, 72 KAS put away in all (c); `library status` and the loop's alarm count them as they count the others.
+
+**As built (10 December 2026), decision 4, corrected.** `KpfBiState` already has four copies: the genesis writes three
+more of it and of `KpfStmtDisputePoint` since review IR3-4 (`FOUR_COPIES`); the finding's "one copy of `KpfBiState`"
+is wrong. `EXIT_COPIES` gains the other three, `KpfStmtApply`, `KpfBiApplyWithdrawBehind` and
+`KpfBiApplyWithdrawLegsBehind`: `library create` runs six `library copy` transactions after the registry (seven with the
+sort's out), 54 KAS put away at the least copy (3 x 3 x 6 KAS). `library status` counts all six; the loop's alarm
+counts them from `--scripts DIR`, and with a node those its one call lists (`KpfStmtApply`; the two applies of a mark
+are not walked: `library status` says them). A library written before takes them by `library copy --copy NAME --count
+3`; one without the apply of several legs is not alarmed for it. No compiled byte moves and no pin moves (`kpf-artifacts
+check`: the genesis is unchanged). Test: `exit_rest_cli::library_create_runs_the_three_copies_unless_told_not_to`
+(nine transactions, five files of each of the seven, the alarm of `--no-copies` naming the six).
 
 ## IR22-7 (low): the loop lapses its own stop where the band proves nothing
 
@@ -272,6 +346,15 @@ holds the line and nothing lapses.
 provably WRONG (its own level is its consent); the counterparty's loop as built. `executed_at`'s margin may be widened
 by what the members' prices held say of `hi - lo`, where the loop holds them.
 
+**As built (10 December 2026), decision 5.** `judged` (both forms) disputes a price that the committee's price held
+proves neither way only where the statement is not an execution of the participant's own ticket: a close or a part of a
+side of the loop's stated by another key (only that side's ticket lets it; on the 249 form anyone's close of a side behind
+a called reserve counts with it), the other side not the loop's (`own_ticket`); such an execution is disputed where
+proved WRONG. The counterparty's loop disputes as built. `executed_at`'s room is the spread less the width of the band
+the loop holds of that time (`band_width_bps`), so that its own line is proved RIGHT where it holds the members' prices.
+Test: `auditIR22_cli::ir22_7_an_unproven_execution_of_ones_own_ticket_is_not_disputed` (C's execution of A's stop at
+9.576 against a price note of 9.57 to 9.588: A's loop leaves it, B's disputes it).
+
 ## IR22-8 (note): STEP 2.5's shade, after BAND
 
 2.5 says "A shade within the tolerance cannot be disputed: B at 9.4227 against a truth of 9.47 ... gains 0.19 KAS on
@@ -280,6 +363,8 @@ spread (10 bp at testnet, 12 at the most a citation carries) of the band's narro
 B's favour) is WRONG. The shade a stepper keeps is s, plus the members' disagreement where a price is proved neither
 way. The line at the maintenance less g is then wider than a shade needs, which errs toward L. Correct the sentence;
 the arithmetic of 2.1 and the scripts do not move.
+
+**As built (10 December 2026).** The sentence of `docs/DESIGN-LAYOUT-W3.md` 2.5 is corrected in place.
 
 ## IR22-9 (note): a step against the stater's called reserve
 
@@ -291,6 +376,8 @@ their prices (the loops of the owner, the counterparties and the claimants do), 
 receiving apply raises the reserve's held by L's loss and lowers `F` by the piece's floor, so a step is given back for
 its stater's reserve's own state (called, or short of its floors after it), never for L's. The fee forgone is W's,
 whose reserve failed; holds.
+
+**As built (10 December 2026).** Said in `docs/DESIGN-LAYOUT-W3.md` 2.4 (a called reserve of the stater).
 
 ---
 
@@ -398,3 +485,58 @@ rebuild for IR22-4, the others at the command line.
    it disputes one provably WRONG, and the counterparty's loop disputes as built.
 6. **IR22-4, IR22-5 and IR22-8** are corrections with no choice in them. Recommended: make them with the others, before
    run W3.
+
+## As built, the corrections (10 December 2026)
+
+Built on branch `par/ir22fix` from `18fe703`, every recommendation of "Decisions for the founder" taken. No script
+changed and no compiled byte moved; each finding's "As built" above says what was built and its test.
+
+### Decisions taken beyond the founder's (each with its recommendation, taken)
+
+1. **The merge job keeps to one market** (IR22-1's "lift it where the loop then handles every case"). The loop now
+   liquidates, steps, watches, applies, executes and closes a position of several markets, but keeps a side's exit
+   ticket on leg 1 at that leg's market's levels: a merge of two markets would leave the second market's leg with no
+   stop where each position had one. Recommended: keep it until the loop keeps a ticket a market.
+2. **`KpfBiState` is not added to `EXIT_COPIES`**: it has four from the genesis since IR3-4. Recommended: as built; the
+   three others added (54 KAS put away at the least copy, not 72).
+3. **`--prices X,Y,...` on the 183 statements is held to nothing and asks `--force`**, as several `--price` (once a
+   market) did; the loop passes it with its own readings. Recommended: as built; the guard against a price typed wrong
+   stays where a log cannot hold it.
+4. **The loop's own key of no side is drawn by default into the folder** (`DIR/executor.key.json`), with no flag; a
+   folder inside a git working tree is refused a key file, and the ticket is then left to another Executor, said. It
+   states another key's ticket too where the funder is a side's key of that position (a participant's loop executing its
+   counterparty's ticket wrote the participant's time). Its coins are moved to the funder while one of its executions
+   may be applied (four dispute periods after its time), at one call to the node a round then and none otherwise.
+   Recommended: as built.
+5. **A statement of the loop's funder or of its own key of no side is the loop's own**: not judged, applied at once,
+   defended where disputed (the funder's, where it was no watched key, was judged as a stranger's: since IR13-11 a price
+   of it proved neither way would have been disputed by its own loop). Recommended: as built.
+6. **IR22-7's own-ticket rule counts anyone's close of a side behind a called reserve with a ticket's execution** on the
+   249 form: by the statement alone the two are not told apart. Its price proved neither way is not disputed by the
+   called side's own loop; a dispute of it would only lapse. Recommended: as built.
+7. **IR22-7's widened margin is taken**: where the loop holds the members' prices of a time, the room past a level is
+   the spread less their band's width. Recommended: as built.
+8. **The loop's last merge is kept in its state** (`watch-state.json`'s `merged`), since the merge no longer waits for
+   a quiet round and a loop started again would otherwise send a second. Recommended: as built.
+9. **With a node, the loop's alarm of copies counts those its one call lists** (`KpfStmtApply` among them); the two
+   applies of a mark behind a reserve are not walked and are counted by `library status` (adding their addresses to the
+   call would make it two in some tests' fixed counts and walk nothing more). Recommended: as built.
+10. **IR22-4's test is a unit test of the Indexer's reader** (`made_of`, which `registry sync` and the loop's chain
+    reading run), not an `indexer_cli` run. Recommended: as built; the reader is the place that was wrong.
+
+### Tests
+
+New: `crates/kpf-cli/tests/auditIR22_cli.rs`, six tests (IR22-1, IR22-2 twice against a node of a script that refuses a
+double spend, IR22-3, IR22-5, IR22-7); `bwatch_either`'s unit test of IR22-4; `merge_default_cli`'s
+`the_merge_goes_beside_every_other_send_on_a_coin_of_its_own` in place of `the_merge_yields_to_every_other_send`.
+Changed: `exit_rest_cli`'s library test and the library harness of `bilateral_cli`, `bilateral2_cli` and `either_cli`
+(nine transactions of `library create`, not six); `merge_default_cli`'s coin test reads the coin from the output, not
+from `DIR/merge-coin.json`. Each new or changed test was run against the sources of `18fe703` and fails there: the six of `auditIR22_cli`, the unit
+test of IR22-4, the library test of `exit_rest_cli` and the two of `merge_default_cli`, each at the line its finding
+names ("by hand"; a double spend refused; no key drawn; one price on both rows; the owner's loop disputing; four copies;
+the merge yielding; the give-back read by nobody).
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR22_cli`.
+
+**Totals.** Every test of the default build (`--no-fail-fast`, `--test-threads=2`): kpf-cli 54 targets, 301 tests, all
+pass (seven new); kpf-protocol 98 targets, 896 tests, all pass. `kpf-artifacts check`: the pinned artifacts match a
+fresh compile (no pin moved: `EXIT_COPIES` is written by `library copy` after the genesis, which is unchanged).

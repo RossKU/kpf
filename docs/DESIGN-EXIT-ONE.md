@@ -1137,3 +1137,38 @@ once.
    honest times.
 5. **The Indexer's listing (`DIR/listing.json`) is what the web page's panel reads.** Recommended: yes, as its source of
    tickets, their state and the locks; the panel is the next step.
+
+## As built, the corrections of review IR22 (10 December 2026)
+
+Review IR22 (`docs/audit/REVIEW-IR22-cross-feature.md`) read the W3 set across its features; three of its findings are
+of the exit's loop and library, built as its "Decisions for the founder" recommend. No script changed.
+
+- **The participant's own ticket executed by a key of no side (IR22-3).** The job `exits` states an execution through a
+  ticket by a key that is no side's of the position: the funder where it is none, else the loop's own key of no side,
+  `DIR/executor.key.json`, drawn once (a key file in a folder inside a git working tree is refused, and such a ticket is
+  then left to another Executor, said). That key signs the statement (`position exit --execute --stater FILE`), the
+  funder's coins pay its bond and fee, and the bond and the ticket's fee come back to it at the apply; while one of its
+  executions may still be applied (`watch-state.json`'s `executorUntil`, its time, max delay and four dispute periods),
+  the loop lists its coins each round and moves each to the funder (one transaction a coin, its own fee). So a part
+  writes no time and the side's stop stands on what stays (4.1), where by the side's own key it waited 2,601 DAA. The
+  participant's own ticket is stated at the line, as another key's is (a key of no side is held to the spread both
+  ways), and the side's own close (a crossed level that keeps nothing) stays the side's own. A statement of the loop's
+  own key of no side, or of its funder, is the loop's own: not judged, applied at once, defended where disputed.
+  `--withdraw-first` and the 249 fee mark say the gap of the side's stops in their lines.
+- **An unproven execution of one's own ticket left undisputed (IR22-7).** A side's close or part stated by another key
+  (which only that side's ticket lets it state; anyone's close of a side behind a called reserve counts with it), where
+  the side is the loop's and the other side is not: disputed only where the committee's price the loop holds proves it
+  WRONG; one proved neither way is left, its level the participant's consent. The counterparty's loop disputes as built.
+  The loop's own executions keep less room past a level where it holds the members' prices of that time: the spread
+  less the band's width (`executed_at`), so that its line is proved RIGHT.
+- **Four copies of the applies (IR22-6).** `EXIT_COPIES` holds `KpfStmtApply`, `KpfBiApplyWithdrawBehind` and
+  `KpfBiApplyWithdrawLegsBehind` besides the exit's three: `library create` writes three more of each (six `library
+  copy` transactions after the registry, seven with the sort's out), `library status` and the loop's alarm count them
+  (the loop with a node counts those it lists, `KpfStmtApply` among them; `library status` all six). `KpfBiState` has
+  four from the genesis since review IR3-4 (`FOUR_COPIES`). A library written before takes them by `library copy --copy
+  NAME --count 3`. No compiled byte moves.
+
+Tests: `crates/kpf-cli/tests/auditIR22_cli.rs` (`ir22_3_the_loop_executes_its_own_ticket_by_a_key_of_no_side`,
+`ir22_7_an_unproven_execution_of_ones_own_ticket_is_not_disputed`); `exit_rest_cli`'s
+`library_create_runs_the_three_copies_unless_told_not_to` (nine transactions, seven scripts copied). Run as
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR22_cli`.

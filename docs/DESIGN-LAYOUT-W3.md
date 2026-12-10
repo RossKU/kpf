@@ -423,6 +423,18 @@ that side's own statement of the same t0 had come back.
 - **The exposure rule.** A step is no entry: no order, no rest, no unit added. W's reserve takes a piece out at the new
   entry, as P2 takes one.
 - **The sort.** A stepped position is a position of one leg or more. `KpfBiOut` takes it like any other (S1: one leg).
+- **A called reserve of the stater** (review IR22-9, a note; it holds). A step behind a reserve is applied with the
+  stater's reserve, which receives L's loss; where that reserve is called the apply gives the position back, and the
+  whole is answered WRONG wherever a step restores. So W, whose reserve is called, neither steps nor liquidates L below
+  its line. The position is still ended: once called, anyone closes the called side's positions at their prices (the
+  loops of the owner, the counterparties and the claimants do), L is paid its due and W no fee. A step is given back
+  for its stater's reserve's own state (called, or short of its floors after it), never for L's; the fee forgone is W's,
+  whose reserve failed.
+- **A price a market, each row by its own leg** (review IR22-1 and IR22-5, the tool). The 183 loop steps and liquidates
+  a position of several markets at one grid time, each leg's market's reading of that time (`position liquidate
+  --prices`), and moves each row against the stater by its own leg's direction: two legs of one market in opposite
+  directions (merged, not yet netted) say two prices, each within g of the other (R12). Its job `exits` states a
+  ticket's execution and a side's own close the same way.
 
 ### 2.5 Security, in numbers
 
@@ -464,8 +476,13 @@ each of these books but the first):
   deepest lie.
 - Where the whole is allowed (3.92 KAS on the 183 form, 7.36 behind a reserve), a shallow lie may take the whole. Its
   gain is the lie on all units and the whole's fee: on 3.5 KAS at a lie of 0.08, 0.044 KAS against a bond of 0.2.
-- A shade within the tolerance cannot be disputed: B at 9.4227 against a truth of 9.47, A at 4.96 % of notional. It
-  gains 0.19 KAS on 100 KAS of notional (break-even 0.087). The line's minus g is there for that.
+- *Corrected after review IR22-8 (this sentence predated the price band, IR13-11):* a shade in the stater's favour is
+  answered RIGHT only within the committee's spread (10 basis points at testnet, 12 at the most a citation carries) of
+  the band's narrow end, not within the tolerance: B at 9.4227 against a truth of 9.47, 50 basis points in B's favour,
+  is answered WRONG and loses its bond. The shade a stepper keeps is the spread, and the members' disagreement where a
+  price is proved neither way (a dispute of it lapses: no gain, the step undone, the stater's time written). The line at
+  the maintenance less g is then wider than a shade needs, which errs toward L. The arithmetic of 2.1 and the scripts do
+  not move.
 
 **The next false close after a step** (IR19's measure; c, P183 at 9.40):
 

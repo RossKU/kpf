@@ -1786,8 +1786,10 @@ side stated on, which the stayer's key alone merges (4.2, 1).
   markets is one it never liquidates ("by hand"); marked orders let anyone merge two markets by nobody's signature. The
   loop's job merges two positions only where every leg of both is of one market, whether it is on by default or named.
   Across markets: `position merge` by hand, as it was. Until the 183 loop liquidates one price a market, which is
-  IR22-1's correction and not this build.
-- **The round's last duty, and only in a quiet one (review IR22-2, as far as it goes).** The jobs `liquidate`, `sort`,
+  IR22-1's correction and not this build. *Since the corrections of review IR22 (below) the loop liquidates a position
+  of several markets; the restriction stays for the exit's ticket, which stands on leg 1 alone.*
+- **The round's last duty, and only in a quiet one (review IR22-2, as far as it goes; replaced by its full correction,
+  below).** The jobs `liquidate`, `sort`,
   `offers`, `exits` and `close-both` run as commands, each funding from the funder's four largest coins as listed at a
   node that lists a coin until its spender is in a block, and the loop records none of their spends; two in one round
   collide. The merge or net does not add to it: it comes after every other duty, sends only in a round in which nothing
@@ -1863,6 +1865,8 @@ merge_default_cli`.
 
 ### Decisions for the founder (each with a recommendation, taken)
 
+*(Items 4 and 5 are revised by "As built, the corrections of review IR22", after this section.)*
+
 1. **`merge` and `net` on by default in the participant's own loop** (taken; recommended). Fewer positions, one ticket
    and one statement a counterparty; the sort's stayers' loops run it.
 2. **Not in a delegate's default** (taken; recommended): it would end tickets nobody renews.
@@ -1875,3 +1879,33 @@ merge_default_cli`.
 6. **A position whose side a note offers is left as it is; no merge above a said `--bond-max`** (taken; recommended).
 7. **The correction of `DESIGN-STEP3-OFFERED.md`'s "the loop withdraws the surplus (as built)"** (taken): it does not.
    Whether the loop should (a statement that ends its own key's merging of that position, T32-8) is the founder's.
+
+## As built, the corrections of review IR22 (10 December 2026)
+
+Review IR22 (`docs/audit/REVIEW-IR22-cross-feature.md`, each finding's "As built") took the loop's jobs together. What
+it changed of this page's jobs:
+
+- **Every job of a round on a coin of its own (IR22-2).** The jobs that run as commands (`liquidate`, `sort` and its
+  `--withdraw-first`, `offers`, `exits`, `close-both`, the merge and the net) fund themselves from the round's record
+  (`ocmds::Ledger`): one coin each, the largest no send of the loop's own spends, chained on the change of the send
+  before where that is the largest, and none of the copies or objects those sends spend (`tcmds::found`). What each
+  sends is recorded with the loop's own sends (`bwatch::took`), followed until it lands or leaves the node
+  (`reconcile`), so that no two sends of the loop collide in a round or across rounds. `--withdraw-first` sends every
+  withdrawal of its round, all at one grid time (it stopped at its second).
+- **The merge beside the other sends.** The merge or net is still the round's last duty and one transaction, but no
+  longer waits for a quiet round: it funds itself from the round's coins (the smallest that landed late enough, given
+  to the command by the record: `DIR/merge-coin.json` is no more), takes no position a send of the loop's own spends
+  while it waits nor one an out of the sort holds, and waits for its own last merge or net to be seen landed
+  (`MERGE_WAIT`), now kept in `watch-state.json` (`merged`), so a loop started again sends no second.
+- **One market still (IR22-1).** The 183 loop now liquidates and steps a position of several markets at a price a
+  market of one grid time, each row moved against the stater by its own leg (IR22-5). The merge job keeps to one market
+  all the same: the loop keeps a side's exit ticket on leg 1, at that leg's market's levels (`DESIGN-LAYOUT-W3.md` 4.1),
+  and a merge across markets would leave the other market's leg with no stop. The merge job may go across markets once
+  the loop keeps a ticket a market.
+
+Tests: `merge_default_cli`'s `the_merge_goes_beside_every_other_send_on_a_coin_of_its_own` (in place of
+`the_merge_yields_to_every_other_send`: the out and the merge in one round, the merge on the out's change; the loop
+started again within the out's time sends nothing) and `the_merge_funds_itself_from_one_late_coin` (the coin said, not
+written to a file); `auditIR22_cli`'s `ir22_2_every_job_of_a_round_goes_on_its_own_coin` and
+`ir22_2_withdraw_first_states_every_withdrawal_at_one_time`, against a node of a script that refuses a double spend.
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test auditIR22_cli`.
