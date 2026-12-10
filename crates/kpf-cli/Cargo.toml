@@ -306,3 +306,7 @@ path = "tests/auditIR1311_band_cli.rs"
 [[test]]
 name = "token_cli"
 path = "tests/token_cli.rs"
+
+[[test]]
+name = "next_grid_cli"
+path = "tests/next_grid_cli.rs"

@@ -451,6 +451,7 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         match r {
             Ok(id) => {
                 println!("SUBMITTED: node accepted {id}{}", if a.has("replace") { " as a replacement of the waiting transaction it conflicts with" } else { "" });
+                crate::next_grid::accepted();
                 if !a.has("no-save") {
                     save(false)?;
                 }

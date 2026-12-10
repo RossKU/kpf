@@ -78,7 +78,10 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    --prices one a leg, each its market's at T (`show`
                    lists the legs); or --feed-log FILE in place of --price and --t0 (one market): the feed's time of
                    the grid and its reading, the next waited for where the newest is too old to land in time (the
-                   same for `position withdraw`, `position mark` and `position close --both`); its bond said before it is signed; --shade moves each price against the stater by
+                   same for `position withdraw`, `position mark` and `position close --both`); or --next-grid
+                   LOG[,LOG] in place of the prices and --t0, one log a market (the next new reading of the grid,
+                   everything read at the node before it: above, under \"Bilateral positions\"; the same for `position
+                   withdraw` and `position mark`); its bond said before it is signed; --shade moves each price against the stater by
                    the most spread a citation may carry (E5: a price in its favour beyond the committee's spread is
                    answered WRONG). --reserve R: by the side's own key, the reserve its note asks, so that the bond
                    counts no more of the ask than R holds (review IR4-5); without that key, anyone's close of a side

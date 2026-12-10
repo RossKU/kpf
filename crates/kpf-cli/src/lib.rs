@@ -30,6 +30,7 @@ mod bsync;
 #[allow(dead_code)]
 mod reserve_cmds;
 mod ncmds;
+mod next_grid;
 mod posts;
 mod cfollow;
 pub mod xcmds;
@@ -431,7 +432,7 @@ fn shell(first: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn run_one(a: &Args) -> Result<(), String> {
+pub(crate) fn run_one(a: &Args) -> Result<(), String> {
     if a.has("help") || a.command.is_empty() || a.command == "help" {
         print!("{HELP}");
         print!("{}", bilateral_cmds::HELP);
@@ -453,6 +454,11 @@ fn run_one(a: &Args) -> Result<(), String> {
         } else {
             format!("unknown command `{cmd}` (try `kpf help`)")
         });
+    }
+    // (`--next-grid FEED-LOG[,...]`: a statement of the next reading of the price grid, what it reads at the node read
+    // before that reading and sent over the connection already open; docs/LIVE-38.md, "What the run found" 3 and 5.)
+    if a.has("next-grid") {
+        return next_grid::run(a);
     }
     // (A file of a position with a side behind a reserve, and its orders, reserves and notes: the first piece of
     // docs/DESIGN-RESERVE-EITHER-SIDE.md, section 9.)
