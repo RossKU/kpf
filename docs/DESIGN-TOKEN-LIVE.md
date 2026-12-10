@@ -506,6 +506,10 @@ node was used): the run section 9 orders after T1 is the next step.
 - `crates/kpf-cli/tests/token_cli.rs` (3 tests, from files): the deposit, a close at 8.5 (nothing owed) and at 7.5 (15
   units), its apply and the vault paid 15 to B and 85 to A; B's liquidation at 4.6 (34.23 KAS owed, 98 units) disputed
   and answered RIGHT; the refusals of the tool.
+- The library's pins moved with the five (`either_engine.rs`: all 61, the genesis, the registry, 7 KAS a copy; the
+  counts of `bilateral_*`, `auditT39_either` and the command line's tests; `two_forms_apart` holds the three scripts
+  that take 183 bytes by type and the price answer's 183 or 249). The whole run, `cargo test --release --workspace
+  --no-fail-fast`: 172 test binaries, 1,339 passed, 0 failed; `kpf-artifacts check` passes.
 - Not shown at the engine: `KpfBiMerge`, `KpfBiNet` and the hand-over scripts on a token position (they rebuild the
   fixed part from the terms and the legs, which the mark keeps from opening; the tool refuses them), the static test of
   custody over the live library with tags 36 and 37 (S8), the 249 form, and `token_model.rs` as a file of its own (its
