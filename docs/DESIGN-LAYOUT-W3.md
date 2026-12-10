@@ -2828,6 +2828,9 @@ here (decision 2).
   side holds there whose stop or take keeps nothing (the loop would place it on the merged position). Merged, it would
   close the added market's legs too, which it was never set for: the loop does not change what a stop does on its own.
   Within one market, and where the other input adds no market, the merge is made as before. Said once a pair and why.
+  Build OUT lifts this guard for the positions of a library that holds the leg out (`bwatch::lib_takes_out`;
+  `docs/DESIGN-LEG-OUT.md`, "As built"): there such a stop takes its own market's leg out whoever merges. It stays for a
+  library written before.
 
 ### Security and economics
 
