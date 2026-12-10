@@ -15,6 +15,7 @@ library is not the pinned one any more, so only this run is recorded.
 |---|---|---|
 | 2, a STEP (183 bytes) | a long of 2 units entered 0.6 % above the feed, liquidated by the other side's key | leg 1 cut by 0.37067222 units, the least that leaves the side at its floor; the fee 0.0936242 KAS; the other side paid 1.14296018 KAS at the apply; the position goes on with 1.62932778 units |
 | 3.1, a PART of several legs behind a reserve (249) | BTC and ETH each matched behind one reserve, merged into one position of 2 legs; leg 2 cut by 1 of its 2 units by the side in the position | applied by KpfBiApplyWithdrawLegsBehind: 17,013 bytes, relayed at the floor fee (0.034026 KAS) |
+| 2 and STEP-LEGS, a step of several legs behind a reserve | BTC and ETH each matched behind reserve 2, the long in the position entered under water (about 4.0 % of margin against a line of 4.6 %), merged into 2 legs; stated by the reserve's key at a common grid time | leg 1 cut by 1.12511878 of its 2 units at 48.9903 KAS, the fee 0.27559953 KAS; applied by KpfBiApplyWithdrawLegsBehind (17,013 bytes, 0.034026 KAS); the statement 6,877 bytes |
 | 4, a TICKET's part | a take-profit of the short side keeping 1 unit; executed by a key of neither side at a grid price past the level | the leg went on with 1 unit from 50.2296 KAS, the counter margins scaled to 2.53984001 KAS, both sides' tickets ended |
 
 ## What ran
@@ -46,5 +47,11 @@ library is not the pinned one any more, so only this run is recorded.
 4. `library create` needs about 390 KAS on the funder, then three copies of 30 KAS each; it stopped after the
    registry for want of coins, and the copies were made by hand (`library copy --count 3`).
 
-Not run here: a STEP of several legs behind a reserve (it needs a move of the market against a side behind), a BIRTH's
-chained seed and the price BAND beyond what every order and match above already passed through.
+5. The step of two legs was refused twice by the tool as late (it took 9 s from the grid time; the chain had passed
+   the max delay by 28 and 6 DAA), and landed at the third grid time. The same pitfall as 3; a loop that keeps its
+   connection open is the way out.
+6. Each match behind a reserve spends a copy of KpfResTakeLeg and writes a new one (output 4); the library's copies
+   (outputs 30 and 59) were spent by the first matches, so later matches name the newest copy.
+
+Not run here: a BIRTH's chained seed and the price BAND beyond what every order and match above already passed
+through.
