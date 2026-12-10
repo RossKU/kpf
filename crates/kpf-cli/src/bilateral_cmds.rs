@@ -165,7 +165,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    [--shade] [--settle-script S]): your own mark that cuts the leg (`position withdraw --cut N`; of
                    a side behind `position mark --cut N`, nothing out), every reserve behind taking the piece out
                    (docs/DESIGN-PORTS-LIVE.md, \"As built, parts on the 249 form (P2)\")
-                   [--stop X] [--take Y] [--after DAA | --anyone] [--leg K] [--stop-keep N] [--take-keep N]
+                   [--stop X] [--take Y] [--after DAA | --anyone] [--leg K | --market MARKET] [--stop-keep N] [--take-keep N]
                    [--fee KAS] [--ticket-coins KAS] [--dir DIR] [--replace] [--ticket FILE] [--script FILE]
                    (--registry R-tx.json [--anchor FILE] | --anchor FILE --registry-unchecked) [--force]   a TICKET
                    of the side: the offer note (KpfOfferPlaceBilateral) addressed to the exit's mark, which nobody
@@ -182,7 +182,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    on no other end; its coins (--ticket-coins, 1 KAS unless said) are yours, written again by an
                    execution and back to you at a cancel or a --replace (review IR14). A
                    stop that fills within two grid moves of the close band (the maintenance and the tolerance) is
-                   refused unless --force. One ticket a position side: --replace spends the standing tickets and
+                   refused unless --force. --market MARKET (a market's file, or its id in hex) in place of --leg K
+                   names the first leg of that market. One ticket a position side and market (a position of several
+                   markets holds one on each market's leg, each at that market's levels): --replace spends the standing tickets of that leg and
                    writes the new one in ONE transaction (KpfOfferPlaceBilateral.replace, three in at the most, their
                    coins moved into it), and with --dir every dead ticket of the side's key there is spent too
                    (review IR12-9); --dir also keeps the levels, one stop and one take-profit a market and direction
@@ -201,7 +203,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    counterparty's states only at or after its own time and writes it; below the side's maintenance
                    and the tolerance more another key's close of a side in the position is answered WRONG on the
                    249 form, every close there on the 183
-                   --cancel (--ticket FILE | --dir DIR)   the side's tickets cancelled, all their coins back
+                   --cancel (--ticket FILE | --dir DIR) [--leg K | --market MARKET]   the side's tickets cancelled (of
+                   that leg's market alone where said, with the dead ones), all their coins back; with --dir the
+                   levels of their markets and directions taken off
                    --ask-counterparty [--pay-bps 5] (--price KAS | --prices X,Y | --feed-log FILE) [--t0 DAA]
                    [--previous FILE] [--dir DIR]   a close by both at your reading, the payouts moved N basis points of
                    the notional toward the counterparty, funded by one coin of yours, signed by you over the whole
@@ -301,7 +305,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    nothing; an execution of your own ticket by another key disputed only where proved WRONG (review
                    IR22-7); in one transaction each (KpfOfferPlaceBilateral.replace, three in and
                    three out): every dead ticket of yours spent at once, its coins moved into the ticket of a side of
-                   yours with none at the levels DIR/exits.json keeps for its market and direction, or back to you;
+                   yours with none at the levels DIR/exits.json keeps for its market and direction, or back to you
+                   (one ticket a market: on a position of several markets each market's leg its own, at that market's
+                   levels, each firing at its own market's price; a part through one leaves the others standing);
                    a ticket a week from ninety idle days written again; the sides still with none given one by
                    placeMany, as many a transaction as a block's storage mass takes (nine at 1 KAS); a ticket that fits
                    the position a standing statement binds kept; a side's ticket renewed three times in a row at the
@@ -335,10 +341,11 @@ of both forms read the form from the file; these are the bilateral form's flags
                    one transaction, beside the round's other sends on a coin of its own and never on a position a send
                    of the loop's own or an out of the sort holds (review IR22-2): your positions with one counterparty made
                    one, by nobody's signature or by your key alone where the other side stated, funded from one coin of
-                   the funder's (the smallest that landed late enough); positions of one market alone (the loop keeps a
-                   side's exit ticket on leg 1, and a merge across markets would leave the other market's leg with no
-                   stop: review IR22-1; `position merge` merges across markets by hand, and the loop liquidates such a
-                   position at a price a market); not a position whose side a note of yours offers; not a merge that lifts a bond above
+                   the funder's (the smallest that landed late enough); positions of any markets (the job exits keeps one
+                   ticket a market, each on its market's leg, and places again those a merge ends; the loop liquidates
+                   such a position at a price a market: review IR22-1); not a merge that would end a ticket of yours
+                   the loop would not place again (no levels of its market kept in DIR/exits.json, a time, or the job
+                   exits off: its leg would have no stop); not a position whose side a note of yours offers; not a merge that lifts a bond above
                    --bond-max where it is said; a net, where not named, only
                    one that moves no fee and leaves no surplus, legs of one direction combined or two that are all the
                    position has set off, and named in --jobs also a set-off that leaves the position smaller, whose
@@ -3489,11 +3496,12 @@ pub(crate) struct Housekeeping<'a> {
     pub bond_max: Option<i64>,
     /// The job net is on by default, not named: only a net that moves no fee and leaves no surplus (`plain_net_of`).
     pub plain_net: bool,
-    /// The loop merges positions of one market alone: since review IR22-1 the 183 loop liquidates and steps a position of
-    /// several markets at a price a market, but it keeps a side's exit ticket on leg 1 at that leg's market's levels, so a
-    /// merge across markets would leave the other market's leg with no stop. A merge across markets is `position merge` by
-    /// hand, or the one pass `--jobs merge,net`.
-    pub one_market: bool,
+    /// The tickets of the loop's keys that no merge of the loop's may end, of any markets (docs/DESIGN-LAYOUT-W3.md, "As
+    /// built, a ticket a market"): its job `exits` would not place them again, so their legs would have no stop. A merge
+    /// that ends one (a side keeps one input's birth and time, and raises its time where it signs) is not made. The loop
+    /// merges positions of several markets since its job `exits` keeps one ticket a market (it kept one on leg 1, and
+    /// merged one market alone: review IR22-1).
+    pub keep: &'a [kpf_protocol::exit::ExitNote],
     /// The funder's coins of the loop's round that no send of the loop's own spends (`ocmds::Ledger`). The pass funds
     /// itself from one of them, the smallest that landed at or after the time its transaction shows (`coin_for`), which
     /// the round's record gives the command it runs (`ocmds::ledger_next`; review IR22-2).
@@ -3510,6 +3518,9 @@ pub(crate) struct Passed {
     /// The earliest DAA of a coin it waits for: a merge or a net that none of the funder's coins landed late enough to
     /// fund (a position that carries a position cooldown asks one that landed two max delays after it did).
     pub waits: Option<i64>,
+    /// The merges not made for a ticket of `Housekeeping::keep` they would end: the two positions' files and the ticket's
+    /// place in `keep`.
+    pub held: Vec<(String, String, usize)>,
 }
 
 /// The least a coin holds that funds a pass (1 KAS): the fee, the copy's 0.002 KAS and a change worth keeping.
@@ -3525,11 +3536,6 @@ fn coin_for(coins: &[KeyUtxo], time: i64, landed: &[u64]) -> Option<KeyUtxo> {
     late.iter().filter(|c| c.amount >= COIN_LEAST).min_by_key(|c| c.amount).or_else(|| late.iter().max_by_key(|c| c.amount)).map(|c| (**c).clone())
 }
 
-/// Whether the legs of both positions are of one market, the same (review IR22-1).
-fn one_market(a: &Bilateral, b: &Bilateral) -> bool {
-    let first = a.legs.first().map(|l| l.market);
-    a.legs.iter().chain(b.legs.iter()).all(|l| Some(l.market) == first)
-}
 
 /// The net a loop's job takes where `net` is not named (`Housekeeping::plain_net`) on `x` for the key `k`: one that moves
 /// no fee and leaves no surplus. Two legs that are all the position has, set off (it ends, both sides paid), else two
@@ -3575,6 +3581,7 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
     found.retain(|(_, l)| !offers.iter().any(|o| me.contains(&o.key) && crate::exit_cmds::note_of(o).is_none() && o.of_position(&l.s)));
     let lives: Vec<OLive<Bilateral>> = found.iter().map(|(_, x)| x.clone()).collect();
     let mut said = vec![];
+    let mut held: Vec<(String, String, usize)> = vec![];
     // (A delegate holds no key of the participant's: it merges and nets by nobody's signature alone, and never sets off
     // two legs of opposite directions, which leaves a surplus only the participant's key withdraws: docs/DESIGN-STEP3-
     // OFFERED.md 3.2, 7; review T33's Q16.)
@@ -3590,9 +3597,22 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
                 let Some(cap) = hk.and_then(|h| h.bond_max) else { return true };
                 Bilateral::merge(&shown(&lives[i]), &shown(&lives[j]), i64::MAX, by).map_or(true, |one| one.bond_of(SIDE_A).max(one.bond_of(SIDE_B)) <= cap)
             };
+            // (The first ticket of `keep` live on either position and not on their merge: a ticket the loop would not place
+            // again, whose leg the merge would leave with no stop. A side keeps the birth and time of the input whose time
+            // is later, and raises its time where it signs: the other input's tickets end, or all of the side's.)
+            let ends = |i: usize, j: usize, by: By| -> Option<usize> {
+                let keep = hk.map(|h| h.keep).unwrap_or_default();
+                let on = |n: &kpf_protocol::exit::ExitNote, x: &Bilateral| n.on_183(x).is_some();
+                let one = Bilateral::merge(&shown(&lives[i]), &shown(&lives[j]), i64::MAX, by).ok();
+                keep.iter().position(|n| (on(n, &lives[i].s) || on(n, &lives[j].s)) && one.as_ref().is_none_or(|o| !on(n, o)))
+            };
             let mut chosen = None;
             for (i, j, by) in tb::merges_of(&lives, k) {
-                if (delegate && by != By::Nobody) || !bond_ok(i, j, by) || (hk.is_some_and(|h| h.one_market) && !one_market(&lives[i].s, &lives[j].s)) {
+                if (delegate && by != By::Nobody) || !bond_ok(i, j, by) {
+                    continue;
+                }
+                if let Some(t) = ends(i, j, by) {
+                    held.push((found[i].0.clone(), found[j].0.clone(), t));
                     continue;
                 }
                 let time = tb::merge_coin_time(&lives[i], &lives[j], by);
@@ -3627,7 +3647,7 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
                 next.set("position", &found[i].0);
                 next.set("with", &found[j].0);
                 merge_cmd(&next)?;
-                return Ok(Passed { took: vec![lives[i].op, lives[j].op], said, waits: None });
+                return Ok(Passed { took: vec![lives[i].op, lives[j].op], said, waits: None, held });
             }
         }
         if wants.contains(&"net") {
@@ -3676,11 +3696,11 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
                         said.push(format!("the net of the legs {ia} and {ib} of {} set off units and left the position smaller: its surplus stays in the position until you withdraw it (`position withdraw`; a withdrawal is a statement of yours, review T32-8), and until then a false close of it stakes as little as {} KAS (by A) or {} KAS (by B) against the whole pot of {} KAS (review T32-5)", found[idx].0, fmt_kas(y.bond_of(SIDE_A) as i128), fmt_kas(y.bond_of(SIDE_B) as i128), fmt_kas(y.pot() as i128)));
                     }
                 }
-                return Ok(Passed { took: vec![lives[idx].op], said, waits: None });
+                return Ok(Passed { took: vec![lives[idx].op], said, waits: None, held });
             }
         }
     }
-    Ok(Passed { took: vec![], said, waits })
+    Ok(Passed { took: vec![], said, waits, held })
 }
 
 // ================================================================ step 3: the offered side (docs/DESIGN-STEP3-OFFERED.md 2, 4 and 6.3;
