@@ -10,11 +10,14 @@
 //! - **The pot rule** (2.2): Y's margin in R at least K's margin in P, and X's margin less K's locked gain `diff` at least
 //!   K's margin on the piece of Q, rounded up. Y's margin in R is what R holds beyond X's margin (K may add to it), and at
 //!   least Y's margin on the piece less `diff`, so that Y is worth what it was at every price.
-//! - **The asks** (12.3): X's ask no more than K's ask of Y on the piece, or the floor a withdrawal asks at R's entry
-//!   where that is more; Y's ask on the piece no more than K's ask of X, or that floor.
+//! - **The asks** (12.3, review IR21-1): X's ask no more than K's ask of Y on the piece, or the floor a withdrawal asks of
+//!   Y at its own entry (Q's) on the piece where that is more; Y's ask on the piece no more than K's ask of X, or X's floor
+//!   at its own entry (P's, R's). Not R's entry for Y: P's entry is K's to choose.
 //! - **The least** (IR18-1): where Q is split, Y's margin in R and in Q' each at least 1 KAS, unless Y signs.
 //! - **The bound** (IR18-7): R's leg within its bound, its entry above nothing and at most the limit.
-//! - **The rest**: the lock time `REST_DAA` after both positions landed and at or after both position cooldowns.
+//! - **The rest**: the lock time `REST_DAA` after both positions landed and at or after both position cooldowns and K's
+//!   side times in both (review IR21-2: K's key leaves its letter, and a key changes at a letter only after that side's
+//!   time, as a hand-over waits it).
 //! - **Who signs**: K always (its signature covers the whole transaction, so K's pay is where K sends it: the tool adds
 //!   it to K's change); X where P lacks the mark; Y where Q lacks it, or to pass a piece below the least.
 //! - **What is copied** (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH", rule 5): R takes X's 9 bytes of birth and its
@@ -116,12 +119,30 @@ pub fn out_diff(p: &Bilateral, q: &Bilateral, long_in_p: bool) -> i64 {
     }
 }
 
-/// The floor a withdrawal asks at R's entry: the maintenance and the tolerance of R's notional, rounded up (12.3's `M`).
+/// The floor a withdrawal asks of the notional `w` under the terms of `x`: the maintenance and the tolerance, rounded up.
+fn floor_of(x: &Bilateral, w: i64) -> i64 {
+    let r = x.t.mmr_bps + x.t.g_bps;
+    (w / BPS) * r + ((w % BPS) * r + BPS - 1) / BPS
+}
+
+/// X's floor: the floor a withdrawal asks at R's entry, which is X's own (P's): the maintenance and the tolerance of R's
+/// notional, rounded up (12.3's `M`).
 pub fn out_floor(p: &Bilateral) -> i64 {
     let l = &p.legs[0];
-    let w = worth(l.size, l.entry, l.scale);
-    let r = p.t.mmr_bps + p.t.g_bps;
-    (w / BPS) * r + ((w % BPS) * r + BPS - 1) / BPS
+    floor_of(p, worth(l.size, l.entry, l.scale))
+}
+
+/// Y's floor (review IR21-1): the same of the piece, P's units, at Y's own entry, Q's. Not at R's entry: P's entry is K's
+/// to choose (a position of two keys of its own, or a lie of its own on P nobody disputed), and the ask X carries into R
+/// holds Y's withdrawals and is the least of Y's bond.
+pub fn out_floor_y(p: &Bilateral, q: &Bilateral) -> i64 {
+    let (lp, lq) = (&p.legs[0], &q.legs[0]);
+    floor_of(q, worth(lp.size, lq.entry, lq.scale))
+}
+
+/// K's side times in P and in Q, by its letters (the later): the out waits them (review IR21-2).
+pub fn out_k_time(p: &Bilateral, q: &Bilateral) -> i64 {
+    middle_of(p, q).map(|m| p.time_of(m.kp).unwrap_or(0).max(q.time_of(m.kq).unwrap_or(0))).unwrap_or(0)
 }
 
 /// Who signs an out beside K: X, Y (each `true` where it signs).
@@ -264,6 +285,9 @@ fn out_of(ps: &Shown, qs: &Shown, lock: i64, signs: OutSigns, top_up: i64) -> Re
     if lock < p.cooldown.max(q.cooldown) {
         return no("the lock time is before a position cooldown");
     }
+    if lock < out_k_time(p, q) {
+        return no("the lock time is before the middle's side time in P or Q: its key leaves its letter, and a key changes at a letter only after that side's time, as a hand-over waits it (review IR21-2)");
+    }
     if lock < ps.landed + REST_DAA || lock < qs.landed + REST_DAA {
         return no("a position has not rested 600 DAA since it landed (the lock time is earlier)");
     }
@@ -301,12 +325,12 @@ fn out_of(ps: &Shown, qs: &Shown, lock: i64, signs: OutSigns, top_up: i64) -> Re
     if d.mx - o.diff < piece(d.mkq, u, nq, true) {
         return no("the pot rule (ii): X's margin less K's locked gain is below K's margin on the piece of Q");
     }
-    let fl = out_floor(p);
-    if d.ax > qk.max(fl) {
-        return no("the asks: X's ask is above K's ask of Y on the piece and the floor at R's entry");
+    let (fx, fy) = (out_floor(p), out_floor_y(p, q));
+    if d.ax > qk.max(fy) {
+        return no("the asks: X's ask is above K's ask of Y on the piece and Y's floor at its own entry (Q's, review IR21-1)");
     }
-    if qy > d.bx.max(fl) {
-        return no("the asks: Y's ask on the piece is above K's ask of X and the floor at R's entry");
+    if qy > d.bx.max(fx) {
+        return no("the asks: Y's ask on the piece is above K's ask of X and X's floor at its own entry (P's, R's)");
     }
     if !p.marked() && !signs.x {
         return no("P lacks the mark: X signs");
@@ -365,9 +389,10 @@ pub fn shown(x: &OLive<Bilateral>) -> Shown<'_> {
     Shown { x: &x.s, held: x.value as i64, landed: x.daa as i64 }
 }
 
-/// The earliest lock time an out of `p` and `q` may carry: `REST_DAA` after both landed, and both position cooldowns.
+/// The earliest lock time an out of `p` and `q` may carry: `REST_DAA` after both landed, both position cooldowns and
+/// K's side times in both (review IR21-2).
 pub fn out_lock(p: &OLive<Bilateral>, q: &OLive<Bilateral>) -> i64 {
-    (p.daa as i64 + REST_DAA).max(q.daa as i64 + REST_DAA).max(p.s.cooldown).max(q.s.cooldown)
+    (p.daa as i64 + REST_DAA).max(q.daa as i64 + REST_DAA).max(p.s.cooldown).max(q.s.cooldown).max(out_k_time(&p.s, &q.s))
 }
 
 fn iv(v: i64) -> Arg {

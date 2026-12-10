@@ -5,7 +5,7 @@
 //!
 //! - `out_example_of_2_1`: the paper's example to the sompi, of equal sizes and with Q of 25 units (split): R, Q', K's
 //!   pay, the coins before and after. Refused as first written (the asks as amounts), taken as corrected (12.3).
-//! - `out_each_rule_at_its_edge`: the pot rule (i) and (ii), the asks against the floor at R's entry, the least, each a
+//! - `out_each_rule_at_its_edge`: the pot rule (i) and (ii), the asks against each stayer's floor at its own entry, the least, each a
 //!   sompi short refused and exact passed; a piece below the least passed with Y's signature; equal sizes take no least;
 //!   K's top-up of Y's margin taken.
 //! - `out_refusals`: every refusal of 2.6, at the model and at the engine.
@@ -24,6 +24,12 @@
 //!   above its lines' worth by less than 0.1); 400 at the engine, which takes exactly what the model takes.
 //! - `out_sizes_stacks_and_genesis`: `KpfBiOut`'s bytes and the deepest stack over every path of this file pinned (of
 //!   244; the project's budget 230), an out's bytes and masses, and the genesis of the live library with it.
+//! - Review IR21 (`docs/audit/REVIEW-IR21-sort-out.md`): `ir21_1_y_held_to_its_floor_at_its_own_entry` (Y held to an ask at
+//!   P's entry, which K chooses: refused, exact at Y's floor at Q's entry), `ir21_2_the_out_waits_the_middles_side_times`
+//!   (K's side time in P or in Q a DAA ahead refused, at it taken), `ir21_what_holds` (P named twice, the third place, the
+//!   slot's length, the copy's fee, Q under another id, Q' before R, the pieces at a k above 1) and
+//!   `ir21_random_far_and_extreme` (entries within half the price, margins to 30 %, asks to 10 %, sizes to 4 x 10^9, top-ups:
+//!   the least payment the most a stayer loses at 41 prices; the engine as the model).
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -362,9 +368,11 @@ fn out_each_rule_at_its_edge() {
     assert_eq!(piece_k, 560_000_001, "rounded up");
     edge(&w, "(ii) split exact", &Case { mx: piece_k + 20_000_000, ..c25 }, none, "", 240);
     edge(&w, "(ii) split a sompi short", &Case { mx: piece_k + 20_000_000 - 1, ..c25 }, none, "pot rule (ii)", 250);
-    // The asks against the floor at R's entry, 5.5 KAS: X's ask at max(K's of Y, 5.5).
-    edge(&w, "X's ask at the floor", &Case { ax: 550_000_000, ..c }, none, "", 260);
-    edge(&w, "X's ask a sompi above the floor", &Case { ax: 550_000_001, ..c }, none, "the asks: X's ask", 270);
+    // The asks against each stayer's floor at its own entry (review IR21-1): X's ask at max(K's of Y, Y's floor at Q's
+    // entry, 5.511 KAS); Y's ask on the piece at max(K's of X, X's floor at P's entry, R's, 5.5 KAS).
+    assert_eq!(sort::out_floor_y(&pq(&w, &c).0, &pq(&w, &c).1), 551_100_000);
+    edge(&w, "X's ask at Y's floor", &Case { ax: 551_100_000, ..c }, none, "", 260);
+    edge(&w, "X's ask a sompi above Y's floor", &Case { ax: 551_100_001, ..c }, none, "the asks: X's ask", 270);
     edge(&w, "X's ask at K's of Y", &Case { ax: 6 * KAS, by: 6 * KAS, ay: 5 * KAS, ..c }, none, "", 280);
     edge(&w, "X's ask a sompi above K's of Y", &Case { ax: 6 * KAS + 1, by: 6 * KAS, ay: 5 * KAS, ..c }, none, "the asks: X's ask", 290);
     edge(&w, "Y's ask at the floor", &Case { ay: 550_000_000, ..c }, none, "", 300);
@@ -904,6 +912,247 @@ fn out_random_at_41_prices() {
     assert!(engine_taken >= 50 && engine - engine_taken >= 50, "{engine_taken} of {engine}");
 }
 
+// ============================================================================ review IR21
+
+/// Review IR21-1: Y held to an ask at P's entry, which K chooses. K long 10 units at 100 KAS a unit against X (in the
+/// attack a key of K's own: a match of its two keys, or a lie of its own on P nobody disputes, writes any entry up to the
+/// limit), X asking the floor at that entry, 55 KAS; K short 10 at 10 against Y (Y 10 KAS, K 5.6, each asking the
+/// maintenance, 5 KAS). Struck again at 100, Y's margin is raised by K's locked loss (900 KAS, K's coin) and its line is
+/// the same; but X's ask of 55 KAS now holds Y's withdrawals and is the least of Y's bond, where Y agreed to K's ask of 5
+/// at its own entry. As first built the out took it (the floor read at R's entry, 55); each stayer is now held to its own
+/// floor, Y's at Q's entry (5.5 KAS), exact there.
+#[test]
+fn ir21_1_y_held_to_its_floor_at_its_own_entry() {
+    let w = world();
+    let none = OutSigns::default();
+    let c = Case { ep: 10 * P10, eq: P10, mkp: 55 * KAS, mx: 55 * KAS, mkq: 560_000_000, my: 10 * KAS, ax: 55 * KAS, bx: 50 * KAS, ay: 5 * KAS, by: 5 * KAS, ..example() };
+    let (p, q) = pq(&w, &c);
+    let (lp, lq) = (w.at(&p, 4_000), w.at(&q, 4_001));
+    let o = sort::out_written(&shown(&lp), &shown(&lq), 0).expect("what it would write");
+    assert_eq!(o.diff, -900 * KAS, "K's locked loss");
+    let (y, ya) = (xk(&w.y), SIDE_A);
+    assert_eq!((o.r.a_key, o.r.a_margin, o.r.b_counter_margin), (y, 910 * KAS, 55 * KAS), "Y at A in R, its margin 910, X's ask of it 55");
+    // What it does to Y, at the price of its own entry (10): its due is 10 KAS before and after; before, it could take
+    // out 4.5 KAS (its floor 5.5) and stated on a bond of 1.12 KAS; after, nothing, on a bond of 11 KAS, above all it is due.
+    let yq = side_of(&q, &y);
+    assert_eq!((due_at(&q, yq, &[P10]), due_at(&o.r, ya, &[P10])), (10 * KAS, 10 * KAS));
+    assert_eq!(q.take_max(yq, &[P10]), 450_000_000);
+    assert_eq!(o.r.take_max(ya, &[P10]), 0, "Y held to 55 KAS of the 10 it is due");
+    assert_eq!((q.bond_of(yq), o.r.bond_of(ya)), (112_000_000, 11 * KAS));
+    // Refused: X's ask (55) above K's ask of Y (5) and Y's floor at its own entry (5.5).
+    assert_eq!((worth(10 * SC, P10, SC) / 10_000) * 550, 550_000_000, "Y's floor at its own entry: 5.5 % of 100 KAS");
+    edge(&w, "X's ask at P's far entry", &c, none, "the asks: X's ask", 4_010);
+    // Exact at Y's own floor, a sompi above refused.
+    edge(&w, "X's ask at Y's floor at its own entry", &Case { ax: 550_000_000, ..c }, none, "", 4_020);
+    edge(&w, "X's ask a sompi above Y's floor", &Case { ax: 550_000_001, ..c }, none, "the asks: X's ask", 4_030);
+    // The other way round (P's entry below Q's), X is held to its own floor at P's entry: Y's ask on the piece at that
+    // floor taken, a sompi above refused; X's ask at Y's floor at Q's entry (55 KAS) taken.
+    let d = Case { ep: P10, eq: 10 * P10, mkp: 560_000_000, mx: 960 * KAS, mkq: 55 * KAS, my: 1_000 * KAS, ax: 55 * KAS, bx: 5 * KAS, ay: 550_000_000, by: 50 * KAS, ..example() };
+    edge(&w, "Y's ask at X's floor at its own entry", &d, none, "", 4_040);
+    edge(&w, "Y's ask a sompi above X's floor", &Case { ay: 550_000_001, ..d }, none, "the asks: Y's ask", 4_050);
+}
+
+/// Review IR21-2: the out waits the middle's side times. K stated on P (or Q): its side time there is odd and past the
+/// rest. A hand-over waits it (T29-2), and so does every change of a key at a letter; as first built the out did not, so K
+/// handed its side to a key of its own (Y, through a position of its own), which stated again at once. Refused a DAA before
+/// K's time, taken at it; the tool's lock time is it.
+#[test]
+fn ir21_2_the_out_waits_the_middles_side_times() {
+    let w = world();
+    let none = OutSigns::default();
+    let c = example();
+    let rest = LANDED as i64 + sort::REST_DAA;
+    for (i, (in_p, kt)) in [(true, 8_001i64), (false, 8_101)].into_iter().enumerate() {
+        let (mut p, mut q) = pq(&w, &c);
+        // (K is A in P and B in Q.)
+        if in_p {
+            p.a_cooldown = kt;
+        } else {
+            q.b_cooldown = kt;
+        }
+        let n = 4_100 + 10 * i as u32;
+        let (lp, lq) = (w.at(&p, n), w.at(&q, n + 1));
+        let o = sort::out_written(&shown(&lp), &shown(&lq), 0).expect("written");
+        for lock in [rest, kt - 1] {
+            assert!(sort::out_refusal(&shown(&lp), &shown(&lq), lock, none, 0).expect("refused").contains("side time"), "{lock}");
+            refused_at(&w, &format!("K's time in {} at {lock}", if in_p { "P" } else { "Q" }), &w.out_as(&lp, &lq, &o, none, lock, n + 2), 2);
+        }
+        assert_eq!(sort::out_lock(&lp, &lq), kt);
+        ok(&w, "at K's time", &w.out_as(&lp, &lq, &o, none, kt, n + 3));
+        let (b, _) = w.out(&lp, &lq, none, n + 4).expect("the tool's out");
+        assert_eq!(b.tx.lock_time as i64, kt);
+        ok(&w, "the tool's out", &b);
+    }
+    // X's and Y's times are carried, not waited: theirs to wait at their next statement.
+    let (mut p, mut q) = pq(&w, &c);
+    (p.b_cooldown, q.a_cooldown) = (9_001, 9_101);
+    let (lp, lq) = (w.at(&p, 4_150), w.at(&q, 4_151));
+    assert_eq!(sort::out_lock(&lp, &lq), rest);
+    let (b, o) = w.out(&lp, &lq, none, 4_152).expect("an out");
+    ok(&w, "the stayers' times carried", &b);
+    assert_eq!((o.r.a_cooldown, o.r.b_cooldown), (9_101, 9_001));
+}
+
+/// What holds against K, a sender, or a stayer forging the out: each refused at the script.
+#[test]
+fn ir21_what_holds() {
+    let w = world();
+    let none = OutSigns::default();
+    let c = example();
+    let (p, q) = pq(&w, &c);
+    let (lp, lq) = (w.at(&p, 4_200), w.at(&q, 4_201));
+    let (good, _) = w.out(&lp, &lq, none, 4_202).expect("an out");
+    ok(&w, "the out these start from", &good);
+    let who = |a: i64, b: i64, c: i64| bv(&[a, b, c].iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>());
+    // P named twice (the same position as P and Q), and Q's third place not Q's.
+    refused_at(&w, "P at both places", &with_arg(&good, 2, 0, who(0, 0, 0)), 2);
+    refused_at(&w, "the third place not Q's", &with_arg(&good, 2, 0, who(0, 1, 0)), 2);
+    // Another length of the slot (an object's script read off its place).
+    for d in [-1i64, 1] {
+        let len = kpf_protocol::thin_artifacts::kit().object_len() as i64 + d;
+        assert_eq!(kpf_protocol::thin_artifacts::kit().object_len() as i64, match &good.plans[2] {
+            OPlan::Contract { args, .. } => match &args[2] {
+                kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Int(v)) => *v,
+                _ => panic!("slotLen"),
+            },
+            _ => panic!("the copy"),
+        });
+        refused_at(&w, &format!("slotLen {d:+}"), &with_arg(&good, 2, 2, kpf_protocol::tx::Arg::V(silverscript_abi::ArtifactValue::Int(len))), 2);
+    }
+    // The copy short of its fee by a sompi.
+    let mut b = good.clone();
+    b.tx.outputs[2].value -= 1;
+    refused_at(&w, "the copy a sompi short of its fee", &b, 2);
+    // Q under another id: two positions of two registries.
+    let lq2 = OLive { id: Some(Hash::from_bytes([0x5c; 32])), ..lq.clone() };
+    let o = sort::out_written(&shown(&lp), &shown(&lq2), 0).expect("written");
+    refused_at(&w, "Q under another id", &w.out_as(&lp, &lq2, &o, none, sort::out_lock(&lp, &lq2), 4_203), 2);
+    // A split with Q' first and R second under the id.
+    let c25 = Case { uq: 25 * SC, my: 25 * KAS, mkq: 14 * KAS, ay: 1_252_500_000, by: 1_252_500_000, ..c };
+    let (p, q) = pq(&w, &c25);
+    let (lp, lq) = (w.at(&p, 4_210), w.at(&q, 4_211));
+    let (good, _) = w.out(&lp, &lq, none, 4_212).expect("a split");
+    ok(&w, "the split", &good);
+    let mut b = good.clone();
+    b.tx.outputs.swap(0, 1);
+    refused_at(&w, "Q' before R", &b, 2);
+    // The pieces at a k above 1 (Q of 2^31 + 1 units, P of 2^31): the piece is all of Q's margins, so Q' would hold
+    // none of Y's: the least refuses it unsigned. P of 2^30 of them: the pieces half, within 2^-30 of the share. And P of
+    // one unit of them: the piece of every margin nothing, so Y's margin in R is K's top-up alone, held to (i) and the
+    // least; Q' keeps all. The engine as the model.
+    let big = Case { up: 1 << 31, uq: (1 << 31) + 1, ep: P10 / 1_000, eq: P10 / 1_000, mkp: KAS, mx: 20 * KAS, mkq: 2 * KAS, my: 20 * KAS, ax: KAS, bx: KAS, ay: KAS, by: KAS, ..c };
+    assert_eq!(sort::piece(20 * KAS, 1 << 31, (1 << 31) + 1, false), 20 * KAS, "k = 2: 2^30 of 2^30");
+    {
+        let (p, q) = pq(&w, &big);
+        let (lp, lq) = (w.at(&p, 4_220), w.at(&q, 4_221));
+        let lock = sort::out_lock(&lp, &lq);
+        let m = sort::out_refusal(&shown(&lp), &shown(&lq), lock, none, 0).expect("refused");
+        assert!(m.contains("the least"), "{m}");
+        // (Q' would hold nothing, which no block takes: K adds a coin to it, which the script allows.)
+        let mut o = sort::out_written(&shown(&lp), &shown(&lq), 0).expect("written");
+        assert_eq!(o.rest.as_ref().map(|s| (s.a_margin, s.b_margin, s.legs[0].size)), Some((0, 0, 1)));
+        o.rest_value = KAS;
+        refused_at(&w, "k above 1, Q' left with none of Y's margin", &w.out_as(&lp, &lq, &o, none, lock, 4_222), 2);
+    }
+    edge(&w, "k above 1, half of Q", &Case { up: 1 << 30, ax: KAS / 2, ..big }, none, "", 4_230);
+    let one = Case { up: 1, ax: 0, ..big };
+    assert_eq!(sort::piece(20 * KAS, 1, (1 << 31) + 1, false), 0);
+    {
+        let (p, q) = pq(&w, &one);
+        let (lp, lq) = (w.at(&p, 4_240), w.at(&q, 4_241));
+        let lock = sort::out_lock(&lp, &lq);
+        let m = sort::out_refusal(&shown(&lp), &shown(&lq), lock, none, 0).expect("refused");
+        assert!(m.contains("pot rule (i)"), "{m}");
+        let o = sort::out(&shown(&lp), &shown(&lq), lock, none, KAS).expect("K's top-up of 1 KAS");
+        assert_eq!(o.rest.as_ref().map(|s| (s.margin_of(SIDE_A), s.margin_of(SIDE_B))), Some((20 * KAS, 2 * KAS)), "Q' keeps all");
+        ok(&w, "one unit of 2^31 + 1, K's top-up", &w.out_as(&lp, &lq, &o, none, lock, 4_242));
+        let o2 = sort::out_written(&shown(&lp), &shown(&lq), KAS - 1).expect("written");
+        refused_at(&w, "one unit, K's top-up a sompi short", &w.out_as(&lp, &lq, &o2, none, lock, 4_243), 2);
+    }
+}
+
+/// Random pairs far apart: entries within half the price, margins 0 to 30 % of the notional, asks 0 to 10 %, sizes of
+/// one unit to Q's of 4 x 10^9 (k above 1), K's letters, ways and top-ups drawn. Every out the model takes is checked at
+/// 41 prices from 0.3 to 1.7 of the price: each stayer short by less than the least payment a position, K above its
+/// lines by less; the coins kept. A sample at the engine takes exactly what the model takes.
+#[test]
+fn ir21_random_far_and_extreme() {
+    let w = world();
+    let (k, x, y) = (xk(&w.k), xk(&w.x), xk(&w.y));
+    let mut r = Rng(0x1721_0021);
+    let (mut taken, mut engine, mut engine_taken, mut checks) = (0u32, 0u32, 0u32, 0u64);
+    let (mut x_short, mut y_short, mut k_above) = (0i64, 0i64, 0i64);
+    w.measure.set(false);
+    for i in 0..4_000u32 {
+        let huge = r.one_in(8);
+        let up = if huge { r.range(1, 4_000_000_000) } else { r.range(1, 100) * SC };
+        let uq = if r.one_in(2) { up } else if huge { r.range(up, 4_000_000_000) } else { up + r.range(1, 100) * SC };
+        let entry = |r: &mut Rng| P10 + r.range(-P10 / 2, P10 / 2);
+        let (ep, eq) = (entry(&mut r), entry(&mut r));
+        let m = |r: &mut Rng, n: i64, e: i64| (worth(n, e, SC) / 10_000) * r.range(0, 3_000);
+        let ask = |r: &mut Rng, n: i64, e: i64| (worth(n, e, SC) / 10_000) * r.range(0, 1_000);
+        let c = Case {
+            long_in_p: r.one_in(2),
+            kp: if r.one_in(2) { SIDE_A } else { SIDE_B },
+            kq: if r.one_in(2) { SIDE_A } else { SIDE_B },
+            up,
+            uq,
+            ep,
+            eq,
+            mkp: m(&mut r, up, ep),
+            mx: m(&mut r, up, ep),
+            mkq: m(&mut r, uq, eq),
+            my: m(&mut r, uq, eq),
+            ax: ask(&mut r, up, ep),
+            bx: ask(&mut r, up, ep),
+            ay: ask(&mut r, uq, eq),
+            by: ask(&mut r, uq, eq),
+            mark_p: true,
+            mark_q: true,
+        };
+        let top = if r.one_in(3) { r.range(0, 5 * KAS) } else { 0 };
+        let (p, q) = pq(&w, &c);
+        let (lp, lq) = (w.at(&p, 20_000 + 3 * i), w.at(&q, 20_001 + 3 * i));
+        let lock = sort::out_lock(&lp, &lq);
+        let model = sort::out(&shown(&lp), &shown(&lq), lock, OutSigns::default(), top);
+        if i % 40 == 0 {
+            if let Ok(o) = model.clone().or_else(|_| sort::out_written(&shown(&lp), &shown(&lq), top)) {
+                let sane = |v: i64| (KAS / 2..=1_000_000 * KAS).contains(&v);
+                if sane(o.r_value) && (o.rest.is_none() || sane(o.rest_value)) && o.pay > -900 * KAS {
+                    engine += 1;
+                    let got = accepted(&w, &w.out_as(&lp, &lq, &o, OutSigns::default(), lock, 20_002 + 3 * i));
+                    assert_eq!(got, model.is_ok(), "case {i}: the engine {got}, the model {:?}", model.as_ref().err());
+                    engine_taken += got as u32;
+                }
+            }
+        }
+        let Ok(o) = model else { continue };
+        taken += 1;
+        let rest = o.rest.clone();
+        assert_eq!(p.pot() + q.pot(), o.r_value + o.rest_value + o.pay, "case {i}: the coins");
+        for j in 0..41 {
+            let px = P10 * 3 / 10 + j * (P10 * 14 / 10) / 40;
+            let xb = paid(&p, side_of(&p, &x), px);
+            let xa = paid(&o.r, side_of(&o.r, &x), px);
+            let yb = paid(&q, side_of(&q, &y), px);
+            let ya = paid(&o.r, side_of(&o.r, &y), px) + rest.as_ref().map(|s| paid(s, side_of(s, &y), px)).unwrap_or(0);
+            let kb = paid(&p, side_of(&p, &k), px) + paid(&q, side_of(&q, &k), px);
+            let ka = o.pay + rest.as_ref().map(|s| paid(s, side_of(s, &k), px)).unwrap_or(0);
+            x_short = x_short.max(xb - xa);
+            y_short = y_short.max(yb - ya);
+            k_above = k_above.max(ka - kb);
+            assert!(xb - xa < PAY_MIN, "case {i} at {px}: X short by {}", xb - xa);
+            let cap = if rest.is_some() { 2 * PAY_MIN } else { PAY_MIN };
+            assert!(yb - ya < cap, "case {i} at {px}: Y short by {}", yb - ya);
+            assert!(ka - kb < PAY_MIN + 2, "case {i} at {px}: K above its lines by {}", ka - kb);
+            checks += 1;
+        }
+    }
+    println!("IR21 random: {taken} of 4,000 taken; {checks} checks at 41 prices; X short by {x_short} sompi at most, Y by {y_short}, K above its lines by {k_above}; at the engine {engine_taken} of {engine} taken, as the model");
+    assert!(taken >= 200, "{taken}");
+    assert!(engine_taken >= 5 && engine - engine_taken >= 5, "{engine_taken} of {engine}");
+}
+
 // ============================================================================ sizes, stacks and the genesis
 
 #[test]
@@ -977,9 +1226,10 @@ fn out_sizes_stacks_and_genesis() {
 }
 
 /// `KpfBiOut`'s compiled bytes and its deepest stack over `out_sizes_stacks_and_genesis`'s paths, as measured.
-const OUT_BYTES: usize = 3_027;
-const OUT_STACK: usize = 182;
+const OUT_BYTES: usize = 3_165;
+const OUT_STACK: usize = 183;
 /// The outputs a genesis of the live library writes under its id with one copy of each script: the 57, a second copy of
 /// `KpfPriceCite` and of each of the two scripts a match behind a reserve runs, three more of the dispute and of
 /// `KpfBiState`.
 const GENESIS_OUTPUTS: usize = 57 + 1 + 2 + 6;
+

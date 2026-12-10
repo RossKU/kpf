@@ -171,7 +171,7 @@ each row is the first sentence of the script's own header; the bytes are the man
 | `KpfBiAnswerPriceHoldingFee.sil` | 1,765 | KpfBiAnswerPriceHoldingFee answers a point 2i of a statement on a bilateral position whose row i is of a leg of 129 bytes, a futures leg with a holding fee. |
 | `KpfBiMergeHoldingFee.sil` | 2,658 | KpfBiMergeHoldingFee makes one bilateral position of two of the same two keys and the same terms where either carries the flag of a holding fee. |
 | `KpfBiNetHoldingFee.sil` | 6,285 | KpfBiNetHoldingFee nets two legs of one market in a bilateral position that carries the flag of a holding fee. |
-| `KpfBiOut.sil` | 3,027 | KpfBiOut takes a participant out of the middle of two bilateral positions of one market. It is long in one and short in the other, against two other participants, who face each other after it; no price is read, each stayer's new counterparty holds at least what the middle held against it (the pot rule), and the middle signs the whole (`docs/DESIGN-SORT-LIVE.md`, 12.2 and "As built, S1"). |
+| `KpfBiOut.sil` | 3,165 | KpfBiOut takes a participant out of the middle of two bilateral positions of one market. It is long in one and short in the other, against two other participants, who face each other after it; no price is read, each stayer's new counterparty holds at least what the middle held against it (the pot rule), and the middle signs the whole (`docs/DESIGN-SORT-LIVE.md`, 12.2 and "As built, S1"). |
 
 ### A switch a side (28)
 

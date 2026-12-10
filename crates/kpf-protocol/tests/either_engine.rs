@@ -1264,13 +1264,14 @@ const REGISTRY_GENESIS_BEFORE: &str = "3c9d3383ead4096f439a189667ec8f6956e005283
 // both margins in the position and the 29th of the library) moves the 183 manifest (b5038c4d), all 57 (9f829ed6 of 56),
 // the genesis (cd6179cd: 66 outputs, 5,921 bytes, 236,342 grams at 11 KAS, 433,291 at 6 KAS) to 67 outputs, 6,008 bytes
 // and 239,978 grams (439,957 at 6 KAS, which stays the least copy: 5.96 KAS), and the registry (7864cd74); the first 28
-// do not.)
+// do not. The corrections of review IR21 (docs/audit/REVIEW-IR21-sort-out.md: KpfBiOut) move all 57 (a7f01376), the
+// genesis (9b50a311) and the registry (a249b446); no name more, so size and storage mass do not.)
 const LIB_29: &str = "5a99f5bd107d094f3f5b899cd359165d8899b5e702268eff4f33ad84b1f1ca1c";
-const LIB_60: &str = "a7f01376f3e1727e302674d9c6570797fc0a53aab168fd2dd8f7b7ab6dbffded";
-const LIB_GENESIS: &str = "9b50a311b0f7e62f57efc9e0d5b981b068f42113dbb727d7670b0cc1a1524f6a";
+const LIB_60: &str = "cd4086c3c03eab3c6c3406812254aff805d66d3d9c3b4b9566a8a8ddcbdbb8b6";
+const LIB_GENESIS: &str = "b72a49feaffc4445e27eff36dd46db866030590a0aedb89b8a40a514b821f614";
 const LIB_GENESIS_SIZE: u64 = 6_008;
 const LIB_GENESIS_STORAGE: u64 = 239_978;
-const REGISTRY_GENESIS: &str = "a249b4460688911e902b0e3261f843244c89d20d9bf24af25727411eef1a4192";
+const REGISTRY_GENESIS: &str = "4841edc375f77cd1b307d3a2e22073ced34fac73ca51a2274330a84cd08a5d04";
 /// The genesis at the tool's least copy, 6 KAS: its size and storage mass.
 const LIB_GENESIS_AT_LEAST: (u64, u64) = (6_008, 439_957);
 
@@ -1301,8 +1302,9 @@ const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b
 // KpfBiAnswerWithdraw, KpfBiAnswerClose), merged with them: it was d3d4cd85 (9e97b559 of STEP alone, c3caca5c before it).
 // Build BAND (KpfBiAnswerPrice and KpfBiAnswerPriceHoldingFee judge the note's band): it was a8894726.
 // Build STEP-LEGS (KpfBiAnswerClose, every leg shown), merged with BAND: it was 0129d235 (036eb3ac of STEP-LEGS alone).
-// The sort's out, S1 (docs/DESIGN-SORT-LIVE.md, "As built, S1": KpfBiOut new): it was b5038c4d.)
-const BILATERAL_MANIFEST: &str = "b491f3ab1123d2760ca426ef253e982c6a92fa0c7d490744c1c4ed3176afd197";
+// The sort's out, S1 (docs/DESIGN-SORT-LIVE.md, "As built, S1": KpfBiOut new): it was b5038c4d. The corrections of
+// review IR21 (KpfBiOut): it was b491f3ab.)
+const BILATERAL_MANIFEST: &str = "e25ed8487bb29dd42bd379f331b31ef4f662d13dd83af18b53acba921d47da86";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

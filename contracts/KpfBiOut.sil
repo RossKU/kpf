@@ -23,8 +23,8 @@ pragma silverscript ^0.1.0;
 //       K sends it. P is at who[0] and Q at who[1]. Each is shown by its
 //       moving part and its one leg. The transaction's lock time is at least
 //       REST after both positions landed and at or after both position
-//       cooldowns. `sk` is K's signature of the whole, `sx` X's and `sy` Y's,
-//       or 65 bytes of nothing.
+//       cooldowns and K's side times in both. `sk` is K's signature of the
+//       whole, `sx` X's and `sy` Y's, or 65 bytes of nothing.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -200,13 +200,17 @@ contract KpfBiOut(int init_version) {
         require(cq == 1 || cq == MARK + 1);
 
         // The time. The lock time is REST after both landed and at or after
-        // both position cooldowns. The position cooldown written is the later
-        // of the two and of each landing and two max delays, as a merge
-        // writes it.
+        // both position cooldowns and K's side times: K's key leaves its
+        // letter in each, and a key changes at a letter only after that
+        // side's time, as a hand-over waits it. The position cooldown written
+        // is the later of the two and of each landing and two max delays, as
+        // a merge writes it.
         int will = iAt(m1, 85);
         if (iAt(m2, 85) > will) { will = iAt(m2, 85); }
         {
             require(tx.daa >= will);
+            require(tx.daa >= iAt(m1, 166 + 9 * kp));
+            require(tx.daa >= iAt(m2, 166 + 9 * kq));
             int d1 = OpTxInputDaaScore(j1);
             int d2 = OpTxInputDaaScore(j2);
             require(tx.daa >= d1 + REST);
@@ -270,7 +274,8 @@ contract KpfBiOut(int init_version) {
             require(ep > 0);
             require(ep <= lim);
             int wp = worth(u, ep, sc);
-            int diff = worth(u, iAt(byte[](lq), 103), sc) - wp;
+            int wq = worth(u, iAt(byte[](lq), 103), sc);
+            int diff = wq - wp;
 
             // K is long in P or short in P, and the other in Q: each leg's
             // direction, 1 or 2, is A's.
@@ -292,15 +297,17 @@ contract KpfBiOut(int init_version) {
             require(mx - diff >= up(mkq, uk, nk));
 
             // The asks. Each stayer is held to no more counter margin than
-            // before, or than the floor a withdrawal asks at R's entry, `fl`:
-            // the maintenance and the tolerance of R's notional, rounded up.
+            // before, or than the floor a withdrawal asks of it at its own
+            // entry on the u units, where that is more: X's at P's entry, Y's
+            // at Q's, each the maintenance and the tolerance of that notional,
+            // rounded up. Not R's entry for Y: P's entry is K's to choose.
             int r = iAt(tb, MMR_AT) + iAt(tb, G_AT);
-            int fl = (wp / BPS) * r + ((wp % BPS) * r + BPS - 1) / BPS;
-            int cy = qk;
-            if (cy < fl) { cy = fl; }
+            int cy = (wq / BPS) * r + ((wq % BPS) * r + BPS - 1) / BPS;
+            if (cy < qk) { cy = qk; }
             require(iAt(m1, 130 - 9 * kp) <= cy);
             int cx = iAt(m1, 121 + 9 * kp);
-            if (cx < fl) { cx = fl; }
+            int fx = (wp / BPS) * r + ((wp % BPS) * r + BPS - 1) / BPS;
+            if (cx < fx) { cx = fx; }
             require(qy <= cx);
         }
 

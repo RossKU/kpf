@@ -87,10 +87,10 @@
     },
     "KpfBiOut": {
       "artifact": "KpfBiOut.json",
-      "artifact_sha256": "ef3d588c6f6b7e9304ae368e18750fa261b09d14c1a15117b5655a935575dc99",
-      "script_len": 3027,
+      "artifact_sha256": "56cc08add5228913536c4b15bd6631e368f80eaefb8422796198c104a68c86cb",
+      "script_len": 3165,
       "source": "contracts/KpfBiOut.sil",
-      "source_sha256": "94ca7a0b022cf523721a1c65ec2779f59db87552f89806bb47dc98fa28d7fb74"
+      "source_sha256": "fd550114d6905b3d436289f2564f18b614b2e8fa9ec95f4148804ad02310a342"
     },
     "KpfBiState": {
       "artifact": "KpfBiState.json",

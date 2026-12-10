@@ -92,7 +92,7 @@ pub fn out_cmd(a: &Args) -> R<()> {
     // middle's in P, is its letter in Q.)
     let y_kept = m.kp == 3 - m.kq;
     println!("TICKETS AND OFFERS: the middle's tickets on P end; on Q they follow Q'. X's ticket on P follows R; Y's on Q follows R {} and Q'. An offered side of X or Y on P or Q ends (its note binds both keys): its loop spends it", if y_kept { "(its letter is kept)" } else { "NOT (its letter changes: its loop places it again)" });
-    println!("THE REST: no node takes it before DAA {lock} (600 DAA after both landed, and both position cooldowns); R{} rests again before any out of it, and a merge of it by nobody waits two max delays after it lands", if o.rest.is_some() { " and Q'" } else { "" });
+    println!("THE REST: no node takes it before DAA {lock} (600 DAA after both landed, both position cooldowns, and your own side times in both: a key leaves its letter only after that side's time, review IR21-2); R{} rests again before any out of it, and a merge of it by nobody waits two max delays after it lands", if o.rest.is_some() { " and Q'" } else { "" });
     println!("A SIGNED OUT IS AN OPTION ON YOUR LIMIT until it lands or its coin is spent (docs/DESIGN-SORT-LIVE.md 12.4): send it (--submit); the signed file of a dry run is spent by any send from your key");
     let sg = b.sign(&keys).map_err(e)?;
     let mut made = vec![Made2::Obj(0, BilateralObj::Position(o.r.clone()), None)];
