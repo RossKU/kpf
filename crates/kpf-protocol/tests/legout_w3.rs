@@ -71,12 +71,15 @@ const FEE: i64 = 20_000_000;
 const TICKET: i64 = exit::TICKET_VALUE_DEFAULT;
 
 // The five scripts' bytes as built (docs/DESIGN-LEG-OUT.md, "As built"), and the deepest stack each asked over this file's
-// paths.
-const STATE_LEN: usize = 4_049;
-const ANSWER_LEN: usize = 3_948;
-const STATE_LEGS_LEN: usize = 4_767;
+// paths. With the corrections of review IR23 (docs/audit/REVIEW-IR23-leg-out.md): KpfBiState 4,049 to 4,052 (the named
+// leg one of the count's), KpfBiAnswerWithdraw 3,948 to 3,964 (a leg beyond the rows WRONG, its piece unread),
+// KpfBiStateLegsBehind 4,767 to 4,773 (the named leg one of the n), KpfBiApplyWithdrawLegsBehind 14,048 to 14,088 (a row
+// that keeps a unit keeps its head; an emptied row's entries nothing).
+const STATE_LEN: usize = 4_052;
+const ANSWER_LEN: usize = 3_964;
+const STATE_LEGS_LEN: usize = 4_773;
 const ANSWER_B_LEN: usize = 4_512;
-const APPLY_LEGS_LEN: usize = 14_048;
+const APPLY_LEGS_LEN: usize = 14_088;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))

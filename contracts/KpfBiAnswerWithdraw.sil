@@ -229,10 +229,11 @@ contract KpfBiAnswerWithdraw(int init_version) {
         // The legs. The trace has a row, and the last row's chain is the
         // position's legs'. Neither side's notional is below zero. The
         // position's count, less its mark, is the number of rows. A
-        // withdrawal names a leg only to take it out, of two rows or more.
+        // withdrawal names a leg only to take it out, one of two rows or
+        // more.
         int ok = 1;
         if (n < 1) { ok = 0; }
-        if (skip != 0 && n < 2) { ok = 0; }
+        if (skip < 0 || skip > n || (skip != 0 && n < 2)) { ok = 0; }
         if (row.slice(48, 80) != rt) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
@@ -266,7 +267,9 @@ contract KpfBiAnswerWithdraw(int init_version) {
         // answer wrong. A leg out names its leg k at 16..24, and its units
         // are B's in that leg, below nothing where A is long. Its piece is
         // the whole leg, so u is their size, and the count after is one less.
-        int u = int(byte[8](said.slice(108, 116)));
+        // A trace already wrong reads no piece (u is nothing), so that its end
+        // is answered wrong whatever its leg k says.
+        int u = int(byte[8](said.slice(108, 116))) * ok;
         if (skip != 0 && u < 0) { u = 0 - u; }
         if (skip != 0 && u == 0) { ok = 0; }
         int ca = int(byte[8](mv.slice(121, 129)));

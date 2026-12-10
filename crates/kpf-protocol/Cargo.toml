@@ -640,6 +640,10 @@ name = "legout_w3"
 path = "tests/legout_w3.rs"
 
 [[test]]
+name = "auditIR23_legout"
+path = "tests/auditIR23_legout.rs"
+
+[[test]]
 name = "auditIR1311_price_band"
 path = "tests/auditIR1311_price_band.rs"
 

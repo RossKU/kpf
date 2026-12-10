@@ -379,10 +379,12 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
                     int ent = iAt(row, 97) + wp - we - wu;
                     if (ent < 0) { ent = 0; }
                     // A row left with no unit is the empty row, as a payer
-                    // leaves it.
+                    // leaves it: the empty head, and no entries. `e1` is 1
+                    // there, and 0 where a unit is left, so that the row keeps
+                    // its own head.
                     {
-                        int e8 = 78 / (iAt(row, 88) - u + 1);
-                        rw2 = rw2.slice(0, 105 * ri) + (row.slice(0, 78) + byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9).slice(e8, e8 + 78) + i9(iAt(row, 79) - du) + i9(iAt(row, 88) - u) + i9(ent) + rw2.slice(105 * ri + 105, 420);
+                        int e1 = 1 / (iAt(row, 88) - u + 1);
+                        rw2 = rw2.slice(0, 105 * ri) + (row.slice(0, 78) + byte[](0x20) + z32 + z9 + z9 + z9 + z9 + z9).slice(78 * e1, 78 * e1 + 78) + i9(iAt(row, 79) - du) + i9(iAt(row, 88) - u) + i9(ent * (1 - e1)) + rw2.slice(105 * ri + 105, 420);
                     }
                 }
             }

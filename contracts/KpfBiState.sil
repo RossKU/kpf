@@ -197,10 +197,13 @@ contract KpfBiState(int init_version) {
 
         // A leg out. A withdrawal that names leg lo at 16..24 takes it out
         // whole, of a position of two legs or more. Another kind reads lo as
-        // nothing.
+        // nothing. The leg is one of the count's legs. They are lo at the
+        // least, and two at the least where lo is 1, as 3 / (lo + 2) is 1
+        // where lo is 0 or 1 and 0 above. A position has six legs at the most,
+        // so (lo + 5) / 6 is 1 where lo names a leg and 0 where it names none.
         int lo = iAt(said, 16) * ((4 - kind) / 2);
         require(lo >= 0);
-        require(iAt(mv, 157) % 1000 > (lo + 5) / 6);
+        require(iAt(mv, 157) % 1000 >= lo + 3 / (lo + 2));
 
         // The stater. A withdrawal and a close are the side's own, and a
         // liquidation is the other side's. The stater's key signs, and its time

@@ -1339,9 +1339,10 @@ pub fn take_outs_of(a: &Bilateral, side: i64, t0: i64, said: &[u8], stater_key: 
     }
     let tk = PosWithdraw::read(said)?;
     let row = tk.rows.last()?;
-    // (A leg out, docs/DESIGN-LEG-OUT.md 2: the piece is leg k whole, and the count of the position after one less.)
+    // (A leg out, docs/DESIGN-LEG-OUT.md 2: the piece is leg k whole, one of the count's legs (review IR23-1), and the
+    // count of the position after one less.)
     let (k, u, sc) = tk.piece();
-    if tk.skip < 0 || (tk.skip > 0 && (a.legs_n() < 2 || u == 0)) {
+    if tk.skip < 0 || (tk.skip > 0 && (a.legs_n() < 2 || tk.skip > a.legs_n() || u == 0)) {
         return None;
     }
     let (gain, amount) = (row.gain, tk.amount);
@@ -1657,6 +1658,10 @@ pub fn change_refusal_with(a: &Bilateral, kind: i64, t0: i64, said: &[u8], outs:
     }
     if lo > 0 && a.legs_n() < 2 {
         return Some("a leg out is of a position of two legs or more: the one leg of a position leaves by its close");
+    }
+    // (Review IR23-1: a leg beyond the count's names no leg, and would take a piece of the stater's choosing.)
+    if lo > a.legs_n() {
+        return Some("a leg out names one of the position's legs, 1 to its count");
     }
     let step = kind == KIND_POSITION_LIQUIDATE && said.len() >= 228 && int8(&said[16..24]) == 0 && int8(&said[108..116]) != 0;
     if (kind == KIND_POSITION_WITHDRAW || step) && said.len() >= 228 {
@@ -2125,9 +2130,10 @@ impl Bilateral {
         let due = self.due_by(tk.side, last);
         // (A part, docs/DESIGN-LAYOUT-W3.md 3.1: the floor on the notional that stays, the counter margins scaled; the
         // root the last row's second chain, which row k's answer holds to the cut leg; the amount may be nothing. A leg
-        // out, docs/DESIGN-LEG-OUT.md 2: a part whose piece is leg k whole, of two rows or more, the count one less.)
+        // out, docs/DESIGN-LEG-OUT.md 2: a part whose piece is leg k whole, of two rows or more, the count one less. A leg
+        // beyond the rows is WRONG, its piece not read: review IR23-1.)
         let (k, u, sc) = tk.piece();
-        if tk.skip < 0 || (tk.skip > 0 && (tk.rows.len() < 2 || u == 0)) {
+        if tk.skip < 0 || tk.skip > tk.rows.len() as i64 || (tk.skip > 0 && (tk.rows.len() < 2 || u == 0)) {
             return false;
         }
         if u != 0 && (k < 1 || k as usize > tk.rows.len() || sc <= 0) {

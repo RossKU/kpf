@@ -885,9 +885,11 @@ pub fn mark_test_legs_piece(rs: &Reserve, q: i64, legs: &[XLeg], fees: &[Option<
         s.rows[r].net = row.net - du;
         s.rows[r].gross = row.gross - uu;
         s.rows[r].entered = ent;
-        // (A row left with no unit is the empty row, as a payer leaves it: a leg out may take a row's last leg.)
+        // (A row left with no unit is the empty row, as a payer leaves it, its entries nothing: a leg out may take a row's
+        // last leg, after a part or a step left its entries a sompi above the leg's (review IR23-3). A row that keeps a
+        // unit keeps its head: review IR23-2.)
         if s.rows[r].gross == 0 {
-            s.rows[r] = ReserveRow { net: s.rows[r].net, entered: s.rows[r].entered, ..ReserveRow::EMPTY };
+            s.rows[r] = ReserveRow { net: s.rows[r].net, entered: 0, ..ReserveRow::EMPTY };
         }
     }
     let fl = fl.max(0);

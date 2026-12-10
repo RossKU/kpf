@@ -342,6 +342,7 @@ contract KpfBiStateLegsBehind(int init_version) {
             // is the fee, with no least, and it has no piece least.
             int n = iAt(mv, 157) % 1000;
             require(n <= 4);
+            require(lo <= n);
             require(said.length == 116 + 112 * n);
             require(mv.slice(151 + 33 * o, 183 + 33 * o) == z32);
             int last = 4 + 112 * n;
@@ -389,10 +390,10 @@ contract KpfBiStateLegsBehind(int init_version) {
             // stays.
             //
             // A leg out (docs/DESIGN-LEG-OUT.md, 2). It is a part whose piece
-            // is the whole leg lo, of no piece least. Its units are B's in the
-            // leg, below nothing where A is long, so u is their size. The
-            // position after has one leg less, and of one leg its fixed part
-            // is without the mark of several legs.
+            // is the whole leg lo, one of the n legs, of no piece least. Its
+            // units are B's in the leg, below nothing where A is long, so u is
+            // their size. The position after has one leg less, and of one leg
+            // its fixed part is without the mark of several legs.
             int u = iAt(said, 108);
             if (lo > 0 && u < 0) { u = 0 - u; }
             require(u != 0 || lo == 0);
