@@ -262,6 +262,7 @@ fn a_token_position_and_the_sort_the_merge_and_prices() {
         let err = h.refused(&funder, &["position", verb, "--position", &tp, "--side", "a", "--prices", "4.6", "--token-price", "0.5", "--t0", "31000", "--key", key, "--script", &st]);
         assert!(err.contains("--prices (a price a market) of a token position is not built in T1"), "{verb}: {err}");
     }
+}
 
 fn tokens_state(f: &str) -> TokenState {
     TokenState::decode_redeem(&kpf_protocol::error::from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap()
