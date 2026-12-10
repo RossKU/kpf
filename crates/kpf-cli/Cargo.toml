@@ -310,3 +310,7 @@ path = "tests/sort_cli.rs"
 [[test]]
 name = "merge_default_cli"
 path = "tests/merge_default_cli.rs"
+
+[[test]]
+name = "auditIR22_cli"
+path = "tests/auditIR22_cli.rs"
