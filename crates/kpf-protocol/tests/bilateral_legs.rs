@@ -1879,7 +1879,7 @@ fn legs_match_mark() {
 #[test]
 fn two3_library() {
     let w = world();
-    // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
+    // (57 since S1 of the sort, docs/DESIGN-SORT-LIVE.md, "As built, S1"; 56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
     assert_eq!(bilateral_lib_names().len(), 57);
     assert_eq!(&BILATERAL[10..12], ["KpfBiMerge", "KpfBiNet"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 94"), w.lib);

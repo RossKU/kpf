@@ -603,8 +603,9 @@ fn two_forms_apart() {
                     _ => continue,
                 };
                 if len == Some(183) {
-                    // (A merge shows two positions: `moving1` and `moving2`: docs/DESIGN-STEP2-LEGS.md 3.2.)
-                    assert!(BILATERAL.contains(&name) && (p.name == "moving" || (["KpfBiMerge", "KpfBiMergeHoldingFee"].contains(&name) && ["moving1", "moving2"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
+                    // (A merge shows two positions: `moving1` and `moving2`: docs/DESIGN-STEP2-LEGS.md 3.2; the sort's out
+                    // two, `mp` and `mq`: docs/DESIGN-SORT-LIVE.md, "As built, S1".)
+                    assert!(BILATERAL.contains(&name) && (p.name == "moving" || (["KpfBiMerge", "KpfBiMergeHoldingFee"].contains(&name) && ["moving1", "moving2"].contains(&p.name.as_str())) || (name == "KpfBiOut" && ["mp", "mq"].contains(&p.name.as_str()))), "{name}.{entry}: a parameter `{}` of 183 bytes", p.name);
                     taken.insert(format!("{name}.{entry}"));
                 }
                 // The lengths of the four forms the parameter takes.
@@ -650,7 +651,7 @@ fn two_forms_apart() {
     // (Step 2's five take a bilateral position by type as well: docs/DESIGN-BILATERAL-STEP2.md 2.2 and 3.)
     // (Several legs' two as well: docs/DESIGN-STEP2-LEGS.md 3.2 and 3.3; and the offered side's taking:
     // docs/DESIGN-STEP3-OFFERED.md 2.3; and the price's twin of a holding fee: docs/DESIGN-SWITCHES.md, B.9.)
-    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net", "KpfOfferTakeBilateral.take", "KpfBiAnswerPriceHoldingFee.answer", "KpfBiMergeHoldingFee.merge", "KpfBiNetHoldingFee.net"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
+    assert_eq!(taken, ["KpfBiDeposit.deposit", "KpfBiCloseBoth.close", "KpfBiState.state", "KpfBiAnswerWithdraw.answer", "KpfBiAnswerClose.answer", "KpfBiAnswerPrice.answer", "KpfBiHandOver.handOver", "KpfBiMerge.merge", "KpfBiNet.net", "KpfOfferTakeBilateral.take", "KpfBiAnswerPriceHoldingFee.answer", "KpfBiMergeHoldingFee.merge", "KpfBiNetHoldingFee.net", "KpfBiOut.out"].iter().map(|s| s.to_string()).collect::<BTreeSet<_>>());
     assert_eq!(listed, LISTED.iter().map(|(n, _)| *n).collect::<BTreeSet<_>>(), "a script of LISTED takes no moving part of any length any more");
     println!("{checked} parameters that hold a moving part refused every other form at their checks and took their own past them; {runs} parameters of the library refused 183 bytes");
     assert!(runs >= 30, "only {runs} parameters were shown 183 bytes");
