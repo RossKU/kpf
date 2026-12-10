@@ -106,16 +106,21 @@ pub(crate) fn connect(a: &Args) -> R<Option<Node<WsTransport>>> {
 }
 
 pub(crate) fn refresh<T: Transport>(node: &mut Node<T>, o: &mut ObjFile, net: Network) -> R<()> {
+    if at_node(node, o, net)? {
+        return Ok(());
+    }
+    Err(format!("UTXO {}:{} is not at the node (spent, or not accepted yet)", o.op.transaction_id, o.op.index))
+}
+
+/// Whether the UTXO of `o` is at the node; where it is, its value, DAA score and covenant id are read into `o`.
+pub(crate) fn at_node<T: Transport>(node: &mut Node<T>, o: &mut ObjFile, net: Network) -> R<bool> {
     let list = node.utxos(&[p2sh_address(&o.redeem, net)])?;
-    let u = list
-        .iter()
-        .find(|u| u.op == o.op)
-        .ok_or_else(|| format!("UTXO {}:{} is not at the node (spent, or not accepted yet)", o.op.transaction_id, o.op.index))?;
+    let Some(u) = list.iter().find(|u| u.op == o.op) else { return Ok(false) };
     o.amount = u.amount;
     o.daa = Some(u.daa);
     // Whatever the file says: a UTXO the node lists without a covenant id carries none.
     o.covenant_id = u.covenant_id.unwrap_or_default();
-    Ok(())
+    Ok(true)
 }
 
 /// An object file as a command may use it: with a node, its UTXO, value, covenant id and DAA score are read from the

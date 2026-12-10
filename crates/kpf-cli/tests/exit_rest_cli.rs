@@ -17,6 +17,8 @@
 //!   sides apart, a ticket read from the chain among them, and a locked side.
 //! - `library_create_runs_the_three_copies_unless_told_not_to` (2.9, review IR14-6): four copies of each of the exit's
 //!   three scripts at once; `--no-copies` prints the three commands and the loop alarms.
+//! - `a_ticket_takes_an_anchor_the_node_holds` (docs/LIVE-38.md, "What the run found" 2): a ticket given a spent anchor
+//!   goes through another of `--registry` the node holds; `--registry` alone finds one there.
 
 #![allow(dead_code)]
 
@@ -476,6 +478,60 @@ fn library_create_runs_the_three_copies_unless_told_not_to() {
     }
     let out = loop_out(&h, &dir);
     assert!(out.contains("ALARM: the library has fewer than 4 copies of KpfBiStateBehind (1), KpfBiStateLegsBehind (1), KpfOfferPlaceBilateral (1)"), "{out}");
+}
+
+/// docs/LIVE-38.md, "What the run found" 2: a ticket given an anchor another transaction spent (A's first order went
+/// through the registry's first) is placed through another anchor of `--registry` that the node holds, in place of a
+/// refusal at the node's read; with `--registry` and no `--anchor`, through one the node holds; an anchor the node holds
+/// is taken as given; with `--registry-unchecked` the spent anchor is refused, naming `--registry`.
+#[test]
+fn a_ticket_takes_an_anchor_the_node_holds() {
+    let mut h = H::new("rest-anchor");
+    let (funder, a, b) = (h.key("funder"), h.key("a"), h.key("b"));
+    let market = h.market("market.json", "feed.txt", FEED);
+    let lib = h.lib(&funder, 12, &["--no-copies"]);
+    let (ps, txs) = two_183(&mut h, &lib, &market, &a, &b, &funder);
+    let mut all: Vec<(Transaction, u64)> = [&lib.genesis, &lib.registry].iter().map(|f| (kpf_protocol::tx::tx_from_rpc_json(&read(f)["transaction"]).unwrap(), 30_050)).collect();
+    all.extend(txs.iter().map(|t| (t.clone(), 30_600)));
+    let outputs = standing(&all);
+    let op = |o: &TransactionOutpoint| format!("{}:{}", o.transaction_id, o.index);
+    let first = ObjFile::load(&lib.anchors[0]).unwrap();
+    let spent = op(&first.op);
+    let at = kpf_protocol::network::p2sh_address(&first.redeem, Network::Testnet10);
+    let held: Vec<String> = outputs[&at].iter().map(|e| format!("{}:{}", e["outpoint"]["transactionId"].as_str().unwrap(), e["outpoint"]["index"])).collect();
+    assert!(held.len() >= 12 && !held.contains(&spent), "the first anchor is spent, twelve stand: {held:?}");
+    let place = h.obj(&lib.dir, "script-KpfOfferPlaceBilateral", 30_050);
+    let coins = h.funding_at(1_000, 30_000);
+    let st = || Rc::new(RefCell::new(Shared { daa: 31_000, end: 31_010, sink: "c0".into(), outputs: outputs.clone(), chain: BTreeMap::new(), blocks: BTreeMap::new() }));
+    let exit = |out: &str, more: &[&str]| -> Vec<String> {
+        let mut v: Vec<String> = ["position", "exit", "--position", &ps[0], "--side", "a", "--stop", "9.6", "--daa", "31000", "--script", &place, "--node", "ws://fake:1", "--funder", &a, "--funding", &coins, "--out-dir", out].iter().map(|s| s.to_string()).collect();
+        v.extend(more.iter().map(|s| s.to_string()));
+        v
+    };
+    // The anchor a ticket's transaction spends: one the node holds, never the spent one.
+    let through = |out: &str| -> String {
+        let t = tx_in(&format!("{out}/dry-run"));
+        let ins: Vec<String> = t.inputs.iter().map(|i| op(&i.previous_outpoint)).collect();
+        let anchors: Vec<&String> = ins.iter().filter(|i| held.contains(i)).collect();
+        assert!(!ins.contains(&spent) && anchors.len() == 1, "{ins:?}");
+        anchors[0].clone()
+    };
+    // The spent anchor and the registry: another anchor of the registry.
+    let out = h.p("spent");
+    run_args(exit(&out, &["--anchor", &lib.anchors[0], "--registry", &lib.registry]), st()).unwrap();
+    through(&out);
+    assert!(!h.objs(&format!("{out}/dry-run"), "offered-side", 31_010).is_empty(), "the ticket is written");
+    // The registry alone: an anchor the node holds.
+    let out = h.p("registry");
+    run_args(exit(&out, &["--registry", &lib.registry]), st()).unwrap();
+    through(&out);
+    // An anchor the node holds: that one, as before.
+    let out = h.p("given");
+    run_args(exit(&out, &["--anchor", &lib.anchors[7], "--registry", &lib.registry]), st()).unwrap();
+    assert_eq!(through(&out), op(&ObjFile::load(&lib.anchors[7]).unwrap().op));
+    // The spent anchor with the registry not checked: refused, naming --registry.
+    let err = run_args(exit(&h.p("unchecked"), &["--anchor", &lib.anchors[0], "--registry-unchecked"]), st()).unwrap_err();
+    assert!(err.contains(&format!("({spent}) is not at the node")) && err.contains("Give --registry REGISTRY-tx.json in place of --registry-unchecked"), "{err}");
 }
 
 // ------------------------------------------------------------------------------------------- the Indexer's node

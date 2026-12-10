@@ -38,7 +38,7 @@ use serde_json::Value;
 use crate::fees::{sign_bound, Bound};
 use crate::reserve_cmds::{fresh_coin_at, LATE_COIN};
 use crate::args::{fmt_kas, fmt_units, parse_amount, Args};
-use crate::cmds::{connect, e, int_or, price, with_node_facts, R};
+use crate::cmds::{at_node, connect, e, int_or, price, with_node_facts, R};
 use crate::files::{read_json, write_json, ObjFile};
 use crate::ocmds::{finish_signed, funding, now, only, out_dir, rate};
 use crate::tcmds::{file_of, found, side_of, tx_file, N};
@@ -165,8 +165,8 @@ of both forms read the form from the file; these are the bilateral form's flags
                    a side behind `position mark --cut N`, nothing out), every reserve behind taking the piece out
                    (docs/DESIGN-PORTS-LIVE.md, \"As built, parts on the 249 form (P2)\")
                    [--stop X] [--take Y] [--after DAA | --anyone] [--leg K] [--stop-keep N] [--take-keep N]
-                   [--fee KAS] [--ticket-coins KAS] [--dir DIR] [--replace] [--ticket FILE]
-                   [--anchor FILE --registry R-tx.json | --registry-unchecked] [--script FILE] [--force]   a TICKET
+                   [--fee KAS] [--ticket-coins KAS] [--dir DIR] [--replace] [--ticket FILE] [--script FILE]
+                   (--registry R-tx.json [--anchor FILE] | --anchor FILE --registry-unchecked) [--force]   a TICKET
                    of the side: the offer note (KpfOfferPlaceBilateral) addressed to the exit's mark, which nobody
                    takes, binding the terms, your side (its key, time and reserve), the position's birth, leg K (1
                    unless said: its market, scale and direction) and what each level keeps of it, and no units,
@@ -186,7 +186,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    coins moved into it), and with --dir every dead ticket of the side's key there is spent too
                    (review IR12-9); --dir also keeps the levels, one stop and one take-profit a market and direction
                    (DIR/exits.json), at which the loop keeps a ticket on every position side of yours. Anyone
-                   executes it (`--execute`, below; the loop's job exits)
+                   executes it (`--execute`, below; the loop's job exits). The anchor it is placed through: with
+                   --registry and --node, one of that registry found at the node, none a transaction waiting there
+                   spends (as `order place --lib` finds one), where --anchor is not given or the node does not hold
+                   it (spent since its file was written: said in one line)
                    --execute --ticket FILE (--price KAS | --prices X,Y) --t0 DAA [--reserve R] [--script FILE]
                    a ticket executed by the funder, any key: the side's close through the
                    ticket (KpfBiState, KpfBiStateBehind), at row K's price half the tolerance past a level or at or
@@ -1869,38 +1872,67 @@ pub const BILATERAL_PARTIAL: &str = "kpf-two-partial/1";
 
 /// An anchor of a bilateral registry: `--anchor FILE` (a bilateral anchor's file), held to the registry `--registry`
 /// (the file of its genesis, read and held to bilateral anchors of `lib` and nothing else); or, without `--anchor`, one
-/// of that registry found at the node. As `tcmds::anchor_of` (review T1b, F14), for anchors of tag 28.
+/// of that registry found at the node. An `--anchor` the node does not hold (another transaction spent it since its
+/// file was written: live run 38) gives way to one of `--registry` found at the node, said in one line. As
+/// `tcmds::anchor_of` (review T1b, F14), for anchors of tag 28.
 pub(crate) fn anchor_bilateral_of(a: &Args, lib: &[u8; 32], node: &mut N, net: Network) -> R<Anchor> {
     let checked = |path: &str| -> R<[u8; 32]> {
         let id = tb::bilateral_registry_check(&tx_file(path)?, lib).map_err(|x| format!("{path}: {x}"))?;
         println!("registry {}: its genesis writes bilateral anchors of this library and nothing else under its id", to_hex(&id));
         Ok(id)
     };
-    if !a.has("anchor") {
-        let path = a.get("registry").ok_or("give --anchor FILE, or --registry REGISTRY-tx.json and --node URL to find an anchor of that registry at the node")?;
-        let id = checked(path)?;
-        let f = found(node, net, pinned::kit().object(lib, &anchor_bilateral_hash()), &id, "anchor of the bilateral registry", "anchor")?;
+    // (One of the registry `id` at the node, none a transaction waiting there spends where another is free: `found`.)
+    let at_the_node = |node: &mut N, id: &[u8; 32]| -> R<Anchor> {
+        let f = found(node, net, pinned::kit().object(lib, &anchor_bilateral_hash()), id, "anchor of the bilateral registry", "anchor")?;
         if f.amount < ANCHOR_VALUE_MIN {
             return Err("the anchor found holds less than an anchor does".into());
         }
         println!("anchor: the one at {}:{}, found at the node", f.op.transaction_id, f.op.index);
-        return Ok(OLive { s: (), value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) });
+        Ok(OLive { s: (), value: f.amount, id: Some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) })
+    };
+    if !a.has("anchor") {
+        let path = a.get("registry").ok_or("give --anchor FILE, or --registry REGISTRY-tx.json and --node URL to find an anchor of that registry at the node")?;
+        let id = checked(path)?;
+        return at_the_node(node, &id);
     }
-    let l = load(a.need("anchor")?, node, net)?;
+    // (The file first, then the node: an anchor the node does not hold is not refused before it is known whether the
+    // registry is checked, which lets another of it be taken.)
+    let path = a.need("anchor")?;
+    let mut l = load(path, &mut None, net)?;
     if !matches!(l.obj, BilateralObj::Anchor) {
         return Err(format!("--anchor is an {}, not a bilateral anchor (an anchor of a registry of the reserve-backed form is no way in: docs/DESIGN-BILATERAL-STEP2.md 1.1)", l.obj.kind()));
     }
     if l.lib != *lib {
         return Err("--anchor is of another library".into());
     }
-    match a.get("registry") {
-        Some(path) => {
-            if l.f.covenant_id.as_bytes() != checked(path)? {
-                return Err("REFUSED: --anchor is not of the registry --registry begins".into());
-            }
-        }
-        None if a.has("registry-unchecked") => println!("WARNING: the registry of this anchor ({}) was NOT checked (--registry-unchecked)", l.f.covenant_id),
+    let registry = match a.get("registry") {
+        Some(p) => Some(checked(p)?),
+        None if a.has("registry-unchecked") => None,
         None => return Err("REFUSED: the anchor's registry is not checked. Give the file of the registry's genesis transaction (--registry <txid>-tx.json: `library create --form bilateral` writes it), which is read and held to bilateral anchors and nothing else; or --registry-unchecked, if you checked it yourself".into()),
+    };
+    let of_registry = |l: &Loaded, id: &[u8; 32]| -> R<()> {
+        if l.f.covenant_id.as_bytes() != *id {
+            return Err("REFUSED: --anchor is not of the registry --registry begins".into());
+        }
+        Ok(())
+    };
+    if let Some(n) = node.as_mut() {
+        if !at_node(n, &mut l.f, net)? {
+            let gone = format!("--anchor {path} ({}:{}) is not at the node (spent, or not yet in a block)", l.f.op.transaction_id, l.f.op.index);
+            let Some(id) = registry else {
+                return Err(format!("{gone}. Give --registry REGISTRY-tx.json in place of --registry-unchecked, and another anchor of that registry is found at the node"));
+            };
+            of_registry(&l, &id)?;
+            println!("{gone}: another anchor of the registry is found there in its place");
+            return at_the_node(node, &id);
+        }
+        if l.f.amount < ANCHOR_VALUE_MIN {
+            return Err(format!("{path}: REFUSED: the anchor holds {} KAS at the node, less than an anchor does", fmt_kas(l.f.amount as i128)));
+        }
+    }
+    match registry {
+        Some(id) => of_registry(&l, &id)?,
+        None => println!("WARNING: the registry of this anchor ({}) was NOT checked (--registry-unchecked)", l.f.covenant_id),
     }
     Ok(live(&l, ()))
 }
