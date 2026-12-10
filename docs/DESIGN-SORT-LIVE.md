@@ -1789,7 +1789,9 @@ side stated on, which the stayer's key alone merges (4.2, 1).
   IR22-1's correction and not this build. *Since the corrections of review IR22 (below) the loop liquidates a position
   of several markets; the restriction stays for the exit's ticket, which stands on leg 1 alone.* *Lifted since the loop
   keeps a ticket a market (`DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): the job merges positions of any
-  markets, by default and where named, and makes none that would end a ticket of its keys it would not place again.*
+  markets, by default and where named, and makes none that would end a ticket of its keys it would not place again,
+  nor one across markets where a stop or a take on either input keeps nothing (merged, it would close the other
+  market's legs too).*
 - **The round's last duty, and only in a quiet one (review IR22-2, as far as it goes; replaced by its full correction,
   below).** The jobs `liquidate`, `sort`,
   `offers`, `exits` and `close-both` run as commands, each funding from the funder's four largest coins as listed at a
@@ -1905,7 +1907,8 @@ it changed of this page's jobs:
   and a merge across markets would leave the other market's leg with no stop. The merge job may go across markets once
   the loop keeps a ticket a market. *Lifted since* (`DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): the job
   `exits` keeps one ticket a market, and the merge job merges positions of any markets; it makes no merge, of any
-  markets, that would end a ticket of the loop's keys the loop would not place again.
+  markets, that would end a ticket of the loop's keys the loop would not place again, nor one across markets where a
+  stop or a take on either input keeps nothing.
 
 Tests: `merge_default_cli`'s `the_merge_goes_beside_every_other_send_on_a_coin_of_its_own` (in place of
 `the_merge_yields_to_every_other_send`: the out and the merge in one round, the merge on the out's change; the loop

@@ -121,7 +121,8 @@ positions of one leg, as before. It can go once the loop keeps a ticket a market
 (`docs/DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): the job `exits` keeps one ticket a market, each on its
 market's leg at that market's levels, and places again on a merged position those the merge ended; the merge job
 merges positions of any markets, and makes none, of any markets, that would end a ticket of the loop's keys it would
-not place again. Test:
+not place again, nor one across markets where a stop or a take on either input keeps nothing (it closes the whole
+position, and merged would close the other market's legs too). Test:
 `auditIR22_cli::ir22_1_the_loop_steps_a_position_of_two_markets_at_a_price_a_market` (P183 and a second position of
 5 at 10 in another market, merged by A; at 8.5 and 10 B's loop steps it at 8.5102 and 10.012, and A's loop at the same
 readings finds nothing wrong).
@@ -508,11 +509,17 @@ changed and no compiled byte moved; each finding's "As built" above says what wa
    (`position exit ... --market MARKET | --leg K --dir DIR`), and places again on a merged position those the merge
    ended (a side keeps one input's birth and time: the ticket of that input stands on its market's leg, and as built
    the loop saw the side covered by it and placed none on the other market's leg); a part through one leaves the side's
-   others standing. The merge job merges positions of any markets, by default and where named, and keeps one guard of
+   others standing. The merge job merges positions of any markets, by default and where named, and keeps a guard of
    any markets: no merge is made that would end a ticket of the loop's keys that the loop would not place again
-   (placed without `--dir`, with a time, or the job `exits` off), since its leg would have no stop. A stop that keeps nothing closes the whole merged position, every market's legs (a
-   close is of the whole position). Tests: `auditIR22_cli`'s `ir22_1_a_merge_across_markets_keeps_a_stop_a_market`,
-   `ir22_1_a_part_on_one_markets_leg_of_a_merged_position` and `ir22_1_tickets_a_market_by_hand_and_the_merges_guard`;
+   (placed without `--dir`, with a time, or the job `exits` off), since its leg would have no stop. A second guard: no
+   merge across markets where a stop or a take on either input keeps nothing (a ticket of either side in the folder, or
+   the participant's levels kept), since a close is of the whole position and the merged stop would close the other
+   market's legs too: the loop does not change what a stop does on its own. A part cannot take a leg to nothing at the
+   scripts (`KpfStmtAnswerRow`, `KpfBiState`, `KpfBiAnswerWithdraw`), so such a stop is not turned into a part of its
+   own leg. In practice the loop merges across markets where the participant's stops and takes keep units, or none are
+   set. Tests: `auditIR22_cli`'s `ir22_1_a_merge_across_markets_keeps_a_stop_a_market`,
+   `ir22_1_a_part_on_one_markets_leg_of_a_merged_position`, `ir22_1_tickets_a_market_by_hand_and_the_merges_guard` and
+   `ir22_1_a_stop_that_keeps_nothing_holds_a_merge_across_markets`;
    `merge_default_cli::the_loop_merges_across_markets`.
 2. **`KpfBiState` is not added to `EXIT_COPIES`**: it has four from the genesis since IR3-4. Recommended: as built; the
    three others added (54 KAS put away at the least copy, not 72).

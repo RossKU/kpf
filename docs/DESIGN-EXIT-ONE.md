@@ -327,7 +327,8 @@ the user's own choice, linked to the ticket by the tool, and when either ends th
   direction; the loop keeps one ticket per position side at those levels (a user facing N counterparties holds N
   positions, principle 2; the merge job folds those with one counterparty: on by default in the participant's own loop, one market a position, `DESIGN-SORT-LIVE.md`, "As built, the merge by default").
   *Since IR22-1's remainder* (`DESIGN-LAYOUT-W3.md`, "As built, a ticket a market"): one ticket per position side and
-  market, each on that market's leg at that market's levels, and the merge job folds positions of any markets.
+  market, each on that market's leg at that market's levels, and the merge job folds positions of any markets where no
+  stop or take on them keeps nothing (such a stop closes the whole position).
 - **Operations take priority.** A standing ticket blocks nothing (no script reads an object it does not spend). An
   execution in flight and an operation both spend the position: the first to land stands; no script can order them.
 - **Renewal.** After any act that ends a ticket, one `replace`: the dead note in, the new one out, its coins moved. A
