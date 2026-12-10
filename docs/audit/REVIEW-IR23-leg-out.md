@@ -119,6 +119,22 @@ beside 235, and `kc` read from a skip so bounded (as the 249 end sets `ko` to no
 end can always be answered). Tests: 16..24 of 7, 12 and 13 on positions of three and four legs refused by
 `KpfBiState`; forged with outputs as written, WRONG at the end and taken WRONG. The pins move.
 
+**Fixed** (11 December 2026, `docs/DESIGN-LEG-OUT.md`, "As built", the corrections of review IR23). `KpfBiState` holds
+the named leg to the count's legs, the exact bound rather than 6: its one count check is now
+`require(count % 1000 >= lo + 3 / (lo + 2))` (`3 / (lo + 2)` is 1 where lo is 0 or 1, so the count is one leg at the
+least, two where lo names leg 1, and lo where it names a later leg), which also refuses a leg 1 to 6 beyond the count at
+the state script; 4,049 to 4,052 bytes, the deepest stack 138 as before (a second `require` beside the first measured
+4,073 bytes and 141). `KpfBiAnswerWithdraw` answers WRONG where `skip < 0 || skip > n` (beside a leg of a trace of one
+row), and a trace found wrong before the piece reads no piece (`u` is 108..116 times `ok`), so that `kc` is read only of
+a skip so bounded; 3,948 to 3,964 bytes, 125 deep as before. This departs from the recommendation in one point: setting
+the skip to nothing where it is WRONG, as the 249 end sets `ko`, would read `kc` from 100..108, which a forged statement
+makes any number, and the slice of a row not said would fail the answer (the point would lapse); with the piece unread
+the end is always answered. The model holds the same: `change_refusal_with` refuses a leg beyond the count's,
+`take_outs_of` writes no outputs of it, `take_end_right` answers a leg beyond the rows WRONG before its piece. Test:
+`auditIR23_legout::ir23_1_a_leg_beyond_the_legs_183` (legs 7 to 13 on three and four legs, the outputs as `KpfBiState`
+computed them before the fix: refused by `KpfBiState` and by the model, the end forged and answered WRONG at the engine,
+its RIGHT refused; before the fix the first such statement was taken).
+
 ## IR23-2 (high): a reserve row left with 1 to 77 base units gets a shifted head
 
 **Path (r).** The apply writes each leg's row as
@@ -171,6 +187,17 @@ is no market's, so the Indexer and every builder lose R.
 2, 3, 77 and 78 base units after a part and after a leg out of another leg: the head kept, the model's apply taken,
 the owner's withdrawal taken. The pins move.
 
+**Fixed.** `int e1 = 1 / (iAt(row, 88) - u + 1);`, 1 where the row is left with no unit and 0 otherwise, the head sliced
+at `78 x e1` (with IR23-3's entries, `KpfBiApplyWithdrawLegsBehind` 14,048 to 14,088 bytes, 195 deep as before). The
+other selectors build OUT added were checked and hold: `(lo + 5) / 6`, `(skip + 5) / 6` and `(ko + 5) / 6` are 0 or 1
+now that the leg is held to the legs (six at the most); `9 x ((na + 4) / 6)` is 0 at one leg left and 9 at two to four;
+`u / size` is 1 only at the whole leg; `1 / (cut + 2)` is 1 only of a leg out's cut, -1; `(f + f) / (f + 1)` and
+`(fp + fp) / (fp + 1)` are 0 or 1 of nothing or a payment. The model kept the head where a unit is left
+(`mark_test_legs_piece`). Test: `auditIR23_legout::ir23_2_rows_left_with_a_few_units` (R short 1, 2, 3, 77 and 78 base
+units in its M1 row after a part, then after a leg out of the position's other leg: the head kept, the model's apply
+taken, the owner's withdrawal of 10 KAS taken after each; before the fix the part's apply leaving 1 base unit was
+refused at the apply).
+
 ## IR23-3 (medium): a row a leg out empties keeps its entries' rounding
 
 **Path (r).** Where the leg out takes a row's last units the apply writes the empty head with `i9(ent)`,
@@ -194,6 +221,12 @@ Each time R loses one of its four rows for good; the coins are not touched.
 example `ent * (1 - 1 / (iAt(row, 88) - u + 1))`); in `mark_test_legs_piece`, `entered: 0` there. Test: the sequence
 above ends with `ReserveRow::EMPTY` and a leg of another market taken in that row. The pins move.
 
+**Fixed.** The apply writes the row's entries times `1 - e1` (IR23-2's selector): nothing where the row is left with no
+unit, as a payer writes it; `mark_test_legs_piece` writes `entered: 0` there. Test:
+`auditIR23_legout::ir23_3_a_part_at_a_rounding_price_then_the_leg_out` (the sequence above: after the part R's M1 row is
+entered at 79.99999984 against the leg's 79.99999983; after the leg out it is `ReserveRow::EMPTY`, and a leg of M2 is
+taken in it; before the fix the leg out's apply, the model writing the empty row, was refused).
+
 ## IR23-4 (low): the 249 state script does not hold the named leg to the rows
 
 **Path (r).** `KpfBiStateLegsBehind` holds `lo` to `>= 0` (185-186), `kc` to `1..n` (403-405), and writes the count
@@ -205,6 +238,11 @@ it (`legs_mark_end_right`, `either_legs.rs` 299-303), so the counterparty's loop
 
 **Correction (recommended; script, with IR23-1).** `require(lo <= n)` in the mark path, beside 345.
 
+**Fixed.** `KpfBiStateLegsBehind` `require(lo <= n)` after `require(n <= 4)` (4,767 to 4,773 bytes, 129 deep as before);
+the model already refused it (`legs_mark_refusal`). Test: `auditIR23_legout::ir23_1_a_leg_beyond_the_legs_249` (legs 7
+to 13 on three and four legs behind a reserve, the outputs as the script computed them before the fix: refused by the
+script and by the model; before the fix the first was taken). The 249 end is unchanged.
+
 ## IR23-5 (note): two legs of one market behind a reserve
 
 A position of two to four legs, one side behind, two of one market (opposite directions; a merge by nobody's signature
@@ -215,6 +253,8 @@ a grid step after it could be applied, ends it (the stater's bond less 0.1 KAS b
 side's own loop's (its close by its own key) until anyone nets the two legs (`KpfBiNetBehind`, two max delays after the
 position). As the paper's decision 1, accepted; an Executor with another tool loses its fees and 0.1 KAS on it.
 
+**Fixed:** nothing to change, as decided (`docs/DESIGN-LEG-OUT.md`, "As built", decision 1).
+
 ## IR23-6 (note): an option leg taken out
 
 The scripts take an option leg out by its holder (the row answer holds the side to the holder,
@@ -223,6 +263,15 @@ The scripts take an option leg out by its holder (the row answer holds the side 
 `worth` never counted the option's underlying (its `ub` or `ua` is nothing, `KpfStmtAnswerRow.sil` 320-329), so its
 floor falls by a notional it was never asked for, and `extra` still holds the leaving option's value. No option leg is
 live on these forms; settle it (refuse an option leg out at the state script, or count it) before one is.
+
+**Fixed:** not in the scripts; recorded as a known gap in the paper's "As built" with what guards it now. No cheap guard
+was found: `KpfBiState` sees no leg's direction (said's 25..57 is the hash of the row's kind and the market's name,
+which it is not shown, and an option's units are its size, as a futures leg's where A is short), and the row answers,
+which see the leg, serve every statement of the form and are left to the option leg's own row answer (LAYOUT-W3 6.1).
+What guards it: no script writes an option leg on these forms (a match writes futures legs; merges, nets and hand-overs
+keep them); the model and the tool refuse any leg out of one (`leg_out_refusal`); behind a reserve the apply asks every
+leg to be futures, so such a leg out is given back by `back`. Settle it with the option row answer, before an option leg
+is live.
 
 ## Checked, no finding
 

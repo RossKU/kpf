@@ -56,11 +56,14 @@ part of a side behind a payment after it where it has one, and a reserve of a bi
 `docs/spec/forms.md`, "A mark of several legs behind a reserve"), applies a leg out as a part whose piece is all of leg
 k's units. At the entry's start, where the stack is shallow, it reads the leg k and its cut: of a leg out `said`'s
 16..24 and a cut marked -1; else 100..108 and 108..116, nothing or more. In the loop leg k's piece is
-`cut + (size + 1) x (1 / (cut + 2))`: the cut of a part (1 to the size less one), the whole size of a leg out. The
-piece leaves the reserve as a payer takes a leg out at the new entry (the row's units and gross, its entries, the
-ledger's gross, the basis, its floor and, where this reserve pays its fee, the fee's bound), so all of the leg's entries
-and floor leave its row, and the second chain passes the leg by (`u / size` picks the chain before or the chain with the
-leg). A row the leg out leaves with no unit is written as the empty row (`78 / (gross - u + 1)` picks the empty head),
-as a payer leaves it, so that the reserve may take another market there. The position after is the one `outs` names,
-of one leg less: no apply counts legs. 14,048 bytes compiled (13,694 before); the deepest stack by the compiler's count
-195 (193 before) of 244.
+`cut + (size + 1) x (1 / (cut + 2))`: the cut of a part (1 to the size less one), the whole size of a leg out. The piece
+leaves the reserve as a payer takes a leg out at the new entry (the row's units and gross, its entries, the ledger's
+gross, the basis, its floor and, where this reserve pays its fee, the fee's bound), so all of the leg's entries and
+floor leave its row, and the second chain passes the leg by (`u / size` picks the chain before or the chain with the
+leg). A row the leg out leaves with no unit is written as the empty row, its entries nothing, as a payer leaves it, so
+that the reserve may take another market there: `e1 = 1 / (gross - u + 1)`, 1 there and 0 where a unit is left, picks
+the empty head at `78 x e1` and writes the entries times `1 - e1`. (Review IR23-2: the build's `78 / (gross - u + 1)`
+was between 1 and 39 where 1 to 77 base units were left, and shifted that row's head; IR23-3: the entries kept a part's
+rounding, a sompi, and the row was not the empty row `KpfResTakeLeg` takes a market in.) The position after is the one
+`outs` names, of one leg less: no apply counts legs. 14,088 bytes compiled (13,694 before the leg out, 14,048 before
+review IR23); the deepest stack by the compiler's count 195 (193 before the leg out) of 244.

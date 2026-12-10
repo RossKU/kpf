@@ -2,8 +2,9 @@
 
 Status: **built** (build OUT; "As built" at the end). Written as a design on paper, at branch `par/legout` from
 `4948d55`; the founder took every recommendation of section 13. Where the build found the paper wrong, the text is
-corrected in place and marked "(corrected in the build)", and "As built" says why. The numbers marked (c) were
-computed with `node` (BigInt, in sompi) outside the repository. `docs/PRINCIPLES.md` holds over this page.
+corrected in place and marked "(corrected in the build)", and "As built" says why. Review IR23's findings are fixed: "As
+built", "The corrections of review IR23". The numbers marked (c) were computed with `node` (BigInt, in sompi) outside
+the repository. `docs/PRINCIPLES.md` holds over this page.
 
 It answers the limit left by `docs/DESIGN-LAYOUT-W3.md`, "As built, a ticket a market" (its decision 2) and
 `docs/audit/REVIEW-IR22-cross-feature.md`, "Decisions taken beyond the founder's", 1: a part cannot take a leg to
@@ -556,22 +557,24 @@ loop's second merge guard (10).
 
 - **The scripts.** Five change; no row answer, no layout, no name.
   - `KpfBiState`: `lo`, said's 16..24 of a withdrawal (`16..24 x ((4 - kind) / 2)`, nothing of another kind), not below
-    nothing, the count's legs above `(lo + 5) / 6` (two or more where it names a leg). The units are B's in the leg; `u`
-    is their size, not nothing where `lo` names a leg; `k = 100..108 x (1 - o) + lo`; no piece least where `lo` names a
-    leg; the position after with the count less `(lo + 5) / 6`. Through a ticket: a kind 2 that names a leg is the
-    ticket's k, its amount the fee, `kp` nothing; a close (kind 4) only where the count's legs are 1; the time fires
-    where `kp` is nothing.
-  - `KpfBiAnswerWithdraw`: a named leg WRONG of a trace of one row or with no units; `u` the size of the units, `k` from
-    16..24; the tail of `outs` with the count less one.
+    nothing, the count's legs above `(lo + 5) / 6` (two or more where it names a leg); since review IR23-1 one of the
+    count's legs, `count % 1000 >= lo + 3 / (lo + 2)`. The units are B's in the leg; `u` is their size, not nothing
+    where `lo` names a leg; `k = 100..108 x (1 - o) + lo`; no piece least where `lo` names a leg; the position after
+    with the count less `(lo + 5) / 6`. Through a ticket: a kind 2 that names a leg is the ticket's k, its amount the
+    fee, `kp` nothing; a close (kind 4) only where the count's legs are 1; the time fires where `kp` is nothing.
+  - `KpfBiAnswerWithdraw`: a named leg WRONG of a trace of one row or with no units (since review IR23-1, beyond the
+    rows or below nothing too, a trace found wrong reading no piece); `u` the size of the units, `k` from 16..24; the
+    tail of `outs` with the count less one.
   - `KpfBiStateLegsBehind`: as `KpfBiState` on its mark path (the count's legs two to four by the fixed part's mark and
-    `n <= 4`); the position after's fixed part with `i9(34)` only where two legs or more are left
-    (`i9(34).slice(0, 9 x ((na + 4) / 6))`); a close through a ticket only where the count's legs are above four or both
-    sides are behind.
+    `n <= 4`; since review IR23-4 `lo <= n`); the position after's fixed part with `i9(34)` only where two legs or more
+    are left (`i9(34).slice(0, 9 x ((na + 4) / 6))`); a close through a ticket only where the count's legs are above
+    four or both sides are behind.
   - `KpfBiAnswerWithdrawBehind`: `ko`, 16..24, WRONG below nothing, above the rows or of one row; the tag and the count
     of the position after from `n - 1`.
   - `KpfBiApplyWithdrawLegsBehind`: the leg k and its cut read at the entry's start (a leg out's cut marked -1); the
     piece `cut + (size + 1) x (1 / (cut + 2))`; the second chain picked by slicing (`u / size`); a row left with no unit
-    written as the empty row.
+    written as the empty row (since review IR23-2 and IR23-3 its entries nothing, and a row that keeps a unit its own
+    head).
 - **The model** (`kpf-protocol`). `PosWithdraw::{leg_out, out_units, piece, piece_worth, of_leg_out}`;
   `Bilateral::{take_out, out_by, took_out_at, out_pays, take_max_out_at, leg_out_refusal}`, and the leg out in
   `take_outs_of`, `change_refusal_with`, `take_end_right` and `after_of`; `ExitNote::{fires, out_fires}` (the time fires
@@ -613,8 +616,11 @@ loop's second merge guard (10).
    below.)
 3. **A row emptied by a leg out.** The paper said everything a leg out asks of the reserve is the part's code with u =
    n_k. A part never empties a row; a leg out may take a row's last leg, and a payer writes such a row as the empty row
-   (its market, scale and limit nothing), so that another market may be taken there. The apply writes it so
-   (`78 / (gross - u + 1)` picks the empty head), and the model too.
+   (its market, scale and limit nothing), so that another market may be taken there. The apply writes it so, and the
+   model too. (Corrected by review IR23: the build's `78 / (gross - u + 1)` was 1 to 39 where 1 to 77 base units were
+   left, and shifted that row's head, IR23-2; and it kept the row's entries, a part's rounding a sompi above its leg's,
+   IR23-3. Now `e1 = 1 / (gross - u + 1)` picks the empty head at `78 x e1` and writes the entries times `1 - e1`, and
+   the model writes `entered: 0` there.)
 4. **The apply reads the leg and its cut first.** The paper's branchless `k = 100..108 x (1 - o) + 16..24`, read where
    the old `kc` was, raised the apply's deepest stack from 193 to 200 (measured: the transient of the reads, with about
    35 items below them); and an `if` around the second chain cost 480 bytes over the four legs unrolled. Built: `kc` and
@@ -647,7 +653,8 @@ loop's second merge guard (10).
   side behind's ticket, 17,601 bytes (compute mass 22,091, transient 70,404, storage 5,539). The heaviest transaction of
   the project is still LEGS's apply of four legs with a part paying the side in the position, 17,603 bytes and a
   transient mass of 70,412 (17,249 and 68,996 before: the apply 354 bytes longer); every transaction is under 100,000 in
-  every mass.
+  every mass. (After review IR23 each is 40 bytes longer, and every statement on the 183 form 3: "The corrections of
+  review IR23" below.)
 
 ### Decisions for the founder (each with a recommendation, taken)
 
@@ -666,14 +673,14 @@ loop's second merge guard (10).
 The deepest is the compiler's (section 4.4's padding: 245 less the first padding refused), the same as the engine's runs
 of `legout_w3`'s paths.
 
-| Script | Bytes before | Bytes now | Paper (e: mine; four times) | Deepest before | Deepest now | Paper (e) |
-|---|---|---|---|---|---|---|
-| `KpfBiState` | 3,858 | 4,049 | 3,990; 4,380 | 131 | 138 | about 135 |
-| `KpfBiAnswerWithdraw` | 3,858 | 3,948 | 3,930; 4,160 | 125 | 125 | about 128 |
-| `KpfBiStateLegsBehind` | 4,577 | 4,767 | 4,750; 5,280 | 126 | 129 | about 130 |
-| `KpfBiAnswerWithdrawBehind` | 4,322 | 4,512 | 4,420; 4,700 | 120 | 121 | about 123 |
-| `KpfBiApplyWithdrawLegsBehind` | 13,694 | 14,048 | 13,740; 13,870 | 193 | 195 | about 195 |
-| **Total** | | **+1,015** | +520; +2,080 | | | |
+| Script | Bytes before | Bytes at OUT | After review IR23 | Paper (e: mine; four times) | Deepest before | Deepest at OUT | After review IR23 | Paper (e) |
+|---|---|---|---|---|---|---|---|---|
+| `KpfBiState` | 3,858 | 4,049 | 4,052 | 3,990; 4,380 | 131 | 138 | 138 | about 135 |
+| `KpfBiAnswerWithdraw` | 3,858 | 3,948 | 3,964 | 3,930; 4,160 | 125 | 125 | 125 | about 128 |
+| `KpfBiStateLegsBehind` | 4,577 | 4,767 | 4,773 | 4,750; 5,280 | 126 | 129 | 129 | about 130 |
+| `KpfBiAnswerWithdrawBehind` | 4,322 | 4,512 | 4,512 | 4,420; 4,700 | 120 | 121 | 121 | about 123 |
+| `KpfBiApplyWithdrawLegsBehind` | 13,694 | 14,048 | 14,088 | 13,740; 13,870 | 193 | 195 | 195 | about 195 |
+| **Total** | | **+1,015** | **+1,080** | +520; +2,080 | | | | |
 
 - The deepest of all is still the fee merge's 202, 28 below the budget of 230 and 42 below the engine's 244.
 - The row answers (`KpfStmtAnswerRow` 2,871, `KpfBiAnswerRowHoldingFee` 3,337) and every other script are unchanged.
@@ -756,6 +763,110 @@ statement's 191 bytes more: 38,200 sompi more each.
 Run each alone as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test legout_w3` and
 `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test legout_cli`.
 
-Totals, on this branch's last code: `kpf-protocol` 919 tests in 100 targets (its unit tests and doc tests among
+Totals at build OUT: `kpf-protocol` 919 tests in 100 targets (its unit tests and doc tests among
 them), all passing, `legout_w3` the longest at about 26 minutes; `kpf-cli` 318 in 56, all passing;
+`kpf-artifacts check`: "pinned artifacts match a fresh compile".
+
+### The corrections of review IR23 (11 December 2026)
+
+`docs/audit/REVIEW-IR23-leg-out.md` found two High, a Medium and a Low in the build, and two notes; each is fixed or
+recorded here, and each has a "Fixed" line there.
+
+- **IR23-1 (high): a leg out that named no leg.** `KpfBiState` held 16..24 only to nothing or more, so a leg of 7 or
+  more made `(lo + 5) / 6` two or more: leg k (`100..108 x (1 - o) + lo`) any row, the piece any amount and the count
+  two or more less, RIGHT at every point. Now its one count check is `require(count % 1000 >= lo + 3 / (lo + 2))`: the
+  named leg is one of the count's legs (the exact bound; six at the most, so `(lo + 5) / 6` is 0 or 1), and the count is
+  two legs at the least where it names leg 1, one where it names none. `KpfBiAnswerWithdraw` answers WRONG where
+  `skip < 0 || skip > n`, and a trace found wrong before the piece reads no piece (`u` is 108..116 times `ok`), so that
+  `kc` is read only of a skip so bounded and the end is always answered (not the review's skip set to nothing: `kc`
+  would then be read from 100..108, any number in a forged statement, and the answer could fail on a row not said). The
+  model: `change_refusal_with` refuses a leg beyond the count's, `take_outs_of` writes no outputs of it,
+  `take_end_right` answers a leg beyond the rows WRONG before its piece.
+- **IR23-2 (high): a reserve row left with 1 to 77 base units got a shifted head.** Correction 3's
+  `78 / (gross - u + 1)` was 1 to 39 there. Now `e1 = 1 / (gross - u + 1)`, 1 where the row is left with no unit and 0
+  otherwise, slices the head at `78 x e1`. The other selectors of the build hold (`(lo + 5) / 6`, `(skip + 5) / 6` and
+  `(ko + 5) / 6` with the leg bounded; `9 x ((na + 4) / 6)`; `u / size`; `1 / (cut + 2)`; `(f + f) / (f + 1)` and
+  `(fp + fp) / (fp + 1)`), and the model kept the head.
+- **IR23-3 (medium): a row a leg out emptied kept its entries' rounding.** A part or a step at a price that does not
+  divide leaves a row's entries a sompi above its leg's; the leg out then left the row entered at 1, not the empty row
+  `KpfResTakeLeg` takes a market in. Now the apply writes the entries times `1 - e1`, and `mark_test_legs_piece`
+  `entered: 0`, where the row is left with no unit, as a payer writes it. (Correction 3 above is so corrected.)
+- **IR23-4 (low).** `KpfBiStateLegsBehind` `require(lo <= n)` in the mark path; the model refused it already.
+- **IR23-5 (note)**: as decision 1, no change.
+- **IR23-6 (note): an option leg taken out, a known gap.** The scripts would take an option leg out by its holder,
+  and the 183 end's floor on what stays falls by the option's underlying, which the holder's notional never counted. No
+  cheap guard is in the scripts: `KpfBiState` sees no leg's direction (said's 25..57 hashes the row's kind with the
+  market's name, which it is not shown, and an option's units are its size, as a futures leg's where A is short), and
+  the row answers that see the leg serve every statement of the form. What guards it now: no script writes an option
+  leg on these forms (a match writes futures legs, direction 1; merges, nets and hand-overs keep the legs they are
+  given); the model and the tool refuse any leg out of an option (`leg_out_refusal`); behind a reserve the apply asks
+  every leg to be futures, so such a leg out would be given back by `back`. To settle with the option leg's own row
+  answer (`docs/DESIGN-LAYOUT-W3.md`, 6.1), before an option leg is live on these forms: it answers a leg out of an
+  option WRONG, or the end counts the underlying.
+- **A library of OUT's scripts.** `bwatch::lib_takes_out` knows a library that holds the leg out by a copy of this
+  tool's `KpfBiState` bytes, so one written with OUT's scripts is read as a library written before: the loop keeps its
+  second merge guard there, the safe side (decision 4).
+
+**Bytes and stacks** (m: `kpf-artifacts`'s compile; the deepest by the padding of section 4.4):
+
+| Script | Bytes at OUT | Bytes now | Deepest at OUT | Deepest now |
+|---|---|---|---|---|
+| `KpfBiState` | 4,049 | 4,052 | 138 | 138 |
+| `KpfBiAnswerWithdraw` | 3,948 | 3,964 | 125 | 125 |
+| `KpfBiStateLegsBehind` | 4,767 | 4,773 | 129 | 129 |
+| `KpfBiAnswerWithdrawBehind` | 4,512 | 4,512 | 121 | 121 |
+| `KpfBiApplyWithdrawLegsBehind` | 14,048 | 14,088 | 195 | 195 |
+| **Total** | | **+65** | | |
+
+A second `require(lo <= count % 1000)` beside the count check measured 4,073 bytes and 141 deep, and the review's
+`require(lo <= 6)` 4,053 and 138: the one check is exact, the least bytes, and no deeper. The apply's 40 bytes are 10 a
+leg, unrolled four times. The deepest of all is still the fee merge's 202. Every statement on the 183 form carries 3
+bytes more (600 sompi at the relay floor); the apply of a leg out of four legs, two with a fee, through the side
+behind's ticket is 17,641 bytes (m: compute mass 22,131, transient 70,564, storage 5,539; 17,601, 22,091, 70,404 and
+5,539 at OUT), and LEGS's apply of four legs with a part paying the side in the position, still the heaviest, 40 bytes
+longer too (e: 17,643 bytes, a transient mass of about 70,572): every mass under 100,000.
+
+**Pins, old to new** (each from a fresh compile: `kpf-artifacts write`, then `kpf-artifacts check`, "pinned artifacts
+match a fresh compile"):
+
+| What | At OUT | Now | Where |
+|---|---|---|---|
+| The 183 manifest | `a7efdfbd` | `3948b8cd` | `either_engine` |
+| The 249 manifest | `5e0b26d9` | `e95579b7` | `either_engine` |
+| The default manifest | `aaa9af8a` | unchanged | `either_engine` |
+| The live library, first 28 (`KpfBiState` and `KpfBiAnswerWithdraw` among them) | `fffa996d` | `c15ba033` | `either_engine` |
+| The live library, all 62 | `6a8516bb` | `5e8218f8` | `either_engine` |
+| Its genesis at 11 KAS a copy (72 outputs, 6,443 bytes, 258,159 grams: no name more) | `a7399b26` | `06802798` | `either_engine` |
+| Its registry of four anchors | `d511422a` | `bc174f3a` | `either_engine` |
+| The least copy, and the genesis at it | 7 KAS (6.40), 405,695 grams | unchanged | `either_engine` |
+| A library written before: first 93 and all 119 | `bc15b266`, `506fd544` | `b590f177`, `94f1f29a` | `either_engine` |
+| Its genesis and registry (11,402 bytes, 465,419 grams throughout) | `105db318`, `3b433cca` | `5fdbc2d3`, `d0bf2bfd` | `either_engine` |
+
+The scripts' sizes are pinned where build OUT pinned them (`auditIR16_part`, `auditL_layout`, `auditSTEP_step`,
+`bilateral_fee`, `bilateral_legs`, `bilateral_step2`, `either_engine`, `legs_w3`, `steplegs_w3`, `legout_w3`); no stack
+pin moved. `bilateral_step2`'s rounds at the relay floor carry the statement's 3 bytes more: 600 sompi more each.
+
+**Tests.** `crates/kpf-protocol/tests/auditIR23_legout.rs`, 4 tests, each failing before its fix at the place it
+names (run against the artifacts as built at OUT):
+
+- `ir23_1_a_leg_beyond_the_legs_183`: positions of three and four legs, a withdrawal of 25 KAS naming legs 7 to 13 (leg
+  k 1 by 100..108, a piece of 20.7 units), with the outputs `KpfBiState` computed of it at OUT: refused by
+  `KpfBiState` and by the model (`change_refusal_with`, `take_outs_of`, `take_end_right`); its end, forged, answered
+  WRONG at the engine and its RIGHT refused; a true leg out of the last leg stands, RIGHT. At OUT the first was taken.
+- `ir23_1_a_leg_beyond_the_legs_249`: three and four legs behind a reserve, a mark naming legs 7 to 13 with the outputs
+  `KpfBiStateLegsBehind` computed of it at OUT: refused by the script and by the model. At OUT the first was taken.
+- `ir23_2_rows_left_with_a_few_units`: R short 1, 2, 3, 77 and 78 base units in its M1 row, by a part of the M1 leg,
+  then by a leg out of the position's other leg: M1's row keeps its head and units, the model's apply is taken, and R's
+  owner withdraws 10 KAS after each (`KpfResWithdrawBilateral` reads the row's scale). At OUT the part's apply leaving 1
+  base unit was refused.
+- `ir23_3_a_part_at_a_rounding_price_then_the_leg_out`: the review's sequence: after a part of 1.99999999 units at
+  20.00000001 R's M1 row is entered at 79.99999984 against its leg's 79.99999983; after the leg out of M1 at 20 it is
+  `ReserveRow::EMPTY`, and a leg of M2 is taken in it. At OUT the leg out's apply (the model writing the empty row) was
+  refused.
+
+Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR23_legout`.
+
+Totals, on this branch's last code: `kpf-protocol` 923 tests in 101 targets (its unit tests and doc tests among them),
+all passing, `legout_w3` the longest at about 25 minutes; `kpf-cli` 326 in 57 (the merge of main brought
+`next_grid_cli`), all passing, no test of it turned (the tool states no leg beyond the count's: `leg_out_refusal`);
 `kpf-artifacts check`: "pinned artifacts match a fresh compile".

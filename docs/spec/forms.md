@@ -316,17 +316,18 @@ withdrawal's; the outputs with `f` as `KpfBiState` writes them. A stater that is
 (below) and must cut.
 
 **A leg out** (docs/DESIGN-LEG-OUT.md): a withdrawal whose `said` names leg k at 16..24 (1 to n) of a position of two to
-six legs (`KpfBiState` refuses it of one leg: that leg leaves by the close), its head at 24..108 and side B's units in it
-at 108..116 (below nothing where A is long), as a liquidation of one leg says them; row k's answer holds them to the leg,
-counts the leg at its price in the sums and passes it by in the second chain, so no row answer changes. It is a part
-whose piece is the whole leg: u the size of the units said, w the leg's notional at row k's price (its scale at
-91..99), both counter margins and the other side's margin scaled to `(N - w) / N` rounded up, the rest `f` paid as a
-part's, the stater's floor of the notional that stays, both lines held (a leg out is WRONG where either side stands
-below its line on the whole), the amount nothing or a payment; but no piece least, and the count of the position after
-one less (`aft.slice(138, 157) + i9(count - 1) + aft.slice(165, 183)`), its mark and fee flag kept. `KpfBiAnswerWithdraw`
-answers it as a part, WRONG where it names a leg of a trace of one row or says no units. A ticket's leg out: the
-note's k at 16..24, its amount the fee, where a level that keeps nothing fires or the note's time has come; a close
-through a ticket is taken only of a position of one leg (the count's legs 1).
+six legs (`KpfBiState` refuses it of one leg, which leaves by the close, and a leg beyond the count's: review IR23-1),
+its head at 24..108 and side B's units in it at 108..116 (below nothing where A is long), as a liquidation of one leg
+says them; row k's answer holds them to the leg, counts the leg at its price in the sums and passes it by in the second
+chain, so no row answer changes. It is a part whose piece is the whole leg: u the size of the units said, w the leg's
+notional at row k's price (its scale at 91..99), both counter margins and the other side's margin scaled to
+`(N - w) / N` rounded up, the rest `f` paid as a part's, the stater's floor of the notional that stays, both lines held
+(a leg out is WRONG where either side stands below its line on the whole), the amount nothing or a payment; but no piece
+least, and the count of the position after one less (`aft.slice(138, 157) + i9(count - 1) + aft.slice(165, 183)`), its
+mark and fee flag kept. `KpfBiAnswerWithdraw` answers it as a part, WRONG where it names a leg of a trace of one row, a
+leg beyond the rows or below nothing (it then reads no piece), or says no units. A ticket's leg out: the note's k at
+16..24, its amount the fee, where a level that keeps nothing fires or the note's time has come; a close through a ticket
+is taken only of a position of one leg (the count's legs 1).
 
 **A step** (docs/DESIGN-LAYOUT-W3.md, 2): a liquidation (kind 3) whose `said` names no leg (16..24 nothing) and has
 the cut u at 108..116, not nothing, of leg k (100..108) whose scale is at 91..99, stated by the other side's key, of a
@@ -618,7 +619,8 @@ leg. It is applied by `KpfBiApplyWithdrawLegsBehind`, with the reserve behind:
   piece out as a payer takes a leg out at the new entry (its row's units and gross, its entries, the ledger's gross, the
   basis, its floor and, where this reserve pays the fee, its bound). Of a leg out, k is said's 16..24 and the piece all
   of the leg's units (the cut read as -1 at the entry's start: the leg's size), the second chain passes the leg by,
-  and a row the leg leaves with no unit is written as the empty row, as a payer leaves it. Whole where the last row states A's whole gain and
+  and a row the leg leaves with no unit is written as the empty row, its entries nothing, as a payer leaves it; a row
+  that keeps a unit keeps its own head (review IR23-2 and IR23-3). Whole where the last row states A's whole gain and
   the second chain of the legs at their new entries (leg k cut), the reserve is not called and holds what it owes and
   `F` after it, a side behind's ticket fee out of it: else the position is given back as of one leg. The test, where the
   reserve pays: every row with none of the legs (either side) and the rest of each leg's row on that leg's side, `x`,

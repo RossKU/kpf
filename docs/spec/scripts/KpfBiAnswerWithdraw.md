@@ -114,8 +114,10 @@ to its key where it is a payment (review IR19-2).
 size of the units said, k from 16..24 (`100..108 x (1 - o) + skip`), both lines held (WRONG where the other side stands
 below its line on the whole, or the stater below its own), the floor on what stays, the asks and the other side's margin
 scaled and `f` paid as a part's; the count of the position after is the bound one's less one. A leg named of a trace of
-one row, or with no units said, is WRONG. 3,948 bytes compiled (3,858 before); the deepest stack by the compiler's count
-125 of 244, as before.
+one row, beyond the rows or below nothing, or with no units said, is WRONG; a trace found wrong before the piece reads
+no piece (`u` is then nothing), so that such an end is answered WRONG whatever its 100..116 say (review IR23-1: a leg
+beyond the rows made `k` the stater's pick, and an end that read it could not be answered). 3,964 bytes compiled (3,858
+before the leg out, 3,948 before review IR23-1); the deepest stack by the compiler's count 125 of 244, as before.
 
 **A step** (`docs/DESIGN-LAYOUT-W3.md`, 2; its rule in `docs/spec/forms.md`) is a liquidation that names no leg and cuts
 one, stated by the other side's key. It is right where the side is below its line, u is the least that leaves it at its

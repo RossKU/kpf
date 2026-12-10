@@ -118,8 +118,10 @@ delay, a dispute period and one, made odd.
 
 ## A leg out (docs/DESIGN-LEG-OUT.md)
 
-A withdrawal whose `said` names leg k at 16..24 (`lo`, read as nothing of another kind) takes it out whole: the count's
-legs are two or more (`require(count % 1000 > (lo + 5) / 6)`), the units at 108..116 are B's in the leg (below nothing
+A withdrawal whose `said` names leg k at 16..24 (`lo`, read as nothing of another kind) takes it out whole: `lo` is one
+of the count's legs (`require(lo <= count % 1000)`, review IR23-1: a leg beyond them named no row, and `k` and the drop
+of the count were the stater's to pick), and the count's legs are two or more (`require(count % 1000 > (lo + 5) / 6)`,
+`(lo + 5) / 6` 0 or 1 as a position has six legs at the most); the units at 108..116 are B's in the leg (below nothing
 where A is long) and `u` their size, not nothing; `k` is `100..108 x (1 - o) + lo`, `o` 1 where `lo` names a leg. Its
 outputs are a part's of the whole leg (the piece w its notional at row k's price, both asks and the other side's margin
 scaled to `(N - w) / N` rounded up, `f` to the other side), with no piece least, and the count of the position after one
@@ -128,7 +130,8 @@ ticket's k, its amount the fee, and fires where a level keeps nothing (`kp` noth
 keeps `kp` above nothing; a close (kind 4) through a ticket is taken only where the count's legs are 1. The time fires
 where `kp` is nothing, of a close of one leg or of a leg out.
 
-**Sizes.** 4,049 bytes compiled (3,858 before). The deepest stack by the compiler's count: 138 (131 before) of 244.
+**Sizes.** 4,052 bytes compiled (3,858 before the leg out; 4,049 before review IR23-1's bound). The deepest stack by
+the compiler's count: 138 (131 before the leg out) of 244.
 
 ## What the script is, and its entries
 
