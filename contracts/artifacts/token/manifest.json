@@ -1,0 +1,42 @@
+{
+  "compiler": "silverscript-lang (vendor/kob @ ed16148, SilverScript v1.0.0), CompileOptions::default(); 0.1.0",
+  "contracts": {
+    "KpfBiAnswerCloseToken": {
+      "artifact": "KpfBiAnswerCloseToken.json",
+      "artifact_sha256": "b287142c4604f79b0f0ae365cf60a227d2a858efda2d57e7c776135184411b24",
+      "script_len": 5689,
+      "source": "contracts/KpfBiAnswerCloseToken.sil",
+      "source_sha256": "c5cd2a527f8f6a9c3f1012b0acbf237505066d525a2dba3e7015921c2c0591e9"
+    },
+    "KpfBiAnswerPriceToken": {
+      "artifact": "KpfBiAnswerPriceToken.json",
+      "artifact_sha256": "861c6beba9b1b12054290a041e2d0b47c795ae681f8d0b0289fb850b26c0376c",
+      "script_len": 2045,
+      "source": "contracts/KpfBiAnswerPriceToken.sil",
+      "source_sha256": "e1befa79f85db234dab8c484396dc4706d8f1edf55870b27c33502f6438bafd4"
+    },
+    "KpfBiDepositToken": {
+      "artifact": "KpfBiDepositToken.json",
+      "artifact_sha256": "a00f353c1b58936dfbc6ecc961077e8850a508cddfb9b8540e26e54562b4154b",
+      "script_len": 1656,
+      "source": "contracts/KpfBiDepositToken.sil",
+      "source_sha256": "102ecb4c7e49ad372021416a4707d03b49b89c1da9e265510e69db544b828448"
+    },
+    "KpfBiPayVaultNote": {
+      "artifact": "KpfBiPayVaultNote.json",
+      "artifact_sha256": "ad99023c378319bc4f7a4fbcbe4dfa6c128b6c4db19f66a16bbf3584d83153bf",
+      "script_len": 1154,
+      "source": "contracts/KpfBiPayVaultNote.sil",
+      "source_sha256": "6f394b5a0f1f0e0d186ca36bc6384a6557053da96151d4a11099adb7205ff489"
+    },
+    "KpfBiStateToken": {
+      "artifact": "KpfBiStateToken.json",
+      "artifact_sha256": "98bc4f0230ea3ea3998740e749fbfe9b64d4756d53a0830c2fd1b5e36df72ce5",
+      "script_len": 3103,
+      "source": "contracts/KpfBiStateToken.sil",
+      "source_sha256": "b7546e0347ec1a0576e68654bf957c35809bbaca9d57144193e24d154c2cc95d"
+    }
+  },
+  "format": "kpf-artifacts/token-1",
+  "regenerate": "CARGO_BUILD_JOBS=2 cargo run -p kpf-artifacts --jobs 2 -- write"
+}

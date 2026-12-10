@@ -3718,7 +3718,7 @@ pub const VAULT_VALUE: u64 = 100_000_000;
 /// The token input of a transaction: a holding of the reference program, its leader (the first input of the
 /// token's id), which says the next states. `key`: the owner's key where a key owns it; none where a covenant id
 /// does (a vault's presence is the leave).
-fn token_in(d: &mut ODraft, tokens: &OLive<crate::kob::TokenState>, next: &[crate::kob::TokenState], key: Option<[u8; 32]>) -> Result<(usize, Hash)> {
+pub(crate) fn token_in(d: &mut ODraft, tokens: &OLive<crate::kob::TokenState>, next: &[crate::kob::TokenState], key: Option<[u8; 32]>) -> Result<(usize, Hash)> {
     let id = tokens.id.ok_or_else(|| Error::Invalid("the tokens carry no covenant id".into()))?;
     let witness = match key {
         Some(k) => Arg::LeaderSig(k),

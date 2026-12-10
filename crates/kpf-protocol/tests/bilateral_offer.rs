@@ -1056,11 +1056,11 @@ fn offer_forms_apart() {
 fn offer_library() {
     let w = world();
     // (59 since 8 December 2026, nothing of the 171 family; 124 before; 60 with the companion of a mark; 55 since one book a market.)
-    // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS".)
-    assert_eq!(bilateral_lib_names().len(), 56);
+    // (56 since build LEGS: docs/DESIGN-LAYOUT-W3.md, "As built, build LEGS"; 61 with token collateral, T1.)
+    assert_eq!(bilateral_lib_names().len(), 61);
     assert_eq!(&BILATERAL[12..14], ["KpfOfferPlaceBilateral", "KpfOfferTakeBilateral"]);
     assert_eq!(bilateral_lib_check(&w.genesis).expect("the library of 113"), w.lib);
-    assert_eq!(bilateral_lib_copy_least(1), 6 * KAS as u64, "(54 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 5.69 KAS: 6 KAS a copy (7 for the 59 of three books)");
+    assert_eq!(bilateral_lib_copy_least(1), 7 * KAS as u64, "(61 + 2 + 2 + 6) x 4 x 10^12 / 450,000 is 6.31 KAS: 7 KAS a copy (6 for the 56 before token collateral)");
     let funds = vec![KeyUtxo { amount: 3_000 * KAS as u64, ..fund_at(xk(&w.f), 1_700, 6_000) }];
     for (value, within) in [(11, true), (6, true), (5, false)] {
         let r = bilateral_lib_genesis(1, value * KAS as u64, None, w.payer(&w.f, &funds));

@@ -638,3 +638,7 @@ path = "tests/steplegs_w3.rs"
 [[test]]
 name = "auditIR1311_price_band"
 path = "tests/auditIR1311_price_band.rs"
+
+[[test]]
+name = "auditTK1_token"
+path = "tests/auditTK1_token.rs"
