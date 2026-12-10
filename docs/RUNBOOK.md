@@ -231,7 +231,7 @@ answers your disputes (`DESIGN-SHARD-SERVICES.md` review). Close the reserve onl
 
 Since step 3, part B (`DESIGN-STEP3-OFFERED.md`, "As built, part B"), the loop does 1 to 5 each round and never exits:
 `kpf executor run --dir DIR --keys YOUR-KEY --feed-log M.json=FEED --bond-max KAS --coins 2 --node URL --funder KEY
---submit` (`--jobs keep,watch` unless said; `liquidate`, `merge`, `net`, `offers` and `--reoffer` are your own loop's). It
+--submit` (unless `--jobs` says otherwise your own loop runs `keep`, `watch`, `take`, `exits`, `settle`, `merge` and `net`, a delegate's `keep`, `watch` and `exits`; `liquidate`, `offers`, `--reoffer`, `close-both` and `sort` are yours to name; a `--jobs` list is the whole list, so one that names neither `merge` nor `net` turns them off: they make your positions with one counterparty one, and each ends the exit tickets of the positions it takes, which the loop places again). It
 judges a price at the feed's line of the statement's own time, 16 basis points beyond the tolerance; it reads the
 objects of your folder and their spenders, not the whole registry (keep DIR from each position's birth); a disputed
 price of your own statement alarms with the commands to cite it. A delegate given your public keys and a copy of your
