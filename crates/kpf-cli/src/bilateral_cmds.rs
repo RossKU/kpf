@@ -345,7 +345,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    ticket a market, each on its market's leg, and places again those a merge ends; the loop liquidates
                    such a position at a price a market: review IR22-1); not a merge that would end a ticket of yours
                    the loop would not place again (no levels of its market kept in DIR/exits.json, a time, or the job
-                   exits off: its leg would have no stop); not a position whose side a note of yours offers; not a merge that lifts a bond above
+                   exits off: its leg would have no stop); no merge across markets where a stop or a take of yours
+                   (a ticket, or the levels kept in DIR/exits.json) or a ticket of the counterparty's keeps nothing on
+                   either position (it closes the whole position, and merged would close the other market's legs too:
+                   the loop does not change what a stop does; one market merges as before); not a position whose side a note of yours offers; not a merge that lifts a bond above
                    --bond-max where it is said; a net, where not named, only
                    one that moves no fee and leaves no surplus, legs of one direction combined or two that are all the
                    position has set off, and named in --jobs also a set-off that leaves the position smaller, whose
@@ -3500,8 +3503,14 @@ pub(crate) struct Housekeeping<'a> {
     /// built, a ticket a market"): its job `exits` would not place them again, so their legs would have no stop. A merge
     /// that ends one (a side keeps one input's birth and time, and raises its time where it signs) is not made. The loop
     /// merges positions of several markets since its job `exits` keeps one ticket a market (it kept one on leg 1, and
-    /// merged one market alone: review IR22-1).
-    pub keep: &'a [kpf_protocol::exit::ExitNote],
+    /// merged one market alone: review IR22-1). Each with what the loop says of it where it holds a merge back.
+    pub keep: &'a [(kpf_protocol::exit::ExitNote, String)],
+    /// The positions on which a stop or a take closes the whole position (a ticket's level that keeps nothing, or a
+    /// time; or the folder's levels that keep nothing for a market and direction a watched side holds there), each with
+    /// what the loop says of it. A close is of the whole position and no statement closes one leg, so a merge that adds a
+    /// market to such a position would have that stop close the added market's legs too, which it was never set for: the
+    /// loop makes no such merge (it does not change what a stop does on its own). Within one market it merges as before.
+    pub whole: &'a [(TransactionOutpoint, String)],
     /// The funder's coins of the loop's round that no send of the loop's own spends (`ocmds::Ledger`). The pass funds
     /// itself from one of them, the smallest that landed at or after the time its transaction shows (`coin_for`), which
     /// the round's record gives the command it runs (`ocmds::ledger_next`; review IR22-2).
@@ -3518,9 +3527,9 @@ pub(crate) struct Passed {
     /// The earliest DAA of a coin it waits for: a merge or a net that none of the funder's coins landed late enough to
     /// fund (a position that carries a position cooldown asks one that landed two max delays after it did).
     pub waits: Option<i64>,
-    /// The merges not made for a ticket of `Housekeeping::keep` they would end: the two positions' files and the ticket's
-    /// place in `keep`.
-    pub held: Vec<(String, String, usize)>,
+    /// The merges not made for a ticket of `Housekeeping::keep` they would end or a stop of `Housekeeping::whole` they would
+    /// widen to another market: the two positions' files and why.
+    pub held: Vec<(String, String, String)>,
 }
 
 /// The least a coin holds that funds a pass (1 KAS): the fee, the copy's 0.002 KAS and a change worth keeping.
@@ -3581,7 +3590,7 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
     found.retain(|(_, l)| !offers.iter().any(|o| me.contains(&o.key) && crate::exit_cmds::note_of(o).is_none() && o.of_position(&l.s)));
     let lives: Vec<OLive<Bilateral>> = found.iter().map(|(_, x)| x.clone()).collect();
     let mut said = vec![];
-    let mut held: Vec<(String, String, usize)> = vec![];
+    let mut held: Vec<(String, String, String)> = vec![];
     // (A delegate holds no key of the participant's: it merges and nets by nobody's signature alone, and never sets off
     // two legs of opposite directions, which leaves a surplus only the participant's key withdraws: docs/DESIGN-STEP3-
     // OFFERED.md 3.2, 7; review T33's Q16.)
@@ -3600,19 +3609,33 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
             // (The first ticket of `keep` live on either position and not on their merge: a ticket the loop would not place
             // again, whose leg the merge would leave with no stop. A side keeps the birth and time of the input whose time
             // is later, and raises its time where it signs: the other input's tickets end, or all of the side's.)
-            let ends = |i: usize, j: usize, by: By| -> Option<usize> {
+            let ends = |i: usize, j: usize, by: By| -> Option<String> {
                 let keep = hk.map(|h| h.keep).unwrap_or_default();
                 let on = |n: &kpf_protocol::exit::ExitNote, x: &Bilateral| n.on_183(x).is_some();
                 let one = Bilateral::merge(&shown(&lives[i]), &shown(&lives[j]), i64::MAX, by).ok();
-                keep.iter().position(|n| (on(n, &lives[i].s) || on(n, &lives[j].s)) && one.as_ref().is_none_or(|o| !on(n, o)))
+                keep.iter().find(|(n, _)| (on(n, &lives[i].s) || on(n, &lives[j].s)) && one.as_ref().is_none_or(|o| !on(n, o))).map(|(_, why)| why.clone())
+            };
+            // (A stop or take of `whole`, which closes the whole position, on an input the other adds a market to: the
+            // merge would have it close that market's legs too. Within one market, or where the other input adds no
+            // market, its meaning stays and the merge is made.)
+            let widens = |i: usize, j: usize| -> Option<String> {
+                let whole = hk.map(|h| h.whole).unwrap_or_default();
+                let markets = |x: &Bilateral| x.legs.iter().map(|l| l.market).collect::<Vec<_>>();
+                [(i, j), (j, i)].into_iter().find_map(|(p, q)| {
+                    let (mine, other) = (markets(&lives[p].s), markets(&lives[q].s));
+                    if other.iter().all(|m| mine.contains(m)) {
+                        return None;
+                    }
+                    whole.iter().find(|(op, _)| *op == lives[p].op).map(|(_, why)| why.clone())
+                })
             };
             let mut chosen = None;
             for (i, j, by) in tb::merges_of(&lives, k) {
                 if (delegate && by != By::Nobody) || !bond_ok(i, j, by) {
                     continue;
                 }
-                if let Some(t) = ends(i, j, by) {
-                    held.push((found[i].0.clone(), found[j].0.clone(), t));
+                if let Some(why) = widens(i, j).or_else(|| ends(i, j, by)) {
+                    held.push((found[i].0.clone(), found[j].0.clone(), why));
                     continue;
                 }
                 let time = tb::merge_coin_time(&lives[i], &lives[j], by);

@@ -347,8 +347,8 @@ struct Runtime {
     marks_told: RefCell<HashSet<[u8; 32]>>,
     /// The DAA of the coin the merge or net waited for, as last said (0: none): said once for each.
     merge_waits: std::cell::Cell<i64>,
-    /// The tickets a merge was left for (the loop would not place them again), as said: once each, by the note's state.
-    merge_held: RefCell<HashSet<[u8; 32]>>,
+    /// The merges left as they are, as said: once each, by its line.
+    merge_held: RefCell<HashSet<String>>,
     /// The latest DAA an execution the loop's own key of no side stated this round may be applied by (review IR22-3):
     /// the round keeps it as `State::executor_until`.
     executed: std::cell::Cell<i64>,
@@ -3247,7 +3247,9 @@ const MERGE_WAIT: i64 = 100;
 /// position of several markets since review IR22-1, and its job `exits` keeps one ticket a market, each on its market's
 /// leg at that market's levels, and places again those a merge ends (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a
 /// market"). It makes no merge that would end a ticket of the loop's own keys that the loop would not place again
-/// (`merge_keeps`): its leg would have no stop. A position whose side a note of the keys offers is
+/// (`merge_keeps`): its leg would have no stop; nor one that adds another market to a position on which a stop or a take
+/// closes the whole position (`merge_wholes`: it would close that market's legs too). A position whose side a note of the
+/// keys offers is
 /// left as it is, a merge that would lift a bond above a said `--bond-max` is not made, and where `net` is not named only
 /// a net that moves no fee and leaves no surplus is. What the node refuses because another send took the coin or the
 /// position is not an alarm: the duty is tried again soon.
@@ -3295,18 +3297,18 @@ fn merge_net(w: &Watch, state: &mut State, all: &[Entry], pool: &[KeyUtxo], now:
         return;
     }
     let keep = merge_keeps(w, all, &positions);
-    let notes: Vec<kpf_protocol::exit::ExitNote> = keep.iter().map(|k| k.1).collect();
-    let hk = crate::bilateral_cmds::Housekeeping { bond_max: w.bond_said.then(|| w.bond_max.get()), plain_net: !w.a.has("jobs"), keep: &notes, coins: &coins };
+    let whole = merge_wholes(w, all, &positions);
+    let hk = crate::bilateral_cmds::Housekeeping { bond_max: w.bond_said.then(|| w.bond_max.get()), plain_net: !w.a.has("jobs"), keep: &keep, whole: &whole, coins: &coins };
     match crate::bilateral_cmds::merge_or_net(&b, &w.me, positions, &offers, Some(&hk)) {
         Ok(done) => {
             if !done.took.is_empty() {
                 state.merged = Some((done.took, now));
             }
-            // (Said once for each ticket a merge was left for.)
-            for (p, q, t) in &done.held {
-                let (path, n, why) = &keep[*t];
-                if w.rt.merge_held.borrow_mut().insert(n.hash()) {
-                    println!("merge: {p} and {q} are left as they are: your ticket {path} on leg {} ({why}) is one the loop would not place again, and the merge would end it (each side keeps the birth of one input), so its leg would have no stop. Keep its market's levels (`position exit --stop ... --dir`), or merge by hand (`position merge`)", n.k);
+            // (Said once for each merge left and why.)
+            for (p, q, why) in &done.held {
+                let line = format!("merge: {p} and {q} are left as they are: {why}");
+                if w.rt.merge_held.borrow_mut().insert(line.clone()) {
+                    println!("{line}");
                 }
             }
             // (Said once for each time it waits for: a coin of the funder lands with any send of its.)
@@ -3331,7 +3333,7 @@ fn merge_net(w: &Watch, state: &mut State, all: &[Entry], pool: &[KeyUtxo], now:
 /// direction are kept in `exits.json`: a ticket placed without `--dir`) would leave its leg with no stop: the merge that
 /// ends it is not made (`bilateral_cmds::Housekeeping::keep`), of any markets. The net still takes such a position: it
 /// copies the births and the side's time, and a ticket stands on the leg it binds.
-fn merge_keeps(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)]) -> Vec<(String, kpf_protocol::exit::ExitNote, String)> {
+fn merge_keeps(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)]) -> Vec<(kpf_protocol::exit::ExitNote, String)> {
     use crate::exit_cmds as xc;
     let levels = xc::levels_read(&w.dir);
     let mut out = vec![];
@@ -3352,7 +3354,44 @@ fn merge_keeps(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)
         } else {
             continue;
         };
-        out.push((en.path.clone(), n, why));
+        out.push((n, format!("your ticket {} on leg {} ({why}) is one the loop would not place again, and the merge would end it (each side keeps the birth of one input), so its leg would have no stop. Keep its market's levels (`position exit --stop ... --dir`), or merge by hand (`position merge`)", en.path, on.k)));
+    }
+    out
+}
+
+/// The positions of `positions` on which a stop or a take closes the whole position (docs/DESIGN-LAYOUT-W3.md, "As built,
+/// a ticket a market"), each with why: a live ticket in the folder, of any key, whose level keeps nothing or which
+/// carries a time; or the folder's levels (`exits.json`) of a market and direction a watched key's side holds there,
+/// whose stop or take keeps nothing. A close is of the whole position and no statement closes one leg, so a merge that
+/// adds another market's legs would have such a stop close them too, which it was never set for. The loop does not change
+/// what a stop does on its own: it makes no such merge (`bilateral_cmds::Housekeeping::whole`); within one market it
+/// merges as before, and a merge by hand (`position merge`) is the user's own.
+fn merge_wholes(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)]) -> Vec<(TransactionOutpoint, String)> {
+    use crate::exit_cmds as xc;
+    let levels = xc::levels_read(&w.dir);
+    let tail = "merged with a position of another market, it would close that market's legs too (a close is of the whole position), which it was never set for, and the loop does not change what a stop does on its own. A level that keeps units parts its own market's leg alone; or merge by hand (`position merge`)";
+    let mut out = vec![];
+    for (_, x) in positions {
+        let ticket = all.iter().find_map(|en| {
+            let BilateralObj::Offer(o) = &en.l.obj else { return None };
+            let n = xc::note_of(o)?.on_183(&x.s)?;
+            let whole = (n.lo > 0 && n.keep_lo == 0) || (n.hi > 0 && n.keep_hi == 0) || n.after > 0;
+            let whose = if w.me.contains(&n.key) { "your" } else { "the counterparty's" };
+            whole.then(|| format!("{whose} ticket {} on leg {} closes the whole position (a level that keeps nothing, or a time): {tail}", en.path, n.k))
+        });
+        let kept = || {
+            xc::ticket_legs(&x.s).into_iter().find_map(|(k, _)| {
+                let leg = x.s.legs[k as usize - 1];
+                [SIDE_A, SIDE_B].into_iter().filter(|s| x.s.key_of(*s).is_some_and(|key| w.me.contains(&key))).find_map(|side| {
+                    let long = xc::side_long_in(&x.s, side, k)?;
+                    let lv = levels.iter().find(|l| l.market == leg.market && l.long == long)?;
+                    ((lv.stop > 0 && lv.stop_keep == 0) || (lv.take > 0 && lv.take_keep == 0)).then(|| format!("the levels of market {} kept in {} for your {} side close the whole position (a stop or a take that keeps nothing): {tail}", &to_hex(&leg.market)[..16], xc::LEVELS_FILE, if long { "long" } else { "short" }))
+                })
+            })
+        };
+        if let Some(why) = ticket.or_else(kept) {
+            out.push((x.op, why));
+        }
     }
     out
 }
