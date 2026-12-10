@@ -2181,6 +2181,17 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // (Review IR22-2: the round's record of coins, which the jobs that run as commands fund themselves from, one coin each,
     // and record what they send in; closed when the round ends, however it ends.)
+    // (What the loop's statements and outs kept from earlier rounds spend while they wait, of a loop started again too:
+    // no send of this round takes it.)
+    {
+        let mut spent = w.rt.spent.borrow_mut();
+        for u in state.unwaited.iter().filter_map(crate::ocmds::Unwaited::from_json) {
+            spent.extend(u.tx.inputs.iter().map(|i| i.previous_outpoint));
+        }
+        for o in state.outs.iter().filter_map(crate::sort_cmds::OutSent::from_json) {
+            spent.extend(o.tx.inputs.iter().map(|i| i.previous_outpoint));
+        }
+    }
     let _ledger = Ledger::open(w, &pool);
     // (Review IR3-2: the statements whose bonds are the largest first: with E2 a bond grows with what a lie asks.)
     let mut watched: Vec<&Entry> = all.iter().filter(|en| position_of(&en.l.obj).is_some_and(|x| ours(w, x))).collect();
