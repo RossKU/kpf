@@ -3,7 +3,8 @@
 //! stated (a close, a liquidation, a close through the side's exit note), its point 0 answered, each point of a row of it
 //! answered (a futures price, the token's price, the token row), and a vault note paid by anyone. Each builds one
 //! transaction for the engine; the statement's apply is `bilateral_build::bilateral_apply`, which writes the vault note
-//! (an entry of flag 2) under the registry's id, and its dispute `bilateral_build::bilateral_point`.
+//! (an entry of flag 2) under the registry's id, and its dispute `bilateral_build::bilateral_point`. And the tokens a run
+//! takes: a token of KOB's reference program born whole to one key (`token_create`), and a holding split (`token_send`).
 
 use kaspa_consensus_core::Hash;
 use silverscript_abi::ArtifactValue;
@@ -431,6 +432,80 @@ pub fn token_deposit_as<T>(lib: &[u8; 32], position: &OLive<T>, h_in: [u8; 32], 
     }
     d.fund(p.funds, &p.change_to);
     d.finish()
+}
+
+// ---------------------------------------------------------------- tokens to test with: a birth and a split
+
+/// The most units a token is born with: KOB's bound (`issue::MAX_SUPPLY`, vendor/kob/crates/kob-protocol/src/issue.rs),
+/// far below 64 bits, since a script reckons an amount times a price in a 64-bit integer.
+pub const TOKEN_SUPPLY_MAX: i64 = 2_900_000_000_000_000_000;
+
+/// The payload of a token's birth as KOB writes it (`genesis_states::encode`,
+/// vendor/kob/crates/kob-protocol/src/genesis_states.rs): `"KOBG" | 1 | count | count x (length | state)`, the states
+/// of the holdings born, in their outputs' order. A holding's state is not on the chain until it is spent (its output
+/// is the hash of its script): this payload lets KOB's readers (an indexer, a wallet of the same key) list it from its
+/// birth. It proves nothing: a reader keeps a state only where the script it makes is the output's.
+pub fn birth_payload(states: &[TokenState]) -> Vec<u8> {
+    let mut v = b"KOBG".to_vec();
+    v.extend([1, states.len() as u8]);
+    for s in states {
+        let b = s.state_bytes();
+        v.push(b.len() as u8);
+        v.extend(b);
+    }
+    v
+}
+
+/// The birth of a token of KOB's reference KCC-20 program (`KCC20Ref`, 3 token inputs and 3 outputs, the program
+/// [`TokenState`] decodes and `KpfBiDepositToken` takes): its whole supply, `amount` units, as one holding owned by the key
+/// `to` (owner scheme 0, borrowing off, the extension commitment of KOB's fixed-supply standard, 32 zero bytes), at output
+/// 0 under a covenant id born of the funder's first coin (input 0) and that output, as KOB's genesis (`issue::build_genesis`;
+/// `kob token create --program 3x3` writes a declaration of its name first, which no script here reads). No input of the
+/// program is spent, so nobody can make more of it: the supply is fixed. The payload is KOB's ([`birth_payload`]). The
+/// holding holds 1 KAS, as every token output of the tool.
+pub fn token_create(amount: i64, to: [u8; 32], p: Payer) -> Result<(OBuilt, TokenState)> {
+    if amount <= 0 || amount > TOKEN_SUPPLY_MAX {
+        return invalid(format!("a token is born with 1 to {TOKEN_SUPPLY_MAX} units (KOB's bound: a script reckons an amount times a price in 64 bits)"));
+    }
+    if p.funds.is_empty() {
+        return invalid("a token is born of a coin of the funder's: no coin is given");
+    }
+    let s = TokenState::p2pk(amount, to, Hash::from_bytes([0; 32]));
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    d.payload = birth_payload(std::slice::from_ref(&s));
+    d.genesis_script(s.spk(), VAULT_VALUE as u64, 0, false, "the new token's whole supply, owned by its key");
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, s))
+}
+
+/// A send of `amount` units of the holding `tokens` (owned by a key, which signs as the program's leader) to the key `to`,
+/// the rest back to the holding's owner: the program's `transfer` with its next states, output 0 the units sent and
+/// output 1 the rest (where any is left), each under the token's id. The units sent hold 1 KAS; the rest holds what the
+/// holding held, 1 KAS at the least (the whole sent: the units sent hold it). Returns the states written, in their
+/// outputs' order.
+pub fn token_send(tokens: &OLive<TokenState>, amount: i64, to: [u8; 32], p: Payer) -> Result<(OBuilt, Vec<TokenState>)> {
+    let tid = tokens.id.ok_or_else(|| Error::Invalid("the holding carries no covenant id: not a token's".into()))?;
+    let t = &tokens.s;
+    if t.scheme != crate::kob::SCHEME_P2PK {
+        return invalid("the holding is owned by a covenant id (a vault's or an order's), not by a key: its own script spends it");
+    }
+    if amount <= 0 || amount > t.amount {
+        return invalid(format!("a send is of 1 to the {} units the holding has", t.amount));
+    }
+    let kept = tokens.value.max(VAULT_VALUE as u64);
+    let sent = TokenState::p2pk(amount, to, t.ext);
+    let rest = (t.amount > amount).then(|| TokenState { amount: t.amount - amount, ..t.clone() });
+    let states: Vec<TokenState> = std::iter::once(sent).chain(rest).collect();
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let (ti, _) = token_in(&mut d, tokens, &states, Some(t.owner))?;
+    if states.len() == 2 {
+        d.out(VAULT_VALUE as u64, states[0].spk(), Some((ti as u16, tid)), "the units sent", None);
+        d.out(kept, states[1].spk(), Some((ti as u16, tid)), "the rest, back to the holding's owner", None);
+    } else {
+        d.out(kept, states[0].spk(), Some((ti as u16, tid)), "the units sent (the whole holding)", None);
+    }
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, states))
 }
 
 /// The vault note an end of `u` units of `on` writes.

@@ -535,3 +535,25 @@ Masses at the engine (P183-T): the deposit 6,681 bytes, compute 13,791, storage 
 kB and 124,873); a statement 5,229 bytes, storage 4,738; the apply 2,691 bytes, storage 45,016 (the vault note's output
 among it); a point's answer with a citation about 8,600 bytes, the token row's 3,941; the payment 5,864 bytes, storage
 82,852 (the paper's 5.6 kB).
+
+### The tokens a run takes (10 December 2026)
+
+T1 read a holding's file and had no way to make one: no run on a node could begin. Two commands make holdings of the
+program `TokenState` decodes, with the builders `token_build::token_create` and `token_send`:
+
+- `token create --amount N [--to KEY]`: a token of KOB's reference KCC-20 program (`KCC20Ref`, 3 / 3 slots: KOB's
+  `kob token create --program 3x3`, not KOB's default, the public-mint build, which T1 refuses), its whole supply one
+  holding owned by `--to` (the funder's key by default), born at output 0 under a covenant id of the funder's first coin
+  and that output, as KOB's genesis (`issue::build_genesis`), with KOB's payload of the birth (`KOBG`, the holding's
+  state, which KOB's readers list) and no declaration of its name before it (KCC-23's preparation, which no script here
+  reads). No input of the program is spent: nobody makes more. At the engine 472 bytes, storage 40,000 grams.
+- `token send --tokens FILE --amount N --to KEY`: the program's `transfer`, the holding's owner its leader and signer
+  (the funder, or `--key`), output 0 the units sent, output 1 the rest back to the owner, each holding 1 KAS (the rest
+  what the holding held); 3,702 bytes, storage 80,000 grams. A holding a covenant id owns (a vault's) is refused.
+- Each writes its holdings' files, which `position deposit-token --tokens`, `vault pay --tokens` and `token send
+  --tokens` read. Not built: `token read --outpoint`. A holding's output is the hash of its script, so the node lists
+  its outpoint and not its state; the transaction that made it would be read, and a node finds none by its id (a walk of
+  the chain from a block before it). `node status --object FILE --update` fills in a written file's DAA.
+- `crates/kpf-cli/tests/token_cli.rs` (5 tests): 150 units made whole to A (the id, the payload), 40 sent to B, A's 110
+  and B's 40 each entering its side's margin, B's 40 sent whole back to A, the vault's tokens refused; and the
+  refusals (no units, above KOB's bound, more than the holding, no owner's key, another program).
