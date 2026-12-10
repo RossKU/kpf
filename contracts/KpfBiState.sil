@@ -1,42 +1,19 @@
 pragma silverscript ^0.1.0;
 
-// KpfBiState states a change of a bilateral position, with a bond: a withdrawal
-// (kind 2), a liquidation (kind 3) or a close (kind 4). The stater says what
-// the position becomes and why. Of a withdrawal, the outputs are held to what
-// its end computes from its last row, so that a withdrawal nobody disputes
-// writes no other state. A withdrawal may cut one leg k by u of its units: a
-// part (docs/DESIGN-LAYOUT-W3.md, 3.1), the cut written in row k's second
-// chain, the counter margins scaled by the notional that stays. A liquidation
-// that names no leg and cuts one is a step (docs/DESIGN-LAYOUT-W3.md, 2): its
-// outputs are held as a part's, the fee its amount. Nothing else
-// stated is computed here. A key's own time is written into the position the
-// statement binds, so it stays whatever becomes of the statement. A point of
-// it is disputed (KpfStmtDisputePoint) and answered, it is applied
-// (KpfStmtApply), or it is voided as late (KpfStmtVoid). A close or a part of a
-// side may be stated by anyone who spends that side's exit note, where its
-// trigger holds (docs/DESIGN-LAYOUT-W3.md, 4). The note is written again as it
-// was: an execution takes nothing of its coins, and what becomes of the
-// statement moves none of them.
+// KpfBiState states a change of a bilateral position, with a bond: a
+// withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). The stater
+// says what the position becomes and why. A withdrawal may cut one leg by some
+// of its units, which is a part. A liquidation that names no leg and cuts one
+// is a step. The outputs of a withdrawal or a step are held to what its end
+// computes from its last row. Nothing else stated is computed here.
 //
 // Entries:
 //   state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater,
 //         form, xn, s)
-//       The stater signs (s). For kinds 2 and 4 it is the key of the side said,
-//       and for kind 3 the other side's key. t0 is a multiple of 100 DAA.
-//       `said` and `outs` are shown, and the statement keeps their hashes.
-//       Where the second and third places of `who` name an input that is not
-//       the position, it is the side's exit note (an offer note of tag 31 to
-//       EXIT_MARK and a time), shown by `xn` (its low and high levels, its
-//       time, its expiry, its gift (the fee), its leg k, and the units each
-//       level keeps of leg k, 8 bytes each; then the chain before leg k and
-//       leg k): a close (kind 4) of that side, or a part (kind 2) of leg k,
-//       stated by any key, at row k's price past a level by half the
-//       tolerance, or a close at or after the time. A close's fee is the last
-//       entry of `outs`, to the stater, paid out of the side's own due when
-//       the close is applied (KpfBiAnswerClose); a part's is its amount. The
-//       note is written again under the id, as it was. The side's own key
-//       writes the side's time, the other side's key its own, and a stranger
-//       none.
+//       The stater signs (s). A close or a part may be stated by anyone who
+//       spends the side's exit note, shown by `xn`, where its trigger holds.
+//       The statement keeps the hashes of `said` and `outs`, and the stater's
+//       time is written into the position the statement binds.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -44,8 +21,10 @@ pragma silverscript ^0.1.0;
 // terms and the root of its legs, 122 bytes.
 // Layouts: docs/spec/forms.md.
 // State: the hash of the change, as changeHash builds it.
-// Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10; docs/DESIGN-LAYOUT-W3.md.
-// Rationale: docs/spec/scripts/KpfBiState.md.
+// Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10, and
+// docs/DESIGN-LAYOUT-W3.md, 2, 3.1 and 4.
+// Rationale: docs/spec/scripts/KpfBiState.md, "What the script is, and its
+// entries".
 contract KpfBiState(int init_version) {
     int version = init_version;
 
@@ -62,8 +41,8 @@ contract KpfBiState(int init_version) {
     // The least a payment of a statement pays. Below it an output is no
     // output a block takes beside the others.
     int constant PAY_MIN = 10000000;
-    // The least a part's piece is worth (review IR19-3): the least a mark of
-    // the 249 form settles (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
+    // The least a part's piece is worth. It is the least a mark of the 249
+    // form settles (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
     int constant SETTLE_LEAST = 20000000;
     // The least a position holds, and the least bond. Half a bond is then a
     // payment.
@@ -255,11 +234,12 @@ contract KpfBiState(int init_version) {
 
             // The trigger. Row k's price is at or below the low level by half
             // the tolerance g, or at or above the high one by as much, and the
-            // statement is what that level asks: a close where it keeps
-            // nothing, else a part of leg k that leaves it the units the level
-            // keeps, whose amount is the fee; or t0 is at or after the note's
-            // time, and the statement is a close. A level or a time of nothing
-            // is none. A product past 64 bits fails: no trigger.
+            // statement is what that level asks. A level that keeps nothing
+            // asks a close. A level that keeps units asks a part of leg k that
+            // leaves it those units, whose amount is the fee. The other
+            // trigger is the time: t0 at or after the note's time, with a
+            // close. A level or a time of nothing is none. A product past 64
+            // bits fails, so it is no trigger.
             int q = iAt(form, G_AT) / 2;
             int a = iAt(said, 4 + 112 * kx) * BPS;
             int kp = 0;
@@ -352,28 +332,27 @@ contract KpfBiState(int init_version) {
         // row's second chain), the amount out of the side's margin, no margin
         // below zero, holding the amount less, and the other side's time as it
         // is (docs/DESIGN-LAYOUT-W3.md, 4.1). The second is the amount to the
-        // stater, a payment. A withdrawal names no
-        // leg. A liquidation's and a close's first entry is a payment, as the
-        // position ends.
+        // stater, a payment. A withdrawal names no leg. A liquidation's and a
+        // close's first entry is a payment, as the position ends.
         //
         // A part (docs/DESIGN-LAYOUT-W3.md, 3.1). Where B's units of `said`
         // (108..116) are u, not nothing, the withdrawal cuts leg k (100..108,
-        // 1 to the rows) by u units, whose scale it says at 91..99: row k's
+        // 1 to the rows) by u units, whose scale it says at 91..99. Row k's
         // answer holds both to the leg and writes the cut in row k's second
         // chain. The piece, u at row k's price, w, is at least the tolerance's
         // share of the position's notional N (the last row's) and worth 0.2
-        // KAS. Each counter margin is scaled to (N - w) / N rounded
-        // up, and so is the other side's margin: the rest, `f`, is paid to its
-        // key, the last entry, where it is a payment and the position keeps a
-        // note's least, else it stays. The amount may be
-        // nothing, the position then the one entry.
+        // KAS. Each counter margin is scaled to (N - w) / N rounded up, and so
+        // is the other side's margin. The rest, `f`, is paid to its key as the
+        // last entry where it is a payment and the position keeps a note's
+        // least. Otherwise it stays. The amount may be nothing, and the
+        // position is then the one entry.
         //
-        // A step (docs/DESIGN-LAYOUT-W3.md, 2): a liquidation that names no leg
-        // and cuts leg k by u. Its outputs are a part's, the amount (the fee)
-        // out of the side's margin, but for two things. The fee and the
-        // stater's margin on the cut, f, are one entry to the stater, where
-        // together a payment; else no entry is written, the fee goes into the
-        // stater's margin and f stays. The position after has the stater's
+        // A step (docs/DESIGN-LAYOUT-W3.md, 2). It is a liquidation that names
+        // no leg and cuts leg k by u. Its outputs are a part's, the amount (the
+        // fee) out of the side's margin, but for two things. The fee and the
+        // stater's margin on the cut, f, are one entry to the stater where
+        // together a payment. Otherwise no entry is written, the fee goes into
+        // the stater's margin and f stays. The position after has the stater's
         // time at t0, the max delay, a dispute period and one, made odd.
         int u = iAt(said, 108);
         int step = 0;
@@ -392,9 +371,9 @@ contract KpfBiState(int init_version) {
             }
             require(am >= 0);
             require(bm >= 0);
-            // The amount is a payment, the second entry (each entry pays at
-            // least PAY_MIN), or of a part nothing, and no entry is written;
-            // a step's is in the last entry.
+            // The amount is a payment, the second entry. Each entry pays at
+            // least PAY_MIN. The amount of a part may be nothing, and then no
+            // entry is written. A step's amount is in the last entry.
             int pl = 41;
             if (amount == 0 || step == 1) {
                 require(u != 0);

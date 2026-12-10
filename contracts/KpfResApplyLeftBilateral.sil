@@ -10,12 +10,12 @@ pragma silverscript ^0.1.0;
 // the note's own move beyond those rows' floors, as a part of what that row's
 // legs were entered at: to its key, or into the payee's reserve by a note of
 // that reserve with the same leg. Otherwise the rest is a claim to the key or
-// to the payee, a note with no leg, and the reserve is called, so that every
-// claim takes its part by floor (docs/DESIGN-IR-CORRECTIONS.md, E4, review
-// IR5-2; docs/DESIGN-RESERVE-SOUND.md, 4.2). A claim is applied by this script
-// while the reserve is not called. A note with no
-// key is of another reserve's payer: with a leg, what it asks is owed to
-// this reserve; with none, it brings coins towards what is owed.
+// to the payee, a note with no leg, and the reserve is called. So every claim
+// takes its part by floor (docs/DESIGN-IR-CORRECTIONS.md, 3, fourth item, and
+// docs/DESIGN-RESERVE-SOUND.md, 4.2). A claim is applied by this script while
+// the reserve is not called. A note with no key is of another reserve's payer.
+// With a leg, what it asks is owed to this reserve. With none, it brings coins
+// towards what is owed.
 //
 // Entries:
 //   apply(who, ageb, slotLen, terms, rows, gbook, moving, leg, r, side,
@@ -129,9 +129,10 @@ contract KpfResApplyLeftBilateral(int init_version) {
 
         // The note. It is of the reserve's id, of this form. With a leg its
         // root is the leg's chain and its side 1 or 2. Without one it is a
-        // claim, or coins brought to the reserve: `leg` is then its root, 32
-        // bytes (a claim's: its floor, its mark and its call count; nothing
-        // for coins), and its side nothing. What it asks is nothing or more.
+        // claim, or coins brought to the reserve. `leg` is then its root of 32
+        // bytes, and its side is nothing. A claim's root holds its floor, its
+        // mark and its call count. The root of coins is nothing. What it asks
+        // is nothing or more.
         byte[] lg = byte[](leg);
         byte[] root = lg;
         if (lg.length == 32) {
@@ -164,8 +165,9 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // basis loses that notional signed the same way, a short leg's rounded
         // up so that a leg left in pieces leaves it never low. A row left with
         // nothing is the empty row, and the ledger's sum of gross units loses
-        // the size. `dl` is 1 where the reserve was long in the leg and `ds`
-        // where short; `nn` is the leg's notional at its entry, a sompi more.
+        // the size. `dl` is 1 where the reserve is long in the leg and `ds`
+        // where it is short. `nn` is the leg's notional at its entry, a sompi
+        // more.
         int dl = 0;
         int ds = 0;
         int nn = 1;
@@ -214,7 +216,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
             gb = i9(iAt(gb, 1) - size) + gb.slice(9, 69);
 
             // The leg's floor leaves the floors, rounded down, so that they
-            // read high by a sompi a piece at the most; they are nothing
+            // read high by a sompi a piece at the most. They are nothing
             // where no row keeps a unit.
             fl = fl - el;
             if (fl < 0 || iAt(gb, 1) == 0) { fl = 0; }
@@ -234,21 +236,21 @@ contract KpfResApplyLeftBilateral(int init_version) {
 
         // What is paid. A note with no key is of another reserve's payer: it
         // pays nobody. With a leg what it asks is owed to this reserve, and
-        // with none it brings coins towards what is owed, both counted apart
-        // at 85, below nothing where the coins come first (applied in either
-        // order, the count ends where it should). Another note asks this
+        // with none it brings coins towards what is owed. Both are counted
+        // apart at 85, below nothing where the coins come first, so that the
+        // count ends where it should in either order. Another note asks this
         // reserve. Its leg's floor is paid at once, called or not, as far as
         // the note asks. The whole ask is paid where the reserve, not called,
         // holds it free of its floors and its claims, and would hold free
         // after it what every row it keeps on the leg's side would ask at the
         // note's own move beyond those rows' floors. Otherwise the rest is a
         // claim counted in what the reserve owes and in its basis, and the
-        // reserve is called: a mark at 130, not a time. No price is read: the
+        // reserve is called: a mark at 130, not a time. No price is read. The
         // note is the fact (docs/DESIGN-RESERVE-SOUND.md, 4.2). A claim is
         // paid while the reserve is not called, whole where it holds that
-        // beyond its floors, since every claim then counts whole: what it pays
-        // is owed no more and leaves the asks counted whole (45). A claim of
-        // more than the reserve owes was never counted. It is spent, and
+        // beyond its floors, because every claim then counts whole. What it
+        // pays is owed no more and leaves the asks counted whole (45). A claim
+        // of more than the reserve owes is not counted. It is spent, and
         // nothing is paid. Under a call, claims are KpfResCallPayBilateral's.
         int called = iAt(mv, 130);
         int owedTo = iAt(mv, 85);
@@ -336,7 +338,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
                 // claims, less the asks counted whole, over the floors of the
                 // claims not counted whole and of the open legs, its own
                 // among them (4.4). Then its ask joins those counted whole
-                // (45); else its floor joins the others' (37).
+                // (45). Else its floor joins the others' (37).
                 if (rest > 0) {
                     int cap = 0;
                     if (rest <= lev(held - pay - fl + iAt(gb, 10) - cr, el, eu + el + fl)) {
@@ -356,7 +358,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // The reserve goes on. Its first output of the id carries the new rows
         // and ledger (its floors at 19, the floors of claims not counted whole
         // at 37 and the asks of those counted whole at 45), and what it holds,
-        // owes, is owed and was entered at. It holds the coins it held, plus
+        // owes, is owed and is entered at. It holds the coins it held, plus
         // what came in and less what it paid.
         gb = gb.slice(0, 18) + i9(fl) + gb.slice(27, 36) + byte[](0x20) + byte[](eu as byte[8]) + byte[](cr as byte[8]) + gb.slice(53, 69);
         int c = OpCovOutputIdx(id, 0);
@@ -368,7 +370,7 @@ contract KpfResApplyLeftBilateral(int init_version) {
         // reserve is paid by a note of it with no key, the second output of
         // the id: with the leg, of the other side, asking what is still owed
         // it, so that its leg leaves at once, holding what is paid and a
-        // least; for a claim, with no leg, bringing what is paid and a
+        // least. For a claim, with no leg, it brings what is paid and a
         // ledger note's least.
         if (pr == 0) {
             if (pay > 0) {

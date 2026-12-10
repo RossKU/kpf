@@ -149,7 +149,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         require(int(ageb) >= 0);
 
         // Two objects. The first place of `who` names the statement and the
-        // second the reserve; the third repeats the second.
+        // second the reserve. The third repeats the second.
         int j = int(byte[8](who.slice(0, 8)));
         int k = int(byte[8](who.slice(8, 16)));
         require(who.slice(16, 24) == who.slice(8, 16));
@@ -186,9 +186,9 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         require(n >= 2);
         stood(j, rs, blake2b(p33(blake2b(tb + p33(root) + i9(LEGS_TAG))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
 
-        // What is stated: the side, the amount, a row a leg (each leg's price;
-        // the last row's A's gain and second chain). One side is behind (`q`)
-        // and the other in the position.
+        // What is stated: the side, the amount, and a row a leg. Each leg's row
+        // has its price, and the last row has A's gain and the second chain.
+        // One side is behind (`q`) and the other in the position.
         require(said.length == 116 + 112 * n);
         int side = iAt(said, 0);
         int amount = iAt(said, 8);
@@ -196,9 +196,9 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         if (mv.slice(184, 216) == z32) { q = 2; }
         require(mv.slice(151 + 33 * (3 - q), 183 + 33 * (3 - q)) == z32);
 
-        // The reserve. Its state is the one the object carries; it is of the
+        // The reserve. Its state is the one the object carries. It is of the
         // position's id and the side q's, of a bilateral registry. The stray
-        // guard: the id has these two inputs and two outputs.
+        // guard is that the id has these two inputs and two outputs.
         byte[] rm = byte[](rmoving);
         byte[] rt = byte[](rterms);
         byte[] rw = byte[](rows);
@@ -212,17 +212,17 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         require(OpCovInputCount(id) == 2);
         require(OpCovOutputCount(id) == 2);
 
-        // Each leg, in its own row of the reserve (a digit of `seen` a row):
-        // its move, its fee to t0, its piece where it is the cut one (said's
-        // k at 100..108 and u at 108..116), its row; the test's part of its
-        // row; the floors (out at its entry rounded down, in at its price
-        // rounded up); the second chain folded. `we` and `wp` are its notional
-        // at its entry and at its row's price, rounded down (the row answer's
-        // arithmetic). `gp` is the reserve's side's gain by the prices, which
-        // moves its held and its basis alike; `gq` its whole gain, the fees to
-        // t0 with it, which moves its held alone; `ga` A's whole gain. `wet`
-        // is the legs' notional at their entries, `bd` their fees' bound,
-        // thirty days of each fee.
+        // Each leg is taken in its own row of the reserve (a digit of `seen` a
+        // row). It has its move, its fee to t0, its piece where it is the cut
+        // one (said's k at 100..108 and u at 108..116) and its row. The test
+        // takes its part of the row. The floors are out at its entry rounded
+        // down and in at its price rounded up. The second chain is folded. `we`
+        // and `wp` are its notional at its entry and at its row's price,
+        // rounded down (the row answer's arithmetic). `gp` is the reserve's
+        // side's gain by the prices, which moves its held and its basis alike.
+        // `gq` is its whole gain, the fees to t0 with it, which moves its held
+        // alone. `ga` is A's whole gain. `wet` is the legs' notional at their
+        // entries, and `bd` their fees' bound, thirty days of each fee.
         int fb = iAt(rt, 10);
         if (fb < 500) { fb = 500; }
         int fl = iAt(gb, 19);
@@ -275,11 +275,12 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
                     int gf = 0;
                     byte[] tail = l1.slice(111, len);
                     if (len == 129) {
-                        // The fee to t0: counted in whole ticks from the
-                        // leg's clock, TICKS_MAX at the most, rounded up, paid
-                        // by A where A is long and the fee above nothing, or
-                        // short and the fee below (KpfBiAnswerRowHoldingFee);
-                        // the clock moved by the ticks counted.
+                        // The fee to t0 is counted in whole ticks from the
+                        // leg's clock, TICKS_MAX at the most, rounded up. It is
+                        // paid by A where A is long and the fee above nothing,
+                        // or short and the fee below
+                        // (KpfBiAnswerRowHoldingFee). The clock is moved by the
+                        // ticks counted.
                         int fee = iAt(l1, 112);
                         int from = iAt(l1, 121);
                         int ticks = 0;
@@ -333,12 +334,12 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
                     int du = 0;
                     int wu = 0;
                     {
-                        // A part (docs/DESIGN-PORTS-LIVE.md, 3.3): the piece,
-                        // u units at the price stated, leaves the reserve as a
+                        // A part (docs/DESIGN-PORTS-LIVE.md, 3.3). The piece, u
+                        // units at the price stated, leaves the reserve as a
                         // payer takes a leg out at the new entry. `wu` is its
-                        // notional rounded down, `bu` its fee's bound where
+                        // notional rounded down, and `bu` its fee's bound where
                         // this reserve pays the fee. Its floor leaves the
-                        // floors, rounded down; the row's units and gross lose
+                        // floors, rounded down. The row's units and gross lose
                         // it, its entries its notional, the ledger's gross the
                         // units, and the basis its notional (a long's rounded
                         // down, a short's up) and its bound. Nothing moves
@@ -392,9 +393,9 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         }
 
         // Whole where the last row states the legs' moves, A's gain and the
-        // legs at their new entries and clocks in its second chain; the
-        // reserve is not called; it holds what it owes, the ticket's fee of
-        // its side and its floors after it.
+        // legs at their new entries and clocks in its second chain. The reserve
+        // is not called. It holds what it owes, the ticket's fee of its side
+        // and its floors after it.
         int whole = 1;
         if (iAt(said, 116 + 112 * n - 104) != ga) { whole = 0; }
         if (byte[32](said.slice(116 + 112 * n - 32, 116 + 112 * n)) != h2) { whole = 0; }
@@ -409,10 +410,10 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
 
         // The test, where the reserve pays: every row with none of the legs,
         // and the rest of each leg's row on its side, `x`, would ask as much of
-        // that as the move asks of the legs' notional at their entries, a
-        // sompi more: x x G / wet, G the reserve's loss by the prices, rounded
-        // down (above 3,000,000,000 both counted in a larger unit); beyond the
-        // legs' floor its whole loss less the lesser of the fees' bound and
+        // that as the move asks of the legs' notional at their entries, a sompi
+        // more: x x G / wet, G the reserve's loss by the prices, rounded down
+        // (above 3,000,000,000 both counted in a larger unit). Beyond the legs'
+        // floor it counts its whole loss less the lesser of the fees' bound and
         // the floor's part of the entries, where that is the larger. The
         // reserve holds that free after the mark, or it pays nothing.
         if (whole == 1 && gq < 0) {
@@ -439,9 +440,9 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         }
 
         // The outputs. The position is the first output of the id and the
-        // reserve the second; the stater is paid at the last output, four for
-        // each place of the statement, and a payment the statement states
-        // after the position at the one before.
+        // reserve the second. The stater is paid at the last output, four for
+        // each place of the statement, and a payment the statement states after
+        // the position at the one before.
         int c0 = OpCovOutputIdx(id, 0);
         int c1 = OpCovOutputIdx(id, 1);
         int pm = tx.outputs.length - 1 - 4 * j;
@@ -452,9 +453,9 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
             // with its held moved by its whole gain, less the ticket's fee of
             // its side, its basis by its gain by the prices, each leg's row as
             // moved above, and its floors. The stater is paid its amount and
-            // its bond; the side in the position, where a part of the side
-            // behind states it, the second entry (KpfBiStateLegsBehind writes
-            // it).
+            // its bond. The side in the position, where a part of the side
+            // behind states it, is paid the second entry (KpfBiStateLegsBehind
+            // writes it).
             if (outs.length > 41) {
                 require(tx.outputs[pm - 1].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(byte[32](outs.slice(42, 74))))));
                 require(tx.outputs[pm - 1].value >= iAt(outs, 74));
@@ -495,7 +496,7 @@ contract KpfBiApplyWithdrawLegsBehind(int init_version) {
         int first = stood(j, rs, blake2b(p33(blake2b(tb + p33(root) + i9(LEGS_TAG))) + mv), kind, t0, said, outs, bond, stater, iAt(mv, 103), maxDelay, held);
         require(tx.daa >= first + GRID);
 
-        // The position given back, the only object of the id; the stater has
+        // The position given back, the only object of the id. The stater has
         // its bond less ENDER_PAY at the last output, and the ender ENDER_PAY
         // at the one before.
         byte[32] id = OpInputCovenantId(j);

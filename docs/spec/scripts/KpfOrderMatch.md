@@ -95,3 +95,41 @@ at the most.
 places at the most. 3,061 bytes compiled (2,996 before); a match of two marked orders with one rest is 4,636 bytes. Since
 build BIRTH 3,022 bytes (3,029 before it) and 93 of 244: the orders of twelve numbers and each side's birth in place of
 the prices promised (docs/DESIGN-LAYOUT-W3.md, "As built, build BIRTH").
+
+## What the script is, and its entries
+
+`KpfOrderMatch` matches two crossing orders of a market's one book, both of a side in the position, into a bilateral
+position of one futures leg, with a holding fee or without. Nobody signs. The long order's owner is A and the short's B.
+Each order brings its share of margin, and each side's margin is at least the counter margin the other asked. What is
+left of an order is written again. An order of direction 11 or 12, or 31 or 32, carries the mark, and the position is
+marked where both orders are: it may be merged with others of the two across markets. The orders' terms are 201 bytes:
+the ten terms, then the leg's market, committee, scale and price limit, then the max delay, the dispute period and the
+bond rate of the position.
+
+**The fee and the price.** Each order says what its side pays a day. The order that landed first rests, the long at one
+DAA score: its number is the fee it asks, and the leg's fee is that, and its limit is the price. The other's number is
+the most it pays (the two sum to nothing or more), and its limit the worst price it takes. An order's landing is its
+first: what rests of an order after a match carries the landing of the order it is a part of, so a match in parts, or a
+part filled by anyone, changes neither which order rests nor its fee nor its price. A fee of nothing writes a leg of no
+fee. Another writes a leg of 129 bytes, the 111 of a leg, its fee a unit a day and the time it is counted from, the
+later of the two orders' own landings, and the count carries the flag 2 MARK. A leg with a fee is written only on a
+market whose limit is `PRICE_CAP` or below, so that every sum its fee enters stays within 64 bits
+(`docs/DESIGN-ONE-BOOK.md`, 14).
+
+**The births.** Each side is born of its own order: its birth, A's at 138 to 147 of the moving part and B's at 147 to
+156, each a number with its push, is the first 8 bytes of the hash of that order's seed and the landing of that order's
+own output. What rests of an order carries its side's birth as its seed, so no two fills of one order are born alike, at
+one landing or not, and only the owner chooses what goes into the hash first (`docs/DESIGN-LAYOUT-W3.md`, "As built,
+build BIRTH").
+
+Entries:
+
+- `match(who, ageb, slotLen, tpl, lk, lf, sk, sf, n, x)`. Anyone sends it. The long order is at `who[0]` and the short
+  one at `who[1]`. `lk` is the long's owner and `lf` its twelve numbers after its reserve of nothing, pushes of 8 bytes;
+  `sk` and `sf` the short's. Units `n` are matched at the price `x`, the resting order's limit. The tips' shares are the
+  sender's.
+- `release(l, k)`. The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+It reads two orders of tag 32 that name no reserve, and writes a bilateral position, its moving part of 183 bytes, and
+what rests of each order. Layouts: `docs/spec/forms.md`. Design: `docs/DESIGN-ONE-BOOK.md`, 3 to 5, and
+`docs/DESIGN-BILATERAL-STEP1.md`, 3 and 10.

@@ -5,13 +5,13 @@ pragma silverscript ^0.1.0;
 // below its maintenance, for the liquidation fee, or a close (kind 4), stated
 // by the side's own key or, through the side's exit note, by any key
 // (docs/DESIGN-EXIT-ONE.md, 2.3). Every leg leaves at the price stated, and
-// the position ends: each side is paid its due and the liquidator its fee; a
+// the position ends: each side is paid its due and the liquidator its fee. A
 // close through an exit note pays the note's fee to its stater, out of the
-// side's own due. A statement that cuts a leg (a step, docs/DESIGN-LAYOUT-W3.md,
-// 2) is not answered here: KpfBiAnswerWithdraw answers it. A whole liquidation
-// is wrong where a step of any leg would leave the side at its floor on what
-// stays (2.1 and "STEP-LEGS", SL.2), unless the least fee of a step reaches
-// the whole's fee.
+// side's own due. A statement that cuts a leg is a step, and
+// KpfBiAnswerWithdraw answers it, not this script (docs/DESIGN-LAYOUT-W3.md,
+// 2). A whole liquidation is wrong where a step of any leg would leave the
+// side at its floor on what stays, unless the least fee of a step reaches the
+// whole's fee (docs/DESIGN-LAYOUT-W3.md, 2.1 and SL.2).
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
@@ -28,7 +28,8 @@ pragma silverscript ^0.1.0;
 // State: a change with a point disputed (KpfStmtDisputePoint). The position it
 // binds has the stater's time written (KpfBiState).
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10; docs/DESIGN-LAYOUT-W3.md, 2.
+// Design: docs/DESIGN-BILATERAL-STEP2.md, 2 and 10.
+// Design: docs/DESIGN-LAYOUT-W3.md, 2 and SL.2.
 // Rationale: docs/spec/scripts/KpfBiAnswerClose.md.
 contract KpfBiAnswerClose(int init_version) {
     int version = init_version;
@@ -260,10 +261,9 @@ contract KpfBiAnswerClose(int init_version) {
         int wk = worth;
         if (worth2 > wk) { wk = worth2; }
 
-        // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS",
-        // SL.2). `lk` folds to the root, so no leg is stated. `wd` is the most
-        // a leg's deepest step is worth: n - 1 of its n units at its row's
-        // price.
+        // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, SL.2). `lk`
+        // folds to the root, so no leg is stated. `wd` is the most a leg's
+        // deepest step is worth: n - 1 of its n units at its row's price.
         int wd = 0;
         if (kind == 3) {
             byte[32] h = byte[32](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
@@ -403,13 +403,13 @@ contract KpfBiAnswerClose(int init_version) {
         // PAY_MIN or more. The position ends. What it holds beyond them is
         // whoever applies the statement's.
         if (ok == 1) {
-            // An exit's fee (docs/DESIGN-EXIT-ONE.md, "As built, the
-            // corrections of review IR14"). A close stated through the side's
-            // exit note has one entry more than its end, the last: the note's
-            // fee to the stater, out of the side's own due, which stays a
-            // payment. `ob` is `outs` shown, and its hash the statement's;
-            // of one entry more than the end's, it is read so. Nothing else
-            // pays the fee: a close that does not stand pays it to nobody.
+            // An exit's fee (docs/DESIGN-EXIT-ONE.md, 2.7). A close stated
+            // through the side's exit note has one entry more than its end,
+            // the last: the note's fee to the stater, out of the side's own
+            // due, which stays a payment. `ob` is `outs` shown, and its hash
+            // is the statement's. Of one entry more than the end's, it is
+            // read so. Nothing else pays the fee. A close that does not stand
+            // pays it to nobody.
             int x = 0;
             int ne = 0;
             if (am >= PAY_MIN) { ne = ne + 41; }

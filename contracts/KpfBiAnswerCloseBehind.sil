@@ -3,20 +3,20 @@ pragma silverscript ^0.1.0;
 // KpfBiAnswerCloseBehind answers the point 0 of a statement that ends a
 // position of 249 bytes, a side or both behind a reserve. A side in the
 // position is measured with its whole gain. It is liquidated by the other
-// side's key below its maintenance less the tolerance, and it closes by its own
+// side's key below its maintenance less the tolerance. It closes by its own
 // key at any time, for the liquidation fee below its maintenance and the
 // tolerance more, or by another key through its exit note above that line
-// alone (docs/DESIGN-EXIT-ONE.md, 2.3 and 2.6). A side behind closes by its own key at any time, and it is
-// never liquidated in the position. The one leg leaves at the price stated. The
-// end writes one ledger note, the first output: the reserve of the side behind
-// that lost pays what it asks, and a side behind that won is paid what the
-// side in the position lost. The side in the position is paid at its key.
-// A statement that cuts the leg (a step, docs/DESIGN-LAYOUT-W3.md, 2) is not
-// answered here: KpfBiAnswerWithdrawBehind answers it. A whole liquidation is
-// wrong where a step of n - 1 of the leg's n units (its scale and units in
-// `said`, which the row's answer holds to the leg) would leave the side at its
-// floor on what stays (2.1), unless the least fee of a step reaches the
-// whole's fee.
+// alone (docs/DESIGN-EXIT-ONE.md, 2.3 and 2.6). A side behind closes by its
+// own key at any time, and it is never liquidated in the position. The one
+// leg leaves at the price stated. The end writes one ledger note, the first
+// output: the reserve of the side behind that lost pays what it asks, and a
+// side behind that won is paid what the side in the position lost. The side in
+// the position is paid at its key. A statement that cuts the leg is a step
+// (docs/DESIGN-LAYOUT-W3.md, 2), and KpfBiAnswerWithdrawBehind answers it, not
+// this script. A whole liquidation is wrong where a step of n - 1 of the leg's
+// n units would leave the side at its floor on what stays, unless the least
+// fee of a step reaches the whole's fee (docs/DESIGN-LAYOUT-W3.md, 2.1). The
+// leg's scale and units are in `said`, which the row's answer holds to the leg.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
@@ -31,8 +31,9 @@ pragma silverscript ^0.1.0;
 // State: a change with a point disputed (KpfStmtDisputePoint). The position it
 // binds has the stater's time written (KpfBiStateBehind).
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6 and 9; docs/DESIGN-LAYOUT-W3.md, 2.
-// Rationale: docs/spec/scripts/KpfBiAnswerClose.md.
+// Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6 and 9.
+// Design: docs/DESIGN-LAYOUT-W3.md, 2.
+// Rationale: docs/spec/scripts/KpfBiAnswerCloseBehind.md.
 contract KpfBiAnswerCloseBehind(int init_version) {
     int version = init_version;
 
@@ -280,7 +281,7 @@ contract KpfBiAnswerCloseBehind(int init_version) {
         // The rule of the kind. A liquidation is of a side in the position, by
         // the other side's key, below its maintenance less the tolerance. A
         // close of a side in the position is by any key, its own or another's
-        // through its exit note; below its maintenance and the tolerance more
+        // through its exit note. Below its maintenance and the tolerance more
         // it is the side's own alone, and pays the fee, so that waiting there
         // to execute another's note earns nothing (docs/DESIGN-EXIT-ONE.md,
         // 2.6). A close of a side behind is taken whoever states it: its
@@ -350,18 +351,18 @@ contract KpfBiAnswerCloseBehind(int init_version) {
         // the rest at its key, where it is PAY_MIN or more, else the note
         // holds it too. `outs` is exactly these.
         //
-        // An exit's fee (docs/DESIGN-EXIT-ONE.md, "As built, the corrections
-        // of review IR14"). A close stated through the side's exit note has
-        // one entry more than its end, the last: the note's fee to the
-        // stater, out of the side's own share. A side in the position pays it
-        // of its due, which stays a payment. A side behind pays it of what
-        // the note brings its reserve: the note holds the fee less, and what
-        // its reserve's apply keeps, a note's least, and the payee's least
-        // where both are behind; where both are behind and the side won, the
-        // note asks the fee less too, so that the loser pays nothing of it.
-        // `ob` is `outs` shown, and its hash the statement's; of one entry
-        // more than the end's, it is read so. Nothing else pays the fee: a
-        // close that does not stand pays it to nobody.
+        // An exit's fee (docs/DESIGN-EXIT-ONE.md, 2.7). A close stated through
+        // the side's exit note has one entry more than its end, the last: the
+        // note's fee to the stater, out of the side's own share. A side in the
+        // position pays it of its due, which stays a payment. A side behind
+        // pays it of what the note brings its reserve. The note holds the fee
+        // less, and what its reserve's apply keeps, a note's least, and the
+        // payee's least where both are behind. Where both are behind and the
+        // side won, the note asks the fee less too, so that the loser pays
+        // nothing of it. `ob` is `outs` shown, and its hash is the
+        // statement's. Of one entry more than the end's, it is read so.
+        // Nothing else pays the fee. A close that does not stand pays it to
+        // nobody.
         if (ok == 1) {
             byte[] due2 = z8.slice(0, 0);
             int x = 0;

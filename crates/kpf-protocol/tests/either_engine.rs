@@ -1177,8 +1177,9 @@ fn a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read() {
 // KpfBiAnswerPriceHoldingFeeBehind judge the note's band, and hold KpfPriceCite's address), merged with LEGS: it was
 // e7759c1b (0cb74d4e of BAND alone).
 // Build STEP-LEGS (KpfBiStateLegsBehind, KpfBiAnswerCloseLegsBehind, KpfBiMergeBehind, KpfBiMergeHoldingFeeBehind),
-// merged with BAND: it was 0050c969 (663b7f50 of STEP-LEGS alone).)
-const EITHER_MANIFEST: &str = "86d10bdff31a2e7c4d0a452c6230a1e897dd5aa95873f8be0ba0d119ac20aa59";
+// merged with BAND: it was 0050c969 (663b7f50 of STEP-LEGS alone). The comment-only commit over the 25 scripts of the
+// family (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources' digests: it was 86d10bdf.)
+const EITHER_MANIFEST: &str = "eff5efabae5d1942acd5bb8bde75aa0d3a2527caf6770014eeb6ef21b0edd42f";
 // (The library written before 8 December 2026, of 124: `a_library_of_the_live_forms_written_before_is_the_one_it_was_and_is_read`.
 // Parts on the 183 form (docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 183 form (P1)": KpfBiState and
 // KpfBiAnswerWithdraw) move the first 94 (they were 08bb50a4), all 124 (5a39b195), the genesis's id (f316101a) and the
@@ -1270,8 +1271,10 @@ const LIB_GENESIS_AT_LEAST: (u64, u64) = (5_921, 433_291);
 // statement layout, build L, KpfStmtAnswerRow, which applies a cut at row k (docs/DESIGN-LAYOUT-W3.md, 3.1): it was
 // a240b3ef. With the band, build BAND (docs/DESIGN-PRICE-BAND.md): KpfPriceWrite and KpfPriceCite, KpfPriceNote's
 // header, and KpfStmtAnswerPrice and KpfStmtAnswerWithdrawTwoLegs recompiled with the citation's new address: it was
-// 6ce4a658; the 171 family's, KpfResAnswerPrice recompiled so: it was c13cce4d.)
-const DEFAULT_MANIFEST: &str = "f1a155c34946afddfba0a06a0bc1fb4ccf932f1bceca9d5488d32779cb52aa9e";
+// 6ce4a658; the 171 family's, KpfResAnswerPrice recompiled so: it was c13cce4d. The comment-only commit over
+// KpfPriceWrite and KpfStmtVoid (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved their sources'
+// digests: it was f1a155c3.)
+const DEFAULT_MANIFEST: &str = "aaa9af8a177f97691238b1b4d3c1980391eefaff11dab6c412adb7ab960bd27b";
 const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b9e58b91ec4b63f4";
 // (The 183 manifest moved with the exit's rebuild, docs/DESIGN-EXIT-ONE.md, "As built": KpfOrderMatch,
 // KpfOrderMatchHoldingFee, KpfBiState, KpfBiAnswerWithdraw, KpfBiAnswerClose, KpfBiAnswerPrice,
@@ -1287,8 +1290,10 @@ const BACKED_MANIFEST: &str = "67ecd96ae5d4ace4667e26438fe8c1f056eac1b8bdbbc940b
 // KpfBiMergeHoldingFee, KpfBiNet and KpfBiNetHoldingFee), merged: it was 37d4a1a9. Build STEP (KpfBiState,
 // KpfBiAnswerWithdraw, KpfBiAnswerClose), merged with them: it was d3d4cd85 (9e97b559 of STEP alone, c3caca5c before it).
 // Build BAND (KpfBiAnswerPrice and KpfBiAnswerPriceHoldingFee judge the note's band): it was a8894726.
-// Build STEP-LEGS (KpfBiAnswerClose, every leg shown), merged with BAND: it was 0129d235 (036eb3ac of STEP-LEGS alone).)
-const BILATERAL_MANIFEST: &str = "b5038c4d73f851e91afb36f4a18fe63faf70bb9bad344ccf103a264691725a13";
+// Build STEP-LEGS (KpfBiAnswerClose, every leg shown), merged with BAND: it was 0129d235 (036eb3ac of STEP-LEGS alone).
+// The comment-only commit over ten of its scripts (docs/DESIGN-LAYOUT-W3.md, the merge of BIRTH and L, decision 2) moved
+// their sources' digests: it was b5038c4d.)
+const BILATERAL_MANIFEST: &str = "00357751b8be4cfbe82639d571837daedd9a33973c11a92b5c588a2e7af5c796";
 
 // ---------------------------------------------------------------- an addition, and a close by both
 

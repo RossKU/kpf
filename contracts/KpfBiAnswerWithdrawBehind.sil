@@ -3,33 +3,11 @@ pragma silverscript ^0.1.0;
 // KpfBiAnswerWithdrawBehind answers the point 0 of a mark (kind 2, a
 // withdrawal of the whole) on a position of 249 bytes, one side in the
 // position and the other behind its reserve, or both behind their own
-// reserves (then the side said is behind, takes nothing out, and nothing moves
-// in the position: the apply moves the gain between the reserves). The end is
-// right when the position has its legs, a row each, with a holding fee or
-// without (of several legs, its fixed part with the mark of several legs),
-// and holds its margins and a least, the last row's chain is its legs', the
-// stater is the side's key (or, of a part, another key's through the side's
-// ticket: docs/DESIGN-LAYOUT-W3.md, 4), the amount is nothing or a payment
-// (nothing for a side behind but its ticket's fee, which its reserve pays at
-// the apply, and nothing only of a side that won at least the least gain), no
-// margin falls below zero, a stater in the position keeps its floor, the side
-// in the position is not left to be liquidated where the side behind states,
-// a stater in the position is not below its own line, and
-// `outs` is exactly the position after the mark (flag 3). A part (a mark that
-// cuts leg k by u units, docs/DESIGN-LAYOUT-W3.md, 3.1) has the cut written in
-// row k's second chain: the stater's floor is of the notional that stays, the
-// counter margins scaled by it, and it may take nothing out whatever the gain;
-// where the side said is behind, the side in the position has its margin
-// scaled the same, the rest paid to its key where it is a payment.
-//
-// A step (docs/DESIGN-LAYOUT-W3.md, 2) is a liquidation (kind 3) that names no
-// leg and cuts it, of the side in the position by the key of the side behind,
-// one side behind (cells a and b). It is right where that side is below its
-// line on the whole, u is the least that leaves it at its floor on what stays
-// after the fee (u - 1 not), the fee (its amount) is the liquidation rate of
-// the piece, FEE_MIN at the least and the whole's fee at the most, and `outs`
-// is the position after (flag 3), the fee out of the side's margin and the
-// stater's time at t0, the max delay, a dispute period and one, made odd.
+// reserves. The end is right when the legs, the stater, the amount, the
+// margins and the floors are as a mark asks, and `outs` is exactly the
+// position after the mark (flag 3). It answers a part of one leg and a step in
+// the same way, a step being a liquidation (kind 3) that names no leg and cuts
+// one.
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs,
@@ -46,9 +24,10 @@ pragma silverscript ^0.1.0;
 // State: a change with a point disputed (KpfStmtDisputePoint). The position it
 // binds has the stater's time written (KpfBiStateBehind).
 // Layouts: docs/spec/forms.md.
-// Design: docs/DESIGN-MARK-LIVE.md, 3.4 and 3.8; of a part,
-// docs/DESIGN-PORTS-LIVE.md, "As built, parts on the 249 form (P2)", and
-// docs/DESIGN-LAYOUT-W3.md.
+// Design: docs/DESIGN-MARK-LIVE.md, 3.4 and 3.8.
+// Design: docs/DESIGN-PORTS-LIVE.md, 3.3 (a part).
+// Design: docs/DESIGN-LAYOUT-W3.md, 2 (a step), 3.1 (a part) and 4.
+// Rationale: docs/spec/scripts/KpfBiAnswerWithdrawBehind.md.
 contract KpfBiAnswerWithdrawBehind(int init_version) {
     int version = init_version;
 
@@ -235,9 +214,9 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         require(who.slice(16, 24) == who.slice(0, 8));
 
         // The trace. It is a row of 112 bytes a leg, the last row's chain the
-        // position's legs'. Neither side's notional is below zero; the count,
-        // marked or not, with a holding fee or without (its fee to t0 is in
-        // the rows' gain), is the rows'; the mark names no leg.
+        // position's legs'. Neither side's notional is below zero. The count,
+        // marked or not, with a holding fee or without, is the rows'. The
+        // holding fee to t0 is in the rows' gain. The mark names no leg.
         int ok = 1;
         int n = (said.length - 116) / 112;
         if (said.length != 116 + 112 * n || n < 1 || nl != n) { ok = 0; n = 1; }
@@ -251,7 +230,7 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         }
 
         // The sides. One is behind (`q`, its id not nothing) and the other in
-        // the position (`p`); or both are behind (`both`), `q` the side said
+        // the position (`p`), or both are behind (`both`), `q` the side said
         // and `p` the other. The position holds the margins and a least for
         // each side behind.
         int q = 1;
@@ -268,16 +247,18 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
 
         // A part (docs/DESIGN-LAYOUT-W3.md, 3.1). B's units of `said`
         // (108..116) are the cut u of leg k (100..108), whose scale is said at
-        // 91..99, nothing where none: the row answers hold both to the leg and
+        // 91..99, nothing where none. The row answers hold both to the leg and
         // write the cut in row k's second chain, so the root after is the last
         // row's second chain whatever the cut. `wu` is the piece, u at row k's
-        // price; N the last row's notional. The stater in the position is held
-        // to its floor on the notional that stays, its own less the piece; the
-        // counter margins at 121 and 130 are scaled to (N - wu) / N rounded up,
-        // as KpfBiStateBehind scales them. A part may take nothing out
-        // whatever the gain. Where the side said is behind, the margin of the
-        // side in the position is scaled the same, and the rest, `f`, is paid
-        // to its key where it is a payment.
+        // price, and N is the last row's notional.
+        // - The stater in the position is held to its floor on the notional
+        //   that stays, its own less the piece.
+        // - The counter margins at 121 and 130 are scaled to (N - wu) / N
+        //   rounded up, as KpfBiStateBehind scales them.
+        // - A part may take nothing out whatever the gain.
+        // - Where the side said is behind, the margin of the side in the
+        //   position is scaled the same, and the rest, `f`, is paid to its key
+        //   where it is a payment.
         int u = int(byte[8](said.slice(108, 116)));
         int ca = int(byte[8](mv.slice(121, 129)));
         int cb = int(byte[8](mv.slice(130, 138)));
@@ -311,12 +292,12 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
             if (u == 0) { ok = 0; }
         }
 
-        // The gain. `gp` is the gain of the side p at the price stated, `mp`
-        // its margin after it where it is in the position, less the amount
-        // where it states; where both are behind, its margin as it is. `pa`
-        // is what the position pays of the amount: the side said's own where
-        // it is in the position; a side behind's fee is its reserve's, at the
-        // apply.
+        // The gain. `gp` is the gain of the side p at the price stated. `mp`
+        // is its margin after it where it is in the position, less the amount
+        // where it states, and its margin as it is where both are behind. `pa`
+        // is what the position pays of the amount. That is the side said's own
+        // where it is in the position, and a side behind's fee is its
+        // reserve's, at the apply.
         int g = int(byte[8](row.slice(8, 16)));
         int gp = g;
         if (p == SIDE_B) { gp = 0 - g; }
@@ -338,9 +319,9 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
 
         // The amount. Nothing, or a payment. A side behind takes nothing out
         // and states only a gain, or a part, but for its ticket's fee. Nothing
-        // is stated only by a side that won, and at least the least gain: 0.2
-        // KAS, or the tolerance of the notional at the price stated where that
-        // is more; or of a part.
+        // is stated only by a side that won at least the least gain, which is
+        // 0.2 KAS, or the tolerance of the notional at the price stated where
+        // that is more. A part may state nothing whatever the gain.
         int mine = gp;
         if (side == q) {
             mine = 0 - gp;
@@ -357,15 +338,15 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         }
 
         // The floors. A stater in the position is not below its own
-        // maintenance less the tolerance on the whole at the prices stated
-        // (review IR16-1: the other side's to liquidate does not mark, nor
-        // part itself out of its liquidation), and keeps its floor on what
-        // stays: the maintenance and the tolerance of its notional less the
-        // piece and what it keeps whole, or the counter margin the other side
-        // asked of it (of a part, scaled) where that is more, and no more than
-        // all it is due. Where the side behind states, the side in the
+        // maintenance less the tolerance on the whole at the prices stated.
+        // The other side's to liquidate does not mark, and it does not part
+        // itself out of its liquidation. It keeps its floor on what stays.
+        // The floor is the maintenance and the tolerance of its notional less
+        // the piece and what it keeps whole, or the counter margin the other
+        // side asked of it, scaled for a part, where that is more, and no more
+        // than all it is due. Where the side behind states, the side in the
         // position is not left below its maintenance less the tolerance on the
-        // whole: the side behind liquidates it instead.
+        // whole, because the side behind liquidates it instead.
         {
             int ws = int(byte[8](row.slice(8 + 8 * p, 16 + 8 * p)));
             int es = int(byte[8](row.slice(24 + 8 * p, 32 + 8 * p)));
@@ -375,15 +356,15 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
             if (rate < 0) { rate = 0; }
             int lo = (ws / BPS) * rate + ((ws % BPS) * rate + BPS - 1) / BPS + es;
             if (kind == 3) {
-                // A step (docs/DESIGN-LAYOUT-W3.md, 2.1): of the side in the
-                // position, one side behind, by the key of the side behind;
-                // the side below its line. The fee of a piece is its
-                // liquidation rate rounded down, FEE_MIN at the least and the
-                // whole's fee (of the greater notional of the row) at the
-                // most. At u the side's due less the fee stands at its floor
-                // on what stays, the maintenance and the tolerance of its
-                // notional less the piece with what it keeps whole; at u - 1
-                // it does not. The amount is the fee at u.
+                // A step (docs/DESIGN-LAYOUT-W3.md, 2.1). It is of the side in
+                // the position, one side behind, by the key of the side
+                // behind, and the side is below its line. The fee of a piece
+                // is its liquidation rate rounded down, FEE_MIN at the least
+                // and the whole's fee (of the greater notional of the row) at
+                // the most. At u the side's due less the fee stands at its
+                // floor on what stays, the maintenance and the tolerance of
+                // its notional less the piece with what it keeps whole. At
+                // u - 1 it does not. The amount is the fee at u.
                 if (both == 1 || side != p) { ok = 0; }
                 if (mv.slice(33 * q - 32, 33 * q) != byte[](stater)) { ok = 0; }
                 if (due >= lo) { ok = 0; }
@@ -427,13 +408,13 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         // second chain), the margin of the side in the position moved by its
         // gain and less the amount where it states, the rest as it is bound,
         // the stater's time among it and the other side's as it is
-        // (docs/DESIGN-LAYOUT-W3.md, 4.1), holding
-        // what it held with the gain and less what it pays of the amount (flag
-        // 3); of a part of a side behind, the side in the position's margin
-        // less `f`, paid to its key after it where it is something.
+        // (docs/DESIGN-LAYOUT-W3.md, 4.1), holding what it held with the gain
+        // and less what it pays of the amount (flag 3). Of a part of a side
+        // behind, the side in the position's margin is less `f`, paid to its
+        // key after it where it is something.
         if (ok == 1) {
-            // (A step: the stater's time at t0, the max delay, a dispute period
-            // and one, made odd, the stater the side behind, q.)
+            // A step writes the stater's time in the place of q, the side
+            // behind: t0, the max delay, a dispute period and one, made odd.
             byte[] tail = mv.slice(138, 249);
             if (kind == 3) {
                 int t7 = t0 + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111))) + 1;

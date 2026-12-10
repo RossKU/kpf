@@ -66,3 +66,82 @@ bytes; its deepest stack 118 to 120 of 244 (`auditIR19_part_behind.rs`).
 **A step (docs/DESIGN-LAYOUT-W3.md, 2).** A liquidation of the side in the position by the key of the side behind that
 names no leg and cuts it is written as a part of that side (flag 3), its fee any amount out of the side's margin (paid
 with the bond at the apply), no piece least, the stater's time in the position after t0 + 701.
+
+## What the script is, and its entries
+
+The scripts' headers say this in short and point here.
+
+### KpfBiStateBehind
+
+`KpfBiStateBehind` states a change of a position of 249 bytes, a side or both behind a reserve, with a bond: a mark
+(kind 2, a withdrawal of the whole), a liquidation (kind 3) or a close (kind 4). It is `KpfBiState` of that form, but
+for what it holds of the outputs. An end writes one ledger note, its first output, to the reserve of a side behind. The
+note is rebuilt here from the position: its reserve, its leg, the side, who it pays and to which key. The stater says
+only which side's note it is and what it asks. A second output pays the side in the position. The amounts are answered
+at a dispute (`KpfBiAnswerCloseBehind`). A mark writes no note: its first output is the position as it goes on, flag 3,
+computed here from the last row, which only `KpfBiApplyWithdrawBehind` applies, with the reserve, in one transaction (of
+a part by a side behind, a payment to the side in the position after it). Its end is answered by
+`KpfBiAnswerWithdrawBehind`. A mark may cut the leg by u units: a part (`docs/DESIGN-LAYOUT-W3.md`, 3.1), the cut
+written in the row's second chain, the counter margins scaled by the notional that stays, a piece of at least the least
+a mark settles. Where the side said is behind, the side in the position is paid its margin on the cut units at the apply
+(`docs/DESIGN-PORTS-LIVE.md`). A liquidation that names no leg and cuts it is a step (`docs/DESIGN-LAYOUT-W3.md`, 2), of
+the side in the position by the key of the side behind: its first output is the position after, flag 3, as a part's, the
+fee its amount out of the side's margin, the stater's time in it t0, the max delay, a dispute period and one, made odd.
+Its end is answered by `KpfBiAnswerWithdrawBehind`, and `KpfBiApplyWithdrawBehind` applies it.
+
+**Entry `state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater, form, ns, asked, rfixed, rmoving, xn,
+s)`.** The stater signs (`s`). Of kinds 2 and 4 it is the key of the side said, or any key's through the side's exit
+note at the third place of `who` (an offer note of tag 31 to `EXIT_MARK` and a time, shown by `xn`: its low and high
+levels, its time, its expiry, its gift (the fee), its leg k and the units each level keeps of leg k, 8 bytes each, then
+the chain before leg k and leg k; `docs/DESIGN-LAYOUT-W3.md`, 4). Through the note it states either a close, at row k's
+price past a level that keeps nothing by half the tolerance or at or after the time, the fee the last entry of `outs`,
+to the stater, paid out of the side's own share when the close is applied (`KpfBiAnswerCloseBehind`), or a part, past a
+level that keeps units, its amount the fee, paid at the apply out of the side's margin or, of a side behind, out of its
+reserve. The note is written again under the id as it was, after a reserve shown. Of kind 4 it is also anyone's where
+that side is behind a called reserve, shown by its fixed hash and moving part (`rfixed`, `rmoving`) and written again as
+it was. Of kind 3 it is the other side's key, the side said being in the position. A side's own key writes its own time,
+and a key that is not a side's writes none. A side's own statement shows the reserve its note asks the same way where
+that is another's reserve and the note asks it more than the position holds. `t0` is a multiple of 100 DAA. `ns` is the
+side whose note the end writes, and `asked` what the note asks of its reserve. Of a mark, `ns` is the side behind and
+`asked` the gain of the side in the position where that side won, nothing otherwise. Where both sides are behind, `ns` is
+the side said's other side and `asked` the side said's gain where it won, nothing otherwise. A part is a mark whose
+`said` says the cut u at 108..116, its leg's scale at 91..99 and the leg at 100..108.
+
+**Entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Reads and writes.** It reads a position of 249 bytes. `form` is its terms and the root of its legs, 122 bytes: no
+statement shows a leg (layouts: `docs/spec/forms.md`). It writes the hash of the change, as `changeHash` builds it.
+Design: `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.5, 3.6 and 9; of a mark, `docs/DESIGN-MARK-LIVE.md`, 3.3;
+`docs/DESIGN-LAYOUT-W3.md`.
+
+### KpfBiStateLegsBehind
+
+`KpfBiStateLegsBehind` states a change of a position of 249 bytes of several legs, a side or both behind a reserve, with
+a bond: a mark (kind 2), a liquidation (kind 3) or a close (kind 4). It is `KpfBiStateBehind` of such a position, whose
+fixed part closes its terms, the root of its legs and a mark. An end writes one ledger note, its first output, to the
+reserve of a side behind, rebuilt here from the position. A mark is of one side behind and the other in the position.
+Its first output is the position as it goes on, flag 3, which `KpfBiApplyWithdrawLegsBehind` applies. A part cuts leg k.
+A liquidation that names no leg and cuts leg k is a step (`docs/DESIGN-LAYOUT-W3.md`, 2 and "STEP-LEGS"), written as a
+part of the side in the position, with any fee, no piece least and the stater's time t0, the max delay, a dispute period
+and one, made odd (t0 + 701 at the testnet's max delay of 100 and period of 600). `KpfBiAnswerCloseLegsBehind` answers
+an end, `KpfBiAnswerWithdrawBehind` a mark or a step.
+
+**Entry `state(who, ageb, slotLen, fixed, moving, kind, t0, said, outs, stater, form, ns, asked, rfixed, rmoving, xn,
+s)`.** As `KpfBiStateBehind`'s, with the one difference that a mark of several legs is of one side behind and the
+other in the position. The stater signs (`s`). Of kinds 2 and 4 it is the key of the side said, or any key's through
+the side's exit note at the third place of `who` (shown by `xn`, as `KpfBiStateBehind` reads it, at row k's price;
+`docs/DESIGN-LAYOUT-W3.md`, 4, and `docs/DESIGN-EXIT-ONE.md`, 2.3; the note written again under the id as it was, after
+a reserve shown). Of kind 4 it is also anyone's where that side is behind a called reserve, shown by its fixed hash and
+moving part (`rfixed`, `rmoving`) and written again as it was. Of kind 3 it is the other side's key, the side said being
+in the position. A side's own key writes its own time, and a key that is not a side's writes none. A side's own
+statement shows the reserve its note asks the same way where that is another's reserve and the note asks it more than
+the position holds (review IR5-3). `t0` is a multiple of 100 DAA. `ns` is the side whose note the end writes, and
+`asked` what the note asks of its reserve. Of a mark, `ns` is the side behind and `asked` the gain of the side in the
+position where it won, nothing otherwise.
+
+**Entry `release(l, k)`.** The copy lets go of what gathered in it, beside `KpfFeeSweep`.
+
+**Reads and writes.** It reads a position of 249 bytes of several legs. `form` is its terms and the root of its legs,
+122 bytes (layouts: `docs/spec/forms.md`). It writes the hash of the change, as `changeHash` builds it. Design:
+`docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.5, 3.6, 9 and "Several legs"; of a mark, `docs/DESIGN-LAYOUT-W3.md`, 3.3 and "As
+built, build LEGS".

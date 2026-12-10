@@ -14,7 +14,7 @@ pragma silverscript ^0.1.0;
 // side in the position lost. The side in the position is paid at its key. A
 // statement that cuts a leg (a step) is KpfBiAnswerWithdrawBehind's. A whole
 // liquidation is wrong where a step of any leg would restore the side
-// (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS", SL.2).
+// (docs/DESIGN-LAYOUT-W3.md, SL.2).
 //
 // Entries:
 //   answer(who, ageb, slotLen, terms, root, moving, kind, t0, said, outs, bond,
@@ -32,7 +32,8 @@ pragma silverscript ^0.1.0;
 // binds has the stater's time written (KpfBiStateLegsBehind).
 // Layouts: docs/spec/forms.md.
 // Design: docs/DESIGN-RESERVE-EITHER-SIDE.md, 3.5, 3.6, 9 and "Several legs".
-// Rationale: docs/spec/scripts/KpfBiAnswerClose.md.
+// Design: docs/DESIGN-LAYOUT-W3.md, SL.2.
+// Rationale: docs/spec/scripts/KpfBiAnswerCloseBehind.md.
 contract KpfBiAnswerCloseLegsBehind(int init_version) {
     int version = init_version;
 
@@ -239,8 +240,8 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
             ok = 0;
         }
 
-        // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, "STEP-LEGS",
-        // SL.2). Of two to four, `lk` folds to the root, so no leg is stated.
+        // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, SL.2). Of two
+        // to four, `lk` folds to the root, so no leg is stated.
         // `wd` is the most a leg's deepest step is worth: n - 1 of its n units
         // at its row's price. `two` is 1 where two legs share a market or
         // there are more than four: the apply then takes no step.
@@ -325,7 +326,7 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
         // The rule of the kind. A liquidation is of a side in the position, by
         // the other side's key, below its maintenance less the tolerance. A
         // close of a side in the position is by any key, its own or another's
-        // through its exit note; below its maintenance and the tolerance more
+        // through its exit note. Below its maintenance and the tolerance more
         // it is the side's own alone, and pays the fee, so that waiting there
         // to execute another's note earns nothing (docs/DESIGN-EXIT-ONE.md,
         // 2.6). A close of a side behind is taken whoever states it: its
@@ -387,18 +388,18 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
         // the rest at its key, where it is PAY_MIN or more, else the note
         // holds it too. `outs` is exactly these.
         //
-        // An exit's fee (docs/DESIGN-EXIT-ONE.md, "As built, the corrections
-        // of review IR14"). A close stated through the side's exit note has
-        // one entry more than its end, the last: the note's fee to the
-        // stater, out of the side's own share. A side in the position pays it
-        // of its due, which stays a payment. A side behind pays it of what
-        // the note brings its reserve: the note holds the fee less, and what
-        // its reserve's apply keeps, a note's least, and the payee's least
-        // where both are behind; where both are behind and the side won, the
-        // note asks the fee less too, so that the loser pays nothing of it.
-        // `ob` is `outs` shown, and its hash the statement's; of one entry
-        // more than the end's, it is read so. Nothing else pays the fee: a
-        // close that does not stand pays it to nobody.
+        // An exit's fee (docs/DESIGN-EXIT-ONE.md, 2.7). A close stated through
+        // the side's exit note has one entry more than its end, the last: the
+        // note's fee to the stater, out of the side's own share. A side in the
+        // position pays it of its due, which stays a payment. A side behind
+        // pays it of what the note brings its reserve. The note holds the fee
+        // less, and what its reserve's apply keeps, a note's least, and the
+        // payee's least where both are behind. Where both are behind and the
+        // side won, the note asks the fee less too, so that the loser pays
+        // nothing of it. `ob` is `outs` shown, and its hash is the
+        // statement's. Of one entry more than the end's, it is read so.
+        // Nothing else pays the fee. A close that does not stand pays it to
+        // nobody.
         if (ok == 1) {
             byte[] due2 = z8.slice(0, 0);
             int x = 0;
