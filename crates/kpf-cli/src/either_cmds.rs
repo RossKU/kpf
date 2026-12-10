@@ -70,6 +70,11 @@ A reserve is called by the note it cannot pay, never by a price said for all of 
                    its position is merged across markets with positions of the same two keys and reserves whose orders
                    all carried it; a position of several markets is stated at a price a leg (--prices)
   position close|liquidate --position P --side a|b (--price X | --prices X,Y,...) --t0 T [--shade] [--reserve R] [--whole | --leg K]
+  position close ... (--leg K | --market MARKET) [--take KAS]   a LEG OUT (docs/DESIGN-LEG-OUT.md) of two to four legs, one
+                   side behind: the side's own mark that takes that leg out whole at its price, the others going on;
+                   --take KAS of the side in the position (all above its floor on what stays by default); a side
+                   behind takes nothing out, its reserve taking the leg out at the apply. Refused where either side
+                   stands below its line, with both sides behind or five or six legs (close the whole)
                    a statement on a position with a side behind; a liquidation is a STEP (docs/DESIGN-LAYOUT-W3.md 2)
                    where one restores, of one leg or of two to four of as many markets: the least cut of one leg (the
                    largest whose step restores, or --leg K) that leaves the side in the position at its floor on what
@@ -966,12 +971,23 @@ fn leg_prices(a: &Args, p: &Either) -> R<Vec<i64>> {
 }
 
 fn state(a: &Args, kind: i64) -> R<()> {
-    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole", "leg", "feed-log", "no-wait"])?;
-    if (a.has("whole") || a.has("leg")) && kind != KIND_POSITION_LIQUIDATE {
-        return Err("--whole and --leg are of `position liquidate`".into());
+    let net = net_of(a, &["position", "side", "price", "prices", "t0", "script", "reserve", "shade", "whole", "leg", "market", "take", "feed-log", "no-wait"])?;
+    if a.has("whole") && kind != KIND_POSITION_LIQUIDATE {
+        return Err("--whole is of `position liquidate`".into());
+    }
+    if (a.has("market") || a.has("take")) && kind != KIND_POSITION_CLOSE {
+        return Err("--market and --take are of `position close` (a leg out: `position close --leg K | --market MARKET [--take KAS]`)".into());
     }
     let mut node = connect(a)?;
     let (g, p) = position_at(a.need("position")?, &mut node, net)?;
+    // (A leg out, docs/DESIGN-LEG-OUT.md 2 and 4.5: `position close --leg K | --market MARKET [--take KAS]`, the side's own
+    // mark that takes that leg out whole, the position going on; without them the close of the whole.)
+    if kind == KIND_POSITION_CLOSE && (a.has("leg") || a.has("market")) {
+        return legs_out_cmd(a, net, &mut node, &g, &p);
+    }
+    if a.has("take") {
+        return Err("--take KAS is of a leg out: `position close --leg K | --market MARKET --take KAS`".into());
+    }
     let side = side_of(a)?;
     let (t0, mut xs) = time_and_prices(a, &mut node, &p, 0)?;
     // (E5, review IR4-3: a price in the stater's favour beyond the citation's spread is answered WRONG and loses the
@@ -1489,6 +1505,102 @@ fn legs_mark_cmd(a: &Args, behind: bool, net: Network, node: &mut N, g: &Got, p:
         }
     }
     done(a, if behind { "position mark (several legs)" } else { "position withdraw (a mark of several legs)" }, &sg, net, node, &g.lib, &made, &[Made2::Script(1, "KpfBiStateLegsBehind")]).map(|_| ())
+}
+
+/// `position close --leg K | --market MARKET [--take KAS]` of a position of several legs behind a reserve (docs/DESIGN-LEG-OUT.md,
+/// 2 and 4.5): the side's own leg out, a mark of several legs (`KpfBiStateLegsBehind`) that takes that leg out whole at its
+/// market's price, the others entered again at theirs; the side in the position takes out `--take` (by default all
+/// above its floor on what stays, nothing below 0.1 KAS), a side behind nothing. Its reserve, the one behind, takes the
+/// leg out at the apply. Told before it is signed: what the reserve would do now (the apply's test), the counter
+/// margins and the other side's margin scaled, its payment, the tickets ended.
+fn legs_out_cmd(a: &Args, net: Network, node: &mut N, g: &Got, p: &Either) -> R<()> {
+    let k = crate::exit_cmds::leg_named(a, &p.x, false)?.unwrap_or(1);
+    if p.x.legs.len() < 2 {
+        return Err("REFUSED: the position has one leg: a leg out is of a position of two legs or more, and its one leg leaves by the close of the whole (`position close` without --leg or --market). Nothing is sent".into());
+    }
+    if let Some(why) = p.legs_out_refusal(k) {
+        return Err(format!("REFUSED: no leg out of this position (docs/DESIGN-LEG-OUT.md, 13, question 4): {why}. Close it whole (`position close` without --leg). Nothing is sent"));
+    }
+    let side = side_of(a)?;
+    let (pin, back) = p.mark_sides().ok_or("a side behind")?;
+    let behind = side == back;
+    if behind && a.has("take") {
+        return Err("REFUSED: a side behind takes nothing out of the position: its leg out banks its gain in its reserve. Nothing is sent".into());
+    }
+    let (t0, mut xs) = time_and_prices(a, node, p, 0)?;
+    let stater = p.x.key_of(side).ok_or("the side")?;
+    if a.has("shade") {
+        for (x, l) in xs.iter_mut().zip(&p.x.legs) {
+            *x = crate::bwatch::shade_up(*x, kpf_protocol::thin::stater_favours_up(&stater, &p.x.a_key, &p.x.b_key, l), l, p.x.t.g_bps);
+        }
+        println!("--shade: each price moved {} basis points against the stater: {}", kpf_protocol::thin::spread_most(p.x.t.g_bps), xs.iter().map(|x| format!("{} KAS", fmt_kas(*x as i128))).collect::<Vec<_>>().join(", "));
+    }
+    let held = g.f.amount as i64;
+    let rows = p.x.trace_without_at(&xs, k, t0);
+    let last = *rows.last().ok_or("a row")?;
+    let due = p.margin_of(pin) + if pin == SIDE_A { last.gain } else { -last.gain };
+    let line = p.mark_line(pin, &last);
+    if due < line {
+        return Err(format!("REFUSED: side {} stands below its maintenance less the tolerance on the whole at these prices (its due {} KAS, its line {} KAS): {}. Nothing is sent", side_word(pin), fmt_kas(due as i128), fmt_kas(line as i128), if behind { format!("a leg out by side {} is answered wrong while it does (docs/DESIGN-LEG-OUT.md, 13, question 5); step it (`position liquidate`)", side_word(back)) } else { format!("it is side {}'s to liquidate, and its leg out is answered wrong (review IR16-1)", side_word(back)) }));
+    }
+    let most = if behind { 0 } else { p.legs_mark_max_out(side, &xs, t0, k) };
+    let amount = if behind {
+        0
+    } else if a.has("take") {
+        price(a, "take")?
+    } else if most < kpf_protocol::bilateral::PAY_MIN {
+        0
+    } else {
+        most
+    };
+    if amount > most {
+        return Err(format!("REFUSED: side {} takes out at most {} KAS with leg {k} out (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(most as i128), fmt_kas(amount as i128)));
+    }
+    let s = bc::script_in(a, &g.lib, "KpfBiStateLegsBehind", node, net)?;
+    let (fk, keys, fu) = funding(a, net, node)?;
+    if !keys.has(&stater) {
+        return Err(format!("REFUSED: a leg out is stated by side {}'s key: no such key was given (--key)", side_word(side)));
+    }
+    let rf = match a.get("reserve") {
+        Some(f) => f.to_string(),
+        None => {
+            let beside = Path::new(a.need("position")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+            reserve_file(&beside, &p.sid_of(back), node, net).ok_or_else(|| format!("REFUSED: a leg out reads the reserve behind side {} (whether it takes the leg out now): give --reserve FILE, its file as it stands now", side_word(back)))?
+        }
+    };
+    let (gr, r, seed) = reserve_at(&rf, node, net)?;
+    if r.sid != p.sid_of(back) {
+        return Err("REFUSED: --reserve is not the reserve behind the side behind".into());
+    }
+    let at = kpf_protocol::either_legs::legs_rows_of(&r, &p.x.legs).ok_or("REFUSED: the reserve keeps no row of one of the legs' markets, or two legs share one: it is not the reserve that took them, or two legs of one market wait for their net (`leg net`). Nothing is sent")?;
+    let fees: Vec<_> = (0..p.x.legs.len()).map(|i| p.x.fee_of(i)).collect();
+    let l = p.x.legs[k as usize - 1];
+    let after = match kpf_protocol::either_legs::mark_test_legs_piece(&r, back, &p.x.legs, &fees, t0, &at, &xs, last.gain, &last.h, k, l.size, true, 0) {
+        Ok((after, _)) => after,
+        Err(kpf_protocol::either_legs::LegsRefused::Apply(why) | kpf_protocol::either_legs::LegsRefused::Back(why)) => return Err(format!("REFUSED: the reserve behind does not take this leg out now: {why}. A leg out it would give back costs you a statement and a dispute period; close the whole instead (`position close`). Nothing is sent")),
+    };
+    let shown = p.legs_mark_shows(side, &xs, t0, held).is_some();
+    let pos = g.live(p.clone());
+    let rl = gr.live(r);
+    let (b, st, tk, m) = eb::leg_out_behind(&g.lib, &pos, &s, side, amount, k, &xs, t0, shown.then_some(&rl), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|y| format!("REFUSED: {y}"))?;
+    for line in mark_told() {
+        println!("{line}");
+    }
+    let gq = -m.gain;
+    let n = p.x.legs.len();
+    println!("A LEG OUT (docs/DESIGN-LEG-OUT.md): side {} takes leg {k} out whole ({} units of market {}) at {} KAS; the other {} leg(s) stay, each entered again at its market's price ({}), in the position and in its own row of reserve {}. The position goes on with {} leg(s){}", side_word(side), fmt_units(l.size as i128, l.scale as i128), &to_hex(&l.market)[..16], fmt_kas(xs[k as usize - 1] as i128), n - 1, xs.iter().map(|x| format!("{} KAS", fmt_kas(*x as i128))).collect::<Vec<_>>().join(", "), &to_hex(&r.sid)[..16], n - 1, if n - 1 == 1 { " (of one leg: it goes on under KpfBiStateBehind, and a ticket on it closes it whole)" } else { "" });
+    println!("the reserve takes the leg out at its price: its row's units and gross, its entries, the basis and the leg's floor leave it; both counter margins scale to the notional that stays{}", if m.paid > 0 { format!("; side {} is paid {} KAS of its margin on the leg at the apply", side_word(pin), fmt_kas(m.paid as i128)) } else { String::new() });
+    println!("side {} {}; the reserve {} {} KAS (its floors {} to {} KAS, it holds {} to {} KAS as the apply would write it now); the position goes on holding {} KAS; its bond {} KAS", side_word(side), if amount > 0 { format!("takes out {} KAS", fmt_kas(amount as i128)) } else { "takes nothing out".into() }, if gq < 0 { "pays" } else { "is paid" }, fmt_kas(gq.abs() as i128), fmt_kas(r.floors() as i128), fmt_kas(after.floors() as i128), fmt_kas(r.held as i128), fmt_kas(after.held as i128), fmt_kas(m.value as i128), fmt_kas(st.bond as i128));
+    println!("TICKETS: a leg out by side {}'s own key writes its time, so it ends side {}'s own tickets on this position (your own operation takes priority); side {}'s stand, the one on the leg that leaves firing on nothing", side_word(side), side_word(side), side_word(3 - side));
+    let sg = crate::fees::sign_bound(a, node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+    let on = p.bound(KIND_POSITION_WITHDRAW, side, t0);
+    let mut made = vec![Made::Statement(0, st, tk.said(), on, NO_NOTE)];
+    if shown {
+        if let Some(at) = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())) {
+            made.push(Made::Reserve(at, r, seed));
+        }
+    }
+    done(a, "position close (a leg out of several legs)", &sg, net, node, &g.lib, &made, &[Made2::Script(1, "KpfBiStateLegsBehind")]).map(|_| ())
 }
 
 /// `statement apply` of a mark: with the reserve behind (`--reserve FILE`, or its file beside the statement's), applied
@@ -2525,6 +2637,37 @@ pub(crate) fn exit_by_note(a: &Args, note: &OLive<kpf_protocol::exit::ExitNote>)
     // reserve at the apply where it is behind. The ticket written again: it stands after the part.)
     let n = note.s;
     let pk = xs.get((n.k as usize).wrapping_sub(1)).copied().ok_or("the ticket names no leg of this position")?;
+    // (A leg out through the ticket, docs/DESIGN-LEG-OUT.md 2.3: where a leg out is built (two to four legs, one side
+    // behind) a level that keeps nothing, and the time, take the ticket's leg out, the position going on.)
+    if n.out_fires(pk, t0, p.x.t.g_bps) && p.legs_out_built() {
+        let mut shown_file = a.get("reserve").map(String::from);
+        let shows = p.legs_mark_shows(side, &xs, t0, held);
+        if shown_file.is_none() {
+            if let Some(ns) = shows {
+                let beside = Path::new(a.need("position")?).parent().map(|d| d.display().to_string()).unwrap_or_else(|| ".".into());
+                shown_file = Some(reserve_file(&beside, &p.sid_of(ns), &mut node, net).ok_or("REFUSED: the leg out asks the reserve behind more than this position holds: the statement shows that reserve (review IR5-3). Give --reserve FILE")?);
+            }
+        }
+        let shown = match shown_file.as_deref() {
+            Some(rf) if shows.is_some() => Some(reserve_at(rf, &mut node, net)?),
+            _ => None,
+        };
+        let pos = g.live(p.clone());
+        let live_shown = shown.as_ref().map(|(gr, r, _)| gr.live(*r));
+        let (b, st, tk, m) = eb::ticket_out_legs_behind(&g.lib, &pos, note, &s, side, &xs, t0, stater, live_shown.as_ref(), Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+        let who = if p.x.key_of(side) == Some(stater) { "your own key: it writes your side's time, and so ends your tickets" } else if p.x.key_of(3 - side) == Some(stater) { "the counterparty's key: it writes its own time; the side's tickets on the other legs stand" } else { "a key of neither side: it writes no time; the side's tickets on the other legs stand" };
+        println!("a leg out of side {} through its ticket at {} KAS (leg {}), stated by {} ({who}): leg {} leaves whole at its price, the other {} leg(s) going on; the ticket's fee {} KAS, paid to you at the apply out of side {}'s {}{}; its bond {} KAS, back at the apply; the ticket is written again as it was, and fires on nothing once its leg is gone (docs/DESIGN-LEG-OUT.md)", if side == SIDE_A { "A" } else { "B" }, fmt_kas(pk as i128), n.k, kpf_protocol::network::p2pk_address(&stater, net), n.k, p.x.legs.len() - 1, fmt_kas(n.fee as i128), if side == SIDE_A { "A" } else { "B" }, if p.behind(side) { "reserve" } else { "margin" }, if m.paid > 0 { format!("; the side in the position paid its margin on the leg, {} KAS", fmt_kas(m.paid as i128)) } else { String::new() }, fmt_kas(st.bond as i128));
+        let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + p.x.t.late_daa))?;
+        let on = p.bound_by(KIND_POSITION_WITHDRAW, side, t0, &stater);
+        let mut made = vec![Made::Statement(0, st, tk.said(), on, NO_NOTE)];
+        if let Some((_, r, seed)) = shown {
+            if let Some(at) = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &r.hash())) {
+                made.push(Made::Reserve(at, r, seed));
+            }
+        }
+        let nat = sg.tx.outputs.iter().position(|o| o.script_public_key == kpf_protocol::thin_build::hash_spk(&g.lib, &n.hash())).ok_or("the ticket again")?;
+        return done(a, "position exit --execute (a ticket's leg out)", &sg, net, &mut node, &g.lib, &made, &[Made2::Script(1, p.named("KpfBiStateBehind")), Made2::Obj(nat, BilateralObj::Offer(n.offer()), None)]).map(|_| ());
+    }
     if !n.close_fires(pk, t0, p.x.t.g_bps) && n.part_keep(pk, p.x.t.g_bps).is_some() {
         let mut shown_file = a.get("reserve").map(String::from);
         let legs = p.x.legs.len() >= 2;

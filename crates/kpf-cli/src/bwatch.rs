@@ -343,6 +343,9 @@ struct Runtime {
     given_back: RefCell<HashSet<TransactionId>>,
     /// The bound of a dispute's bond the loop last said, where `--bond-max` is not given (review IR5-3).
     bound_said: std::cell::Cell<Option<i64>>,
+    /// The libraries found to hold the leg out (docs/DESIGN-LEG-OUT.md, 13, question 10): a copy of `KpfBiState` of this
+    /// tool's bytes under them. Only what was found is kept: a library not found is looked for again at the next pass.
+    takes_out: RefCell<HashSet<[u8; 32]>>,
     /// The other side's marks on watched positions whose line on the tickets was said (review IR15-4): once each.
     marks_told: RefCell<HashSet<[u8; 32]>>,
     /// The DAA of the coin the merge or net waited for, as last said (0: none): said once for each.
@@ -3366,12 +3369,20 @@ fn merge_keeps(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)
 /// adds another market's legs would have such a stop close them too, which it was never set for. The loop does not change
 /// what a stop does on its own: it makes no such merge (`bilateral_cmds::Housekeeping::whole`); within one market it
 /// merges as before, and a merge by hand (`position merge`) is the user's own.
+///
+/// Lifted for a position of a library that holds the leg out (docs/DESIGN-LEG-OUT.md, 4.5 and 13, questions 2 and 10:
+/// `lib_takes_out`): there such a stop takes its own market's leg out, whoever merges, and a close is of a position of
+/// one leg alone. It stays for a position of a library written before, which keeps its scripts and its stops' meaning.
 fn merge_wholes(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)]) -> Vec<(TransactionOutpoint, String)> {
     use crate::exit_cmds as xc;
     let levels = xc::levels_read(&w.dir);
-    let tail = "merged with a position of another market, it would close that market's legs too (a close is of the whole position), which it was never set for, and the loop does not change what a stop does on its own. A level that keeps units parts its own market's leg alone; or merge by hand (`position merge`)";
+    let tail = "merged with a position of another market, it would close that market's legs too (a close is of the whole position), which it was never set for, and the loop does not change what a stop does on its own. A level that keeps units parts its own market's leg alone; or merge by hand (`position merge`). The position's library is one written before the leg out (docs/DESIGN-LEG-OUT.md), or none of its copies was found";
     let mut out = vec![];
-    for (_, x) in positions {
+    for (path, x) in positions {
+        let lib = all.iter().find(|en| en.path == *path).map(|en| en.l.lib);
+        if lib.is_some_and(|lib| lib_takes_out(w, &lib)) {
+            continue;
+        }
         let ticket = all.iter().find_map(|en| {
             let BilateralObj::Offer(o) = &en.l.obj else { return None };
             let n = xc::note_of(o)?.on_183(&x.s)?;
@@ -3394,6 +3405,32 @@ fn merge_wholes(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>
         }
     }
     out
+}
+
+/// Whether the library `lib` holds the leg out (docs/DESIGN-LEG-OUT.md, 4.5 and 13, question 10): a copy of `KpfBiState`
+/// of this tool's bytes under it, among the copies of `--scripts DIR` or at the node. A library written before holds
+/// none (its `KpfBiState` is of other bytes, and a library is operated only by the tool of its own scripts' bytes:
+/// review IR17-2). False where neither tells, so that the guard stays.
+fn lib_takes_out(w: &Watch, lib: &[u8; 32]) -> bool {
+    if w.rt.takes_out.borrow().contains(lib) {
+        return true;
+    }
+    let Ok(code) = tb::code_of("KpfBiState") else { return false };
+    let mut found = w.a.get("scripts").is_some_and(|d| {
+        std::fs::read_dir(d).into_iter().flatten().flatten().any(|f| {
+            let p = f.path();
+            p.to_string_lossy().ends_with("script-KpfBiState.json") && crate::files::ObjFile::load(&p.display().to_string()).is_ok_and(|o| o.redeem == code && o.covenant_id.as_bytes() == *lib)
+        })
+    });
+    if !found && w.a.has("node") {
+        if let Ok(mut node) = crate::cmds::connect(&w.a) {
+            found = crate::tcmds::found(&mut node, w.net, code.to_vec(), lib, "copy of the script KpfBiState", "script").is_ok();
+        }
+    }
+    if found {
+        w.rt.takes_out.borrow_mut().insert(*lib);
+    }
+    found
 }
 
 /// Duty 7b, the sort (docs/DESIGN-SORT-LIVE.md, 4.2, 12.4 and "As built, S1"), the participant's own loop: where a key of
@@ -3770,7 +3807,8 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 Ok(()) => {
                     bonds += bond;
                     closing.push(pen.path.clone());
-                    if n.close_fires(at, t0, x.t.g_bps) {
+                    // (A leg out goes on with the other legs: docs/DESIGN-LEG-OUT.md 2.3.)
+                    if n.close_fires(at, t0, x.t.g_bps) && !pos.takes_out() {
                         closed.push(pen.path.clone());
                     }
                     spent.push(ten.path.clone());
@@ -3793,7 +3831,8 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             match xc::execute_other(&w.a.with_only(&base), &ten.path, &pen.path, &rows(at, &by), t0, script, file.as_deref()) {
                 Ok(()) => {
                     closing.push(pen.path.clone());
-                    if n.close_fires(at, t0, x.t.g_bps) {
+                    // (A leg out goes on with the other legs: docs/DESIGN-LEG-OUT.md 2.3.)
+                    if n.close_fires(at, t0, x.t.g_bps) && !pos.takes_out() {
                         closed.push(pen.path.clone());
                     }
                     spent.push(ten.path.clone());
@@ -3816,12 +3855,25 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             }
             continue;
         }
-        println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): your own close, at once", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128));
+        // (A leg out where the position takes one, docs/DESIGN-LEG-OUT.md 2.3: the side's own leg out of the ticket's leg,
+        // taking nothing out, so that its margin stays behind the legs that stay as the ticket's leg out leaves it.)
+        let out = pos.takes_out();
+        if out {
+            println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): your own leg out of leg {}, at once, the position going on (docs/DESIGN-LEG-OUT.md)", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128), n.k);
+        } else {
+            println!("exits: your ticket {} of side {} of {} is crossed at {} KAS (grid time {t0}): your own close, at once", ten.path, side_word(n.side), pen.path, fmt_kas(p as i128));
+        }
         let mut b = w.a.with_only(&base);
         b.command = "position close".into();
         b.set("position", &pen.path);
         b.set("side", side_flag(n.side));
         b.set("t0", &t0.to_string());
+        if out {
+            b.set("leg", &n.k.to_string());
+            if !pos.behind(n.side) {
+                b.set("take", "0");
+            }
+        }
         crate::reserve_cmds::picks_anew();
         // (The side's own close: each row at its market's reading moved against the side by its own leg (review IR22-5).)
         let r = match pos {
@@ -3847,9 +3899,11 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
         match r {
             Ok(()) => {
                 closing.push(pen.path.clone());
-                closed.push(pen.path.clone());
+                if !out {
+                    closed.push(pen.path.clone());
+                }
             }
-            Err(x) => failed.push(format!("the close of {} at its ticket {} was not sent: {x}", pen.path, ten.path)),
+            Err(x) => failed.push(format!("the {} of {} at its ticket {} was not sent: {x}", if out { "leg out" } else { "close" }, pen.path, ten.path)),
         }
     }
     // (b) What moves of the participant's own tickets: the dead ones (of no live position side of the folder: its position

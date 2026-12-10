@@ -19,7 +19,7 @@ use std::path::Path;
 use kpf_protocol::committee::blake2b;
 use kpf_protocol::cross::{XLeg, SIDE_A, SIDE_B};
 use kpf_protocol::thin_build::{self as thb, Anchor};
-use kpf_protocol::bilateral::{anchor_bilateral_hash, rate_down, stater_of, BilateralEnd, PosWithdraw, Pointed, Statement, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, STEP_FEE_MIN};
+use kpf_protocol::bilateral::{anchor_bilateral_hash, rate_down, stater_of, BilateralEnd, PosWithdraw, Pointed, Statement, KIND_POSITION_CLOSE, KIND_POSITION_LIQUIDATE, KIND_POSITION_WITHDRAW, STEP_FEE_MIN};
 
 use kaspa_consensus_core::tx::{Transaction, TransactionOutpoint};
 use kaspa_consensus_core::Hash;
@@ -227,7 +227,13 @@ of both forms read the form from the file; these are the bilateral form's flags
                    notional that stays; the amount nothing (--amount 0) or up to what is above the side's floor on
                    what stays; it ends the side's own exit ticket, the other side's standing
   position close   --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--force]   the side's key
-                   closes the position alone at the price stated; each side is paid its due once it is applied
+                   closes the position alone at the price stated; each side is paid its due once it is applied.
+                   [--leg K | --market MARKET [--take KAS]]   a LEG OUT (docs/DESIGN-LEG-OUT.md) of a position of
+                   several legs: the side's own withdrawal that takes that leg out whole at its price, the position
+                   going on with the others, each entered again at its price; both counter margins and the other
+                   side's margin scaled to the notional that stays, the rest of that margin paid to it; --take KAS
+                   out of the side's margin (by default all above its floor on what stays, nothing below 0.1 KAS);
+                   refused where either side stands below its line, and it ends the side's own tickets
   position liquidate --position FILE --side a|b (--t0 DAA (--price KAS | --prices X,Y,...) | --feed-log FILE) [--leg K | --whole] [--force]
                    the OTHER side's key, the side below its maintenance margin less the tolerance: by default a STEP
                    (docs/DESIGN-LAYOUT-W3.md 2), the least cut of one leg that leaves the side at its floor on what
@@ -2187,7 +2193,10 @@ fn part_told(x: &Bilateral, side: i64, k: i64, u: i64, amount: i64, max: i64, pr
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
 /// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "whole", "price", "prices", "t0", "script", "force", "no-wait"])?;
+    let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "market", "take", "whole", "price", "prices", "t0", "script", "force", "no-wait"])?;
+    if (a.has("market") || a.has("take")) && kind != KIND_POSITION_CLOSE {
+        return Err("--market and --take are of `position close` (a leg out: `position close --leg K | --market MARKET [--take KAS]`)".into());
+    }
     // (A price a leg, review IR22-5: of one grid time, typed or the loop's own reading, held to nothing.)
     if a.has("prices") {
         if a.has("price") || a.has("feed-log") {
@@ -2209,6 +2218,15 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let side = side_of(a.need("side")?)?;
     // (A part, docs/DESIGN-PORTS-LIVE.md 3.3: `--cut UNITS` of the position's one leg, 1 to n - 1, as `--units` of an order.)
     let cut = part_units(a, kind, &x)?;
+    // (A leg out, docs/DESIGN-LEG-OUT.md 2 and 4.5: `position close --leg K | --market MARKET [--take KAS]` is the side's
+    // own withdrawal that takes that leg out whole, the position going on; without them the close of the whole.)
+    let out_leg = if kind == KIND_POSITION_CLOSE && (a.has("leg") || a.has("market")) { crate::exit_cmds::leg_named(a, &x, false)? } else { None };
+    if a.has("take") && out_leg.is_none() {
+        return Err("--take KAS is of a leg out: `position close --leg K | --market MARKET --take KAS`".into());
+    }
+    if out_leg.is_some() && x.legs.len() < 2 {
+        return Err("REFUSED: the position has one leg: a leg out is of a position of two legs or more, and its one leg leaves by the close of the whole (`position close` without --leg or --market). Nothing is sent".into());
+    }
     let given = leg_prices(a, &x)?;
     let (t0, p) = match &given {
         Some(v) => (crate::reserve_cmds::stated_t0(a, &mut node, x.t.late_daa)?, v[0]),
@@ -2282,13 +2300,28 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
             tb::bilateral_withdraw(&l.lib, &pos, &script, side, amount, &prices, t0, pay).map_err(e)?
         }
         KIND_POSITION_LIQUIDATE => liquidated(a, &x, &l.lib, &pos, &script, side, &prices, t0, pay)?,
+        KIND_POSITION_CLOSE if out_leg.is_some() => {
+            let k = out_leg.unwrap_or(1);
+            let max = x.take_max_out_at(side, &prices, t0, k);
+            let mut amount = if a.has("take") { price(a, "take")? } else { max };
+            if !a.has("take") && amount > 0 && amount < kpf_protocol::bilateral::PAY_MIN {
+                println!("side {} takes out nothing: what is above its floor on what stays, {} KAS, is below the least payment (0.1 KAS), and a leg out may take nothing out", side_word(side), fmt_kas(amount as i128));
+                amount = 0;
+            }
+            if amount > max {
+                return Err(format!("REFUSED: side {} takes out at most {} KAS with leg {k} out (all above its floor on what stays): {} KAS asked. Nothing is sent", side_word(side), fmt_kas(max as i128), fmt_kas(amount as i128)));
+            }
+            let (b, st, tk) = tb::bilateral_leg_out(&l.lib, &pos, &script, side, amount, k, &prices, t0, pay).map_err(|m| format!("REFUSED: {m}. Nothing is sent"))?;
+            out_told(&x, side, k, amount, max, &prices, t0, &st);
+            (b, st, tk)
+        }
         _ => {
             let (b, st, tk, end) = tb::bilateral_close(&l.lib, &pos, &script, side, &prices, t0, pay).map_err(e)?;
             println!("the position ends: A is paid {} KAS, B {} KAS, the fee {} KAS; {} KAS to whoever applies it", fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(end.fee as i128), fmt_kas((end.to_applier + pos.value as i64 - x.pot()) as i128));
             (b, st, tk)
         }
     };
-    let on = x.bound(kind, side, t0);
+    let on = x.bound(st.kind, side, t0);
     show_stated(&on, &st, &tk, None);
     // (What the fee moves in the row: docs/DESIGN-SWITCHES.md, B.3.)
     for (i, l) in x.legs.iter().enumerate() {
@@ -2297,8 +2330,8 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
             println!("the holding fee to DAA {t0} of leg {}: {} KAS, side {} pays: it moves in the row's gain{}", i + 1, fmt_kas(owed as i128), if f.a_pays(l) { "A" } else { "B" }, if kind == KIND_POSITION_WITHDRAW { format!("; applied, the leg is counted from DAA {} (whole ticks; the part of a tick stays owed)", next.from) } else { String::new() });
         }
     }
-    if x.legs.len() > 1 {
-        println!("of the whole: {} legs, one price a market of one grid time; no leg leaves alone", x.legs.len());
+    if x.legs.len() > 1 && out_leg.is_none() {
+        println!("of the whole: {} legs, one price a market of one grid time; one leg leaves alone by its leg out (`position close --leg K | --market MARKET`)", x.legs.len());
     }
     if kind == KIND_POSITION_WITHDRAW || x.legs.len() > 1 {
         println!("{}", legs_limits(x.t.late_daa, x.dispute_period));
@@ -2310,6 +2343,7 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let title = match kind {
         KIND_POSITION_WITHDRAW => "position withdraw",
         KIND_POSITION_LIQUIDATE => "position liquidate",
+        _ if out_leg.is_some() => "position close (a leg out)",
         _ => "position close",
     };
     let landed_at = p2sh_address(&pinned::kit().object(&l.lib, &st.hash()), net);
@@ -2318,6 +2352,29 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     // (Review T36-3: the position's output it spends, where that landed: once another transaction takes it, the wait ends.)
     let on = l.f.daa.map(|_| (p2sh_address(&l.f.redeem, net), l.f.op));
     crate::ocmds::landed_or_killed(a, &mut node, &sg, &landed_at, on, t0 + x.t.late_daa, &keys, &fu, net)
+}
+
+/// What a leg out tells before it is signed (docs/DESIGN-LEG-OUT.md, 2 and 4.5): the leg that leaves and at what price,
+/// the legs that stay entered again, what is taken out and the most, the floor on what stays, the counter margins and the
+/// other side's margin scaled by the notional that stays (`f` paid to it), the count, the tickets.
+#[allow(clippy::too_many_arguments)]
+fn out_told(x: &Bilateral, side: i64, k: i64, amount: i64, max: i64, prices: &[i64], t0: i64, st: &Statement) {
+    let l = &x.legs[k as usize - 1];
+    let rows = x.trace_without_at(prices, k, t0);
+    let w = kpf_protocol::bilateral::worth(l.size, prices[k as usize - 1], l.scale);
+    let floor = rows.last().map(|r| x.floor_cut(side, r, w)).unwrap_or(0);
+    let b = x.bound(KIND_POSITION_WITHDRAW, side, t0);
+    let after = b.took_out_at(side, amount, k, &rows, t0);
+    let paid = b.out_pays(side, amount, k, &rows);
+    let n = x.legs.len();
+    println!("A LEG OUT (docs/DESIGN-LEG-OUT.md): side {} takes leg {k} out whole ({} units of market {}) at {} KAS, its notional {} KAS; the other {} leg(s) stay, each entered again at its market's price, and each side's gain to them is settled in its margin. The position goes on with {} leg(s){}", side_word(side), fmt_units(l.size as i128, l.scale as i128), &to_hex(&l.market)[..16], fmt_kas(prices[k as usize - 1] as i128), fmt_kas(w as i128), n - 1, n - 1, if n - 1 == 1 { " (of one leg: a ticket on it then closes it whole)" } else { "" });
+    println!("side {} takes out {} (the most with leg {k} out: {} KAS); its floor on what stays: {} KAS (the maintenance and the tolerance of what stays at the prices, or the counter margin side {} asked of it scaled to what stays, where that is more)", side_word(side), if amount == 0 { "nothing".to_string() } else { format!("{} KAS", fmt_kas(amount as i128)) }, fmt_kas(max as i128), fmt_kas(floor as i128), side_word(3 - side));
+    if let Some(y) = after {
+        let other = 3 - side;
+        println!("the counter margins scale to what stays, rounded up: A's ask {} to {} KAS, B's ask {} to {} KAS; side {}'s margin scales with them, {} KAS stay{}", fmt_kas(x.a_counter_margin as i128), fmt_kas(y.a_counter_margin as i128), fmt_kas(x.b_counter_margin as i128), fmt_kas(y.b_counter_margin as i128), side_word(other), fmt_kas(y.margin_of(other) as i128), if paid > 0 { format!(" and {} KAS (its margin on the leg) are paid to its key when the leg out is applied", fmt_kas(paid as i128)) } else { " (what it held on the leg, below 0.1 KAS, stays)".to_string() });
+    }
+    println!("THE LINES (docs/DESIGN-LEG-OUT.md 2.1): a leg out is answered WRONG where side {} stands below its own line on the whole, or side {} below its line (step it first, `position liquidate`); no piece least: a leg leaves once; its bond {} KAS", side_word(side), side_word(3 - side), fmt_kas(st.bond as i128));
+    println!("TICKETS: a leg out by side {}'s own key writes its time, so it ends side {}'s own tickets on this position (your own operation takes priority); your loop places one again on each leg that stays at its market's levels. Side {}'s tickets stand, the one on the leg that leaves firing on nothing", side_word(side), side_word(side), side_word(3 - side));
 }
 
 /// What a step tells of side `side`'s tickets (docs/DESIGN-LAYOUT-W3.md, 2.1 and 4.1).
@@ -2565,6 +2622,11 @@ pub fn apply_cmd(a: &Args) -> R<()> {
                     let (me, other) = (tk.side, 3 - tk.side);
                     let paid = on.part_pays(me, tk.amount, tk.cut_k(), tk.cut(), &tk.rows);
                     println!("NOTE (review IR19-2): side {} keeps {} KAS on what stays{} (its margin a unit kept); a false close now stakes {} KAS by side {} against it, and {} KAS by side {} against side {}'s {} KAS", side_word(other), fmt_kas(after.margin_of(other) as i128), if paid > 0 { format!(", and {} KAS were paid to its key at the apply", fmt_kas(paid as i128)) } else { String::new() }, fmt_kas(after.bond_of(me) as i128), side_word(me), fmt_kas(after.bond_of(other) as i128), side_word(other), side_word(me), fmt_kas(after.margin_of(me) as i128));
+                } else if st.kind == KIND_POSITION_WITHDRAW && tk.leg_out() > 0 {
+                    // (A leg out, docs/DESIGN-LEG-OUT.md 2: the leg leaves whole, the position goes on with the others.)
+                    let other = 3 - tk.side;
+                    let paid = on.out_pays(tk.side, tk.amount, tk.leg_out(), &tk.rows);
+                    println!("a leg out (docs/DESIGN-LEG-OUT.md): leg {} leaves whole; the position goes on with {} leg(s), each from its price; the counter margins {} and {} KAS; side {} keeps {} KAS on what stays{}", tk.leg_out(), after.legs.len(), fmt_kas(after.a_counter_margin as i128), fmt_kas(after.b_counter_margin as i128), side_word(other), fmt_kas(after.margin_of(other) as i128), if paid > 0 { format!(", and {} KAS were paid to its key at the apply", fmt_kas(paid as i128)) } else { String::new() });
                 }
                 made.insert(0, Made2::Obj(0, BilateralObj::Position(after), None));
             }

@@ -557,7 +557,9 @@ fn mark_legs_applied_of(p: &[Vec<u8>], items: &[&Loaded]) -> Vec<BilateralObj> {
     let fa = if q == tk.side { tk.amount } else { 0 };
     let fees: Vec<Option<HoldingFee>> = (0..on.x.legs.len()).map(|i| on.x.fee_of(i)).collect();
     let prices: Vec<i64> = tk.rows.iter().map(|r| r.a).collect();
-    if let Ok((after, _)) = kpf_protocol::either_legs::mark_test_legs(&rs, q, &on.x.legs, &fees, t0, &at, &prices, last.gain, &last.h, tk.cut_k(), tk.cut(), fa) {
+    // (A leg out, docs/DESIGN-LEG-OUT.md 4.2: its leg's piece is all its units.)
+    let (k, u, _) = tk.piece();
+    if let Ok((after, _)) = kpf_protocol::either_legs::mark_test_legs_piece(&rs, q, &on.x.legs, &fees, t0, &at, &prices, last.gain, &last.h, k, u, tk.skip > 0, fa) {
         v.push(either(EitherObj::Reserve { r: after, seed }));
     }
     v

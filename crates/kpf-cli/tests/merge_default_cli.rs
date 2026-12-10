@@ -240,7 +240,9 @@ fn a_merge_does_not_lift_a_bond_above_bond_max() {
 /// position of several markets at a price a market, and its job exits keeps one ticket a market, so the loop merges two
 /// marked positions of two markets by default (it merged one market alone: a merge across markets left the other
 /// market's leg with no stop while the loop kept one ticket on leg 1), and where `merge` is named. By hand, as it was.
-/// Two positions of the second market: merged, as before.
+/// With A's stop of the first market kept in the folder keeping nothing: merged too, since this tool's library holds the
+/// leg out (build OUT, docs/DESIGN-LEG-OUT.md, 4.5: such a stop takes its own market's leg out whoever merges; the
+/// second guard of a ticket a market held this merge back). Two positions of the second market: merged, as before.
 #[test]
 fn the_loop_merges_across_markets() {
     let mut s = Story::new("mmarkets");
@@ -263,6 +265,12 @@ fn the_loop_merges_across_markets() {
     let merge = s.h.obj(&s.lib.dir, "script-KpfBiMerge", 30_050);
     let (_, out) = s.h.build(&a, &["position", "merge", "--position", &p10, "--with", &q5, "--script", &merge]);
     assert!(out.contains("one bilateral position of 2 legs (marked: of any markets)"), "{out}");
+    // A stop of the first market that keeps nothing, kept in the folder: merged across markets all the same.
+    let w4 = s.folder("w4", &[(&p10, LANDED), (&q5, LANDED)]);
+    let m1 = kpf_protocol::error::to_hex(&position_of(&p10).legs[0].market);
+    std::fs::write(format!("{w4}/exits.json"), json!({"format": "kpf-exits/1", "levels": [{"market": m1, "long": true, "stop": 960_000_000i64, "take": 0, "fee": 20_000_000, "coins": KAS, "stop_keep": 0, "take_keep": 0}]}).to_string()).unwrap();
+    let out = s.round(&w4, &me, "30700", 30_650, &["--feed-log", &feed2_arg]);
+    assert!(out.contains("(one counterparty, signed by nobody)") && !out.contains("are left as they are"), "a stop that keeps nothing, this tool's library: {out}");
     // Two positions of the second market: merged.
     let q3 = s.position_in(&m2, &a, &b, "3", "6");
     let w2 = s.folder("w2", &[(&q5, LANDED), (&q3, LANDED)]);

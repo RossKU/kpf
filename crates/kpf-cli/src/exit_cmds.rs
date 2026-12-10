@@ -122,6 +122,17 @@ impl Pos {
             Pos::Either(p) => n.on_249(p),
         }
     }
+    /// Whether a ticket's level that keeps nothing, and its time, take its leg out of this position (docs/DESIGN-LEG-OUT.md,
+    /// 2.3): of several legs on the 183 form; behind a reserve where a leg out is built (two to four legs, one side
+    /// behind) and its apply takes one (one leg a market: `legs_mark_why`). Elsewhere (one leg; both sides behind; five or
+    /// six legs) they close the whole; where two legs share a market behind a reserve, the side's own close does, and a
+    /// stranger's execution waits for their net.
+    pub(crate) fn takes_out(&self) -> bool {
+        match self {
+            Pos::Two(x) => x.legs.len() >= 2,
+            Pos::Either(p) => p.legs_out_built() && p.legs_markable(),
+        }
+    }
     fn word(&self) -> &'static str {
         match self {
             Pos::Two(_) => "both margins in the position (183 bytes)",
@@ -284,7 +295,7 @@ pub(crate) fn ticket_leg(pos: &Pos, n: &ExitNote) -> Option<Vec<u8>> {
 /// The leg a ticket of `x` is placed on or cancelled of: `--leg K` (1 by default), or `--market MARKET` (a market's file,
 /// or its id in hex), the first leg of that market. None where neither is said and `whole` (a cancel of every ticket of
 /// the side).
-fn leg_named(a: &Args, x: &Bilateral, whole: bool) -> R<Option<i64>> {
+pub(crate) fn leg_named(a: &Args, x: &Bilateral, whole: bool) -> R<Option<i64>> {
     if a.has("market") {
         if a.has("leg") {
             return Err("--leg K or --market MARKET names the ticket's leg, not both".into());
@@ -516,7 +527,8 @@ pub(crate) fn ticket_told(pos: &Pos, side: i64, n: &ExitNote, coins: i64, cap: i
     // (Its leg and what each level keeps: docs/DESIGN-LAYOUT-W3.md, 4.1.)
     let units = pos.x().legs.get((n.k as usize).wrapping_sub(1)).map(|l| (l.size, l.scale)).unwrap_or((0, 1));
     let several = markets_of(pos.x()) > 1;
-    let said = |keep: i64| if keep == 0 && several { "closes the whole, every leg of every market (a close is of the whole position; no statement closes one leg): your side's close".to_string() } else if keep == 0 { "closes the whole (every leg): your side's close".to_string() } else { format!("keeps {} of leg {}'s {} units: anyone parts leg {} down to them for the fee (a part through the ticket); the ticket stands after it, and this level cuts nothing again", fmt_units(keep, units.1), n.k, fmt_units(units.0, units.1), n.k) };
+    let out = pos.takes_out();
+    let said = |keep: i64| if keep == 0 && out { format!("takes leg {}'s market's leg out whole (docs/DESIGN-LEG-OUT.md: a leg out, the position going on with its other legs; it closes the position where leg {} is the only leg)", n.k, n.k) } else if keep == 0 && several { "closes the whole, every leg of every market (here no leg out applies: both sides behind, five or six legs, or two legs of one market behind a reserve, which wait for their net): your side's close".to_string() } else if keep == 0 { "closes the whole (every leg): your side's close".to_string() } else { format!("keeps {} of leg {}'s {} units: anyone parts leg {} down to them for the fee (a part through the ticket); the ticket stands after it, and this level cuts nothing again", fmt_units(keep, units.1), n.k, fmt_units(units.0, units.1), n.k) };
     v.push(format!("THE LEG: {} (its market's price at row {} fires the levels; the ticket binds its market, scale, limit and direction, so a net that moves the legs leaves it firing on nothing){}", n.k, n.k, if several { ". ONE TICKET A MARKET: this position holds legs of several markets; your side keeps one ticket on each market's leg, each at that market's levels (--leg K or --market MARKET), and a ticket of another market's leg stands beside this one" } else { "" }));
     if n.lo > 0 {
         v.push(format!("the low level {}", said(n.keep_lo)));
@@ -524,7 +536,9 @@ pub(crate) fn ticket_told(pos: &Pos, side: i64, n: &ExitNote, coins: i64, cap: i
     if n.hi > 0 {
         v.push(format!("the high level {}", said(n.keep_hi)));
     }
-    if n.after > 0 {
+    if n.after > 0 && out {
+        v.push(format!("LEG {} OUT BY ANYONE from DAA {} ({}): from then anyone may take side {}'s leg {} out at the market, the position going on (docs/DESIGN-LEG-OUT.md); no bond of yours. Watch one dispute period (600 DAA) after it, or have a delegate's loop watch: a price in the counterparty's favour stands unless disputed", n.k, n.after, if n.after <= now { "now" } else { "later" }, side_word(side), n.k));
+    } else if n.after > 0 {
         v.push(format!("CLOSE BY ANYONE from DAA {} ({}): from then anyone may close side {} at the market; no bond of yours. Watch one dispute period (600 DAA) after it, or have a delegate's loop watch: a price in the counterparty's favour stands unless disputed", n.after, if n.after <= now { "now" } else { "later" }, side_word(side)));
     }
     v.push(format!("THE FEE: {} KAS, the ticket's gift, paid to whoever executes it out of your side's own share (your due; behind a reserve, what the close's note brings your reserve) when its close is applied, and on no other end: a void, a wrong answer or a lapse pays it to nobody and moves nothing of yours. At most what a late execution costs a stranger on this position's bond, {} KAS (review IR14-1), and 0.1 KAS at the least", fmt_kas(n.fee as i128), fmt_kas(cap as i128)));
@@ -1145,6 +1159,18 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
     let script = bc::script_in(a, &l.lib, "KpfBiState", &mut node, net)?;
     let (fk, mut keys, fu) = funding(a, net, &mut node)?;
     let stater = stater_given(a, &mut keys)?.unwrap_or(fk);
+    // (A leg out through the ticket, docs/DESIGN-LEG-OUT.md 2.3: on a position of several legs a level that keeps nothing,
+    // and the time, take the ticket's leg out, the position going on; on one leg they close it, as below.)
+    if close && x.legs.len() >= 2 {
+        let (b, st, tk) = tb::bilateral_ticket_out(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
+        let who = if x.key_of(n.side) == Some(stater) { "your own key: it writes your side's time, and so ends your tickets" } else if x.key_of(3 - n.side) == Some(stater) { "the counterparty's key: it writes its own time; the side's tickets on the other legs stand" } else { "a key of neither side: it writes no time; the side's tickets on the other legs stand" };
+        let paid = st.outs.list().iter().skip(1).filter(|o| Some(o.to) == x.key_of(3 - n.side)).map(|o| o.value).sum::<i64>();
+        let l0 = &x.legs[n.k as usize - 1];
+        println!("a leg out of side {} through its ticket at {} KAS (leg {}), stated by {} ({who}): leg {} ({} units) leaves whole at its price, the other {} leg(s) going on, each entered again at its market's price; the ticket's fee {} KAS, out of side {}'s margin, paid to you when the leg out is applied, and on no other end; the other side paid its margin on the leg, {} KAS; its bond {} KAS, back at the apply; the ticket is written again as it was, and fires on nothing once its leg is gone (docs/DESIGN-LEG-OUT.md)", side_word(n.side), fmt_kas(pk as i128), n.k, p2pk_address(&stater, net), n.k, fmt_units(l0.size, l0.scale), x.legs.len() - 1, fmt_kas(n.fee as i128), side_word(n.side), fmt_kas(paid as i128), fmt_kas(st.bond as i128));
+        let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + x.t.late_daa))?;
+        let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_WITHDRAW, n.side, t0, &stater);
+        return bc::sent(a, "position exit --execute (a ticket's leg out)", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState"), Made2::Obj(2, BilateralObj::Offer(n.offer()), None)]);
+    }
     if let Some(keep) = part {
         // (A part through the ticket: leg k cut to the units the fired level keeps, its amount the ticket's fee, paid to
         // the stater out of the side's margin when the part is applied; the ticket written again, standing after it.)
