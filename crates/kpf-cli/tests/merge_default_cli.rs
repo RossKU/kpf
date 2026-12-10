@@ -139,7 +139,7 @@ impl Story {
 fn a_default_loop_merges_two_positions_of_one_counterparty() {
     let mut s = Story::new("mdefault");
     let help = s.h.ok(&["help"]);
-    for said in ["the merge and the net (jobs merge and net, on by default", "positions of one market alone", "review IR22-1", "funded from one coin"] {
+    for said in ["the merge and the net (jobs merge and net, on by default", "positions of any markets (the job exits keeps one", "review IR22-1", "funded from one coin", "would not place again"] {
         assert!(help.contains(said), "the help has no `{said}`");
     }
     let (a, b) = (s.a.clone(), s.b.clone());
@@ -236,11 +236,13 @@ fn a_merge_does_not_lift_a_bond_above_bond_max() {
     assert!(out.contains("(one counterparty, signed by nobody)"), "within --bond-max 6: {out}");
 }
 
-/// Review IR22-1: the 183 loop liquidates and steps a position at one price, so it never liquidates a position of several
-/// markets, and a merge of two marked positions of two markets would make one. The loop merges positions of one market
-/// alone, named in `--jobs` too; `position merge` by hand still merges across markets.
+/// Review IR22-1 and its remainder (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a market"): the 183 loop liquidates a
+/// position of several markets at a price a market, and its job exits keeps one ticket a market, so the loop merges two
+/// marked positions of two markets by default (it merged one market alone: a merge across markets left the other
+/// market's leg with no stop while the loop kept one ticket on leg 1), and where `merge` is named. By hand, as it was.
+/// Two positions of the second market: merged, as before.
 #[test]
-fn the_loop_merges_one_market_alone() {
+fn the_loop_merges_across_markets() {
     let mut s = Story::new("mmarkets");
     let (a, b, m2) = (s.a.clone(), s.b.clone(), s.market2.clone());
     let (p10, q5) = (s.position(&a, &b, "10", "20"), s.position_in(&m2, &a, &b, "5", "10"));
@@ -250,9 +252,13 @@ fn the_loop_merges_one_market_alone() {
     let feed2_arg = format!("{m2}={feed2}");
     let w = s.folder("w1", &[(&p10, LANDED), (&q5, LANDED)]);
     let out = s.round(&w, &me, "30700", 30_650, &["--feed-log", &feed2_arg]);
-    assert!(!out.contains("(one counterparty"), "two markets: not merged by the default job: {out}");
-    let out = s.round(&w, &me, "30700", 30_650, &["--feed-log", &feed2_arg, "--jobs", "keep,watch,merge,net"]);
-    assert!(!out.contains("(one counterparty"), "nor where `merge` is named: {out}");
+    assert!(out.contains("(one counterparty, signed by nobody)"), "two markets: merged by the default job: {out}");
+    let merged = s.h.obj(&format!("{w}/dry-run"), "bilateral-position", 30_710);
+    let x = position_of(&merged);
+    assert!(x.legs.len() == 2 && x.legs[0].market != x.legs[1].market, "one position of two markets");
+    let w3 = s.folder("w3", &[(&p10, LANDED), (&q5, LANDED)]);
+    let out = s.round(&w3, &me, "30700", 30_650, &["--feed-log", &feed2_arg, "--jobs", "keep,watch,merge,net"]);
+    assert!(out.contains("(one counterparty, signed by nobody)"), "and where `merge` is named: {out}");
     // By hand it is merged, marked, as it was.
     let merge = s.h.obj(&s.lib.dir, "script-KpfBiMerge", 30_050);
     let (_, out) = s.h.build(&a, &["position", "merge", "--position", &p10, "--with", &q5, "--script", &merge]);

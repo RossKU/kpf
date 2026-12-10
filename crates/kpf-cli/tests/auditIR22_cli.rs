@@ -14,6 +14,10 @@
 //!   leg's direction.
 //! - IR22-7: an execution of the participant's own ticket that the committee's band proves neither way is not disputed by
 //!   the participant's loop, and is by the counterparty's.
+//! - IR22-1's remainder (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a market"): the loop merges across markets and
+//!   keeps one ticket a market on the merged position, each firing at its own market's price; a part through one market's
+//!   ticket leaves the other's standing; the tool's tickets a market by hand; the merge leaves a position whose ticket
+//!   the loop would not place again.
 
 #![allow(dead_code)]
 
@@ -70,6 +74,8 @@ struct Story {
     market2: String,
     lib: Lib,
     anchor: usize,
+    /// Where the funder's coin of a loop's round landed.
+    coin_daa: u64,
 }
 
 impl Story {
@@ -79,7 +85,7 @@ impl Story {
         let market = h.market("1", FEED);
         let market2 = h.market("2", FEED2);
         let lib = h.lib(&funder, 12);
-        Story { h, funder, market, market2, lib, anchor: 0 }
+        Story { h, funder, market, market2, lib, anchor: 0, coin_daa: 30_000 }
     }
 
     /// The position of `long` against `short` in `market`: `units` at 10, `margin` KAS a side, landed at `LANDED`.
@@ -130,7 +136,7 @@ impl Story {
     /// One round of the participant `who`'s own loop over `w` at `daa`, its key the funder, `feeds` one a market, `more`
     /// flags after; offline (`--funding`).
     fn round(&mut self, w: &str, who: &str, daa: &str, feeds: &[String], more: &[&str]) -> String {
-        let coins = self.h.funding_at(1_000, 30_000);
+        let coins = self.h.funding_at(1_000, self.coin_daa);
         let lib_dir = self.lib.dir.clone();
         let mut v: Vec<&str> = vec!["executor", "run", "--dir", w, "--keys", who, "--key", who, "--funder", who, "--scripts", &lib_dir, "--daa", daa, "--rounds", "1", "--funding", &coins, "--out-dir", w];
         for f in feeds {
@@ -266,6 +272,286 @@ fn ir22_7_an_unproven_execution_of_ones_own_ticket_is_not_disputed() {
     std::fs::write(format!("{wb}/zz-price-note.json"), note.to_string()).unwrap();
     let out = s.round(&wb, &b, "31120", &feeds, &["--jobs", "keep,watch", "--bond-max", "100"]);
     assert!(out.contains("WRONG"), "B's loop disputes what the band does not prove right: {out}");
+}
+
+// ====================================================================== IR22-1's remainder: one ticket a market, merged
+
+/// A ticket of `who`'s side A of the position `p` (`flags` its levels and leg), with `--dir w`: placed, its file put in the
+/// folder `w` (the folder keeps the market's levels in `exits.json`). The ticket's file in `w`, and what the tool said.
+fn ticket_in(s: &mut Story, who: &str, p: &str, flags: &[&str], w: &str) -> (String, String) {
+    let place = s.h.obj(&s.lib.dir, "script-KpfOfferPlaceBilateral", 30_050);
+    let mut v = vec!["position", "exit", "--position", p, "--side", "a", "--dir", w];
+    v.extend_from_slice(flags);
+    let (anchor, registry) = (s.lib.anchors[11].clone(), s.lib.registry.clone());
+    v.extend(["--daa", "31000", "--anchor", &anchor, "--registry", &registry, "--script", &place]);
+    let (d, out) = s.h.build(who, &v);
+    let t = s.h.obj(&d, "offered-side", 31_010);
+    (into(w, &t, 31_010), out)
+}
+
+/// A ticket's file: its note, and the leg and keeps the file keeps beside it.
+fn ticket_of(f: &str) -> (kpf_protocol::bilateral::BilateralOffer, i64, i64, i64) {
+    let v = read(f);
+    let o = match BilateralObj::decode(&from_hex(v["bilateral"].as_str().expect("a bilateral object")).unwrap()).unwrap() {
+        BilateralObj::Offer(o) => o,
+        o => panic!("{f}: not a ticket: {o:?}"),
+    };
+    let t = &v["ticket"];
+    (o, t["k"].as_i64().unwrap_or(1), t["keep_lo"].as_i64().unwrap_or(0), t["keep_hi"].as_i64().unwrap_or(0))
+}
+
+/// A file's name (a folder's files are named by the tool with the folder's own separator).
+fn name(f: &str) -> String {
+    PathBuf::from(f).file_name().unwrap().to_string_lossy().into_owned()
+}
+
+/// The place of the leg of `x` in the market of the position `of` (its first leg's).
+fn leg_in(x: &Bilateral, of: &str) -> i64 {
+    let m = position_of(of).legs[0].market;
+    x.legs.iter().position(|l| l.market == m).expect("a leg of that market") as i64 + 1
+}
+
+/// The anchor and registry a loop that places a ticket is given.
+fn placing(s: &Story) -> Vec<String> {
+    vec!["--anchor".into(), s.lib.anchors[11].clone(), "--registry".into(), s.lib.registry.clone()]
+}
+
+/// IR22-1's remainder (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a market"). A long 10 of market 1 and long 5 of market
+/// 2 at 10 against B, 20 KAS a side each; A's stops kept a market in its folder, each a part that keeps units of its own
+/// market's leg (9.6 keeping 4 of market 1's 10, 9 keeping 2 of market 2's 5: a stop that keeps nothing would close the
+/// whole merged position, and the loop makes no such merge, `ir22_1_a_stop_that_keeps_nothing_holds_a_merge_across_markets`),
+/// each with its ticket on its position. A's own loop, its jobs the default, merges the two across markets (it merged one
+/// market alone). A keeps the birth and time of the input whose time is later, so that input's ticket stands on its
+/// market's leg of the merged position and the other's ends (build BIRTH, rule 3): over the merged position the job exits
+/// spends the dead one and places one on its market's leg, at that market's stop, in one transaction (as built it saw
+/// the side covered by the one that stood and placed none: one market's leg had no stop). Market 1 at 9.8 and market 2 at
+/// 8.9: market 2's stop parts its own leg, and market 1's, whose leg is past nothing, stands; market 1 at 9.5 and market
+/// 2 at 10: market 1's parts its leg.
+#[test]
+fn ir22_1_a_merge_across_markets_keeps_a_stop_a_market() {
+    let mut s = Story::new("ir22-1-mkt");
+    s.coin_daa = 31_050;
+    let (a, b) = (s.h.key("a"), s.h.key("b"));
+    let (m1, m2) = (s.market.clone(), s.market2.clone());
+    let p1 = s.position_in(&m1, &a, &b, "10", "20");
+    let p2 = s.position_in(&m2, &a, &b, "5", "20");
+    let w = s.h.p("wa");
+    std::fs::create_dir_all(&w).unwrap();
+    let (t1, _) = ticket_in(&mut s, &a, &p1, &["--stop", "9.6", "--stop-keep", "4"], &w);
+    let (t2, _) = ticket_in(&mut s, &a, &p2, &["--stop", "9", "--stop-keep", "2"], &w);
+    let levels = read(&format!("{w}/exits.json"));
+    assert_eq!(levels["levels"].as_array().map(Vec::len), Some(2), "a stop a market kept: {levels}");
+    into(&w, &p1, LANDED);
+    into(&w, &p2, LANDED);
+    // The loop with its default jobs merges across markets; the tickets stand until the merge lands.
+    let feeds = [format!("{m1}={}", s.feed("f1.log", 31_100, 10.0)), format!("{m2}={}", s.feed("f2.log", 31_100, 10.0))];
+    let out = s.round(&w, &a, "31120", &feeds, &[]);
+    assert!(out.contains("(one counterparty, signed by nobody)") && out.contains("== position merge"), "merged across markets: {out}");
+    assert!(!out.contains("are left as they are"), "{out}");
+    let one = s.h.obj(&format!("{w}/dry-run"), "bilateral-position", 31_200);
+    let x = position_of(&one);
+    assert_eq!(x.legs.len(), 2);
+    let (k1, k2) = (leg_in(&x, &p1), leg_in(&x, &p2));
+    // Which ticket the merge kept: the one whose `h` fits a leg of the merged position (its input's birth and time).
+    let fits = |t: &str| {
+        let (o, _, lo, hi) = ticket_of(t);
+        (1..=2).find(|k| o.h == kpf_protocol::exit::ticket_h_183(&x, 1, *k, lo, hi).unwrap())
+    };
+    let (f1, f2) = (fits(&t1), fits(&t2));
+    assert!(f1.is_none() != f2.is_none(), "one input's ticket stands, the other's ends: {f1:?} {f2:?}");
+    let (kept, dead, k_dead) = if f1.is_some() { (t1.clone(), t2.clone(), k2) } else { (t2.clone(), t1.clone(), k1) };
+    assert_eq!(f1.or(f2), Some(if f1.is_some() { k1 } else { k2 }), "the ticket that stands, on its own market's leg");
+    // The job exits over the merged position: the dead ticket spent, one placed on its market's leg; the other stands.
+    let w2 = s.folder("w2", &[(&one, 31_200), (&t1, 31_010), (&t2, 31_010)]);
+    std::fs::copy(format!("{w}/exits.json"), format!("{w2}/exits.json")).unwrap();
+    let place: Vec<String> = [vec!["--jobs".to_string(), "keep,watch,exits".into()], placing(&s)].concat();
+    let place: Vec<&str> = place.iter().map(String::as_str).collect();
+    let feeds = [format!("{m1}={}", s.feed("g1.log", 31_200, 10.0)), format!("{m2}={}", s.feed("g2.log", 31_200, 10.0))];
+    let out = s.round(&w2, &a, "31220", &feeds, &place);
+    assert!(out.lines().any(|l| l.contains(&name(&dead)) && l.contains("is dead (of no live position side")) && out.matches("is dead").count() == 1, "{out}");
+    assert!(out.contains(&format!("has no live ticket on leg {k_dead} (market ")) && out.contains("one ticket a market): one at the market's long levels kept in exits.json") && out.matches("has no live ticket").count() == 1, "{out}");
+    assert_eq!(out.matches("== position exit: tickets replaced in one transaction").count(), 1, "one in, one out, one transaction: {out}");
+    let placed = s.h.objs(&format!("{w2}/dry-run"), "offered-side", 31_210);
+    assert_eq!(placed.len(), 1);
+    let mut by_leg = BTreeMap::new();
+    for f in [placed[0].clone(), kept.clone()] {
+        let (o, k, lo, hi) = ticket_of(&f);
+        let k = fits(&f).unwrap_or(k);
+        assert!(lo > 0 && lo < x.legs[k as usize - 1].size && hi == 0, "a stop that keeps units of its leg");
+        assert_eq!(o.h, kpf_protocol::exit::ticket_h_183(&x, 1, k, lo, hi).unwrap(), "the ticket binds leg {k} of the merged position");
+        by_leg.insert(k, (o.base, f.clone()));
+    }
+    assert_eq!(by_leg.get(&k1).map(|t| t.0), Some(960_000_000), "market 1's leg at market 1's stop");
+    assert_eq!(by_leg.get(&k2).map(|t| t.0), Some(900_000_000), "market 2's leg at market 2's stop");
+    let (n1, n2) = (by_leg[&k1].1.clone(), by_leg[&k2].1.clone());
+    // Market 2 past its stop, market 1 not past its own (and past market 2's): market 2's ticket fires on its leg.
+    let run = |s: &mut Story, tag: &str, p1x: f64, p2x: f64| -> String {
+        let w3 = s.folder(tag, &[(&one, 31_200), (&n1, 31_210), (&n2, 31_210)]);
+        std::fs::copy(format!("{w}/exits.json"), format!("{w3}/exits.json")).unwrap();
+        let feeds = [format!("{m1}={}", s.feed(&format!("{tag}-1.log"), 31_300, p1x)), format!("{m2}={}", s.feed(&format!("{tag}-2.log"), 31_300, p2x))];
+        let out = s.round(&w3, &a, "31320", &feeds, &["--jobs", "keep,watch,exits", "--bond-max", "100"]);
+        let st = s.h.obj(&format!("{w3}/dry-run"), "bilateral-statement", 31_330);
+        assert_eq!(statement_of(&st).kind, 2, "a part through the ticket: {out}");
+        out
+    };
+    let out = run(&mut s, "w3", 9.8, 8.9);
+    assert!(out.contains("is crossed at 8.9 KAS (grid time 31300)") && out.contains(&name(&n2)), "{out}");
+    assert!(out.contains(&format!("a part of side A through its ticket at 8.9 KAS (leg {k2})")), "market 2's stop, at market 2's price: {out}");
+    assert!(!out.contains(&format!("KAS (leg {k1}), stated by")) && !out.contains("is crossed at 9.8 KAS"), "market 1's stands: {out}");
+    // Market 1 past its stop, market 2 at 10: market 1's fires on its leg.
+    let out = run(&mut s, "w4", 9.5, 10.0);
+    assert!(out.contains(&format!("a part of side A through its ticket at 9.5 KAS (leg {k1})")), "market 1's stop, at market 1's price: {out}");
+    assert!(!out.contains(&format!("KAS (leg {k2}), stated by")), "{out}");
+}
+
+/// A part on one market's leg of a merged position. A long 10 of market 1 and long 5 of market 2, merged by hand; A's
+/// tickets placed by hand a market (`--market`): a stop at 9.6 of market 1's leg, and a take-profit at 10.5 keeping 2 of
+/// market 2's 5 units. Market 2 at 10.6 and market 1 at 10: A's loop parts market 2's leg through its ticket, down to 2,
+/// at market 2's price (a key of no side: no time written), and market 1's ticket stands: the job spends a side's other
+/// tickets on a position a close of the round takes, not on one a part takes.
+#[test]
+fn ir22_1_a_part_on_one_markets_leg_of_a_merged_position() {
+    let mut s = Story::new("ir22-1-part");
+    let (a, b) = (s.h.key("a"), s.h.key("b"));
+    let (m1, m2) = (s.market.clone(), s.market2.clone());
+    let p1 = s.position_in(&m1, &a, &b, "10", "20");
+    let p2 = s.position_in(&m2, &a, &b, "5", "20");
+    let one = s.merged(&a, &p1, &p2, 31_000);
+    let x = position_of(&one);
+    let (k1, k2) = (leg_in(&x, &p1), leg_in(&x, &p2));
+    let w = s.h.p("wa");
+    std::fs::create_dir_all(&w).unwrap();
+    let pw = into(&w, &one, 31_000);
+    let (t1, out) = ticket_in(&mut s, &a, &pw, &["--market", &m1, "--stop", "9.6"], &w);
+    assert!(out.contains(&format!("THE LEG: {k1}")) && out.contains("ONE TICKET A MARKET") && out.contains("every leg of every market"), "{out}");
+    let (t2, out) = ticket_in(&mut s, &a, &pw, &["--market", &m2, "--take", "10.5", "--take-keep", "2"], &w);
+    assert!(out.lines().any(|l| l.contains(&name(&t1)) && l.contains("of side A stands on another market's leg of this position: it stays (one ticket a market)")), "a second ticket, of another market's leg: {out}");
+    let (_, k, _, keep_hi) = ticket_of(&t2);
+    assert_eq!(k, k2);
+    let feeds = [format!("{m1}={}", s.feed("f1.log", 31_100, 10.0)), format!("{m2}={}", s.feed("f2.log", 31_100, 10.6))];
+    let out = s.round(&w, &a, "31120", &feeds, &["--jobs", "keep,watch,exits", "--bond-max", "100"]);
+    assert!(out.contains(&format!("a part of side A through its ticket at 10.6 KAS (leg {k2})")) && out.contains("a key of neither side: it writes no time; the ticket stands"), "{out}");
+    assert!(!out.lines().any(|l| l.contains(&name(&t1)) && l.contains("is dead")), "market 1's stop stands through market 2's part: {out}");
+    assert!(!out.contains("has no live ticket"), "{out}");
+    let st = s.h.obj(&format!("{w}/dry-run"), "bilateral-statement", 31_130);
+    let BilateralObj::Statement { st, said, .. } = BilateralObj::decode(&from_hex(read(&st)["bilateral"].as_str().unwrap()).unwrap()).unwrap() else { panic!("a statement") };
+    let at = |i: usize| i64::from_le_bytes(said[i..i + 8].try_into().unwrap());
+    assert_eq!((st.kind, at(100), at(108)), (2, k2, x.legs[k2 as usize - 1].size - keep_hi), "a part of market 2's leg down to its keep");
+}
+
+/// The tool's tickets a market, and the merge's one guard. On a merged position of two markets: a second ticket of
+/// market 1's leg is refused (one ticket a market), a market the position holds no leg of and `--leg` with `--market` are
+/// refused, `--replace` of market 2's ticket replaces it alone, and `--cancel --market` cancels that market's alone and
+/// takes its levels off. Two positions of two markets, A's ticket on market 2's placed by hand without `--dir` (no
+/// levels of market 2 kept): A's loop leaves them unmerged, saying why (a merge would end it and leave that leg without a
+/// stop); with market 2's levels kept, it merges them.
+#[test]
+fn ir22_1_tickets_a_market_by_hand_and_the_merges_guard() {
+    let mut s = Story::new("ir22-1-hand");
+    s.coin_daa = 31_050;
+    let (a, b) = (s.h.key("a"), s.h.key("b"));
+    let (m1, m2) = (s.market.clone(), s.market2.clone());
+    let p1 = s.position_in(&m1, &a, &b, "10", "20");
+    let p2 = s.position_in(&m2, &a, &b, "5", "20");
+    let one = s.merged(&a, &p1, &p2, 31_000);
+    let w = s.h.p("wa");
+    std::fs::create_dir_all(&w).unwrap();
+    let pw = into(&w, &one, 31_000);
+    let (t1, _) = ticket_in(&mut s, &a, &pw, &["--market", &m1, "--stop", "9.6"], &w);
+    let (t2, _) = ticket_in(&mut s, &a, &pw, &["--market", &m2, "--stop", "9"], &w);
+    let place = s.h.obj(&s.lib.dir, "script-KpfOfferPlaceBilateral", 30_050);
+    let x = position_of(&one);
+    let k1 = leg_in(&x, &p1);
+    let err = s.h.refused(&a, &["position", "exit", "--position", &pw, "--side", "a", "--market", &m1, "--stop", "9.5", "--dir", &w, "--daa", "31000", "--anchor", &s.lib.anchors[10].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
+    assert!(err.contains("a ticket of side A stands on this position") && err.contains(&format!("on leg {k1}'s market and direction")) && err.contains("one ticket a position side and market"), "{err}");
+    let err = s.h.refused(&a, &["position", "exit", "--position", &pw, "--side", "a", "--market", &"ab".repeat(32), "--stop", "9.5", "--daa", "31000", "--script", &place]);
+    assert!(err.contains("the position holds no leg of that market"), "{err}");
+    let err = s.h.refused(&a, &["position", "exit", "--position", &pw, "--side", "a", "--market", &m1, "--leg", "1", "--stop", "9.5", "--daa", "31000", "--script", &place]);
+    assert!(err.contains("not both"), "{err}");
+    // --replace of market 2's ticket: it alone in, the new one out; market 1's stays.
+    let (d, out) = s.h.build(&a, &["position", "exit", "--position", &pw, "--side", "a", "--market", &m2, "--stop", "8.8", "--replace", "--dir", &w, "--daa", "31000", "--anchor", &s.lib.anchors[10].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
+    assert!(out.contains("1 standing ticket(s) in") && out.lines().any(|l| l.contains(&name(&t1)) && l.contains("stands on another market's leg")) && out.lines().any(|l| l.contains(&name(&t2)) && l.contains("spent by the replace")), "{out}");
+    assert_eq!(ticket_of(&s.h.obj(&d, "offered-side", 31_010)).0.base, 880_000_000);
+    // --cancel --market of market 2: its ticket alone, and its levels off; market 1's kept.
+    let (_, out) = s.h.build(&a, &["position", "exit", "--position", &pw, "--side", "a", "--cancel", "--market", &m2, "--dir", &w, "--script", &place]);
+    assert_eq!(out.matches("(live on this position): cancelled").count(), 1, "{out}");
+    assert!(out.lines().any(|l| l.contains(&name(&t2)) && l.contains("(live on this position)")) && !out.lines().any(|l| l.contains(&name(&t1))), "{out}");
+    let levels = read(&format!("{w}/exits.json"));
+    let kept: Vec<String> = levels["levels"].as_array().unwrap().iter().map(|l| l["market"].as_str().unwrap().to_string()).collect();
+    assert_eq!(kept, vec![market_hex(&p1)], "market 2's levels off, market 1's kept");
+    // The merge's guard: two positions of two markets, A's ticket on each placed without --dir (no levels kept), each a
+    // part that keeps units. The merge would end one of them (A keeps one input's birth and time), whose leg would have
+    // no stop: not made, said.
+    let (q1, q2) = (s.position_in(&m1, &a, &b, "10", "20"), s.position_in(&m2, &a, &b, "5", "20"));
+    let wm = s.h.p("wm");
+    std::fs::create_dir_all(&wm).unwrap();
+    let mut us = vec![];
+    for (q, stop, keep) in [(&q1, "9.6", "4"), (&q2, "9", "2")] {
+        let (d, _) = s.h.build(&a, &["position", "exit", "--position", q, "--side", "a", "--stop", stop, "--stop-keep", keep, "--daa", "31000", "--anchor", &s.lib.anchors[11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
+        us.push(into(&wm, &s.h.obj(&d, "offered-side", 31_010), 31_010));
+        into(&wm, q, LANDED);
+    }
+    assert!(!std::path::Path::new(&format!("{wm}/exits.json")).exists());
+    let feeds = [format!("{m1}={}", s.feed("f1.log", 31_100, 10.0)), format!("{m2}={}", s.feed("f2.log", 31_100, 10.0))];
+    let out = s.round(&wm, &a, "31120", &feeds, &[]);
+    assert!(out.lines().any(|l| l.starts_with("merge: ") && l.contains("are left as they are: your ticket") && us.iter().any(|u| l.contains(&name(u))) && l.contains("(no levels of its market and direction are kept in exits.json")) && !out.contains("(one counterparty"), "{out}");
+    // Both markets' levels kept in the folder: the loop places the ended ticket again, so it merges.
+    let lv = |m: &str, stop: i64, keep: i64| json!({"market": market_hex(m), "long": true, "stop": stop, "take": 0, "fee": 20_000_000, "coins": KAS, "stop_keep": keep * position_of(m).legs[0].scale, "take_keep": 0});
+    std::fs::write(format!("{wm}/exits.json"), json!({"format": "kpf-exits/1", "levels": [lv(&q1, 960_000_000, 4), lv(&q2, 900_000_000, 2)]}).to_string()).unwrap();
+    let out = s.round(&wm, &a, "31120", &feeds, &[]);
+    assert!(out.contains("(one counterparty, signed by nobody)") && !out.contains("are left as they are"), "{out}");
+}
+
+/// The loop does not change what a stop does on its own. A long 10 of market 1 and long 5 of market 2 against B; A's stop
+/// of market 1 keeps nothing (it closes the whole position), kept in A's folder with its ticket; market 2's keeps 2 of 5.
+/// A's loop makes no merge across markets: merged, market 1's stop would close market 2's leg too, which it was never set
+/// for; it says why. With that ticket gone and only the levels kept, still none. Two positions of market 1 with that stop
+/// merge, as before. Where A's levels all keep units, a ticket of B's on market 2's position that keeps nothing holds the
+/// merge too. A part cannot take a leg to nothing at the scripts (`KpfStmtAnswerRow` holds a cut below the leg's size,
+/// `KpfBiState` a ticket's part to a keep above nothing), so no such stop is turned into a part of its own leg.
+#[test]
+fn ir22_1_a_stop_that_keeps_nothing_holds_a_merge_across_markets() {
+    let mut s = Story::new("ir22-1-whole");
+    s.coin_daa = 31_050;
+    let (a, b) = (s.h.key("a"), s.h.key("b"));
+    let (m1, m2) = (s.market.clone(), s.market2.clone());
+    let p1 = s.position_in(&m1, &a, &b, "10", "20");
+    let p2 = s.position_in(&m2, &a, &b, "5", "20");
+    let w = s.h.p("wa");
+    std::fs::create_dir_all(&w).unwrap();
+    let (t1, _) = ticket_in(&mut s, &a, &p1, &["--stop", "9.6"], &w);
+    ticket_in(&mut s, &a, &p2, &["--stop", "9", "--stop-keep", "2"], &w);
+    into(&w, &p1, LANDED);
+    into(&w, &p2, LANDED);
+    let more: Vec<String> = placing(&s);
+    let more: Vec<&str> = more.iter().map(String::as_str).collect();
+    let feeds = [format!("{m1}={}", s.feed("f1.log", 31_100, 10.0)), format!("{m2}={}", s.feed("f2.log", 31_100, 10.0))];
+    let out = s.round(&w, &a, "31120", &feeds, &more);
+    let held = |out: &str, what: &str| out.lines().any(|l| l.starts_with("merge: ") && l.contains("are left as they are: ") && l.contains(what) && l.contains("the whole position") && l.contains("it would close that market's legs too"));
+    assert!(!out.contains("(one counterparty") && held(&out, &name(&t1)), "a ticket that keeps nothing: {out}");
+    // That ticket gone (as after a cancel by hand), its levels kept: still none.
+    std::fs::remove_file(&t1).unwrap();
+    let out = s.round(&w, &a, "31120", &feeds, &more);
+    assert!(!out.contains("(one counterparty") && held(&out, &format!("the levels of market {}", &market_hex(&p1)[..16])), "levels that keep nothing: {out}");
+    // Within one market: two positions of market 1, that stop kept: merged, as before.
+    let p3 = s.position_in(&m1, &a, &b, "3", "10");
+    let w1 = s.folder("w1", &[(&p1, LANDED), (&p3, LANDED)]);
+    std::fs::copy(format!("{w}/exits.json"), format!("{w1}/exits.json")).unwrap();
+    let out = s.round(&w1, &a, "31120", &feeds, &more);
+    assert!(out.contains("(one counterparty, signed by nobody)"), "one market: {out}");
+    // A's levels all keep units; B's ticket on market 2's position keeps nothing (B short: its stop the high level).
+    let wb = s.folder("wb", &[(&p1, LANDED), (&p2, LANDED)]);
+    let lv = |m: &str, stop: i64, keep: i64| json!({"market": market_hex(m), "long": true, "stop": stop, "take": 0, "fee": 20_000_000, "coins": KAS, "stop_keep": keep * position_of(m).legs[0].scale, "take_keep": 0});
+    std::fs::write(format!("{wb}/exits.json"), json!({"format": "kpf-exits/1", "levels": [lv(&p1, 960_000_000, 4), lv(&p2, 900_000_000, 2)]}).to_string()).unwrap();
+    let place = s.h.obj(&s.lib.dir, "script-KpfOfferPlaceBilateral", 30_050);
+    let (d, _) = s.h.build(&b, &["position", "exit", "--position", &p2, "--side", "b", "--stop", "10.4", "--daa", "31000", "--anchor", &s.lib.anchors[11].clone(), "--registry", &s.lib.registry.clone(), "--script", &place]);
+    let tb = into(&wb, &s.h.obj(&d, "offered-side", 31_010), 31_010);
+    let out = s.round(&wb, &a, "31120", &feeds, &more);
+    assert!(!out.contains("(one counterparty") && held(&out, "the counterparty's ticket") && out.contains(&name(&tb)), "the counterparty's stop that keeps nothing: {out}");
+    // Without it: merged across markets.
+    std::fs::remove_file(&tb).unwrap();
+    let out = s.round(&wb, &a, "31120", &feeds, &more);
+    assert!(out.contains("(one counterparty, signed by nobody)"), "{out}");
 }
 
 // ================================================================================================================ IR22-2

@@ -347,6 +347,8 @@ struct Runtime {
     marks_told: RefCell<HashSet<[u8; 32]>>,
     /// The DAA of the coin the merge or net waited for, as last said (0: none): said once for each.
     merge_waits: std::cell::Cell<i64>,
+    /// The merges left as they are, as said: once each, by its line.
+    merge_held: RefCell<HashSet<String>>,
     /// The latest DAA an execution the loop's own key of no side stated this round may be applied by (review IR22-3):
     /// the round keeps it as `State::executor_until`.
     executed: std::cell::Cell<i64>,
@@ -415,9 +417,9 @@ pub fn loop_cmd(a: &Args, net: Network, node: &mut N) -> R<()> {
         // (The settle of a fee a reserve pays, on by default where the loop holds the participant's keys: step 2 of the
         // marks, docs/DESIGN-MARK-LIVE.md 3.8.)
         // (The merge and the net, on by default where the loop holds the participant's keys: positions with one
-        // counterparty become one, so that there is one ticket and one statement a counterparty, and the sort's fewer
-        // positions rest on it: docs/DESIGN-SORT-LIVE.md 11 and "As built, the merge by default". Off by an explicit
-        // `--jobs` that names neither.)
+        // counterparty become one, so that there is one statement and one ticket a market a counterparty, and the sort's
+        // fewer positions rest on it: docs/DESIGN-SORT-LIVE.md 11 and "As built, the merge by default". Off by an
+        // explicit `--jobs` that names neither.)
         None => vec!["keep", "watch", "take", "exits", "settle", "merge", "net"],
         Some(s) => s.split(',').map(str::trim).map(|j| JOBS.iter().copied().find(|x| *x == j).ok_or_else(|| format!("--jobs takes {}, not `{j}`", JOBS.join(", ")))).collect::<R<Vec<_>>>()?,
     };
@@ -3241,12 +3243,16 @@ const MERGE_WAIT: i64 = 100;
 /// position a send of the loop's own spends while it waits (a step, an exit, a withdrawal or an out of this round or of
 /// one before) nor one an out of the sort kept holds (`state.outs`: its two positions are the node's until it lands or
 /// is killed). One merge or net at a time: not while its own last has not been seen landed (`MERGE_WAIT`; the library
-/// holds one copy of each of `KpfBiMerge` and `KpfBiNet`). It merges positions of one market alone: the 183 loop
-/// liquidates a position of several markets since review IR22-1, but keeps its exit ticket on leg 1 at that leg's
-/// market's levels, so a merge across markets would leave the other market's leg with no stop (docs/DESIGN-LAYOUT-W3.md
-/// 4.1). A position whose side a note of the keys offers is left as it is, a merge that would lift a bond above a said
-/// `--bond-max` is not made, and where `net` is not named only a net that moves no fee and leaves no surplus is. What the
-/// node refuses because another send took the coin or the position is not an alarm: the duty is tried again soon.
+/// holds one copy of each of `KpfBiMerge` and `KpfBiNet`). It merges positions of any markets: the 183 loop liquidates a
+/// position of several markets since review IR22-1, and its job `exits` keeps one ticket a market, each on its market's
+/// leg at that market's levels, and places again those a merge ends (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a
+/// market"). It makes no merge that would end a ticket of the loop's own keys that the loop would not place again
+/// (`merge_keeps`): its leg would have no stop; nor one that adds another market to a position on which a stop or a take
+/// closes the whole position (`merge_wholes`: it would close that market's legs too). A position whose side a note of the
+/// keys offers is
+/// left as it is, a merge that would lift a bond above a said `--bond-max` is not made, and where `net` is not named only
+/// a net that moves no fee and leaves no surplus is. What the node refuses because another send took the coin or the
+/// position is not an alarm: the duty is tried again soon.
 #[allow(clippy::too_many_arguments)]
 fn merge_net(w: &Watch, state: &mut State, all: &[Entry], pool: &[KeyUtxo], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>) {
     took(w);
@@ -3290,11 +3296,20 @@ fn merge_net(w: &Watch, state: &mut State, all: &[Entry], pool: &[KeyUtxo], now:
     if coins.is_empty() {
         return;
     }
-    let hk = crate::bilateral_cmds::Housekeeping { bond_max: w.bond_said.then(|| w.bond_max.get()), plain_net: !w.a.has("jobs"), one_market: true, coins: &coins };
+    let keep = merge_keeps(w, all, &positions);
+    let whole = merge_wholes(w, all, &positions);
+    let hk = crate::bilateral_cmds::Housekeeping { bond_max: w.bond_said.then(|| w.bond_max.get()), plain_net: !w.a.has("jobs"), keep: &keep, whole: &whole, coins: &coins };
     match crate::bilateral_cmds::merge_or_net(&b, &w.me, positions, &offers, Some(&hk)) {
         Ok(done) => {
             if !done.took.is_empty() {
                 state.merged = Some((done.took, now));
+            }
+            // (Said once for each merge left and why.)
+            for (p, q, why) in &done.held {
+                let line = format!("merge: {p} and {q} are left as they are: {why}");
+                if w.rt.merge_held.borrow_mut().insert(line.clone()) {
+                    println!("{line}");
+                }
             }
             // (Said once for each time it waits for: a coin of the funder lands with any send of its.)
             match done.waits {
@@ -3308,6 +3323,77 @@ fn merge_net(w: &Watch, state: &mut State, all: &[Entry], pool: &[KeyUtxo], now:
         Err(x) => alarms.push(format!("the merge or net was not sent: {x}")),
     }
     took(w);
+}
+
+/// The live tickets on `positions` that no merge may end (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a market"), each
+/// with its file and why. A merge keeps, a side, the birth and time of the input whose time is later and ends the other
+/// input's tickets, and all of the side's where it signs (build BIRTH, "The rules", 3); the job `exits` places the ended
+/// ones again at the folder's levels, one a market. A ticket of a key the loop holds that it would not place again (the
+/// job `exits` is off; the ticket carries a time, which the loop never writes; or no levels of its leg's market and
+/// direction are kept in `exits.json`: a ticket placed without `--dir`) would leave its leg with no stop: the merge that
+/// ends it is not made (`bilateral_cmds::Housekeeping::keep`), of any markets. The net still takes such a position: it
+/// copies the births and the side's time, and a ticket stands on the leg it binds.
+fn merge_keeps(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)]) -> Vec<(kpf_protocol::exit::ExitNote, String)> {
+    use crate::exit_cmds as xc;
+    let levels = xc::levels_read(&w.dir);
+    let mut out = vec![];
+    for en in all {
+        let BilateralObj::Offer(o) = &en.l.obj else { continue };
+        let Some(n) = xc::note_of(o) else { continue };
+        if !(w.me.contains(&n.key) && w.keys.has(&n.key)) {
+            continue;
+        }
+        let Some((x, on)) = positions.iter().find_map(|(_, x)| n.on_183(&x.s).map(|on| (x, on))) else { continue };
+        let Some(leg) = x.s.legs.get((on.k as usize).wrapping_sub(1)) else { continue };
+        let why = if !w.jobs.contains(&"exits") {
+            "the job exits is off".to_string()
+        } else if on.after > 0 {
+            "it carries a time (close by anyone), which the loop never writes".to_string()
+        } else if !xc::side_long_in(&x.s, n.side, on.k).is_some_and(|lg| levels.iter().any(|l| l.market == leg.market && l.long == lg)) {
+            format!("no levels of its market and direction are kept in {}: it was placed without --dir", xc::LEVELS_FILE)
+        } else {
+            continue;
+        };
+        out.push((n, format!("your ticket {} on leg {} ({why}) is one the loop would not place again, and the merge would end it (each side keeps the birth of one input), so its leg would have no stop. Keep its market's levels (`position exit --stop ... --dir`), or merge by hand (`position merge`)", en.path, on.k)));
+    }
+    out
+}
+
+/// The positions of `positions` on which a stop or a take closes the whole position (docs/DESIGN-LAYOUT-W3.md, "As built,
+/// a ticket a market"), each with why: a live ticket in the folder, of any key, whose level keeps nothing or which
+/// carries a time; or the folder's levels (`exits.json`) of a market and direction a watched key's side holds there,
+/// whose stop or take keeps nothing. A close is of the whole position and no statement closes one leg, so a merge that
+/// adds another market's legs would have such a stop close them too, which it was never set for. The loop does not change
+/// what a stop does on its own: it makes no such merge (`bilateral_cmds::Housekeeping::whole`); within one market it
+/// merges as before, and a merge by hand (`position merge`) is the user's own.
+fn merge_wholes(w: &Watch, all: &[Entry], positions: &[(String, OLive<Bilateral>)]) -> Vec<(TransactionOutpoint, String)> {
+    use crate::exit_cmds as xc;
+    let levels = xc::levels_read(&w.dir);
+    let tail = "merged with a position of another market, it would close that market's legs too (a close is of the whole position), which it was never set for, and the loop does not change what a stop does on its own. A level that keeps units parts its own market's leg alone; or merge by hand (`position merge`)";
+    let mut out = vec![];
+    for (_, x) in positions {
+        let ticket = all.iter().find_map(|en| {
+            let BilateralObj::Offer(o) = &en.l.obj else { return None };
+            let n = xc::note_of(o)?.on_183(&x.s)?;
+            let whole = (n.lo > 0 && n.keep_lo == 0) || (n.hi > 0 && n.keep_hi == 0) || n.after > 0;
+            let whose = if w.me.contains(&n.key) { "your" } else { "the counterparty's" };
+            whole.then(|| format!("{whose} ticket {} on leg {} closes the whole position (a level that keeps nothing, or a time): {tail}", en.path, n.k))
+        });
+        let kept = || {
+            xc::ticket_legs(&x.s).into_iter().find_map(|(k, _)| {
+                let leg = x.s.legs[k as usize - 1];
+                [SIDE_A, SIDE_B].into_iter().filter(|s| x.s.key_of(*s).is_some_and(|key| w.me.contains(&key))).find_map(|side| {
+                    let long = xc::side_long_in(&x.s, side, k)?;
+                    let lv = levels.iter().find(|l| l.market == leg.market && l.long == long)?;
+                    ((lv.stop > 0 && lv.stop_keep == 0) || (lv.take > 0 && lv.take_keep == 0)).then(|| format!("the levels of market {} kept in {} for your {} side close the whole position (a stop or a take that keeps nothing): {tail}", &to_hex(&leg.market)[..16], xc::LEVELS_FILE, if long { "long" } else { "short" }))
+                })
+            })
+        };
+        if let Some(why) = ticket.or_else(kept) {
+            out.push((x.op, why));
+        }
+    }
+    out
 }
 
 /// Duty 7b, the sort (docs/DESIGN-SORT-LIVE.md, 4.2, 12.4 and "As built, S1"), the participant's own loop: where a key of
@@ -3606,15 +3692,20 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     // applied counted, not of a round's.)
     let mut bonds = staked_on_exits(w, all);
     let mut failed: Vec<String> = vec![];
+    // (The positions a statement of this round spends, a close or a part; of them, those closed whole. A part leaves the
+    // position, and the side's other tickets on it, one a market, stand: docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a
+    // market".)
     let mut closing: Vec<String> = vec![];
+    let mut closed: Vec<String> = vec![];
     let mut spent: Vec<String> = vec![];
     // (Review IR21-4: a ticket fits twins by descent, and covers one of them.)
     let cover = covers(&tickets, &positions, &[], &[]);
     // (a) A ticket whose trigger holds: executed, on the position it covers, or on the next that holds it where that one
-    // is closing this round (review IR21-4).
+    // is closing this round (review IR21-4). One statement a position a round: a side's second ticket there, of another
+    // market, waits for the next.
     for (ten, n) in &tickets {
         let open = |pen: &Entry, p: &Pos| p.holds(n) && !closing.contains(&pen.path);
-        let first = positions.iter().find(|(pen, p)| open(pen, p) && cover.get(&ten.path).is_some_and(|(c, _, _)| *c == pen.path));
+        let first = positions.iter().find(|(pen, p)| open(pen, p) && cover.get(&ten.path).is_some_and(|c| c.0 == pen.path));
         let Some((pen, pos)) = first.or_else(|| positions.iter().find(|(pen, p)| open(pen, p))) else { continue };
         // (The ticket's leg at its place on this position: docs/DESIGN-LAYOUT-W3.md, 4.2.)
         let Some(n) = pos.on(n) else { continue };
@@ -3679,6 +3770,9 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
                 Ok(()) => {
                     bonds += bond;
                     closing.push(pen.path.clone());
+                    if n.close_fires(at, t0, x.t.g_bps) {
+                        closed.push(pen.path.clone());
+                    }
                     spent.push(ten.path.clone());
                     if file.is_some() {
                         w.rt.executed.set(w.rt.executed.get().max(t0 + x.t.late_daa + 4 * x.dispute_period));
@@ -3699,6 +3793,9 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             match xc::execute_other(&w.a.with_only(&base), &ten.path, &pen.path, &rows(at, &by), t0, script, file.as_deref()) {
                 Ok(()) => {
                     closing.push(pen.path.clone());
+                    if n.close_fires(at, t0, x.t.g_bps) {
+                        closed.push(pen.path.clone());
+                    }
                     spent.push(ten.path.clone());
                     if file.is_some() {
                         w.rt.executed.set(w.rt.executed.get().max(t0 + x.t.late_daa + 4 * x.dispute_period));
@@ -3748,13 +3845,16 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             }
         };
         match r {
-            Ok(()) => closing.push(pen.path.clone()),
+            Ok(()) => {
+                closing.push(pen.path.clone());
+                closed.push(pen.path.clone());
+            }
             Err(x) => failed.push(format!("the close of {} at its ticket {} was not sent: {x}", pen.path, ten.path)),
         }
     }
     // (b) What moves of the participant's own tickets: the dead ones (of no live position side of the folder: its position
-    // ended or changed; and those a close of this round left), the ones a week from ninety idle days, and the sides with
-    // none, at the folder's levels.
+    // ended or changed; and those a close of this round left: a part leaves the side's other tickets standing), the ones a
+    // week from ninety idle days, and the legs with none, at the folder's levels of their markets.
     let mut olds: Vec<(String, [u8; 32])> = vec![];
     let mut news: Vec<(ExitNote, i64)> = vec![];
     let mut lib_file: Option<String> = None;
@@ -3762,7 +3862,7 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
         if !mine(&n.key) || spent.contains(&ten.path) {
             continue;
         }
-        let live = positions.iter().find(|(pen, p)| p.holds(n) && !closing.contains(&pen.path));
+        let live = positions.iter().find(|(pen, p)| p.holds(n) && !closed.contains(&pen.path));
         if live.is_none() {
             if let Some((sen, _)) = pending.iter().find(|(_, p)| p.holds(n)) {
                 println!("exits: the ticket {} stands: it fits the position the statement {} binds, which comes back where that statement does not stand (review IR14-3); kept", ten.path, sen.path);
@@ -3786,9 +3886,9 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             }
         }
     }
-    // (Review IR21-4: the sides a ticket covers after this round's executions and closes, one position each.)
-    let covered: HashSet<(String, i64, [u8; 32])> = covers(&tickets, &positions, &closing, &spent).into_values().collect();
-    // (Review IR14-1: renewals in a row, a side's count kept in the folder.)
+    // (Review IR21-4: the legs a ticket covers after this round's executions and closes, one position each.)
+    let covered: HashSet<Covered> = covers(&tickets, &positions, &closing, &spent).into_values().collect();
+    // (Review IR14-1: renewals in a row, a side's count kept in the folder, a market's leg each.)
     let mut counts = renewals_read(&w.dir);
     let mut alarmed: Vec<String> = vec![];
     for (pen, pos) in &positions {
@@ -3796,55 +3896,65 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
             continue;
         }
         let x = pos.x();
+        // (One ticket a market: each leg identity a ticket binds (its market and direction, with the market's committee,
+        // scale and limit), on its first leg, at that market's levels (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a
+        // market"). A position of one market has one.)
+        let legs = xc::ticket_legs(x);
+        let several = legs.len() > 1;
         for side in [SIDE_A, SIDE_B] {
             let Some(key) = x.key_of(side) else { continue };
             if !mine(&key) {
                 continue;
             }
-            let id = renewal_id(x, side, &key);
-            if covered.contains(&(pen.path.clone(), side, key)) {
-                // (A ticket stands on the side this round: its count starts again.)
-                counts.insert(id, (true, 0));
-                continue;
+            for (k, leg_id) in &legs {
+                let k = *k;
+                let leg = x.legs[k as usize - 1];
+                let id = renewal_id(x, side, &key, several.then_some(leg_id.as_slice()));
+                if covered.contains(&(pen.path.clone(), side, key, leg_id.clone())) {
+                    // (A ticket stands on the leg this round: its count starts again.)
+                    counts.insert(id, (true, 0));
+                    continue;
+                }
+                // (Review IR21-4: a ticket of the side's leg that fits this position but covers its twin, a split's R or Q'.)
+                let twin = tickets.iter().any(|(t, n)| n.key == key && n.side == side && xc::ticket_leg(pos, n).as_ref() == Some(leg_id) && !spent.contains(&t.path));
+                // (At the leg's market's levels and keeps: docs/DESIGN-LAYOUT-W3.md 4.1.)
+                let Some(long) = xc::side_long_in(x, side, k) else { continue };
+                let Some(lv) = levels.iter().find(|l| l.market == leg.market && l.long == long) else { continue };
+                let (keep_lo, keep_hi) = if long { (lv.stop_keep, lv.take_keep) } else { (lv.take_keep, lv.stop_keep) };
+                let (lo, hi) = kpf_protocol::exit::levels(long, (lv.stop > 0).then_some(lv.stop), (lv.take > 0).then_some(lv.take));
+                // (A level whose keep is at or above the leg's units would cut nothing: it is left out, the other standing.
+                // Several legs behind a reserve part where a mark of several legs takes the position (build LEGS: two to
+                // four, one a market, one side behind); elsewhere a level that keeps units is left out.)
+                let parts = match &pos {
+                    crate::exit_cmds::Pos::Either(e) if x.legs.len() > 1 => e.legs_markable(),
+                    _ => true,
+                };
+                let kept = |keep: i64| keep == 0 || (parts && keep < leg.size);
+                let ((lo, keep_lo), (hi, keep_hi)) = (if kept(keep_lo) { (lo, keep_lo) } else { (0, 0) }, if kept(keep_hi) { (hi, keep_hi) } else { (0, 0) });
+                if lo == 0 && hi == 0 {
+                    continue;
+                }
+                let Ok(hu) = pos.ticket_h(side, k, keep_lo, keep_hi) else { continue };
+                // (The fee the levels keep, within the tool's bound of this position's bond: review IR14-1.)
+                let cap = if pos.behind(side) { kpf_protocol::exit::fee_cap(x.bond_of(side)).min(kpf_protocol::exit::BEHIND_FEE_MAX) } else { kpf_protocol::exit::fee_cap(x.bond_of(side)) };
+                let n = ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(cap), k, keep_lo, keep_hi };
+                crate::exit_cmds::ticket_known(&n);
+                if n.check(lv.coins).is_err() {
+                    failed.push(format!("the folder's levels of side {} of {} make no ticket", side_word(side), pen.path));
+                    continue;
+                }
+                let on_leg = if several { format!(" on leg {k} (market {}: one ticket a market)", &to_hex(&leg.market)[..16]) } else { String::new() };
+                // (A leg that had a ticket and has none now: a renewal; three in a row at the most.)
+                let (had, renewed) = counts.get(&id).copied().unwrap_or((false, 0));
+                if had && renewed >= RENEWALS_IN_A_ROW {
+                    alarmed.push(format!("the ticket of side {} of {}{on_leg} was renewed {RENEWALS_IN_A_ROW} times in a row and is gone again: the loop places none until you do (`position exit --stop ... --dir`), so that no failure of an execution, the user's own key's among them, costs a placement a round without end (review IR14-1, docs/DESIGN-EXIT-ONE.md 2.7)", side_word(side), pen.path));
+                    continue;
+                }
+                counts.insert(id, (had, if had { renewed + 1 } else { 0 }));
+                println!("exits: side {} of {} has no live ticket{}{on_leg}: one at the market's {} levels kept in {}{}", side_word(side), pen.path, if twin { " of its own (the side's ticket that fits it covers its twin: one ticket a position, review IR21-4)" } else { "" }, if long { "long" } else { "short" }, xc::LEVELS_FILE, if had { format!(" (renewal {} of {RENEWALS_IN_A_ROW} in a row)", renewed + 1) } else { String::new() });
+                news.push((n, lv.coins));
+                lib_file.get_or_insert(pen.path.clone());
             }
-            // (Review IR21-4: a ticket of the side that fits this position but covers its twin, a split's R or Q'.)
-            let twin = tickets.iter().any(|(t, n)| n.key == key && n.side == side && pos.holds(n) && !spent.contains(&t.path));
-            // (The loop keeps a ticket on leg 1, at its market's levels and keeps: docs/DESIGN-LAYOUT-W3.md 4.1.)
-            let Some(long) = xc::side_long_in(x, side, 1) else { continue };
-            let Some(lv) = levels.iter().find(|l| l.market == x.legs[0].market && l.long == long) else { continue };
-            let (keep_lo, keep_hi) = if long { (lv.stop_keep, lv.take_keep) } else { (lv.take_keep, lv.stop_keep) };
-            let (lo, hi) = kpf_protocol::exit::levels(long, (lv.stop > 0).then_some(lv.stop), (lv.take > 0).then_some(lv.take));
-            // (A level whose keep is at or above the leg's units would cut nothing: it is left out, the other standing.
-            // Several legs behind a reserve part where a mark of several legs takes the position (build LEGS: two to four,
-            // one a market, one side behind); elsewhere a level that keeps units is left out.)
-            let parts = match &pos {
-                crate::exit_cmds::Pos::Either(e) if x.legs.len() > 1 => e.legs_markable(),
-                _ => true,
-            };
-            let kept = |keep: i64| keep == 0 || (parts && keep < x.legs[0].size);
-            let ((lo, keep_lo), (hi, keep_hi)) = (if kept(keep_lo) { (lo, keep_lo) } else { (0, 0) }, if kept(keep_hi) { (hi, keep_hi) } else { (0, 0) });
-            if lo == 0 && hi == 0 {
-                continue;
-            }
-            let Ok(hu) = pos.ticket_h(side, 1, keep_lo, keep_hi) else { continue };
-            // (The fee the levels keep, within the tool's bound of this position's bond: review IR14-1.)
-            let cap = if pos.behind(side) { kpf_protocol::exit::fee_cap(x.bond_of(side)).min(kpf_protocol::exit::BEHIND_FEE_MAX) } else { kpf_protocol::exit::fee_cap(x.bond_of(side)) };
-            let n = ExitNote { hu, key, side, lo, hi, after: 0, expiry: 0, fee: lv.fee.min(cap), k: 1, keep_lo, keep_hi };
-            crate::exit_cmds::ticket_known(&n);
-            if n.check(lv.coins).is_err() {
-                failed.push(format!("the folder's levels of side {} of {} make no ticket", side_word(side), pen.path));
-                continue;
-            }
-            // (A side that had a ticket and has none now: a renewal; three in a row at the most.)
-            let (had, renewed) = counts.get(&id).copied().unwrap_or((false, 0));
-            if had && renewed >= RENEWALS_IN_A_ROW {
-                alarmed.push(format!("the ticket of side {} of {} was renewed {RENEWALS_IN_A_ROW} times in a row and is gone again: the loop places none until you do (`position exit --stop ... --dir`), so that no failure of an execution, the user's own key's among them, costs a placement a round without end (review IR14-1, docs/DESIGN-EXIT-ONE.md 2.7)", side_word(side), pen.path));
-                continue;
-            }
-            counts.insert(id, (had, if had { renewed + 1 } else { 0 }));
-            println!("exits: side {} of {} has no live ticket{}: one at the market's {} levels kept in {}{}", side_word(side), pen.path, if twin { " of its own (the side's ticket that fits it covers its twin: one ticket a position, review IR21-4)" } else { "" }, if long { "long" } else { "short" }, xc::LEVELS_FILE, if had { format!(" (renewal {} of {RENEWALS_IN_A_ROW} in a row)", renewed + 1) } else { String::new() });
-            news.push((n, lv.coins));
-            lib_file.get_or_insert(pen.path.clone());
         }
     }
     if !olds.is_empty() || !news.is_empty() {
@@ -3869,21 +3979,25 @@ fn exits(w: &Watch, _node: &mut N, all: &[Entry], now: i64) -> R<()> {
     }
 }
 
-/// Review IR21-4: the position each ticket covers, by the ticket's path: the position's path, and the ticket's side and
-/// key. A ticket binds its side's key, birth and time and its leg's head and direction, not its units or entry, so it
-/// fits every twin by descent: a split's R and Q' carry the split stayer's birth and time alike. It covers one. Each
-/// ticket not `spent`, in the folder's order, covers the first position that holds it, is not `closing`, and is not
-/// covered for that side and key by a ticket before it; a ticket that finds none covers nothing (a second ticket of a
-/// side).
-fn covers(tickets: &[(&Entry, kpf_protocol::exit::ExitNote)], positions: &[(&Entry, crate::exit_cmds::Pos)], closing: &[String], spent: &[String]) -> HashMap<String, (String, i64, [u8; 32])> {
-    let mut taken: HashSet<(String, i64, [u8; 32])> = HashSet::new();
+/// What a ticket covers: a position's path, the ticket's side and key, and the identity of the leg it binds there
+/// (`exit::leg_identity`: one ticket a market and direction).
+type Covered = (String, i64, [u8; 32], Vec<u8>);
+
+/// Review IR21-4: the position and leg each ticket covers, by the ticket's path. A ticket binds its side's key, birth and
+/// time and its leg's head and direction, not its units or entry, so it fits every twin by descent: a split's R and Q'
+/// carry the split stayer's birth and time alike. It covers one. Each ticket not `spent`, in the folder's order, covers the
+/// first position that holds it, is not `closing`, and is not covered for that side, key and leg by a ticket before it; a
+/// ticket that finds none covers nothing (a second ticket of a side's leg). A side's tickets of two markets' legs of one
+/// position cover one each (docs/DESIGN-LAYOUT-W3.md, "As built, a ticket a market").
+fn covers(tickets: &[(&Entry, kpf_protocol::exit::ExitNote)], positions: &[(&Entry, crate::exit_cmds::Pos)], closing: &[String], spent: &[String]) -> HashMap<String, Covered> {
+    let mut taken: HashSet<Covered> = HashSet::new();
     let mut out = HashMap::new();
     for (ten, n) in tickets {
         if spent.contains(&ten.path) {
             continue;
         }
-        let Some((pen, _)) = positions.iter().find(|(pen, p)| p.holds(n) && !closing.contains(&pen.path) && !taken.contains(&(pen.path.clone(), n.side, n.key))) else { continue };
-        let c = (pen.path.clone(), n.side, n.key);
+        let of = |pen: &Entry, p: &crate::exit_cmds::Pos| crate::exit_cmds::ticket_leg(p, n).map(|id| (pen.path.clone(), n.side, n.key, id));
+        let Some(c) = positions.iter().filter(|(pen, _)| !closing.contains(&pen.path)).find_map(|(pen, p)| of(pen, p).filter(|c| !taken.contains(c))) else { continue };
         taken.insert(c.clone());
         out.insert(ten.path.clone(), c);
     }
@@ -3924,9 +4038,14 @@ const RENEWALS_IN_A_ROW: u32 = 3;
 const RENEWALS_FILE: &str = "exits-renewals.json";
 
 /// A side's name in `RENEWALS_FILE`: its position's fixed part, the side and its key (the side's time is left out: a
-/// failure of the side's own execution writes it).
-fn renewal_id(x: &Bilateral, side: i64, key: &[u8; 32]) -> String {
-    format!("{}:{side}:{}", to_hex(&x.fixed_hash()), to_hex(key))
+/// failure of the side's own execution writes it); on a position of several markets also the leg's identity, one ticket a
+/// market each with its count.
+fn renewal_id(x: &Bilateral, side: i64, key: &[u8; 32], leg: Option<&[u8]>) -> String {
+    let base = format!("{}:{side}:{}", to_hex(&x.fixed_hash()), to_hex(key));
+    match leg {
+        Some(id) => format!("{base}:{}", &to_hex(&blake2b(id))[..16]),
+        None => base,
+    }
 }
 
 /// Each side's count: whether a ticket of it stood, and its renewals in a row since one last stood.
