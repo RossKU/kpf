@@ -3,7 +3,8 @@
 Status: a design on paper by one protocol designer, at branch `par/sort` from `b564d75` (first writing `d76727a`; this
 second writing after review IR18, `docs/audit/REVIEW-IR18-sort-design.md`, at `717b6be`). **S1 is built** (10 December
 2026, branch `par/sorts1`): "As built, S1", at the end, holds over every section above it where they differ, and the
-body is corrected in place where the build found it wrong, each change marked "(As built, S1)". Run on no node. **Section
+body is corrected in place where the build found it wrong, each change marked "(As built, S1)". Run on no node. The loop's
+merge and net are on by default in the participant's own loop: "As built, the merge by default", after it. **Section
 12 says what the second writing changed**; where the body was wrong it
 is corrected in place, each change marked with its finding (IR18-n) or "12.3" for the gap found while correcting.
 `docs/PRINCIPLES.md` holds over this page. It answers the founder's model: a
@@ -375,8 +376,8 @@ not under a statement, rested 600 DAA. **Groups**: one terms (201 bytes) and one
    leg (`KpfBiNet`). On the 249 form legs of one direction stay apart (`KpfBiNetBehind` joins none), so pairs are merged
    there only after the outs, which take one leg. **After K's withdrawals K's time is odd in those positions for good**
    (review IR11-9), so a merge or net of them is the stayer's key's alone or both: the stayer's own loop does it, by
-   its built job (`executor run --dir DIR --jobs merge,net` merges by "the key's alone (the other side stated)"), not
-   K's job `sort` (IR18-6). In the model 66 to 150 merges a market are such (12.6); without the stayers' loops the
+   its built job (`executor run --dir DIR --jobs merge,net` merges by "the key's alone (the other side stated)"; on by
+   default in the participant's own loop, "As built, the merge by default"), not K's job `sort` (IR18-6). In the model 66 to 150 merges a market are such (12.6); without the stayers' loops the
    sort's count of positions barely falls (309 to 483 left, against 244 to 333), its margins back are the same.
 2. **Middles.** For each K with long and short positions in a group, every pair (P, Q) with X not Y: compute (i), (ii),
    the burdens, the least, the bound, K's pay, and which stayer would lose its ticket. Order: **equal units first** (two
@@ -737,7 +738,9 @@ away). Each stands beside question 9, which it would reopen for a participant th
 - How many middles real books hold, and their margins against their stayers': the pass rates of 2.2 and 12.6 are of
   drawn margins, and the model's quoters fill half their orders by weight.
 - Whether stayers' loops run the built merge job (the sort's fewer positions rest on it: 12.6) and, on the 249 form,
-  are online enough to sign (S3).
+  are online enough to sign (S3). **Answered for the 183 form** (10 December 2026): the participant's own loop runs it
+  by default, one market at a time ("As built, the merge by default"); a delegate's does not, and the loop merges
+  nothing on the 249 form.
 - Whether a node relays an out of about 10.6 kB at the floor, as it relays the heaviest match (15,514 bytes, m:
   `DESIGN-MARK-LIVE.md` 10).
 - Whether chained transactions on one copy go one a block (0.1 s) or wait each for the one before to be accepted (3 to
@@ -1749,3 +1752,126 @@ above added); all pass. `cargo run -p kpf-artifacts -- check` prints "pinned art
    leaves the ticket standing; it covers the twin, and no second is placed.
 5. **A second ticket of a side is left standing** (taken): one that covers nothing is not spent, since the loop cannot
    tell a stop the user meant from a spare; its coins come back when its position ends.
+
+## As built, the merge by default (10 December 2026)
+
+Built on `par/mergedef` from `1926360` (the tool alone: `crates/kpf-cli`; no script, no manifest and no protocol crate
+changed). It answers section 11's "Whether stayers' loops run the built merge job": **the participant's own loop does,
+by default.** This section holds over every section above it where they differ.
+
+**What is on.** `executor run --dir DIR --keys ...` with no `--jobs` runs `keep`, `watch`, `take`, `exits`, `settle`,
+`merge` and `net`; a delegate's (`--watch-for`) stays `keep`, `watch`, `exits`. An explicit `--jobs` list is the whole
+list, so one that names neither `merge` nor `net` turns them off: nothing new was added for that. A delegate asks them
+by name (`--jobs keep,watch,exits,merge`).
+
+**Why not the delegate.** A merge or a net ends the exit ticket of every position it takes (`DESIGN-EXIT-ONE.md` 2.9,
+review IR12-6), and only the participant's own key places a ticket again: the participant's loop does it in its next
+round (`exits`: 0.0834 KAS and 1 KAS of ticket coins a position). A delegate that merged would end tickets nobody renews
+where the participant's loop is off. By nobody's signature alone it also cannot take what the sort leaves, a position a
+side stated on, which the stayer's key alone merges (4.2, 1).
+
+### What a merge needs signed, form by form (as `merge_refusal` and `merges_of` have it)
+
+| Form | Signature | In the loop |
+|---|---|---|
+| 183, no mark (legs of one market) | nobody's where every side's time is even and each position either carries no position cooldown or landed two max delays before the input the transaction shows; else the key's side alone where the other side stated (the key's own time even); else both | by nobody, else the key's alone; one market |
+| 183, with the mark (an order's default) | the same; the script lets the legs be of any markets | **one market alone** (below) |
+| 183, a leg with a holding fee (the count's flag) | `KpfBiMerge` refuses it; `KpfBiMergeHoldingFee` asks both keys | passed by; by hand with `--both` |
+| 249 (a side behind a reserve) | `KpfBiMergeBehind`, who signs as the 183's | none: the loop's job reads positions of both margins in the position (`watch_dir`); by hand, `position merge` |
+| a delegate | by nobody alone | only where named |
+
+### Where it holds back (each a test)
+
+- **One market (review IR22-1).** The 183 loop liquidates and steps a position at one price, so a position of several
+  markets is one it never liquidates ("by hand"); marked orders let anyone merge two markets by nobody's signature. The
+  loop's job merges two positions only where every leg of both is of one market, whether it is on by default or named.
+  Across markets: `position merge` by hand, as it was. Until the 183 loop liquidates one price a market, which is
+  IR22-1's correction and not this build.
+- **The round's last duty, and only in a quiet one (review IR22-2, as far as it goes).** The jobs `liquidate`, `sort`,
+  `offers`, `exits` and `close-both` run as commands, each funding from the funder's four largest coins as listed at a
+  node that lists a coin until its spender is in a block, and the loop records none of their spends; two in one round
+  collide. The merge or net does not add to it: it comes after every other duty, sends only in a round in which nothing
+  else was sent (the node's `submitTransaction` and `submitTransactionReplacement` counted around the round), and not
+  while a send of the loop's own waits at the node (`rt.sent`), while an out of the sort is kept (`state.outs`: its coin
+  and its two positions are the node's until it lands or is killed, IR21-3), or while its own last merge or net has
+  not been seen landed (`MERGE_WAIT`, 100 DAA; the library holds one copy of each of `KpfBiMerge` and `KpfBiNet`, so one
+  at a time, 12.7). It funds itself from **one coin** (written to `DIR/merge-coin.json`, a file the loop reads as no object) that no send of the loop's own spends, the smallest that landed
+  late enough and holds 1 KAS (`coin_for`), where the commands spend four: the loop's own disputes and answers take
+  the largest coin, and a merge that took it would have them refused in the next round. Where no coin of the funder
+  landed at or after the time the transaction shows (a position that carries a position cooldown asks one two max
+  delays after it landed; a position fresh from its match shows itself), it waits and says so once, and the funder's
+  next send of any kind writes one. What the node refuses because another send took a coin, a position or a copy is
+  no alarm: the duty is tried again soon. **Not fixed here:** a command job's send of an earlier round still in the
+  mempool is not known to the merge (it takes the node's refusal); the other command jobs still collide among
+  themselves. IR22-2's full correction (every job on its own coin, chained on the change, recorded) is a later build.
+- **A note that offers a side.** A merge or a net writes another position and the note is of none. A position whose side
+  a note of the loop's keys offers (an exit's ticket is no offer) is left as it is, in the one pass `--jobs merge,net`
+  too.
+- **`--bond-max`.** A merged position's bond is the two positions' summed, and the loop disputes no price point above a
+  said `--bond-max`: a merge that would lift a bond above it is not made. Where it is not said the loop's own bound
+  follows the largest bond it counts, and the funder holds the bonds of every position at once (the loop alarms where it
+  holds less).
+- **No call to the node for the folder.** The pass works on the positions the loop has read; before this the pass read
+  every file of the folder through the node each round. The pass is quiet where it finds nothing.
+
+### The net
+
+`net` is on, in a form that moves no fee and leaves no surplus. Where `net` is not named, the loop nets a position of
+two or more legs by nobody's signature or the key's alone only where it **combines two legs of one direction** (a merge
+leaves them: one leg a market, so that the 183 out, which takes one leg, is not stopped by a merge, and the six legs a
+position holds are not reached) or **sets off two legs that are all the position has** (the position ends and both are
+paid at once, which is the margin freed). It leaves two things to the participant's word, `--jobs ...,net`:
+
+- a **set-off that leaves the position smaller**. Its surplus is a margin only the participant's own withdrawal takes
+  out, and until it is out a false close stakes as little as the least bond against the whole pot (review T32-5);
+  `DESIGN-STEP3-OFFERED.md` says the loop withdraws it "as built", and it does not: the loop accepts `--withdraw-surplus`
+  and passes it on to nothing (the one pass `--jobs merge,net` takes it). A withdrawal is a statement that makes the
+  participant's time odd, after which its key alone never merges or nets that position again (T32-8), so the loop does
+  not send one for the job. Named, the net sets off and the loop says the surplus as an alarm;
+- a **position with a holding fee**: its net settles what the earlier leg's units owe up to the later clock, at once,
+  between the two margins, rounded against the payer unless the payee signs. Combining two legs of one direction moves
+  rounding dust (at most about one sompi a whole unit combined, against the long side) and nothing else.
+
+A delegate's net, named, is the same-way net by nobody's signature alone (unchanged).
+
+### Checked, no change
+
+- **Anyone may merge or net the participant's positions by nobody's signature** where the times are even; the loop doing
+  it first adds no exposure the protocol did not allow. A merge pools the two positions' margins into one pot (a hedge
+  is one position with what it hedges, T32-9), writes a position cooldown of two max delays, and ends both tickets; the
+  loop's `exits` renews them in its next round (the three-in-a-row bound of IR14-1 counts a side that has no ticket in
+  three rounds running, and a ticket that stands in a round resets it).
+- **A liquidation due** is not held back by a merge beyond the cooldown it writes (two max delays, 20 s at the reference
+  terms); `liquidate` is not on by default.
+
+### Tests
+
+`crates/kpf-cli/tests/merge_default_cli.rs`, 7 tests: `a_default_loop_merges_two_positions_of_one_counterparty` (the
+banner, a merge by nobody, the next round's combine, a set-off that leaves the position smaller left alone, and named,
+done with the alarm; two legs that are all the position has set off, the position ends),
+`a_delegate_and_an_explicit_list_do_not_merge_by_default`, `a_position_a_note_offers_is_not_merged`,
+`a_merge_does_not_lift_a_bond_above_bond_max`, `the_loop_merges_one_market_alone` (marked positions of two markets left
+by the default and the named job, merged by hand, two of the second market merged),
+`the_merge_funds_itself_from_one_late_coin` (a coin a DAA short waits and says so; the smallest coin that landed in time
+funds it alone; a coin older than two fresh positions still funds them) and `the_merge_yields_to_every_other_send` (a
+node of a script: the round where the sort sends its out sends nothing else; the round with the out kept sends nothing;
+once it landed the merge goes on one coin and the next round of the same loop, the positions still listed, sends no
+second; with the yield taken out the test fails). Run as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test
+merge_default_cli`.
+
+**Totals.** Every test binary of the default build (`--no-fail-fast`, `--test-threads=2`): kpf-cli 52 binaries (its library, its binary and 50 test files), 294 tests, all pass; the seven above are new. kpf-protocol is untouched and was not run again. No existing test assumed the old default.
+
+### Decisions for the founder (each with a recommendation, taken)
+
+1. **`merge` and `net` on by default in the participant's own loop** (taken; recommended). Fewer positions, one ticket
+   and one statement a counterparty; the sort's stayers' loops run it.
+2. **Not in a delegate's default** (taken; recommended): it would end tickets nobody renews.
+3. **Where `net` is not named, only a net that moves no fee and leaves no surplus** (taken; recommended). A set-off that
+   leaves the position smaller, and a net of a position with a holding fee, are named by `--jobs`. The other way, every
+   net by default, leaves T32-5's surplus in the pot with no withdrawal from the loop.
+4. **One market alone in the loop's merge until the 183 loop liquidates one price a market** (taken; IR22-1's word).
+5. **The merge is the last duty, only in a quiet round, one at a time, on one coin** (taken; the part of IR22-2 this job
+   needs). Cost: in a market where something is sent every round the merge waits for a quiet one.
+6. **A position whose side a note offers is left as it is; no merge above a said `--bond-max`** (taken; recommended).
+7. **The correction of `DESIGN-STEP3-OFFERED.md`'s "the loop withdraws the surplus (as built)"** (taken): it does not.
+   Whether the loop should (a statement that ends its own key's merging of that position, T32-8) is the founder's.
