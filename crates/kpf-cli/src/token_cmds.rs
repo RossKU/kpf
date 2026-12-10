@@ -9,6 +9,13 @@
 //! library; a token holding's file is a token UTXO's (`kob` writes such files). Every other command given a token
 //! position's file refuses it, said: a token position is not merged, netted, handed over, withdrawn from, exited or closed
 //! by both in T1.
+//!
+//! The tokens a run takes: `token create` makes a token of KOB's reference KCC-20 program, its whole supply one holding
+//! of one key, and `token send` splits a holding between two keys; each writes its holdings' files, which `position
+//! deposit-token --tokens`, `vault pay --tokens` and `token send --tokens` read. A holding's state is under the hash of
+//! its script, not on the chain, until it is spent: a holding's file is not rebuilt from the node by its outpoint alone
+//! (the transaction that made it would be read, and a node finds none by its id; `node status --object FILE --update`
+//! fills in a written file's DAA).
 
 use kpf_protocol::cross::SIDE_A;
 use kpf_protocol::error::{from_hex, hex32, to_hex};
@@ -47,6 +54,16 @@ Token collateral on a position of both margins (docs/DESIGN-TOKEN-LIVE.md, step 
   vault pay        --vault FILE --note FILE --tokens FILE [--script FILE]
                    anyone pays a vault note (`statement apply` of a token position's end writes it): its units owed to
                    the other side's key, the rest back to the token side's key; the vault ends
+  token create     --amount N [--to KEY]   a new token of KOB's reference KCC-20 program (3 token inputs and 3
+                   outputs; no power to freeze, seize or blacklist: the program `position deposit-token` takes), its
+                   whole supply of N units one holding owned by --to (an address, a key or a key file; the funder's key
+                   by default), born of the funder's first coin: nobody can make more. Its file is what
+                   `position deposit-token --tokens` and `token send --tokens` read. (KOB's
+                   `kob token create --program 3x3` makes the same program, with a declaration of its name first;
+                   this one declares none.)
+  token send       --tokens FILE --amount N --to KEY   N units of a holding owned by a key go to --to, the rest back to
+                   its owner, each a holding with its file (output 0 the units sent, output 1 the rest). The owner
+                   signs: the funder, or --key FILE
   (A token position's file is read by `position close` and `position liquidate`, with --token-price KAS the token's
    price at --t0 beside --price; by `position deposit` (coins added: the token side's cheaper way to close); and its
    end's file by `statement dispute --point N`, `statement answer` (--price-note FILE for a price) and `statement
@@ -76,6 +93,8 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
     match cmd {
         "position deposit-token" => return Some(deposit_token_cmd(a)),
         "vault pay" => return Some(vault_pay_cmd(a)),
+        "token create" => return Some(create_cmd(a)),
+        "token send" => return Some(send_cmd(a)),
         _ => {}
     }
     if crate::args::FLAG_CHECK.with(|c| c.get()) {
@@ -428,6 +447,51 @@ pub fn vault_pay_cmd(a: &Args) -> R<()> {
     let sg = b.sign(&keys).map_err(e)?;
     let made: Vec<Made> = states.into_iter().enumerate().map(|(k, s)| Made::Tokens(if k == 0 { 0 } else { 2 }, s)).chain(std::iter::once(Made::Script(1, "KpfBiPayVaultNote"))).collect();
     sent(a, "vault pay", &sg, net, &mut node, &vl.lib, &made).map(|_| ())
+}
+
+/// `token create`: a token of KOB's reference KCC-20 program, its whole supply `--amount` units owned by `--to`.
+pub fn create_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["amount", "to"])?;
+    let mut node = connect(a)?;
+    let amount = crate::cmds::int(a, "amount")?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let to = match a.get("to") {
+        Some(t) => crate::keys::party(t, net)?,
+        None => fk,
+    };
+    let (b, s) = tkb::token_create(amount, to, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    println!("a new token of KOB's reference KCC-20 program (3 token inputs and 3 outputs; no power to freeze, seize or blacklist): its whole supply, {amount} units, one holding owned by {}; nobody can make more", p2pk_address(&to, net));
+    let sg = b.sign(&keys).map_err(e)?;
+    if let Some(c) = sg.tx.outputs[0].covenant {
+        println!("its id is the covenant id output 0 is born under ({}...), in the holding's file", to_hex(&c.covenant_id.as_bytes()[..8]));
+    }
+    for p in sent(a, "token create", &sg, net, &mut node, &[0; 32], &[Made::Tokens(0, s)])? {
+        println!("the holding of {amount} units of {}: {p}", p2pk_address(&to, net));
+    }
+    Ok(())
+}
+
+/// `token send`: `--amount` units of the holding `--tokens` to `--to`, the rest back to its owner, who signs.
+pub fn send_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["tokens", "amount", "to"])?;
+    let mut node = connect(a)?;
+    let tokens = tokens_of(a, "tokens", &mut node, net)?;
+    let amount = crate::cmds::int(a, "amount")?;
+    let to = crate::keys::party(a.need("to")?, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let owner = tokens.s.owner;
+    if tokens.s.scheme == kpf_protocol::kob::SCHEME_P2PK && !keys.has(&owner) {
+        return Err(format!("REFUSED: the holding's owner signs its send ({}): its key is not given (--key FILE, or the funder's)", p2pk_address(&owner, net)));
+    }
+    let (b, states) = tkb::token_send(&tokens, amount, to, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    let left = tokens.s.amount - amount;
+    println!("{amount} units of the holding go to {}{}", p2pk_address(&to, net), if left > 0 { format!(", the {left} left back to its owner {}", p2pk_address(&owner, net)) } else { String::new() });
+    let sg = b.sign(&keys).map_err(e)?;
+    let made: Vec<Made> = states.iter().enumerate().map(|(i, s)| Made::Tokens(i, s.clone())).collect();
+    for (p, s) in sent(a, "token send", &sg, net, &mut node, &[0; 32], &made)?.iter().zip(&states) {
+        println!("the holding of {} units of {}: {p}", s.amount, p2pk_address(&s.owner, net));
+    }
+    Ok(())
 }
 
 /// Whether `x` may take a token leg at the command line: a position of both margins, one to five legs, no holding fee.

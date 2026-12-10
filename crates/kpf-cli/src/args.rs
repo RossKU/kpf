@@ -14,7 +14,7 @@ const SWITCHES: &[&str] = &[
 /// The objects of `kpf <object> <verb>` (docs/NAMING-AUDIT.md 4): the word after one of them is its verb.
 pub const OBJECTS: &[&str] = &[
     "position", "leg", "statement", "order", "offer", "bid", "reserve", "executor", "market", "library", "registry", "fees",
-    "committee", "member", "price", "charge", "key", "node", "vault", "legacy",
+    "committee", "member", "price", "charge", "key", "node", "vault", "token", "legacy",
 ];
 
 thread_local! {

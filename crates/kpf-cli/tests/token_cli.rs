@@ -14,6 +14,13 @@
 //!   leave a token position where they take its plain twin; `position out` with a token position at either place,
 //!   `position merge --with` one, and `--prices` of one are refused.
 
+//! - `a_token_made_split_and_deposited`: `token create` makes 150 units of the reference program whole to A (KOB's
+//!   payload of the birth, the id born of the funder's coin); `token send` gives B 40 of them, A keeping 110 (A signs),
+//!   both under the token's id; A's 110 enter side A's margin and B's 40 side B's, each by `position deposit-token`;
+//!   B's 40 sent whole back to A; the vault's tokens are not sent by a key.
+//! - `the_refusals_of_making_and_sending`: no units, more than KOB's bound, more than the holding has, a send without
+//!   the owner's key, a file of another program.
+
 #![allow(dead_code)]
 
 use std::path::PathBuf;
@@ -255,6 +262,93 @@ fn a_token_position_and_the_sort_the_merge_and_prices() {
         let err = h.refused(&funder, &["position", verb, "--position", &tp, "--side", "a", "--prices", "4.6", "--token-price", "0.5", "--t0", "31000", "--key", key, "--script", &st]);
         assert!(err.contains("--prices (a price a market) of a token position is not built in T1"), "{verb}: {err}");
     }
+
+fn tokens_state(f: &str) -> TokenState {
+    TokenState::decode_redeem(&kpf_protocol::error::from_hex(read(f)["redeem"].as_str().unwrap()).unwrap()).unwrap()
+}
+
+fn public(key_file: &str) -> [u8; 32] {
+    kpf_cli::keys::load(std::path::Path::new(key_file)).unwrap().public
+}
+
+/// The transaction's file a build wrote beside its objects.
+fn tx_of(dir: &str) -> Value {
+    let f = std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).find(|p| p.to_string_lossy().ends_with("-tx.json")).expect("the transaction's file");
+    serde_json::from_str(&std::fs::read_to_string(f).unwrap()).unwrap()
+}
+
+/// A token made whole to A, split with B, and each side's holding deposited as its own margin.
+#[test]
+fn a_token_made_split_and_deposited() {
+    let mut w = world("token-made");
+    let (ka, kb) = (public(&w.a), public(&w.b));
+    let zero = Hash::from_bytes([0; 32]);
+    let (d, out) = w.h.build(&w.funder, &["token", "create", "--amount", "150", "--to", &w.a]);
+    assert!(out.contains("its whole supply, 150 units, one holding owned by") && out.contains("nobody can make more"), "{out}");
+    let made = w.h.objs(&d, "tokens", 30_000);
+    assert_eq!(made.len(), 1, "one holding");
+    assert_eq!(tokens_state(&made[0]), TokenState::p2pk(150, ka, zero));
+    let v = read(&made[0]);
+    assert_eq!(v["amount"].as_u64().unwrap(), KAS, "a holding holds 1 KAS");
+    let id = v["covenantId"].as_str().unwrap().to_string();
+    assert_ne!(id, "0".repeat(64), "born under an id of its own");
+    // The birth: its one token output under the id, input 0 the funder's coin, KOB's payload (`KOBG`, version 1, one
+    // state of 112 bytes).
+    let tx = tx_of(&d);
+    let o = &tx["transaction"]["outputs"][0];
+    assert_eq!((o["covenant"]["covenantId"].as_str().unwrap(), o["covenant"]["authorizingInput"].as_u64().unwrap()), (id.as_str(), 0));
+    assert_eq!(tx["transaction"]["outputs"].as_array().unwrap().iter().filter(|o| !o["covenant"].is_null()).count(), 1);
+    let payload = tx["transaction"]["payload"].as_str().unwrap();
+    assert!(payload.starts_with("4b4f4247010170"), "KOB's payload of a birth: {}", &payload[..payload.len().min(16)]);
+    assert_eq!(payload.len(), 2 * (7 + 112));
+
+    // A sends B 40 of its 150 (A signs: it is not the funder).
+    let (d2, out) = w.h.build(&w.funder, &["token", "send", "--tokens", &made[0], "--amount", "40", "--to", &w.b, "--key", &w.a]);
+    assert!(out.contains("40 units of the holding go to") && out.contains("the 110 left back to its owner"), "{out}");
+    let two = w.h.objs(&d2, "tokens", 30_100);
+    assert_eq!(two.iter().map(|f| tokens_state(f)).collect::<Vec<_>>(), vec![TokenState::p2pk(40, kb, zero), TokenState::p2pk(110, ka, zero)], "output 0 the units sent, output 1 the rest");
+    for f in &two {
+        assert_eq!(read(f)["covenantId"].as_str().unwrap(), id, "the token's id");
+    }
+
+    // Each side's own tokens enter its margin: A's 100 of its 110 (the 10 back to it), and B's 40 on side B.
+    w.tokens = two[1].clone();
+    let (_, _, custody, _) = deposited(&mut w);
+    let s = w.h.obj(&w.lib.dir, "script-KpfBiDepositToken", 30_050);
+    let (d3, out) = w.h.build(&w.funder, &["position", "deposit-token", "--position", &w.pos, "--side", "b", "--tokens", &two[0], "--amount", "40", "--cap", "0.5", "--haircut", "3000", "--depth", "1000", "--key", &w.a, "--key", &w.b, "--script", &s]);
+    assert!(out.contains("40 of the token enter side B's margin"), "{out}");
+    assert_eq!(w.h.objs(&d3, "tokens", 30_700).len(), 1, "the vault's tokens alone: B's 40 entered whole");
+
+    // B's 40 sent whole back to A: one holding, of A.
+    let (d4, out) = w.h.build(&w.funder, &["token", "send", "--tokens", &two[0], "--amount", "40", "--to", &w.a, "--key", &w.b]);
+    assert!(out.contains("40 units of the holding go to") && !out.contains("left back"), "{out}");
+    let one = w.h.objs(&d4, "tokens", 30_200);
+    assert_eq!(one.iter().map(|f| tokens_state(f)).collect::<Vec<_>>(), vec![TokenState::p2pk(40, ka, zero)]);
+
+    // The vault's tokens are owned by its id: no key sends them.
+    let err = w.h.refused(&w.funder.clone(), &["token", "send", "--tokens", &custody, "--amount", "1", "--to", &w.b.clone()]);
+    assert!(err.contains("owned by a covenant id"), "{err}");
+}
+
+/// What `token create` and `token send` refuse.
+#[test]
+fn the_refusals_of_making_and_sending() {
+    let mut w = world("token-made-refused");
+    let (funder, a, b) = (w.funder.clone(), w.a.clone(), w.b.clone());
+    for (amount, said) in [("0", "a token is born with 1 to"), ("3000000000000000000", "a token is born with 1 to")] {
+        let err = w.h.refused(&funder, &["token", "create", "--amount", amount, "--to", &a]);
+        assert!(err.contains(said), "{amount}: {err}");
+    }
+    let err = w.h.refused(&funder, &["token", "create", "--to", &a]);
+    assert!(err.contains("--amount is required"), "{err}");
+    let (d, _) = w.h.build(&funder, &["token", "create", "--amount", "150", "--to", &a]);
+    let made = w.h.obj(&d, "tokens", 30_000);
+    let err = w.h.refused(&funder, &["token", "send", "--tokens", &made, "--amount", "151", "--to", &b, "--key", &a]);
+    assert!(err.contains("a send is of 1 to the 150 units the holding has"), "{err}");
+    let err = w.h.refused(&funder, &["token", "send", "--tokens", &made, "--amount", "10", "--to", &b]);
+    assert!(err.contains("the holding's owner signs its send"), "{err}");
+    let err = w.h.refused(&funder, &["token", "send", "--tokens", &w.pos.clone(), "--amount", "10", "--to", &b, "--key", &a]);
+    assert!(err.contains("not a holding of KOB's reference KCC-20 program"), "{err}");
 }
 
 // ------------------------------------------------------------------------------------------- the harness
