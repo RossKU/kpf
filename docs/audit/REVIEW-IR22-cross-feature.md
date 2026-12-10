@@ -521,6 +521,17 @@ changed and no compiled byte moved; each finding's "As built" above says what wa
    `ir22_1_a_part_on_one_markets_leg_of_a_merged_position`, `ir22_1_tickets_a_market_by_hand_and_the_merges_guard` and
    `ir22_1_a_stop_that_keeps_nothing_holds_a_merge_across_markets`;
    `merge_default_cli::the_loop_merges_across_markets`.
+
+   *As built, build OUT* (11 December 2026, `docs/DESIGN-LEG-OUT.md`, "As built"): the second guard is lifted for the
+   positions of a library that holds the leg out. A withdrawal that names leg k (said's 16..24) of a position of two legs
+   or more takes it out whole (`KpfBiState`, `KpfBiAnswerWithdraw`; behind a reserve `KpfBiStateLegsBehind`,
+   `KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawLegsBehind`), and a ticket is of its leg: on several legs a level that
+   keeps nothing, and its time, take the ticket's leg out, and a close through a ticket is refused there (on one leg, with
+   both sides behind or on five or six legs it closes the whole, as before). So no merge, by the loop or by anyone,
+   changes what a stop does on those forms, and the loop merges across markets with any stops. The guard stays for a
+   position of a library written before (no copy of this tool's `KpfBiState` found under it, in `--scripts DIR` or at
+   the node: `bwatch::lib_takes_out`), whose scripts keep a close of the whole. The first guard (a ticket the loop would
+   not place again) stays.
 2. **`KpfBiState` is not added to `EXIT_COPIES`**: it has four from the genesis since IR3-4. Recommended: as built; the
    three others added (54 KAS put away at the least copy, not 72).
 3. **`--prices X,Y,...` on the 183 statements is held to nothing and asks `--force`**, as several `--price` (once a

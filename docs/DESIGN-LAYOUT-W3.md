@@ -2758,6 +2758,11 @@ A ticket a market needs three things of the scripts, and 4.1 to 4.3 built all th
 
 So it is built in the tool alone. No script, artifact, pin or compiled byte moves; stacks and masses are as before.
 
+*Build OUT* (11 December 2026, `docs/DESIGN-LEG-OUT.md`, "As built") answers the limit below: a withdrawal that names leg
+k takes it out whole, and on a position of several legs a level that keeps nothing, and the time, take the ticket's leg
+out; a close through a ticket is of a position of one leg alone (behind a reserve, also with both sides behind or five or
+six legs). The next two paragraphs and decision 2 stand for a library written before it.
+
 **What a ticket of one market does on a position of several.** A level that keeps units parts that market's leg alone,
 down to its keep, at that market's price. A level that keeps nothing is the side's close, and a close is of the whole
 position: every leg of every market. No statement closes one leg (`KpfBiAnswerClose` holds the leg named to the one
@@ -2885,6 +2890,9 @@ so `kpf-protocol` and `kpf-artifacts check` were not run again.
    across markets where the participant's levels keep units (a stop of one market is then a part of its own leg), or
    where none are set; within one market it merges as before. Recommended: as built (the coordinator's direction of 10
    December 2026; the first build of this section let the merge widen such a stop, and said so on the ticket).
+
+   *As built, build OUT* (`docs/DESIGN-LEG-OUT.md`, "As built"): lifted for the positions of a library that holds the
+   leg out, where such a stop takes its own market's leg out whoever merges; kept for a library written before.
 3. **One ticket a leg identity.** A market's legs share one identity in practice (the market's committee, scale and
    limit); two legs of one market in opposite directions each take their direction's levels. Recommended: as built.
 4. **The merge's one guard, of any markets.** No merge is made that would end a ticket of the loop's keys that the loop

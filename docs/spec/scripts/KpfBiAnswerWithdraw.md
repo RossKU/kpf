@@ -109,6 +109,14 @@ floor is of the notional that stays, N - wu, where wu is the piece, u at row k's
 (N - wu) / N rounded up, and the amount may be nothing. The other side's margin is scaled the same, and the rest is paid
 to its key where it is a payment (review IR19-2).
 
+**A leg out** (`docs/DESIGN-LEG-OUT.md`) names leg k at 16..24 of a trace of two rows or more, its units B's in the leg
+(below nothing where A is long), and takes it out whole. It is answered as a part whose piece is the whole leg: u the
+size of the units said, k from 16..24 (`100..108 x (1 - o) + skip`), both lines held (WRONG where the other side stands
+below its line on the whole, or the stater below its own), the floor on what stays, the asks and the other side's margin
+scaled and `f` paid as a part's; the count of the position after is the bound one's less one. A leg named of a trace of
+one row, or with no units said, is WRONG. 3,948 bytes compiled (3,858 before); the deepest stack by the compiler's count
+125 of 244, as before.
+
 **A step** (`docs/DESIGN-LAYOUT-W3.md`, 2; its rule in `docs/spec/forms.md`) is a liquidation that names no leg and cuts
 one, stated by the other side's key. It is right where the side is below its line, u is the least that leaves it at its
 floor after the fee, and `outs` is the position after and one entry to the stater.

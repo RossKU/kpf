@@ -49,3 +49,18 @@ Anyone, and nobody signs, one grid step after the statement could first be appli
 
 **Reads and writes.** It reads a statement of kind 2 or 3 (`KpfBiStateBehind`), whose first output is flag 3, and of a
 part of a side behind a payment after it where it has one, and a reserve of a bilateral registry.
+
+## KpfBiApplyWithdrawLegsBehind: a leg out (docs/DESIGN-LEG-OUT.md, 4.2)
+
+`KpfBiApplyWithdrawLegsBehind`, this script of a position of two to four legs (each in its own row of the reserve:
+`docs/spec/forms.md`, "A mark of several legs behind a reserve"), applies a leg out as a part whose piece is all of leg
+k's units. At the entry's start, where the stack is shallow, it reads the leg k and its cut: of a leg out `said`'s
+16..24 and a cut marked -1; else 100..108 and 108..116, nothing or more. In the loop leg k's piece is
+`cut + (size + 1) x (1 / (cut + 2))`: the cut of a part (1 to the size less one), the whole size of a leg out. The
+piece leaves the reserve as a payer takes a leg out at the new entry (the row's units and gross, its entries, the
+ledger's gross, the basis, its floor and, where this reserve pays its fee, the fee's bound), so all of the leg's entries
+and floor leave its row, and the second chain passes the leg by (`u / size` picks the chain before or the chain with the
+leg). A row the leg out leaves with no unit is written as the empty row (`78 / (gross - u + 1)` picks the empty head),
+as a payer leaves it, so that the reserve may take another market there. The position after is the one `outs` names,
+of one leg less: no apply counts legs. 14,048 bytes compiled (13,694 before); the deepest stack by the compiler's count
+195 (193 before) of 244.

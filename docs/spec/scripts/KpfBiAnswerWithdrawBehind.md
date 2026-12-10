@@ -23,6 +23,11 @@ chain. The stater's floor is of the notional that stays, the counter margins are
 nothing out whatever the gain. Where the side said is behind, the side in the position has its margin scaled the same,
 and the rest is paid to its key where it is a payment.
 
+**A leg out** (`docs/DESIGN-LEG-OUT.md`) is a mark that names leg k at 16..24 (`ko`, 1 to the rows, of two rows or more) and
+takes it out whole: answered as a part whose piece is all of the leg's units (the size of B's units said), the count of
+the position after one less, and its fixed part's mark of several legs (`i9(34)`) only where two legs or more are left.
+4,512 bytes compiled (4,322 before); the deepest stack by the compiler's count 121 (120 before) of 244.
+
 **A step** (`docs/DESIGN-LAYOUT-W3.md`, 2) is a liquidation (kind 3) that names no leg and cuts it, of the side in the
 position by the key of the side behind, one side behind (cells a and b). It is right where that side is below its line
 on the whole, u is the least that leaves it at its floor on what stays after the fee (u - 1 not), the fee (its amount)

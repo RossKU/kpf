@@ -116,6 +116,20 @@ fee and the stater's margin on the cut `f` one entry to the stater, or none wher
 the fee's negative: the fee goes into the stater's margin); and the stater's time in the position after t0, the max
 delay, a dispute period and one, made odd.
 
+## A leg out (docs/DESIGN-LEG-OUT.md)
+
+A withdrawal whose `said` names leg k at 16..24 (`lo`, read as nothing of another kind) takes it out whole: the count's
+legs are two or more (`require(count % 1000 > (lo + 5) / 6)`), the units at 108..116 are B's in the leg (below nothing
+where A is long) and `u` their size, not nothing; `k` is `100..108 x (1 - o) + lo`, `o` 1 where `lo` names a leg. Its
+outputs are a part's of the whole leg (the piece w its notional at row k's price, both asks and the other side's margin
+scaled to `(N - w) / N` rounded up, `f` to the other side), with no piece least, and the count of the position after one
+less: `aft[138..157] + (count - o) + aft[165..183]`. Through the side's ticket: a kind 2 that names a leg is the
+ticket's k, its amount the fee, and fires where a level keeps nothing (`kp` nothing) or the note's time has come; a part
+keeps `kp` above nothing; a close (kind 4) through a ticket is taken only where the count's legs are 1. The time fires
+where `kp` is nothing, of a close of one leg or of a leg out.
+
+**Sizes.** 4,049 bytes compiled (3,858 before). The deepest stack by the compiler's count: 138 (131 before) of 244.
+
 ## What the script is, and its entries
 
 The script's header says this in short and points here.
@@ -125,7 +139,8 @@ close (kind 4). The stater says what the position becomes and why. Of a withdraw
 computes from its last row, so that a withdrawal nobody disputes writes no other state. A withdrawal may cut one leg k by
 u of its units: a part (`docs/DESIGN-LAYOUT-W3.md`, 3.1), the cut written in row k's second chain, the counter margins
 scaled by the notional that stays. A liquidation that names no leg and cuts one is a step (`docs/DESIGN-LAYOUT-W3.md`,
-2): its outputs are held as a part's, the fee its amount. Nothing else stated is computed here. A key's own time is
+2): its outputs are held as a part's, the fee its amount. A withdrawal that names leg k of a position of two legs or more
+is a leg out (`docs/DESIGN-LEG-OUT.md`): a part whose piece is the whole leg, the count one less. Nothing else stated is computed here. A key's own time is
 written into the position the statement binds, so it stays whatever becomes of the statement. A point of it is disputed
 (`KpfStmtDisputePoint`) and answered, it is applied (`KpfStmtApply`), or it is voided as late (`KpfStmtVoid`). A close or
 a part of a side may be stated by anyone who spends that side's exit note, where its trigger holds
@@ -137,9 +152,10 @@ For kinds 2 and 4 it is the key of the side said, and for kind 3 the other side'
 `said` and `outs` are shown, and the statement keeps their hashes. Where the second and third places of `who` name an
 input that is not the position, it is the side's exit note (an offer note of tag 31 to `EXIT_MARK` and a time), shown by
 `xn`: its low and high levels, its time, its expiry, its gift (the fee), its leg k and the units each level keeps of leg
-k (8 bytes each), then the chain before leg k and leg k. With it the statement is a close (kind 4) of that side, or a
-part (kind 2) of leg k, stated by any key, at row k's price past a level by half the tolerance (a close where the level
-keeps nothing, a part where it keeps units), or a close at or after the time. A close's fee is the last entry of `outs`,
+k (8 bytes each), then the chain before leg k and leg k. With it the statement is a part (kind 2) of leg k where the
+fired level keeps units, or, where it keeps nothing or at or after the time, leg k's leg out (kind 2 naming it) of a
+position of several legs and the close (kind 4) of a position of one, stated by any key at row k's price past a level by
+half the tolerance. A close's fee is the last entry of `outs`,
 to the stater, paid out of the side's own due when the close is applied (`KpfBiAnswerClose`). A part's fee is its
 amount. The note is written again under the id, as it was. The side's own key writes the side's time, the other side's
 key its own, and a stranger none.
@@ -148,4 +164,5 @@ key its own, and a stranger none.
 
 **Reads and writes.** It reads a bilateral position, its moving part of 183 bytes; `form` is its terms and the root of
 its legs, 122 bytes (layouts: `docs/spec/forms.md`). It writes the hash of the change, as `changeHash` builds it.
-Design: `docs/DESIGN-BILATERAL-STEP2.md`, 2 and 10; `docs/DESIGN-LAYOUT-W3.md`, 2, 3.1 and 4.
+Design: `docs/DESIGN-BILATERAL-STEP2.md`, 2 and 10; `docs/DESIGN-LAYOUT-W3.md`, 2, 3.1 and 4; `docs/DESIGN-LEG-OUT.md`,
+2 to 4.

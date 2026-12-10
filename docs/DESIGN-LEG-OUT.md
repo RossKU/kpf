@@ -1,8 +1,9 @@
 # Design: a leg out (10 December 2026)
 
-Status: **a design on paper**, at branch `par/legout` from `4948d55`. No `.sil` script, Rust source, artifact or pin of
-the repository changed; nothing was compiled or run on a node. The numbers marked (c) were computed with `node` (BigInt,
-in sompi) outside the repository. `docs/PRINCIPLES.md` holds over this page.
+Status: **built** (build OUT; "As built" at the end). Written as a design on paper, at branch `par/legout` from
+`4948d55`; the founder took every recommendation of section 13. Where the build found the paper wrong, the text is
+corrected in place and marked "(corrected in the build)", and "As built" says why. The numbers marked (c) were
+computed with `node` (BigInt, in sompi) outside the repository. `docs/PRINCIPLES.md` holds over this page.
 
 It answers the limit left by `docs/DESIGN-LAYOUT-W3.md`, "As built, a ticket a market" (its decision 2) and
 `docs/audit/REVIEW-IR22-cross-feature.md`, "Decisions taken beyond the founder's", 1: a part cannot take a leg to
@@ -147,7 +148,9 @@ high fired: hi > 0 and a >= hi (10,000 + g/2) and keepHi == kp
 
 **A position takes no leg out** where it has one leg (the close is the leg's end), and behind a reserve where no part
 of several legs is built: both sides behind (cell c, LAYOUT-W3 3.3), or five or six legs (`KpfBiStateLegsBehind` takes
-a mark of four at the most). There the ticket closes the whole, as now. Elsewhere a level that keeps nothing, and the
+a mark of four at the most). (Corrected in the build: two to four legs behind a reserve two of which share a market, of
+opposite directions, take the leg out at the state script and no apply, which holds one leg a row; their ticket waits
+for the net of the two legs, the side's own loop closing the whole by its own key. "As built", correction 2.) There the ticket closes the whole, as now. Elsewhere a level that keeps nothing, and the
 time, take the ticket's leg out, and a close through the ticket is refused. One statement fits each fired trigger; the
 Executor chooses nothing.
 
@@ -266,8 +269,9 @@ Each change is new code in a built script; nothing is copied. Plan on the four-t
   for 4,987 bytes, m). An end is carried only by a dispute's answer, the apply by each mark of several legs (about
   0.0004 KAS more).
 - **The pins.** The 183 and 249 manifests, the live library's hashes, its genesis and its registry move; each taken from
-  a fresh compile (`kpf-artifacts write`, then `check`). No name is added: the genesis keeps 66 outputs. Its storage
-  mass and the least copy (6 KAS now, 5.87) are measured at the build.
+  a fresh compile (`kpf-artifacts write`, then `check`). No name is added: the genesis keeps 72 outputs, its size and
+  storage mass, and the least copy, 7 KAS (6.40). (Corrected in the build: the paper said 66 outputs and 6 KAS, the
+  numbers before the sort's out and token collateral.)
 
 ### 4.5 The model, the Indexer, the loop and the tool
 
@@ -395,7 +399,9 @@ the position keeps each side's least as before.
   market's legs: the loop's guard holds back only its own merges. With the leg out, no merge by anyone changes what a
   ticket does, on the 183 form and behind a reserve in cells a and b up to four legs. Left: both sides behind (a merge
   there is both sides' own act, gap B) and five or six legs behind a reserve (a merge to them needs two legs of one
-  market in opposite directions, which a net sets off).
+  market in opposite directions, which a net sets off). (Corrected in the build: also two to four legs behind a reserve
+  two of which share a market, of opposite directions, which a merge by nobody may make: there a stranger's execution
+  waits for the net, and the side's own loop closes the whole by its own key; the two legs are each other's hedge.)
 
 ## 8. Economics
 
@@ -501,7 +507,8 @@ guard's lift, the pins from one fresh compile, the CLI tests. Then run W3.
 **Not known.**
 
 - The stacks and bytes are estimates (4.4); the apply's is measured first, by the padding method (LAYOUT-W3 8).
-- The least copy of the new genesis is measured at the build (6 KAS now).
+- The least copy of the new genesis is measured at the build (7 KAS: corrected in the build, 6 was of before the sort's
+  out and token collateral; it does not move).
 - Whether the founder wants the whole close kept as a ticket's mode (question 2).
 
 ## 13. Questions for the founder (each with a recommendation)
@@ -535,3 +542,220 @@ guard's lift, the pins from one fresh compile, the CLI tests. Then run W3.
    the whole without them as now. A ticket's leg out is stated by the loop's own key of no side, as its parts are.
 10. **Positions of a library written before.** Recommended: they keep their scripts, so the loop keeps the second
     guard for them and lifts it for positions of the new library alone; nothing on a live position changes meaning.
+
+## As built (11 December 2026)
+
+Built on branch `par/legout` from `b83b5a5` (the review line `750d682` and this paper). The founder took every
+recommendation of section 13: build it before run W3 (1); a level that keeps nothing, and the ticket's time, take the
+ticket's leg out of a position of several legs (2, 3); both sides behind, and five or six legs, close the whole as before
+(4); a leg out is WRONG while the other side is below its line (5); no piece least (6); one leg a statement (7); no step
+of a whole leg (8); `position close --leg K | --market MARKET [--take KAS]` (9); a library written before keeps the
+loop's second merge guard (10).
+
+### What was built
+
+- **The scripts.** Five change; no row answer, no layout, no name.
+  - `KpfBiState`: `lo`, said's 16..24 of a withdrawal (`16..24 x ((4 - kind) / 2)`, nothing of another kind), not below
+    nothing, the count's legs above `(lo + 5) / 6` (two or more where it names a leg). The units are B's in the leg; `u`
+    is their size, not nothing where `lo` names a leg; `k = 100..108 x (1 - o) + lo`; no piece least where `lo` names a
+    leg; the position after with the count less `(lo + 5) / 6`. Through a ticket: a kind 2 that names a leg is the
+    ticket's k, its amount the fee, `kp` nothing; a close (kind 4) only where the count's legs are 1; the time fires
+    where `kp` is nothing.
+  - `KpfBiAnswerWithdraw`: a named leg WRONG of a trace of one row or with no units; `u` the size of the units, `k` from
+    16..24; the tail of `outs` with the count less one.
+  - `KpfBiStateLegsBehind`: as `KpfBiState` on its mark path (the count's legs two to four by the fixed part's mark and
+    `n <= 4`); the position after's fixed part with `i9(34)` only where two legs or more are left
+    (`i9(34).slice(0, 9 x ((na + 4) / 6))`); a close through a ticket only where the count's legs are above four or both
+    sides are behind.
+  - `KpfBiAnswerWithdrawBehind`: `ko`, 16..24, WRONG below nothing, above the rows or of one row; the tag and the count
+    of the position after from `n - 1`.
+  - `KpfBiApplyWithdrawLegsBehind`: the leg k and its cut read at the entry's start (a leg out's cut marked -1); the
+    piece `cut + (size + 1) x (1 / (cut + 2))`; the second chain picked by slicing (`u / size`); a row left with no unit
+    written as the empty row.
+- **The model** (`kpf-protocol`). `PosWithdraw::{leg_out, out_units, piece, piece_worth, of_leg_out}`;
+  `Bilateral::{take_out, out_by, took_out_at, out_pays, take_max_out_at, leg_out_refusal}`, and the leg out in
+  `take_outs_of`, `change_refusal_with`, `take_end_right` and `after_of`; `ExitNote::{fires, out_fires}` (the time fires
+  where `kp` is nothing); `Either::{legs_taken_out, legs_out_by, legs_mark_max_out, legs_out_refusal, legs_out_built}`,
+  and the leg out in `legs_mark_next_scripted`, `legs_mark_outs`, `legs_mark_refusal`, `legs_mark_end_right` and the
+  ticket's path of `state_refusal_with`; `either_legs::mark_test_legs_piece`. The builders `bilateral_leg_out`,
+  `bilateral_ticket_out`, `either_build::leg_out_behind`, `ticket_out_legs_behind`.
+- **The tool, the loop and the Indexer** (`kpf-cli`).
+  - `position close --leg K | --market MARKET [--take KAS]` states the side's own leg out on both forms (183:
+    `bilateral_cmds::state_cmd`; behind a reserve: `either_cmds::legs_out_cmd`), by default all above the floor on what
+    stays (nothing below 0.1 KAS; a side behind nothing), told before it is signed (the leg, the margins scaled, `f`, the
+    lines, the tickets it ends); refused of one leg, above the most, and where either side is below its line, said why.
+    `statement apply` says which leg left.
+  - `position exit --execute` states the ticket's leg out where a level that keeps nothing or the time fires on a position
+    that takes one (`exit_cmds::Pos::takes_out`: several legs on the 183 form; behind a reserve two to four legs, one
+    side behind, one leg a row); the ticket's words say "takes leg K's market's leg out whole".
+  - The loop's job `exits`: another key's ticket executed so, the position not counted closed; the participant's own
+    crossing states its own leg out (`--leg K --take 0`), and its own close of the whole where no leg out is taken.
+  - The merge job's second guard (`bwatch::merge_wholes`) is not asked of a position whose library holds the leg out
+    (`bwatch::lib_takes_out`: a copy of this tool's `KpfBiState` under it, in `--scripts DIR` or at the node); it stays
+    for a library written before. The first guard stays.
+  - The Indexer (`made_of`, `registry sync`) reads a leg out through the model on the 183 form, and behind a reserve its
+    apply through `mark_test_legs_piece`, writing the position of one leg less (of one leg, its fixed part of one leg).
+
+### Corrections to the paper, and departures, with reasons
+
+1. **The genesis and the least copy.** The paper said "the genesis keeps 66 outputs" and "the least copy (6 KAS now,
+   5.87)": those were the numbers before the sort's out and token collateral. The live library's genesis writes 72
+   outputs (6,443 bytes, 258,159 grams at 11 KAS a copy) and its least copy is 7 KAS (6.40); no name is added, so none of
+   them moves. Corrected in 4.4 and 12.
+2. **Two legs of one market behind a reserve.** The paper counted the positions that take no leg out behind a reserve
+   as both sides behind and five or six legs. A position of two to four legs, one side behind, two of whose legs share
+   a market (of opposite directions: gap C allows them, and a merge by nobody's signature may make one) is a third:
+   `KpfBiStateLegsBehind` takes its leg out (it sees no market) and refuses a close through its ticket, but the apply
+   holds one leg a row and takes none, so the leg out would be given back. Built: the model refuses such a leg out
+   (`legs_out_refusal`, the net first), the participant's own loop closes the whole by its own key at its stop (not
+   through the ticket: allowed), and a stranger's execution waits for the net of the two legs (`leg net`). The two legs
+   are each other's hedge, so the exposure the stop guards is their difference. Corrected in 2.3 and 7. (Decision 1
+   below.)
+3. **A row emptied by a leg out.** The paper said everything a leg out asks of the reserve is the part's code with u =
+   n_k. A part never empties a row; a leg out may take a row's last leg, and a payer writes such a row as the empty row
+   (its market, scale and limit nothing), so that another market may be taken there. The apply writes it so
+   (`78 / (gross - u + 1)` picks the empty head), and the model too.
+4. **The apply reads the leg and its cut first.** The paper's branchless `k = 100..108 x (1 - o) + 16..24`, read where
+   the old `kc` was, raised the apply's deepest stack from 193 to 200 (measured: the transient of the reads, with about
+   35 items below them); and an `if` around the second chain cost 480 bytes over the four legs unrolled. Built: `kc` and
+   `cut` read at the entry's start, where the stack is shallow (a leg out's cut marked -1, made the leg's size in the
+   loop by `cut + (size + 1) x (1 / (cut + 2))`), and the chain picked by slicing the new hash and the old by
+   `u / size`. With the emptied row, 195 deep, 14,048 bytes (+354).
+5. **The bytes.** +1,015 in all, between the paper's "mine" (+520) and four times (+2,080); the state scripts +191 and
+   +190, the ends +90 and +190, the apply +354. The stacks: 138, 125, 129, 121, 195 against the paper's about 135, 128,
+   130, 123, 195.
+6. **The model's payment on a piece of all the notional** (found in the build, not in the paper). `part_paid_within`
+   paid nothing where the piece was the whole notional, the scripts the whole margin (a leg out whose other legs are
+   worth nothing at their prices, or a part whose piece rounds to the notional). The model now pays as the scripts do.
+7. **The ticket's time** (`ExitNote::fires`) fires where `kp` is nothing, of any kind, as the scripts' `kp == 0 && ...`
+   now read it: of a close of one leg and of a leg out.
+8. **The loop's own leg out takes nothing out** (`--take 0`), so that the side's margin stays behind the legs that stay,
+   as a ticket's leg out leaves it (less the fee). The paper said the loop states the leg out; it did not say the amount.
+   (Decision 2 below.)
+
+### Security and economics, as built
+
+- **No new trust, no new field.** A leg out is judged at every row by its own market's note and at point 0 by both
+  lines, as a part is; the row answers are unchanged.
+- **What is closed** (section 7): on the 183 form and behind a reserve in cells a and b up to four legs of as many
+  markets, no merge by anyone changes what a ticket does; the loop merges across markets with any stops for a library
+  that holds the leg out. Left: both sides behind, five or six legs, and two to four legs of which two share a market
+  (correction 2), where a ticket closes the whole by its side's own key, or (both behind, five or six legs) through it.
+- **Costs** (m): a leg out on the 183 form is a part's statement and apply, `KpfBiState` 191 bytes longer (every
+  statement on the form carries it: 0.000382 KAS more at the relay floor, as `bilateral_step2`'s rounds pin it); behind a
+  reserve `KpfBiStateLegsBehind` 190 bytes longer, and the apply of a leg out of four legs, two with a fee, through the
+  side behind's ticket, 17,601 bytes (compute mass 22,091, transient 70,404, storage 5,539). The heaviest transaction of
+  the project is still LEGS's apply of four legs with a part paying the side in the position, 17,603 bytes and a
+  transient mass of 70,412 (17,249 and 68,996 before: the apply 354 bytes longer); every transaction is under 100,000 in
+  every mass.
+
+### Decisions for the founder (each with a recommendation, taken)
+
+1. **Two legs of one market behind a reserve take no leg out** (correction 2). Recommended: accept. They are each
+   other's hedge, the side's own loop closes the whole at its stop, and `leg net` restores the leg out; letting
+   `KpfBiStateLegsBehind` take a ticket's close there would need every leg's market shown to it.
+2. **The loop's own leg out takes nothing out** (correction 8). Recommended: as built: a stop moves no margin; the side
+   withdraws by its own act.
+3. **A row a leg out empties is the empty row** (correction 3). Recommended: as built, as a payer writes it.
+4. **A library written before is told by its copies** (`bwatch::lib_takes_out`): one with no copy of this tool's
+   `KpfBiState` found keeps the second guard, and so does one the loop cannot read (no `--scripts DIR`, no node).
+   Recommended: as built: the guard is the safe side.
+
+### Bytes and stacks, measured
+
+The deepest is the compiler's (section 4.4's padding: 245 less the first padding refused), the same as the engine's runs
+of `legout_w3`'s paths.
+
+| Script | Bytes before | Bytes now | Paper (e: mine; four times) | Deepest before | Deepest now | Paper (e) |
+|---|---|---|---|---|---|---|
+| `KpfBiState` | 3,858 | 4,049 | 3,990; 4,380 | 131 | 138 | about 135 |
+| `KpfBiAnswerWithdraw` | 3,858 | 3,948 | 3,930; 4,160 | 125 | 125 | about 128 |
+| `KpfBiStateLegsBehind` | 4,577 | 4,767 | 4,750; 5,280 | 126 | 129 | about 130 |
+| `KpfBiAnswerWithdrawBehind` | 4,322 | 4,512 | 4,420; 4,700 | 120 | 121 | about 123 |
+| `KpfBiApplyWithdrawLegsBehind` | 13,694 | 14,048 | 13,740; 13,870 | 193 | 195 | about 195 |
+| **Total** | | **+1,015** | +520; +2,080 | | | |
+
+- The deepest of all is still the fee merge's 202, 28 below the budget of 230 and 42 below the engine's 244.
+- The row answers (`KpfStmtAnswerRow` 2,871, `KpfBiAnswerRowHoldingFee` 3,337) and every other script are unchanged.
+
+### Pins, old to new
+
+Every pin was taken from a fresh compile (`kpf-artifacts write`, then `kpf-artifacts check`: "pinned artifacts match a
+fresh compile"), none by hand.
+
+| What | Before (`b83b5a5`) | Now | Where |
+|---|---|---|---|
+| The 183 manifest | `ad1ef3af` | `a7efdfbd` | `either_engine` |
+| The 249 manifest | `eff5efab` | `5e0b26d9` | `either_engine` |
+| The default manifest | `aaa9af8a` | unchanged | `either_engine` |
+| The live library, first 28 (`KpfBiState` and `KpfBiAnswerWithdraw` among them) | `5a99f5bd` | `fffa996d` | `either_engine` |
+| The live library, all 62 | `3d429579` | `6a8516bb` | `either_engine` |
+| Its genesis at 11 KAS a copy (72 outputs, 6,443 bytes, 258,159 grams: no name more) | `822fd84b` | `a7399b26` | `either_engine` |
+| Its registry of four anchors | `76b8b19e` | `d511422a` | `either_engine` |
+| The least copy, and the genesis at it | 7 KAS (6.40), 405,695 grams | unchanged | `either_engine` |
+| A library written before: first 93 and all 119 | `0030c944`, `c4c21f20` | `bc15b266`, `506fd544` | `either_engine` |
+| Its genesis and registry (11,402 bytes, 465,419 grams throughout) | `3f0c4a66`, `3c9d3383` | `105db318`, `3b433cca` | `either_engine` |
+
+The scripts' sizes and stacks are pinned where they were (each said in its test): `KpfBiState` and `KpfBiAnswerWithdraw`
+in `auditIR16_part`, `auditL_layout`, `auditP1_part`, `auditSTEP_step`, `bilateral_fee`, `bilateral_legs` and
+`bilateral_step2`; `KpfBiAnswerWithdrawBehind` in `auditIR19_part_behind`, `auditM1_mark`, `auditM2_fee_mark`,
+`auditM3_both_behind`, `auditP2_part_behind` and `auditSTEP_step`; the three of the 249 form in `either_engine`,
+`legs_w3` and `steplegs_w3`; all five in `legout_w3`. `bilateral_step2`'s rounds at the relay floor carry the
+statement's 191 bytes more: 38,200 sompi more each.
+
+### Tests
+
+- `crates/kpf-protocol/tests/legout_w3.rs`, 11 tests:
+  - `legs_out_of_two_to_six_legs`: the 183 form, 2 to 6 legs of three markets, a fee leg among them; leg 1, the middle
+    and the last taken out by each side's own key, nothing out and the most; stated, row k (`KpfStmtAnswerRow`,
+    `KpfBiAnswerRowHoldingFee`) and the end RIGHT, applied by `KpfStmtApply`: the position after as computed apart
+    (n - 1 legs, the count less one with its mark and flag, the asks and the other side's margin scaled), `f` and the
+    amount paid.
+  - `the_book_p12`: E1 to the sompi through A's ticket of M2 by a stranger (A 16.3, B 12.19847329, the asks 2.07633588,
+    `f` 11.30152671 to B, the pot 28.49847329; A's floor on what stays 5.61, B's line 8.8425); the close through the
+    ticket refused by the model and `KpfBiState`; a leg out of another k, and a level that keeps units with a leg named,
+    refused; the time takes the leg out and closes no position of two legs; after the apply the ticket of M1 fires on
+    the leg that stays and closes it, the one of M2 fires on nothing; the side's own leg out ends its tickets, the
+    counterparty's does not; on one leg the close as built, no leg out.
+  - `e2_the_other_side_below_its_line`: E2: WRONG at 19.40 (B 8 against its line 9.54), said why by the model; RIGHT at
+    19.10 (B 9.5 against 9.4725).
+  - `wrong_or_refused_183`: a leg out of one leg refused and its end WRONG; a liquidation that names a leg of several
+    WRONG; the head or the units lied, row k WRONG; the count not lowered, lowered by two, `f` a sompi off, the floor
+    passed, the stater below its line: point 0 WRONG; a key of no side without its ticket refused.
+  - `a_merge_by_nobody_then_a_stop_of_one_market`: two marked positions of two markets merged by nobody's signature; A's
+    stop of market 1, through a stranger, takes market 1's leg out alone.
+  - `legs_out_behind_applied`: 2, 3 and 4 legs, cells a and b, a fee leg among them; leg 1 and the last out by the side
+    in the position (the most), the side behind (nothing), and each side's ticket by a stranger; the end RIGHT (WRONG
+    refused), applied: R as computed apart (`expected`, the leg whole out by `leave_fee`), `held - owed >= F`; of two
+    legs the position of one leg with the fixed part of one leg, and a mark of it through `KpfBiStateBehind`.
+  - `p12_behind_a_reserve`: P12-249 to the sompi: A 16.3, R's held 3.5 more, its M2 row left empty, `F` 4.9 less, its
+    free coins 8.4 more, no `f`.
+  - `legs_out_behind_given_back`: R called gives it back; `back` a grid step after, not before.
+  - `no_leg_out_where_none_is_built`: both sides behind (the ticket's close taken, its end RIGHT, a leg out refused); five
+    legs (the close taken, a leg out refused); two legs with one side behind (the ticket's close refused by the model and
+    `KpfBiStateLegsBehind`).
+  - `random_books_of_legs_out`: 2,000 random books behind a reserve, every leg out the apply takes keeping
+    `held - owed >= F`, R as computed apart.
+  - `sizes_stacks_and_masses`: the five scripts' bytes, the stacks within the compiler's deepest, the heaviest leg out's
+    masses under 100,000.
+- Turned for the leg out, each said in its test: `auditL_layout` (a ticket on leg 2 of two markets, and one that follows
+  its leg to another place, take their leg out where they closed the whole), `birth_w3` (a stop of a merged position of
+  two markets takes its own leg out), `auditIR14_exit` and `auditX1_exit` (two legs of one market behind a reserve: the
+  ticket's close refused, B's own close stands), `bilateral_legs` (a take that names a leg of two is its leg out, taken).
+- `crates/kpf-cli/tests/legout_cli.rs`, 7 tests: the loop of this tool's library merges across markets with a stop that
+  keeps nothing, and at that stop states its market's leg out through the ticket by its own key of no side (or A's own
+  leg out, nothing taken out), the other market's ticket standing; a stranger's merge by nobody and a stop of one market;
+  `position close --market` and `--leg` (the most by default, `--take`, refusals); E2 refused and said; a leg out behind a
+  reserve through a ticket and by each side, the position of one leg going on under `KpfBiStateBehind`; two legs of one
+  market behind a reserve take no leg out; the Indexer's reader of a leg out on both forms.
+- Turned at the command line: `auditIR22_cli`'s guard test (the merge made for this tool's library; the guard's every
+  assertion kept against a folder of copies of other bytes, which stands for a library written before) and its
+  part-on-one-market test's words; `merge_default_cli`'s merge across markets with levels that keep nothing;
+  `legs_behind_cli`'s cut of all of a leg's units, refused as the leg out it is.
+
+Run each alone as `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test legout_w3` and
+`CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test legout_cli`.
+
+Totals, on this branch's last code: `kpf-protocol` 919 tests in 100 targets (its unit tests and doc tests among
+them), all passing, `legout_w3` the longest at about 26 minutes; `kpf-cli` 318 in 56, all passing;
+`kpf-artifacts check`: "pinned artifacts match a fresh compile".

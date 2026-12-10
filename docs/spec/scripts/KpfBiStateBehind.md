@@ -121,6 +121,10 @@ a bond: a mark (kind 2), a liquidation (kind 3) or a close (kind 4). It is `KpfB
 fixed part closes its terms, the root of its legs and a mark. An end writes one ledger note, its first output, to the
 reserve of a side behind, rebuilt here from the position. A mark is of one side behind and the other in the position.
 Its first output is the position as it goes on, flag 3, which `KpfBiApplyWithdrawLegsBehind` applies. A part cuts leg k.
+A leg out (`docs/DESIGN-LEG-OUT.md`) names leg k at 16..24 and takes it out whole: a part of the whole leg, no piece
+least, the count one less, and of one leg left the position after's fixed part without `i9(34)` (it goes on under
+`KpfBiStateBehind`). Through a side's ticket a level that keeps nothing, and the time, take the ticket's leg out; a
+close through a ticket is taken only where no leg out is built: the count's legs above four, or both sides behind.
 A liquidation that names no leg and cuts leg k is a step (`docs/DESIGN-LAYOUT-W3.md`, 2 and "STEP-LEGS"), written as a
 part of the side in the position, with any fee, no piece least and the stater's time t0, the max delay, a dispute period
 and one, made odd (t0 + 701 at the testnet's max delay of 100 and period of 600). `KpfBiAnswerCloseLegsBehind` answers
@@ -144,4 +148,5 @@ position where it won, nothing otherwise.
 **Reads and writes.** It reads a position of 249 bytes of several legs. `form` is its terms and the root of its legs,
 122 bytes (layouts: `docs/spec/forms.md`). It writes the hash of the change, as `changeHash` builds it. Design:
 `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.5, 3.6, 9 and "Several legs"; of a mark, `docs/DESIGN-LAYOUT-W3.md`, 3.3 and "As
-built, build LEGS".
+built, build LEGS"; of a leg out, `docs/DESIGN-LEG-OUT.md`, 2 to 4. Sizes: 4,767 bytes (4,577 before the leg out), the
+deepest stack by the compiler's count 129 (126 before) of 244.
