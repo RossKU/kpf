@@ -10,6 +10,7 @@
 //!   that names neither job turns them off.
 //! - A position whose side a note of the keys offers is left as it is; a merge that would lift a bond above a said
 //!   `--bond-max` is not made.
+//! - Since review IR22-2 the merge goes beside the round's other sends, on a coin of its own or chained.
 
 #![allow(dead_code)]
 
@@ -25,7 +26,7 @@ use kpf_cli::files::ObjFile;
 use kpf_cli::node::{load_reset, set_test_wire, Wire};
 use kpf_protocol::bilateral::{Bilateral, BilateralObj};
 use kpf_protocol::error::from_hex;
-use kpf_protocol::network::{p2pk_address, p2sh_address, spk_address, Network};
+use kpf_protocol::network::{p2pk_address, p2sh_address, Network};
 use serde_json::{json, Value};
 
 const KAS: u64 = 100_000_000;
@@ -263,8 +264,8 @@ fn the_loop_merges_one_market_alone() {
     assert!(out.contains("(one counterparty, signed by nobody)"), "{out}");
 }
 
-/// Review IR22-2, as far as this job goes: it funds itself from the one coin of the funder's that landed late enough and is
-/// the smallest (not from the four largest, which the loop's own sends take), and waits, saying so once, where none
+/// Review IR22-2: it funds itself from the one coin of the round's that landed late enough and is the smallest (the round's
+/// record gives it to the command it runs), and waits, saying so once, where none
 /// landed at or after the time its transaction shows: a position that carries a position cooldown asks a coin that
 /// landed two max delays after it did.
 #[test]
@@ -301,17 +302,18 @@ fn the_merge_funds_itself_from_one_late_coin() {
     assert!(out.contains("(one counterparty, signed by nobody)"), "{out}");
     let ins = out.lines().filter(|l| l.starts_with("  in  ")).count();
     assert_eq!(ins, 4, "the two positions, the copy of the script and one coin: {out}");
-    assert!(std::fs::read_to_string(format!("{w2}/merge-coin.json")).unwrap().contains("\"amount\": 500000000"), "the 5 KAS coin, the smallest that landed in time");
+    assert!(out.contains("merge: on the funder's coin") && out.contains("(5 KAS)"), "the 5 KAS coin, the smallest that landed in time: {out}");
 }
 
 /// The merge is the round's last duty and housekeeping, run against a node of a script (`node::set_test_wire`: no socket,
 /// no node), the participant K in the middle of two positions (P against X, Q against Y; the job `sort`) and holding two
-/// of one market against Z that merge. (1) The round where the sort sends its out: the merge yields, nothing else is sent.
-/// (2) The round after, the out kept until it lands: nothing is sent. (3) The out landed, the sort with nothing to do: the
-/// merge is sent, spending the two positions, the copy and one coin; the next round of the same loop, the positions
-/// still listed, sends no second (the job waits to see it land).
+/// of one market against Z that merge. Since review IR22-2 the merge no longer waits for a quiet round: every send of
+/// the round goes on a coin of its own or chained on the change of the one before. (1) The round where the sort sends
+/// its out: the merge goes beside it, on the out's change (one coin of K's), spending none of what the out spends. (2)
+/// The next round, a loop started again within the out's time: nothing is sent, the out kept and the merge's own last
+/// merge, kept in the loop's state, not seen landed (`MERGE_WAIT`).
 #[test]
-fn the_merge_yields_to_every_other_send() {
+fn the_merge_goes_beside_every_other_send_on_a_coin_of_its_own() {
     let mut s = Story::new("myield");
     let (k, x, y, z) = (s.a.clone(), s.b.clone(), s.h.key("y"), s.h.key("z"));
     let m2 = s.market2.clone();
@@ -356,50 +358,26 @@ fn the_merge_yields_to_every_other_send() {
     let args = |rounds: &str| -> Vec<String> { ["executor", "run", "--dir", &w, "--keys", &k, "--key", &k, "--scripts", &s.lib.dir, "--rounds", rounds, "--loop", "1", "--node", "ws://fake:1", "--submit", "--funder", &k, "--out-dir", &od, "--feed-log", &feed_arg, "--jobs", "keep,sort,merge,net"].iter().map(|v| v.to_string()).collect() };
     let spends = |t: &Transaction, op: &TransactionOutpoint| t.inputs.iter().any(|i| i.previous_outpoint == *op);
     let state_outs = || read(&format!("{w}/watch-state.json"))["outs"].as_array().cloned().unwrap_or_default();
-    // (1) The round where the sort sends its out: the merge of the two positions of Z waits.
+    // (1) The round where the sort sends its out: the merge of the two positions of Z beside it, on the out's change.
     run_args(args("1"), st.clone()).unwrap();
     let sent = submitted(&st, "submitTransaction");
-    assert_eq!(sent.len(), 1, "the out alone: the merge yields to a send of its round");
-    assert!(spends(&sent[0], &pf.op) && spends(&sent[0], &qf.op) && !spends(&sent[0], &w1f.op) && !spends(&sent[0], &w2f.op), "the out of P and Q");
-    assert_eq!(state_outs().len(), 1, "kept until it lands");
-    let out1 = sent[0].clone();
-    // (2) The next round, within its time: the out is kept, and the merge sends nothing while it is.
+    assert_eq!(sent.len(), 2, "the out and the merge in one round");
+    let (out1, merge) = (&sent[0], &sent[1]);
+    assert!(spends(out1, &pf.op) && spends(out1, &qf.op) && spends(out1, &coin_op(1)), "the out of P and Q, on K's coin");
+    assert!(spends(merge, &w1f.op) && spends(merge, &w2f.op) && !spends(merge, &pf.op) && !spends(merge, &coin_op(1)), "the merge of the two positions of Z, not on the out's coin");
+    assert_eq!(merge.inputs.len(), 4, "the two positions, the copy of the script and one coin");
+    assert!(merge.inputs.iter().any(|i| i.previous_outpoint.transaction_id == out1.id()), "chained on the out's change");
+    assert!(!merge.inputs.iter().any(|i| out1.inputs.iter().any(|o| o.previous_outpoint == i.previous_outpoint)), "nothing the out spends");
+    assert_eq!(state_outs().len(), 1, "the out kept until it lands");
+    assert!(read(&format!("{w}/watch-state.json"))["merged"]["took"].as_array().is_some_and(|v| v.len() == 2), "the merge kept in the loop's state");
+    // (2) The loop started again, within the out's time: the out kept, the merge's own not seen landed: nothing is sent.
     {
         let mut b = st.borrow_mut();
         b.daa = 31_300 + late;
         b.sent.clear();
     }
     run_args(args("1"), st.clone()).unwrap();
-    assert!(submitted(&st, "submitTransaction").is_empty() && submitted(&st, "submitTransactionReplacement").is_empty(), "nothing is sent while an out is kept");
-    // (3) The out landed (R listed, P and Q and the coin not: their files gone from the folder as a chain read moves
-    // them); the sort has nothing left to do: the merge is sent, on one coin, and the loop's next round sends no second.
-    for f in [&p, &q] {
-        std::fs::remove_file(f).unwrap();
-    }
-    let mut third: BTreeMap<String, Vec<Value>> = BTreeMap::new();
-    for (a, es) in &table {
-        let left: Vec<Value> = es.iter().filter(|e| ![pf.op, qf.op].iter().any(|o| e["outpoint"]["transactionId"] == o.transaction_id.to_string() && e["outpoint"]["index"] == o.index)).cloned().collect();
-        if !left.is_empty() {
-            third.insert(a.clone(), left);
-        }
-    }
-    third.entry(me.clone()).or_default().push(coin(2, 31_400));
-    third.entry(me.clone()).or_default().push(coin(3, 31_410));
-    let r_at = spk_address(&out1.outputs[0].script_public_key, net).unwrap();
-    third.entry(r_at.clone()).or_default().push(json!({"address": r_at, "outpoint": {"transactionId": out1.id().to_string(), "index": 0}, "utxoEntry": {"amount": out1.outputs[0].value, "blockDaaScore": 31_330}}));
-    {
-        let mut b = st.borrow_mut();
-        b.daa = 31_360 + late;
-        b.sent.clear();
-        b.outputs = third;
-    }
-    run_args(args("2"), st.clone()).unwrap();
-    let sent = submitted(&st, "submitTransaction");
-    assert_eq!(sent.len(), 1, "one merge over two rounds: the second waits to see the first land");
-    let merge = &sent[0];
-    assert!(spends(merge, &w1f.op) && spends(merge, &w2f.op) && !spends(merge, &pf.op), "the merge of the two positions of Z");
-    assert_eq!(merge.inputs.len(), 4, "the two positions, the copy of the script and one coin, not the funder's four largest");
-    assert!(state_outs().is_empty(), "the out landed: nothing kept");
+    assert!(submitted(&st, "submitTransaction").is_empty() && submitted(&st, "submitTransactionReplacement").is_empty(), "nothing sent while the out is kept and the merge waits to see its own land");
 }
 
 // ------------------------------------------------------------------------------------------- the node of a script

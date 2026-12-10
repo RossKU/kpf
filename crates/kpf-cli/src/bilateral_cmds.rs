@@ -190,8 +190,9 @@ of both forms read the form from the file; these are the bilateral form's flags
                    --registry and --node, one of that registry found at the node, none a transaction waiting there
                    spends (as `order place --lib` finds one), where --anchor is not given or the node does not hold
                    it (spent since its file was written: said in one line)
-                   --execute --ticket FILE (--price KAS | --prices X,Y) --t0 DAA [--reserve R] [--script FILE]
-                   a ticket executed by the funder, any key: the side's close through the
+                   --execute --ticket FILE (--price KAS | --prices X,Y) --t0 DAA [--reserve R] [--script FILE] [--stater FILE]
+                   a ticket executed by the funder, any key (or by the key of --stater FILE, the funder paying: the
+                   bond and the fee come back to that key; review IR22-3): the side's close through the
                    ticket (KpfBiState, KpfBiStateBehind), at row K's price half the tolerance past a level or at or
                    after its time, or its part where the level keeps units (the ticket's fee the part's amount); its bond the side's rule's, back at the apply; the ticket's fee paid to the funder out
                    of the side's share when the close is applied, and on no other end; the ticket written again. A
@@ -222,7 +223,7 @@ of both forms read the form from the file; these are the bilateral form's flags
                    what stays; it ends the side's own exit ticket, the other side's standing
   position close   --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--force]   the side's key
                    closes the position alone at the price stated; each side is paid its due once it is applied
-  position liquidate --position FILE --side a|b (--t0 DAA --price KAS | --feed-log FILE) [--leg K | --whole] [--force]
+  position liquidate --position FILE --side a|b (--t0 DAA (--price KAS | --prices X,Y,...) | --feed-log FILE) [--leg K | --whole] [--force]
                    the OTHER side's key, the side below its maintenance margin less the tolerance: by default a STEP
                    (docs/DESIGN-LAYOUT-W3.md 2), the least cut of one leg that leaves the side at its floor on what
                    stays, the fee the liquidation rate of the cut (0.0196 KAS at the least, the whole's at the most)
@@ -235,7 +236,9 @@ of both forms read the form from the file; these are the bilateral form's flags
     members' price grid, a multiple of 100 DAA (a --t0 off it is refused; with --feed-log, the last reading on it no
     older than the max delay less 60 DAA, else the next). With a node, a feed whose newest reading is more than 80 DAA
     old is waited for, two of its intervals at the most, then refused (is it running?). A position of several
-    markets takes a --price a market and no --feed-log. Sent with --submit and a node, each is waited for until its
+    markets takes a --price a market and no --feed-log; --t0 DAA --prices X,Y,... states a price a leg instead (two legs
+    of one market may say two prices, each moved against its stater by its own leg's direction: review IR22-5), held
+    to nothing, so with --force. Sent with --submit and a node, each is waited for until its
     time and max delay, and killed where it has not landed by then (a coin of its funding spent back: `statement
     kill`); --no-wait waits for neither: an old reading is refused at once, and a statement sent is not waited for)
   statement dispute --statement FILE (--point N | --price KAS [--epoch-table FILE] | --price-note FILE) [--force]
@@ -277,22 +280,31 @@ of both forms read the form from the file; these are the bilateral form's flags
                    disputed, each on the change of the one before, an end or a row answered chained on its dispute; a
                    shield answered and the lie disputed; disputes of its keys' statements answered; statements that stood applied (the
                    counterparty's too), late ones voided, unanswered points lapsed, late disputes dismissed; then
-                   liquidate, and its own notes cancelled at expiry or placed again (--reoffer); the
+                   liquidate (a position of several markets too, at a price a market of one grid time, each row moved
+                   against you by its own leg's direction: review IR22-1, IR22-5), and its own notes cancelled at
+                   expiry or placed again (--reoffer); every job that runs as a command funded from one coin of the
+                   round, chained on the change of the send before, and recorded with the loop's own sends, so that
+                   no two sends of the loop collide (review IR22-2); the
                    exit's tickets (job exits, on by default, a delegate's loop's too: any
                    key's ticket whose trigger holds at the market's newest reading executed through it (the side's
                    close of `position exit` of a ticket), the funder the stater and paid the ticket's fee when the
-                   close is applied: another
+                   close is applied, or, where the funder is a side's key of the position, the loop's own key of no
+                   side (DIR/executor.key.json, drawn once), its bond and fee moved to the funder after the apply
+                   (review IR22-3): another
                    key's at the line, half the tolerance past its level, once the reading is past the level by that
                    less the spread a stater is held to and 5 basis points, within --exit-bonds KAS of bonds staked at
-                   once, its exits not yet applied counted (20 unless said); yours at your reading moved against you
-                   through the ticket where that passes
-                   it, else by your own close; in one transaction each (KpfOfferPlaceBilateral.replace, three in and
+                   once, its exits not yet applied counted (20 unless said; the room past the level less the width of
+                   the members' prices the loop holds of that time: review IR22-7); yours through the ticket the same
+                   way, by a key of no side (a part by your own key would write your side's time and hold your stop on
+                   what stays for 2,601 DAA: review IR22-3), else by your own close where the level crossed keeps
+                   nothing; an execution of your own ticket by another key disputed only where proved WRONG (review
+                   IR22-7); in one transaction each (KpfOfferPlaceBilateral.replace, three in and
                    three out): every dead ticket of yours spent at once, its coins moved into the ticket of a side of
                    yours with none at the levels DIR/exits.json keeps for its market and direction, or back to you;
                    a ticket a week from ninety idle days written again; the sides still with none given one by
                    placeMany, as many a transaction as a block's storage mass takes (nine at 1 KAS); a ticket that fits
                    the position a standing statement binds kept; a side's ticket renewed three times in a row at the
-                   most, then an alarm; an alarm while the library holds fewer than four copies of the exit's three;
+                   most, then an alarm; an alarm while the library holds fewer than four copies of the exit's three or of the three applies (review IR22-6);
                    one ticket a position: of the twins a sort's split leaves, the one a ticket does not cover given its
                    own, and a ticket executed on the next twin where the first is closing);
                    the
@@ -319,12 +331,13 @@ of both forms read the form from the file; these are the bilateral form's flags
                    reserve would owe a gain at that reading; a partial whose coin a later one's carrier spent not
                    signed); the merge and the net (jobs merge and net, on by default where the loop holds the keys, a
                    delegate's only where --jobs names them, and off where --jobs names neither: the round's last duty,
-                   one transaction, and only in a round where no other duty sent one, never while a send of the loop's
-                   own or an out of the sort waits at the node: your positions with one counterparty made one, by nobody's
-                   signature or by your key alone where the other side stated, funded from one coin of the funder's (the
-                   smallest that landed late enough) and not the four largest; positions of one market alone (a position of
-                   several markets is one the loop never liquidates: review IR22-1; `position merge` merges across markets by
-                   hand); not a position whose side a note of yours offers; not a merge that lifts a bond above
+                   one transaction, beside the round's other sends on a coin of its own and never on a position a send
+                   of the loop's own or an out of the sort holds (review IR22-2): your positions with one counterparty made
+                   one, by nobody's signature or by your key alone where the other side stated, funded from one coin of
+                   the funder's (the smallest that landed late enough); positions of one market alone (the loop keeps a
+                   side's exit ticket on leg 1, and a merge across markets would leave the other market's leg with no
+                   stop: review IR22-1; `position merge` merges across markets by hand, and the loop liquidates such a
+                   position at a price a market); not a position whose side a note of yours offers; not a merge that lifts a bond above
                    --bond-max where it is said; a net, where not named, only
                    one that moves no fee and leaves no surplus, legs of one direction combined or two that are all the
                    position has set off, and named in --jobs also a set-off that leaves the position smaller, whose
@@ -873,7 +886,7 @@ pub fn lib_cmd(a: &Args) -> R<()> {
         // (Review IR14-6: the genesis holds one copy of each script of EXIT_COPIES; its storage mass takes no more. The
         // three `library copy` transactions are run here after the registry, unless --no-copies.)
         if a.has("no-copies") {
-            println!("NEXT, THE EXIT'S COPIES (--no-copies: by your hand): the genesis holds one copy each of {}; every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy. Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
+            println!("NEXT, THE EXIT'S COPIES (--no-copies: by your hand): the genesis holds one copy each of {}; every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral, every statement on a 249 position through one of its state script, every statement of the 183 form that stood through one of KpfStmtApply and every mark, part and step behind a reserve through one of its apply, one a block a copy (review IR22-6). Run, once the genesis is in a block:", tb::EXIT_COPIES.join(", "));
             for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
                 println!("  kpf library copy --lib GENESIS-tx.json --copy {name} --count 3 --funder KEY --node URL --submit");
             }
@@ -908,7 +921,7 @@ fn exit_copies(a: &Args, net: Network, node: &mut N, lib: &[u8; 32], genesis: &T
     let spk = kpf_protocol::tx::p2pk_spk(&fk);
     let change_of = |tx: &Transaction| -> Vec<KeyUtxo> { tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: tx.id(), index: i as u32 }, amount: o.value, daa: 0, key: fk }).collect() };
     let mut funds = change_of(&registry.tx);
-    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral and every statement on a 249 position through one of its state script, one a block a copy, so four of each stand at once; and three more of the sort's out, {}, whose every copy a signed out spends (docs/DESIGN-SORT-LIVE.md 12.7)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
+    println!("THE EXIT'S COPIES: three more of each of {} by `library copy`, here (--no-copies leaves them to your hand): every ticket's placement, renewal and cancel goes through a copy of KpfOfferPlaceBilateral, every statement on a 249 position through one of its state script, every statement of the 183 form that stood through one of KpfStmtApply and every mark, part and step behind a reserve through one of its apply (review IR22-6), one a block a copy, so four of each stand at once (KpfBiState has four from the genesis); and three more of the sort's out, {}, whose every copy a signed out spends (docs/DESIGN-SORT-LIVE.md 12.7)", tb::EXIT_COPIES.join(", "), tb::SORT_COPIES.join(", "));
     for name in tb::EXIT_COPIES.into_iter().chain(tb::SORT_COPIES) {
         if funds.is_empty() {
             return Err(format!("the copies of {name} were not written: the funder has no coin left (`library copy --lib GENESIS-tx.json --copy {name} --count 3` writes them)"));
@@ -1027,7 +1040,7 @@ pub fn lib_status_cmd(a: &Args) -> R<()> {
         println!("NOTE: one copy at the node of {}: a match of a side behind spends a copy that stood 20 DAA unspent, so whoever spends it every 2 s holds back every such match; `library copy --copy NAME --count K` writes more", one.join(", "));
     }
     if !short.is_empty() {
-        println!("NOTE: fewer than four copies at the node of {}: every ticket and every statement on a 249 position goes through one, one a block a copy (review IR14-6); `library copy --copy NAME --count 3` writes three more", short.join(", "));
+        println!("NOTE: fewer than four copies at the node of {}: every ticket, every statement on a 249 position and every apply of a statement or a mark goes through one, one a block a copy (reviews IR14-6, IR22-6); `library copy --copy NAME --count 3` writes three more", short.join(", "));
     }
     if !none.is_empty() {
         println!("NOTE: no live copy this moment of {} (in a transaction not yet in a block)", none.join(", "));
@@ -2163,7 +2176,19 @@ fn part_told(x: &Bilateral, side: i64, k: i64, u: i64, amount: i64, max: i64, pr
 /// `position withdraw`, `position close`, `position liquidate`: a statement on `--position` of `--side` at the price of `--t0` (or of the
 /// feed's reading). A withdrawal and a close alone are the side's own key's; a liquidation of a side is the other side's.
 pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
-    let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "whole", "price", "t0", "script", "force", "no-wait"])?;
+    let net = opts(a, &["position", "side", "amount", "leave", "cut", "leg", "whole", "price", "prices", "t0", "script", "force", "no-wait"])?;
+    // (A price a leg, review IR22-5: of one grid time, typed or the loop's own reading, held to nothing.)
+    if a.has("prices") {
+        if a.has("price") || a.has("feed-log") {
+            return Err("--prices X,Y,... gives a price a leg: without --price or --feed-log".into());
+        }
+        if !a.has("t0") {
+            return Err("--prices X,Y,... are of one grid time: give --t0 DAA".into());
+        }
+        if !a.has("force") {
+            return Err("REFUSED: --prices X,Y,... are held to nothing (one feed's log prices one market): a price typed wrong is answered wrong, the bond lost and the side's cooldown written for two lives. --force if you mean it. Nothing is sent".into());
+        }
+    }
     if a.has("whole") && kind != KIND_POSITION_LIQUIDATE {
         return Err("--whole is of `position liquidate` (the whole liquidated where no step restores)".into());
     }
@@ -2173,7 +2198,11 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     let side = side_of(a.need("side")?)?;
     // (A part, docs/DESIGN-PORTS-LIVE.md 3.3: `--cut UNITS` of the position's one leg, 1 to n - 1, as `--units` of an order.)
     let cut = part_units(a, kind, &x)?;
-    let (t0, p) = tick_of(a, &mut node, x.t.late_daa)?;
+    let given = leg_prices(a, &x)?;
+    let (t0, p) = match &given {
+        Some(v) => (crate::reserve_cmds::stated_t0(a, &mut node, x.t.late_daa)?, v[0]),
+        None => tick_of(a, &mut node, x.t.late_daa)?,
+    };
     // (The feed's reading a typed price is held to: of the statement's grid time, where its time is the feed's; of
     // the last reading, where `--t0` is said.)
     let feed = if !a.has("feed-log") {
@@ -2187,7 +2216,13 @@ pub fn state_cmd(a: &Args, kind: i64) -> R<()> {
     if a.has("feed-log") && x.t.g_bps < 25 {
         println!("NOTE: the position's tolerance is {} basis points: two readers of one grid time differ by up to 15.5 (docs/DESIGN-BILATERAL-STEP2.md 2.8); a watcher may dispute a right statement", x.t.g_bps);
     }
-    let prices = market_prices(a, &x, p)?;
+    let prices = match given {
+        Some(v) => {
+            println!("a price a leg (--prices, held to nothing: --force): {}", v.iter().map(|p| format!("{} KAS", fmt_kas(*p as i128))).collect::<Vec<_>>().join(", "));
+            v
+        }
+        None => market_prices(a, &x, p)?,
+    };
     let stater = stater_of(kind, side);
     if t0 < x.time_of(stater).unwrap_or(0) {
         let d = x.time_of(stater).unwrap_or(0) - t0;
@@ -2328,6 +2363,16 @@ fn liquidated(a: &Args, x: &Bilateral, lib: &[u8; 32], pos: &OLive<Bilateral>, s
 pub(crate) fn statement_deadline(path: &str, net: Network) -> R<i64> {
     let (_, _, st, _, _) = stated_at(path, &mut None, net)?;
     Ok(st.t0 + st.lateness())
+}
+
+/// `--prices X,Y,...` of a statement on `x`, one a leg (review IR22-5), where given.
+fn leg_prices(a: &Args, x: &Bilateral) -> R<Option<Vec<i64>>> {
+    let Some(list) = a.get("prices") else { return Ok(None) };
+    let v: Vec<i64> = list.split(',').map(|s| crate::args::kas(s.trim()).map_err(|m| format!("--prices: {m}"))).collect::<R<Vec<i64>>>()?;
+    if v.len() != x.legs.len() {
+        return Err(format!("--prices gives one price a leg: the position has {} leg(s)", x.legs.len()));
+    }
+    Ok(Some(v))
 }
 
 /// The prices of a statement on `x`, one a leg: `--price KAS` for every leg, or (several legs, several markets) `--price`
@@ -3443,17 +3488,15 @@ pub(crate) struct Housekeeping<'a> {
     pub bond_max: Option<i64>,
     /// The job net is on by default, not named: only a net that moves no fee and leaves no surplus (`plain_net_of`).
     pub plain_net: bool,
-    /// The loop merges positions of one market alone: the 183 loop liquidates and steps a position at one price, so a
-    /// position of several markets is one it never liquidates (review IR22-1). A merge across markets is `position merge`
-    /// by hand, or the one pass `--jobs merge,net`.
+    /// The loop merges positions of one market alone: since review IR22-1 the 183 loop liquidates and steps a position of
+    /// several markets at a price a market, but it keeps a side's exit ticket on leg 1 at that leg's market's levels, so a
+    /// merge across markets would leave the other market's leg with no stop. A merge across markets is `position merge` by
+    /// hand, or the one pass `--jobs merge,net`.
     pub one_market: bool,
-    /// The funder's coins the round's earlier sends did not take. The pass funds itself from one of them alone, the
-    /// smallest that landed at or after the time its transaction shows (`coin_for`), and never from the four largest as
-    /// the commands do: the loop's own disputes and answers take the largest, and a coin a waiting merge spends is one
-    /// they would be refused (review IR22-2).
+    /// The funder's coins of the loop's round that no send of the loop's own spends (`ocmds::Ledger`). The pass funds
+    /// itself from one of them, the smallest that landed at or after the time its transaction shows (`coin_for`), which
+    /// the round's record gives the command it runs (`ocmds::ledger_next`; review IR22-2).
     pub coins: &'a [KeyUtxo],
-    /// Where the pass writes the file of the one coin (`--funding`).
-    pub coin_file: &'a Path,
 }
 
 /// What a pass spent and what it says beside what it sent.
@@ -3479,12 +3522,6 @@ fn coin_for(coins: &[KeyUtxo], time: i64, landed: &[u64]) -> Option<KeyUtxo> {
     let by_position = landed.iter().any(|d| *d as i64 >= time);
     let late: Vec<&KeyUtxo> = coins.iter().filter(|c| by_position || c.daa as i64 >= time).collect();
     late.iter().filter(|c| c.amount >= COIN_LEAST).min_by_key(|c| c.amount).or_else(|| late.iter().max_by_key(|c| c.amount)).map(|c| (**c).clone())
-}
-
-/// `coin` written as the funding file the commands read (`--funding`), at `path`; the path.
-fn coin_written(path: &Path, coin: &KeyUtxo) -> R<String> {
-    write_json(path, &serde_json::json!([{ "txid": coin.outpoint.transaction_id.to_string(), "index": coin.outpoint.index, "amount": coin.amount, "daa": coin.daa }]))?;
-    Ok(path.display().to_string())
 }
 
 /// Whether the legs of both positions are of one market, the same (review IR22-1).
@@ -3576,8 +3613,9 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
                 println!("merge: {} and {} (one counterparty, {})", found[i].0, found[j].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key"]);
                 next.command = "position merge".into();
-                if let (Some(h), Some(c)) = (hk, coin) {
-                    next.set("funding", &coin_written(h.coin_file, &c)?);
+                if let (Some(_), Some(c)) = (hk, coin) {
+                    println!("merge: on the funder's coin {}:{} ({} KAS)", c.outpoint.transaction_id, c.outpoint.index, fmt_kas(c.amount as i128));
+                    crate::ocmds::ledger_next(c);
                 }
                 if let Some(s) = a.get("merge-script") {
                     next.set("script", s);
@@ -3611,8 +3649,9 @@ pub(crate) fn merge_or_net(a: &Args, me: &[[u8; 32]], mut found: Vec<(String, OL
                 println!("net: the legs {ia} and {ib} of {} ({})", found[idx].0, by.word());
                 let mut next = a.with_only(&["funder", "funding", "node", "network", "submit", "out-dir", "no-save", "key", "price", "feed-log", "withdraw-surplus", "withdraw-script", "t0", "force"]);
                 next.command = "leg net".into();
-                if let (Some(h), Some(c)) = (hk, coin) {
-                    next.set("funding", &coin_written(h.coin_file, &c)?);
+                if let (Some(_), Some(c)) = (hk, coin) {
+                    println!("net: on the funder's coin {}:{} ({} KAS)", c.outpoint.transaction_id, c.outpoint.index, fmt_kas(c.amount as i128));
+                    crate::ocmds::ledger_next(c);
                 }
                 let flag = if lives[idx].s.flagged() { "net-fee-script" } else { "net-script" };
                 if let Some(s) = a.get(flag) {

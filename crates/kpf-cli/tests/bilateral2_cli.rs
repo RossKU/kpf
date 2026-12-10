@@ -235,8 +235,9 @@ impl H {
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         // (Then the three `library copy` transactions of the exit's scripts, which `library create` runs itself:
         // docs/DESIGN-EXIT-ONE.md, "As built, the exit's leftovers"; and the fourth, of the sort's out:
-        // docs/DESIGN-SORT-LIVE.md, "As built, S1".)
-        assert_eq!(txs.len(), 6, "the genesis, the registry and the four copies: {out}");
+        // docs/DESIGN-SORT-LIVE.md, "As built, S1"; and three more, of the 183 form's apply and the two applies of a
+        // mark: review IR22-6.)
+        assert_eq!(txs.len(), 9, "the genesis, the registry and the seven copies: {out}");
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         assert_eq!(anchors_files.len(), anchors);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

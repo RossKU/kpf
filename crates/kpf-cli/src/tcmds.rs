@@ -115,6 +115,9 @@ pub(crate) fn found(node: &mut N, net: Network, redeem: Vec<u8>, id: &[u8; 32], 
             Err(x) => println!("note: the node does not say which of the {} at it ({what}) a waiting transaction spends ({x}): one is picked among all", list.len()),
         }
     }
+    // (Inside the participant's loop: none a send of the loop's own spends while it waits, a command's of this round or of
+    // one before among them: review IR22-2.)
+    list.retain(|u| !crate::ocmds::ledger_spends(&u.op));
     if list.is_empty() {
         return Err(format!("no {what} under the id {} is at the node this moment (each is in a transaction not yet in a block, or none was made): ask again", to_hex(id)));
     }

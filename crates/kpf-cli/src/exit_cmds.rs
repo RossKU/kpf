@@ -49,11 +49,11 @@ use crate::tcmds::N;
 pub(crate) const FLAGS: &[&str] = &[
     "position", "side", "now", "stop", "take", "after", "anyone", "fee", "ticket-coins", "ask-counterparty", "pay-bps", "previous", "at", "cancel", "replace", "ticket", "dir", "price", "prices", "t0", "script", "force", "no-wait",
     "reserve", "shade", "anchor", "registry", "registry-unchecked", "gift", "to", "expiry", "days", "offer-coins", "small", "committee", "judge-stake", "execute",
-    "units", "amount", "leave", "settle-script", "leg", "stop-keep", "take-keep",
+    "units", "amount", "leave", "settle-script", "leg", "stop-keep", "take-keep", "stater",
 ];
 
 /// The flags of a ticket executed.
-const EXECUTE: &[&str] = &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve"];
+const EXECUTE: &[&str] = &["position", "ticket", "execute", "price", "prices", "t0", "script", "reserve", "stater"];
 
 /// The flags of a part (`position withdraw --cut` of the 183 form; `position withdraw --cut` or `position mark --cut` of
 /// the 249 form, with its reserves and its companion's copy).
@@ -1061,27 +1061,40 @@ fn execute_cmd(a: &Args, net: Network) -> R<()> {
         return Err(format!("REFUSED: the ticket's trigger does not hold at {} KAS (leg {}) and DAA {t0}: it fires at or below {} and at or above {} (half the tolerance past each level){}", fmt_kas(pk as i128), n.k, lf.map(|v| format!("{} KAS", fmt_kas(v as i128))).unwrap_or("nothing".into()), hf.map(|v| format!("{} KAS", fmt_kas(v as i128))).unwrap_or("nothing".into()), if n.after > 0 { format!(", or at the market from DAA {}", n.after) } else { String::new() }));
     }
     let script = bc::script_in(a, &l.lib, "KpfBiState", &mut node, net)?;
-    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let (fk, mut keys, fu) = funding(a, net, &mut node)?;
+    let stater = stater_given(a, &mut keys)?.unwrap_or(fk);
     if let Some(keep) = part {
         // (A part through the ticket: leg k cut to the units the fired level keeps, its amount the ticket's fee, paid to
         // the stater out of the side's margin when the part is applied; the ticket written again, standing after it.)
-        let (b, st, tk) = tb::bilateral_ticket_part(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
-        let who = if x.key_of(n.side) == Some(fk) { "your own key: it writes your side's time, and so ends your ticket" } else if x.key_of(3 - n.side) == Some(fk) { "the counterparty's key: it writes its own time; the ticket stands" } else { "a key of neither side: it writes no time; the ticket stands" };
+        let (b, st, tk) = tb::bilateral_ticket_part(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
+        let who = if x.key_of(n.side) == Some(stater) { "your own key: it writes your side's time, and so ends your ticket" } else if x.key_of(3 - n.side) == Some(stater) { "the counterparty's key: it writes its own time; the ticket stands" } else { "a key of neither side: it writes no time; the ticket stands" };
         let paid = st.outs.list().iter().skip(1).filter(|o| Some(o.to) == x.key_of(3 - n.side)).map(|o| o.value).sum::<i64>();
-        println!("a part of side {} through its ticket at {} KAS (leg {}), stated by {} ({who}): leg {} cut by {} to the {} units the level keeps; the ticket's fee {} KAS, out of side {}'s margin, paid to you when the part is applied, and on no other end; the other side paid its margin on the cut units, {} KAS; its bond {} KAS, back at the apply; the ticket is written again as it was", side_word(n.side), fmt_kas(pk as i128), n.k, p2pk_address(&fk, net), n.k, tk.cut(), keep, fmt_kas(n.fee as i128), side_word(n.side), fmt_kas(paid as i128), fmt_kas(st.bond as i128));
+        println!("a part of side {} through its ticket at {} KAS (leg {}), stated by {} ({who}): leg {} cut by {} to the {} units the level keeps; the ticket's fee {} KAS, out of side {}'s margin, paid to you when the part is applied, and on no other end; the other side paid its margin on the cut units, {} KAS; its bond {} KAS, back at the apply; the ticket is written again as it was", side_word(n.side), fmt_kas(pk as i128), n.k, p2pk_address(&stater, net), n.k, tk.cut(), keep, fmt_kas(n.fee as i128), side_word(n.side), fmt_kas(paid as i128), fmt_kas(st.bond as i128));
         let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + x.t.late_daa))?;
-        let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_WITHDRAW, n.side, t0, &fk);
+        let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_WITHDRAW, n.side, t0, &stater);
         return bc::sent(a, "position exit --execute (a ticket's part)", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState"), Made2::Obj(2, BilateralObj::Offer(n.offer()), None)]);
     }
-    let (b, st, tk, end) = tb::bilateral_exit(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, fk, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
-    let who = if x.key_of(n.side) == Some(fk) { "your own key: it writes your side's time" } else if x.key_of(3 - n.side) == Some(fk) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
-    println!("an exit of side {} at {} KAS (leg {}) through its ticket, stated by {} ({who}): A is paid {} KAS, B {} KAS; its bond {} KAS, back at the apply; the ticket's fee {} KAS, out of side {}'s due, paid to you when the close is applied, and on no other end; the ticket is written again as it was (a void, a wrong answer or a lapse moves nothing of its user's)", side_word(n.side), fmt_kas(pk as i128), n.k, p2pk_address(&fk, net), fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(st.bond as i128), fmt_kas(n.fee as i128), side_word(n.side));
+    let (b, st, tk, end) = tb::bilateral_exit(&l.lib, &bc::live(&l, x.clone()), &note, &script, n.side, &prices, t0, stater, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|m| format!("REFUSED: {m}"))?;
+    let who = if x.key_of(n.side) == Some(stater) { "your own key: it writes your side's time" } else if x.key_of(3 - n.side) == Some(stater) { "the counterparty's key: it writes its own time" } else { "a key of neither side: it writes no time" };
+    println!("an exit of side {} at {} KAS (leg {}) through its ticket, stated by {} ({who}): A is paid {} KAS, B {} KAS; its bond {} KAS, back at the apply; the ticket's fee {} KAS, out of side {}'s due, paid to you when the close is applied, and on no other end; the ticket is written again as it was (a void, a wrong answer or a lapse moves nothing of its user's)", side_word(n.side), fmt_kas(pk as i128), n.k, p2pk_address(&stater, net), fmt_kas(end.pay_a as i128), fmt_kas(end.pay_b as i128), fmt_kas(st.bond as i128), fmt_kas(n.fee as i128), side_word(n.side));
     let sg = crate::fees::sign_bound(a, &mut node, b, &keys, crate::fees::Bound::Land(t0 + x.t.late_daa))?;
-    let on = x.bound_by(KIND_POSITION_CLOSE, n.side, t0, &fk);
+    let on = x.bound_by(KIND_POSITION_CLOSE, n.side, t0, &stater);
     bc::sent(a, "position exit --execute (a ticket executed)", &sg, net, &mut node, &l.lib, &[Made2::Obj(0, BilateralObj::Statement { on, st, said: tk.said() }, None), Made2::Script(1, "KpfBiState"), Made2::Obj(2, BilateralObj::Offer(n.offer()), None)])
 }
 
 // ---------------------------------------------------------------- the loop's execution of a ticket
+
+/// `--stater FILE` of `position exit --execute` (review IR22-3): a key file whose key states the execution, signing the
+/// statement, while the funder's coins pay its bond and fee; its key added to `keys`. The bond comes back to it at the
+/// apply, with the ticket's fee. None where not given: the funder states it. The participant's loop gives its own key of
+/// no side (`DIR/executor.key.json`) where its funder is a side's key, so that a part writes no time and the side's stop
+/// stands on what stays.
+pub(crate) fn stater_given(a: &Args, keys: &mut KeySet) -> R<Option<[u8; 32]>> {
+    let Some(f) = a.get("stater") else { return Ok(None) };
+    let k = crate::keys::load(std::path::Path::new(f))?;
+    keys.add_secret(&k.secret).map_err(|x| format!("--stater {f}: {x}"))?;
+    Ok(Some(k.public))
+}
 
 /// The margin the loop keeps between its reading and the price it states of another key's ticket (basis points): its
 /// reading and the committee's may part (docs/DESIGN-EXIT-ONE.md 2.5).
@@ -1113,25 +1126,16 @@ pub(crate) fn executed_at(n: &ExitNote, p: i64, t0: i64, g_bps: i64, s_bps: i64)
     (n.after > 0 && t0 >= n.after).then_some(p)
 }
 
-/// The prices a ticket's execution states, one a leg (docs/DESIGN-LAYOUT-W3.md, 3.2: one price a market): every leg of
-/// the ticket's leg's market at `at`, each other at its own market's reading in `read`.
-pub(crate) fn prices_at(x: &Bilateral, leg: &kpf_protocol::cross::XLeg, read: &[i64], at: i64) -> Vec<i64> {
-    x.legs.iter().zip(read).map(|(l, r)| if l.market == leg.market { at } else { *r }).collect()
-}
-
-/// Whether the ticket `n` fires at row k's price `a` and `t0`: a close (the time, or a level that keeps nothing) or a
-/// part (a level that keeps units).
-pub(crate) fn fires(n: &ExitNote, a: i64, t0: i64, g_bps: i64) -> bool {
-    n.close_fires(a, t0, g_bps) || n.part_keep(a, g_bps).is_some()
-}
-
 /// A ticket executed by the loop (any key's: its own participant's, the counterparty's, a stranger's): `position exit
 /// --execute` at the price `executed_at` gives, of the grid time `t0`, the funder the stater. `base` holds the loop's
 /// funding and node flags.
-pub(crate) fn execute_other(base: &Args, ticket: &str, position: &str, prices: &[i64], t0: i64, script: Option<String>) -> R<()> {
+pub(crate) fn execute_other(base: &Args, ticket: &str, position: &str, prices: &[i64], t0: i64, script: Option<String>, stater: Option<&str>) -> R<()> {
     let mut b = base.clone();
     b.command = "position exit".into();
     b.set("execute", "");
+    if let Some(s) = stater {
+        b.set("stater", s);
+    }
     b.set("ticket", ticket);
     b.set("position", position);
     b.set("prices", &prices.iter().map(|v| format!("{v}s")).collect::<Vec<_>>().join(","));

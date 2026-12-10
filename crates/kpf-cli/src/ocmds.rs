@@ -277,7 +277,102 @@ fn order_of(a: &Args, flag: &str, node: &mut Option<Node<WsTransport>>, net: Net
     }
 }
 
-/// The funder's key, every key file, and the funding UTXOs (a `--funding` file or the node).
+// ---------------------------------------------------------------- the loop's round of coins (review IR22-2)
+
+/// What the participant's loop holds of its round while its jobs run as commands (review IR22-2): the funder's coins that
+/// no send of the loop's own spends (as listed this round, and the change of its sends not yet listed), every outpoint a
+/// send of the loop's spends while it waits (coins, copies of scripts, positions), and what the commands sent under it
+/// since the loop last took it. A command the loop runs funds itself from one of these coins, chained on the change of
+/// the send before where that is the largest (review IR3-2's way), and takes no copy or object a send of the loop
+/// spends (`tcmds::found`); what it sends is recorded here, and the loop takes it into its own record (`bwatch::took`).
+/// So every job of a round goes on a coin of its own or chained, and no two sends of the loop collide.
+#[derive(Default)]
+pub(crate) struct Ledger {
+    pub(crate) funder: [u8; 32],
+    pub(crate) coins: Vec<KeyUtxo>,
+    pub(crate) spent: std::collections::HashSet<TransactionOutpoint>,
+    pub(crate) sent: Vec<kaspa_consensus_core::tx::Transaction>,
+    /// The coin the next command takes, where the loop chose it (a merge's or a net's: one that landed late enough).
+    pub(crate) next: Option<KeyUtxo>,
+}
+
+thread_local! {
+    static LEDGER: std::cell::RefCell<Option<Ledger>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The loop's round begins its record (`Ledger`): `coins` the funder's that no send of the loop spends, `spent` what its
+/// sends that wait spend.
+pub(crate) fn ledger_open(funder: [u8; 32], coins: Vec<KeyUtxo>, spent: std::collections::HashSet<TransactionOutpoint>) {
+    LEDGER.with(|l| *l.borrow_mut() = Some(Ledger { funder, coins, spent, sent: vec![], next: None }));
+}
+
+/// The round's record ends: the commands run after it fund themselves as they do outside the loop.
+pub(crate) fn ledger_close() {
+    LEDGER.with(|l| *l.borrow_mut() = None);
+}
+
+/// Whether a send of the loop's spends `op` while it waits (none where no round is open).
+pub(crate) fn ledger_spends(op: &TransactionOutpoint) -> bool {
+    LEDGER.with(|l| l.borrow().as_ref().is_some_and(|g| g.spent.contains(op)))
+}
+
+/// A transaction the loop sent (`own`: by its own send, which the loop records itself) or a command of it sent: its
+/// inputs spent, its change to the funder offered as a coin; a command's kept for the loop to take (`ledger_take`).
+pub(crate) fn ledger_record(tx: &kaspa_consensus_core::tx::Transaction, own: bool) {
+    LEDGER.with(|l| {
+        let mut l = l.borrow_mut();
+        let Some(g) = l.as_mut() else { return };
+        g.spent.extend(tx.inputs.iter().map(|i| i.previous_outpoint));
+        let spk = kpf_protocol::tx::p2pk_spk(&g.funder);
+        let id = tx.id();
+        let change: Vec<KeyUtxo> = tx.outputs.iter().enumerate().filter(|(_, o)| o.script_public_key == spk && o.covenant.is_none()).map(|(i, o)| KeyUtxo { outpoint: TransactionOutpoint { transaction_id: id, index: i as u32 }, amount: o.value, daa: 0, key: g.funder }).collect();
+        g.coins.extend(change);
+        if !own {
+            g.sent.push(tx.clone());
+        }
+    });
+}
+
+/// What the commands sent under the round's record since the loop last asked.
+pub(crate) fn ledger_take() -> Vec<kaspa_consensus_core::tx::Transaction> {
+    LEDGER.with(|l| l.borrow_mut().as_mut().map(|g| std::mem::take(&mut g.sent)).unwrap_or_default())
+}
+
+/// The loop's own send `id`, which it records itself: not among what the commands sent (its spends and change stay in
+/// the round's record).
+pub(crate) fn ledger_own(id: &kaspa_consensus_core::tx::TransactionId) {
+    LEDGER.with(|l| {
+        if let Some(g) = l.borrow_mut().as_mut() {
+            g.sent.retain(|t| t.id() != *id);
+        }
+    });
+}
+
+/// The coin the next command of the round takes (the loop's choice, where it has one).
+pub(crate) fn ledger_next(c: KeyUtxo) {
+    LEDGER.with(|l| {
+        if let Some(g) = l.borrow_mut().as_mut() {
+            g.next = Some(c);
+        }
+    });
+}
+
+/// The funder `key`'s coin of the round's record a command takes: the loop's choice, else the largest no send of the loop
+/// spends. None where no round is open or it is another key's; `Err` where every coin is spent.
+fn ledger_coin(key: &[u8; 32]) -> Option<R<KeyUtxo>> {
+    LEDGER.with(|l| {
+        let mut l = l.borrow_mut();
+        let g = l.as_mut().filter(|g| g.funder == *key)?;
+        if let Some(c) = g.next.take().filter(|c| !g.spent.contains(&c.outpoint)) {
+            return Some(Ok(c));
+        }
+        let c = g.coins.iter().filter(|c| !g.spent.contains(&c.outpoint)).max_by_key(|c| c.amount).cloned();
+        Some(c.ok_or_else(|| "no coin of the funder is left this round: every coin it holds is spent by the loop's sends not in a block yet (the job is tried again in a round soon; give the funder more, or `kpf key coins --count N --each KAS`)".to_string()))
+    })
+}
+
+/// The funder's key, every key file, and the funding UTXOs (a `--funding` file or the node). Inside the participant's
+/// loop, one coin of its round's record (`Ledger`, review IR22-2).
 pub(crate) fn funding(a: &Args, net: Network, node: &mut Option<Node<WsTransport>>) -> R<([u8; 32], KeySet, Vec<KeyUtxo>)> {
     // `--partial FILE`: the funder is another party, on another machine. `--funder` is then its public key or address,
     // its plain UTXOs are read from the node or from the funding file it gave (`kpf node utxos --out`), and the inputs they
@@ -288,6 +383,11 @@ pub(crate) fn funding(a: &Args, net: Network, node: &mut Option<Node<WsTransport
     } else {
         crate::cmds::funder_and_keys(a, true)?.expect("funder")
     };
+    if !a.has("partial") {
+        if let Some(c) = ledger_coin(&f.key) {
+            return Ok((f.key, f.keys, vec![c?]));
+        }
+    }
     let utxos = if let Some(p) = a.get("funding") {
         funding_utxos(&parse_utxos(&read_json(p)?)?, &f.key)
     } else if let Some(n) = node {
@@ -451,6 +551,8 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         match r {
             Ok(id) => {
                 println!("SUBMITTED: node accepted {id}{}", if a.has("replace") { " as a replacement of the waiting transaction it conflicts with" } else { "" });
+                // (Inside the participant's loop, recorded in its round: review IR22-2.)
+                ledger_record(&sg.tx, false);
                 if !a.has("no-save") {
                     save(false)?;
                 }
@@ -466,6 +568,8 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         if !a.has("no-save") {
             save(true)?;
         }
+        // (A dry run inside the loop is recorded too, as the loop's own dry sends are: the next job builds on another coin.)
+        ledger_record(&sg.tx, false);
         println!("not submitted: a dry run (its files are under {}, apart from the live ones; add --submit --node <ws-url> to send it, which writes the files again at {})", out_dir(a, true).display(), out_dir(a, false).display());
     }
     Ok(())

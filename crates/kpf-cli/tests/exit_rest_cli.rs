@@ -449,19 +449,20 @@ fn the_indexer_tells_tickets_live_and_dead_beside_offered_sides() {
 /// `library create` runs the three `library copy` transactions after the registry: five files of each of the exit's three
 /// scripts (the genesis' copy, the same written again beside the three, and the three), the registry still the second
 /// transaction written; the loop has no alarm of copies. `--no-copies` prints the three commands and writes none. Since
-/// S1 of the sort (docs/DESIGN-SORT-LIVE.md, "As built, S1") a fourth, of `KpfBiOut`, the same way.
+/// S1 of the sort (docs/DESIGN-SORT-LIVE.md, "As built, S1") a fourth, of `KpfBiOut`, the same way; since review IR22-6
+/// three more, of the 183 form's apply and the two applies of a mark behind a reserve.
 #[test]
 fn library_create_runs_the_three_copies_unless_told_not_to() {
     let mut h = H::new("rest-copies");
     let funder = h.key("funder");
     let (dir, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "2"]);
-    for name in ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfBiOut"] {
+    for name in ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfStmtApply", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind", "KpfBiOut"] {
         assert!(out.contains(&format!("== library create --form bilateral: three more copies of {name} (KpfLibCopy)")), "{name}: {out}");
         assert_eq!(h.objs(&dir, &format!("script-{name}"), 30_050).len(), 5, "{name}: the genesis' copy, it again, and three");
     }
     assert!(out.contains("THE EXIT'S COPIES: three more of each") && !out.contains("kpf library copy --lib GENESIS-tx.json --copy"), "{out}");
     let txs: Vec<&str> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).collect();
-    assert_eq!(txs.len(), 6, "the genesis, the registry and four copies: {txs:?}");
+    assert_eq!(txs.len(), 9, "the genesis, the registry and seven copies: {txs:?}");
     let checked = h.ok(&["library", "check", "--lib", txs[0], "--registry", txs[1]]);
     assert!(checked.contains("its genesis writes bilateral anchors of this library"), "the registry is still the second: {checked}");
     let w = h.p("loop");
@@ -473,12 +474,12 @@ fn library_create_runs_the_three_copies_unless_told_not_to() {
     assert!(!out.contains("fewer than 4 copies"), "{out}");
     // --no-copies: the three commands, no copy written, and the loop's alarm.
     let (dir, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "2", "--no-copies"]);
-    for name in ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfBiOut"] {
+    for name in ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfStmtApply", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind", "KpfBiOut"] {
         assert!(out.contains(&format!("kpf library copy --lib GENESIS-tx.json --copy {name} --count 3")) && !out.contains("three more copies of"), "{name}: {out}");
         assert_eq!(h.objs(&dir, &format!("script-{name}"), 30_050).len(), 1);
     }
     let out = loop_out(&h, &dir);
-    assert!(out.contains("ALARM: the library has fewer than 4 copies of KpfBiStateBehind (1), KpfBiStateLegsBehind (1), KpfOfferPlaceBilateral (1)"), "{out}");
+    assert!(out.contains("ALARM: the library has fewer than 4 copies of KpfBiStateBehind (1), KpfBiStateLegsBehind (1), KpfOfferPlaceBilateral (1), KpfStmtApply (1), KpfBiApplyWithdrawBehind (1), KpfBiApplyWithdrawLegsBehind (1)"), "{out}");
 }
 
 /// docs/LIVE-38.md, "What the run found" 2: a ticket given an anchor another transaction spent (A's first order went
