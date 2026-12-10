@@ -1,0 +1,537 @@
+# Design: a leg out (10 December 2026)
+
+Status: **a design on paper**, at branch `par/legout` from `4948d55`. No `.sil` script, Rust source, artifact or pin of
+the repository changed; nothing was compiled or run on a node. The numbers marked (c) were computed with `node` (BigInt,
+in sompi) outside the repository. `docs/PRINCIPLES.md` holds over this page.
+
+It answers the limit left by `docs/DESIGN-LAYOUT-W3.md`, "As built, a ticket a market" (its decision 2) and
+`docs/audit/REVIEW-IR22-cross-feature.md`, "Decisions taken beyond the founder's", 1: a part cannot take a leg to
+nothing, so a stop that keeps nothing closes the whole position, and the loop holds back every merge across markets
+where such a stop stands. That limits principle 8's pooling for every participant whose stops close whole, which is the
+default (`--stop-keep` nothing).
+
+**Marks on numbers.** (c) computed; (m) measured or read, with where; (e) estimated. Bytes estimated are given twice, my
+reading and four times the new part (`docs/DESIGN-MARK-LIVE.md` 3.9: the copied part once, the new part four times;
+here nothing is copied, so the estimate is the script as built plus four times the new part). Stacks are of the engine's
+244 against the project's budget of 230, at the "mine" column, as 3.9 says stacks come in.
+
+**The terms** are `docs/ECONOMICS-AS-BUILT.md`'s reference terms: maintenance 500 bp, tolerance g 50 bp, liquidation fee
+50 bp, bond rate 1,000 bp, max delay 100 DAA, dispute period 600 DAA, ten DAA a second.
+
+**The book P12** (IR22-1's, merged): P1, A long 10 of market M1 at 10 against B, 10 KAS each; P2, A long 5 of market M2
+at 20 against B, 10 KAS each; both marked. Merged, one position of two legs: A 20 KAS, B 20 KAS, each side's ask 4 KAS
+(2 a position, assumed). On the 249 form, **P12-249**: the same legs, A in the position with 20 KAS, B behind its
+reserve R.
+
+**Words.** *A leg out* is a statement that takes one leg of a position of several legs out whole, at its price, the
+other legs going on. It is not the sort's out (`KpfBiOut`, which re-pairs a whole position of one leg). k is the leg's
+place (1 to n), n_k its units, w its notional at row k's price, N the position's notional at the stated prices (the last
+row's), *the stater* whoever signs the statement, *an Executor* anyone who states through a ticket for its fee.
+
+## 0. The answer first
+
+1. **A leg out is a part whose cut is the whole leg, said by the field a liquidation already names a leg in.** It is a
+   withdrawal (kind 2) whose `said` 16..24 names leg k, 24..108 that leg's head and 108..116 side B's units in it:
+   exactly the bytes a close or a liquidation of a position of one leg writes today (16..24 is 1 there). No byte of
+   the layout moves: LAYOUT-W3's one table (section 1) already reads 91..108 as "the leg leaving's scale and limit
+   where 16..24 names a leg, and the cut otherwise".
+2. **No row answer changes.** `KpfStmtAnswerRow` and `KpfBiAnswerRowHoldingFee` already answer, for kinds 2 to 4, a
+   row whose place 16..24 names: its sums count the leg at its price, its head and units are held to `said`, and its
+   second chain passes it by (`KpfStmtAnswerRow.sil` 266-290 and 345-359; `KpfBiAnswerRowHoldingFee.sil` 248-254 and
+   284-296). The refusals are in the state scripts and the ends alone.
+3. **Five scripts change**: on the 183 form `KpfBiState` and `KpfBiAnswerWithdraw`; behind a reserve
+   `KpfBiStateLegsBehind`, `KpfBiAnswerWithdrawBehind` and `KpfBiApplyWithdrawLegsBehind`. About +520 bytes at my
+   reading, **+2,080 at four times** (e). The deepest of the five rises from the apply's 193 to about 195 (e); the
+   deepest of all stays the fee merge's 202, 28 below the budget.
+4. **The money is a part's with u = n_k.** Every leg's gain at the stated prices moves into the margins and every leg
+   that stays is entered again at its price; both asks and the other side's margin (where it is in the position) are
+   scaled to (N - w) / N rounded up, the rest `f` paid to the other side's key; the stater keeps its whole margin less
+   what it states out, held to its floor on what stays. Behind a reserve, the reserve takes the leg out at the new entry
+   and its floor `F` falls by the leg's. No piece least (the leg leaves once).
+5. **A ticket is of its leg.** On a position of several legs, a level that keeps nothing, and the ticket's time, take
+   the ticket's leg out; on a position of one leg they close it, as now. Behind a reserve where no part is built (both
+   sides behind, or five or six legs) they close the whole, as now. So no merge, by the loop or by anyone, changes what
+   a stop does on the forms where a leg out is built.
+6. **The loop's second merge guard goes** for positions of a library that holds the leg out; the first guard (a ticket
+   the loop would not place again) stays.
+7. **Recommended: build it**, one build of two halves (the 183 pair and the 249 trio), before run W3. Leaving the guard
+   costs principle 8's pooling for the default stop, and guards only the loop's own merges: a merge by nobody's
+   signature, by the counterparty or by an older loop still widens a whole stop today (section 9).
+8. **Ten questions for the founder** are in section 13, each with a recommendation.
+
+## 1. The limit, and what the scripts already hold
+
+**The limit as built.** A ticket binds leg k's identity and reads row k's price (LAYOUT-W3 4.1 and 4.2). A level that
+keeps units parts leg k alone; a level that keeps nothing, and the time, state the side's close (kind 4), and a close is
+of the whole position. These refusals keep it so:
+
+| Where | What it refuses | Line (m) |
+|---|---|---|
+| `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee` | a cut not above nothing and below the leg's size | 353; 290 |
+| `KpfBiState`, `KpfBiStateLegsBehind` (a ticket) | a part whose keep is nothing (`require(kp > 0)`) | 249; 251 |
+| `KpfBiState`, `KpfBiStateLegsBehind` (every kind 2) | a withdrawal that names a leg (`said` 16..24) | 362; 332 |
+| `KpfBiAnswerWithdraw`, `KpfBiAnswerWithdrawBehind` | the same, answered WRONG | 233; 227 |
+
+Merged across markets, the stop of market M1 would close M2's legs too. The loop's second guard (`bwatch::merge_wholes`)
+therefore makes no merge across markets where a stop or a take on either input keeps nothing.
+
+**What already exists.** The first row of the table is not the only way a leg leaves. A statement names a leg leaving
+whole at `said` 16..24, with its head (the hash of its kind and market, its committee, scale and limit, 84 bytes) at
+24..108 and side B's units in it at 108..116 (below nothing where A is long):
+
+- **The row answers take it for kinds 2 to 4.** At the named row the head and the units are held to the leg shown; the
+  row's sums count the leg at its price like any other; the second chain passes the leg by. Nothing in either row
+  answer asks the kind. A row of an option leaves by its holder's side alone.
+- **The 171 family took a leg out by it, the position going on**: `KpfStmtAnswerClose` (one of the eight shared
+  scripts only that family's and the thin family's objects reach) answers "a partial liquidation (kind 3) and ... a
+  leg's close by its party's own statement (kind 4)"; "a partial liquidation takes one leg, for a fee", and its first
+  output is "the position without the leg that leaves, the other entries at the prices stated", its root the last
+  row's second chain. That is the precedent this design follows.
+- **The live forms use it for an end of one leg**: `KpfBiAnswerClose` holds the named leg to 1 on a position of one leg
+  and to 0 (every leg) on several (245).
+- **A count that falls and a fixed part that changes form** have a precedent too: `KpfBiNet` writes "the count of legs
+  left", and `KpfBiNetBehind` writes the fixed part of several legs (`i9(34)`) only where two or more are left
+  (`KpfBiNetBehind.sil` 262-263).
+
+So a leg out needs no new field, no new row rule and no new kind: the state scripts must let a withdrawal name a leg,
+the ends must answer it, the count must fall by one, and behind a reserve the apply must take the leg out of its row.
+
+## 2. The rule
+
+### 2.1 What a leg out is
+
+A withdrawal (kind 2) on a position of n >= 2 legs whose `said` names leg k at 16..24 (1 to n). It is a part of leg k
+with u = n_k, and every rule of a part holds but the piece's least:
+
+- The position after: every other leg entered again at its row's price (its fee's clock moved), leg k gone (the last
+  row's second chain, which passes it by), A's gain at the stated prices in A's margin, the amount out of the stater's
+  margin, the count n - 1 (with its marks as they were).
+- w = leg k's notional at row k's price: `quoteAt(|B's units|, scale, row k's price)`, the scale read at 91..99 (the
+  head's scale, which row k's answer holds to the leg), exactly row k's notional less row k - 1's.
+- Both asks scaled to (N - w) / N, rounded up (above 2^31 sompi through k as built).
+- The other side, where it is in the position, has its margin scaled the same, the rest `f` paid to its key as the
+  last entry where it is a payment and the position keeps a note's least (IR19-2), else it stays.
+- The stater is not below its own line on the whole (IR16-1); it keeps its floor on what stays after the amount; the
+  other side is not below its line on the whole (P1's decision 1). Where either fails, the leg out is WRONG.
+- **No piece least.** A part's least (w at least N g / 10,000 and 0.2 KAS, review IR19-3) made every griefing part cut
+  at least the tolerance's share. A leg out leaves the leg for good, so it repeats at most n - 1 times on a position,
+  and a ticket on a small leg must still fire.
+- One leg a statement, as one cut a statement (LAYOUT-W3 3.1).
+
+A leg out of a position of one leg is refused: that is the close (kind 4), as built.
+
+### 2.2 Who states it
+
+| Stater | What | Time written |
+|---|---|---|
+| the side's own key | its own leg out, the amount nothing or a payment (its margin freed, held to its floor on what stays) | the side's: it ends the side's own tickets, as every own statement does |
+| the counterparty's key | its own leg out, as the side said: the same leg leaves for both sides, and the side it faces is paid `f` | the counterparty's alone: the facing side's tickets on the other legs stand |
+| anyone, through the side's ticket | the side's leg out at the level, its amount the ticket's fee | none |
+
+A side behind its reserve states its own leg out with the amount nothing, or through its ticket with the fee, which its
+reserve pays at the apply, as for a part (LAYOUT-W3 4.1).
+
+### 2.3 A ticket is of its leg
+
+The ticket's bytes do not change (`xn`, the note's state and its `h`, LAYOUT-W3 4.2). What its trigger asks does:
+
+```
+a  = row k's price x 10,000
+kp = leg k's units less said's u,  of a part (kind 2, 16..24 nothing, 100..108 the ticket's k), above nothing
+kp = 0,                            of a leg out (kind 2, 16..24 the ticket's k)
+kp = 0,                            of a close (kind 4), only where the position takes no leg out (below)
+time fired: after > 0 and t0 >= after and kp == 0
+low fired:  lo > 0 and a <= lo (10,000 - g/2) and keepLo == kp
+high fired: hi > 0 and a >= hi (10,000 + g/2) and keepHi == kp
+```
+
+**A position takes no leg out** where it has one leg (the close is the leg's end), and behind a reserve where no part
+of several legs is built: both sides behind (cell c, LAYOUT-W3 3.3), or five or six legs (`KpfBiStateLegsBehind` takes
+a mark of four at the most). There the ticket closes the whole, as now. Elsewhere a level that keeps nothing, and the
+time, take the ticket's leg out, and a close through the ticket is refused. One statement fits each fired trigger; the
+Executor chooses nothing.
+
+Why: a ticket binds one leg's identity and reads one market's price, and since "a ticket a market" a side holds one
+ticket a market. A stop that keeps nothing was set to end its market's exposure. Taken as its leg out, it does on a
+merged position what it did on the position it was set on, whoever merged them. The whole position is ended by the
+side's own close, by hand or by its loop; or by a ticket a market, each taking its leg, the last one closing.
+
+What the time becomes is the same reasoning: an option's ticket at its day (LAYOUT-W3 6.1, 9) on a position of several
+legs then ends the option leg, not the futures beside it.
+
+## 3. The statement layout
+
+`said` of a leg out, the 183 form and the 249 form of several legs alike:
+
+| Bytes | What | Held by |
+|---|---|---|
+| 0..8 | the side said (1 or 2) | the end |
+| 8..16 | the amount: of the side's own, nothing or a payment; through a ticket, its fee | the state script (the fee to `xn`'s), the end |
+| 16..24 | **k, the leg out** (1 to n, n >= 2) | the state script (row k exists; through a ticket, the ticket's k), the end (n >= 2) |
+| 24..57 | `push(blake2b(i9(14) + push(market)))` of leg k | row k's answer |
+| 57..90 | `push(committee)` of leg k | row k's answer |
+| 90..99 | `push8(scale)`: 91..99 the scale the piece is counted with, the place a cut's scale has | row k's answer |
+| 99..108 | `push8(limit)`: 100..108 is the limit, not a cut's k | row k's answer |
+| 108..116 | side B's units in leg k: -n_k where A is long, n_k where A is short | row k's answer |
+| 116.. | the rows, one a leg, of the position before | the row answers, the price answers |
+
+The state scripts already require the pushes at 24, 57, 90 and 99 of every statement; the head fits them. A reader
+tells a leg out from a part by 16..24 alone: where it names a leg, 100..108 is the limit and 108..116 the units of the
+leg, never a cut.
+
+The outputs (`outs`), as a part's:
+
+- **The 183 form**: flag 0, the position after (its fixed part `blake2b(terms + push(the last row's second chain))`, the
+  count at 157 one less), held `held - amount - f`; the amount to the stater where it is a payment; `f` to the other
+  side where it is one.
+- **The 249 form of several legs**: flag 3, the position after, its fixed part with `i9(34)` where n - 1 >= 2 and
+  without it where one leg is left (as `KpfBiNetBehind` writes a net), the count one less; `f` to the side in the
+  position where the side behind states.
+
+Nothing else moves: `xn` stays 64 bytes and leg k, the ticket's `h` its 217 or 250 bytes, the births and every other
+number of the moving part are copied. The ticket's `h` is the same preimage on `KpfBiStateBehind` and
+`KpfBiStateLegsBehind`, so the tickets on the other legs stand where a leg out leaves one leg behind a reserve.
+
+## 4. The scripts
+
+### 4.1 The 183 form
+
+- **`KpfBiState`.**
+  - The kind 2 path takes 16..24 naming a leg: kind 2 only, the count's legs 2 or more; u = |B's units|, the leg k =
+    16..24 (in place of 100..108); no piece least; the count in the position after one less (`aft.slice(138, 156) +
+    i9(count - 1) + aft.slice(165, 183)` in place of `aft.slice(138, 183)`; the marks are above the legs' digit, so
+    nothing borrows).
+  - The ticket's branch: a kind 2 naming a leg has kp nothing and names the ticket's k; a kind 2 that cuts is as built;
+    a kind 4 is taken only where the count's legs are 1; the time fires where kp is nothing.
+  - A step (kind 3) is unchanged: it names no leg.
+- **`KpfBiAnswerWithdraw`.** Answers a kind 2 naming a leg where the rows are 2 or more (16..24 then not WRONG by
+  itself); u = |B's units| and the leg k from 16..24 (where it now sets u to nothing); the tail of `outs` with the count
+  one less. The rest (both lines, the floor on what stays, the scaled asks, `f`, the payments) is the part's code,
+  unchanged.
+- **Unchanged**: `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee` (section 1), `KpfBiAnswerPrice` and
+  `KpfBiAnswerPriceHoldingFee` (row k's price is judged at point 2k by leg k's market's note, as every row),
+  `KpfBiAnswerClose` (a leg out is never kind 3 or 4; a close through a ticket on several legs never reaches it),
+  `KpfStmtApply` (it writes the position `outs` names, count and all), `KpfStmtVoid`, `KpfStmtDisputePoint`.
+
+### 4.2 The 249 form
+
+- **`KpfBiStateLegsBehind`.** The same changes as `KpfBiState` on its mark path (cells a and b, two to four legs),
+  and the fixed part of the position after without `i9(34)` where one leg is left. The ticket's branch the same, a kind
+  4 through a ticket taken only with both sides behind or five or six legs.
+- **`KpfBiAnswerWithdrawBehind`.** As `KpfBiAnswerWithdraw`, and the tag of the position after counted from n - 1 (it
+  counts the bound position's from n, 169-170).
+- **`KpfBiApplyWithdrawLegsBehind`.** The leg k and its cut are read from 16..24 where it names a leg (u then the leg's
+  own size, which it is shown); `require(u < size)` becomes `u <= size` for that leg alone; and the second chain it
+  folds passes the leg by where u is its size (304). Everything else a leg out asks of the reserve is the part's code
+  with u = n_k: the row's units, gross and entries, the ledger's gross, the basis and the fee's bound, `F` less the
+  leg's floor, the test. It writes the position `outs` names; it counts no legs.
+- **Unchanged**: `KpfBiStateBehind` and `KpfBiApplyWithdrawBehind` (one leg: the close), `KpfResSettleBilateral` (cell c
+  of several legs takes no part), `KpfBiAnswerCloseLegsBehind`, `KpfBiAnswerCloseBehind`, the price answers of several
+  legs, the merges and the nets.
+
+### 4.3 Who writes the count
+
+No apply counts legs. The state script writes the position after into `outs` (the count, the fixed part's form), the
+end holds it, and the applies (`KpfStmtApply`, `KpfBiApplyWithdrawLegsBehind`) write the position `outs` names. So the
+count is written in two scripts a form and checked in one. The 249 apply changes for the chain and the reserve's row,
+not for the count.
+
+### 4.4 Bytes and stacks
+
+Each change is new code in a built script; nothing is copied. Plan on the four-times column.
+
+| Script | Now (m, the artifacts) | Change | Mine (e) | Four times (e) | After (e) | Stack now (m) → after (e) |
+|---|---|---|---|---|---|---|
+| `KpfBiState` | 3,858 | the named leg on kind 2, u and k from it, no least, the count; the ticket's kp, its close on one leg, its time | +130 | +520 | about 4,380 | 131 → about 135 |
+| `KpfBiAnswerWithdraw` | 3,858 | the named leg on kind 2 of two legs or more, u and k from it, the count | +75 | +300 | about 4,160 | 125 → about 128 |
+| `KpfBiStateLegsBehind` | 4,577 | as `KpfBiState`; the tag of the position after; the ticket's close only where no part is built | +175 | +700 | about 5,280 | 126 → about 130 |
+| `KpfBiAnswerWithdrawBehind` | 4,322 | as `KpfBiAnswerWithdraw`; the tag after | +95 | +380 | about 4,700 | 120 → about 123 |
+| `KpfBiApplyWithdrawLegsBehind` | 13,694 | k and u from the named leg; u up to the size; the chain passes the leg by | +45 | +180 | about 13,870 | 193 → about 195 |
+| `KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee` | 2,871; 3,337 | none | 0 | 0 | the same | 113; 160 |
+| **Total** | | | **+520** | **+2,080** | | |
+
+- **The stack is measured first** (3.9): the apply's 193 is the deepest of the five. The new numbers are read without
+  reassigning at the entry's scope (LAYOUT-W3 8: a variable reassigned inside an `if` at the entry's scope cost 14
+  items). Where the leg is named, k is counted without a branch: with `o = (16..24 + 5) / 6` (0 or 1, the named leg
+  being at most 6), `k = 100..108 x (1 - o) + 16..24`, in the style of the built `(side - o) * (side - o)` and
+  `41 * ((f + f) / (f + 1))`; u is `n_k` in the apply (it is shown the leg) and `|108..116|` in the state scripts and
+  the ends, each in a block. Even at the "mine" estimate plus ten, the apply stays below 205, 25 under the budget; the
+  deepest of all stays the fee merge's 202 (m, STEP-LEGS).
+- **The transactions** (e): a leg out through a ticket on the 183 form, about 6,700 bytes (the part through a ticket,
+  6,010 at build L, `KpfBiState` 160 longer since, and 520 more); its apply a part's, 2,691 bytes (m). Behind a reserve
+  the four-leg apply about 17,430 bytes, a transient mass about 69,700 of 100,000 (17,249 and 68,996 now, m). Every mass
+  stays under 100,000.
+- **On every statement.** Each statement on the 183 form carries `KpfBiState`, and each of several legs behind a reserve
+  `KpfBiStateLegsBehind`: about 520 and 700 bytes more, about 0.001 and 0.0014 KAS at the relay floor (e: 0.009974 KAS
+  for 4,987 bytes, m). An end is carried only by a dispute's answer, the apply by each mark of several legs (about
+  0.0004 KAS more).
+- **The pins.** The 183 and 249 manifests, the live library's hashes, its genesis and its registry move; each taken from
+  a fresh compile (`kpf-artifacts write`, then `check`). No name is added: the genesis keeps 66 outputs. Its storage
+  mass and the least copy (6 KAS now, 5.87) are measured at the build.
+
+### 4.5 The model, the Indexer, the loop and the tool
+
+- **The model** (`kpf-protocol`): `PosWithdraw` reads a kind 2 naming a leg as a leg out (`leg_out()`, beside
+  `cut_at`); `Bilateral::took_cut_at` and `after_of` drop leg k and count n - 1; the statement builders state one (the
+  side's own, with the most it may take out; a ticket's, `part_by`, where the fired level keeps nothing or the time
+  fired on two legs or more); the row judge's `leave` (`thin::row_judged_cut`) is already there. Behind a reserve,
+  `either_legs.rs` the same, with the reserve after the apply and the position of one leg after it handed to `either.rs`
+  (as a net to one leg is).
+- **The Indexer** (`made_of`, which `registry sync` and the loop's chain reading run) reads a leg out by the model and
+  writes the position of n - 1 legs, behind a reserve under the form of one leg where one is left.
+- **The loop** (`bwatch.rs`, `bwatch_either.rs`):
+  - `exits`: a fired level that keeps nothing, or a time, on a position that takes a leg out states the leg out of the
+    ticket's leg (kind 2 naming k), not a close; where the position takes none, the close as now. One statement a
+    position a round, as built (decision 7 of "a ticket a market").
+  - `judged`: judges a leg out (both lines, the floor on what stays, `f`, the count), disputes point 0 of a wrong one
+    with `KpfBiAnswerWithdraw` or `KpfBiAnswerWithdrawBehind`.
+  - The merge job: `merge_wholes` (the second guard) is not asked of two positions of a library that holds the leg out;
+    it stays for positions of a library written before, which keep their scripts. `merge_keeps` (the first guard)
+    stays. The 249 loop has no merge job, as built.
+- **The tool**:
+  - `position exit ... --stop-keep 0` says on a position of several legs "takes this market's leg out (the close, where
+    it is the only leg)", in place of "closes the whole, every leg of every market" (`exit_cmds.rs` 519).
+  - The side's own leg out: `position close --leg K | --market MARKET [--take KAS]`, its amount the most above the floor
+    on what stays where `--take` is not said; `position close` without them is the whole, as now.
+
+## 5. Interactions
+
+- **STEP's steps.** A leg out is not a step: kind 3 stays a cut below the leg's size, and the whole's refusal still
+  tests each leg's deepest step, n_l - 1 units (SL.2). A step and a leg out race for the position like any two
+  statements. A side below its line takes no leg out (it is the other's to step), and a side whose counterparty is below
+  its line takes none either (it steps the other instead): the part's rules (section 6, E2, for what that does to a
+  ticket). A side between its line and its floor may take its losing leg out to stand at its floor again: the floor on
+  what stays falls with the leg's notional.
+- **LEGS.** Behind a reserve a leg out is a mark of several legs (cells a and b, two to four legs), applied by
+  `KpfBiApplyWithdrawLegsBehind` with each leg in its own row (`r`) and its length by `mask`; the leg out is one leg of
+  that loop with u = n_k. Two legs of one market and one direction never share such a position (gap C), so a market's
+  exposure in one direction is one leg there; opposite directions of one market are netted.
+- **BAND.** Row k's price is judged at point 2k by leg k's market's note, its band as built; every other row by its
+  own market's note. The ticket's trigger reads row k, as built. Nothing changes in the price answers.
+- **Birth and time.** Births are copied. Times as in 2.2. Tickets bind no root, count or fixed part, so the side's
+  tickets on the other legs stand through anyone's leg out but the side's own; the ticket on the leg that left fires on
+  nothing (its leg is gone) and the loop spends it with the dead ones at its next `replace`. Times never fall (IR12-9).
+- **The sort's out.** `KpfBiOut` takes positions of one leg. A leg out that leaves one leg makes the position one the
+  sort may take; nothing else touches.
+- **Merges and nets.** Unchanged scripts; they read the count a leg out wrote. A leg out names one leg: two legs of one
+  market and direction on the 183 form (a merge within one market, before the loop's net joins them two max delays
+  later) leave one at a time, the ticket firing again on the other (it is written again by the first).
+- **Holding fees.** A fee leg's fee to t0 is in its row's gain (`KpfBiAnswerRowHoldingFee` counts it at the named row
+  as at any row), so the leg leaves with its fee settled. Behind a reserve the leg's fee bound leaves `F` and the basis
+  with it (the part's `bu` at u = n_k). The count's fee flag stays, as it stays once a fee leg was there.
+- **The least piece, 0.2 KAS.** Not asked (2.1). The amount is nothing or a payment and the ticket's fee is its gift,
+  as for a part; `f` below a payment stays in the margin.
+- **FEE_MIN.** The least fee of a step (0.0196 KAS on the 183 form, 0.0368 behind a reserve) and the whole's refusal by
+  it are unchanged: a leg out is no liquidation and pays no liquidation fee. The ticket's fee pays the Executor (0.2 KAS
+  by default against a leg out's cost of about 0.021 KAS on the 183 form, section 8).
+- **Options and tokens** (LAYOUT-W3 6.1). The option row answer to come applies 16..24 as the built row answers do. A
+  token position has one leg, so it takes no leg out.
+
+## 6. Money
+
+**E1, P12 at M2's stop** (c). A's stop of market M2 at 19 keeps nothing; M2 is stated at 18.9 and M1 at 10.2; the
+ticket's fee 0.2 KAS.
+
+| | A | B | Paid out | The position after |
+|---|---|---|---|---|
+| gains at the prices | +2 on M1, -5.5 on M2: -3.5 | +3.5 | | |
+| margins at the prices | 16.5 | 23.5 | | |
+| N, w | | | | N 196.5, w 94.5 |
+| **the leg out** | 16.3 (the fee out) | 12.1985 (23.5 scaled to 102/196.5) | f 11.3015 to B; 0.2 to the Executor | A long 10 of M1 entered at 10.2; A 16.3, B 12.1985, asks 2.0763 each; pot 28.4985 |
+| the close as built | 16.3 paid | 23.5 paid | both | none: M1's leg ends too |
+| unmerged, P2 closed | 4.3 paid, 10 in P1 | 15.5 paid, 10 in P1 | | P1 as it was, A +2 unrealized |
+
+What each holds is worth the same three ways (A 16.3, B 23.5): the leg out moves no value, it only keeps M1's leg. The
+checks: A's floor on what stays 5.61 against its 16.3; B's due 23.5 against its line 8.84 on the whole.
+
+**Where the margins go.** A position's margins are not of a leg (principle 8). The stater's stays whole, less what it
+states out; the other side keeps the share of its margin that backs what stays, (N - w) / N, and is paid the rest, so
+its ratio of margin to notional is what it was (12.0 % here); the asks scale with it. Unmerged, B's 10 in P1 would back
+P1 at 7.8 % after M1's move: the pool keeps the leg better backed, as IR22-1 found the merge does (A's line on M1 from
+9.42 to 8.85 with M2 still).
+
+**P12-249** (c, the same move). A pays its fee and its loss in the position: 20 - 3.5 - 0.2 = 16.3. R's held rises by
+its gain, 3.5; its M2 row loses B's 5 short units (net and gross), the 100 KAS they were entered at (its entries and its
+basis) and their floor, 5 KAS of `F` (5 % of 100); its M1 row is entered again at 10.2. No `f`: B keeps no margin in the
+position. R's free coins rise by 8.4: its gain 3.5 and the M2 leg's floor 5, less 0.1 more floor on M1 entered
+again at 10.2. Where B states through its own ticket, its fee comes out of R, and A's margin is scaled, the rest paid
+to A.
+
+**E2, the other side below its line** (c). M1 at 11.5 and M2 at 19.4: A gains 12, B's due is 8 against its line 9.54
+on N 212. A's stop of M2 at 19.5 fires (at 19.45125 or below) but the leg out is WRONG: B is below its line, and A's own
+key is to step B first. A close of the whole would stand (the close's rule lets a side close where the other is below
+its line). As M2 falls B gains, and at 19.105 or below B stands at its line and the leg out stands: 4.475 KAS of A's M2
+loss against 2.75 at 19.45, 1.725 more, while A's M1 gain is 15 and B's pooled margin backs it (P1 alone at 11.5 would
+leave B's margin 5 KAS short of A's gain). The delay is bounded by the move that lifts the other side to its line, and
+A's loop, where it runs, steps B first. Section 13, question 5.
+
+**The pot.** It falls by the amount and `f`; the position keeps a note's least (0.2 KAS), `f` held so; behind a reserve
+the position keeps each side's least as before.
+
+## 7. Security
+
+- **A lie.** A leg out is judged at every row's point (each by its own market's note) and at point 0; the other side's
+  line on the whole bounds a lied leg out as it bounds a lied part (PORTS-LIVE, the lied-part table): the most a liar
+  nets is the gain at the other side's line less its floor on what stays, here the other legs' floor, so never past a
+  lied close's and below a part leaving one base unit.
+- **The counterparty executing the side's ticket** takes its own favour within the spread on the leg that leaves (g/2
+  of w: 0.24 KAS on E1's 94.5), as on a part's cut notional; on the legs that stay a shade within g moves a gain now
+  and gives it back through the entry struck at it.
+- **Griefing.** The counterparty can take any leg out as its own statement; it could close the whole already, and part a
+  leg to one unit since P1. Each costs it a statement and its bond's risk, writes its time (2,601 DAA to its next) and
+  holds the position for its statement's life; a leg leaves once, so at most n - 1 times a position. It ends no ticket
+  of the side's but the one on the leg it removed, whose exposure is gone. A stranger states a leg out only through a
+  ticket whose trigger holds, judged at row k by leg k's note. Behind a reserve, a leg out that the reserve's test or a
+  call gives back costs its Executor its transaction fees (about 0.031 KAS) and leaves the ticket standing, the class of
+  LAYOUT-W3 4.5's "holding a side behind with failing parts"; a leg out frees `F`, so the test fails less often than a
+  part's.
+- **Races.** One statement spends the position: two markets' stops firing at one grid time state one, the other a
+  round later on the position after (about a dispute period and a grid, 70 s, later); a leg out against a step, a
+  close, a merge or a net, the first to land stands and the other's input is spent. A statement built on a position
+  before a leg out names stale places and fails at its spent input. The ticket's k is its leg's place on the position
+  stated, so it fires at the new place after legs ahead of it leave.
+- **What is closed.** As built, a merge by nobody's signature of two marked positions where neither side stated, by the
+  counterparty's key alone where its own time is even, or by an older loop, widens a stop that keeps nothing to every
+  market's legs: the loop's guard holds back only its own merges. With the leg out, no merge by anyone changes what a
+  ticket does, on the 183 form and behind a reserve in cells a and b up to four legs. Left: both sides behind (a merge
+  there is both sides' own act, gap B) and five or six legs behind a reserve (a merge to them needs two legs of one
+  market in opposite directions, which a net sets off).
+
+## 8. Economics
+
+- **A leg out costs a part's** (m, PORTS-LIVE and LAYOUT-W3 4.6): on the 183 form a statement and its apply, about
+  0.0196 KAS, plus about 0.001 for the longer state script (e); through a ticket the statement with the note written
+  again, about 0.045, and the apply 0.0056 (m, IR14-5), paid by the ticket's fee. Behind a reserve the apply of several
+  legs about 0.032 KAS at four legs (e).
+- **Against the close as built**, which ends M1's leg too: the side enters M1 again for a close's and a match's fees and
+  a second spread (about 0.06 KAS on 50 KAS of notional, PORTS-LIVE 3.5), and its loop places its ticket again
+  (0.0834 KAS a placement, m).
+- **Against not merging** (the guard): nothing more is paid, but each market's position keeps its own margins. On P12,
+  A's line on M1 moves from 9.42 (P1 alone) to 8.85 merged (m, IR22-1): pooling is what principle 8 accepts and what the
+  guard withholds from a default stop.
+- **Every statement** on the forms carries the longer state script (4.4): about 0.001 KAS on the 183 form, 0.0014 on a
+  position of several legs behind a reserve.
+
+## 9. Against leaving it (the guard)
+
+| | The guard, as built | The leg out |
+|---|---|---|
+| Scripts | none | five changed, +2,080 bytes at four times; no row answer, no layout |
+| Stacks | as built | the apply about 195 (e), the deepest of all still 202 |
+| Pooling across markets (principle 8) for a stop that keeps nothing, the default | withheld by the loop | made |
+| A merge by nobody, by the counterparty alone or by an older loop | widens a whole stop to every market's legs | changes no ticket (cells a and b up to four legs, and the 183 form) |
+| What a stop that keeps nothing does | closes every leg of the position | takes its market's leg out; closes a position of one leg |
+| A side that wants pooling and a stop | must keep a unit (a dust leg no ticket takes out) or merge by hand and let the stop close all | sets its stop as it likes |
+| Two markets' stops at one grid time | each its own position, at once | one, the other a round later (about 70 s) |
+| A stop while the other side is below its line | the close stands | waits for the other side's line or the side's own step (E2) |
+| Pins, library | as built | new manifests and live library; positions of a library written before keep the guard |
+
+**Recommended: the leg out.** The guard leaves the default stop without pooling and still lets anyone but the loop widen
+it, against LAYOUT-W3 4.1's principle (a ticket follows its position through everything others do). The leg out closes
+both at the cost of five scripts and no new field, by the precedent the liquidation of a named leg and the 171 family's
+leg close set. Its two costs are each a property of a pooled position, not of the leg out: one statement a position at
+a time, and the part's line of the other side, which bounds a lie.
+
+## 10. Alternatives not taken
+
+- **A cut to nothing** (100..108 k, u = n_k). Both row answers would change (`u <= size`, and the chain passing the leg
+  where nothing is left), and the ends, shown no leg, could not tell a cut to nothing from a cut, so the count would
+  need a flag of its own in `said`. The named leg already is that flag and already answered: more bytes for the same.
+- **A close that names a leg** (kind 4, 16..24 k, the position going on). `KpfBiAnswerClose` and
+  `KpfBiAnswerCloseLegsBehind` pay a position out; making them write it on, with the part's arithmetic and `f`, would
+  copy `KpfBiAnswerWithdraw` into them (about 1,000 bytes each at my reading, e). The live forms split the ends by "goes
+  on" and "ends"; a leg out goes on.
+- **A market out by a mask** (every leg of the ticket's market in one statement, a bit a leg, LEGS's `mask` and the
+  whole's `mk` as precedent). The row answers would test the mask and drop the units' check (two legs of one market have
+  two sizes), the ends would sum the pieces over it, and a mask of two firing tickets would show two `xn`. It serves
+  only two legs of one market and one direction on one position, which the 183 loop joins by a net within two max delays
+  and which no position behind a reserve holds (gap C). Not taken; a statement takes one leg.
+- **Keep "nothing" as the whole and add a value for the leg** (a keep of -1, say: section 13, question 2's other
+  answer). Old meanings stay, but the whole close keeps its mode, its guard and its widening by others' merges; about
+  +40 bytes a state script more (the value made nothing on a position of one leg).
+
+## 11. Tests the build needs
+
+**At the engine** (`kpf-protocol`, a new `legout_w3.rs`, beside `legs_w3` and `steplegs_w3`):
+
+- The 183 form, two to six legs, k first, middle and last, a fee leg among them: the side's own leg out (amount nothing,
+  and the most), the other side's, a stranger's through a ticket (a level that keeps nothing; the time). Each RIGHT at
+  point 0 (`KpfBiAnswerWithdraw`) and at every row (`KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`), and applied
+  (`KpfStmtApply`): n - 1 legs, the root without leg k, the count with its mark, the asks scaled, `f` paid, the amount
+  paid, the stater's time as 2.2 says.
+- WRONG or refused: a leg out of one leg (refused by the state script; WRONG at the end); 16..24 naming a leg on kind 3
+  (still WRONG at `KpfBiAnswerClose`, refused by the state script as a step); the head or the units lied (row k WRONG);
+  the count not lowered, or lowered by two (point 0 WRONG); the stater below its line; the other side below its line;
+  the floor on what stays; `f` wrong.
+- The ticket: on two legs or more, a close through a level that keeps nothing refused, the leg out of its k taken, of
+  another k refused, a level that keeps units with a leg named refused; the time takes the leg out; on one leg the close
+  as built; the note written again; after the apply the side's tickets on the other legs fire, the one on the leg out
+  fires on nothing; the side's own leg out ends its tickets.
+- Behind a reserve, cells a and b, two to four legs, fee legs: the leg out by the side in the position and by the side
+  behind (its fee out of its reserve), applied by `KpfBiApplyWithdrawLegsBehind` (the row's units, gross, entries, the
+  ledger's gross, the basis and the bound, `F`, the chain), each against the model and the reserve computed apart
+  (`expected`), and 4,000 random books as LEGS ran; two legs to one writes the fixed part without `i9(34)` and the next
+  statement goes through `KpfBiStateBehind`, the tickets standing; given back where the reserve is called or fails the
+  test, and by `back`.
+- Both sides behind, and five legs: the ticket's close of the whole taken, a leg out refused.
+- Bytes, stacks (each path's deepest) and masses pinned for the five scripts; `kpf-artifacts check`.
+
+**At the command line** (`kpf-cli`):
+
+- `auditIR22_cli`'s guard tests turned for a library with the leg out: A's stop of M1 keeps nothing, M2's keeps units;
+  the loop merges across markets; M1 at its stop, the loop's own key states M1's leg out; M2's leg and its ticket stand;
+  the Indexer and the loop read a position of one leg. With a library written before, the guard holds as built.
+- A merge by nobody's signature of two marked positions of two markets (as a stranger would send it): A's stop that
+  keeps nothing still takes only its market's leg out.
+- `position close --market M` by the side: its leg out, the most it may take out, its tickets ended and placed again by
+  its loop in one `replace`.
+- E2: the leg out refused while B is below its line, said by the tool; A's loop steps B; the leg out stands after.
+- Behind a reserve: a leg out through a ticket on a position of two markets in cell a, then the position of one leg
+  under `KpfBiStateBehind`.
+- The Indexer's reader (`made_of`) of a leg out on both forms; `merge_default_cli`'s merges across markets with a stop
+  that keeps nothing.
+
+## 12. Build order, and what is not known
+
+**One build, OUT, of two halves in parallel**: the 183 pair (`KpfBiState`, `KpfBiAnswerWithdraw`, the model of
+`bilateral.rs`, the loop's `exits` and `judged`, the tool) and the 249 trio (`KpfBiStateLegsBehind`,
+`KpfBiAnswerWithdrawBehind`, `KpfBiApplyWithdrawLegsBehind`, `either_legs.rs`, `bwatch_either.rs`). Then the merge
+guard's lift, the pins from one fresh compile, the CLI tests. Then run W3.
+
+**Not known.**
+
+- The stacks and bytes are estimates (4.4); the apply's is measured first, by the padding method (LAYOUT-W3 8).
+- The least copy of the new genesis is measured at the build (6 KAS now).
+- Whether the founder wants the whole close kept as a ticket's mode (question 2).
+
+## 13. Questions for the founder (each with a recommendation)
+
+1. **Build the leg out, or keep the guard?** Recommended: build it, as build OUT before run W3. It gives the default
+   stop principle 8's pooling and makes 4.1's principle hold against anyone's merge, for five scripts and no layout;
+   W3 is where merges across markets first run on a node, and the pins move once.
+2. **What a level that keeps nothing does on a position of several legs.** Recommended: its leg out; the close on a
+   position of one leg (2.3). The other answer keeps "nothing" as the whole and adds a value for the leg (section 10):
+   it keeps a stop that closes every market's legs at one market's price, which the loop never places, and with it the
+   guard and the widening by others' merges.
+3. **The ticket's time on several legs.** Recommended: its leg out, as its levels; an option's day then ends the
+   option leg alone. The whole stays the side's own close.
+4. **Behind a reserve, where no part of several legs is built** (both sides behind; five or six legs). Recommended:
+   the ticket closes the whole there, as now. Both sides behind merge only by both signatures (gap B), and five or six
+   legs need two legs of one market in opposite directions, which a net sets off. Building a leg out with both sides
+   behind waits for the transaction of two reserves (about 94,000 of 100,000 of transient mass, LAYOUT-W3 3.3).
+5. **A leg out while the other side is below its line.** Recommended: WRONG, as a part is (P1's decision 1). It bounds
+   a lied leg out by the other side's line; the ticket waits until the other side is back at its line or the side's own
+   loop steps it (E2: 1.725 KAS of the stopped leg's loss on 15 of gain). The other answer lets a leg out stand there,
+   as a close does, and widens a lie's bound to a close's.
+6. **No piece least for a leg out.** Recommended: none. The leg leaves once, at most n - 1 times a position, and a
+   stop on a small leg must fire; the part's least stays for parts.
+7. **One leg a statement.** Recommended: yes, no mask. Two legs of one market and one direction share a position on
+   the 183 form only until the loop's net joins them, and never behind a reserve (gap C).
+8. **A step that takes a whole leg out.** A leg of one unit has no step today (STEP 2.1), and a step of n_l units could
+   restore where n_l - 1 do not. Recommended: not in OUT. With the leg out built it is a small paper of its own: the
+   step's kind 3 naming a leg, and the whole's refusal's deepest step at n_l units on several legs
+   (`KpfBiAnswerClose`, `KpfBiAnswerCloseLegsBehind`), each measured already.
+9. **The side's own leg out at the command line.** Recommended: `position close --leg K | --market MARKET [--take KAS]`,
+   the whole without them as now. A ticket's leg out is stated by the loop's own key of no side, as its parts are.
+10. **Positions of a library written before.** Recommended: they keep their scripts, so the loop keeps the second
+    guard for them and lifts it for positions of the new library alone; nothing on a live position changes meaning.
