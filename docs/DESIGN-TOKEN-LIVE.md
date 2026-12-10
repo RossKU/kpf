@@ -1,7 +1,8 @@
 # Design: token collateral on the live forms (8 December 2026)
 
 Status: a design on paper by one protocol designer, at branch `par/token` from `55d45a1`. Nothing compiled, run or sent
-to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. It answers the founder's decision of
+to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. Step T1 (section 3) is built since:
+"As built, T1", the last section, holds over the sections above it where they differ. It answers the founder's decision of
 7 December 2026 (three kinds of position; the 171-byte family's features ported to the live forms, marks first, then
 token collateral).
 
@@ -405,3 +406,128 @@ The stacks of `KpfBiAnswerCloseToken` and `KpfBiAnswerCloseTokenBehind` (their b
 companion that decides by the state the main script writes, IR11-4); the volatility and depth of KOB's tokens; whether
 a node relays the deposit beside the token's program; whether members will run a KOB feed; the `kron` codec's vault;
 whether `KpfStmtApply`'s four entries can grow for a second token leg without a twin.
+
+## As built, T1 (10 December 2026)
+
+Built from `main` at `2546ffe`, after run W3 on a node (`docs/LIVE-38.md`) and with `position exit` on main, as section
+0's item 8 asked. Section 3 alone: nothing of the 249 step (T2) and nothing of a reserve. Not run on testnet-10 (no
+node was used): the run section 9 orders after T1 is the next step.
+
+### What was built
+
+- **Five scripts**, pinned in a list of their own (`contracts/artifacts/token/`, `kpf_protocol::token_artifacts`), so
+  that the built lists' manifests (`artifacts/bilateral/`, `artifacts/either/`, the default's) do not move: no built
+  script changes (S8; `kpf-artifacts check` passes with them as they were). `KpfBiDepositToken`, `KpfBiStateToken`,
+  `KpfBiAnswerCloseToken`, `KpfBiAnswerPriceToken` (compiled with `KpfPriceCite`'s address, as `KpfBiAnswerPrice`) and
+  `KpfBiPayVaultNote`. Their page is `docs/spec/scripts/KpfBiDepositToken.md`, their layouts `docs/spec/forms.md`, "A
+  position of both margins with a token leg".
+- **The library of the live forms is 61** (`bilateral_lib_names`: the 56 and the five, after the 249 form's 28), 71
+  outputs at its genesis; the least copy 7 KAS ((61 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 6.31). A library written
+  before T1 is read (`lib_has_token` false: no position in it takes a token leg); a library written before 8 December
+  2026 holds none of the five (`bilateral_lib_check` refuses one that holds both: its `KpfStmtState` writes notes of
+  flag 2 that no token script holds).
+- **The model** (`kpf_protocol::token`): `TokenLeg` (144 bytes), `TokenPosition` (the other legs as `Bilateral` has
+  them, the token leg last), `VaultLive` (tag 37), `VaultNoteLive` (tag 36), the end's arithmetic (`core`, `ended`,
+  `end_outs`, `end_right`), `KpfBiStateToken`'s refusal, the statements (`close`, `liq`, `end_by` with an exit's fee),
+  the token row's and the token price's verdicts, and the objects a file keeps (`TokenObj`).
+- **The builders** (`kpf_protocol::token_build`): the deposit, the statement, a close, a liquidation and an exit (through
+  the side's exit note), the end's answer,
+  each point's answer (`token_answer_point`: a futures price, the token price, the token row), the payment, an addition
+  of coins (`KpfBiDeposit` on a token position), and the test hooks that show the built `KpfBiState` and
+  `KpfBiCloseBoth` on a token position. The apply and the dispute are `bilateral_build`'s, unchanged: `KpfStmtApply`
+  writes the vault note's entry of flag 2 under the registry's id as it writes any note.
+- **The command line**: `position deposit-token` (both keys, `--tokens` a holding of KOB's reference KCC-20 program, any
+  other refused; `--cap`, `--haircut`, `--depth`), `vault pay`, and a token object's file read by `position close` and
+  `position liquidate` (`--token-price`, `--t0`), `position deposit`, `statement dispute` (`--point`), `statement
+  answer` (`--price-note` for a cited price) and `statement apply`; `position close --both`, `withdraw`, `hand-over`,
+  `merge`, `exit`, `leg net` and `offer place` of a token position are refused, said. `vault` is an object word.
+
+### Decisions where the paper left a detail open
+
+1. **The mark of the fixed part is a prefix**: `blake2b(push8(35) + terms + push(root))`, not 2.2's suffix. Since build
+   L, `KpfBiState` opens the fixed part from a `form` of any length (`form[0..90] + 0x20 + form[90..]`): the suffix would
+   open to a form of 131 bytes (the terms, the root, `i9(35)`), and the built statement would take a close of a token
+   position paying coins alone, no vault note, the vault unpaid for good. With the prefix, byte 90 of the preimage is the
+   terms' last push (`0x08`), never `0x20`: no form opens it (2.5's rule, "every built script that opens a position
+   refuses it", kept). The same mark serves the 249 form.
+2. **No step of a token position.** T1 takes kinds 3 and 4 alone (2.1, 3.1), and a step is a liquidation that goes on
+   (kind 3 with a cut), which needs the token leg kept in a position after: kind 2's territory, T3. So a token position
+   is liquidated whole, and build STEP's whole's refusal does not hold in `KpfBiAnswerCloseToken` (where no step exists,
+   a refusal would leave a side below its line unliquidated). `KpfBiStateToken` refuses an end that cuts.
+3. **The units are shown, not divided.** 2.1's `u = R scale 10,000 / (p* (10,000 - h))` passes 64 bits in its product;
+   `u` is shown and held to be the least whose count is R or more (`u - 1`'s below), or every unit: the count is the
+   same `worth`-then-haircut as TK's, rounded down at each step, so one price and one haircut count and pay (2.1). Where
+   TK covers R, `u` is within the amount.
+4. **What the side has for its fee is its coins and TK** (3.2's gap row: fee 0.25 with nothing of its coins left). Its
+   coins pay `fc = min(fee, coins)`; the rest of the fee is in R. The fee's entry pays `fc`.
+5. **Price 0 at point 0** (2.3): a close at a token price of 0 stated by the token side's key, where it owes beyond its
+   coins, stands without the close test (every unit goes: "the token's side giving its units"); stated by the other
+   side's key, R is taken as nothing (u 0: it gives up its claim). The price answer takes a token price of 0 in a close
+   by either side's key as right with no citation, and never wrong; any other 0 is judged by the citation (a futures
+   price of 0 stays wrong).
+6. **The token row's odd point** is `KpfBiAnswerPriceToken`'s, not a sixth script: its price 0 to the cap, its sums the
+   row before's, both chains the row before's with the leg appended as it is. A token price above the cap is wrong
+   there: the honest statement states the cap where the market is above it (S1's clamp).
+7. **The price answer takes a moving part of 183 or 249 bytes** ("T1's price answer and payment serve both forms"); the
+   249 form's token positions are not built, so that path is not run.
+8. **The deposit's bounds**: scale 1 to 10^9 (the scripts' `SCALE_MAX`), cap 1 sompi to 10^14 (a million KAS a unit, as a
+   fee leg's market), the amount's worth at the cap computed within 64 bits and at most `MARGIN_MAX` (so no sum an end
+   counts passes 64 bits), one to five other legs, no fee flag, the vault and its tokens' output 1 KAS each, the position
+   1 KAS more. The committee is the first leg's (both sign it).
+9. **The bond** is `KpfBiState`'s and a fifth of TK at the cap (S9), held by `KpfBiStateToken` (P183-T: 2 + 7 KAS).
+10. **A payment comes first.** `KpfStmtApply` refuses a first entry of flag 2, so an end with no payment of 0.1 KAS
+    (a pot below 0.2 KAS) is wrong: coins are added first, which `KpfBiDeposit` takes on a token position.
+11. **The exit's close** through the side's exit note is taken by `KpfBiStateToken` (kind 4 alone, the fee the last
+    entry, the vault note the one before; a ticket's part is not, a token position not being parted) and answered by
+    `KpfBiAnswerCloseToken` (an exit's fee out of the side's coin due, so a side that owes beyond its coins is not
+    exited: it is liquidated). The builders make it (`token_exit`, `token_state_exit`) and the engine runs it; the
+    command line's `position exit` refuses a token position in T1, and the loop states no exit of one.
+12. **The tool's depth rule** (S2) is `--depth KAS`, asked of every deposit: the leg's worth at its cap above it is
+    refused. KOB's books are not read (T0 is not built).
+
+### What the tests show
+
+- `crates/kpf-protocol/tests/auditTK1_token.rs` (11 tests, at the engine, the reference KCC-20 running): the deposit and
+  its refusals (either key missing, a cap of 0 or above a million KAS, a haircut of 149 bp or of the whole, another
+  program by one byte of its template, a direction of no side, the vault's tokens with borrowing on, a second token
+  leg; the honest forgery taken, so each refusal is of one thing); the built scripts on a token position (`KpfBiState`
+  shown six forms, a statement it takes on the plain position refused on the token one; `KpfBiAnswerClose`,
+  `KpfBiAnswerWithdraw` and `KpfBiAnswerPrice` either verdict; `KpfStmtAnswerRow` on the token row; `KpfBiDeposit` and
+  `KpfBiCloseBoth` take it); every row of 3.2's table to the sompi and the unit, stated, answered RIGHT (the other
+  verdict refused), applied and its vault note paid (15/85, 86/14, 96/4, 93/7, 100/0); the thresholds 5.76/5.75 and
+  7.23/7.22; the units one more or less and B's due a sompi off answered WRONG; the three price points of a close and a
+  pump clamped to the cap; a token price above the cap WRONG at its row; price 0 by each side's key and with nothing
+  owed, and a liquidation's 0 WRONG against a citation; the vault note forged (another key, a unit more, another owner)
+  and its payments forged (to C, a unit more or less) refused; no withdrawal and no step; 16,000 ends tried on 4,000
+  random books, about 8,000 taken (every coin accounted, the least units, no coin to the token side beyond its margin
+  and gain, some 1,500 beyond all the units: the other side's gap); an exit (A's stop at 9.6 fired at 9.5 by a
+  stranger: the vault note before the fee, RIGHT, applied, the fee paid out of A's due, the ticket written again; at
+  8.5, where A has no coin due, refused by the tool and a forged one WRONG); sizes, stacks and masses.
+- `crates/kpf-cli/tests/token_cli.rs` (3 tests, from files): the deposit, a close at 8.5 (nothing owed) and at 7.5 (15
+  units), its apply and the vault paid 15 to B and 85 to A; B's liquidation at 4.6 (34.23 KAS owed, 98 units) disputed
+  and answered RIGHT; the refusals of the tool.
+- Not shown at the engine: `KpfBiMerge`, `KpfBiNet` and the hand-over scripts on a token position (they rebuild the
+  fixed part from the terms and the legs, which the mark keeps from opening; the tool refuses them), the static test of
+  custody over the live library with tags 36 and 37 (S8), the 249 form, and `token_model.rs` as a file of its own (its
+  ask is `random_books`).
+
+### Sizes, against 3.1
+
+| Script | Paper (mine / four times) | Built | Deepest stack (of 244) |
+|---|---|---|---|
+| `KpfBiDepositToken` | 1,850 / 3,002 | 1,656 | 120 |
+| `KpfBiStateToken` | 2,380 / 3,724 | 3,103 | 158 |
+| `KpfBiAnswerCloseToken` | 3,900 / 5,706 | 5,689 | 208 |
+| `KpfBiAnswerPriceToken` | 2,500 / 4,891 | 2,045 | 106 |
+| `KpfBiPayVaultNote` | 1,160 / 1,775 | 1,154 | 75 |
+| **T1** | **11,790 / 19,098** | **13,647** | |
+
+Above the paper's reading by 1,857 bytes, within its four times by 5,451: the state and the end's answer copy
+`KpfBiState` and `KpfBiAnswerClose` as they stand after builds L and STEP (3,858 and 4,077 bytes, against the 1,932 and
+3,298 the paper copied), the end's answer less the whole's refusal and with the units' two counts. The end's answer is
+the deepest at 208 of 244, within the project's budget of 230.
+
+Masses at the engine (P183-T): the deposit 6,681 bytes, compute 13,791, storage 125,080 grams (the paper's reading 6.6
+kB and 124,873); a statement 5,229 bytes, storage 4,738; the apply 2,691 bytes, storage 45,016 (the vault note's output
+among it); a point's answer with a citation about 8,600 bytes, the token row's 3,941; the payment 5,864 bytes, storage
+82,852 (the paper's 5.6 kB).
