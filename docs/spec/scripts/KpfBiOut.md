@@ -55,12 +55,14 @@ which the rest reads anyway, holds what `f` held) and with each position's one l
 
 **What it does not hold, and who does.** No price is read, so no script tells whether K's lines stand above their
 lines: K's tool and loop sign only where both do at their reading (IR18-8), and only to send at once (IR18-3: a signed
-out left standing is an option on K's limit for whoever holds it). The stayers' loops liquidate K first where they can.
+out left standing is an option on K's limit for whoever holds it). K's loop keeps each out it sent, and one that has
+not landed by its reading's time and max delay is killed, its coin spent to K's own key (review IR21-3). The stayers' loops liquidate K first where they can.
 
 **Tickets** (`docs/DESIGN-LAYOUT-W3.md`, "As built, build BIRTH", rule 5). X's ticket on P fits R (its birth, time,
 letter and leg's identity are P's). Y's ticket on Q fits R where Y's letter in R, K's in P, is its letter in Q, and Q'
-always; K's tickets on Q fit Q'. Twins by descent: Y's one ticket fits both, and is executed on one of them; its loop
-places one on the other only once it reads the first spent (review IR21-4, a change of the job `exits` recommended).
+always; K's tickets on Q fit Q'. Twins by descent: Y's one ticket fits both, and covers one of them; Y's loop's job
+`exits` places one on the other in its first round after the split, and executes each ticket on the twin it covers
+(review IR21-4, built after the review: `docs/DESIGN-SORT-LIVE.md`, "IR21-3 and IR21-4, built").
 
 **The guarantee, measured** (`sort_engine.rs`, `out_random_at_41_prices`: 7,902 outs of 10,000 random pairs at 41
 prices each, the least payment in): X short by at most 0.0995 KAS of its due, Y by 0.183 over its two positions (each

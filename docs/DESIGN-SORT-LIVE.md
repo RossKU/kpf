@@ -1509,7 +1509,9 @@ This section holds over every section above it where they differ. Run on no node
   than the max delay, the pair `outs_of` takes first, where both of K's lines stand above their lines there, by
   `position out`, one out a round. With `--withdraw-first`, every position of a middle's that its key never stated on
   (its time even) is withdrawn to its floor first where that frees 0.1 KAS or more, all at one grid time, and no out is
-  sent that round.
+  sent that round. After review IR21-3, each out sent is kept in the loop's state until it lands, and one that has not
+  by its reading's time and max delay while P and Q stand is killed (its coin spent to K's own key): "IR21-3 and IR21-4,
+  built", below.
 - **The Indexer**: a spend by `KpfBiOut` rebuilds R and Q' from the two positions it spent (either the one re-paired
   whole), Y's margin read from what R holds.
 
@@ -1617,8 +1619,9 @@ Section 10's questions have no recorded answer; the build takes each recommendat
    where the mark lacks; the tool and the loop sign only to send.
 3. **Q3, the mark as the stayers' leave, a split only above the least** (taken).
 4. **Q6, an out ends no ticket it can keep** (taken, and more than asked: with BIRTH, X's and Y's tickets follow R
-   where their letters are kept; nothing is paid for a renewal; but for a split, review IR21-4: Y's one ticket fits
-   both R and Q' and is executed on one, so the other asks a ticket of its own).
+   where their letters are kept; nothing is paid for a renewal where the out re-pairs whole. Not so for a split,
+   review IR21-4: Y's one ticket fits both R and Q' and covers one, so Y's loop places one more on the other, 0.0834
+   KAS and 1 KAS of ticket coins; built, "IR21-3 and IR21-4, built" below).
 5. **Q7, a minute's rest and the merge's cooldown on R and Q'** (taken).
 6. **Q10, the piece's least of 1 KAS unless the split stayer signs** (taken).
 7. **Q11, the asks against the floor at R's entry** (taken; after review IR21-1, each stayer's floor at its own entry).
@@ -1651,13 +1654,14 @@ finding"). This section holds over the ones above it where they differ.
    Q (`KpfBiOut.sil` 212-213; `sort::out_k_time`, in `out_lock`), as a hand-over waits the side's (T29-2). As built,
    K handed its letter to a key of its own through an out at the rest, and that key stated at once. After
    `--withdraw-first` a middle's outs wait `t0 + 2,601` (its own statement's time), about two minutes more.
-3. **IR21-3 (low), not made: the job `sort` keeps no record of an out it sent and kills none.** 12.4's spending of the
-   coin of an out not landed within a round (IR12-7's way) is not built: an out a mempool holds and does not mine stays
-   valid until P, Q, the copy or K's coin moves. Recommended before S1's run on testnet-10.
-4. **IR21-4 (low), not made: after a split Y's one ticket fits R and Q'.** The job `exits` counts a position covered
-   by any ticket that fits it and executes on the first, so the twin runs without a stop until Y's loop reads the ticket
-   spent. Recommended: a ticket covers one position, the twin gets its own (0.0834 KAS and 1 KAS of coins), and an
-   execution tries the next position that holds the ticket.
+3. **IR21-3 (low), not made in the review: the job `sort` kept no record of an out it sent and killed none.** 12.4's
+   spending of the coin of an out not landed within a round (IR12-7's way) was not built: an out a mempool holds and
+   does not mine stays valid until P, Q, the copy or K's coin moves. Recommended before S1's run on testnet-10; built
+   after the review ("IR21-3 and IR21-4, built", below).
+4. **IR21-4 (low), not made in the review: after a split Y's one ticket fits R and Q'.** The job `exits` counted a
+   position covered by any ticket that fits it and executed on the first, so the twin ran without a stop until Y's loop
+   read the ticket spent. Recommended: a ticket covers one position, the twin gets its own (0.0834 KAS and 1 KAS of
+   coins), and an execution tries the next position that holds the ticket. Built after the review (below).
 5. **Notes.** At `k` above 1 a piece can be the whole (Q' of one unit and no margin): the least refuses it unless Y
    signs, and signed it is an output of no coin, which no block takes. Anyone holds a pair unsorted by an addition of
    0.2 KAS a minute to P or Q.
@@ -1680,5 +1684,68 @@ floor at its own entry (5.511 KAS on 2.1's example). Run with
 
 **Decisions for the founder** (each with a recommendation, taken). (1) Each stayer's floor at its own entry: taken.
 (2) The out waits the middle's side times: taken. (3) The job's kill of a stalled out: recommended before S1's run;
-not built in the review, said here. (4) One ticket a position after a split: recommended in the job `exits`; not built
-in the review, said here.
+not built in the review, built after it (below). (4) One ticket a position after a split: recommended in the job
+`exits`; not built in the review, built after it (below).
+
+### IR21-3 and IR21-4, built (10 December 2026)
+
+Built on `par/sorts1` after the review line (its comment-only commit over the scripts and live run 38) was merged in;
+`KpfBiOut.sil`'s comments brought to `contracts/COMMENTS.md`'s rules in a commit of their own (no compiled byte moved).
+Pins moved (`either_engine`): the 183 manifest `e25ed848` to `7783940a` at the merge (the review line's ten sources'
+sums beside `KpfBiOut`'s; `00357751` on the review line alone), and to `ad1ef3af` with `KpfBiOut`'s comments; nothing
+else, the library's pins reading compiled bytes alone. `cargo run -p kpf-artifacts -- check` prints "pinned artifacts
+match a fresh compile". IR21-3 and IR21-4 are of the tool alone. This section holds over the ones above it where they
+differ.
+
+**IR21-3: the loop kills an out that did not land** (`bwatch.rs`, `fn sort` and `fn outs_kept`; `sort_cmds.rs`,
+`OutSent`). `position out --no-wait` (the job's), once the node took it, hands the loop the out, P's and Q's addresses
+and outputs, the coin of K's its kill spends and the rate it paid. The job keeps it in the loop's state (`outs`) to a
+deadline, its reading's grid time and the max delay, and looks at it each later round with one call to the node:
+
+- R stands: landed. P or Q stands no more: another transaction took it first, and it never lands. Either way, done
+  with.
+- K's coin spent while P and Q stand: dead (its kill landed, or another send of K's took the coin). Its files go from
+  the out-dir to `dry-run/`, and the pair is sorted again in that round.
+- Within its deadline: left to land.
+- Past it, P, Q and the coin standing: killed, the coin spent to K's own key alone at a rate a sompi a gram above the
+  out's, as the replacement of the out where the node holds it waiting; kept until the kill lands.
+
+While one is kept the job sends no other out and no withdrawal. An out of 2.1's example split at 25 units is 5,211
+bytes and 0.010422 KAS; its kill 266 bytes, compute mass 1,626, 0.00164 KAS (m). Departures from 12.4: the kill waits
+the reading's time and max delay (ten seconds at the reference terms), not "a round", since a loop that listens rounds
+again within a second and a kill then races an out about to land; and the out is built again only once the kill has
+landed, not at once on another coin, which would be a second option on K's limit while the first may land. An out
+signed by hand (`position out` without `--no-wait`, or a dry run's file) is not kept: its line says that any send
+from K's key that spends its coin kills it, as before.
+
+**IR21-4: one ticket a position** (`bwatch.rs`, `fn exits` and `fn covers`). Each ticket covers one position: in the
+folder's order, the first that holds it, is not closing this round and is not covered for that side and key by a
+ticket before it. A ticket is executed on the position it covers, or on the next that holds it where that one is
+closing. After the round's executions and closes the cover is counted again, and a side of the loop's keys that no
+ticket covers gets one at the folder's levels ("of its own: the side's ticket that fits it covers its twin"). So Y's
+loop places a ticket on Q' in its first round after a split (0.0834 KAS and 1 KAS of ticket coins), and a reading past
+the stop executes both twins in one round, each through its own ticket. `position out` says it where Y's ticket
+follows both.
+
+**Tests** (`crates/kpf-cli/tests/sort_cli.rs`, 4 now): `ir21_3_the_loop_kills_an_out_that_did_not_land` (five rounds
+of the loop against a node of a script, in the process: kept, left within its time, killed past it as a replacement,
+dead once the kill landed and its four files moved, the pair sorted again on another coin, nothing kept once that out
+landed) and `ir21_4_one_ticket_a_position_after_a_split` (the ticket fits both twins; a quiet round places Q''s own; a
+reading past the line executes both twins in one round; with the one ticket executed on R, Q' is given its own in that
+round). The second failed before the change in `exits` (no ticket placed), and with the cover counted but the
+execution as before (one twin executed). Run with `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-cli --test sort_cli`.
+Every test binary of the default build (`--no-fail-fast`, `--test-threads=2`): kpf-protocol 96 binaries and its
+library, 896 tests, as after the review; kpf-cli 49 binaries, its library and its binary, 286 tests (284 before, the two
+above added); all pass. `cargo run -p kpf-artifacts -- check` prints "pinned artifacts match a fresh compile".
+
+**Decisions for the founder** (each with a recommendation, taken).
+
+1. **The kill's time: the reading's time and max delay** (taken), not the next round: see the departures above.
+2. **Nothing else while an out is kept** (taken): no other out and no withdrawal by the job, and the pair built again
+   only once the kill landed. Cost: a stalled out holds the middle's sort for its max delay and a kill's landing, about
+   twelve seconds at the reference terms.
+3. **A dead out's files to `dry-run/`** (taken): an R or Q' that never stood is never taken for a position.
+4. **A ticket whose own close took one twin covers the other** (taken): the side's own close (not through the ticket)
+   leaves the ticket standing; it covers the twin, and no second is placed.
+5. **A second ticket of a side is left standing** (taken): one that covers nothing is not spent, since the loop cannot
+   tell a stop the user meant from a spare; its coins come back when its position ends.
