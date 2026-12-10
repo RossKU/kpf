@@ -151,10 +151,14 @@ pub const FOUR_COPIES: [&str; 2] = ["KpfStmtDisputePoint", "KpfBiState"];
 
 /// The scripts of which the exit asks four copies (docs/DESIGN-EXIT-ONE.md, 2.9, "As built"): the two statements of the
 /// 249 form, so that a stop lands within its max delay on one of four, and the offer's script, which places, replaces and
-/// cancels every ticket, so that four users' tickets move in each block. The genesis holds no more (with three more of
-/// each its storage mass is 523,603 grams, above a block's 500,000): `library copy` writes three more of each after it
-/// (`bilateral_lib_copy`, k = 3).
-pub const EXIT_COPIES: [&str; 3] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral"];
+/// cancels every ticket, so that four users' tickets move in each block. Since review IR22-6 the applies the W3 set runs
+/// through as well: `KpfStmtApply`, which applies every statement of the 183 form that stood (every step, part, close
+/// and withdrawal), and the two applies of a mark behind a reserve, `KpfBiApplyWithdrawBehind` and
+/// `KpfBiApplyWithdrawLegsBehind` (every mark, part and step behind a reserve, applied within one grid step or given back
+/// by anyone). `KpfBiState` has four from the genesis (`FOUR_COPIES`). The genesis holds no more (with three more of
+/// each of the first three its storage mass is 523,603 grams, above a block's 500,000): `library copy` writes three
+/// more of each after it (`bilateral_lib_copy`, k = 3), one transaction a script; no compiled byte moves.
+pub const EXIT_COPIES: [&str; 6] = ["KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfOfferPlaceBilateral", "KpfStmtApply", "KpfBiApplyWithdrawBehind", "KpfBiApplyWithdrawLegsBehind"];
 
 /// The sort's out, of which `library create` writes three more copies after the genesis as it writes those of
 /// `EXIT_COPIES` (docs/DESIGN-SORT-LIVE.md 12.7, IR18-4): K's signature covers the copy's outpoint, so with one copy

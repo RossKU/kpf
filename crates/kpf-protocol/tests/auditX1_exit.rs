@@ -30,7 +30,8 @@
 //! - `replace_and_place_many`: three tickets replaced in one transaction, nine of 1 KAS placed through one anchor within
 //!   a block's storage mass, each ticket transaction paying the masses the mempool ranks it by; a note of another key
 //!   refused.
-//! - `four_copies_by_library_copy`: the three scripts of `EXIT_COPIES` copied three more times each after the genesis.
+//! - `four_copies_by_library_copy`: the scripts of `EXIT_COPIES` (three, and since review IR22-6 the three applies) copied
+//!   three more times each after the genesis.
 //! - `point_zero_of_an_exit`, `the_raise_answered`: the close answers read the fee's entry; the 249 band; (D) at the two
 //!   withdrawal answers.
 //! - `sizes_and_stacks`: the sixteen scripts' bytes and the deepest stack each asked over every path of this file, on one
