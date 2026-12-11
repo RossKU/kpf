@@ -489,10 +489,13 @@ fn apply(f: &mut Folder, t: &ChainTx, walked: &[(TransactionId, u64)]) -> R<Appl
     // already put in `spent/` by a loop that keeps the same folder, each seen by the others as the loop saw them.)
     let others: Vec<&Loaded> = f.items.iter().map(|(_, l)| l).chain(aside.iter().map(|(_, l)| l)).collect();
     let read: Vec<(PathBuf, &Loaded)> = spent.iter().map(|k| (f.items[*k].0.clone(), &f.items[*k].1)).chain(aside.iter().map(|(n, l)| (f.dir.join("spent").join(n), l))).collect();
+    // (Review IR25-2: each under `unpanicked`: a number of a peer's object the model does not count leaves what it made
+    // unread, said in the line, and the object goes to `spent/` as every spent one: never the Indexer stopped on it.)
     for (p, l) in &read {
-        match candidates(tx, l, &others, walked) {
-            Ok((_, v)) => cands.extend(v),
-            Err(x) => why.push(format!("{}: {x}", p.display())),
+        match crate::bwatch::unpanicked(|| candidates(tx, l, &others, walked)) {
+            Ok(Ok((_, v))) => cands.extend(v),
+            Ok(Err(x)) => why.push(format!("{}: {x}", p.display())),
+            Err(x) => why.push(format!("{}: reading what it made panicked ({x})", p.display())),
         }
     }
     let mut made: Vec<(usize, BilateralObj)> = vec![];

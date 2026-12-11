@@ -2626,7 +2626,13 @@ pub fn apply_cmd(a: &Args) -> R<()> {
     let mut made = vec![Made2::Script(1, "KpfStmtApply")];
     let first = st.outs.list()[0];
     if !first.key {
-        match on.after_of_kind(st.kind, &tk, st.t0).filter(|x| x.hash() == first.to) {
+        // (Review IR25-2: the position after, of numbers the stater wrote, is read under `unpanicked`: one the model does
+        // not count is said, and the statement is applied as stated.)
+        let after = crate::bwatch::unpanicked(|| on.after_of_kind(st.kind, &tk, st.t0)).unwrap_or_else(|x| {
+            println!("WARNING: the position after is not read ({x})");
+            None
+        });
+        match after.filter(|x| x.hash() == first.to) {
             Some(after) => {
                 println!("applied as stated: the position goes on (A {} KAS, B {} KAS), {} KAS to the stater; its bond of {} KAS back", fmt_kas(after.a_margin as i128), fmt_kas(after.b_margin as i128), fmt_kas(tk.amount as i128), fmt_kas(st.bond as i128));
                 if kpf_protocol::bilateral::is_step(st.kind, &tk) {

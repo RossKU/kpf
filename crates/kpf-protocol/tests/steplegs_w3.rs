@@ -1118,10 +1118,11 @@ fn random_books_the_refusal_is_sound() {
 // ---------------------------------------------------------------- bytes, stacks, masses
 
 /// The five scripts' bytes as built, and the deepest stack each asked over this test's paths (build STEP-LEGS; the
-/// statement 4,789 bytes since the corrections of review IR24, the scale said and the cut held).
+/// statement 4,789 bytes since the corrections of review IR24, the scale said and the cut held; the two closes 5,204 and
+/// 4,077 bytes before those of review IR25, a trace not the position's read no further).
 const STATE_LEGS_LEN: usize = 4_789;
-const CLOSE_LEGS_LEN: usize = 5_204;
-const CLOSE_LEN: usize = 4_077;
+const CLOSE_LEGS_LEN: usize = 5_200;
+const CLOSE_LEN: usize = 4_088;
 const MERGE_LEN: usize = 3_899;
 const MERGE_FEE_LEN: usize = 4_104;
 

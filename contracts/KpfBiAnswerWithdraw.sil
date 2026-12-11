@@ -210,11 +210,16 @@ contract KpfBiAnswerWithdraw(int init_version) {
         require(who.slice(8, 16) == who.slice(0, 8));
         require(who.slice(16, 24) == who.slice(0, 8));
 
-        // The last row. It is row n of the trace, or zeros where the trace has
-        // no row. Its gain is A's gain over all the legs at the prices stated.
+        // The last row. It is row n of the trace where its chain is the
+        // position's legs', and zeros where the trace has no row or another
+        // chain: no number of a trace not the position's is read, so that its
+        // end is answered wrong whatever the trace says, and no row of it is
+        // left that only its stater can open. Its gain is A's gain over all
+        // the legs at the prices stated.
         byte[] row = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         if (n >= 1) {
-            row = rows.slice(112 * (n - 1), 112 * n);
+            byte[] last = rows.slice(112 * (n - 1), 112 * n);
+            if (last.slice(48, 80) == rt) { row = last; }
         }
         int gain = int(byte[8](row.slice(8, 16)));
         // The notional the side is asked the maintenance of, and what it keeps
@@ -226,13 +231,12 @@ contract KpfBiAnswerWithdraw(int init_version) {
             extra = int(byte[8](row.slice(40, 48)));
         }
 
-        // The legs. The trace has a row, and the last row's chain is the
-        // position's legs'. Neither side's notional is below zero. The
+        // The legs. The last row's chain is the position's legs' (a trace
+        // of no row has none). Neither side's notional is below zero. The
         // position's count, less its mark, is the number of rows. A
         // withdrawal names a leg only to take it out, one of two rows or
         // more.
         int ok = 1;
-        if (n < 1) { ok = 0; }
         if (skip < 0 || skip > n || (skip != 0 && n < 2)) { ok = 0; }
         if (row.slice(48, 80) != rt) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }

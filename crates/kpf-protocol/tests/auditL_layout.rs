@@ -678,7 +678,7 @@ fn a_ticket_follows_its_leg_to_another_place() {
 #[test]
 fn sizes_and_stacks_l() {
     let size = |n: &str| code_of(n).map(|c| c.len()).unwrap_or(0);
-    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [4_068, 3_964, 2_871, 3_337], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held");
+    assert_eq!([size("KpfBiState"), size("KpfBiAnswerWithdraw"), size("KpfStmtAnswerRow"), size("KpfBiAnswerRowHoldingFee")], [4_068, 3_972, 2_871, 3_337], "build OUT (docs/DESIGN-LEG-OUT.md): KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the corrections of review IR24: KpfBiState 4,052 to 4,068, the scale said and the cut held; the corrections of review IR25: KpfBiAnswerWithdraw 3,964 to 3,972, a trace not the position's read no further");
     let w = world();
     let pos = pos_legs(&w, &[(10 * SC, LONG, P10, w.market.id()), (5 * SC, SHORT, P10, w.market.id())], 30 * KAS, 30 * KAS, false, 9_000);
     let prices = [P10 + 10_000_000, P10 - 10_000_000];

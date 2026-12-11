@@ -542,7 +542,7 @@ fn ir24_1_the_scale_and_the_cut_249() {
     let s2 = Statement { arg: t2.arg(), ..st };
     assert_eq!(refused(&w, &state_249(&w, &pos, "KpfBiStateBehind", &s2, &t2, m.behind, m.gain.max(0))), vec![1], "a scale of 10^18 refused");
     let on = pos.s.bound_by(KIND_POSITION_LIQUIDATE, SIDE_A, T0, &st.stater_key);
-    assert!(on.mark_end_fails(KIND_POSITION_LIQUIDATE, &t2, held), "the piece at u - 1 passes 64 bits");
+    assert!(on.mark_end_fails(KIND_POSITION_LIQUIDATE, &t2, &st.stater_key, held), "the piece at u - 1 passes 64 bits");
     assert_eq!(on.end_judged(KIND_POSITION_LIQUIDATE, &t2, &st.stater_key, &s2.outs, held), None);
     assert!(!on.step_end_right(&t2, &st.stater_key, &s2.outs, held));
     assert_eq!(on.wrong_point_at(KIND_POSITION_LIQUIDATE, &t2, &st.stater_key, &s2.outs, held, &[940_000_000], T0), Some(1), "named at row 1");

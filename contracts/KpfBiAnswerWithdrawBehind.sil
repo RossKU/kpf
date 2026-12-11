@@ -219,11 +219,19 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         // position's legs'. Neither side's notional is below zero. The count,
         // marked or not, with a holding fee or without, is the rows'. The
         // holding fee to t0 is in the rows' gain. A mark names a leg only to
-        // take it out, of two rows or more.
+        // take it out, of two rows or more. The last row is read only where
+        // its chain is the position's legs', and is zeros otherwise: no
+        // number of a trace not the position's is read, so that its end is
+        // answered wrong whatever the trace says, and no row of it is left
+        // that only its stater can open.
         int ok = 1;
         int n = (said.length - 116) / 112;
         if (said.length != 116 + 112 * n || n < 1 || nl != n) { ok = 0; n = 1; }
-        byte[] row = (said + z32 + z32 + z32 + z8 + z8).slice(4 + 112 * n, 116 + 112 * n);
+        byte[] row = z32 + z32 + z32 + z8 + z8;
+        {
+            byte[] last = (said + row).slice(4 + 112 * n, 116 + 112 * n);
+            if (last.slice(48, 80) == byte[](root)) { row = last; }
+        }
         if (row.slice(48, 80) != byte[](root)) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
@@ -267,7 +275,9 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         // leg, below nothing where A is long. Its piece is the whole leg, so u
         // is their size. The position after has one leg less, and of one leg
         // its fixed part is without the mark of several legs.
-        int u = int(byte[8](said.slice(108, 116)));
+        // A trace already wrong reads no piece (u is nothing), so that its end
+        // is answered wrong whatever its leg k says.
+        int u = int(byte[8](said.slice(108, 116))) * ok;
         if (ko > 0 && u < 0) { u = 0 - u; }
         if (ko > 0 && u == 0) { ok = 0; }
         int ca = int(byte[8](mv.slice(121, 129)));
@@ -307,7 +317,9 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         // where it states, and its margin as it is where both are behind. `pa`
         // is what the position pays of the amount. That is the side said's own
         // where it is in the position, and a side behind's fee is its
-        // reserve's, at the apply.
+        // reserve's, at the apply. It is read only of a trace found right so
+        // far, as the row is: the state scripts hold a step's amount only
+        // beside the row's gain.
         int g = int(byte[8](row.slice(8, 16)));
         int gp = g;
         if (p == SIDE_B) { gp = 0 - g; }
@@ -317,8 +329,8 @@ contract KpfBiAnswerWithdrawBehind(int init_version) {
         int due = mp;
         int pa = 0;
         if (side == p) {
-            pa = amount;
-            mp = mp - amount;
+            pa = amount * ok;
+            mp = mp - pa;
         }
         if (mp < 0) { ok = 0; }
         int f = 0;

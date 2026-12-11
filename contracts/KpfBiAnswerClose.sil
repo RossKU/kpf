@@ -217,11 +217,16 @@ contract KpfBiAnswerClose(int init_version) {
         // The kind. It is 3, a liquidation, or 4, a close.
         require(kind == 3 || kind == 4);
 
-        // The last row. It is row n of the trace, or zeros where the trace has
-        // no row. Its gain is A's gain over all the legs at the prices stated.
+        // The last row. It is row n of the trace where its chain is the
+        // position's legs', and zeros where the trace has no row or another
+        // chain: no number of a trace not the position's is read, so that its
+        // end is answered wrong whatever the trace says, and no row of it is
+        // left that only its stater can open. Its gain is A's gain over all
+        // the legs at the prices stated.
         byte[] row = byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]);
         if (n >= 1) {
-            row = rows.slice(112 * (n - 1), 112 * n);
+            byte[] last = rows.slice(112 * (n - 1), 112 * n);
+            if (byte[32](last.slice(48, 80)) == root) { row = last; }
         }
         // The notional the side is asked the maintenance of and what it keeps
         // whole beside it, and the other side's.
@@ -230,12 +235,12 @@ contract KpfBiAnswerClose(int init_version) {
         int worth2 = int(byte[8](row.slice(24, 32)));
         int extra2 = int(byte[8](row.slice(40, 48)));
 
-        // The legs. The trace has a row, the last row's chain is the position's
-        // legs', and neither side's notional is below zero. The position's
-        // count, less its mark, is the number of rows. The leg named is the one
-        // leg where there is one, and 0, every leg, where there are more.
+        // The legs. The last row's chain is the position's legs' (a trace of
+        // no row has none), and neither side's notional is below zero. The
+        // position's count, less its mark, is the number of rows. The leg
+        // named is the one leg where there is one, and 0, every leg, where
+        // there are more.
         int ok = 1 - cuts;
-        if (n < 1) { ok = 0; }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (worth < 0) { ok = 0; }
         if (worth2 < 0) { ok = 0; }
@@ -264,8 +269,11 @@ contract KpfBiAnswerClose(int init_version) {
         // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, SL.2). `lk`
         // folds to the root, so no leg is stated. `wd` is the most a leg's
         // deepest step is worth: n - 1 of its n units at its row's price.
+        // They are read only of a trace found right so far (`ok` is 0 or 1,
+        // so kind times ok is 3 only there): a row of a trace not the
+        // position's has a price of no leg of it.
         int wd = 0;
-        if (kind == 3) {
+        if (kind * ok == 3) {
             byte[32] h = byte[32](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
             int off = 0;
             int bits = mk;

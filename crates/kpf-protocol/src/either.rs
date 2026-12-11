@@ -1610,13 +1610,17 @@ impl Either {
     /// verdict it is given (review IR24-1: `mark_end_fails`, `close_end_fails`): no answer of point 0 stands there, and
     /// the statement, wrong, is answered at a row of its trace (`wrong_point_band`).
     pub fn end_judged(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> Option<bool> {
-        let fails = if kind == KIND_POSITION_WITHDRAW || is_step(kind, tk) { self.mark_end_fails(kind, tk, held) } else { self.close_end_fails(kind, tk, outs, held) };
+        let fails = if kind == KIND_POSITION_WITHDRAW || is_step(kind, tk) { self.mark_end_fails(kind, tk, stater_key, held) } else { self.close_end_fails(kind, tk, stater_key, outs, held) };
         (!fails).then(|| self.end_right(kind, tk, stater_key, outs, held))
     }
 
     /// Whether the end of a statement on this position (as it binds it) is right (point 0): wrong where `end_judged` has
-    /// no verdict.
+    /// no verdict, and wrong of a trace whose last row does not carry the position's root (review IR25-1, as
+    /// `Bilateral::end_right`).
     pub fn end_right(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        if tk.rows.last().is_none_or(|r| r.g != self.x.legs_root()) {
+            return false;
+        }
         if kind == KIND_POSITION_WITHDRAW {
             return self.mark_end_right(tk, stater_key, outs, held);
         }
@@ -1625,7 +1629,7 @@ impl Either {
         }
         // (A close that says a cut is wrong: docs/DESIGN-LAYOUT-W3.md 2.2. Review IR24-1: one whose numbers pass 64 bits
         // is wrong, at a row.)
-        if (tk.skip == 0 && tk.cut() != 0) || self.close_end_fails(kind, tk, outs, held) {
+        if (tk.skip == 0 && tk.cut() != 0) || self.close_end_fails(kind, tk, stater_key, outs, held) {
             return false;
         }
         let Some(e) = self.ended(kind, tk.side, tk.skip, &tk.rows, stater_key, held) else { return false };
@@ -1708,9 +1712,13 @@ impl Either {
 
     /// The first row of a statement's trace that is wrong, each price taken at itself (review IR24-1, as
     /// `Bilateral::wrong_row`): where its end is answered by neither verdict, the point its dispute is answered at. `None`:
-    /// every row is right.
+    /// every row is right, or no row is one the position's own chains open (review IR25-1: a last row that carries
+    /// neither the position's root nor the seed is opened by its stater alone).
     pub fn wrong_row(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], t0: i64) -> Option<i64> {
         let x = &self.x;
+        if tk.rows.last().is_none_or(|r| r.g != x.legs_root() && r.g != [0; 32]) {
+            return None;
+        }
         let own: Vec<(i64, i64)> = (0..x.legs.len()).map(|i| tk.rows.get(i).map(|r| (r.a, r.a)).unwrap_or((0, 0))).collect();
         let spread = crate::thin::spread_most(x.t.g_bps);
         let p = if x.has_fee() {
@@ -2219,7 +2227,8 @@ impl Either {
         }
         let mut paid = 0;
         if u != 0 {
-            let (n, w) = (last.wa, worth(u, last.a, self.x.legs[0].scale));
+            // (Review IR25-2: the row's price is the stater's; past 64 bits, no position after, as the apply fails.)
+            let (n, w) = (last.wa, crate::bilateral::worth_checked(u, last.a, self.x.legs[0].scale)?);
             next.x.legs[0].size -= u;
             (next.x.a_counter_margin, next.x.b_counter_margin) = self.x.cut_asks(n, w);
             if side != p {
@@ -2496,7 +2505,7 @@ impl Either {
     /// (`self`, the stater's time written), holding `held` when stated.
     pub fn mark_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         // (Review IR24-1: an end whose numbers pass 64 bits is answered by neither verdict; it is wrong, at a row.)
-        if self.mark_end_fails(KIND_POSITION_WITHDRAW, tk, held) {
+        if self.mark_end_fails(KIND_POSITION_WITHDRAW, tk, stater_key, held) {
             return false;
         }
         // (Several legs, one side behind: build LEGS, docs/DESIGN-LAYOUT-W3.md 3.3.)
@@ -2572,12 +2581,14 @@ impl Either {
     /// wrote, on this position as the statement binds it, holding `held`. No verdict answers such an end; a row of its
     /// trace is wrong, and `wrong_point_band` names it. The outputs' arithmetic is made wherever the side is one, the
     /// side behind's reserve is named and the margin of the side in the position is not below nothing (more than the
-    /// script asks).
-    pub fn mark_end_fails(&self, kind: i64, tk: &PosWithdraw, held: i64) -> bool {
-        self.mark_end_made(kind, tk, held).is_none()
+    /// script asks). Of a trace whose last row does not carry the position's root no number is read (review IR25-1: the
+    /// row is zeros, and the piece and the amount the side in the position pays are read only of a trace found right so
+    /// far, `stater_key` among what finds it), so that such an end is answered WRONG.
+    pub fn mark_end_fails(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], held: i64) -> bool {
+        self.mark_end_made(kind, tk, stater_key, held).is_none()
     }
 
-    fn mark_end_made(&self, kind: i64, tk: &PosWithdraw, held: i64) -> Option<()> {
+    fn mark_end_made(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], held: i64) -> Option<()> {
         use crate::bilateral::engine::{add, div, mul, rate_down, rate_up, rem, scaled_up, split, sub};
         let x = &self.x;
         let (mut side, amount) = (tk.side, tk.amount);
@@ -2592,7 +2603,7 @@ impl Either {
             ok = false;
             n = 1;
         }
-        let row = tk.rows.get(n as usize - 1).copied().unwrap_or(Row::ZERO);
+        let row = tk.rows.get(n as usize - 1).copied().filter(|r| r.g == x.legs_root()).unwrap_or(Row::ZERO);
         if row.g != x.legs_root() || row.wa < 0 || row.wb < 0 {
             ok = false;
         }
@@ -2616,7 +2627,8 @@ impl Either {
         if held < add(add(x.a_margin, x.b_margin)?, least)? {
             ok = false;
         }
-        let mut u = units;
+        // (Review IR24-2: a trace already wrong reads no piece.)
+        let mut u = if ok { units } else { 0 };
         if ko > 0 && u < 0 {
             u = sub(0, u)?;
         }
@@ -2638,14 +2650,19 @@ impl Either {
             scaled_up(x.a_counter_margin, nk, mk)?;
             scaled_up(x.b_counter_margin, nk, mk)?;
         }
+        // (Another key than the side's states a part alone, through the side's ticket.)
+        if x.key_of(side) != Some(*stater_key) && u == 0 {
+            ok = false;
+        }
         let gp = if p == SIDE_B { sub(0, row.gain)? } else { row.gain };
         let moved = if both { 0 } else { gp };
         let mut mp = add(self.margin_of(p), moved)?;
         let due = mp;
         let mut pa = 0;
         if side == p {
-            pa = amount;
-            mp = sub(mp, amount)?;
+            // (Review IR25-1: the amount read only of a trace found right so far, as the row.)
+            pa = if ok { amount } else { 0 };
+            mp = sub(mp, pa)?;
         }
         if mp < 0 {
             ok = false;
@@ -2696,12 +2713,15 @@ impl Either {
     /// Whether `KpfBiAnswerCloseBehind` (one leg) or `KpfBiAnswerCloseLegsBehind` (several) fails on the end of a
     /// liquidation or a close (`kind` 3 or 4) whatever verdict it is given, as `mark_end_fails` of a mark: its arithmetic
     /// on the numbers the stater wrote (the row's gain, notionals and what each side keeps whole, the leg's units and scale
-    /// said of one leg, each row's price in the deepest step of several) and the outputs `outs` shown.
-    pub fn close_end_fails(&self, kind: i64, tk: &PosWithdraw, outs: &Outs, held: i64) -> bool {
-        self.close_end_made(kind, tk, outs, held).is_none()
+    /// said of one leg, each row's price in the deepest step of several) and the outputs `outs` shown. Of a trace whose
+    /// last row does not carry the position's root no number is read (review IR25-1: the row is zeros, and the deepest
+    /// step of several, the units and the scale of one, only of a trace found right so far, review IR25-3, `stater_key`
+    /// among what finds it), so that such an end is answered WRONG.
+    pub fn close_end_fails(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
+        self.close_end_made(kind, tk, stater_key, outs, held).is_none()
     }
 
-    fn close_end_made(&self, kind: i64, tk: &PosWithdraw, outs: &Outs, held: i64) -> Option<()> {
+    fn close_end_made(&self, kind: i64, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> Option<()> {
         use crate::bilateral::engine::{add, mul, rate_down, rate_up, sub};
         let x = &self.x;
         let several = x.legs.len() >= 2;
@@ -2716,13 +2736,16 @@ impl Either {
         let row = match (several, n) {
             (false, 1) => tk.rows[0],
             (true, n) if n >= 2 => tk.rows[n - 1],
-            _ => {
-                ok = false;
-                Row::ZERO
-            }
+            _ => Row::ZERO,
         };
+        // (Review IR25-1: the row is read only where it carries the position's root, zeros otherwise; of several legs,
+        // the deepest step only of a trace found right so far.)
+        let row = if row.g == x.legs_root() { row } else { Row::ZERO };
+        if row.g != x.legs_root() {
+            ok = false;
+        }
         let (mut wd, mut two) = (0, true);
-        if several && kind == KIND_POSITION_LIQUIDATE && x.count % MARK <= 4 {
+        if several && kind == KIND_POSITION_LIQUIDATE && ok && x.count % MARK <= 4 {
             two = false;
             for (i, l) in x.legs.iter().take(4).enumerate() {
                 if x.legs[..i].iter().any(|m| m.market == l.market) {
@@ -2760,12 +2783,16 @@ impl Either {
         let line = add(rate_up(ws, rate)?, es)?;
         let mut fee = 0;
         if kind == KIND_POSITION_LIQUIDATE {
+            if x.key_of(3 - side) != Some(*stater_key) || bs == 1 || mine >= lo {
+                ok = false;
+            }
             fee = f0;
             let wk = rate_down(row.wa.max(row.wb), liq)?;
             let w = if several {
                 (!two && wd > 0 && wk > STEP_FEE_MIN_BEHIND).then_some(wd)
             } else {
-                let v = sub(if units < 0 { sub(0, units)? } else { units }, 1)?;
+                // (Review IR25-3: the units and the scale said only of a trace found right so far.)
+                let v = mul(sub(if units < 0 { sub(0, units)? } else { units }, 1)?, ok as i64)?;
                 if v >= 1 && head.scale > 0 && wk > STEP_FEE_MIN_BEHIND {
                     Some(crate::bilateral::engine::worth(v, row.a, head.scale)?)
                 } else {
@@ -2780,8 +2807,10 @@ impl Either {
             }
         } else if bs == 0 && mine < line {
             fee = f0;
+            if x.key_of(side) != Some(*stater_key) {
+                ok = false;
+            }
         }
-        let _ = lo;
         if amount != fee {
             ok = false;
         }
@@ -2929,7 +2958,7 @@ impl Either {
     /// when stated (docs/DESIGN-LAYOUT-W3.md, 2.3).
     pub fn step_end_right(&self, tk: &PosWithdraw, stater_key: &[u8; 32], outs: &Outs, held: i64) -> bool {
         // (Review IR24-1: a scale or a cut said past 64 bits in the piece at u - 1 fails the end: it is wrong, at row k.)
-        if self.mark_end_fails(KIND_POSITION_LIQUIDATE, tk, held) {
+        if self.mark_end_fails(KIND_POSITION_LIQUIDATE, tk, stater_key, held) {
             return false;
         }
         if self.x.legs.len() >= 2 {

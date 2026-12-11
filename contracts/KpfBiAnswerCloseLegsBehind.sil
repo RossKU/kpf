@@ -229,25 +229,32 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
         // The trace. It is n rows of 112 bytes, two or more. Its last row sums
         // every leg, and its chain is the position's legs'. Neither side's
         // notional is below zero, the count is n legs, and no leg is named.
+        // The last row is read only where its chain is the position's legs',
+        // and is zeros otherwise: no number of a trace not the position's is
+        // read, so that its end is answered wrong whatever the trace says, and
+        // no row of it is left that only its stater can open.
         int ok = 1 - cuts;
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         byte[] row = z32 + z32 + z32 + z8 + z8 + z8 + z8 + z8 + z8 + z8 + z8;
         int n = rows.length / 112;
         if (rows.length == 112 * n && n >= 2) {
-            row = rows.slice(112 * (n - 1), 112 * n);
-        } else {
-            ok = 0;
+            byte[] last = rows.slice(112 * (n - 1), 112 * n);
+            if (byte[32](last.slice(48, 80)) == root) { row = last; }
         }
+        if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
 
         // The legs of a liquidation (docs/DESIGN-LAYOUT-W3.md, SL.2). Of two
         // to four, `lk` folds to the root, so no leg is stated.
         // `wd` is the most a leg's deepest step is worth: n - 1 of its n units
-        // at its row's price. `two` is 1 where two legs share a market or
-        // there are more than four: the apply then takes no step.
+        // at its row's price, read only of a trace found right so far (`ok` is
+        // 0 or 1, so kind times ok is 3 only there): a row of a trace not the
+        // position's has a price of no leg of it. `two` is 1 where two legs
+        // share a market or there are more than four: the apply then takes
+        // no step.
         int wd = 0;
         int two = 1;
-        if (kind == 3 && int(byte[8](mv.slice(157, 165))) % MARK <= 4) {
+        if (kind * ok == 3 && int(byte[8](mv.slice(157, 165))) % MARK <= 4) {
             two = 0;
             byte[32] h = byte[32](z32);
             byte[] m1 = z8.slice(0, 0);
@@ -279,7 +286,6 @@ contract KpfBiAnswerCloseLegsBehind(int init_version) {
             require(off == lk.length);
             require(h == root);
         }
-        if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
         if (int(byte[8](row.slice(24, 32))) < 0) { ok = 0; }
         if (int(byte[8](mv.slice(157, 165))) % MARK != n) { ok = 0; }

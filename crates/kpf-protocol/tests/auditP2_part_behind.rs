@@ -72,9 +72,9 @@ const BUDGET: usize = 230;
 /// statement's 118 and the end's 113 before them; the apply's and the companion's unchanged). Build STEP: the statement
 /// 116 to 123, the end 118 to 120 (docs/DESIGN-LAYOUT-W3.md, 2). Build OUT (docs/DESIGN-LEG-OUT.md): the end 4,322 to 4,512
 /// bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale said and the
-/// cut held).
+/// cut held). The corrections of review IR25: the end 4,512 to 4,535 bytes (a trace not the position's read no further).
 const STATE_LEN: usize = 4_546;
-const ANSWER_LEN: usize = 4_512;
+const ANSWER_LEN: usize = 4_535;
 const APPLY_LEN: usize = 6_678;
 const SETTLE_LEN: usize = 2_747;
 const STATE_STACK: usize = 123;

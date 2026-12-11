@@ -224,15 +224,17 @@ contract KpfBiAnswerCloseBehind(int init_version) {
 
         // The trace. It is one row of 112 bytes, whose chain is the position's
         // one leg. Neither side's notional is below zero, the count is one leg,
-        // and the leg named is that one.
+        // and the leg named is that one. The row is read only where its chain
+        // is the position's, and is zeros otherwise: no number of a trace not
+        // the position's is read, so that its end is answered wrong whatever
+        // the trace says, and no row of it is left that only its stater can
+        // open.
         int ok = 1 - cuts;
         byte[] z8 = byte[](0 as byte[8]);
         byte[] z32 = z8 + z8 + z8 + z8;
         byte[] row = z32 + z32 + z32 + z8 + z8 + z8 + z8 + z8 + z8 + z8 + z8;
         if (rows.length == 112) {
-            row = rows;
-        } else {
-            ok = 0;
+            if (byte[32](rows.slice(48, 80)) == root) { row = rows; }
         }
         if (byte[32](row.slice(48, 80)) != root) { ok = 0; }
         if (int(byte[8](row.slice(16, 24))) < 0) { ok = 0; }
@@ -310,10 +312,12 @@ contract KpfBiAnswerCloseBehind(int init_version) {
                 // a step of n - 1 of its n units would leave the side at its
                 // floor on what stays after that step's fee (the liquidation
                 // rate of the piece, FEE_MIN at the least, the whole's at the
-                // most), the whole is wrong: the stater steps.
+                // most), the whole is wrong: the stater steps. They are read
+                // only of a trace found right so far (`v` times `ok`): where
+                // 16..24 names no row, no row holds them to the leg.
                 int v = int(byte[8](said.slice(108, 116)));
                 if (v < 0) { v = 0 - v; }
-                v = v - 1;
+                v = (v - 1) * ok;
                 int sc = int(byte[8](said.slice(91, 99)));
                 int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
                 int wk = int(byte[8](row.slice(16, 24)));

@@ -68,13 +68,14 @@ const BUDGET: usize = 230;
 // docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, KpfBiAnswerWithdrawBehind 4,322
 // to 4,512; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the
 // corrections of review IR24, the scale said and the cut held: KpfBiState 4,052 to 4,068, KpfBiStateBehind 4,531 to
-// 4,546).
+// 4,546; the corrections of review IR25, a trace not the position's read no further: KpfBiAnswerWithdraw 3,964 to 3,972, KpfBiAnswerClose 4,077
+// to 4,088, KpfBiAnswerWithdrawBehind 4,512 to 4,535, KpfBiAnswerCloseBehind 3,819 to 3,823).
 const STATE_LEN: usize = 4_068;
-const ANSWER_LEN: usize = 3_964;
-const CLOSE_LEN: usize = 4_077;
+const ANSWER_LEN: usize = 3_972;
+const CLOSE_LEN: usize = 4_088;
 const STATE_B_LEN: usize = 4_546;
-const ANSWER_B_LEN: usize = 4_512;
-const CLOSE_B_LEN: usize = 3_819;
+const ANSWER_B_LEN: usize = 4_535;
+const CLOSE_B_LEN: usize = 3_823;
 
 fn kp(seed: u8) -> Keypair {
     Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))

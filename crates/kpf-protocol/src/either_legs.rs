@@ -176,7 +176,8 @@ impl Either {
         let mut paid = 0;
         if u != 0 {
             let kk = k as usize - 1;
-            let w = worth(u, tk.rows[kk].a, sc);
+            // (Review IR25-2: the row's price and the scale are the stater's; past 64 bits, no position after.)
+            let w = crate::bilateral::worth_checked(u, tk.rows[kk].a, sc)?;
             next.x.legs[kk].size -= u;
             if out {
                 // (The leg leaves with its fee: the count one less, its fee's flag kept.)

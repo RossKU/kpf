@@ -76,11 +76,12 @@ const TICKET: i64 = exit::TICKET_VALUE_DEFAULT;
 // KpfBiStateLegsBehind 4,767 to 4,773 (the named leg one of the n), KpfBiApplyWithdrawLegsBehind 14,048 to 14,088 (a row
 // that keeps a unit keeps its head; an emptied row's entries nothing). With the corrections of review IR24
 // (docs/audit/REVIEW-IR24-legout-fixes.md): KpfBiState 4,052 to 4,068 and KpfBiStateLegsBehind 4,773 to 4,789 (the scale
-// said and the cut held).
+// said and the cut held). With the corrections of review IR25 (docs/audit/REVIEW-IR25-scale-fixes.md):
+// KpfBiAnswerWithdraw 3,964 to 3,972 and KpfBiAnswerWithdrawBehind 4,512 to 4,535 (a trace not the position's read no further).
 const STATE_LEN: usize = 4_068;
-const ANSWER_LEN: usize = 3_964;
+const ANSWER_LEN: usize = 3_972;
 const STATE_LEGS_LEN: usize = 4_789;
-const ANSWER_B_LEN: usize = 4_512;
+const ANSWER_B_LEN: usize = 4_535;
 const APPLY_LEGS_LEN: usize = 14_088;
 
 fn kp(seed: u8) -> Keypair {

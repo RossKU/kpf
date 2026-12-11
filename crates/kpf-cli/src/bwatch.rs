@@ -1213,16 +1213,30 @@ fn readings_at(w: &Watch, legs: &[kpf_protocol::cross::XLeg], k: usize) -> R<Opt
 /// where it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
 /// `Err`: why it cannot judge a price (no log, no reading), where nothing exact is wrong.
 fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
-    unpanicked(|| judged_at(w, on, st, tk)).and_then(|v| v)
+    unpanicked(|| judged_at(w, on, st, tk)).map_err(|x| judging_failed(&x)).and_then(|v| v)
 }
 
-/// Review IR24-1: `f`, the model's judging of a statement another key wrote, with any panic of it caught (a number of the
-/// stater's the model does not count): the round goes on, the statement is said in an alarm and judged again a retry
-/// later, never a round stopped on a peer's statement.
+/// What the loop says of a statement whose judging panicked (`unpanicked`).
+pub(crate) fn judging_failed(why: &str) -> String {
+    format!("its judging failed ({why}): it is not disputed this round, and is judged again later")
+}
+
+/// Reviews IR24-1 and IR25-2: `f`, the model reading what another key wrote, with any panic of it caught (a number of a
+/// peer's the model does not count); `Err` says the panic. A backstop, not a verdict: nothing is disputed, answered or
+/// written of what panicked. What is wrapped, so that no round, no start of the loop and no sync of the Indexer stops
+/// on a peer's object:
+/// - the judging of a statement (`judged`, both forms) and the end checks of a disputed point's duties: the statement
+///   is said in an alarm, not disputed this round, and judged again a retry later;
+/// - the walk of the chain (`made_of` in `read_chain`): the object spent is said in an alarm and moved aside to `spent/`,
+///   read no more;
+/// - the Indexer's reading of a spent object (`candidates` in `bsync`): what it made is left unread and said, and the
+///   object goes to `spent/` as every spent one;
+/// - `statement apply`'s position after: said in a warning, the statement applied as stated, and no file written of
+///   it.
 pub(crate) fn unpanicked<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|p| {
         let why = p.downcast_ref::<&str>().map(|x| x.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
-        format!("its judging failed ({why}): it is not disputed this round, and is judged again later")
+        format!("a panic: {why}")
     })
 }
 
@@ -3029,12 +3043,18 @@ fn change_of_tx(w: &Watch, tx: &Transaction) -> Vec<KeyUtxo> {
 
 /// Duties 1 and 3: the dispute of the point `pt` of `st` on its own coin, then, where the script answers that point
 /// (an end or a row), its answer chained on the dispute's output and its change: half the liar's bond goes to whoever
-/// answers, and a liar answers its own lie unless the watch is first.
+/// answers, and a liar answers its own lie unless the watch is first. Review IR25-1: the answer of an end or a row is
+/// built first, against the dispute as it will stand, and the point is disputed only where it is built WRONG; so the
+/// loop never sends a dispute it cannot answer (a row opened by a chain none of the position's, which its stater alone
+/// answers RIGHT). Of an end no verdict answers, point 0 is disputed instead: nobody answers it either way, and it
+/// lapses, both bonds back, the position again.
 #[allow(clippy::too_many_arguments)]
 fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, l: &Loaded, on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
     let coin = coin_for(w, pool, st.bond.saturating_add(DISPUTE_FEES))?;
     let lib = l.lib;
     let said = tk.said();
+    let dead = on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none();
+    let pt = answer_first(w, node, l, on, st, tk, landed, pt, now, dead, &coin)?;
     // (Review IR3-4: the copy taken by a waiting transaction is met at once, never waited for inside the round:
     // `point_sent`.)
     let made = |q: Pointed| BilateralObj::Pointed { on: on.clone(), q, said: said.clone() };
@@ -3049,7 +3069,7 @@ fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec
     }
     // (Review IR24-1: an end answered by neither verdict, no row of it wrong at its own prices, is not answered: its
     // dispute lapses a dispute period after it lands, both bonds back, the position again.)
-    if pt == 0 && on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none() {
+    if pt == 0 && dead {
         println!("its end is answered by neither verdict (its numbers pass 64 bits): not answered; the dispute lapses a dispute period after it lands, both bonds back, and the position comes back");
         return Ok(None);
     }
@@ -3059,14 +3079,54 @@ fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec
     Ok(answer(w, node, &mut change.clone(), l, obj, on, tk, pt, Some(())).err())
 }
 
+/// Review IR25-1: the point the loop disputes of `st`, its answer built first. `pt` where it is a price (answered by the
+/// committee's citation), the end no verdict answers (it lapses), or an end or a row whose answer is built WRONG against
+/// the dispute as it will stand (the dispute built and not sent, its output at a placeholder); point 0 where that answer
+/// is not built or is RIGHT and the end is `dead` (no verdict answers it: the dispute lapses); `Err` where it is
+/// neither, the dispute not sent (an alarm, and judged again a round later): the loop sends no dispute it cannot answer.
+#[allow(clippy::too_many_arguments)]
+fn answer_first(w: &Watch, node: &mut N, l: &Loaded, on: &Bilateral, st: &Statement, tk: &PosWithdraw, landed: u64, pt: i64, now: i64, dead: bool, coin: &KeyUtxo) -> R<i64> {
+    if !(pt == 0 || pt % 2 == 1) || (pt == 0 && dead) {
+        return Ok(pt);
+    }
+    let lib = l.lib;
+    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let (b, q) = tb::bilateral_point_asking(&lib, &OLive { daa: landed, ..live(l, *st) }, &s, w.funder, pt, &hint_183(on, st, pt), payer(w, coin)).map_err(e)?;
+    let o = &b.tx.outputs[0];
+    let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: b.tx.id(), index: 0 }, daa: now.max(0) as u64 };
+    let why = match answer_built(w, node, l, &obj, on, tk, pt, coin) {
+        Ok((_, false, _)) => return Ok(pt),
+        Ok(_) => "its answer is RIGHT".to_string(),
+        Err(x) => format!("its answer is not built: {x}"),
+    };
+    if dead {
+        println!("the point {pt} is not disputed ({why}): its end is answered by neither verdict, so its point 0 is, which nobody answers either way: it lapses a dispute period after it lands, both bonds back, and the position comes back");
+        return Ok(0);
+    }
+    Err(format!("its point {pt} is judged wrong and not disputed ({why}): the loop sends no dispute it cannot answer WRONG; a human reads the statement and disputes by hand by DAA {}", st.last_dispute()))
+}
+
 /// The answer of the point `at` of a disputed statement on `on` (an end or a row), on a coin of the pool; `chained`:
 /// on the dispute just sent.
 #[allow(clippy::too_many_arguments)]
 fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, at: i64, chained: Option<()>) -> R<()> {
     let coin = coin_of(w, pool)?;
     let lib = l.lib;
-    let q = obj.s;
-    let st = q.st;
+    let st = obj.s.st;
+    let (b, right, name) = answer_built(w, node, l, &obj, on, tk, at, &coin)?;
+    println!("answer{}: the point {at} is {}", if chained.is_some() { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" });
+    let made = if right { BilateralObj::Statement { on: on.clone(), st: st.again(), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
+    // (A dispute period after the dispute landed a lapse may come first; chained, the dispute has not landed yet.)
+    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + obj.s.lapse_age())), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name)]).map(|_| ())
+}
+
+/// The answer of the point `at` of the disputed statement `obj` on `on` (an end or a row), built on `coin`: the
+/// transaction, its verdict (true: RIGHT), its script. `Err` where the loop cannot build it: a row whose chain none of
+/// the position's opens.
+#[allow(clippy::too_many_arguments)]
+fn answer_built(w: &Watch, node: &mut N, l: &Loaded, obj: &OLive<Pointed>, on: &Bilateral, tk: &PosWithdraw, at: i64, coin: &KeyUtxo) -> R<(kpf_protocol::oracle_build::OBuilt, bool, &'static str)> {
+    let lib = l.lib;
+    let st = obj.s.st;
     let (b, right, name) = if at == 0 {
         let name = if st.kind == KIND_POSITION_WITHDRAW || kpf_protocol::bilateral::is_step(st.kind, tk) { "KpfBiAnswerWithdraw" } else { "KpfBiAnswerClose" };
         let s = script(w, &lib, name, node)?;
@@ -3086,10 +3146,7 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, l: &Loaded, obj: OLi
             (b, r, "KpfStmtAnswerRow")
         }
     };
-    println!("answer{}: the point {at} is {}", if chained.is_some() { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the position again; half the stater's bond to the funder" });
-    let made = if right { BilateralObj::Statement { on: on.clone(), st: st.again(), said: tk.said() } } else { BilateralObj::Position(on.clone()) };
-    // (A dispute period after the dispute landed a lapse may come first; chained, the dispute has not landed yet.)
-    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + obj.s.lapse_age())), &lib, &[Made2::Obj(0, made, None), Made2::Script(1, name)]).map(|_| ())
+    Ok((b, right, name))
 }
 
 /// Duty 2 (Z7): a right point of a wrong statement disputed (a shield) answered right at once, and the wrong point
@@ -5084,7 +5141,26 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             whole = false;
             continue;
         };
-        match made_of(t, &en.l, &others, &walked) {
+        // (Review IR25-2: a peer's object is read under `unpanicked`. A panic in reading it is an alarm and the object is
+        // moved aside to `spent/`, read no more: never a round, nor every start, stopped on it. So is a statement on the
+        // 183 form whose spender made an output not rebuilt, as one whose position after passes 64 bits: what it made hangs
+        // on the statement and the transaction alone, so it is never read later either.)
+        let aside = |why: String, alarms: &mut Vec<String>| {
+            let p = Path::new(&en.path);
+            if let Some(name) = p.file_name() {
+                let _ = std::fs::rename(p, w.dir.join("spent").join(name));
+            }
+            alarms.push(format!("{} (its output {}:{}) was spent by the transaction {} at DAA {daa}: {why}. Moved to {} and read no more: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index, t.id(), w.dir.join("spent").display()));
+        };
+        let read = match unpanicked(|| made_of(t, &en.l, &others, &walked)) {
+            Ok(r) => r,
+            Err(x) => {
+                aside(format!("reading what it made panicked: {x}"), alarms);
+                continue;
+            }
+        };
+        match read {
+            Err(x) if matches!(en.l.obj, BilateralObj::Statement { .. }) => aside(x, alarms),
             Ok(made) => {
                 let before = follow::Shot::of(&w.dir);
                 let m: Vec<Made2> = made.iter().map(|(i, o)| Made2::Obj(*i, o.clone(), None)).collect();
@@ -5485,8 +5561,119 @@ mod tests {
         assert_eq!(pt, 1, "named at its row 1: {why}");
         assert!(why.contains("neither verdict"), "{why}");
         let caught: Result<(), String> = unpanicked(|| panic!("a number past 64 bits"));
-        assert!(caught.is_err_and(|x| x.contains("a number past 64 bits") && x.contains("judged again")), "a panic in judging is said, and the round goes on");
+        assert!(caught.map_err(|x| judging_failed(&x)).is_err_and(|x| x.contains("a number past 64 bits") && x.contains("judged again")), "a panic in judging is said, and the round goes on");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The library of the 183 form, its copies, and P: A long 10 of M0 at 10 and short 5 of M1 at 20 against B, A 30 KAS and
+    /// B 30 KAS (review IR25's).
+    fn ir25_world() -> (Keypair, Keypair, Keypair, KeySet, [u8; 32], Vec<LibScript>, Bilateral) {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds = vec![KeyUtxo { outpoint: op(70_001), amount: 2_000 * KAS as u64, daa: 6_000, key: xk(&f) }];
+        let (g, lib) = tb::bilateral_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a library");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = tb::bilateral_lib_scripts(&gs.tx, 6_000);
+        let m0 = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let m1 = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc1; 32]);
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: m0.id(), committee: m0.committee_id, scale: 100_000_000, price_max: m0.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let l = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: LONG, left: 10 * 100_000_000, price: P10, margin: 30 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let sh = BilateralOrder { owner: xk(&b), direction: SHORT, ..l };
+        let mut x = bilateral_match(&tpl, &l, l.value(), &sh, sh.value(), 10 * 100_000_000, P10).expect("a match").position;
+        let l0 = x.legs[0];
+        x.legs = vec![l0, kpf_protocol::cross::XLeg { size: 5 * 100_000_000, dir: SHORT, entry: 2 * P10, market: m1.id(), ..l0 }];
+        x.count = 2 + kpf_protocol::bilateral::MARK;
+        (x.a_margin, x.b_margin) = (30 * KAS, 30 * KAS);
+        x.check().expect("P");
+        (a, b, f, keys, lib, scripts, x)
+    }
+
+    /// The statement `st` on `on` (saying `tk`) as the walk loaded it: its object at a placeholder output under P's id.
+    fn ir25_loaded(lib: [u8; 32], on: &Bilateral, st: &Statement, tk: &PosWithdraw, at: TransactionOutpoint) -> Loaded {
+        Loaded { f: crate::files::ObjFile { op: at, amount: (st.held + st.bond) as u64, daa: Some(6_510), covenant_id: Hash::from_bytes([0x81; 32]), redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &st.hash()) }, lib, obj: BilateralObj::Statement { on: on.clone(), st: *st, said: tk.said() }, v: json!({}) }
+    }
+
+    /// Review IR25-1: the loop on the review's liquidation of A by B whose row 2 is made of a leg of B's own (price 2^62),
+    /// watched for A. Before, the end failed on that row's price, `judged` named row 2, the loop disputed it first and
+    /// could not answer it (no chain of the position opens it), and B answered it RIGHT: the loop's bond lost. Now
+    /// `judged` names point 0, the end WRONG (it reads no number of a trace not the position's); the answer is built
+    /// before the dispute is sent (`answer_first`): point 0 is disputed, and its answer, as the loop builds it on the
+    /// dispute, is taken by the engine. Row 2, the point the loop named before, is never disputed: its answer is not
+    /// built; of an end no verdict answers, point 0 is disputed instead, which lapses.
+    #[test]
+    fn ir25_1_a_trace_not_the_positions_is_disputed_where_it_is_answered() {
+        let (a, b, f, keys, lib, scripts, x) = ir25_world();
+        let held = x.pot();
+        let honest = x.trace_at(&[P10, 2 * P10], T0);
+        let made_up = kpf_protocol::cross::XLeg { market: [0x77; 32], committee: [0x7b; 32], scale: 1_000_000_000, price_max: i64::MAX, size: 1_000_000_000, dir: SHORT, entry: 1 << 62 };
+        let tk = PosWithdraw { side: kpf_protocol::cross::SIDE_A, amount: 0, rows: vec![honest[0], kpf_protocol::thin::row_after(&honest[0], &made_up, made_up.entry, false)], skip: 0, leave: None };
+        let outs = Outs::of(&[kpf_protocol::thin::Out { key: true, to: xk(&b), value: held }]).expect("the pot to B");
+        let on = x.bound_by(KIND_POSITION_LIQUIDATE, kpf_protocol::cross::SIDE_A, T0, &xk(&b));
+        let st = Statement { position: on.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_LIQUIDATE, t0: T0, arg: tk.arg(), outs, bond: x.bond_of(2), stater_key: xk(&b), held };
+        let dir = tmp("ir25-1");
+        let w = Watch { me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
+        let (pt, why) = judged(&w, &on, &st, &tk).expect("judged, no panic").expect("WRONG");
+        assert_eq!(pt, 0, "named at point 0, its end WRONG: {why}");
+        assert!(!why.contains("neither verdict"), "{why}");
+        for n in ["KpfStmtDisputePoint", "KpfBiAnswerClose", "KpfStmtAnswerRow"] {
+            let c = scripts.iter().find(|s| s.s == n).cloned().expect("a copy");
+            w.rt.copies.borrow_mut().insert((lib, n), (w.rt.round.get(), c));
+        }
+        let l = ir25_loaded(lib, &on, &st, &tk, op(600));
+        let c = coin(xk(&f), 1);
+        let mut node: N = None;
+        assert_eq!(answer_first(&w, &mut node, &l, &on, &st, &tk, 6_510, 0, 6_520, false, &c), Ok(0), "point 0, its answer built WRONG first");
+        let e = answer_first(&w, &mut node, &l, &on, &st, &tk, 6_510, 3, 6_520, false, &c).expect_err("row 2 is not disputed");
+        assert!(e.contains("not disputed") && e.contains("a chain none of the position's"), "{e}");
+        assert_eq!(answer_first(&w, &mut node, &l, &on, &st, &tk, 6_510, 3, 6_520, true, &c), Ok(0), "of an end no verdict answers, point 0 instead");
+        // The dispute of point 0 and its answer as the loop chains it, each taken by the engine.
+        let s = scripts.iter().find(|s| s.s == "KpfStmtDisputePoint").cloned().expect("a copy");
+        let (db, q) = tb::bilateral_point_asking(&lib, &OLive { daa: 6_510, ..live(&l, st) }, &s, w.funder, 0, &hint_183(&on, &st, 0), payer(&w, &c)).expect("the dispute");
+        let ds = db.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute of point 0 taken");
+        let o = &ds.tx.outputs[0];
+        let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: ds.tx.id(), index: 0 }, daa: 6_520 };
+        let (ab, right, name) = answer_built(&w, &mut node, &l, &obj, &on, &tk, 0, &coin(xk(&f), 2)).expect("its answer built");
+        assert_eq!((right, name), (false, "KpfBiAnswerClose"));
+        let asg = ab.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&asg.tx, &asg.entries).is_ok(), "point 0 answered WRONG, taken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review IR25-2: B's close of B whose last row's gain is 2^63 - 2, its one entry the pot to B, taken by `KpfBiState`,
+    /// and B's own dispute of it, as the walk reads them. Before, reading the dispute (`made_of`, `candidates`: the position
+    /// after the close, `after_of_kind`) panicked: every loop and Indexer following P stopped at every start. Now it is
+    /// read without a panic: the point disputed is made, and no position after is (past 64 bits); and a panic in reading is
+    /// caught (`unpanicked`).
+    #[test]
+    fn ir25_2_a_statement_past_64_bits_is_read_without_a_panic() {
+        let (_, b, _, keys, lib, scripts, x) = ir25_world();
+        let held = x.pot();
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a copy");
+        let p_on = OLive { value: held as u64, s: x.clone(), id: Some(Hash::from_bytes([0x81; 32])), op: op(600), daa: 6_000 };
+        let (cl, ctk, _) = x.leave(kpf_protocol::cross::SIDE_B, &[P10, 2 * P10], T0, held).expect("B's close");
+        let mut rows = ctk.rows.clone();
+        rows[1].gain = i64::MAX - 1;
+        let tk = PosWithdraw { rows, ..ctk };
+        let st = Statement { arg: tk.arg(), outs: Outs::of(&[kpf_protocol::thin::Out { key: true, to: xk(&b), value: held }]).expect("the pot to B"), ..cl };
+        let sb = tb::bilateral_state(&lib, &p_on, &script("KpfBiState"), &st, &tk.said(), Payer { funds: &[coin(xk(&b), 3)], change_to: xk(&b), rate: MIN_FEE_RATE }).expect("built");
+        let ss = sb.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ss.tx, &ss.entries).is_ok(), "KpfBiState takes the close");
+        let on = x.bound_by(kpf_protocol::bilateral::KIND_POSITION_CLOSE, kpf_protocol::cross::SIDE_B, T0, &xk(&b));
+        let o = &ss.tx.outputs[0];
+        let l = Loaded { f: crate::files::ObjFile { op: TransactionOutpoint { transaction_id: ss.tx.id(), index: 0 }, amount: o.value, daa: Some(6_510), covenant_id: Hash::from_bytes([0x81; 32]), redeem: kpf_protocol::thin_artifacts::kit().object(&lib, &st.hash()) }, lib, obj: BilateralObj::Statement { on: on.clone(), st, said: tk.said() }, v: json!({}) };
+        let (db, q) = tb::bilateral_point_asking(&lib, &OLive { daa: 6_510, ..live(&l, st) }, &script("KpfStmtDisputePoint"), xk(&b), 3, &hint_183(&on, &st, 3), Payer { funds: &[coin(xk(&b), 4)], change_to: xk(&b), rate: MIN_FEE_RATE }).expect("B's own dispute");
+        let ds = db.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute taken");
+        let made = unpanicked(|| made_of(&ds.tx, &l, &[], &[])).expect("read without a panic").expect("rebuilt");
+        assert!(matches!(&made[..], [(0, BilateralObj::Pointed { q: p, .. })] if *p == q), "the point disputed is made: {made:?}");
+        assert!(on.after_of_kind(kpf_protocol::bilateral::KIND_POSITION_CLOSE, &tk, T0).is_none(), "no position after: past 64 bits");
+        let caught: Result<(), String> = unpanicked(|| panic!("a number past 64 bits"));
+        assert!(caught.is_err_and(|x| x.contains("a panic: a number past 64 bits")), "a panic in reading is said");
     }
 
     /// A node that answers the walk's calls from a table: its chain answers by the block asked from (any other block:
