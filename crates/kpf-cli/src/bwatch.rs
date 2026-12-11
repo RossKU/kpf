@@ -3703,11 +3703,15 @@ pub(crate) fn made_of(tx: &Transaction, l: &Loaded, others: &[&Loaded], walked: 
     // script of the input it spent. Where the folder does not hold that reserve, the output is that one, not rebuilt,
     // and nothing the loop follows.)
     let shown_again = |i: usize| matches!(name, "KpfBiStateBehind" | "KpfBiStateLegsBehind") && tx.inputs.iter().any(|x| pushes(&x.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| kpf_protocol::tx::p2sh_spk(&r) == tx.outputs[i].script_public_key));
+    // (A reserve shown by a token statement of the 249 form, written again as it was: what else it made under the id is
+    // the token statement, which the folder's token objects follow (`token::made_of`). docs/DESIGN-TOKEN-LIVE.md, "As
+    // built, T2".)
+    let token_beside = name == "KpfBiStateTokenBehind" && matches!(l.obj, BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { .. }));
     let mut out = vec![];
     for i in under {
         match cands.iter().find(|c| fits(i, c)) {
             Some(c) => out.push((i, c.clone())),
-            None if shown_again(i) => {}
+            None if shown_again(i) || token_beside => {}
             None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
         }
     }
@@ -4399,11 +4403,15 @@ impl<'a> Spent<'a> {
         match token::made_of(t, en) {
             Ok(made) => {
                 let before = follow::Shot::of(&w.dir);
-                let m: Vec<crate::token_cmds::Made> = made.iter().map(|(i, o)| crate::token_cmds::Made::Obj(*i, o.clone())).collect();
+                let mut m: Vec<crate::token_cmds::Made> = made.iter().map(|(i, o)| crate::token_cmds::Made::Obj(*i, o.clone())).collect();
+                // (The note of the side behind an apply of the 249 form writes beside the vault note, a file of that form,
+                // which the reserve's owner's loop applies: docs/DESIGN-TOKEN-LIVE.md, "As built, T2".)
+                let beside = token::made_beside(t, en);
+                m.extend(beside.iter().map(|(i, o)| crate::token_cmds::Made::Bil(*i, o.clone())));
                 let paths = crate::token_cmds::write_made(t, &m, &en.l.lib, w.net, &w.dir)?;
                 token::landed_at(&paths, daa)?;
                 self.done(&en.path, &before, t, daa, &acc);
-                self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 }));
+                self.made.extend(made.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 }).chain(beside.iter().map(|(i, _)| TransactionOutpoint { transaction_id: id, index: *i as u32 })));
                 println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &id.to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
             }
             Err(x) => self.alarms.push(format!("{} (its output {}:{}) was spent by the transaction {id} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index)),

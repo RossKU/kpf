@@ -291,13 +291,13 @@ fn net_of(a: &Args, extra: &[&str]) -> R<Network> {
 
 // ---------------------------------------------------------------- files
 
-struct Got {
-    f: ObjFile,
-    lib: [u8; 32],
+pub(crate) struct Got {
+    pub(crate) f: ObjFile,
+    pub(crate) lib: [u8; 32],
 }
 
 impl Got {
-    fn live<T>(&self, s: T) -> OLive<T> {
+    pub(crate) fn live<T>(&self, s: T) -> OLive<T> {
         OLive { s, value: self.f.amount, id: Some(self.f.covenant_id), op: self.f.op, daa: self.f.daa.unwrap_or(0) }
     }
 }
@@ -310,7 +310,7 @@ fn got(path: &str, node: &mut N, net: Network) -> R<(Got, EitherObj)> {
     Ok((Got { f: l.f, lib: l.lib }, o))
 }
 
-fn reserve_at(path: &str, node: &mut N, net: Network) -> R<(Got, Reserve, [u8; 32])> {
+pub(crate) fn reserve_at(path: &str, node: &mut N, net: Network) -> R<(Got, Reserve, [u8; 32])> {
     match got(path, node, net)? {
         (g, EitherObj::Reserve { r, seed }) => Ok((g, r, seed)),
         _ => Err(format!("{path} is not the file of a reserve of a bilateral registry")),
@@ -2244,7 +2244,7 @@ fn reserve_owner(dir: &str, sid: &[u8; 32], node: &mut N) -> Option<[u8; 32]> {
 }
 
 /// The file in `dir` of the reserve `sid`.
-fn reserve_file(dir: &str, sid: &[u8; 32], node: &mut N, net: Network) -> Option<String> {
+pub(crate) fn reserve_file(dir: &str, sid: &[u8; 32], node: &mut N, net: Network) -> Option<String> {
     std::fs::read_dir(dir).ok()?.flatten().map(|en| en.path().display().to_string()).find(|p| kind_of(p).as_deref() == Some("reserve") && reserve_at(p, node, net).is_ok_and(|(_, r, _)| r.sid == *sid))
 }
 

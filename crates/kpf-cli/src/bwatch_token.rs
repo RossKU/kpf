@@ -1,4 +1,9 @@
-//! Token collateral in the watch's loop (docs/DESIGN-TOKEN-LIVE.md, step T1, "As built, the loop's token duties").
+//! Token collateral in the watch's loop (docs/DESIGN-TOKEN-LIVE.md, steps T1 and T2, "As built, the loop's token
+//! duties" and "As built, T2"). A token position of the 249 form (the token the margin of the side in the position, the
+//! other behind its reserve) is watched, judged, disputed, answered, applied, voided and liquidated as one of the 183
+//! form, by its own twins (`KpfBiStateTokenBehind`, `KpfBiAnswerCloseTokenBehind`); its end's apply writes, beside the
+//! vault note, the note of the side behind as a file of that form, which the reserve's owner's loop applies to its
+//! reserve.
 //!
 //! The folder's token files (`token_cmds`' files: a token position, a statement on one, that statement disputed, a
 //! vault, a vault note) and its token holdings (a token output's file of KOB's reference program) are read beside the
@@ -123,10 +128,29 @@ pub(super) fn markets(w: &Watch) -> Vec<[u8; 32]> {
 }
 
 /// The bond a lie on each watched token position could carry (`bwatch::bonds_of`): either side's, a fifth of what the
-/// token counts at its cap among it.
+/// token counts at its cap among it. On the 249 form, as `bonds_of` counts a position of that form: an end whose note
+/// asks the reserve behind all it holds (its file in the folder; the position's pot where it is not), stated by a key
+/// that is no side's.
 pub(super) fn bonds(w: &Watch) -> Vec<(String, i64)> {
     let (all, _) = folder(w);
-    all.iter().filter(|en| watched(w, &en.l.obj)).filter_map(|en| position_of(&en.l.obj).map(|t| (en.path.clone(), t.bond_of(SIDE_A).max(t.bond_of(SIDE_B))))).collect()
+    let reserves: Vec<kpf_protocol::reserve::Reserve> = if all.iter().any(|en| position_of(&en.l.obj).is_some_and(|t| t.on_249())) {
+        crate::bilateral_cmds::loaded_in(&w.dir.display().to_string(), &mut None, w.net).unwrap_or_default().into_iter().filter_map(|(_, l)| match l.obj {
+            BilateralObj::Either(kpf_protocol::either::EitherObj::Reserve { r, .. }) => Some(r),
+            _ => None,
+        }).collect()
+    } else {
+        vec![]
+    };
+    let stranger = [0xffu8; 32];
+    let bound = |t: &TokenPosition| -> i64 {
+        if !t.on_249() {
+            return t.bond_of(SIDE_A).max(t.bond_of(SIDE_B));
+        }
+        let ns = 3 - t.tl.side;
+        let asked = reserves.iter().find(|r| r.sid == t.sid_of(ns)).map(|r| r.held).unwrap_or(t.pot());
+        [SIDE_A, SIDE_B].into_iter().map(|side| t.bond_of_end(kpf_protocol::thin::KIND_POSITION_CLOSE, side, ns, asked, &stranger, None)).filter(|b| *b != i64::MAX).max().unwrap_or(0)
+    };
+    all.iter().filter(|en| watched(w, &en.l.obj)).filter_map(|en| position_of(&en.l.obj).map(|t| (en.path.clone(), bound(t)))).collect()
 }
 
 /// The statements of the folder's token files, by hash (what the loop's verdicts are kept for).
@@ -398,9 +422,10 @@ fn answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, o
     let at = obj.s.point;
     let n = on.x.legs.len() as i64;
     if at == 0 {
-        let s = script(w, lib, "KpfBiAnswerCloseToken", node)?;
+        let name = tkb::close_answer_of(on);
+        let s = script(w, lib, name, node)?;
         let (b, r) = tkb::token_answer_close(lib, obj, on, tk, &s, w.funder, payer(w, coin), None).map_err(e)?;
-        Ok((b, r, "KpfBiAnswerCloseToken"))
+        Ok((b, r, name))
     } else if at % 2 == 1 && at <= 2 * n {
         let i = ((at + 1) / 2) as usize;
         let s = script(w, lib, "KpfStmtAnswerRow", node)?;
@@ -499,8 +524,11 @@ fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntr
     }
 }
 
-/// Duty 3: a token statement that stood applied: its payments, and its vault note under the registry's id.
-fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, st: &Statement, u: i64, landed: u64) -> R<()> {
+/// Duty 3: a token statement that stood applied: its payments, and its vault note under the registry's id; on the 249
+/// form the note of the side behind at the statement's place, its file written as a file of that form (the reserve's
+/// owner's loop applies it to its reserve).
+#[allow(clippy::too_many_arguments)]
+fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, st: &Statement, said: &[u8], u: i64, landed: u64) -> R<()> {
     let coin = coin_of(w, pool)?;
     let lib = en.l.lib;
     let s = script(w, &lib, "KpfStmtApply", node)?;
@@ -509,7 +537,13 @@ fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &Tok
     let spk = hash_spk(&lib, &note.hash());
     let at = b.tx.outputs.iter().position(|o| o.script_public_key == spk).ok_or("the apply writes no vault note: not a token statement's")?;
     println!("apply: {} stood its dispute period ({}); its vault note pays {u} units to {} and {} back to {}", en.path, if w.me.contains(&st.stater_key) { "your own" } else { "the counterparty's: a statement left unapplied freezes the position" }, p2pk_address(&note.to, w.net), on.tl.amount - u, p2pk_address(&note.owner, w.net));
-    send(w, node, "statement apply", b, None, &lib, &[TMade::Obj(at, TokenObj::Note(note)), TMade::Script(1, "KpfStmtApply")]).map(|_| ())
+    let mut made = vec![TMade::Obj(at, TokenObj::Note(note)), TMade::Script(1, "KpfStmtApply")];
+    if on.on_249() {
+        let n = crate::token_cmds::stated_note(on, st, said).ok_or("the statement's first entry is not the note of its end")?;
+        println!("its note of side {}'s reserve asks {} KAS and brings it {} KAS: the reserve's owner applies it (`reserve apply-note`)", side_word(n.side), fmt_kas(n.asked as i128), fmt_kas(st.outs.list()[0].value as i128));
+        made.push(TMade::Bil(0, BilateralObj::Either(kpf_protocol::either::EitherObj::Note { n, legs: on.x.legs.clone(), fees: vec![] })));
+    }
+    send(w, node, "statement apply", b, None, &lib, &made).map(|_| ())
 }
 
 /// Duty 3: a token statement on a watched position that landed beyond its max delay voided (`KpfStmtVoid`, shown the
@@ -787,7 +821,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
     }
     // ---- 3: token statements that stood applied (never one judged wrong), late ones voided.
     for en in &watched_all {
-        let TokenObj::Statement { on, st, u, .. } = &en.l.obj else { continue };
+        let TokenObj::Statement { on, st, u, said } = &en.l.obj else { continue };
         let Some(landed) = en.l.f.daa else { continue };
         if !st.in_time(landed) && st.max_delay < LATE_AGAIN {
             if let Err(x) = void_late(w, node, state, pool, en, on, st, landed, now, alarms) {
@@ -809,7 +843,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             retry.push(at as u64);
             continue;
         }
-        if let Err(x) = apply(w, node, pool, en, on, st, *u, landed) {
+        if let Err(x) = apply(w, node, pool, en, on, st, said, *u, landed) {
             alarms.push(format!("{} was not applied: {x}", en.path));
             unfinished.push(format!("the application of {}", en.path));
         }
@@ -920,7 +954,8 @@ fn liquidate(w: &Watch, en: &TEntry, t: &TokenPosition, d: &Due, now: i64) -> R<
     // (Not waited for: the round goes on, and the next looks at it. Review T36-3.)
     b.set("no-wait", "");
     if let Some(dir) = w.a.get("scripts") {
-        if let Ok(Some(p)) = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with("script-KpfBiStateToken.json")).max()) {
+        let want = format!("script-{}.json", tkb::state_of(t));
+        if let Ok(Some(p)) = std::fs::read_dir(dir).map(|rd| rd.flatten().map(|f| f.path().display().to_string()).filter(|p| p.ends_with(&want)).max()) {
             b.set("script", &p);
         }
     }
@@ -947,15 +982,20 @@ pub(super) fn landed_at(paths: &[String], daa: u64) -> R<()> {
 
 /// What `KpfBiDepositToken` made of the bilateral position `l` it spent (its output 0, under the position's id): the
 /// position with the token leg its arguments show, its cooldown written from the position's landing
-/// (`token::deposited`), held to the output's script. `None` where `tx` is no such deposit of `l`.
+/// (`token::deposited`), held to the output's script; or `KpfBiDepositTokenBehind` of a position of the 249 form
+/// (`token::deposited_behind`). `None` where `tx` is no such deposit of `l`.
 pub(super) fn deposited_of(tx: &Transaction, l: &Loaded) -> Option<(usize, TokenObj)> {
-    let BilateralObj::Position(x) = &l.obj else { return None };
     let (name, p) = spender_of(tx, &l.f.op)?;
-    if name != "KpfBiDepositToken" || p.len() < 7 {
+    if p.len() < 7 {
         return None;
     }
     let tl = kpf_protocol::token::TokenLeg::read(&p[6])?;
-    let t = kpf_protocol::token::deposited(x, tl, l.f.daa.unwrap_or(0) as i64, i64::MAX).ok()?;
+    let landed = l.f.daa.unwrap_or(0) as i64;
+    let t = match (&l.obj, name) {
+        (BilateralObj::Position(x), "KpfBiDepositToken") => kpf_protocol::token::deposited(x, tl, landed, i64::MAX).ok()?,
+        (BilateralObj::Either(kpf_protocol::either::EitherObj::Position(e)), "KpfBiDepositTokenBehind") => kpf_protocol::token::deposited_behind(e, tl, landed, i64::MAX).ok()?,
+        _ => return None,
+    };
     let o = TokenObj::Position(t);
     (tx.outputs.first()?.script_public_key == hash_spk(&l.lib, &o.hash())).then_some((0, o))
 }
@@ -977,8 +1017,35 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
     };
     let args_of = |want: &str| args.clone().filter(|_| name == want);
     let mut cands: Vec<TokenObj> = vec![];
+    // (What is under the id and no token object: the note of the side behind an apply of the 249 form writes
+    // (`made_beside`), and a reserve shown written again as it was, at the script of an input the transaction spent.)
+    let beside: Vec<usize> = made_beside(tx, en).into_iter().map(|(i, _)| i).collect();
+    let again = |i: usize| beside.contains(&i) || tx.inputs.iter().any(|x| crate::bwatch::pushes(&x.signature_script).and_then(|p| p.last().cloned()).is_some_and(|r| kpf_protocol::tx::p2sh_spk(&r) == tx.outputs[i].script_public_key));
     match &en.l.obj {
         TokenObj::Position(t) => match name {
+            // (The 249 form's statement: its note's side and ask, and the reserve it showed, whose `held` bounds the ask
+            // its bond counts.)
+            "KpfBiStateTokenBehind" => {
+                let p = args_of("KpfBiStateTokenBehind").ok_or("its arguments are not read")?;
+                if p.len() == 17 {
+                    let (kind, t0, ns, asked, u) = (num(&p[5]).unwrap_or(-1), num(&p[6]).unwrap_or(-1), num(&p[11]).unwrap_or(-1), num(&p[12]).unwrap_or(-1), num(&p[15]).unwrap_or(-1));
+                    let said = p[7].clone();
+                    let rh = (p[14].len() == 171 && p[14].iter().any(|b| *b != 0)).then(|| kpf_protocol::state::int8(&p[14][67..75]));
+                    if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), kpf_protocol::thin::Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
+                        let on = t.bound_by(kind, tk.side, t0, &stater_key);
+                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of_end(kind, tk.side, ns, asked, &stater_key, rh), stater_key, held: en.l.f.amount as i64 };
+                        cands.push(TokenObj::Statement { on, st, said, u });
+                    }
+                }
+            }
+            "KpfBiDepositBehind" => {
+                let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
+                for side in [SIDE_A, SIDE_B] {
+                    if let Ok(y) = t.either().deposited(side, delta, en.l.f.daa.unwrap_or(0) as i64, i64::MAX) {
+                        cands.push(TokenObj::Position(TokenPosition { x: y.x, ..t.clone() }));
+                    }
+                }
+            }
             "KpfBiStateToken" => {
                 let p = args_of("KpfBiStateToken").ok_or("its arguments are not read")?;
                 if p.len() == 14 {
@@ -1027,10 +1094,24 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
     for i in under {
         match cands.iter().find(|c| fits(i, c)) {
             Some(c) => out.push((i, c.clone())),
+            None if again(i) => {}
             None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
         }
     }
     Ok(out)
+}
+
+/// What an apply of a token statement of the 249 form (`en`'s, spent by `KpfStmtApply`) made under the id beside its
+/// vault note: the note of the side behind at the statement's place, its end's (`token_cmds::stated_note`), with the
+/// futures legs, which the reserve's payer is shown. Written as a file of that form. Nothing else.
+pub(super) fn made_beside(tx: &Transaction, en: &TEntry) -> Vec<(usize, BilateralObj)> {
+    let TokenObj::Statement { on, st, said, .. } = &en.l.obj else { return vec![] };
+    if !on.on_249() || spender_of(tx, &en.l.f.op).map(|(n, _)| n) != Some("KpfStmtApply") {
+        return vec![];
+    }
+    let Some(n) = crate::token_cmds::stated_note(on, st, said) else { return vec![] };
+    let o = BilateralObj::Either(kpf_protocol::either::EitherObj::Note { n, legs: on.x.legs.clone(), fees: vec![] });
+    under_id(tx, &en.l.f.covenant_id).into_iter().filter(|i| tx.outputs[*i].script_public_key == hash_spk(&en.l.lib, &o.hash())).map(|i| (i, o.clone())).collect()
 }
 
 #[cfg(test)]

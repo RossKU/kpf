@@ -443,6 +443,12 @@ pub(super) fn candidates(tx: &Transaction, l: &Loaded, o: &EitherObj, name: &str
             if let Some(p) = args_of("KpfBiStateBehind") {
                 v.extend(closed_by_anyone_of(p, &[&[l][..], others].concat()));
             }
+            // (A token statement of the 249 form showing it: anyone's close of the side behind it, called, or a side's
+            // own end whose note asks it more than the position holds; written again as it was, its moving part the
+            // arguments'. docs/DESIGN-TOKEN-LIVE.md, "As built, T2".)
+            if args_of("KpfBiStateTokenBehind").is_some_and(|p| p.get(14).is_some_and(|m| *m == r.moving())) {
+                v.push(either(EitherObj::Reserve { r: *r, seed: *seed }));
+            }
             // (A mark's apply: the position marked or given back, the reserve after it or as it was; with both sides
             // behind, the receiving reserve written by the companion beside it.)
             if name == "KpfBiApplyWithdrawBehind" || name == "KpfResSettleBilateral" {
