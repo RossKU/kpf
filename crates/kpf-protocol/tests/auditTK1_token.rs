@@ -18,6 +18,8 @@
 //! - `a_sompi_or_a_unit_off`: the units one more and one less, A's and B's dues a sompi off: each answered WRONG.
 //! - `price_points`: a futures price, the token's price and the token row answered by `KpfBiAnswerPriceToken`; the cap
 //!   clamping a pumped price; a price above the cap WRONG.
+//! - `a_member_reads_a_disputed_token_price`: the statement's own transaction read as a member reads it (its legs held to
+//!   the position it spent, the token's mark), the token row's market the token's; the dispute's hint and legs.
 //! - `a_price_of_zero`: right by construction in a close by either side's key (every unit to the other side where the
 //!   token side states it, none where the other side does, all back where nothing is owed); in a liquidation judged by
 //!   the citation, WRONG against a citation of more.
@@ -573,6 +575,45 @@ fn price_points() {
     let (b, right) = tkb::token_answer_point(&w.lib, &q, &on, &tk2, &w.script("KpfBiAnswerPriceToken"), None, xk(&w.f), w.payer(&w.f, &fc), None).expect("an answer");
     assert!(!right, "a token row above the cap is WRONG");
     w.ok("the token row answered WRONG", &b);
+}
+
+/// What a member reads of a disputed token price (form P, docs/RESEARCH-COMMITTEE-ONCHAIN.md 9; docs/DESIGN-TOKEN-LIVE.md,
+/// "As built, the loop's token duties"): the statement's own `KpfBiStateToken` transaction shows the position it spent
+/// (`post::state_shown`), the legs its payload carries are that position's (`Shown::holds`, the token's mark), and the
+/// token row's price (point 2n + 2) is of the token's own market and the position's committee; the dispute's hint and
+/// legs name the same; legs forged (another token market) are not held.
+#[test]
+fn a_member_reads_a_disputed_token_price() {
+    use kpf_protocol::post;
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+    let pos = &d.pos;
+    let (st, tk, e) = pos.s.close(SIDE_A, &[850_000_000], 40_000_000, T0, pos.value as i64).unwrap();
+    let sg = w.ok("a close", &state(&w, pos, &st, &tk, e.u));
+    let shown = post::state_shown(&sg.tx).expect("the statement's own transaction is read");
+    assert_eq!((shown.script, shown.fixed, shown.root), ("KpfBiStateToken", pos.s.fixed_hash(), pos.s.legs_root()));
+    let legs = post::legs_in(&sg.tx.payload).expect("the statement carries the legs");
+    assert!(shown.holds(&legs), "the legs are the position's, the token leg last");
+    let n = pos.s.x.legs.len();
+    assert_eq!(legs.market_of(n), Some((pos.s.tl.committee, token().market())), "the token row's price is the token's market's");
+    assert_eq!(legs.market_of(0), Some((w.market.committee_id, w.market.id())), "a futures row's, the leg's");
+    // The dispute of the token's price, its hint and the legs in its payload.
+    let point = 2 * (n as i64 + 1);
+    let live = nth(&sg, 0, st, LANDED);
+    let ask = post::Ask { committee: pos.s.tl.committee, market: token().market(), t0: T0 };
+    let hint = post::dispute_payload(&ask, &tkb::legs_token(&pos.s));
+    let fd = w.coin(&w.c);
+    let (bp, _) = tb::bilateral_point_asking(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.c), point, &hint, w.payer(&w.c, &fd)).expect("a dispute");
+    let ds = w.ok("the token's price disputed", &bp);
+    let dd = post::dispute_of(&ds.tx).expect("a dispute is read");
+    assert!(dd.asks_price() && dd.point == Some(point) && dd.t0 == T0, "{dd:?}");
+    assert_eq!(post::ask_of(&ds.tx), Some(ask));
+    let dl = post::legs_in(&ds.tx.payload).expect("the legs after the hint");
+    assert!(shown.holds(&dl) && dl.market_of(n) == Some((pos.s.tl.committee, token().market())));
+    // Legs forged: the token leg of another market is not the position's.
+    let mut forged = legs.clone();
+    forged.legs[n][1] ^= 1;
+    assert!(!shown.holds(&forged), "another token market's legs are not held");
 }
 
 /// A price of 0 (2.3): in a close by either side's key, right with no citation; by the token side, every unit owed to

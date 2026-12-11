@@ -383,6 +383,10 @@ of both forms read the form from the file; these are the bilateral form's flags
                    and max delay while both positions stand is killed, its coin spent to your own key, and the pair
                    sorted again once the kill lands; with --withdraw-first each such position you never stated
                    on withdrawn to its floor first where that frees 0.1 KAS or more); a side's time past what a statement of the present writes said as a LOCK every round;
+                   token positions (docs/DESIGN-TOKEN-LIVE.md, step T1): their statements judged, disputed, answered,
+                   lapsed and applied as any, the token's price at the committee's price of the token's market the
+                   loop holds, else at the token's log (--feed-log TOKEN-MARKET=FILE, `tools/feed/kob_token.py`) held
+                   to the cap; their vault notes paid, the vault and its tokens read from DIR;
                    and the alarms. A price is judged by the feed of its market at the statement's own grid time, disputed
                    beyond the tolerance and --margin-bps alone; after a dispute answered right the position is disputed
                    no more until --resume FILE. --watch-for: a delegate with no key of the participant's, which never
@@ -2019,7 +2023,7 @@ pub(crate) fn anchor_bilateral_of(a: &Args, lib: &[u8; 32], node: &mut N, net: N
 /// and `--price KAS`; or the feed's last reading on the grid no older than the max delay less sixty DAA, else the next
 /// (`--feed-log FILE`, docs 15.23; `reserve_cmds::grid_tick_pick`), its time and its reading. With neither time, the node's:
 /// the last time of the grid that leaves sixty DAA of the max delay, or the next, waited for.
-fn tick_of(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
+pub(crate) fn tick_of(a: &Args, node: &mut N, late: i64) -> R<(i64, i64)> {
     let t0 = crate::reserve_cmds::stated_t0(a, node, late)?;
     let p = if !a.has("price") && a.has("feed-log") { crate::reserve_cmds::grid_tick_pick(a, node, late)?.1 } else { price_of(a)? };
     Ok((t0, p))

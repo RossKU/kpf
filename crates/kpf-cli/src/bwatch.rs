@@ -80,6 +80,11 @@ use crate::tcmds::N;
 mod either;
 pub(crate) use either::{fee_clock as either_fee_clock, from_args as either_from_args, match_made as either_match_made, shown_of as either_shown};
 
+// (Token collateral, step T1: its objects and the loop's duties on them. docs/DESIGN-TOKEN-LIVE.md, "As built, the loop's
+// token duties".)
+#[path = "bwatch_token.rs"]
+mod token;
+
 /// Ten DAA a second (testnet-10).
 const DAA_PER_SECOND: i64 = 10;
 /// The least margin beyond the tolerance a price is disputed at (3.3): the most two readers of one feed differed over
@@ -95,18 +100,20 @@ const CURSOR: &str = "watch-cursor.json";
 /// nineteen of a position of 183 bytes, and (review IR3-1) every script of the 249 form that spends an object the loop
 /// watches: its statements, answers, additions, merges, nets, hand-overs, takings and closes by both, the takes, matches
 /// and cancels of its orders, the payers and the pay of its reserves, a reserve's withdrawal and its owner's addition
-/// (`KpfBackedDeposit`). The anchors' scripts (a reserve opened, an order placed) spend nothing watched. Forty-four (one
-/// book a market: one match of a side behind, one take, one cancel, docs/DESIGN-ONE-BOOK.md), one `getUtxosByAddresses`
-/// of fifty at the most.
-const WALKED: [&str; 44] = [
+/// (`KpfBackedDeposit`), forty-four (one book a market: one match of a side behind, one take, one cancel,
+/// docs/DESIGN-ONE-BOOK.md); and the five of token collateral (a token position's statement, its answers, its vault note
+/// paid, and the deposit that makes one: step T1). The anchors' scripts (a reserve opened, an order placed) spend nothing
+/// watched. Forty-nine, one `getUtxosByAddresses` of fifty at the most.
+const WALKED: [&str; 49] = [
     "KpfBiState", "KpfStmtDisputePoint", "KpfStmtApply", "KpfStmtVoid", "KpfBiAnswerWithdraw", "KpfBiAnswerClose", "KpfBiAnswerPrice", "KpfStmtAnswerRow", "KpfBiDeposit", "KpfBiMerge", "KpfBiNet", "KpfBiHandOver", "KpfOfferTakeBilateral", "KpfBiCloseBoth", "KpfOfferPlaceBilateral", "KpfBiAnswerRowHoldingFee", "KpfBiAnswerPriceHoldingFee", "KpfBiMergeHoldingFee", "KpfBiNetHoldingFee",
     "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiAnswerCloseBehind", "KpfBiAnswerCloseLegsBehind", "KpfBiAnswerPriceBehind", "KpfBiAnswerPriceLegsBehind", "KpfBiAnswerPriceHoldingFeeBehind", "KpfBiDepositBehind", "KpfBiCloseBothBehind", "KpfBiCloseBothLegsBehind", "KpfBiMergeBehind", "KpfBiMergeHoldingFeeBehind", "KpfBiNetBehind", "KpfBiNetHoldingFeeBehind", "KpfBiHandOverBehind", "KpfOfferTakeBehind",
     "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
+    "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
 ];
 /// The walked scripts whose spend opens a window that closes (review IR3-5: the window's deadline first): a statement,
 /// which is disputed by its last time, and a dispute, which is answered within its period. Their copies are walked before
 /// every other's, the newest first, so that an attacker's traffic on another copy is not read before a lie.
-const WALKED_FIRST: [&str; 4] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfStmtDisputePoint"];
+const WALKED_FIRST: [&str; 5] = ["KpfBiState", "KpfBiStateBehind", "KpfBiStateLegsBehind", "KpfBiStateToken", "KpfStmtDisputePoint"];
 /// The most outpoints one round's walk reads while a watched object's spender is unread (review IR3-5): past it the walk
 /// is owed to a round soon (five DAA later, the pause doubling to forty while it is owed), the round's other duties done
 /// meanwhile, and it goes on from where it stopped. Thirty-two outpoints are at most sixty-four answers of the node.
@@ -612,7 +619,7 @@ fn listen_loop(w: &Watch, node: &mut N, rounds: i64) -> R<()> {
 fn shortest_period(w: &Watch) -> Option<i64> {
     // (Review IR3-1: the objects of the 249 form counted as those of 183 bytes.)
     let (all, _) = folder(w);
-    all.iter().filter(|en| is_watched(w, &en.l.obj)).filter_map(|en| period_of(&en.l.obj)).min()
+    all.iter().filter(|en| is_watched(w, &en.l.obj)).filter_map(|en| period_of(&en.l.obj)).chain(token::shortest_period(w)).min()
 }
 
 /// Review T37-2: the first pause before a duty that failed is tried again, and the most it doubles to (5 to 40 DAA,
@@ -689,6 +696,8 @@ fn plan_of(w: &Watch, daa: Option<u64>) -> crate::listen::Plan {
             _ => {}
         }
     }
+    // (The token objects' addresses and times: `bwatch_token.rs`.)
+    token::plan(w, &mut at, &mut watch);
     if positions && w.jobs.contains(&"liquidate") {
         if let Some(d) = daa {
             let g = crate::reserve_cmds::GRID_DAA as u64;
@@ -822,6 +831,12 @@ fn folder_markets(w: &Watch) -> Vec<[u8; 32]> {
             if !ms.contains(&l.market) {
                 ms.push(l.market);
             }
+        }
+    }
+    // (A token position's markets: its futures legs' and the token's own, which no log of no market said judges.)
+    for m in token::markets(w) {
+        if !ms.contains(&m) {
+            ms.push(m);
         }
     }
     ms
@@ -1045,23 +1060,30 @@ fn send_with(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Boun
     if sa.has("submit") && node.is_some() {
         write_bilateral(&sg.tx, made, lib, w.net, &w.dir)?;
     }
-    // (Review IR3-2: its coins spent, its change and its copies kept for the next send.)
+    let scripts: Vec<(usize, &'static str)> = made.iter().filter_map(|m| match m {
+        Made2::Script(i, name) => Some((*i, *name)),
+        _ => None,
+    }).collect();
+    sent_kept(w, &sg, lib, &scripts);
+    Ok(sg)
+}
+
+/// Review IR3-2: what a send of the loop spent and wrote, kept for the round's next sends: its coins spent, its change,
+/// and the copies of `scripts` (each at its output) it wrote.
+fn sent_kept(w: &Watch, sg: &OSigned, lib: &[u8; 32], scripts: &[(usize, &'static str)]) {
     let id = sg.tx.id();
     w.rt.spent.borrow_mut().extend(sg.tx.inputs.iter().map(|i| i.previous_outpoint));
-    w.rt.change.borrow_mut().extend(change_of(w, &sg));
+    w.rt.change.borrow_mut().extend(change_of(w, sg));
     w.rt.sent.borrow_mut().push(sg.tx.clone());
     let mut wrote = vec![];
-    for m in made {
-        if let Made2::Script(i, name) = m {
-            if let Some(o) = sg.tx.outputs.get(*i) {
-                let c = LibScript { s: name, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: id, index: *i as u32 }, daa: 0 };
-                w.rt.copies.borrow_mut().insert((*lib, name), (w.rt.round.get(), c.clone()));
-                wrote.push(c);
-            }
+    for &(i, name) in scripts {
+        if let Some(o) = sg.tx.outputs.get(i) {
+            let c = LibScript { s: name, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: id, index: i as u32 }, daa: 0 };
+            w.rt.copies.borrow_mut().insert((*lib, name), (w.rt.round.get(), c.clone()));
+            wrote.push(c);
         }
     }
     w.rt.wrote.borrow_mut().insert(id, wrote);
-    Ok(sg)
 }
 
 /// A copy of `name` other than the one at `taken` (review IR3-4): of the files of `--scripts DIR`, or found at the node
@@ -2193,8 +2215,10 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         }
         w.rt.change.borrow_mut().retain(|c| !spent.contains(&c.outpoint) && !listed.iter().any(|l| l.outpoint == c.outpoint));
     }
-    // (E2: where --bond-max is not said, the largest bond a statement on what the loop watches can carry.)
-    let bonds = bonds_of(w, &all);
+    // (E2: where --bond-max is not said, the largest bond a statement on what the loop watches can carry; a token
+    // position's among them.)
+    let mut bonds = bonds_of(w, &all);
+    bonds.extend(token::bonds(w));
     if !w.bond_said {
         // (Review IR5-3: the default is counted from the positions the loop watches, never from a statement's own bond,
         // and said where it changes.)
@@ -2616,6 +2640,8 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
     }
     // ---- 1 to 5 on positions with a side behind a reserve, and their notes (`bwatch_either.rs`).
     either::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
+    // ---- 1 to 5 on token positions, and their vault notes paid (`bwatch_token.rs`).
+    token::duties(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry, &mut wrong);
     // ---- 11: the exposure rule's taker (the participant's own loop, `bwatch_either.rs`).
     if w.jobs.contains(&"take") {
         either::takes(w, node, &mut state, &mut pool, &all, now, &mut alarms, &mut unfinished, &mut retry);
@@ -2779,10 +2805,11 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
         println!("no alarm");
     }
     // (A verdict is kept while its statement is in the folder.)
-    let here: HashSet<String> = all.iter().filter_map(|en| match &en.l.obj {
+    let mut here: HashSet<String> = all.iter().filter_map(|en| match &en.l.obj {
         BilateralObj::Statement { st, .. } | BilateralObj::Either(kpf_protocol::either::EitherObj::Statement { st, .. }) => Some(to_hex(&st.hash())),
         _ => None,
     }).collect();
+    here.extend(token::statements_here(w));
     state.wrong.retain(|(s, _)| here.contains(s));
     state.voided.retain(|(s, _, _)| here.contains(s));
     state.write(&w.dir)?;
@@ -4950,7 +4977,8 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     let kept = Store::open(&path).filter(|_| !fresh);
     let lib = {
         let (all, _) = folder(w);
-        all.iter().find(|en| is_watched(w, &en.l.obj)).map(|en| en.l.lib).or_else(|| kept.as_ref().and_then(|s| s.rest.get("lib").and_then(Value::as_str)).and_then(|h| kpf_protocol::error::hex32(h).ok()))
+        let tall = token::folder(w).0;
+        all.iter().find(|en| is_watched(w, &en.l.obj)).map(|en| en.l.lib).or_else(|| tall.first().map(|en| en.l.lib)).or_else(|| kept.as_ref().and_then(|s| s.rest.get("lib").and_then(Value::as_str)).and_then(|h| kpf_protocol::error::hex32(h).ok()))
     };
     // (A folder that watches nothing, and never did, reads nothing.)
     let Some(lib) = lib else { return Ok(Chain::Whole) };
@@ -5010,20 +5038,23 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
     if !snap.race_one.is_empty() && !w.rt.one_race.replace(true) {
         alarms.push(format!("the library has one copy of {} at the node: a match of a side behind spends a copy of each script it runs only where that copy stood 20 DAA unspent, so whoever spends that one copy every 2 s holds back every such match of the registry (a jam gives nobody an edge: every match waits with every other). Copy it (`library copy --lib GENESIS-tx.json --copy NAME --count K --node URL`) so that a match takes another", snap.race_one.join(", ")));
     }
-    let mut addrs: Vec<String> = watched.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net)).collect();
+    // (The folder's token objects, every one of them (a vault and its note too): followed as the others, `token::made_of`.)
+    let tall = token::folder(w).0;
+    let mut addrs: Vec<String> = watched.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net)).chain(tall.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).collect();
     addrs.sort();
     addrs.dedup();
     let list = if addrs.is_empty() { vec![] } else { n.utxos(&addrs)? };
     let live: HashMap<TransactionOutpoint, u64> = list.iter().map(|u| (u.op, u.daa)).collect();
     // (A file of an object that landed: its DAA written, the chain's as the node lists it now.)
-    for en in &watched {
-        if let Some(d) = live.get(&en.l.f.op) {
-            if en.l.f.daa != Some(*d) {
-                if let Ok(mut v) = read_json(&en.path) {
+    let landed_now: Vec<(&str, Option<u64>, TransactionOutpoint, [u8; 32])> = watched.iter().map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash())).chain(tall.iter().map(|en| (en.path.as_str(), en.l.f.daa, en.l.f.op, en.l.obj.hash()))).collect();
+    for (path, daa, op, h) in landed_now {
+        if let Some(d) = live.get(&op) {
+            if daa != Some(*d) {
+                if let Ok(mut v) = read_json(path) {
                     v["daa"] = json!(d);
-                    write_json(Path::new(&en.path), &v)?;
+                    write_json(Path::new(path), &v)?;
                 }
-                let h = to_hex(&en.l.obj.hash());
+                let h = to_hex(&h);
                 if let Some(k) = state.pending.iter().position(|(m, _)| *m == h) {
                     let (_, sent_at) = state.pending.remove(k);
                     state.landed.push(((*d as i64 - sent_at).max(0)) as f64 / DAA_PER_SECOND as f64);
@@ -5032,10 +5063,11 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
         }
     }
     let gone: Vec<&&Entry> = watched.iter().filter(|en| en.l.f.daa.is_some() && !live.contains_key(&en.l.f.op)).collect();
+    let tgone: Vec<&token::TEntry> = tall.iter().filter(|en| en.l.f.daa.is_some() && !live.contains_key(&en.l.f.op)).collect();
     // Their spenders: waiting at the node, else in the chain (the landing and the block that accepted it).
     let mut spenders: Vec<(Option<(u64, String)>, Transaction)> = vec![];
-    if !gone.is_empty() {
-        let gone_addrs: Vec<String> = gone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net)).collect();
+    if !gone.is_empty() || !tgone.is_empty() {
+        let gone_addrs: Vec<String> = gone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net)).chain(tgone.iter().map(|en| p2sh_address(&en.l.f.redeem, w.net))).collect();
         if let Ok(p) = n.raw("getMempoolEntriesByAddresses", json!({ "addresses": gone_addrs, "includeOrphanPool": false, "filterTransactionPool": false })) {
             for en in p.get("entries").and_then(Value::as_array).into_iter().flatten() {
                 for s in en.get("sending").and_then(Value::as_array).into_iter().flatten() {
@@ -5046,7 +5078,7 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             }
         }
     }
-    let missing: Vec<TransactionOutpoint> = gone.iter().map(|en| en.l.f.op).filter(|op| !spenders.iter().any(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == *op))).collect();
+    let missing: Vec<TransactionOutpoint> = gone.iter().map(|en| en.l.f.op).chain(tgone.iter().map(|en| en.l.f.op)).filter(|op| !spenders.iter().any(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == *op))).collect();
     // 3. A spender unread: the chain read on past the round's budget (review T36-1: a lie is read whatever it costs).
     if !missing.is_empty() && !r.reached && r.stop.is_none() {
         let more = follow::read(n, &mut st, &w.dir, &follow::MISSING, &mut stood, seen);
@@ -5141,6 +5173,19 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
             whole = false;
             continue;
         };
+        // (Tokens deposited: the position goes on as a token position, written as `token_cmds` writes one.)
+        if let Some(made) = token::deposited_of(t, &en.l) {
+            let before = follow::Shot::of(&w.dir);
+            let paths = crate::token_cmds::write_made(t, &[crate::token_cmds::Made::Obj(made.0, made.1)], &en.l.lib, w.net, &w.dir)?;
+            token::landed_at(&paths, *daa)?;
+            let p = Path::new(&en.path);
+            if let Some(name) = p.file_name() {
+                let _ = std::fs::rename(p, w.dir.join("spent").join(name));
+            }
+            st.record(acc, follow::act_since(&w.dir, &before, t, *daa));
+            println!("read: {} spent by {} (KpfBiDepositToken, landed at DAA {daa}): a token position made", en.path, &t.id().to_string()[..8]);
+            continue;
+        }
         // (Review IR25-2: a peer's object is read under `unpanicked`. A panic in reading it is an alarm and the object is
         // moved aside to `spent/`, read no more: never a round, nor every start, stopped on it. So is a statement on the
         // 183 form whose spender made an output not rebuilt, as one whose position after passes 64 bits: what it made hangs
@@ -5174,6 +5219,35 @@ fn read_chain(w: &Watch, node: &mut N, state: &mut State, alarms: &mut Vec<Strin
                         write_json(&p, &v)?;
                     }
                 }
+                let p = Path::new(&en.path);
+                if let Some(name) = p.file_name() {
+                    let _ = std::fs::rename(p, w.dir.join("spent").join(name));
+                }
+                st.record(acc, follow::act_since(&w.dir, &before, t, *daa));
+                println!("read: {} spent by {} ({}, landed at DAA {daa}): {} object(s) made", en.path, &t.id().to_string()[..8], spender_of(t, &op).map(|c| c.0).unwrap_or("?"), made.len());
+            }
+            Err(x) => alarms.push(format!("{} (its output {}:{}) was spent by the transaction {} at DAA {daa}: {x}. Unread: no blind dispute (3.1); a human reads that transaction and disputes by hand", en.path, op.transaction_id, op.index, t.id())),
+        }
+    }
+    // (The token objects gone, each followed to its spender as the others: `token::made_of`.)
+    for en in tgone {
+        let op = en.l.f.op;
+        let Some((at, t)) = spenders.iter().find(|(_, t)| t.inputs.iter().any(|i| i.previous_outpoint == op)) else {
+            whole = false;
+            alarms.push(format!("{} is spent (its output {}:{}) and its spender is not read yet: {}", en.path, op.transaction_id, op.index, place.ahead_said().unwrap_or_else(|| if cut { "the walk of the chain goes on in a round soon (review IR3-5)".to_string() } else { "it was found neither waiting at the node nor in the chain read from the loop's cursor: the object is unread until its file is given".to_string() })));
+            continue;
+        };
+        let Some((daa, acc)) = at else {
+            println!("seen waiting at the node: a transaction that spends {} ({}): read again in a round soon", en.path, spender_of(t, &op).map(|c| c.0).unwrap_or("?"));
+            whole = false;
+            continue;
+        };
+        match token::made_of(t, en) {
+            Ok(made) => {
+                let before = follow::Shot::of(&w.dir);
+                let m: Vec<crate::token_cmds::Made> = made.iter().map(|(i, o)| crate::token_cmds::Made::Obj(*i, o.clone())).collect();
+                let paths = crate::token_cmds::write_made(t, &m, &en.l.lib, w.net, &w.dir)?;
+                token::landed_at(&paths, *daa)?;
                 let p = Path::new(&en.path);
                 if let Some(name) = p.file_name() {
                     let _ = std::fs::rename(p, w.dir.join("spent").join(name));

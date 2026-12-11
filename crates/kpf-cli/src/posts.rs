@@ -775,6 +775,9 @@ pub(crate) struct Member<'a> {
     pub keys: kpf_protocol::tx::KeySet,
     pub key: [u8; 32],
     pub m: &'a kpf_protocol::cmarket::CMarket,
+    /// The market it signs and answers: its market file's, or a token's (`member run --token-market`), of that file's
+    /// committee.
+    pub market: [u8; 32],
     /// Where its signed prices are kept (`--dir`), with its log and its journals of what it saw.
     pub dir: PathBuf,
     pub libs: Vec<[u8; 32]>,
@@ -917,7 +920,7 @@ pub(crate) fn committee_file_at(path: &str, node: &mut crate::tcmds::N, net: Net
 /// signed.
 pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) -> R<Round> {
     let committee = mb.m.committee_id;
-    let market = mb.m.id();
+    let market = mb.market;
     let mut out = Round::default();
     let log = {
         let n = node.as_mut().ok_or("--answer reads the chain: give --node URL")?;

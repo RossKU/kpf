@@ -2,7 +2,8 @@
 
 Status: a design on paper by one protocol designer, at branch `par/token` from `55d45a1`. Nothing compiled, run or sent
 to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. Step T1 (section 3) is built since:
-"As built, T1" and "The merge of T1 with the review line", the last sections, hold over the sections above them where they differ. It answers the founder's decision of
+"As built, T1" and "The merge of T1 with the review line" hold over the sections above them where they differ, and so
+do "As built, T0" and "As built, the loop's token duties" after them. It answers the founder's decision of
 7 December 2026 (three kinds of position; the 171-byte family's features ported to the live forms, marks first, then
 token collateral).
 
@@ -483,7 +484,7 @@ node was used): the run section 9 orders after T1 is the next step.
     exited: it is liquidated). The builders make it (`token_exit`, `token_state_exit`) and the engine runs it; the
     command line's `position exit` refuses a token position in T1, and the loop states no exit of one.
 12. **The tool's depth rule** (S2) is `--depth KAS`, asked of every deposit: the leg's worth at its cap above it is
-    refused. KOB's books are not read (T0 is not built).
+    refused. The deposit reads no book; T0's log reads KOB's ("As built, T0").
 
 ### What the tests show
 
@@ -607,3 +608,96 @@ program `TokenState` decodes, with the builders `token_build::token_create` and 
 - `crates/kpf-cli/tests/token_cli.rs` (5 tests): 150 units made whole to A (the id, the payload), 40 sent to B, A's 110
   and B's 40 each entering its side's margin, B's 40 sent whole back to A, the vault's tokens refused; and the
   refusals (no units, above KOB's bound, more than the holding, no owner's key, another program).
+
+## As built, T0 (11 December 2026)
+
+Run 39 (`docs/LIVE-39.md`) stated the token's price by hand (`--token-price`). It is read from a log now, and the
+members can sign and answer a token's market. No script changes; nothing was sent to a node.
+
+- **The log** (`tools/feed/kob_token.py`, named so that it does not hide Python's own `token` module): each reading asks
+  KOB's book of the token (`GET /v1/books/{token}`, `vendor/kob/docs/api-reference.md` 3.6; testnet-10's API by
+  default, `--api` for another, `--book FILE` for a book read from a file), sells D KAS (`--depth`) into its bids, best
+  first, and writes the line `quote.py` writes (`tick`, `t`, `p`) with `bid`, `best`, `bids`, `depth` and `n`. With
+  `--tick 100` it is the week section 9 asks for.
+- **Decisions where 2.3 left a detail open.**
+  1. *The executable bid* is D over the units D sells for, level by level (a level's KAS is its price, sompi a whole
+     token, times its amount over its scale). Where the bids fetch less than D in all, the reading's bid is **0**: nothing
+     sells at that depth (2.3's price 0; S4: bids that vanish lower the price). KOB lists a bid's amount as its buying
+     power, an upper bound: the bid read is the most D could fetch, never less.
+  2. *The price the market states* (`p`) is the average of the executable bids of the readings of the last W minutes
+     (`--window`, 10 unless said; by the readings' ticks, W x 600 DAA, else by when they were read), this one among
+     them, a 0 counted as 0. It is in KAS a `--scale` base units, the token leg's scale (1 unless said).
+  3. *No book read, no line*: where KOB does not answer, nothing is written and the log keeps its age (as every feed).
+- **`position close|liquidate --token-feed FILE`** of a token position: the token's price is that log's reading of
+  exactly the statement's grid time (the last line of it where a feed wrote it twice), a price of 0 among the readings;
+  refused where the log has none of that time (no other time's price is the token's at `t0`), and with `--token-price`
+  beside it. It is stated at min(the reading, the cap): a price above the cap is wrong at its row (decision 6 of T1), so
+  the honest statement states the cap. The market's time and price are `--t0` and `--price` as before, or now
+  `--feed-log FILE` (its last grid time and its reading, as a plain close takes them), or `--next-grid LOG`, which waits
+  for the token's log beside the market's, a reading of the same time (`next_grid::Tail::open_token`, where a 0 is a
+  reading). A small price a feed writes as Python's float (`1e-05`) is read by its decimals. `--price` by hand is held
+  to nothing on a token close, as T1 built it.
+- **The members** (`member run --token-market HEX`): the market a member signs and answers is the token's (its name,
+  `position deposit-token` prints it), under the committee of `--market`'s file (the position's committee is its first
+  leg's: decision 8 of T1), its feed the token's log (`--price-file DIR/price.txt`). A member reads a disputed price's
+  market from the statement's own transaction (`post::state_shown`): it now reads `KpfBiStateToken`'s `state` too, whose
+  form shows the token leg after the root of the other legs (266 bytes; the root is that root with the token leg folded
+  in), and `Shown::holds` takes the token's mark (`push8(35)` before the terms); the token row's price (point 2n + 2) is
+  then of the token's market, as the legs a token statement and its dispute carry say (`tkb::legs_token`). So a member
+  that kept a signature of the disputed time posts it as for any statement, and the loop writes the note from the posts.
+- **Tests**: `crates/kpf-cli/tests/token_loop_cli.rs`, `the_token_is_stated_from_its_log` (the reading of the time, the
+  same end as by hand, the cap, the refusals, `--feed-log`) and `a_member_signs_a_tokens_market`;
+  `next_grid::tests::a_tokens_log_is_waited_for_beside_the_markets`; at the engine, `auditTK1_token.rs`,
+  `a_member_reads_a_disputed_token_price` (the statement's own transaction read, its legs held, the token row's market
+  the token's, the dispute's hint and legs, forged legs not held). The logger was run on a book from a file only.
+
+## As built, the loop's token duties (11 December 2026)
+
+`executor run --dir` (the participant's loop, `crates/kpf-cli/src/bwatch_token.rs`) reads the folder's token files and
+token holdings beside the bilateral ones, and does on them what it does on any statement of the 183 form (section 8's
+"the loop judging a token row, paying vault notes").
+
+- **What it watches**: a token position of a watched key, a statement on one, that statement disputed, and a vault note
+  that pays a watched key (its vault and the vault's tokens are read with it). A token position's markets are its
+  futures legs' and the token's own, so a log of no market said never judges a token's price (review T35-4): the
+  token's log is `--feed-log TOKEN-MARKET=FILE`, the market's 64 hex digits (`position deposit-token` prints them).
+- **Judging** (job watch): the end exactly (`end_right`), each futures row exactly (`thin::row_judged_cut`), the token
+  row exactly (`token_row_right`), each futures price as any; the token's price right with no citation where it is 0 in
+  a close by either side's key (2.3), else at the committee's price of the token's market the loop holds (a note, the
+  members' signed prices or posts: `token_price_verdict`), else at the token's log of the statement's time held to the
+  cap. A higher token price favours the token's side: a key of that side is held to the most spread a citation carries
+  and the margin above, the tolerance and the margin below; the other side's key the reverse; a key of neither, the
+  spread both ways. A wrong point is disputed with the hint and the legs in its payload (the members read the token's
+  market there), and an end or a row answered at once, chained on the dispute.
+- **Disputes** (jobs watch and keep): an end, a row, the token row or a token price of 0 answered by its exact verdict,
+  a price by the committee's price note the loop cites or writes (`KpfBiAnswerPriceToken` and `KpfPriceCite`), each
+  only by the rule of any statement (WRONG where the statement is another's, RIGHT where the dispute is none of the
+  loop's and the statement is its own or right whole); a point nobody answered lapsed at a time of the loop's own
+  drawing, a late dispute dismissed.
+- **Apply and pay** (job keep): a token statement that stood is applied (never one judged wrong; another's at a time of
+  the loop's own drawing), its vault note written; a vault note of a watched key is paid as soon as its vault and the
+  vault's tokens are in the folder: the holding owned by the vault's id, of its token and amount, never the token
+  side's change a deposit writes beside it (`docs/LIVE-39.md`, its third note). A missing one is an alarm naming the
+  file to give.
+- **The chain** (with a node): the five token scripts are walked (49 scripts), and what a transaction made of a token
+  object is rebuilt from the arguments its copy showed and held to its outputs (`made_of`): a statement and an addition
+  of a position, a dispute and the vault note of an apply, the statement again or the position of an answer, a lapse or
+  a dismiss; a payment makes nothing under the registry's id. A deposit of tokens on a watched bilateral position makes
+  the token position (`deposited_of`). Every token file of the folder is followed, a vault and its note among them.
+- **Decisions.** The default `--bond-max` counts a token position's bond (a fifth of what the token counts at its cap
+  among it). A right point of a wrong token statement disputed (a shield) is not answered: it lapses and the position
+  comes back (the bilateral loop answers it and disputes the wrong point, Z7: not built here). A token statement that
+  landed late is an alarm: its void is not built (T1).
+- **Not built**: the loop's liquidation of a token position (its job liquidate reads bilateral positions alone; a
+  liquidation is stated by hand, `position liquidate --token-feed`); a coin added before the token side's own close (7:
+  the loop states no close of its own); an exit of a token position (as T1); the registry's folder (`registry sync`,
+  the loop's `--sync-dir`) and the Indexer keep no token object: a token position is learnt from the folder's own files
+  or from a deposit on a bilateral position the loop watches; the shield's answer and the void above.
+- **Tests**: `crates/kpf-cli/tests/token_loop_cli.rs`, `the_loop_disputes_a_token_price` (B states A's token at 0.1
+  while its log says 0.5: the point 4 disputed, the hint naming the token's market; without its log, nothing disputed
+  and why said; an unlabelled log refused), `the_loop_disputes_and_answers_a_wrong_end` (an end a KAS off: disputed and
+  answered WRONG, chained; the right end left), `the_loop_applies_and_pays_the_vault_note` (applied after its period,
+  15 units to B and 85 back to A; without the vault, said), `the_loop_answers_and_lapses_disputes_of_a_token_statement`
+  (an end disputed answered RIGHT, a token price disputed said unanswered without the committee's price, a lapse after
+  the period); `bwatch::token::tests::token_objects_are_rebuilt_from_their_spenders` (each spender rebuilt, no node). Not
+  run on a node.

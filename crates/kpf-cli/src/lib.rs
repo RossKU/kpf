@@ -165,7 +165,10 @@ The committee (signs a price only where a statement is disputed; a quorum of 67 
                    signature of a disputed price of its market (read from the position's legs, held to the statement's
                    own transaction; a hint alone only where those are not read), once a time (several in one post),
                    at most --post-max KAS a day (1); never a price it did not sign at the time; where no epoch table
-                   covers the present it rolls the committee, and retires the tables its rolls wrote
+                   covers the present it rolls the committee, and retires the tables its rolls wrote. With
+                   --token-market HEX: the market it signs and answers is a token's (named by its token, of the
+                   committee of --market; `position deposit-token` says it), its feed the token's log
+                   (--price-file DIR/price.txt of `tools/feed/kob_token.py`): a disputed token price is posted as any
   member forfeit   --committee R.json [--member I] --signed-price A.json --signed-price B.json   anyone: a member
                    that signed two prices for one time is slashed; a tenth to the sender
   member forfeit   --exit E.json --signed-price A.json --signed-price B.json   the same, of an unbonding stake

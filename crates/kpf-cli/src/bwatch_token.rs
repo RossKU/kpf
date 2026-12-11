@@ -1,0 +1,903 @@
+//! Token collateral in the watch's loop (docs/DESIGN-TOKEN-LIVE.md, step T1, "As built, the loop's token duties").
+//!
+//! The folder's token files (`token_cmds`' files: a token position, a statement on one, that statement disputed, a
+//! vault, a vault note) and its token holdings (a token output's file of KOB's reference program) are read beside the
+//! bilateral ones. The loop's duties on them, after the bilateral positions' (`duties`), as on any statement of the 183
+//! form:
+//!
+//! 1. A statement of the other side's (or of a key no side's) on a watched token position judged: its end exactly
+//!    (`TokenPosition::end_right`), each futures row exactly (`thin::row_judged_cut`), the token row exactly
+//!    (`token_row_right`: the leg appended as it is, the price 0 to the cap), each futures price as any (the
+//!    committee's price the loop holds, else its feed), and the token's price: right with no citation where it is 0 in a
+//!    close by either side's key (2.3), else judged at the committee's price of the token's market the loop holds (a
+//!    note, the members' signed prices or posts: `TokenPosition::token_price_verdict`), else at the token's log
+//!    (`--feed-log TOKEN-MARKET=FILE`, `tools/feed/kob_token.py`), held to the cap: a higher price favours the token's
+//!    side, so a key of that side is held to the spread above and the tolerance below, the other side's the reverse.
+//!    A wrong point is disputed (the hint and the legs, the token leg last, in the dispute's payload: a member reads its
+//!    market there), and an end or a row answered at once, chained on the dispute.
+//! 2. A disputed statement on a watched token position: an end, a row or the token row answered exactly (WRONG where
+//!    the statement is another's and the point wrong; RIGHT where the dispute is none of the loop's own and the
+//!    statement is its own or right whole); a price answered with the committee's price note it cites or writes, by the
+//!    same rule (`KpfBiAnswerPriceToken`); a point nobody answered lapsed at a time of the loop's own drawing, a late
+//!    dispute dismissed. A right point of a wrong statement disputed is not answered: it lapses, and the position comes
+//!    back.
+//! 3. A statement that stood applied (never one judged wrong; another's at a time of the loop's own drawing): its vault
+//!    note is written under the registry's id.
+//! 4. A vault note of a watched key paid (anyone's: `KpfBiPayVaultNote`), its vault and the vault's tokens found in the
+//!    folder: the units owed to the other side's key, the rest back to the token side's.
+//!
+//! What the loop reads of a token object on the chain is `read_chain`'s, as of any object (`made_of`).
+
+use kpf_protocol::kob::TokenState;
+use kpf_protocol::thin::Row;
+use kpf_protocol::token::{TokenObj, TokenPosition};
+use kpf_protocol::token_build as tkb;
+
+use crate::token_cmds::{Made as TMade, TLoaded};
+
+use super::*;
+
+/// A token file of the folder.
+pub(super) struct TEntry {
+    pub(super) path: String,
+    pub(super) l: TLoaded,
+}
+
+/// The token objects of the folder, read with no node, and the files that look like token objects and are not read.
+pub(super) fn folder(w: &Watch) -> (Vec<TEntry>, Vec<String>) {
+    let mut out = vec![];
+    let mut unread = vec![];
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return (out, unread) };
+    let mut paths: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).collect();
+    paths.sort();
+    for p in paths {
+        let path = p.display().to_string();
+        let Ok(v) = read_json(&path) else { continue };
+        if v.get("token").is_none() {
+            continue;
+        }
+        match crate::token_cmds::tload(&path, &mut None, w.net) {
+            Ok(l) => out.push(TEntry { path, l }),
+            Err(x) => unread.push(format!("{path}: {x}")),
+        }
+    }
+    (out, unread)
+}
+
+/// The token holdings of the folder (a token output's file of KOB's reference program), each with its file.
+fn holdings(w: &Watch) -> Vec<(String, OLive<TokenState>)> {
+    let Ok(rd) = std::fs::read_dir(&w.dir) else { return vec![] };
+    let mut paths: Vec<PathBuf> = rd.flatten().map(|f| f.path()).filter(|p| p.is_file() && p.extension().and_then(|x| x.to_str()) == Some("json")).collect();
+    paths.sort();
+    paths
+        .into_iter()
+        .filter_map(|p| {
+            let path = p.display().to_string();
+            let v = read_json(&path).ok()?;
+            if v.get("token").is_some() || v.get("bilateral").is_some() {
+                return None;
+            }
+            let f = crate::files::ObjFile::from_json(&v).ok()?;
+            let s = TokenState::decode_redeem(&f.redeem).ok()?;
+            Some((path, OLive { s, value: f.amount, id: (f.covenant_id != Default::default()).then_some(f.covenant_id), op: f.op, daa: f.daa.unwrap_or(0) }))
+        })
+        .collect()
+}
+
+/// The token position an object is of.
+pub(super) fn position_of(o: &TokenObj) -> Option<&TokenPosition> {
+    match o {
+        TokenObj::Position(t) | TokenObj::Statement { on: t, .. } | TokenObj::Pointed { on: t, .. } => Some(t),
+        _ => None,
+    }
+}
+
+/// Whether a token object is the watched keys': a position of theirs, a statement on one, a vault note that pays one of
+/// them (a vault is read with its note).
+pub(super) fn watched(w: &Watch, o: &TokenObj) -> bool {
+    match o {
+        TokenObj::Note(n) => w.me.contains(&n.to) || w.me.contains(&n.owner),
+        o => position_of(o).is_some_and(|t| ours(w, &t.x)),
+    }
+}
+
+/// The markets of the folder's token positions: their futures legs' and the token's own (review T35-4: a log of no
+/// market said never judges a token's price).
+pub(super) fn markets(w: &Watch) -> Vec<[u8; 32]> {
+    let (all, _) = folder(w);
+    let mut ms: Vec<[u8; 32]> = vec![];
+    for t in all.iter().filter_map(|en| position_of(&en.l.obj)) {
+        for m in t.x.legs.iter().map(|l| l.market).chain(std::iter::once(t.tl.market)) {
+            if !ms.contains(&m) {
+                ms.push(m);
+            }
+        }
+    }
+    ms
+}
+
+/// The bond a lie on each watched token position could carry (`bwatch::bonds_of`): either side's, a fifth of what the
+/// token counts at its cap among it.
+pub(super) fn bonds(w: &Watch) -> Vec<(String, i64)> {
+    let (all, _) = folder(w);
+    all.iter().filter(|en| watched(w, &en.l.obj)).filter_map(|en| position_of(&en.l.obj).map(|t| (en.path.clone(), t.bond_of(SIDE_A).max(t.bond_of(SIDE_B))))).collect()
+}
+
+/// The statements of the folder's token files, by hash (what the loop's verdicts are kept for).
+pub(super) fn statements_here(w: &Watch) -> Vec<String> {
+    folder(w).0.iter().filter_map(|en| match &en.l.obj {
+        TokenObj::Statement { st, .. } => Some(to_hex(&st.hash())),
+        _ => None,
+    }).collect()
+}
+
+/// The shortest dispute period of the watched token objects.
+pub(super) fn shortest_period(w: &Watch) -> Option<i64> {
+    folder(w).0.iter().filter(|en| watched(w, &en.l.obj)).filter_map(|en| match &en.l.obj {
+        TokenObj::Position(t) => Some(t.x.dispute_period),
+        TokenObj::Statement { st, .. } => Some(st.dispute_period),
+        TokenObj::Pointed { q, .. } => Some(q.st.dispute_period),
+        _ => None,
+    }).min()
+}
+
+/// What wakes a loop that listens, of the token objects (`plan_of`): their addresses, and the times they wait for.
+pub(super) fn plan(w: &Watch, at: &mut dyn FnMut(i64), watch: &mut BTreeSet<String>) {
+    for en in folder(w).0.iter().filter(|en| watched(w, &en.l.obj)) {
+        watch.insert(p2sh_address(&en.l.f.redeem, w.net));
+        let landed = en.l.f.daa.map(|d| d as i64);
+        match &en.l.obj {
+            TokenObj::Statement { st, .. } => {
+                if let Some(l) = landed {
+                    at(l + st.dispute_period);
+                    at(st.last_dispute());
+                }
+            }
+            TokenObj::Pointed { q, .. } => {
+                if let Some(l) = landed {
+                    at(l + q.lapse_age());
+                }
+            }
+            TokenObj::Position(t) => {
+                for s in [SIDE_A, SIDE_B] {
+                    if let Some(x) = t.x.time_of(s) {
+                        at(x);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A token position's identity for the stop (3.3): its two keys and its marked fixed part.
+fn pid(on: &TokenPosition) -> String {
+    to_hex(&blake2b(&[&on.x.a_key[..], &on.x.b_key[..], &on.fixed_hash()[..]].concat()))[..16].to_string()
+}
+
+/// Whose favour a stated token price is judged in (`TokenPosition::token_price_verdict`): a higher price favours the
+/// token's side, so `Some(true)` for a key of that side, `Some(false)` for the other side's, `None` for a key of neither.
+fn up_of(on: &TokenPosition, stater: &[u8; 32]) -> Option<bool> {
+    if *stater == on.x.a_key {
+        Some(on.tl.side == SIDE_A)
+    } else if *stater == on.x.b_key {
+        Some(on.tl.side == SIDE_B)
+    } else {
+        None
+    }
+}
+
+/// The leg of row `i` (from 1) as a price is judged and cited of: a futures leg, or the token leg (its cap the limit).
+fn leg_of(on: &TokenPosition, i: usize) -> Option<kpf_protocol::cross::XLeg> {
+    let n = on.x.legs.len();
+    if i >= 1 && i <= n {
+        Some(on.x.legs[i - 1])
+    } else if i == n + 1 {
+        Some(on.tl.as_xleg())
+    } else {
+        None
+    }
+}
+
+/// The favour a price of row `i` of `st` is judged in.
+fn up_at(on: &TokenPosition, st: &Statement, i: usize) -> Option<bool> {
+    if i == on.x.legs.len() + 1 {
+        up_of(on, &st.stater_key)
+    } else {
+        kpf_protocol::thin::stater_favours_up(&st.stater_key, &on.x.a_key, &on.x.b_key, &on.x.legs[i - 1])
+    }
+}
+
+/// The verdict the committee's price the loop holds proves of the price `a` of row `i` (`Held`'s bands): the token's
+/// by `token_price_verdict`, a futures leg's by `Held::verdict`.
+fn held_verdict(h: &Held, on: &TokenPosition, st: &Statement, i: usize, a: i64) -> Option<bool> {
+    let g = on.x.t.g_bps;
+    if i == on.x.legs.len() + 1 {
+        let bands: Vec<(i64, i64)> = h.notes.iter().copied().chain(h.windows.iter().filter_map(|x| x.band())).collect();
+        return [true, false].into_iter().find(|v| bands.iter().any(|(lo, hi)| on.token_price_verdict(a, *lo, *hi, g, h.spread, &st.stater_key) == Some(*v)));
+    }
+    h.verdict(&on.x.legs[i - 1], a, g, up_at(on, st, i))
+}
+
+/// The exact verdict of the point `at` of `st` saying `tk` on `on` (an end, a row, the token row, a token price of 0 by
+/// a side's key in a close): `None` where the point is a price that a citation answers.
+fn exact(on: &TokenPosition, st: &Statement, tk: &PosWithdraw, at: i64) -> Option<bool> {
+    if at == 0 {
+        return Some(on.end_right(st.kind, tk, &st.stater_key, &st.outs, st.held));
+    }
+    let i = ((at + 1) / 2) as usize;
+    let n = on.x.legs.len();
+    let row = *tk.rows.get(i.checked_sub(1)?)?;
+    let before = if i >= 2 { tk.rows[i - 2] } else { Row::ZERO };
+    if at % 2 == 1 {
+        if i == n + 1 {
+            return Some(on.token_row_right(&before, &row));
+        }
+        let l = on.x.legs.get(i - 1)?;
+        return Some(kpf_protocol::thin::row_judged_cut(kpf_protocol::thin::KIND_POSITION_CLOSE, &on.x.chain_before(i - 1), l, &before, &row, None, tk.side, tk.cut_at(i - 1)) == Some(true));
+    }
+    (i == n + 1 && on.zero_free(st.kind, row.a, &st.stater_key)).then_some(true)
+}
+
+/// The readings the token's log gives its market at the grid time `t0` (`bwatch::lines`: its reading of `t0`, else those
+/// of the two grid times either side once the log has passed `t0`), each held to the cap; a reading of 0 among them
+/// (nothing sells at its depth: 2.3, S4). `None`: no log of that market, or no reading.
+fn token_lines(w: &Watch, market: &[u8; 32], cap: i64, t0: i64) -> Option<Vec<i64>> {
+    let text = std::fs::read_to_string(log_of(w, market)?).ok()?;
+    let ticks: Vec<(i64, i64)> = text.lines().rev().take(200).filter_map(crate::next_grid::reading_any).collect();
+    let at: Vec<i64> = ticks.iter().filter(|(t, _)| *t == t0).map(|(_, p)| *p).collect();
+    if at.is_empty() && !ticks.iter().any(|(t, _)| *t > t0) {
+        return None;
+    }
+    let grid = crate::reserve_cmds::GRID_DAA;
+    let v: Vec<i64> = if at.is_empty() { ticks.iter().filter(|(t, _)| (*t - t0).abs() == grid).map(|(_, p)| *p).collect() } else { at };
+    (!v.is_empty()).then(|| v.into_iter().map(|p| p.clamp(0, cap)).collect())
+}
+
+/// The first point of `st` on `on` the loop judges wrong (1): the end, then each row and its price in order, the token's
+/// last. `Err`: why a price is not judged (no log, no reading), where nothing exact is wrong before it.
+fn judged(w: &Watch, on: &TokenPosition, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
+    if exact(on, st, tk, 0) == Some(false) {
+        return Ok(Some((0, "its end is not the rule's at its own prices (the token counted, its units)".into())));
+    }
+    let n = on.x.legs.len();
+    let g = on.x.t.g_bps;
+    let mut unjudged: Option<String> = None;
+    for i in 1..=tk.rows.len().min(n + 1) {
+        let at = 2 * i as i64 - 1;
+        if exact(on, st, tk, at) == Some(false) {
+            return Ok(Some((at, if i == n + 1 { "its token row is not the rule's (the leg appended as it is, the price 0 to the cap)".into() } else { format!("its row {i} is not the rule's") })));
+        }
+        let pt = 2 * i as i64;
+        if exact(on, st, tk, pt) == Some(true) {
+            continue;
+        }
+        let a = tk.rows[i - 1].a;
+        let leg = leg_of(on, i).expect("a leg of the rows");
+        let up = up_at(on, st, i);
+        let what = if i == n + 1 { "the token's price" } else { "its price" };
+        if let Ok(h) = committee_price(w, &leg, st.t0) {
+            if held_verdict(&h, on, st, i, a) != Some(true) {
+                return Ok(Some((pt, format!("{what}: {}", held_said(a, &h, g, st.t0)))));
+            }
+            continue;
+        }
+        if log_of(w, &leg.market).is_none() {
+            unjudged.get_or_insert(format!("the market {} has no log of its own (--feed-log {}=FILE{}): its price is not judged (no blind dispute)", &to_hex(&leg.market)[..16], to_hex(&leg.market), if i == n + 1 { ", the token's log of `tools/feed/kob_token.py`" } else { "" }));
+            continue;
+        }
+        let read = if i == n + 1 { token_lines(w, &leg.market, leg.price_max, st.t0) } else { lines(w, &leg.market, leg.price_max, st.t0) };
+        let Some(ls) = read else {
+            unjudged.get_or_insert(format!("the log of the market {} has no reading at the grid time {} (not written yet, or none either side of it once passed): its price is judged again {RETRY_DAA} DAA later (no blind dispute)", &to_hex(&leg.market)[..16], st.t0));
+            continue;
+        };
+        if ls.iter().all(|l| beyond_favour(a, *l, g, w.margin_bps, up, kpf_protocol::thin::spread_most(g))) {
+            let said = price_said(a, &ls, g, w.margin_bps, up.unwrap_or(ls.first().is_some_and(|l| a > *l)), st.t0);
+            return Ok(Some((pt, if i == n + 1 { format!("the token's price: {said} (held to its cap of {} KAS)", fmt_kas(on.tl.cap as i128)) } else { said })));
+        }
+    }
+    match unjudged {
+        Some(x) => Err(x),
+        None => Ok(None),
+    }
+}
+
+/// What a dispute of the point `pt` of `st` writes in its payload where that point is a price (`bwatch::hint_of`): the
+/// hint of its leg's committee, market and time, and the position's legs, the token leg last (`tkb::legs_token`).
+fn hint(on: &TokenPosition, st: &Statement, pt: i64) -> Vec<u8> {
+    if !kpf_protocol::post::price_point(st.kind, pt) {
+        return vec![];
+    }
+    let Some(leg) = leg_of(on, (pt / 2) as usize) else { return vec![] };
+    kpf_protocol::post::dispute_payload(&Ask { committee: leg.committee, market: leg.market, t0: st.t0 }, &tkb::legs_token(on))
+}
+
+/// A transaction of the loop on a token object signed (bound to a time where it has one) and sent (`bwatch::send`): its
+/// files written as `token_cmds` writes them, and with `--submit` into the folder as well; what it spent and wrote kept
+/// for the round's next sends.
+fn send(w: &Watch, node: &mut N, title: &str, b: OBuilt, bound: Option<Bound>, lib: &[u8; 32], made: &[TMade]) -> R<OSigned> {
+    let sa = send_args(w);
+    let sg = match bound {
+        Some(bd) => sign_bound(&sa, node, b, &w.keys, bd)?,
+        None => b.sign(&w.keys).map_err(e)?,
+    };
+    crate::token_cmds::sent(&sa, title, &sg, w.net, node, lib, made)?;
+    if sa.has("submit") && node.is_some() {
+        crate::token_cmds::write_made(&sg.tx, made, lib, w.net, &w.dir)?;
+    }
+    let scripts: Vec<(usize, &'static str)> = made.iter().filter_map(|m| match m {
+        TMade::Script(i, n) => Some((*i, *n)),
+        _ => None,
+    }).collect();
+    sent_kept(w, &sg, lib, &scripts);
+    Ok(sg)
+}
+
+fn tlive<T>(en: &TEntry, s: T) -> OLive<T> {
+    crate::token_cmds::tlive(&en.l, s)
+}
+
+/// Duty 1: the dispute of the point `pt` of `st`, then, where it is an end or a row, its answer chained on it.
+#[allow(clippy::too_many_arguments)]
+fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, st: &Statement, said: &[u8], u: i64, tk: &PosWithdraw, landed: u64, pt: i64, now: i64) -> R<Option<String>> {
+    let coin = coin_for(w, pool, st.bond.saturating_add(DISPUTE_FEES))?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let obj = OLive { daa: landed, ..tlive(en, *st) };
+    let (b, q) = tb::bilateral_point_asking(&lib, &obj, &s, w.funder, pt, &hint(on, st, pt), payer(w, &coin)).map_err(e)?;
+    println!("dispute: the point {pt} of the token statement, a bond of {} KAS, by DAA {}", fmt_kas(st.bond as i128), st.last_dispute());
+    let made = TokenObj::Pointed { on: on.clone(), q, said: said.to_vec(), u };
+    let sg = send(w, node, "statement dispute", b, Some(Bound::Land(st.last_dispute())), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfStmtDisputePoint")])?;
+    kept_dispute(w, node, state, &sg, &lib, &q, (en.l.f.redeem.as_slice(), en.l.f.op), &coin, st.last_dispute());
+    state.disputed.push((to_hex(&st.again().hash()), pid(on), pt));
+    state.pending.push((to_hex(&q.hash()), now));
+    if exact(on, st, tk, pt).is_none() {
+        println!("its price is answered with the committee's citation: by the price note of DAA {} of its market (`statement answer --price-note`; the loop's own once it holds one)", st.t0);
+        return Ok(None);
+    }
+    let o = &sg.tx.outputs[0];
+    let obj = OLive { s: q, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: now.max(0) as u64 };
+    let mut change = change_of(w, &sg);
+    Ok(answer(w, node, &mut change, &lib, obj, on, said, u, tk, true).err())
+}
+
+/// The answer of the disputed point of `obj` (an end, a row, the token row, a token price of 0 by a side's key) on a
+/// coin of the pool, by its exact verdict; `chained`: on the dispute just sent.
+#[allow(clippy::too_many_arguments)]
+fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj: OLive<Pointed>, on: &TokenPosition, said: &[u8], u: i64, tk: &PosWithdraw, chained: bool) -> R<()> {
+    let coin = coin_of(w, pool)?;
+    let q = obj.s;
+    let st = q.st;
+    let at = q.point;
+    let n = on.x.legs.len() as i64;
+    let (b, right, name) = if at == 0 {
+        let s = script(w, lib, "KpfBiAnswerCloseToken", node)?;
+        let (b, r) = tkb::token_answer_close(lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None).map_err(e)?;
+        (b, r, "KpfBiAnswerCloseToken")
+    } else if at % 2 == 1 && at <= 2 * n {
+        let i = ((at + 1) / 2) as usize;
+        let s = script(w, lib, "KpfStmtAnswerRow", node)?;
+        let (b, r) = tb::bilateral_answer_row(lib, &obj, tk, at, &on.x.chain_before(i - 1), &on.x.legs[i - 1], &s, w.funder, payer(w, &coin), None).map_err(e)?;
+        (b, r, "KpfStmtAnswerRow")
+    } else {
+        let s = script(w, lib, "KpfBiAnswerPriceToken", node)?;
+        let (b, r) = tkb::token_answer_point(lib, &obj, on, tk, &s, None, w.funder, payer(w, &coin), None).map_err(e)?;
+        (b, r, "KpfBiAnswerPriceToken")
+    };
+    println!("answer{}: the point {at} of the token statement is {}", if chained { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the token position again; half the stater's bond to the funder" });
+    let made = if right { TokenObj::Statement { on: on.clone(), st: st.again(), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
+    send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), lib, &[TMade::Obj(0, made), TMade::Script(1, name)]).map(|_| ())
+}
+
+/// Duty 2: a disputed price (a futures leg's or the token's) answered with the committee's price note of its market at
+/// the statement's time (`cited_for`: cited, or written first from the members' signed prices or posts), by
+/// `KpfBiAnswerPriceToken`; sent only where `allow` takes the citation's verdict.
+#[allow(clippy::too_many_arguments)]
+fn price_answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, q: &Pointed, said: &[u8], u: i64, tk: &PosWithdraw, allow: &dyn Fn(bool) -> bool, want: Want) -> R<String> {
+    let st = q.st;
+    let i = (q.point / 2) as usize;
+    let leg = leg_of(on, i).ok_or("the point is no leg's price")?;
+    let lib = en.l.lib;
+    let (copy, cited) = match cited_for(w, node, pool, &lib, &leg, st.t0, &en.path, want)? {
+        Ok(c) => c,
+        Err(said) => return Ok(said),
+    };
+    let s = script(w, &lib, "KpfBiAnswerPriceToken", node)?;
+    let coin = coin_of(w, pool)?;
+    let (b, right) = tkb::token_answer_point(&lib, &tlive(en, *q), on, tk, &s, Some((&copy, &cited)), w.funder, payer(w, &coin), None).map_err(e)?;
+    if !allow(right) {
+        return Err(format!("the committee's price note answers it {}, which is not the loop's to send", if right { "RIGHT" } else { "WRONG" }));
+    }
+    let made = if right { TokenObj::Statement { on: on.clone(), st: st.again(), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
+    send(w, node, "statement answer", b, Some(Bound::Before(en.l.f.daa.unwrap_or(0) as i64 + q.lapse_age())), &lib, &[TMade::Obj(0, made), TMade::Script(1, "KpfBiAnswerPriceToken"), TMade::Script(2, "KpfPriceCite")])?;
+    Ok(format!("answer: the {} of {} (point {}) by the committee's price note of DAA {}: {}", if i == on.x.legs.len() + 1 { "token's price" } else { "price" }, en.path, q.point, st.t0, if right { "RIGHT: the statement stands again" } else { "WRONG: the token position again; half the stater's bond to the funder" }))
+}
+
+/// Duty 2: a disputed point nobody answered lapses (both bonds back, the position again), a dispute that landed late is
+/// dismissed (the statement again).
+#[allow(clippy::too_many_arguments)]
+fn lapse_or_dismiss(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, q: &Pointed, said: &[u8], u: i64, landed: u64, dismiss: bool) -> R<()> {
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let obj = OLive { daa: landed, ..tlive(en, *q) };
+    if dismiss {
+        let b = tb::bilateral_dismiss(&lib, &obj, &s, w.funder, payer(w, &coin)).map_err(e)?;
+        println!("dismiss: the dispute of the token statement landed after the last time to dispute");
+        send(w, node, "statement dismiss", b, None, &lib, &[TMade::Obj(0, TokenObj::Statement { on: on.clone(), st: q.st.again(), said: said.to_vec(), u }), TMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+    } else {
+        let b = tb::bilateral_lapse(&lib, &obj, &s, payer(w, &coin)).map_err(e)?;
+        println!("lapse: nobody answered the point {} of the token statement within the period: the token position again, both bonds back", q.point);
+        send(w, node, "statement lapse", b, Some(Bound::Race), &lib, &[TMade::Obj(0, TokenObj::Position(on.clone())), TMade::Script(1, "KpfStmtDisputePoint")]).map(|_| ())
+    }
+}
+
+/// Duty 3: a token statement that stood applied: its payments, and its vault note under the registry's id.
+fn apply(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, st: &Statement, u: i64, landed: u64) -> R<()> {
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let s = script(w, &lib, "KpfStmtApply", node)?;
+    let b = tb::bilateral_apply(&lib, &OLive { daa: landed, ..tlive(en, *st) }, &s, payer(w, &coin)).map_err(e)?;
+    let note = on.vault_note(u);
+    let spk = hash_spk(&lib, &note.hash());
+    let at = b.tx.outputs.iter().position(|o| o.script_public_key == spk).ok_or("the apply writes no vault note: not a token statement's")?;
+    println!("apply: {} stood its dispute period ({}); its vault note pays {u} units to {} and {} back to {}", en.path, if w.me.contains(&st.stater_key) { "your own" } else { "the counterparty's: a statement left unapplied freezes the position" }, p2pk_address(&note.to, w.net), on.tl.amount - u, p2pk_address(&note.owner, w.net));
+    send(w, node, "statement apply", b, None, &lib, &[TMade::Obj(at, TokenObj::Note(note)), TMade::Script(1, "KpfStmtApply")]).map(|_| ())
+}
+
+/// Duty 4: the vault note of `en` paid, its vault and the vault's tokens found in the folder. `Ok(false)`: one of them
+/// is not there (said).
+fn pay(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, all: &[TEntry], en: &TEntry, alarms: &mut Vec<String>) -> R<bool> {
+    let TokenObj::Note(n) = &en.l.obj else { return Ok(false) };
+    let vault = all.iter().find(|v| matches!(&v.l.obj, TokenObj::Vault(x) if x.amount == n.leg.amount) && v.l.f.covenant_id.as_bytes() == n.leg.vault);
+    let Some(vault) = vault else {
+        alarms.push(format!("the vault note {} is not paid: its vault (the id {}...) is not in the folder (the file `position deposit-token` wrote, `-out2-vault.json`)", en.path, &to_hex(&n.leg.vault)[..16]));
+        return Ok(false);
+    };
+    let TokenObj::Vault(v) = &vault.l.obj else { return Ok(false) };
+    // (The vault's tokens: the holding owned by its id, of its token and amount; never the token side's change, which a
+    // deposit writes beside it: docs/LIVE-39.md, its third note.)
+    let held = holdings(w).into_iter().find(|(_, t)| t.s.scheme == kpf_protocol::kob::SCHEME_COVID && t.s.owner == n.leg.vault && t.s.amount == v.amount && t.id.map(|h| h.as_bytes()) == Some(v.token.id));
+    let Some((tpath, tokens)) = held else {
+        alarms.push(format!("the vault note {} is not paid: the vault's tokens (a holding owned by the vault's id {}..., {} units) are not in the folder (the file `position deposit-token` wrote, `-out3-tokens.json`)", en.path, &to_hex(&n.leg.vault)[..16], v.amount));
+        return Ok(false);
+    };
+    let lib = en.l.lib;
+    let coin = coin_of(w, pool)?;
+    let s = script(w, &lib, "KpfBiPayVaultNote", node)?;
+    let (b, states) = tkb::token_pay_vault(&lib, &tlive(vault, *v), &tlive(en, *n), &tokens, &s, payer(w, &coin)).map_err(e)?;
+    println!("vault pay: {} ({} of {tpath}): {} units to {}, {} back to {}; the vault ends", en.path, vault.path, n.u, p2pk_address(&n.to, w.net), n.leg.amount - n.u, p2pk_address(&n.owner, w.net));
+    let made: Vec<TMade> = states.into_iter().enumerate().map(|(k, s)| TMade::Tokens(if k == 0 { 0 } else { 2 }, s)).chain(std::iter::once(TMade::Script(1, "KpfBiPayVaultNote"))).collect();
+    send(w, node, "vault pay", b, None, &lib, &made)?;
+    Ok(true)
+}
+
+/// The loop's duties on the folder's token objects (the module's 1 to 4), after the bilateral positions'.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, others: &[Entry], now: i64, alarms: &mut Vec<String>, unfinished: &mut Vec<String>, retry: &mut Vec<u64>, wrong: &mut HashMap<String, (String, String)>) {
+    let (all, unread) = folder(w);
+    for u in &unread {
+        alarms.push(format!("a token file of the folder is not read: {u}. A position the loop cannot read is not disputed blind (3.1)"));
+    }
+    let watch = w.jobs.contains(&"watch");
+    let keep = w.jobs.contains(&"keep");
+    let salt = state.salt();
+    let watched_all: Vec<&TEntry> = all.iter().filter(|en| watched(w, &en.l.obj)).collect();
+    if !watched_all.is_empty() {
+        println!("{} token object(s) of the watched keys", watched_all.len());
+    }
+    let later = |st: &Statement, retry: &mut Vec<u64>| {
+        if now + RETRY_DAA < st.last_dispute() {
+            retry.push((now + RETRY_DAA) as u64);
+        }
+    };
+    let stopped = |on: &TokenPosition, state: &State| state.stopped.iter().find(|(p, _)| *p == pid(on)).map(|(_, why)| why.clone());
+    // (A bond lost: a token statement the loop disputed stands again by a right answer: disputed no more, 3.3.)
+    for en in &watched_all {
+        let TokenObj::Statement { on, st, .. } = &en.l.obj else { continue };
+        let h = to_hex(&st.hash());
+        let Some((_, p, k)) = state.disputed.iter().find(|(a, _, _)| *a == h).cloned() else { continue };
+        let by: Vec<String> = en.l.v.get("by").and_then(Value::as_array).map(|v| v.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default();
+        if by.iter().any(|n| n == "KpfStmtDisputePoint") {
+            alarms.push(format!("your dispute of point {k} of the token statement that stands again in {} landed after the last time to dispute and was dismissed: its bond is lost (review IR3-3)", en.path));
+        } else if by.iter().any(|n| n.contains("Answer")) {
+            if !state.stopped.iter().any(|(s, _)| *s == p) {
+                state.stopped.push((p.clone(), format!("its dispute of point {k} of a token statement was answered right: a bond lost")));
+            }
+        } else {
+            alarms.push(format!("the token statement you disputed (point {k}) stands again in {}: answered right or dismissed; the folder does not say which", en.path));
+        }
+        state.disputed.retain(|(a, _, _)| *a != h);
+        let _ = on;
+    }
+    for en in &watched_all {
+        if let Some(on) = position_of(&en.l.obj) {
+            if let Some(why) = stopped(on, state) {
+                alarms.push(format!("the token position {} ({}) is disputed no more: {why}", pid(on), en.path));
+            }
+        }
+    }
+    let disputing: HashSet<TransactionOutpoint> = state.unwaited.iter().filter_map(crate::ocmds::Unwaited::from_json).filter_map(|u| u.on.map(|(_, o)| o)).collect();
+    // ---- 1: the other side's wrong token statements disputed.
+    if watch {
+        for en in &watched_all {
+            let TokenObj::Statement { on, st, said, u } = &en.l.obj else { continue };
+            if w.me.contains(&st.stater_key) && !guards_other(&w.me, w.funder, &on.x.a_key, &on.x.b_key, &st.stater_key) {
+                continue;
+            }
+            let Some(tk) = PosWithdraw::read(said) else { continue };
+            let Some(landed) = en.l.f.daa else {
+                alarms.push(format!("a token statement on your position has no landing in its file ({}): give --node, or its DAA", en.path));
+                continue;
+            };
+            if !st.in_time(landed) || disputing.contains(&en.l.f.op) {
+                continue;
+            }
+            let (pt, why) = match judged(w, on, st, &tk) {
+                Ok(Some(v)) => v,
+                Ok(None) => continue,
+                Err(x) => {
+                    alarms.push(format!("{} on your token position ({}): {x}", kind_word(st.kind), en.path));
+                    later(st, retry);
+                    continue;
+                }
+            };
+            println!("WRONG: {} of a token position by side {} of DAA {}: {why} (point {pt})", kind_word(st.kind), side_word(stater_of(st.kind, tk.side)), st.t0);
+            let judged = format!("{why} (point {pt})");
+            let key = to_hex(&st.hash());
+            if let Some(s) = stopped(on, state) {
+                alarms.push(format!("not disputed: the token position is stopped ({s})"));
+                wrong.insert(key, (judged, format!("not disputed: the position is stopped ({s})")));
+                continue;
+            }
+            if let Some(x) = over_bond_max(w, pt, st.bond) {
+                alarms.push(format!("not disputed: {x}: the lie takes the token position's margin unless somebody disputes it by DAA {}", st.last_dispute()));
+                wrong.insert(key, (judged, format!("not disputed: {x}")));
+                continue;
+            }
+            if now >= st.last_dispute() || landed as i64 >= st.last_dispute() {
+                alarms.push(format!("not disputed: the last time to dispute it, DAA {}, is past: a dispute is dismissed", st.last_dispute()));
+                wrong.insert(key, (judged, format!("not disputed: the last time to dispute it, DAA {}, is past", st.last_dispute())));
+                continue;
+            }
+            let done = match dispute(w, node, state, pool, en, on, st, said, *u, &tk, landed, pt, now) {
+                Ok(None) => "disputed this round".to_string(),
+                Ok(Some(x)) => {
+                    alarms.push(format!("the dispute of {} was sent; its answer chained on it was not: {x}", en.path));
+                    unfinished.push(format!("the answer of {}", en.path));
+                    "disputed this round (its answer not sent)".to_string()
+                }
+                Err(x) => {
+                    alarms.push(format!("the dispute of {} was not sent: {x}", en.path));
+                    unfinished.push(format!("the dispute of {}", en.path));
+                    format!("its dispute was not sent ({x})")
+                }
+            };
+            wrong.insert(key, (judged, done));
+        }
+    }
+    for (k, (judged, _)) in wrong.iter() {
+        if !state.wrong.iter().any(|(s, _)| s == k) {
+            state.wrong.push((k.clone(), judged.clone()));
+        }
+    }
+    // ---- 2: disputed token statements on the watched positions.
+    if watch || keep {
+        for en in &watched_all {
+            let TokenObj::Pointed { on, q, said, u } = &en.l.obj else { continue };
+            let Some(tk) = PosWithdraw::read(said) else { continue };
+            let Some(landed) = en.l.f.daa else { continue };
+            let st = &q.st;
+            if landed as i64 > st.last_dispute() {
+                if keep {
+                    if let Err(x) = lapse_or_dismiss(w, node, pool, en, on, q, said, *u, landed, true) {
+                        alarms.push(format!("the dismiss of {} was not sent: {x}", en.path));
+                        unfinished.push(format!("the dismiss of {}", en.path));
+                    }
+                }
+                continue;
+            }
+            if landed as i64 + q.lapse_age() <= now {
+                if keep {
+                    let at = lapse_at(&salt, q, landed as i64);
+                    let need = lapse_now(w, q, None, funder_short(w, pool, others));
+                    if now < at && need.is_none() {
+                        retry.push(at as u64);
+                        continue;
+                    }
+                    if let Some(why) = need {
+                        println!("lapse at once: {why} ({})", en.path);
+                    }
+                    if let Err(x) = lapse_or_dismiss(w, node, pool, en, on, q, said, *u, landed, false) {
+                        alarms.push(format!("the lapse of {} was not sent: {x}", en.path));
+                        unfinished.push(format!("the lapse of {}", en.path));
+                    }
+                }
+                continue;
+            }
+            if !watch {
+                continue;
+            }
+            let ours_stated = w.me.contains(&st.stater_key) && !guards_other(&w.me, w.funder, &on.x.a_key, &on.x.b_key, &st.stater_key);
+            let ours_disputed = w.me.contains(&q.disputer) || q.disputer == w.funder;
+            let verdict = judged(w, on, st, &tk);
+            let whole_right = matches!(verdict, Ok(None));
+            let allow = |right: bool| if right { !ours_disputed && (ours_stated || whole_right) } else { !ours_stated };
+            match exact(on, st, &tk, q.point) {
+                // An end, a row, the token row or a token price of 0 by a side's key: its verdict known here.
+                Some(v) if allow(v) => {
+                    if v && !ours_stated {
+                        println!("a right point {} of the other side's token statement is disputed by {} ({}): answered RIGHT (item 9)", q.point, if q.disputer == st.stater_key { "its own key, which holds the position off" } else { "another key" }, en.path);
+                    }
+                    if let Err(x) = answer(w, node, pool, &en.l.lib, tlive(en, *q), on, said, *u, &tk, false) {
+                        alarms.push(format!("the answer of {} was not sent: {x}", en.path));
+                        unfinished.push(format!("the answer of {}", en.path));
+                    }
+                }
+                Some(true) if !ours_stated => println!("a SHIELD: the right point {} of a wrong token statement is disputed ({}): not answered right, so that it lapses and the position comes back", q.point, en.path),
+                Some(_) => {}
+                // A price: the committee's price note the loop holds or writes.
+                None => {
+                    let i = (q.point / 2) as usize;
+                    let (Some(leg), Some(row)) = (leg_of(on, i), tk.rows.get(i.wrapping_sub(1))) else { continue };
+                    let up = up_at(on, st, i);
+                    match committee_price(w, &leg, st.t0).map(|h| held_verdict(&h, on, st, i, row.a)) {
+                        Ok(Some(v)) if allow(v) => match price_answer(w, node, pool, en, on, q, said, *u, &tk, &allow, Want { a: row.a, up, g_bps: on.x.t.g_bps, right: v }) {
+                            Ok(s) => println!("{s}"),
+                            Err(x) => {
+                                alarms.push(format!("the price of {} (point {}) is disputed and not answered: {x}. Unanswered by DAA {} it lapses, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()));
+                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
+                                    retry.push((now + RETRY_DAA) as u64);
+                                }
+                            }
+                        },
+                        Ok(Some(_)) => {}
+                        Ok(None) => println!("the price of {} (point {}) is proved neither way by the committee's band: not answered; it lapses at DAA {}, both bonds back", en.path, q.point, landed as i64 + q.lapse_age()),
+                        Err(why) => {
+                            let wrong_at = verdict.as_ref().ok().and_then(|v| v.as_ref().map(|(p, _)| *p));
+                            let would = (ours_stated && !ours_disputed) || (!ours_stated && wrong_at == Some(q.point)) || (!ours_stated && !ours_disputed && whole_right && q.disputer == st.stater_key);
+                            if would {
+                                alarms.push(format!("the {} of {} (point {}) is disputed and not answered: {why}. Unanswered by DAA {} it lapses, both bonds back", if i == on.x.legs.len() + 1 { "token's price" } else { "price" }, en.path, q.point, landed as i64 + q.lapse_age()));
+                                if now + RETRY_DAA < landed as i64 + q.lapse_age() {
+                                    retry.push((now + RETRY_DAA) as u64);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if !keep {
+        return;
+    }
+    // ---- 3: token statements that stood applied (never one judged wrong).
+    for en in &watched_all {
+        let TokenObj::Statement { on, st, u, .. } = &en.l.obj else { continue };
+        let Some(landed) = en.l.f.daa else { continue };
+        if !st.in_time(landed) {
+            alarms.push(format!("{} landed outside its max delay: a late token statement holds the position until it is voided, which is not built for a token statement (T1): the position waits", en.path));
+            continue;
+        }
+        if now < landed as i64 + st.dispute_period && (landed as i64) < st.last_dispute() {
+            continue;
+        }
+        let kept = || state.wrong.iter().find(|(s, _)| *s == to_hex(&st.hash())).map(|(_, j)| (j.clone(), "judged so in an earlier round, and kept (review T36-6)".to_string()));
+        if let Some((judged, done)) = wrong.get(&to_hex(&st.hash())).cloned().or_else(kept) {
+            alarms.push(format!("not applied: {} was judged WRONG: {judged}; {done}. The loop applies no statement it judged wrong: dispute it by hand by DAA {} (`statement dispute`), or apply it by hand where you judge it right (`statement apply`)", en.path, st.last_dispute()));
+            continue;
+        }
+        let at = landed as i64 + st.dispute_period + if w.me.contains(&st.stater_key) { 0 } else { apply_delay(&salt, st) };
+        if now < at {
+            retry.push(at as u64);
+            continue;
+        }
+        if let Err(x) = apply(w, node, pool, en, on, st, *u, landed) {
+            alarms.push(format!("{} was not applied: {x}", en.path));
+            unfinished.push(format!("the application of {}", en.path));
+        }
+    }
+    // ---- 4: the vault notes of the watched keys paid.
+    for en in &watched_all {
+        if !matches!(en.l.obj, TokenObj::Note(_)) {
+            continue;
+        }
+        if let Err(x) = pay(w, node, pool, &all, en, alarms) {
+            alarms.push(format!("the vault note {} was not paid: {x}", en.path));
+            unfinished.push(format!("the payment of {}", en.path));
+        }
+    }
+}
+
+/// The files just written of what a transaction landed at `daa` made: their landing, the chain's.
+pub(super) fn landed_at(paths: &[String], daa: u64) -> R<()> {
+    for p in paths {
+        if let Ok(mut v) = read_json(p) {
+            v["daa"] = json!(daa);
+            write_json(Path::new(p), &v)?;
+        }
+    }
+    Ok(())
+}
+
+/// What `KpfBiDepositToken` made of the bilateral position `l` it spent (its output 0, under the position's id): the
+/// position with the token leg its arguments show, its cooldown written from the position's landing
+/// (`token::deposited`), held to the output's script. `None` where `tx` is no such deposit of `l`.
+pub(super) fn deposited_of(tx: &Transaction, l: &Loaded) -> Option<(usize, TokenObj)> {
+    let BilateralObj::Position(x) = &l.obj else { return None };
+    let (name, p) = spender_of(tx, &l.f.op)?;
+    if name != "KpfBiDepositToken" || p.len() < 7 {
+        return None;
+    }
+    let tl = kpf_protocol::token::TokenLeg::read(&p[6])?;
+    let t = kpf_protocol::token::deposited(x, tl, l.f.daa.unwrap_or(0) as i64, i64::MAX).ok()?;
+    let o = TokenObj::Position(t);
+    (tx.outputs.first()?.script_public_key == hash_spk(&l.lib, &o.hash())).then_some((0, o))
+}
+
+/// What a transaction that spent the token object of `en` made under its id (`bwatch::made_of`), rebuilt from the
+/// arguments its copy showed and held to its outputs' scripts: a statement or an addition of a position; a dispute or the
+/// vault note of an application of a statement; the statement again or the position of an answer, a lapse or a dismiss
+/// of a disputed one. Nothing of a vault note paid or a vault ended (their tokens are under the token's id). `Err` where
+/// it made something not rebuilt.
+pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, TokenObj)>, String> {
+    let lib = en.l.lib;
+    let under = under_id(tx, &en.l.f.covenant_id);
+    if under.is_empty() {
+        return Ok(vec![]);
+    }
+    let (name, args) = match spender_of(tx, &en.l.f.op) {
+        Some((n, a)) => (n, Some(a)),
+        None => ("an unknown script", None),
+    };
+    let args_of = |want: &str| args.clone().filter(|_| name == want);
+    let mut cands: Vec<TokenObj> = vec![];
+    match &en.l.obj {
+        TokenObj::Position(t) => match name {
+            "KpfBiStateToken" => {
+                let p = args_of("KpfBiStateToken").ok_or("its arguments are not read")?;
+                if p.len() == 14 {
+                    let (kind, t0, u) = (num(&p[5]).unwrap_or(-1), num(&p[6]).unwrap_or(-1), num(&p[12]).unwrap_or(-1));
+                    let said = p[7].clone();
+                    if let (Some(tk), Some(outs), Ok(stater_key)) = (PosWithdraw::read(&said), kpf_protocol::thin::Outs::read(&p[8]), <[u8; 32]>::try_from(&p[9][..])) {
+                        let on = t.bound_by(kind, tk.side, t0, &stater_key);
+                        let st = Statement { position: on.hash(), dispute_period: t.x.dispute_period, max_delay: t.x.t.late_daa, kind, t0, arg: blake2b(&said), outs, bond: t.bond_of(stater_of(kind, tk.side)), stater_key, held: en.l.f.amount as i64 };
+                        cands.push(TokenObj::Statement { on, st, said, u });
+                    }
+                }
+            }
+            "KpfBiDeposit" => {
+                let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
+                for side in [SIDE_A, SIDE_B] {
+                    if let Ok(y) = t.x.added(side, delta, en.l.f.daa.unwrap_or(0) as i64, i64::MAX) {
+                        cands.push(TokenObj::Position(TokenPosition { x: y, tl: t.tl }));
+                    }
+                }
+            }
+            _ => {}
+        },
+        TokenObj::Statement { on, st, said, u } => {
+            cands.push(TokenObj::Position(on.clone()));
+            cands.push(TokenObj::Note(on.vault_note(*u)));
+            if let Some(p) = args_of("KpfStmtDisputePoint") {
+                if p.len() >= 2 {
+                    if let (Ok(disputer), Some(point)) = (<[u8; 32]>::try_from(&p[p.len() - 2][..]), num(&p[p.len() - 1])) {
+                        cands.push(TokenObj::Pointed { on: on.clone(), q: Pointed { st: *st, disputer, point }, said: said.clone(), u: *u });
+                    }
+                }
+            }
+        }
+        TokenObj::Pointed { on, q, said, u } => {
+            cands.push(TokenObj::Position(on.clone()));
+            cands.push(TokenObj::Statement { on: on.clone(), st: q.st.again(), said: said.clone(), u: *u });
+        }
+        TokenObj::Vault(_) | TokenObj::Note(_) => {}
+    }
+    let fits = |i: usize, o: &TokenObj| tx.outputs[i].script_public_key == hash_spk(&lib, &o.hash());
+    let mut out = vec![];
+    for i in under {
+        match cands.iter().find(|c| fits(i, c)) {
+            Some(c) => out.push((i, c.clone())),
+            None => return Err(format!("{name} made an object under the id at output {i} that is not rebuilt from what the transaction shows")),
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kpf_protocol::bilateral::{bilateral_match, match_stamp, BilateralOrder, BilateralTerms};
+    use kpf_protocol::cmarket::CMarket;
+    use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+    const KAS: i64 = 100_000_000;
+
+    fn kp(seed: u8) -> Keypair {
+        Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
+    }
+    fn xk(k: &Keypair) -> [u8; 32] {
+        k.x_only_public_key().0.serialize()
+    }
+    fn coin(key: [u8; 32], n: u32) -> KeyUtxo {
+        let mut b = [0u8; 32];
+        b[..4].copy_from_slice(&n.to_le_bytes());
+        b[31] = 0x7d;
+        KeyUtxo { outpoint: TransactionOutpoint { transaction_id: kaspa_consensus_core::tx::TransactionId::from_bytes(b), index: 0 }, amount: 2_000 * KAS as u64, daa: 6_000, key }
+    }
+    fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
+        let o = &sg.tx.outputs[i];
+        OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
+    }
+    fn file_of<T>(o: &OLive<T>, lib: &[u8; 32], h: &[u8; 32]) -> crate::files::ObjFile {
+        crate::files::ObjFile { op: o.op, amount: o.value, daa: Some(o.daa), covenant_id: o.id.unwrap_or_default(), redeem: kpf_protocol::thin_artifacts::kit().object(lib, h) }
+    }
+    fn entry<T>(o: &OLive<T>, lib: &[u8; 32], obj: TokenObj) -> TEntry {
+        TEntry { path: "a file".into(), l: TLoaded { f: file_of(o, lib, &obj.hash()), lib: *lib, obj, v: Value::Null } }
+    }
+
+    /// What the loop reads of token objects on the chain (`made_of`, `deposited_of`), from the transactions the builders
+    /// write and with no node: a deposit makes the token position of the bilateral one it spent; a close the statement;
+    /// a dispute the disputed statement; an answer RIGHT the statement again; an apply the vault note; a payment nothing.
+    #[test]
+    fn token_objects_are_rebuilt_from_their_spenders() {
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &c, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(1)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script of the library");
+        let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let long = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: 1, left: 10 * 100_000_000, price: 10 * KAS, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let short = BilateralOrder { owner: xk(&b), direction: 2, ..long };
+        let m = bilateral_match(&tpl, &long, long.value(), &short, short.value(), 10 * 100_000_000, 10 * KAS).expect("a match");
+        let x = m.position.stamped(match_stamp(6_000, 6_000));
+        let oid = kaspa_consensus_core::Hash::from_bytes([0x5e; 32]);
+        let pos = OLive { s: x.clone(), value: x.pot() as u64, id: Some(oid), op: coin(xk(&f), 20).outpoint, daa: 6_000 };
+        let tokens = OLive { s: TokenState::p2pk(150, xk(&a), kaspa_consensus_core::Hash::from_bytes([0; 32])), value: KAS as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x7c; 32])), op: coin(xk(&a), 21).outpoint, daa: 6_000 };
+        // The deposit, read as `deposited_of` reads it from the bilateral position it spent.
+        let (bd, d) = tkb::token_deposit(&lib, &pos, &script("KpfBiDepositToken"), &tokens, SIDE_A, 100, 1, 50_000_000, 3_000, None, pay(2)).expect("a deposit");
+        let sd = bd.sign(&keys).expect("signed");
+        let lp = Loaded { f: file_of(&pos, &lib, &x.hash()), lib, obj: BilateralObj::Position(x.clone()), v: Value::Null };
+        assert_eq!(deposited_of(&sd.tx, &lp), Some((0, TokenObj::Position(d.position.clone()))));
+        // A's close at 7.5, the token at 0.5 (margins of 10 KAS: 15 KAS owed beyond its coins, 43 units to B).
+        let tp = nth(&sd, 0, d.position.clone(), 6_100);
+        let (bc, st, tk, e) = tkb::token_close(&lib, &tp, &script("KpfBiStateToken"), SIDE_A, &[750_000_000], 50_000_000, 6_500, pay(3)).expect("a close");
+        let sc = bc.sign(&keys).expect("signed");
+        assert_eq!(e.u, 43);
+        let on = d.position.bound_by(st.kind, SIDE_A, 6_500, &st.stater_key);
+        let stated = TokenObj::Statement { on: on.clone(), st, said: tk.said(), u: e.u };
+        assert_eq!(made_of(&sc.tx, &entry(&tp, &lib, TokenObj::Position(d.position.clone()))), Ok(vec![(0, stated.clone())]));
+        // Its dispute (point 0, by C), then its answer RIGHT.
+        let sl = nth(&sc, 0, st, 6_510);
+        let (bq, q) = tb::bilateral_point(&lib, &sl, &script("KpfStmtDisputePoint"), xk(&c), 0, pay(4)).expect("a dispute");
+        let sq = bq.sign(&keys).expect("signed");
+        let pointed = TokenObj::Pointed { on: on.clone(), q, said: tk.said(), u: e.u };
+        assert_eq!(made_of(&sq.tx, &entry(&sl, &lib, stated.clone())), Ok(vec![(0, pointed.clone())]));
+        let ql = nth(&sq, 0, q, 6_520);
+        let (ba, right) = tkb::token_answer_close(&lib, &ql, &on, &tk, &script("KpfBiAnswerCloseToken"), xk(&f), pay(5), None).expect("an answer");
+        assert!(right);
+        let sa = ba.sign(&keys).expect("signed");
+        let again = TokenObj::Statement { on: on.clone(), st: st.again(), said: tk.said(), u: e.u };
+        assert_eq!(made_of(&sa.tx, &entry(&ql, &lib, pointed)), Ok(vec![(0, again)]));
+        // The statement applied: its vault note, under the registry's id.
+        let sp = tb::bilateral_apply(&lib, &sl, &script("KpfStmtApply"), pay(6)).expect("an apply").sign(&keys).expect("signed");
+        let made = made_of(&sp.tx, &entry(&sl, &lib, stated)).expect("the apply read");
+        assert_eq!(made.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(), vec![TokenObj::Note(on.vault_note(e.u))]);
+        // The vault note paid: nothing under the registry's id.
+        let note = nth(&sp, made[0].0, on.vault_note(e.u), 7_200);
+        let vault = nth(&sd, 2, d.vault, 6_100);
+        let custody = nth(&sd, 3, d.custody.clone(), 6_100);
+        let (bv, _) = tkb::token_pay_vault(&lib, &vault, &note, &custody, &script("KpfBiPayVaultNote"), pay(7)).expect("a payment");
+        let sv = bv.sign(&keys).expect("signed");
+        assert_eq!(made_of(&sv.tx, &entry(&note, &lib, TokenObj::Note(on.vault_note(e.u)))), Ok(vec![]));
+        assert_eq!(made_of(&sv.tx, &entry(&vault, &lib, TokenObj::Vault(d.vault))), Ok(vec![]));
+    }
+}

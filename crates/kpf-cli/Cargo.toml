@@ -326,3 +326,7 @@ path = "tests/token_cli.rs"
 [[test]]
 name = "next_grid_cli"
 path = "tests/next_grid_cli.rs"
+
+[[test]]
+name = "token_loop_cli"
+path = "tests/token_loop_cli.rs"
