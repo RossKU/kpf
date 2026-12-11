@@ -1,6 +1,7 @@
-//! Options, step O0 (docs/DESIGN-OPTIONS.md, "As built, O0"): a series' file and its market's days. No script of options
-//! is built, and no order of a series is placed, before step O1: a series' file is what O1's orders (`order place
-//! --series`), `book --series` and the Indexer are to read, its payload what an order of it carries.
+//! Options, step O0 (docs/DESIGN-OPTIONS.md, "As built, O0"): a series' file and its market's days. A series' file is
+//! what O1's orders (`order place --series`), `book --series` and the Indexer are to read, its payload what an order of
+//! it carries. Of O1, the match of a series' book is built beside the library and no order of a series is placed
+//! ("As built, O1").
 
 use kpf_protocol::bilateral::BilateralTerms;
 use kpf_protocol::error::{from_hex, to_hex};
@@ -14,8 +15,15 @@ use crate::files::{read_json, write_json};
 /// A series' file's format, the same word as its payload's tag.
 pub const SERIES_FORMAT: &str = "kpf-series-1";
 
-/// What the tool says of a series' committee (2.2, S16; review R2, N4).
-const COMMITTEE_SAID: &str = "THE COMMITTEE: a series stands only on a market of a committee that writes day tables, the new committee of step O1 (docs/DESIGN-OPTIONS.md 2.8; review R2, N4), and no script tells a committee's version from its id. No committee of this build writes day tables: no order of a series is placed before O1, and a series of this market's committee could never prove its day";
+/// What the tool says of a series' committee (2.2, S16; review R2, N4), by the market file's genesis facts.
+fn committee_said(market: Option<&str>) -> String {
+    let which = match market.map(crate::ccmds::market_writes_days) {
+        Some(Ok(Some(true))) => "this market's committee writes them (its genesis facts say so)".to_string(),
+        Some(Ok(Some(false))) => "this market's committee WRITES NONE (its genesis facts say so): a series of it could never prove its day".to_string(),
+        _ => "the market's file does not say whether its committee writes them".to_string(),
+    };
+    format!("THE COMMITTEE: a series stands only on a market of a committee that writes day tables (`committee create --days`, docs/DESIGN-OPTIONS.md 2.8; review R2, N4), and no script tells a committee's version from its id: {which}. No order of a series is placed by this build: its match is built, beside the library, and an option position's statement and answers are not (\"As built, O1\")")
+}
 
 /// The terms of the market file `path` with the dispute period and the bond rate given (600 and 1,000 by default), as an
 /// order of that market hashes them.
@@ -95,7 +103,7 @@ pub fn create_cmd(a: &Args) -> R<()> {
     write_json(&out, &series_json(&x))?;
     said(&x);
     println!("written     {}", out.display());
-    println!("{COMMITTEE_SAID}");
+    println!("{}", committee_said(a.get("market")));
     Ok(())
 }
 
@@ -124,7 +132,7 @@ pub fn check_cmd(a: &Args) -> R<()> {
         }
         println!("OK: its terms are the market's ({m})");
     }
-    println!("{COMMITTEE_SAID}");
+    println!("{}", committee_said(a.get("market")));
     Ok(())
 }
 

@@ -9,7 +9,8 @@ margins in them, and of 249 bytes with a side behind its own reserve. Where it d
 section 1 (options O1 and O2, 8 December 2026), this page holds; section 1.2 says what changed and why. Sections 14 and
 15 list the findings of review R1 and R2 and where each fix is written; the sections above carry the fixes. The
 founder's rule stands: the whole of it is read once before any of it is built. Step O0 (no script) was built the same
-day: "As built, O0", at the end, with the numbers above it did not reproduce as written.
+day: "As built, O0", at the end, with the numbers above it did not reproduce as written. Of O1, the new committee and
+the match of a series' book are built: "As built, O1"; the option position's statement, answers and companion are not.
 
 Marks on numbers: **(c)** computed here with Python, in integer sompi with the ends' own rounding where it matters, from
 the reference terms of `docs/ECONOMICS-AS-BUILT.md` (maintenance 500 bp, tolerance g 50 bp, liquidation fee 50 bp, bond
@@ -1021,3 +1022,74 @@ market's hour of it, `kpf series days --day-daa 7200` lists them); beside them `
 beside each feed. What they measure is section 13's: how soon a quorum's posts land after a day, and how soon a note of
 it is written. On W3's 45 hours of XAG/KAS (`run/w3/feed`), the tool read 63.7 % a year at the grid of ten seconds, 70.5
 sampled at a minute and 67.6 at five: which sampling a taker reads is O3b's question.
+
+## As built, O1 (12 December 2026)
+
+Built from `0eb9760` by one builder; nothing run on a node. Of section 10's O1, two pieces are built: **the new
+committee** (its roll, the day table, the day note, the exit of thirty days and two epochs, the members' posting and the
+note's writing) and **the match of a series' book**, the first of 3.1's seven scripts. The other six (`KpfBiStateOption`,
+`KpfBiAnswerRowOption`, `KpfBiAnswerPriceOption`, `KpfBiRiskOption`, `KpfBiAnswerCloseOption`,
+`KpfBiAnswerWithdrawOption`) are not, so the match is pinned beside the library and **no library's genesis writes it**:
+the library stays at 67 names, and the tool refuses a series' order (`order place --series`, said). Nothing of 3.1's
+statement, answers or companion, of the commands of a series (its orders, `buy` and `sell --series`, `book --series`,
+`position show` of an option), or of the loop's duties on an option position (8.1) is built.
+
+| Piece | Where |
+|---|---|
+| The committee that writes day tables: `KpfCommitteeDay` (`KpfCommittee` with its roll writing day tables), `KpfDayTable`, `KpfDayNote`; `KpfExit` and `KpfCharge` compiled again with its constants | `contracts/committee/`, pinned in `contracts/artifacts/committee-day/` |
+| Its model and builders: `ChargeParams.days`, `Committee::roll_days` and `day_tables`, `DayTable` (its attest), `DayNote` (its hash); `roll_days`, `day_write`, `day_retire`, `day_note_copy` | `kpf_protocol::committee`, `committee_build`, `committee_artifacts::day_kit` |
+| The tool: `committee create --days`, `committee roll` writing day tables, `day write` (signatures given or the members' posts, `--from-chain`), `day retire`, `day show` | `crates/kpf-cli/src/ccmds.rs` |
+| The members: `member run --answer --post-days --day-notes` writes its market's day note once the posts reach the quorum; its rolls carry the coins the day tables need, and it retires them thirty days after their days | `crates/kpf-cli/src/posts.rs` |
+| `KpfOrderMatchOption`, its model and builder | `contracts/`, pinned in `contracts/artifacts/option/`; `options::option_match`, `OptionBilateral`; `option_build::option_match_tx` |
+| Tests | `crates/kpf-protocol/tests/auditO1_committee.rs` (9), `auditO1_options.rs` (4), `crates/kpf-cli/tests/options_cli.rs`'s `a_committee_that_writes_day_tables` |
+
+**Bytes and stacks** (m, the manifests; the paper's 3.1, mine and four times):
+
+| Script | Built | The paper |
+|---|---|---|
+| `KpfCommitteeDay` | 17,305 (`KpfCommittee` 16,796: +509) | +350; +1,400 |
+| `KpfDayTable` | 4,621 | 3,700; 5,049 |
+| `KpfDayNote` | 202 | 450; 1,800 |
+| `KpfExit`, `KpfCharge` of the new committee | 4,639 and 1,819, the old ones' lengths (other constants) | not counted |
+| `KpfOrderMatchOption` | 3,620; its stack 107 items of 244; P183-O's match 5,219 bytes | 3,820; 6,222; a match about 5.1 kB |
+
+**Decided while building** (the page leaves each open; each leans its way):
+
+1. **A committee's version is its template alone.** The model carries it as `ChargeParams.days` (no byte of a state),
+   so a committee's, an exit's and a charge's objects and builders take their family's templates. A charge names its
+   committee's script by length (`KpfCharge`), so the new committee has its own charge and exit; its epoch tables are
+   `KpfEpochTable`'s, unchanged.
+2. **Which day tables a roll writes.** One for each multiple of 36,000 DAA (every hour is some market's) in the days'
+   window: the new epoch, and the epoch before it where the window reaches back (the table unchanged) and the roll
+   jumped past that epoch or is the first, so that each hour has one day table where every epoch is rolled. The new
+   committee's epochs are an hour at the most (`checkParams`), so a roll writes two day tables at the most.
+3. **"Only where `exitDaa` outlasts it"**: a roll writes day tables only where `exitDaa` is thirty days and two epochs
+   or more (25,926,000 at epochs of 3,000); a shorter one rolls as the old committee. `committee create --days` writes
+   that exit by default and refuses a shorter one.
+4. **The day table holds an epoch table's value** (`epochTableValue`, 1 KAS at the tool's terms), back to the roller's
+   key at its retire; the note 1 KAS for good.
+5. **The note's band is the day table's own count**: the least and the most price its attest includes, not numbers its
+   sender gives (as `KpfPriceWrite` takes them). The note of one attestation is one note.
+6. **Where the note stands**: the output after the day table's own; the table is the only input of the id in its
+   attest. `read` takes other inputs of the id beside it where the outputs of the id are as many as its inputs;
+   `copy` is alone.
+7. **Finding a day table**: by the members and the roller of an epoch table known (a roll writes its day tables with
+   its epoch tables' members and payee), at the node, as `table_for` finds an epoch table of another epoch.
+8. **The members' notes** are written only with `--day-notes` (one a day a loop, marked in its folder), and only of
+   days of 864,000 DAA: a shorter day of a measurement falls at no day table.
+9. **The match**: an ask above what the other side's cap accepts is refused, as the futures match refuses it (the
+   page's "no more than"); the writer's least is checked on B's share before the premium (L4); A's share may be the
+   premium alone (A's margin then nothing); D is after both orders' first landings, strictly.
+
+**Not verified**: a roll with a day table and a day note's writing on a node (their masses: five outputs of 1 KAS under
+the id at the tool's terms, 200,000 grams, c); the library of 71 names at 8 KAS a copy (7, the library is 67); every
+figure of 2.6 to 3.3 at the scripts (no option position is stated or answered yet).
+
+**For the node** (run by the founder): a committee of the new version, `kpf committee create --days ...`, its members
+joined, rolled every epoch by their loops (`member run --answer ... --submit`); a market of it whose hour comes within
+the run (`kpf series days --market M.json --node URL` says its next day; a market's id, so its hour, follows from its
+feed text, so a text can be chosen for an hour soon); the members with `--post-days --day-notes`. What to read: that
+the roll in the day's epoch writes its day table (`committee roll` says it), that the posts land and the note is written
+once they reach the quorum (`day show --day-note FILE`), the masses of the roll and of the note's transaction, and
+`day write --from-chain` by hand where no loop wrote it. No option position can be matched on a node: no library holds
+the match.

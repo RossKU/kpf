@@ -516,6 +516,12 @@ pub fn day_write_cmd(a: &Args) -> R<()> {
     finish(a, "day write", &b, &keys, net, &mut node)
 }
 
+/// Whether the committee of the market file `path` writes day tables, as its genesis facts say (`None`: the file names
+/// no genesis facts).
+pub(crate) fn market_writes_days(path: &str) -> R<Option<bool>> {
+    Ok(cmarket_from(path)?.1.map(|g| g.p.days()))
+}
+
 /// `day retire --day-table T.json`: thirty days after its day, the day table's value to the key its roll named.
 pub fn day_retire_cmd(a: &Args) -> R<()> {
     only(a, &["day-table"])?;

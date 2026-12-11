@@ -118,8 +118,9 @@ Markets
   market candles   --dir DIR --market M.json [--out DIR] [--now-daa N]   the trades of a folder as candles; each
                    trade of trades.jsonl says whether it is settled (100 DAA deep at --now-daa)
 
-Options (step O0 of docs/DESIGN-OPTIONS.md: a series' file and its market's days. No script of options is built, and
-no order of a series is placed, before step O1)
+Options (docs/DESIGN-OPTIONS.md: a series' file and its market's days, step O0; of O1, the committee that writes day
+tables, below, and the match of a series' book, beside the library. No order of a series is placed by this build: an
+option position's statement and answers are not built)
   series create    --market M.json --kind call|put --strike KAS (--day DAA | --next-day DAA) [--dispute-period 600]
                    [--bond-bps 1000] [--out S.json]   a series: the market's 201 bytes of terms, a call or a put, a strike
                    and a day at the market's hour of the day (228 bytes, their hash the template of its book; an order

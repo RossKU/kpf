@@ -707,6 +707,39 @@ is something, then `f` to the other side's key where a part pays it, then, where
 where the token leg leaves, the plain one, `blake2b(terms + push(row n - 1's h))`, its count one leg less, holding the
 amount and the vault note's coins less. The bond is `KpfBiStateToken`'s.
 
+## A position of both margins with an option leg (step O1, the match)
+
+Design: `docs/DESIGN-OPTIONS.md` (2.2 to 2.5 and "As built, O1"). `KpfOrderMatchOption` writes it from two orders of a
+series' book; it is pinned beside the library (`contracts/artifacts/option/`) and no library's genesis writes it yet.
+The moving part is the 183 bytes of any position of both margins: A the holder (its margin less the premium), B the
+writer, the asks at 121 and 130, the count one leg (1,000 more where both orders carry the mark).
+
+**A series**, the orders' terms (228 bytes, their hash the book's template): the market's 201 bytes of terms, then
+`push8(code)` (3 a call, 5 a put), `push8(K)` and `push8(D)`, D a day of the market's hour (`D mod 864,000 = 36,000 h`,
+h the market id's first eight bytes read as a number, modulo 24).
+
+**The fixed part** is `blake2b(push8(38) + push8(base) + terms(90) + push(root))`, the mark and the bond's base first.
+Every push byte of the terms is `0x08`, which the match holds, so no built script that opens a fixed part of any length
+opens it.
+
+**The option leg**, 138 bytes: a futures leg's 111 with the direction `code + 8 K` (3 a call A holds, 5 a put A holds;
+4 and 6 written by A) and the entry K, then `push8(D)`, `push8(x)` (the premium a unit) and `push8(line)` (0 worthless,
+1 exercised).
+
+## The day table and the day note (step O1, the committee)
+
+Design: `docs/DESIGN-OPTIONS.md` (2.8 and "As built, O1"). Objects of the committee that writes day tables
+(`KpfCommitteeDay`), under its covenant id; pinned in `contracts/artifacts/committee-day/`.
+
+**A day table** (`KpfDayTable`): the member table (one push of 600), `total`, `day`, `pay` (the roller's key, whom its
+retire pays thirty days after the day), `quorumBps`, `spreadBps`. Written by a roll after its epoch tables, one for
+each multiple of 36,000 DAA in the days' window; its attest is the epoch table's, its window the day alone.
+
+**A day note** (`KpfDayNote`): one push of its state's hash, `blake2b(push8(39) + push(committee) + push(market) +
+push8(D) + push8(p) + push8(spread) + push8(lo) + push8(hi))`, lo and hi the least and the most price the attest
+included. Written by the day table's attest at the next output, holding 1 KAS; spent only by `read` (written again as
+it was) or `copy` (beside a second at the next index).
+
 ## What a script of positions does not open
 
 The scripts of a position are typed for a moving part of 138 bytes. A reserve-backed position is

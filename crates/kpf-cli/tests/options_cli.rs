@@ -19,7 +19,7 @@ fn a_series_file_is_written_shown_and_checked() {
     let out = h.p("s.json");
     let said = h.ok(&["series", "create", "--market", &market, "--kind", "call", "--strike", "10", "--next-day", "50000000", "--out", &out]);
     assert!(said.contains("a call of the market") && said.contains(&format!("its hour {hour}")) && said.contains("strike 10 KAS a unit"), "{said}");
-    assert!(said.contains("THE COMMITTEE:") && said.contains("no order of a series is placed before O1"), "{said}");
+    assert!(said.contains("THE COMMITTEE:") && said.contains("this market's committee WRITES NONE") && said.contains("No order of a series is placed by this build"), "{said}");
     let v = read(&out);
     let day = v["day"].as_i64().unwrap();
     assert_eq!(day, options::next_day_of(&id, 50_000_000, DAY_DAA));
