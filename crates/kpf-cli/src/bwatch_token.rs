@@ -19,8 +19,9 @@
 //!    the statement is another's and the point wrong; RIGHT where the dispute is none of the loop's own and the
 //!    statement is its own or right whole); a price answered with the committee's price note it cites or writes, by the
 //!    same rule (`KpfBiAnswerPriceToken`); a point nobody answered lapsed at a time of the loop's own drawing, a late
-//!    dispute dismissed. A right point of a wrong statement disputed is not answered: it lapses, and the position comes
-//!    back.
+//!    dispute dismissed. A right point (exactly judged) of the other side's statement wrong at another point, disputed
+//!    (a shield, Z7), is answered RIGHT at once and the wrong point disputed after it, chained, while the statement can
+//!    still be disputed; a right price of it is not answered, and lapses.
 //! 3. A statement that stood applied (never one judged wrong; another's at a time of the loop's own drawing): its vault
 //!    note is written under the registry's id.
 //! 4. A vault note of a watched key paid (anyone's: `KpfBiPayVaultNote`), its vault and the vault's tokens found in the
@@ -381,6 +382,28 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     Ok(answer(w, node, &mut change, &lib, obj, on, said, u, tk, true).err())
 }
 
+/// The answer of the disputed point of `obj` (an end, a row, the token row, a token price of 0 by a side's key) on the
+/// coin `coin`, by its exact verdict: the transaction, the verdict and the script that answers.
+#[allow(clippy::too_many_arguments)]
+fn answer_built(w: &Watch, node: &mut N, lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPosition, tk: &PosWithdraw, coin: &KeyUtxo) -> R<(OBuilt, bool, &'static str)> {
+    let at = obj.s.point;
+    let n = on.x.legs.len() as i64;
+    if at == 0 {
+        let s = script(w, lib, "KpfBiAnswerCloseToken", node)?;
+        let (b, r) = tkb::token_answer_close(lib, obj, on, tk, &s, w.funder, payer(w, coin), None).map_err(e)?;
+        Ok((b, r, "KpfBiAnswerCloseToken"))
+    } else if at % 2 == 1 && at <= 2 * n {
+        let i = ((at + 1) / 2) as usize;
+        let s = script(w, lib, "KpfStmtAnswerRow", node)?;
+        let (b, r) = tb::bilateral_answer_row(lib, obj, tk, at, &on.x.chain_before(i - 1), &on.x.legs[i - 1], &s, w.funder, payer(w, coin), None).map_err(e)?;
+        Ok((b, r, "KpfStmtAnswerRow"))
+    } else {
+        let s = script(w, lib, "KpfBiAnswerPriceToken", node)?;
+        let (b, r) = tkb::token_answer_point(lib, obj, on, tk, &s, None, w.funder, payer(w, coin), None).map_err(e)?;
+        Ok((b, r, "KpfBiAnswerPriceToken"))
+    }
+}
+
 /// The answer of the disputed point of `obj` (an end, a row, the token row, a token price of 0 by a side's key) on a
 /// coin of the pool, by its exact verdict; `chained`: on the dispute just sent.
 #[allow(clippy::too_many_arguments)]
@@ -389,24 +412,39 @@ fn answer(w: &Watch, node: &mut N, pool: &mut Vec<KeyUtxo>, lib: &[u8; 32], obj:
     let q = obj.s;
     let st = q.st;
     let at = q.point;
-    let n = on.x.legs.len() as i64;
-    let (b, right, name) = if at == 0 {
-        let s = script(w, lib, "KpfBiAnswerCloseToken", node)?;
-        let (b, r) = tkb::token_answer_close(lib, &obj, on, tk, &s, w.funder, payer(w, &coin), None).map_err(e)?;
-        (b, r, "KpfBiAnswerCloseToken")
-    } else if at % 2 == 1 && at <= 2 * n {
-        let i = ((at + 1) / 2) as usize;
-        let s = script(w, lib, "KpfStmtAnswerRow", node)?;
-        let (b, r) = tb::bilateral_answer_row(lib, &obj, tk, at, &on.x.chain_before(i - 1), &on.x.legs[i - 1], &s, w.funder, payer(w, &coin), None).map_err(e)?;
-        (b, r, "KpfStmtAnswerRow")
-    } else {
-        let s = script(w, lib, "KpfBiAnswerPriceToken", node)?;
-        let (b, r) = tkb::token_answer_point(lib, &obj, on, tk, &s, None, w.funder, payer(w, &coin), None).map_err(e)?;
-        (b, r, "KpfBiAnswerPriceToken")
-    };
+    let (b, right, name) = answer_built(w, node, lib, &obj, on, tk, &coin)?;
     println!("answer{}: the point {at} of the token statement is {}", if chained { ", chained on the dispute" } else { "" }, if right { "RIGHT: the statement stands again" } else { "WRONG: the token position again; half the stater's bond to the funder" });
     let made = if right { TokenObj::Statement { on: on.clone(), st: st.again(), said: said.to_vec(), u } } else { TokenObj::Position(on.clone()) };
     send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), lib, &[TMade::Obj(0, made), TMade::Script(1, name)]).map(|_| ())
+}
+
+/// Duty 2 (Z7, as `bwatch::shield`): a right point of a wrong token statement disputed (a shield) answered RIGHT at
+/// once, and the wrong point `pt` disputed after it, chained on the statement that stands again (read as a statement of
+/// the disputed point's landing).
+#[allow(clippy::too_many_arguments)]
+fn shield(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, en: &TEntry, on: &TokenPosition, q: &Pointed, said: &[u8], u: i64, tk: &PosWithdraw, pt: i64) -> R<()> {
+    let coin = coin_of(w, pool)?;
+    let lib = en.l.lib;
+    let obj = tlive(en, *q);
+    let (b, right, name) = answer_built(w, node, &lib, &obj, on, tk, &coin)?;
+    if !right {
+        return Err(format!("the point {} disputed is not right after all: it is answered wrong as it is", q.point));
+    }
+    let again = q.st.again();
+    println!("answer: the point {} of the token statement is RIGHT: the statement stands again", q.point);
+    let sg = send(w, node, "statement answer", b, Some(Bound::Before(obj.daa as i64 + q.lapse_age())), &lib, &[TMade::Obj(0, TokenObj::Statement { on: on.clone(), st: again, said: said.to_vec(), u }), TMade::Script(1, name)])?;
+    let o = &sg.tx.outputs[0];
+    let stmt = OLive { s: again, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: 0 }, daa: obj.daa };
+    let mut change = change_of(w, &sg);
+    let c2 = coin_of(w, &mut change)?;
+    let s = script(w, &lib, "KpfStmtDisputePoint", node)?;
+    let (b2, q2) = tb::bilateral_point_asking(&lib, &stmt, &s, w.funder, pt, &hint(on, &again, pt), payer(w, &c2)).map_err(e)?;
+    println!("dispute: the point {pt} of the token statement standing again, a bond of {} KAS, by DAA {}", fmt_kas(again.bond as i128), again.last_dispute());
+    let sg2 = send(w, node, "statement dispute", b2, Some(Bound::Land(again.last_dispute())), &lib, &[TMade::Obj(0, TokenObj::Pointed { on: on.clone(), q: q2, said: said.to_vec(), u }), TMade::Script(1, "KpfStmtDisputePoint")])?;
+    let st_redeem = kpf_protocol::thin_artifacts::kit().object(&lib, &again.hash());
+    kept_dispute(w, node, state, &sg2, &lib, &q2, (&st_redeem[..], stmt.op), &c2, again.last_dispute());
+    state.disputed.push((to_hex(&again.again().hash()), pid(on), pt));
+    Ok(())
 }
 
 /// Duty 2: a disputed price (a futures leg's or the token's) answered with the committee's price note of its market at
@@ -642,6 +680,7 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
             let ours_disputed = w.me.contains(&q.disputer) || q.disputer == w.funder;
             let verdict = judged(w, on, st, &tk);
             let whole_right = matches!(verdict, Ok(None));
+            let wrong_at = verdict.as_ref().ok().and_then(|v| v.as_ref().map(|(p, _)| *p));
             let allow = |right: bool| if right { !ours_disputed && (ours_stated || whole_right) } else { !ours_stated };
             match exact(on, st, &tk, q.point) {
                 // An end, a row, the token row or a token price of 0 by a side's key: its verdict known here.
@@ -654,7 +693,25 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                         unfinished.push(format!("the answer of {}", en.path));
                     }
                 }
-                Some(true) if !ours_stated => println!("a SHIELD: the right point {} of a wrong token statement is disputed ({}): not answered right, so that it lapses and the position comes back", q.point, en.path),
+                // (Z7: a right point of the other side's statement, wrong at another point, disputed (a shield): its
+                // stater answering it RIGHT at the period's end would leave the lie standing past its last time to
+                // dispute. Answered RIGHT at once and the wrong point disputed after it, while it can still be.)
+                Some(true) if !ours_stated => match wrong_at {
+                    Some(pt) if now < st.last_dispute() => {
+                        println!("a SHIELD: the point {} of a wrong token statement is disputed ({}): it is answered right at once, and the wrong point {pt} disputed after it (Z7)", q.point, if q.disputer == st.stater_key { "by its own stater" } else { "by another key" });
+                        if let Err(x) = shield(w, node, state, pool, en, on, q, said, *u, &tk, pt) {
+                            alarms.push(format!("the shield of {} was not countered: {x}", en.path));
+                            unfinished.push(format!("the shield of {}", en.path));
+                        }
+                    }
+                    Some(pt) => alarms.push(format!("a SHIELD: the right point {} of a token statement wrong at its point {pt} is disputed ({}) and its last time to dispute, DAA {}, is past: not answered, so that it lapses unless its stater answers it (the wrong point could no longer be disputed)", q.point, en.path, st.last_dispute())),
+                    None => {
+                        if let Err(x) = &verdict {
+                            alarms.push(format!("a disputed token statement on your position ({}): {x}", en.path));
+                            later(st, retry);
+                        }
+                    }
+                },
                 Some(_) => {}
                 // A price: the committee's price note the loop holds or writes.
                 None => {

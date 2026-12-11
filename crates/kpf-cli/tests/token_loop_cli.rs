@@ -22,6 +22,9 @@
 //!   lapses the end's dispute.
 //! - `a_member_signs_a_tokens_market`: `member run --token-market HEX` signs the token's market under the market file's
 //!   committee.
+//! - `the_loop_counters_a_shield_of_a_wrong_token_statement` (Z7): B states A's tokens at 0.1 KAS where their log reads
+//!   0.5 and disputes its own end (a right point): A's loop answers the end RIGHT at once and disputes the token's price
+//!   after it, chained on the statement that stands again.
 
 #![allow(dead_code)]
 
@@ -327,6 +330,52 @@ fn a_member_signs_a_tokens_market() {
     assert_eq!((v["market"].as_str().unwrap(), v["t0"].as_i64().unwrap(), v["price"].as_i64().unwrap()), (tm.as_str(), 31_000, 45_000_000));
     let (ok, _, err) = w.h.run(&["member", "run", "--market", &w.market, "--token-market", "xyz", "--key", &member, "--price", "0.45", "--daa", "31020", "--once", "--dir", &dir]);
     assert!(!ok && err.contains("--token-market HEX"), "{err}");
+}
+
+/// The files of a kind the loop wrote in `dir`'s `dry-run/` (`{tx}-out{i}-{kind}.json`, the kind whole).
+fn written(dir: &str, kind: &str) -> Vec<String> {
+    let want = format!("{kind}.json");
+    let of = |p: &std::path::Path| p.file_name().and_then(|n| n.to_str()).and_then(|n| n.split_once("-out")).and_then(|(_, r)| r.split_once('-')).is_some_and(|(_, k)| k == want);
+    let mut v: Vec<String> = std::fs::read_dir(format!("{dir}/dry-run")).map(|rd| rd.map(|e| e.unwrap().path()).filter(|p| of(p)).map(|p| p.display().to_string()).collect()).unwrap_or_default();
+    v.sort();
+    v
+}
+
+#[test]
+fn the_loop_counters_a_shield_of_a_wrong_token_statement() {
+    let mut w = world("t1-loop-shield");
+    let (tp, _, _, tm) = deposited(&mut w);
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateToken", 30_050);
+    // B liquidates A stating A's tokens at 0.1 KAS (TK 7 KAS): wrong at the token's price (point 4), its log reading 0.5.
+    let (d, _) = w.h.build(&w.funder, &["position", "liquidate", "--position", &tp, "--side", "a", "--price", "6", "--token-price", "0.1", "--t0", "31000", "--key", &w.b, "--script", &st]);
+    let lie = w.h.obj(&d, "token-statement", 31_050);
+    let TokenObj::Statement { st: stated, .. } = token_of(&lie) else { panic!("a statement") };
+    // B disputes its own end (right at its own prices: a shield), B's key funding the dispute.
+    let dsp = w.h.obj(&w.lib.dir, "script-KpfStmtDisputePoint", 30_050);
+    let (dq, _) = w.h.build(&w.b, &["statement", "dispute", "--statement", &lie, "--point", "0", "--script", &dsp]);
+    let shield = w.h.obj(&dq, "disputed-token-statement", 31_060);
+    let mlog = log(&w.h, "market.jsonl", &[(31_000, "6")]);
+    let tlog = log(&w.h, "token.jsonl", &[(31_000, "0.5")]);
+    let (fm, ft) = (format!("{}={mlog}", w.market), format!("{tm}={tlog}"));
+    let dir = folder(&w.h, "wa", &[&shield]);
+    let (ok, out, err) = looped(&mut w, &dir, "31100", &["--feed-log", &fm, "--feed-log", &ft]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("a SHIELD: the point 0 of a wrong token statement is disputed (by its own stater)") && out.contains("the wrong point 4 disputed after it (Z7)"), "{out}");
+    assert!(out.contains("answer: the point 0 of the token statement is RIGHT") && out.contains("== statement answer"), "{out}");
+    assert!(out.contains("dispute: the point 4 of the token statement standing again") && out.contains("== statement dispute") && out.contains("no alarm"), "{out}");
+    // The statement stands again (the answer's output 0), and the dispute of its point 4 spends it.
+    let again = written(&dir, "token-statement");
+    assert_eq!(again.len(), 1, "{again:?}");
+    let TokenObj::Statement { st: s2, .. } = token_of(&again[0]) else { panic!("a statement") };
+    assert_eq!(s2, stated.again());
+    let q = written(&dir, "disputed-token-statement");
+    assert_eq!(q.len(), 1, "{q:?}");
+    let TokenObj::Pointed { q: p, .. } = token_of(&q[0]) else { panic!("a disputed token statement") };
+    assert_eq!((p.point, p.st), (4, stated.again()));
+    let spent = read(&again[0])["outpoint"].clone();
+    let tx = std::fs::read_dir(format!("{dir}/dry-run")).unwrap().map(|e| e.unwrap().path()).filter(|p| p.to_string_lossy().ends_with("-tx.json")).map(|p| read(&p.display().to_string())).find(|v| v["title"] == "statement dispute").expect("the dispute's transaction");
+    let ins = tx["transaction"]["inputs"].as_array().unwrap();
+    assert!(ins.iter().any(|i| i["previousOutpoint"]["transactionId"] == spent["txid"] && i["previousOutpoint"]["index"] == spent["index"]), "the dispute spends the statement standing again: {spent} {ins:?}");
 }
 
 // ------------------------------------------------------------------------------------------- the harness
