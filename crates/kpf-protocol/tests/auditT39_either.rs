@@ -130,10 +130,49 @@ fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
     let o = &sg.tx.outputs[i];
     OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
 }
-fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+fn find<T: 'static>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     let spk = hash_spk(&w.lib, h);
     let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
-    nth(sg, i, s, daa)
+    let o = nth(sg, i, s, daa);
+    saw(&o);
+    o
+}
+
+// (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows that
+// reserve. The helpers show it as they last wrote it: the engine reads the state shown, and its bond counts what that
+// state holds.)
+thread_local! {
+    static SEEN: RefCell<std::collections::HashMap<[u8; 32], OLive<Reserve>>> = RefCell::new(std::collections::HashMap::new());
+}
+/// A reserve a helper wrote, kept as the last of its id.
+fn saw<T: 'static>(o: &OLive<T>) {
+    if let Some(r) = (o as &dyn std::any::Any).downcast_ref::<OLive<Reserve>>() {
+        SEEN.with(|m| m.borrow_mut().insert(r.s.sid, r.clone()));
+    }
+}
+/// The reserve of id `sid` as a helper last wrote it.
+fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
+    SEEN.with(|m| m.borrow().get(sid).cloned())
+}
+/// `Either::ends_by`, showing the note's reserve as last written where the end must (review IR5-3).
+fn ends_seen(pos: &Either, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> kpf_protocol::error::Result<(Statement, PosWithdraw, EitherEnd)> {
+    match pos.end_shows(kind, side, a, t0, held).and_then(|ns| seen(&pos.sid_of(ns))) {
+        Some(r) => pos.ends_by_shown(kind, side, a, t0, held, &r.s),
+        None => pos.ends_by(kind, side, a, t0, held),
+    }
+}
+/// `either_build::end_behind_at`, showing the note's reserve as last written where the end must (review IR5-3).
+#[allow(clippy::too_many_arguments)]
+fn end_built(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    match pos.s.end_shows(kind, side, a, t0, pos.value as i64).and_then(|ns| seen(&pos.s.sid_of(ns))) {
+        Some(r) => eb::end_behind_shown(lib, pos, &r, script, kind, side, a, t0, p),
+        None => eb::end_behind_at(lib, pos, script, kind, side, a, t0, p),
+    }
+}
+/// `either_build::end_behind` (every leg at `a`), as `end_built`.
+#[allow(clippy::too_many_arguments)]
+fn end_built1(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: i64, t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    end_built(lib, pos, script, kind, side, &vec![a; pos.s.x.legs.len()], t0, p)
 }
 
 #[derive(Debug)]
@@ -242,7 +281,7 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
     let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&st_key);
     let f = coin(who, n);
-    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
+    let (b, st, _, e) = end_built1(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     let live = nth(&sg, 0, st, LANDED);
     let f = coin(&w.f, n + 1);
@@ -434,7 +473,7 @@ fn re2_boundaries_at_the_engine() {
         let short = place(&w, &order(&w, &w.b, lb, 2, n, P10, m), k + 2);
         let e = enter(&w, &long, &short, la, lb, n, P10, k + 3);
         let held = e.pos.value as i64;
-        let liq_ok = |p: i64| e.pos.s.ends_by(KIND_POSITION_LIQUIDATE, in_pos, &[p], T0, held).is_ok();
+        let liq_ok = |p: i64| ends_seen(&e.pos.s, KIND_POSITION_LIQUIDATE, in_pos, &[p], T0, held).is_ok();
         // The price where a liquidation first stands: against the side in the position (down for a long, up for a short).
         let (mut lo, mut hi) = if in_pos == SIDE_A { (P10 / 2, P10) } else { (P10, 2 * P10) };
         // Search the edge: in_pos A, liq_ok(lo) and !liq_ok(hi); in_pos B, !liq_ok(lo) and liq_ok(hi).
@@ -450,10 +489,10 @@ fn re2_boundaries_at_the_engine() {
             let model = liq_ok(p);
             // The liquidation stated with the outputs of the close by the side in the position and a fee: what a
             // side behind that lies says where the rule does not let it.
-            let (st, tk, en) = match e.pos.s.ends_by(KIND_POSITION_LIQUIDATE, in_pos, &[p], T0, held) {
+            let (st, tk, en) = match ends_seen(&e.pos.s, KIND_POSITION_LIQUIDATE, in_pos, &[p], T0, held) {
                 Ok(x) => x,
                 Err(_) => {
-                    let (st, tk, en) = e.pos.s.ends_by(KIND_POSITION_CLOSE, in_pos, &[p], T0, held).expect("a close");
+                    let (st, tk, en) = ends_seen(&e.pos.s, KIND_POSITION_CLOSE, in_pos, &[p], T0, held).expect("a close");
                     let bound = e.pos.s.bound(KIND_POSITION_LIQUIDATE, in_pos, T0);
                     let tk3 = PosWithdraw { amount: en.fee.max(1), ..tk };
                     (Statement { kind: KIND_POSITION_LIQUIDATE, stater_key: e.pos.s.x.key_of(behind).unwrap(), position: bound.hash(), arg: tk3.arg(), bond: e.pos.s.x.bond_of(behind), ..st }, tk3, en)
@@ -508,7 +547,8 @@ fn backed_deposit_writes_a_reserve_of_this_form() {
 // ---------------------------------------------------------------- the library's genesis
 
 /// Item 6: the genesis of the library (123 names with those of several legs, of the holding fee, of a hand-over and the
-/// pay of a called reserve; 126 outputs at one copy) at 11 and 12 KAS a copy, with and without the fee pool of a committee,
+/// pay of a called reserve; 132 copies at one copy each, four of the dispute and of KpfBiState since rebuild C) at 11 and
+/// 12 KAS a copy, with and without the fee pool of a committee,
 /// and with one script more (a third copy of `KpfResTakeLeg` standing for a 124th): its bytes and storage mass, against a
 /// block's 500,000.
 #[test]

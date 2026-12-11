@@ -4481,7 +4481,7 @@ pub(crate) fn void_told(st: &Statement, landed: u64, shown: &[u8]) -> String {
     let Some((back, to_ender, rest)) = st.void_split_shown(landed, shown) else {
         return format!("{}: the stater is neither side of the position shown, and the script refuses the void", rule.said());
     };
-    if rule == VoidRule::LateBilateral {
+    if rule == VoidRule::LateBilateral && !st.void_burns(landed, shown) {
         return format!(
             "{}: {} KAS back to the stater, {} KAS to the funder, which ends it, {} KAS to the other side, in its margin in the position (it holds that much more)",
             rule.said(),

@@ -29,7 +29,7 @@ December 2026; the venues were a hundredth of a percent apart where there are tw
   stricter than the others' (a wider tolerance of the committee's, a lower leverage). Not set here.
 - **Names.** "NAS100" is a name of the testnet; an index's name is not used on a main network without its owner.
 - **Whoever hedges** a market of this kind on a venue of dollars holds a size that follows KAS's price (the gain
-  is in KAS): the two who trade with each other need no hedge; a clearing party that hedges prices it in its
+  is in KAS): the two who trade with each other need no hedge; a participant that hedges prices it in its
   spread.
 - **A market is not on the chain by this page.** A market's block (its feed's hash, its terms, its committee) is
   made with `kpf market create`, and the members sign its grid's times; none of the five is made yet. The lot is the

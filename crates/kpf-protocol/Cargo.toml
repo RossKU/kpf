@@ -447,3 +447,27 @@ path = "tests/auditT41_either.rs"
 [[test]]
 name = "auditT42_either"
 path = "tests/auditT42_either.rs"
+
+[[test]]
+name = "auditIR1_call"
+path = "tests/auditIR1_call.rs"
+
+[[test]]
+name = "auditIR2_econ"
+path = "tests/auditIR2_econ.rs"
+
+[[test]]
+name = "auditIR3_watch"
+path = "tests/auditIR3_watch.rs"
+
+[[test]]
+name = "auditIR4_rebuildB"
+path = "tests/auditIR4_rebuildB.rs"
+
+[[test]]
+name = "auditIR5_rebuildC"
+path = "tests/auditIR5_rebuildC.rs"
+
+[[test]]
+name = "par_script"
+path = "tests/par_script.rs"

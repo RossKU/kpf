@@ -120,10 +120,49 @@ fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
     let o = &sg.tx.outputs[i];
     OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
 }
-fn find<T>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
+fn find<T: 'static>(w: &W, sg: &OSigned, h: &[u8; 32], s: T, daa: u64) -> OLive<T> {
     let spk = hash_spk(&w.lib, h);
     let i = sg.tx.outputs.iter().position(|o| o.script_public_key == spk).expect("the object is written");
-    nth(sg, i, s, daa)
+    let o = nth(sg, i, s, daa);
+    saw(&o);
+    o
+}
+
+// (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows that
+// reserve. The helpers show it as they last wrote it: the engine reads the state shown, and its bond counts what that
+// state holds.)
+thread_local! {
+    static SEEN: RefCell<std::collections::HashMap<[u8; 32], OLive<Reserve>>> = RefCell::new(std::collections::HashMap::new());
+}
+/// A reserve a helper wrote, kept as the last of its id.
+fn saw<T: 'static>(o: &OLive<T>) {
+    if let Some(r) = (o as &dyn std::any::Any).downcast_ref::<OLive<Reserve>>() {
+        SEEN.with(|m| m.borrow_mut().insert(r.s.sid, r.clone()));
+    }
+}
+/// The reserve of id `sid` as a helper last wrote it.
+fn seen(sid: &[u8; 32]) -> Option<OLive<Reserve>> {
+    SEEN.with(|m| m.borrow().get(sid).cloned())
+}
+/// `Either::ends_by`, showing the note's reserve as last written where the end must (review IR5-3).
+fn ends_seen(pos: &Either, kind: i64, side: i64, a: &[i64], t0: i64, held: i64) -> kpf_protocol::error::Result<(Statement, PosWithdraw, EitherEnd)> {
+    match pos.end_shows(kind, side, a, t0, held).and_then(|ns| seen(&pos.sid_of(ns))) {
+        Some(r) => pos.ends_by_shown(kind, side, a, t0, held, &r.s),
+        None => pos.ends_by(kind, side, a, t0, held),
+    }
+}
+/// `either_build::end_behind_at`, showing the note's reserve as last written where the end must (review IR5-3).
+#[allow(clippy::too_many_arguments)]
+fn end_built(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: &[i64], t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    match pos.s.end_shows(kind, side, a, t0, pos.value as i64).and_then(|ns| seen(&pos.s.sid_of(ns))) {
+        Some(r) => eb::end_behind_shown(lib, pos, &r, script, kind, side, a, t0, p),
+        None => eb::end_behind_at(lib, pos, script, kind, side, a, t0, p),
+    }
+}
+/// `either_build::end_behind` (every leg at `a`), as `end_built`.
+#[allow(clippy::too_many_arguments)]
+fn end_built1(lib: &[u8; 32], pos: &OLive<Either>, script: &LibScript, kind: i64, side: i64, a: i64, t0: i64, p: Payer) -> kpf_protocol::error::Result<(OBuilt, Statement, PosWithdraw, EitherEnd)> {
+    end_built(lib, pos, script, kind, side, &vec![a; pos.s.x.legs.len()], t0, p)
 }
 fn writes(w: &W, sg: &OSigned, h: &[u8; 32]) -> bool {
     let spk = hash_spk(&w.lib, h);
@@ -214,7 +253,7 @@ fn end(w: &W, pos: &OLive<Either>, kind: i64, side: i64, p: i64, n: u32) -> (OLi
     let st_key = pos.s.x.key_of(stater_of(kind, side)).unwrap();
     let who = w.who_of(&st_key);
     let f = coin(who, n);
-    let (b, st, _, e) = eb::end_behind(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
+    let (b, st, _, e) = end_built1(&w.lib, pos, &w.script(pos.s.named("KpfBiStateBehind")), kind, side, p, T0, w.payer(who, &f)).expect("a statement");
     let sg = ok("a statement", &b, &w.keys);
     let live = nth(&sg, 0, st, LANDED);
     let f = coin(&w.f, n + 1);
@@ -284,7 +323,7 @@ fn t41_2_a_call_the_reader_cannot_rebuild_takes_a_healthy_reserve() {
     assert!(!w.scripts.iter().any(|s| s.s == "KpfResStateShortBilateral" || s.s == "KpfResCallCloseBehind"), "no script of the library states a call or closes at one");
     assert!(e.pos.s.closed_by_anyone(SIDE_B, &[10 * P10], T0, e.pos.value as i64, xk(&w.b), &rb.s).is_err(), "a stranger's close of a reserve not called");
     let fb = coin(&w.b, 5_604);
-    let (b, st, _, en) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, 10 * P10, T0, w.payer(&w.b, &fb)).unwrap();
+    let (b, st, _, en) = end_built1(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, 10 * P10, T0, w.payer(&w.b, &fb)).unwrap();
     assert_eq!(en.note.asked, 900 * KAS, "applied, it would call R");
     let live = nth(&ok("B's close at 100", &b, &w.keys), 0, st, LANDED);
     let fa = coin(&w.a, 5_605);
@@ -320,7 +359,7 @@ fn t41_1_a_right_call_disputed_at_its_row_lapses_unanswered() {
     let w = world();
     let (e, rb) = short_book(&w, 5_000);
     let fb = coin(&w.b, 5_010);
-    let (b, st, tk, en) = eb::end_behind(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, P13, T0, w.payer(&w.b, &fb)).unwrap();
+    let (b, st, tk, en) = end_built1(&w.lib, &e.pos, &w.script("KpfBiStateBehind"), KIND_POSITION_CLOSE, SIDE_A, P13, T0, w.payer(&w.b, &fb)).unwrap();
     let live = nth(&ok("B closes at 13", &b, &w.keys), 0, st, LANDED);
     let fa = coin(&w.a, 5_011);
     let (bp, q) = tb::bilateral_point(&w.lib, &live, &w.script("KpfStmtDisputePoint"), xk(&w.a), 1, w.payer(&w.a, &fa)).unwrap();
@@ -506,14 +545,14 @@ fn t41_5_what_is_owed_to_a_reserve_stays_counted_once_paid() {
     assert_eq!(a1.paid + a2.paid, 50 * KAS);
     assert_eq!(rw3.s.held - rw.s.held, 50 * KAS + BEHIND_LEAST - NOTE_MIN, "W has had all of its 50 KAS (and its least, less an applier's)");
     assert_eq!(owed_to(&rw3.s), 0, "CORRECTED: the notes in either order leave W owed nothing");
-    // A count below nothing holds no withdrawal; above nothing it does, as before.
+    // A count below nothing holds no withdrawal; since review IR1-1 a count above nothing holds none either.
     let fw = coin(&w.w, 5_412);
     let (bw, _) = eb::withdraw_behind(&w.lib, &rw2, &w.script("KpfResWithdrawBilateral"), KAS, w.payer(&w.w, &fw)).unwrap();
     ok("W withdraws while its count is below nothing", &bw, &w.keys);
     let (bw, _) = eb::withdraw_behind(&w.lib, &rw3, &w.script("KpfResWithdrawBilateral"), rw3.s.held, w.payer(&w.w, &fw)).unwrap();
     ok("W withdraws all once both notes are applied", &bw, &w.keys);
     let held_up = OLive { s: Reserve { cooldown: 1, ..rw3.s }, ..rw3.clone() };
-    assert!(withdrawn(&held_up.s, KAS).is_err(), "a count above nothing still holds the withdrawal");
+    assert!(withdrawn(&held_up.s, KAS).is_ok(), "IR1-1: a count above nothing no longer holds the withdrawal");
 }
 
 // ---------------------------------------------------------------- A: a share below a note's least
@@ -535,7 +574,7 @@ fn t41_6_a_share_below_a_least_waits_for_good() {
     // Still owed by another reserve: the sweep waits, at the script too.
     let owed = Reserve { cooldown: KAS, ..rs };
     assert!(share_paid(&owed, &claim, NOTE_MIN).is_err(), "the model: still owed, a part below a least waits");
-    let forged = SharePaid { reserve: Reserve { held: rs.held - p, basis: rs.basis - 5 * KAS, claims: kpf_protocol::reserve::Claims { paid1: p, paid2: 5 * KAS - p, ..rs.claims }, ..owed }, paid: p, to_key: p + NOTE_MIN, coins: None, again: None, by_key: false };
+    let forged = SharePaid { reserve: Reserve { held: rs.held - p, basis: rs.basis - 5 * KAS, claims: kpf_protocol::reserve::Claims { paid1: p, paid2: 5 * KAS - p, ..rs.claims }, ..owed }, paid: p, to_key: p + NOTE_MIN, coins: None, again: None, by_key: false, age: 0, counter: None };
     let ol = OLive { s: owed, op: op(5_509), ..rl.clone() };
     let cl = OLive { s: claim, value: NOTE_MIN as u64, id: oa.r.id, op: op(5_502), daa: 6_900 };
     let f = coin(&w.f, 5_503);

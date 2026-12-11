@@ -1,5 +1,17 @@
 # What is open, and the order of design (2 December 2026)
 
+This page is of 2 December 2026 and stays as that day's record: its rows and figures are not brought up to date, and
+"nothing more is built" below no longer holds. Much of what it lists as open has been built since: step 1's hardening of
+statements (`5ab9acb`, `docs/DESIGN-STEP1-HARDENING.md`: a least dispute period of 600 DAA, a stranger's withdrawal and
+liquidation refused), the offered side and the late statement's void (step 3, `dee617d` to `4bb1ccd`,
+`docs/DESIGN-STEP3-OFFERED.md`), one entrance for both forms and the holding fee (`54fce3f`, `796ee2d`,
+`docs/DESIGN-SWITCHES.md`), and the position with a switch a side (`20fc917` to `b47a42d`,
+`docs/DESIGN-RESERVE-EITHER-SIDE.md`), so that a bilateral registry's library is now 123 names. Matters C to G have
+their papers (`DESIGN-COMMITTEE-LIMITS.md`, `DESIGN-BILATERAL-REST.md`, `DESIGN-SHARD-SERVICES.md`,
+`DESIGN-WHOLE.md`). The current state is kept in `docs/PRINCIPLES.md` (what the founder decided, and where the code is not yet
+so), `docs/ECONOMICS-AS-BUILT.md` (what the code does with money) and `docs/DESIGN-IR-CORRECTIONS.md` (the
+corrections decided on 7 December 2026).
+
 The founder's word of this day: where the engine's tests and the testnet say the same numbers, **the design is
 finished on paper first, the whole of it, before more is built or run**. This page is the list of what is open
 across the whole design and the order the papers are written in. It changes nothing by itself; each row names

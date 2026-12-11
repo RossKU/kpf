@@ -7,11 +7,17 @@ pragma silverscript ^0.1.0;
 // whoever ends it and half burned. Whoever ends it is paid half and not all,
 // because a stater could else state a time ahead, end the statement by a key
 // of its own, and keep the object out of everybody's hands for two fees. A
-// statement on a bilateral position that landed late, and before its stater
-// may state again, has most of its bond back. A queue at the node makes an
-// honest statement late. Whoever ends it is paid a fixed sum. The other side,
-// whom the delay held up and who cannot cause it, has a quarter of the rest in
-// its margin, so that no small output is written.
+// statement on a bilateral position, of 183 or of 249 bytes, that landed
+// late, and before its stater may state again, has most of its bond back. A
+// queue at the node makes an honest statement late. Whoever ends it is paid a
+// fixed sum. A quarter of the rest of the stake that prices lateness goes to
+// the other side, whom the delay held up and who cannot cause it, in its
+// margin, so that no small output is written; or is burned where no side in
+// the position takes it. Of 249 bytes a side's own stake there is the bond
+// the position asks of any statement of the side, not what a statement
+// stakes beside it on what its note asks: a late statement is applied and
+// answered by nobody, so nothing it says is at stake. Anyone's close, which
+// holds the side for everybody until its time, counts its whole stake.
 //
 // Entries:
 //   void(who, ageb, slotLen, position, kind, t0, arg, outs, bond, stater,
@@ -19,7 +25,8 @@ pragma silverscript ^0.1.0;
 //       Anyone, and nobody signs. The object is the position again. The stater
 //       is paid the bond less what is lost. Of kinds 2 to 4, `shown` is the
 //       position the statement binds, which hashes to it. Late on a bilateral
-//       position, the other side's margin is raised in it.
+//       position, the other side's margin is raised in it, or the cut is
+//       burned.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -47,12 +54,26 @@ contract KpfStmtVoid(int init_version) {
     // part's hash and a moving part of 183 bytes. No other script states kinds
     // 2 to 4 on an object of so long a state.
     int constant BI_SHOWN = 216;
+    // What KpfBiStateBehind binds a statement to, shown: a moving part of 249
+    // bytes, a side or both behind a reserve.
+    int constant EI_SHOWN = 282;
     // Where `shown` has side A's key and side B's, after the fixed part's
     // push and each key's own push byte, and A's margin and B's.
     int constant A_KEY_AT = 34;
     int constant B_KEY_AT = 67;
     int constant A_MARGIN_AT = 100;
     int constant B_MARGIN_AT = 109;
+    // Of 249 bytes shown: the bond rate, the counter margin A asked of B and
+    // the one B asked of A, and where each side's reserve is, nothing for a
+    // side in the position.
+    int constant RATE_AT = 145;
+    int constant A_ASK_AT = 154;
+    int constant B_ASK_AT = 163;
+    int constant A_SID_AT = 217;
+    int constant B_SID_AT = 250;
+    int constant BPS = 10000;
+    // The least bond.
+    int constant NOTE_MIN = 20000000;
     int constant CHANGE_TAG = 10;
     // The burn script, P2SH of OP_RETURN. Nobody spends what it holds.
     byte[32] constant BURN = byte[32](0xd379e50f3e2203f9a92584916335bb7cd014b237ceaa8b36f1d3d80d0cc88b32);
@@ -65,6 +86,11 @@ contract KpfStmtVoid(int init_version) {
     // A push of a number of 8 bytes.
     function i9(int c) : byte[] {
         return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at` in b.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
     }
 
     // The object at input j. Its redeem script is the last slotLen bytes of the
@@ -147,39 +173,85 @@ contract KpfStmtVoid(int init_version) {
 
         // The bilateral form. A statement of kinds 2 to 4 is ended with the
         // position it binds shown, so that whoever ends it cannot hide its
-        // form. Shown in BI_SHOWN bytes it is a bilateral position.
+        // form. Shown in BI_SHOWN bytes it is a bilateral position of 183
+        // bytes, and in EI_SHOWN one of 249.
         if (kind >= 2 && kind <= 4) {
             require(blake2b(shown) == position);
         }
 
-        // Late on a bilateral position. Landed at its time or after, and
-        // before the time its stater may state again, whoever ends it has
-        // ENDER_PAY, or the stake where that is less. The side that did not
-        // state has a quarter of the rest, rounded down, in its margin, which
-        // stays within MARGIN_MAX. The stater is one side, and it has the rest.
+        // Late on a bilateral position, of 183 or of 249 bytes. Landed at its
+        // time or after, and before the time its stater may state again,
+        // whoever ends it has ENDER_PAY, or the stake where that is less. A
+        // quarter of the rest, rounded down, goes to the side that did not
+        // state, in its margin, which stays within MARGIN_MAX, where that side
+        // is in the position; else it is burned, ENDER_PAY at the least, within
+        // the stake. The stater has the rest. On 183 bytes the stater is one
+        // side. On 249 bytes it may be neither (anyone's close of a side behind
+        // a called reserve), and then its whole stake is counted. A side's own
+        // stake there is the bond the position asks of it: twice the greater
+        // of the lesser margin and the counter margin asked of that side, at
+        // the bond rate, rounded down, a note's least at the least. What its
+        // bond holds above it, staked on what its note asks of another's
+        // reserve, comes back.
         byte[32] again = position;
         int credit = 0;
         int s = 2;
         int toStater = bond - lost;
         int toEnder = lost / 2;
-        if (kind >= 2 && kind <= 4 && shown.length == BI_SHOWN && landed >= t0) {
+        int sl = shown.length;
+        if (kind >= 2 && kind <= 4 && (sl == BI_SHOWN || sl == EI_SHOWN) && landed >= t0) {
             if (landed - t0 <= 2 * (maxDelay + 2 * disputePeriod)) {
-                s = 1;
+                // The other side's margin at `at`, the counter margin it
+                // asked of the stater at `ka`, and its reserve at `sa`.
+                int at = 0;
+                int ka = B_ASK_AT;
+                int sa = B_SID_AT;
+                if (shown.slice(A_KEY_AT, A_KEY_AT + 32) == byte[](stater)) {
+                    at = B_MARGIN_AT;
+                } else {
+                    if (shown.slice(B_KEY_AT, B_KEY_AT + 32) == byte[](stater)) {
+                        at = A_MARGIN_AT;
+                        ka = A_ASK_AT;
+                        sa = A_SID_AT;
+                    } else {
+                        require(sl == EI_SHOWN);
+                    }
+                }
+                int stake = lost;
+                if (sl == EI_SHOWN && at > 0) {
+                    int lesser = iAt(shown, A_MARGIN_AT);
+                    int mb = iAt(shown, B_MARGIN_AT);
+                    if (mb < lesser) { lesser = mb; }
+                    int keep = iAt(shown, ka);
+                    if (keep > lesser) { lesser = keep; }
+                    lesser = lesser + lesser;
+                    int r = iAt(shown, RATE_AT);
+                    int base = (lesser / BPS) * r + ((lesser % BPS) * r) / BPS;
+                    if (base < NOTE_MIN) { base = NOTE_MIN; }
+                    if (base < stake) { stake = base; }
+                    // A side behind a reserve keeps no margin in the position.
+                    byte[] z8 = byte[](0 as byte[8]);
+                    if (shown.slice(sa, sa + 32) != z8 + z8 + z8 + z8) { at = 0; }
+                }
                 toEnder = ENDER_PAY;
-                if (lost < toEnder) { toEnder = lost; }
-                int at = B_MARGIN_AT;
-                if (shown.slice(A_KEY_AT, A_KEY_AT + 32) != byte[](stater)) {
-                    require(shown.slice(B_KEY_AT, B_KEY_AT + 32) == byte[](stater));
-                    at = A_MARGIN_AT;
+                if (stake < toEnder) { toEnder = stake; }
+                int cut = (stake - toEnder) / SIDE_CUT;
+                if (at > 0) {
+                    s = 1;
+                    int om = iAt(shown, at);
+                    credit = cut;
+                    if (om > MARGIN_MAX - credit) {
+                        credit = MARGIN_MAX - om;
+                        if (credit < 0) { credit = 0; }
+                    }
+                    again = blake2b(shown.slice(0, at) + byte[]((om + credit) as byte[8]) + shown.slice(at + 8, sl));
+                    toStater = bond - toEnder - credit;
+                } else {
+                    if (cut < ENDER_PAY) { cut = ENDER_PAY; }
+                    if (cut > stake - toEnder) { cut = stake - toEnder; }
+                    lost = toEnder + cut;
+                    toStater = bond - lost;
                 }
-                int om = int(byte[8](shown.slice(at, at + 8)));
-                credit = (lost - toEnder) / SIDE_CUT;
-                if (om > MARGIN_MAX - credit) {
-                    credit = MARGIN_MAX - om;
-                    if (credit < 0) { credit = 0; }
-                }
-                again = blake2b(shown.slice(0, at) + byte[]((om + credit) as byte[8]) + shown.slice(at + 8, BI_SHOWN));
-                toStater = bond - toEnder - credit;
             }
         }
 
@@ -188,7 +260,8 @@ contract KpfStmtVoid(int init_version) {
         becomes(j, rs, slotLen, again, v - bond + credit);
 
         // The stater. It is paid what it has back, at the output two before
-        // the last, or late on a bilateral position at the one before it.
+        // the last, or late on a bilateral position whose other side's margin
+        // takes the cut, at the one before it.
         int m = tx.outputs.length - 1 - 4 * j;
         if (toStater > 0) {
             require(m - s >= tx.inputs.length);
@@ -197,8 +270,8 @@ contract KpfStmtVoid(int init_version) {
         }
 
         // The ender and the burn. Whoever ends it is paid at the last output.
-        // Where it is paid half of the stake, the burn script is paid the rest
-        // of the stake at the output before. No copy keeps any of it.
+        // Where no margin takes a share, the burn script is paid what is lost
+        // beyond the ender's pay at the output before. No copy keeps any of it.
         if (toEnder > 0) {
             require(m - 1 >= tx.inputs.length);
             require(tx.outputs[m].scriptPubKey == byte[](new ScriptPubKeyP2PK(pubkey(ender))));

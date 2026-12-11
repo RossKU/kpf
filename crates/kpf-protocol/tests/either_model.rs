@@ -97,7 +97,13 @@ fn cycle(behind_a: bool, behind_b: bool, n: i64, x: i64, p: i64, kind: i64, side
     // What the orders held and did not bring stays with their owners, or is the sender's (the tips).
     coins.keys += long.value() + short.value() - m.value;
     let pos = m.position.clone();
-    let (st, _tk, e) = pos.ends_by(kind, side, &[p], 6_500, m.value).ok()?;
+    // (Review IR5-3: a side's own close whose note asks the other side's reserve more than the position holds shows it.)
+    let shown = pos.end_shows(kind, side, &[p], 6_500, m.value).map(|ns| if ns == SIDE_A { ra1 } else { rb1 });
+    let (st, _tk, e) = match shown {
+        Some(r) => pos.ends_by_shown(kind, side, &[p], 6_500, m.value, &r),
+        None => pos.ends_by(kind, side, &[p], 6_500, m.value),
+    }
+    .ok()?;
     assert!(st.bond > 0);
     // The statement applied: the note at the object's place, the due to the side in the position.
     let list = pos.end_outs(&e);
@@ -207,7 +213,8 @@ fn winner_in_the_position() {
     let m = either_match(&t, &long, long.value(), &short, short.value(), n, P10).expect("the match");
     let p = P10 * 112 / 100;
     assert!(m.position.ends_by(KIND_POSITION_LIQUIDATE, SIDE_A, &[p], 6_500, m.value).is_err(), "a winning side in the position is not liquidated");
-    let (_, _, e) = m.position.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[p], 6_500, m.value).expect("it closes by its own key while winning");
+    assert_eq!(m.position.end_shows(KIND_POSITION_CLOSE, SIDE_A, &[p], 6_500, m.value), Some(SIDE_B), "its note asks B's reserve more than the position holds: shown (review IR5-3)");
+    let (_, _, e) = m.position.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[p], 6_500, m.value, &rb).expect("it closes by its own key while winning");
     assert_eq!(e.fee, 0, "for nothing");
     assert_eq!(e.note.asked, worth(n, p, SC) - w, "its whole gain is asked of B's reserve");
     assert_eq!(e.due.map(|d| d.1), Some(rate_up(w, 500)), "its margin back to its key");
@@ -411,16 +418,17 @@ fn short_book(held: i64, prices: &[i64]) -> (Reserve, Vec<(Either, EitherEnd)>) 
         let short = order(&t, 2, Some(&r), 2, n, P10, 0, true);
         let m = either_match(&t, &long, long.value(), &short, short.value(), n, P10).expect("a match");
         r = take(&r, SIDE_B, &t.leg(n, P10), 0).expect("the take");
-        let (_, _, e) = m.position.ends_by(KIND_POSITION_CLOSE, SIDE_A, &[*p], 6_500, m.value).expect("A closes at the market");
+        let (_, _, e) = m.position.ends_by_shown(KIND_POSITION_CLOSE, SIDE_A, &[*p], 6_500, m.value, &r).expect("A closes at the market, showing R");
         v.push((m.position, e));
     }
     (Reserve { held, ..r }, v)
 }
 
-/// Called by a fact: a note it can pay whole leaves the reserve uncalled; the first that asks more than it holds free of
-/// its claims pays nothing, its whole ask a claim, and calls it; every later note asking it is a claim; brought back
-/// once it holds what its claims ask (and not before), each claim then paid whole, and its owner withdraws once it
-/// owes nothing and backs nothing.
+/// Called by a fact: a note it can pay whole, with what the rest of its row on the leg's side asks at the note's own
+/// move, leaves the reserve uncalled; the first that asks more than it holds free of its claims, or whose own move asks
+/// more of the rest of its row than it then holds free (rebuild C, E4 (4b)), pays nothing, its whole ask a claim, and
+/// calls it; every later note asking it is a claim; brought back once it holds what its claims ask (and not before),
+/// each claim then paid whole, and its owner withdraws once it owes nothing and backs nothing.
 #[test]
 fn called_by_its_note() {
     let leg = tpl().leg(10 * SC, P10);
@@ -428,24 +436,26 @@ fn called_by_its_note() {
     let (r, ends) = short_book(12 * KAS, &[P10 * 105 / 100, P10 * 11 / 10, P10 * 101 / 100]);
     let asks: Vec<i64> = ends.iter().map(|(_, e)| e.note.asked).collect();
     assert_eq!(asks, vec![5 * KAS, 10 * KAS, KAS]);
-    let a1 = apply(&r, &ends[0].1.note, std::slice::from_ref(&leg), ends[0].1.note_value).unwrap();
-    assert_eq!((a1.paid, a1.reserve.called, a1.claim.is_none()), (5 * KAS, 0, true), "paid whole: it held 12 KAS free");
+    // 1 KAS first: R holds 11.8 free after it, and the 20 units its row keeps short would ask 2 KAS at that move.
+    let a1 = apply(&r, &ends[2].1.note, std::slice::from_ref(&leg), ends[2].1.note_value).unwrap();
+    assert_eq!((a1.paid, a1.reserve.called, a1.claim.is_none()), (KAS, 0, true), "paid whole");
+    // 10 KAS: R would hold 2.6 free after it, where the 10 units left would ask 10 at that move (as built: paid, first come).
     let a2 = apply(&a1.reserve, &ends[1].1.note, std::slice::from_ref(&leg), ends[1].1.note_value).unwrap();
     let (c2, v2) = a2.claim.unwrap();
-    assert_eq!((a2.paid, a2.reserve.called, c2.asked, a2.reserve.owed), (0, CALLED, 10 * KAS, 10 * KAS), "10 KAS asked of 8.6 free: nothing paid, the whole ask a claim, called");
-    let a3 = apply(&a2.reserve, &ends[2].1.note, std::slice::from_ref(&leg), ends[2].1.note_value).unwrap();
+    assert_eq!((a2.paid, a2.reserve.called, c2.asked, a2.reserve.owed), (0, CALLED, 10 * KAS, 10 * KAS), "its own move calls R: nothing paid, the whole ask a claim");
+    let a3 = apply(&a2.reserve, &ends[0].1.note, std::slice::from_ref(&leg), ends[0].1.note_value).unwrap();
     let (c3, v3) = a3.claim.unwrap();
-    assert_eq!((a3.paid, c3.asked, a3.reserve.owed), (0, KAS, 11 * KAS), "under the call even 1 KAS it holds is not paid first come");
+    assert_eq!((a3.paid, c3.asked, a3.reserve.owed), (0, 5 * KAS, 15 * KAS), "under the call the 5 KAS it holds are not paid first come");
     let r3 = a3.reserve;
     assert!(r3.rows.iter().all(|x| x.gross == 0));
-    assert!(brought_back(&r3).is_err(), "9.4 KAS held for 11 owed: not brought back");
+    assert!(brought_back(&r3).is_err(), "13.4 KAS held for 15 owed: not brought back");
     assert!(withdrawn(&r3, KAS).is_err(), "called: nothing withdrawn");
     let r4 = brought_back(&Reserve { held: r3.held + 4 * KAS, ..r3 }).expect("its owner adds 4 KAS: brought back by anyone");
     assert_eq!(r4.called, 0);
     let k2 = apply(&r4, &c2, &[], v2).expect("a claim of a reserve brought back");
     assert_eq!((k2.paid, k2.claim.is_none()), (10 * KAS, true), "paid whole");
     let k3 = apply(&k2.reserve, &c3, &[], v3).unwrap();
-    assert_eq!((k3.paid, k3.reserve.owed, k3.reserve.basis, k3.reserve.called), (KAS, 0, 0, 0));
+    assert_eq!((k3.paid, k3.reserve.owed, k3.reserve.basis, k3.reserve.called), (5 * KAS, 0, 0, 0));
     assert!(withdrawn(&k3.reserve, k3.reserve.held).is_ok(), "owing nothing and backing nothing: withdrawn");
 }
 
@@ -461,7 +471,10 @@ fn a_healthy_reserve_is_never_called() {
     let (mut healthy, mut short) = (0, 0);
     for _ in 0..600 {
         let k = g.range(1, 6) as usize;
-        let prices: Vec<i64> = (0..k).map(|_| P10 * g.range(95, 160) / 100).collect();
+        // (One price of the market for the book, as at one grid time: rebuild C's call by a note's own move reads the
+        // rest of its row at that note's move, E4 (4b).)
+        let price = P10 * g.range(95, 160) / 100;
+        let prices: Vec<i64> = vec![price; k];
         let (r0, ends) = short_book(KAS, &prices);
         let total: i64 = ends.iter().map(|(_, e)| e.note.asked).sum();
         // (What each note holds beyond the applier's least comes in: a short reserve is one that, with it, holds less.)
@@ -491,7 +504,8 @@ fn a_healthy_reserve_is_never_called() {
             }
             let free = r.held + e.note_value - NOTE_MIN - r.owed;
             let a = apply(&r, &e.note, std::slice::from_ref(&leg), e.note_value).unwrap();
-            if r.called == 0 && e.note.asked > free {
+            let own_move = own_move_calls(&Reserve { held: r.held + e.note_value - NOTE_MIN, ..leave(&r, SIDE_B, &leg).unwrap().0 }, SIDE_B, &leg, e.note.asked);
+            if r.called == 0 && (e.note.asked > free || own_move) {
                 assert_eq!((a.paid, a.reserve.called), (0, CALLED), "the note it cannot pay calls it");
                 free_before_call = false;
             } else if r.called == 0 {
@@ -600,11 +614,17 @@ fn a_stranger_closes_a_called_reserves_position() {
     let other = Reserve { called: CALLED, ..reserve(3, KAS) };
     assert!(pos.closed_by_anyone(SIDE_B, &[p], 6_500, pos.pot(), key(9), &other).is_err(), "another reserve shown");
     assert!(pos.closed_by_anyone(SIDE_A, &[p], 6_500, pos.pot(), key(9), &called).is_err(), "a side in the position is closed by its own key");
-    assert!(pos.closed_by_anyone(SIDE_B, &[p], 6_500, pos.pot(), called.owner, &called).is_err(), "the side's own close shows no reserve");
+    // (Rebuild C, review IR4-5: the side's own close may show the reserve its note asks, here its own: the bond the base.)
+    let (own_st, _, _) = pos.closed_by_anyone(SIDE_B, &[p], 6_500, pos.pot(), called.owner, &called).expect("the side's own close showing its note's reserve");
+    assert_eq!(own_st.bond, pos.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[p], 6_500, pos.pot()).unwrap().0.bond, "its own reserve's note: the base bond");
     let (st, tk, e) = pos.closed_by_anyone(SIDE_B, &[p], 6_500, pos.pot(), key(9), &called).expect("anyone closes it");
     let (_, _, own) = pos.ends_by(KIND_POSITION_CLOSE, SIDE_B, &[p], 6_500, pos.pot()).unwrap();
     assert_eq!(e, own, "the side's own close at that price");
-    assert_eq!((st.stater_key, st.bond), (key(9), pos.x.bond_of(SIDE_B)));
+    // (Its bond takes what its note asks of the called reserve, not the stater's: docs/DESIGN-IR-CORRECTIONS.md E2; no
+    // more than that reserve, shown, holds: rebuild C, review IR4-5.)
+    assert_eq!((st.stater_key, st.bond), (key(9), pos.bond_of_end_shown(KIND_POSITION_CLOSE, SIDE_B, e.note.side, e.note.asked, &key(9), Some(called.held))));
+    assert!(st.bond < pos.bond_of_end(KIND_POSITION_CLOSE, SIDE_B, e.note.side, e.note.asked, &key(9)), "less than the nominal ask stakes");
+    assert!(st.bond >= pos.x.bond_of(SIDE_B));
     let on = pos.bound(KIND_POSITION_CLOSE, SIDE_B, 6_500);
     assert!(on.end_right(KIND_POSITION_CLOSE, &tk, &key(9), &st.outs, st.held), "its end is answered right");
     // Disputed at its price by the side it would hurt: at the market's 1.2 the end stands; said at 2 it is wrong there.

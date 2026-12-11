@@ -8,22 +8,27 @@ open.
 active and passive are ways of running, not things in code; so the parties are three: participants, Executors, the
 committee."
 
-**What is not yet so in the code as it stands:** one binary and one entrance serve both forms (`buy`, `sell`,
+**What is not yet so in the code as it stands:** one binary and one entrance serve every form (`buy`, `sell`,
 `book` and `show`; no `--reserve FILE` is a bilateral position, no `--fee-bps` is no fee: `DESIGN-SWITCHES.md`,
-Part A), but the two forms are still two families of scripts (a bilateral position of 183 bytes, a reserve-backed
-position of 171) in two libraries, each with its own registry: `library create` writes the reserve-backed form's 75
-scripts, `library create --form bilateral` the 93 (the fourteen and four twins of a holding fee) and a bilateral
-registry, which has no fee pool. A holding fee is built in both forms, paid by either side (`--fee-bps N`: what this
-side pays a day, below zero what it is paid): on a bilateral position as `DESIGN-SWITCHES.md` B.9's first piece (the
-orders of a fee book, matched by their twin; such a position is merged by both keys alone, and not netted yet), and
-on a reserve-backed position as B.5 (a fee leg with its end; two fee legs of two ends are not netted). A position
-with both sides cross is not designed.
+Part A), but the forms are still three families of scripts: both margins in the position (a bilateral position of
+183 bytes), a side always behind a reserve (a reserve-backed position of 171), and a switch a side (a position of
+249 bytes, each side in the position or behind a reserve of its own, in three cells: A behind, B behind, both). They
+stand in two libraries, each with its own registry: `library create` writes the reserve-backed form's 75 scripts,
+`library create --form bilateral` the 123 (the 75 of the default library, the 19 of both margins in the position
+and the 29 of a switch a side) and a bilateral registry, which has no fee pool. `--reserve FILE` of `buy` and `sell`
+means "my side is behind this reserve of mine" where FILE is a reserve of a bilateral registry, and the other side's
+reserve where it is of the reserve-backed form's registry. A holding fee is built in all three forms, paid by either
+side (`--fee-bps N`: what this side pays a day, below zero what it is paid): on a bilateral position as
+`DESIGN-SWITCHES.md` B.9 (the orders of a fee book, matched by their twin; such a position is merged and netted), on a
+reserve-backed position as B.5 (a fee leg with its end; two fee legs of two ends are not netted), and on a position of
+249 bytes (an order of a fee book; a reserve that pays a fee holds thirty days of it). A position with both
+sides behind a reserve is built: it is the "both" cell of the 249 form (`docs/PRINCIPLES.md`).
 
 ## The roles
 
 | Party | Japanese | What it does | What it stakes | What it earns |
 |---|---|---|---|---|
-| **participant** (in prose: "user"; in a position: side A or side B) | 利用者 | Places orders, holds positions, states its own changes, disputes or answers statements on its own positions | Its margin: isolated in each position, or cross in its reserve | Its gains, at most the other side's margin |
+| **participant** (in prose: "user"; in a position: side A or side B) | 利用者 | Places orders, holds positions, states its own changes, disputes or answers statements on its own positions | Its margin: in each position (isolated), or behind in its own reserve (cross) | Its gains, at most the other side's margin |
 | **Executor** (jobs: matcher, keeper, watcher, fronter; "carry" in prose) | 執行者 | Carries trades and watches statements: matches orders, applies statements that stood, voids late ones, refunds expired orders, applies ledger notes; disputes wrong statements and answers disputes; fronts a winner's maturing claim. **Holds no position** | Dispute bonds and fronting coins | Tips, keeper fees, half of a wrong statement's bond, the fronting discount |
 | **committee**; one staked signer is a **member** | 委員会；メンバー | Signs a price only where a statement is disputed; a quorum (67 % of the weight) makes a price | Member stake | The oracle fee, from the fee pool, by weight |
 | **judge** (a mechanism, not a party) | 審判 | Decides a charge that a member signed a false price, with judge stake on two sides | Judge stakers' stake | The losing side's stake |
@@ -42,6 +47,8 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **position** | ポジション | One output between two sides: up to six legs and each side's margin, closed and liquidated as a whole |
 | **bilateral position** | 相対ポジション | Both sides isolated: two participants, each posting its own margin |
 | **reserve-backed position** | 片側がリザーブのポジション | A position with one side behind a reserve: side A isolated, side B cross, backed by its holder's reserve and by nothing more, so side A is paid as far as that reserve holds |
+| **switch a side**, **position of 249 bytes** | 側ごとに証拠金の置き方を選べるポジション | The third form: each side keeps its margin in the position or behind a reserve of its own, in three cells (A behind, B behind, both); one to six legs, of up to four markets. Its scripts are named in "The scripts" below |
+| **in the position** / **behind** (a reserve) | ポジションの中／リザーブで支える側 | Where a side keeps its margin in the 249 form, its own choice: in the position, or behind it in a reserve of its own. In the two older forms the same two places are **isolated** and **cross** |
 | **leg** | レッグ | A market's size, direction and entry price inside a position |
 | **side** (A or B) | サイド | One key, its margin and its cooldown |
 | **direction** | 方向 | Long or short: whether a leg gains when the price rises |
@@ -62,12 +69,14 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **close**, **close by both** | 決済、合意決済 | One side ends it alone at a stated price; both sides sign an end with no price |
 | **liquidate** (a **partial liquidation**: one leg) | 清算 | The other side ends a side below its maintenance margin |
 | **hand over** | 引き渡し | A side goes to a new key for a price; the side that stays is not asked |
-| **merge**, **net**, **novate**, **split** | 合体、相殺、付け替え、分割 | Two positions of the same two parties become one; legs of one market offset or combine; the one in the middle leaves; one position becomes two |
+| **merge**, **net**, **split** | 合体、相殺、分割 | Two positions of the same two parties become one (of the 249 form, with the same two reserves); two legs of one market offset or combine (of the 249 form, two of opposite directions are set off by the smaller's size); one position becomes two (the reserve-backed form's alone). `novate` is not a live word: it is the frozen thin family's (`KpfTNovate`, `kpf legacy pos-novate`) |
 | **statement** (by a **stater**) | 申告（申告者） | A change one side makes alone, with a bond, applied unless disputed within the dispute period |
 | **dispute**, **point**, **answer** | 異議、争点、回答 | A challenge with a bond as large as the stater's; the place disputed; the row itself, or a citation of the price |
 | **apply**, **lapse**, **dismiss**, **void**, **kill** | 適用、失効、却下、無効、取り下げ | A statement that stood is applied; a point nobody answered lapses; a late dispute is dismissed; a statement that landed outside its time is void; a statement sent that has not landed by its time is killed by its own tool (a coin of its funding spent back, so that it never lands) |
 | **fallback close** | フォールバック決済 | The committee silent for a long while: the position settles at its last signed price |
-| **call**, **call close** | コール、コール決済 | A reserve below its lower level; each position under it closed at the call's prices |
+| **call**, **call close** | コール、コール決済 | Of the reserve-backed form: a reserve below its lower level; each position under it closed at the call's prices. Of the 249 form: a reserve is **called** by the note it cannot pay, and each position it backs is closed one by one at its own price (by either side or, once the reserve is called, by anyone); no price is said for a whole reserve, and `reserve call`, `call-close` and `call-end` are refused of this form |
+| **claim**, **share** | | Of a reserve of the 249 form that cannot pay in full: a **claim** is what a note it cannot pay asks, owed to a key or to another reserve; each claim is paid one **share** of all the reserve held, never first come, a part below a note's least is swept, and the last claim ends the call |
+| **back** | | `reserve back`: anyone writes a called reserve not called again where it holds what its claims ask and no share was paid |
 | **payout limit**, **requirement**, **gate** | 払い出し上限、必要額、関門 | The most a reserve pays at once and an hour; what it must hold; the check on every entry |
 | **dispute period**, **max delay**, **statement life** | 異議期間、最大遅延、申告の寿命 | The time to dispute (600 DAA at the least); how late a statement may land; the two together |
 | **price grid**, **grid time** | 価格グリッド | The times members sign at (multiples of 100 DAA) |
@@ -80,7 +89,7 @@ participant that takes what another offered or left resting is **a taker**. The 
 | **pot** | 証拠金合計 | Both margins of a position together: the most a winner can be paid |
 | **notional** | 想定元本 | Size times price |
 | **bond**, **stake** | 保証金、ステーク | A statement's or dispute's deposit (never a reserve); a member's or judge staker's deposit |
-| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather (a reserve-backed library made with `--committee` has one, a bilateral library none); a leg's fee a day, one signed number a unit a day that its two sides agree at its entry; the side it names pays the other (`--fee-bps N`: this side pays its counterparty N basis points of the entry's notional a day, below zero what it is paid; no flag, no fee): built on a bilateral position (a fee book: `DESIGN-SWITCHES.md`, B.9) and where the side in a reserve-backed position pays; a fee the reserve's holder pays is not built (B.5); the sender's share for upkeep; the liquidator's |
+| **network fee**, **oracle fee**, **fee pool**, **holding fee**, **keeper fee**, **liquidation fee** | ネットワーク手数料、オラクル手数料、手数料プール、保有手数料、キーパー手数料、清算手数料 | The miners'; the committee's per operation (0.002 KAS); where oracle fees gather (a reserve-backed library made with `--committee` has one, a bilateral library none); a leg's fee a day, one signed number a unit a day that its two sides agree at its entry; the side it names pays the other (`--fee-bps N`: this side pays its counterparty N basis points of the entry's notional a day, below zero what it is paid; no flag, no fee): built in both older forms, paid by either side (on a bilateral position a fee book: `DESIGN-SWITCHES.md`, B.9; on a reserve-backed position B.5), and on a position of 249 bytes (an order of a fee book, `--fee-bps` on an order of tag 32); the sender's share for upkeep; the liquidator's |
 | **carrier** | キャリア | KAS held in an object, returned when it is spent (KOB's word) |
 | **auto top-up** | 自動追加証拠金 | The user's own coins, which its tool adds to a position's margin before liquidation |
 | **signed price**, **epoch table**, **price note**, **citation** | 署名価格、エポック表、価格ノート、引用 | A member's signature on one price at one time; the members and stakes of one epoch; a signed price written on chain once; proof a block accepted it |
@@ -98,6 +107,31 @@ families answer under `kpf legacy <their command>` (`kpf legacy help`). The obje
 `committee`, `member`, `price`, `charge`, `key`, `node`. `kpf help` is held to the dispatcher by
 `crates/kpf-cli/tests/help_cli.rs`.
 
+## The scripts
+
+A script's name is `Kpf<Scope><Verb>[Qualifier]` (`NAMING-AUDIT.md` 10). The scopes: `Bi` (a position of two
+participants: both margins in it, or with `Behind` a side behind its reserve), `Backed` (a reserve-backed position),
+`Res` (a reserve), `Order`, `Offer`, `Bid`, `Stmt` (a statement of any form), `Price`, `Lib` and `Fee`. The
+qualifiers: `Behind` (a side of a position of 249 bytes is behind a reserve), `LegsBehind` (the same, of several legs),
+`Bilateral` (of a bilateral registry: a reserve of the 249 form, as `KpfResOpenBilateral`; or the offer of a bilateral
+position, as `KpfOfferPlaceBilateral`), `HoldingFee` and `Fee` (a holding fee), `Called` (of a called reserve), `Many`
+(two to six legs), `OneLeg` and `Option`. The Map of `contracts/README.md` names every script once, with its size. The
+29 of the 249 form, by what they do:
+
+- **A reserve:** `KpfResOpenBilateral` (opens it through an anchor); `KpfResTakeLeg`, `KpfResTakeLegFee` and
+  `KpfResTakeHandOver` (put a leg into its ledger: an entry, an entry with a holding fee, a hand-over);
+  `KpfResApplyLeftBilateral`, `KpfResApplyLeftManyBilateral` and `KpfResApplyLeftFeeBilateral` (apply the ledger note of
+  one leg, of several legs, of a leg with a holding fee; a note the reserve cannot pay calls it); `KpfResWithdrawBilateral`
+  (its owner withdraws; `back`); `KpfResCallPayBilateral` (a claim of a called reserve is paid its share).
+- **Orders:** `KpfOrderPlaceBehind`, `KpfOrderCancelBehind`, `KpfOrderMatchBehind` and `KpfOrderMatchBehindFee` (the match
+  of a fee book).
+- **Ends:** `KpfBiStateBehind` and `KpfBiStateLegsBehind` (state a liquidation or a close); `KpfBiAnswerCloseBehind` and
+  `KpfBiAnswerCloseLegsBehind` (answer its end); `KpfBiAnswerPriceBehind`, `KpfBiAnswerPriceLegsBehind` and
+  `KpfBiAnswerPriceHoldingFeeBehind` (answer a price); `KpfBiCloseBothBehind` and `KpfBiCloseBothLegsBehind` (close by
+  both).
+- **The position's other operations:** `KpfBiDepositBehind`, `KpfBiMergeBehind`, `KpfBiMergeHoldingFeeBehind`,
+  `KpfBiNetBehind`, `KpfBiNetHoldingFeeBehind`, `KpfBiHandOverBehind` and `KpfOfferTakeBehind` (an offered side taken).
+
 ## Chosen while renaming
 
 Where the vocabulary did not decide, the choice was made by the audit's order (KOB's word; the approval of
@@ -111,7 +145,9 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   `c-position`, the name its help already gave.
 - **One verb for both forms reads the form from the file** (a bilateral object's file holds its state under the key
   `bilateral`). Where the two forms' commands took different flags, one was chosen: `position hand-over --price` (was
-  `--paid`), `leg net --legs I,J` (was `--leg N --with N`), `position merge --position F --with F` (was `--account`
+  `--paid`; on a position of 249 bytes `--paid KAS` stands again, for what a leaver behind is paid into its reserve by
+  its note, a leaver in the position having its margin back), `leg net --legs I,J` (was `--leg N --with N`),
+  `position merge --position F --with F` (was `--account
   twice). `position merge --net` is the former `acct-gather` (merges, each followed by netting); without it, the
   former `acct-join`. `bid hit` with `--offer` is the former `hit`, without it `bid-fill`. `member forfeit --exit` is
   the former `exit-forfeit`. `key sign` signs every form's partial transaction (it was `cosign` and `two-cosign`).
@@ -124,7 +160,10 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   `leg expire`, `leg token-in` / `token-out` / `token-sold` / `vault-pay`, `price write` / `cite` / `reclaim` /
   `write-expiry` (price notes), `charge create` / `stake`, `member top-up`, `committee retire-table`,
   `registry read`, `offer sweep` (KOB's `kob order sweep`), `key coins`, `key send`, `node call`, `statement kill`
-  (review T35-7: a statement sent that has not landed by its time and max delay, its funding coin spent back).
+  (review T35-7: a statement sent that has not landed by its time and max delay, its funding coin spent back),
+  `reserve back` (anyone writes a called reserve of a bilateral registry not called again, where it holds what its
+  claims ask and no share was paid) and `offer refund` (anyone ends an offered side's note after its expiry: all it
+  holds goes back to the leaver but 0.1 KAS, the sender's; `offer cancel` is its leaver's).
 - **Flags beyond section 4:** `--reserve` (was `--shard`), `--statement` (`--stated`), `--feed-log` (`--tick-log`),
   `--price-note` / `--ledger-note` (`--note`, by what the note is), `--vault-note` (`--ticket`), `--expiry` (`--day`
   of an option, `--end` of an order), `--offer-coins` (`--note-coins`), `--withdraw-surplus` / `--withdraw-script`,
@@ -153,6 +192,18 @@ Where the vocabulary did not decide, the choice was made by the audit's order (K
   round); a duty **tried again** (a round 5 DAA after one that failed, the pause doubling to 40: not a poll); the
   **load's line** (`node load: N connection(s) opened; ...`, said every twenty rounds and at the end, and written to
   `DIR/node-load.txt` after each round).
+- **Flags of the switch a side** (the 249 form: `either_cmds.rs` HELP, `DESIGN-RESERVE-EITHER-SIDE.md`, section 9):
+  `--takes-behind` (an order of a side in the position that takes a side behind, tag 32; without it an order is of tag
+  26, coins only), `--coins-only` (an order of a side behind faces only a side in the position), `--positions N` (how
+  many positions an order of a side behind may make, 1 KAS each; 1 by default), `--market-only` (an order of tag 32
+  carries the mark unless this is given, so that its position may merge across markets), `--prices X,Y,...` (one price a
+  leg, each its market's at the statement's time, in place of `--price`), `--take` (a copy of the script that takes a
+  leg into the reserve's ledger: `KpfResTakeLeg`, `KpfResTakeLegFee` or `KpfResTakeHandOver`), `--bond-bps` (of
+  `reserve open`: the bond rate of its positions, 1,000 by default) and `--paid` (see above). `--forgo` of `reserve
+  withdraw` (its owner writes off what claims owe its reserve) is removed by the founder's decision of 7 December 2026
+  (`DESIGN-IR-CORRECTIONS.md`, section 7, "Decided"): a reserve's owner may withdraw while claims owe its reserve, and
+  nothing an owner signs moves what claims owe it. The removal, and the withdrawal while owed, are decided and being
+  built; the command takes `--forgo` until they are.
 - **After live run 36** (`LIVE-36.md`, "Corrected after the first part"): a statement with `--feed-log` and a node
   **waits for the feed's next reading** where its newest is more than 80 DAA old (two of the feed's intervals at the
   most, then "is it running?"); `--no-wait` refuses at once, and is taken by the reserve-backed statements too. A
@@ -206,7 +257,8 @@ For whoever reads a record. A word in more than one sense is given by its sense.
 | shard, `Shard*`, `shard-*`, the shard's owner | reserve (`Reserve*`), the reserve's holder |
 | books (of a shard), `Books` | ledger (`Ledger`) |
 | note (of a shard), `shard-note`; note of the rest; day note; ticket (vault) | ledger note; IOU; price note; vault note |
-| in the box / behind | isolated / cross |
+| in the box | isolated; in the position |
+| behind (of a margin kept in a reserve) | cross, in the reserve-backed form. In the 249 form "behind" is a current word: a side behind a reserve of its own |
 | board | book |
 | step, stepped, stepper, liq (a liquidation) | liquidate, liquidated, liquidator; a partial liquidation |
 | call step | call close |
@@ -224,7 +276,7 @@ For whoever reads a record. A word in more than one sense is given by its sense.
 | keep (`--keep-bps`) | margin cap |
 | floor | withdrawal floor |
 | worth | notional |
-| stated change, change, claim, declaration, proposal | statement |
+| stated change, change, claim (a change one side states), declaration, proposal | statement. `claim` is also a current word, of another thing: see **claim** in "The words" |
 | claimer | stater |
 | settle (a statement), finalize | apply |
 | late (a statement) | void |
@@ -249,6 +301,7 @@ For whoever reads a record. A word in more than one sense is given by its sense.
 | the scripts' `KpfT*` names (`KpfTChange`, `KpfTCStep`, `KpfTPass2`, ...) | `NAMING-AUDIT.md` 10.1 (`KpfStmtState`, `KpfResCallClose`, `KpfBiHandOver`, ...) |
 | day, dated (an option's), the suffix `D` | expiry, option (`KpfResApplyLeftOption`) |
 | the suffix `C` (called), `All` (two to six legs), `1` (one leg) | `Called`, `Many`, `OneLeg` |
+| `novate` (`KpfTNovate`, `kpf legacy pos-novate`) | no live word: the frozen thin family's |
 | 口座, 席, 控え, シャード, 壺, 参加者 | ポジション, メンバー／サイド, リザーブ, リザーブ, 証拠金合計, 利用者 |
 
 The commands, old to new: `acct-open` → `position open`; `acct-add`, `two-add` → `position deposit`; `acct-take`,
@@ -285,8 +338,8 @@ The flags, old to new: `--account` → `--position`; `--shard` → `--reserve`; 
 `--margin-cap-bps`; `--keep KAS` → `--leave KAS`; `--dispute-daa` → `--dispute-period`; `--late-daa` →
 `--max-delay`; `--tick-log` → `--feed-log`; `--value`, `--script-value` (a copy's) → `--carrier`; `--do` →
 `--jobs`; `--note` → `--price-note` or `--ledger-note`; `--ticket` → `--vault-note`; `--day` → `--expiry`;
-`--paid` → `--price`; `--note-coins` → `--offer-coins`; `--take-surplus`, `--take-script` → `--withdraw-surplus`,
-`--withdraw-script`; `--gather-script` → `--merge-script`; `--meet-min` → `--match-min`; `--g-bps` →
+`--paid` → `--price` (and `--paid KAS` of a position of 249 bytes, above); `--note-coins` → `--offer-coins`;
+`--take-surplus`, `--take-script` → `--withdraw-surplus`, `--withdraw-script`; `--gather-script` → `--merge-script`; `--meet-min` → `--match-min`; `--g-bps` →
 `--tolerance-bps`; `--liq-fee-bps` → `--liquidation-fee-bps`; `--quiet-daa` → `--fallback-daa`; `--exit-daa` (of a
 committee) → `--unbonding-daa`. The cargo feature `two` → `bilateral`. The full map of Rust names (590 entries)
 and the scripts of the rename (`map.json`, `cmdmap.py`, `prose.py` and the passes) were kept outside the repository

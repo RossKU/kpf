@@ -11,17 +11,18 @@ pragma silverscript ^0.1.0;
 //
 // Entries:
 //   pay(who, ageb, slotLen, terms, rows, gbook, moving, paid, payee, key,
-//       amount, s)
+//       amount, dpaid, dkey, damount, s)
 //       Anyone pays; nobody signs, or the claim's key ends it (s). The
-//       reserve is at place 0 and the claim at places 1 and 2. The claim asks
-//       `amount` and has been paid `paid`, which its side's place holds. Its
-//       share is the amount times what the reserve has held for its claims
-//       over what it owes, rounded down. A key is paid at its output; a
-//       reserve, by a note of it with no key and no leg that brings what is
-//       paid. The claim is spent where it is whole or ended, and written
-//       again with what it has been paid otherwise. A part below a note's
-//       least ends the claim, unsigned, where nothing is owed to the
-//       reserve.
+//       reserve is at place 0, the claim at place 1, and place 2 repeats it.
+//       The claim asks `amount` and has been paid `paid`. Its share is the
+//       amount times what the reserve has held for its claims over what it
+//       owes, rounded down. A key is paid at its output; a reserve, by a note
+//       of coins. The claim is spent where it is whole or ended, and written
+//       again otherwise. A part below a note's least ends the claim, unsigned,
+//       where nothing is owed to the reserve; of a claim to a reserve, also
+//       at thirty days (ageb) where that payee alone owes this reserve: its
+//       claim to it (paid dpaid of damount, to dkey) at place 2, as old, its
+//       rest at least what is owed to this reserve, written again as it was.
 //   release(l, k)
 //       The copy lets go of what gathered in it, beside KpfFeeSweep.
 //
@@ -44,6 +45,9 @@ contract KpfResCallPayBilateral(int init_version) {
     int constant NOTE_BEHIND = 33;
     // The least a ledger note holds. A part below it waits.
     int constant NOTE_MIN = 20000000;
+    // Thirty days of DAA: how long a claim to a reserve whose part is below
+    // a note's least waits on what is owed to the reserve.
+    int constant STALE = 25920000;
     byte constant SIGHASH_ALL = 0x01;
 
     // A push of 32 bytes.
@@ -86,16 +90,23 @@ contract KpfResCallPayBilateral(int init_version) {
         require(OpCovOutputCount(lib) == OpCovInputCount(lib));
     }
 
-    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, int paid, byte[32] payee, byte[32] key, int amount, sig s) {
+    entry pay(byte[24] who, byte[8] ageb, int slotLen, byte[90] terms, byte[420] rows, byte[69] gbook, byte[171] moving, int paid, byte[32] payee, byte[32] key, int amount, int dpaid, byte[32] dkey, int damount, sig s) {
         require(version == 1);
         require(int(ageb) >= 0);
 
-        // Two objects. The reserve is at place 0, and the claim at places 1
-        // and 2. They are different inputs.
+        // Two objects, or three. The reserve is at place 0 and the claim at
+        // place 1. Place 2 repeats place 1, or names a third input (nd): the
+        // payee's claim to this reserve, shown where a claim is ended by age.
+        // They are different inputs.
         int j = int(byte[8](who.slice(0, 8)));
         int n = int(byte[8](who.slice(8, 16)));
-        require(who.slice(16, 24) == who.slice(8, 16));
+        int jd = int(byte[8](who.slice(16, 24)));
         require(n != j);
+        int nd = 0;
+        if (jd != n) {
+            require(jd != j);
+            nd = 1;
+        }
         byte[] rs = slotOf(j, slotLen);
         byte[] ns = slotOf(n, slotLen);
         byte[] mv = byte[](moving);
@@ -114,11 +125,11 @@ contract KpfResCallPayBilateral(int init_version) {
         require(iAt(mv, 130) != 0);
         require(iAt(gb, 1) == 0);
 
-        // One id. The claim is under the reserve's id, and the two are the
-        // only inputs of it.
+        // One id. The claim is under the reserve's id, and the two, or the
+        // three, are the only inputs of it.
         byte[32] id = OpInputCovenantId(j);
         require(OpInputCovenantId(n) == id);
-        require(OpCovInputCount(id) == 2);
+        require(OpCovInputCount(id) == 2 + nd);
 
         // The claim. A note of this form with no leg, its side's place what
         // it has been paid. It asks no more than the reserve owes, and more
@@ -164,9 +175,16 @@ contract KpfResCallPayBilateral(int init_version) {
         // that does not make the claim whole ends it the same way, where
         // nothing is owed to the reserve (the count at 85 nothing or below):
         // its rows empty, nothing comes into it by any rule, so the share is
-        // final. Otherwise a part is paid, a ledger note's least or more where
-        // the claim stays.
+        // final. Where the reserve is still owed, a claim to a reserve so
+        // ends once the reserve and the claim are thirty days old, and only
+        // where that payee alone owes the reserve: its own claim to this
+        // reserve is shown at place 2, as old, and its rest is at least what
+        // is owed to this reserve, so that no third reserve's later share is
+        // written off. Nothing came in, and nothing it waits for moved.
+        // Otherwise a part is paid, a ledger note's least or more where the
+        // claim stays.
         int ends = 0;
+        int aged = 0;
         byte[] sg = byte[](s);
         require(sg.length == 65);
         if (sg[64] == SIGHASH_ALL) {
@@ -175,10 +193,19 @@ contract KpfResCallPayBilateral(int init_version) {
             ends = 1;
         } else {
             if (whole == 0 && p < NOTE_MIN) {
-                require(iAt(mv, 85) <= 0);
+                if (iAt(mv, 85) > 0) {
+                    require(byte[](payee) != z32);
+                    require(int(ageb) >= STALE);
+                    byte[] ds = slotOf(jd, slotLen);
+                    require(OpInputCovenantId(jd) == id);
+                    require(blake2b(i9(NOTE_TAG) + p33(payee) + i9(NOTE_BEHIND) + p33(byte[32](z32)) + i9(dpaid) + mv.slice(138, 171) + p33(dkey) + i9(damount)) == byte[32](ds.slice(STATE_AT, STATE_AT + 32)));
+                    require(damount - dpaid >= iAt(mv, 85));
+                    aged = 1;
+                }
                 ends = 1;
             }
         }
+        require(nd == aged);
         int off = 0;
         if (ends == 1) { off = amount - paid - p; }
 
@@ -225,8 +252,15 @@ contract KpfResCallPayBilateral(int init_version) {
 
         // The claim again. Where it is whole or ended it is spent. Otherwise it
         // is written again with what it has been paid, holding what it held.
+        // The payee's claim shown is written again as it was, the id's next
+        // output.
         if (whole + ends > 0) {
-            require(OpCovOutputCount(id) == 1 + pr);
+            require(OpCovOutputCount(id) == 1 + pr + nd);
+            if (nd == 1) {
+                int c3 = OpCovOutputIdx(id, 1 + pr);
+                require(tx.outputs[c3].scriptPubKey == tx.inputs[jd].scriptPubKey);
+                require(tx.outputs[c3].value >= tx.inputs[jd].value);
+            }
         } else {
             require(OpCovOutputCount(id) == 2 + pr);
             int c2 = OpCovOutputIdx(id, 1 + pr);

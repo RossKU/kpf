@@ -447,9 +447,10 @@ pub(crate) fn finish_signed(a: &Args, title: &str, sg: &OSigned, net: Network, n
         let n = node.as_mut().ok_or("--submit needs --node <ws-url>")?;
         // Files at the top level of the out-dir are those of submitted transactions only: a refused submission leaves its
         // files under `dry-run/`.
-        match n.submit(&rpc_json(&sg.tx)) {
+        let r = if a.has("replace") { n.submit_replacement(&rpc_json(&sg.tx)) } else { n.submit(&rpc_json(&sg.tx)) };
+        match r {
             Ok(id) => {
-                println!("SUBMITTED: node accepted {id}");
+                println!("SUBMITTED: node accepted {id}{}", if a.has("replace") { " as a replacement of the waiting transaction it conflicts with" } else { "" });
                 if !a.has("no-save") {
                     save(false)?;
                 }
