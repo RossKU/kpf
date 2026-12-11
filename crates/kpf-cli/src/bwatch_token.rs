@@ -1219,4 +1219,74 @@ mod tests {
         assert_eq!(made_of(&sv.tx, &entry(&note, &lib, TokenObj::Note(on.vault_note(e.u)))), Ok(vec![]));
         assert_eq!(made_of(&sv.tx, &entry(&vault, &lib, TokenObj::Vault(d.vault))), Ok(vec![]));
     }
+
+    /// The same of the 249 form (T2): a deposit on a position of B behind its reserve makes the token position; A's close
+    /// the statement, and A's win showing B's reserve the statement alone (the reserve written again is not a token
+    /// object); the apply the vault note, and beside it B's note (`made_beside`), a file of that form; an addition by
+    /// `KpfBiDepositBehind` the position with A's margin raised.
+    #[test]
+    fn token_objects_of_the_249_form_are_rebuilt_from_their_spenders() {
+        use kpf_protocol::either::{Either, EitherObj};
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let mut keys = KeySet::new();
+        for k in [&a, &b, &f] {
+            keys.add_keypair(*k);
+        }
+        let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), 40 + n)]).collect();
+        let pay = |n: usize| Payer { funds: &funds[n], change_to: xk(&f), rate: kpf_protocol::tx::MIN_FEE_RATE };
+        let (g, lib) = kpf_protocol::either_build::either_lib_genesis(1, 11 * KAS as u64, None, pay(1)).expect("a genesis");
+        let gs = g.sign(&keys).expect("signed");
+        let scripts = kpf_protocol::either_build::either_lib_scripts(&gs.tx, 6_000);
+        let script = |n: &str| scripts.iter().find(|s| s.s == n).cloned().expect("a script of the library");
+        let market = CMarket::testnet([0x53; 32], [0xc0; 32]);
+        let t = kpf_protocol::cross::XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t, market: market.id(), committee: market.committee_id, scale: 100_000_000, price_max: market.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let long = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: 1, left: 10 * 100_000_000, price: 10 * KAS, margin: 10 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let short = BilateralOrder { owner: xk(&b), direction: 2, ..long };
+        let m = bilateral_match(&tpl, &long, long.value(), &short, short.value(), 10 * 100_000_000, 10 * KAS).expect("a match");
+        let mut x = m.position.stamped(match_stamp(6_000, 6_000));
+        (x.b_margin, x.count) = (0, x.count + kpf_protocol::either::K_B);
+        let sid = [0x42; 32];
+        let e = Either { x, sid_a: kpf_protocol::either::NONE, sid_b: sid };
+        e.check().expect("a position of B behind its reserve");
+        let oid = kaspa_consensus_core::Hash::from_bytes([0x5e; 32]);
+        let pos = OLive { s: e.clone(), value: e.pot() as u64, id: Some(oid), op: coin(xk(&f), 20).outpoint, daa: 6_000 };
+        let tokens = OLive { s: TokenState::p2pk(150, xk(&a), kaspa_consensus_core::Hash::from_bytes([0; 32])), value: KAS as u64, id: Some(kaspa_consensus_core::Hash::from_bytes([0x7c; 32])), op: coin(xk(&a), 21).outpoint, daa: 6_000 };
+        let (bd, d) = tkb::token_deposit_behind(&lib, &pos, &script("KpfBiDepositTokenBehind"), &tokens, 100, 1, 50_000_000, 3_000, None, pay(2)).expect("a deposit");
+        let sd = bd.sign(&keys).expect("signed");
+        let lp = Loaded { f: file_of(&pos, &lib, &e.hash()), lib, obj: BilateralObj::Either(EitherObj::Position(e.clone())), v: Value::Null };
+        assert_eq!(deposited_of(&sd.tx, &lp), Some((0, TokenObj::Position(d.position.clone()))));
+        assert!(d.position.on_249());
+        // A's close at 7.5, the token at 0.5: A's 10 KAS into B's note, 43 units to B's key.
+        let tp = nth(&sd, 0, d.position.clone(), 6_100);
+        let (bc, st, tk, en) = tkb::token_close(&lib, &tp, &script("KpfBiStateTokenBehind"), SIDE_A, &[750_000_000], 50_000_000, 6_500, pay(3)).expect("a close");
+        let sc = bc.sign(&keys).expect("signed");
+        assert_eq!(en.u, 43);
+        let on = d.position.bound_by(st.kind, SIDE_A, 6_500, &st.stater_key);
+        let stated = TokenObj::Statement { on: on.clone(), st, said: tk.said(), u: en.u };
+        assert_eq!(made_of(&sc.tx, &entry(&tp, &lib, TokenObj::Position(d.position.clone()))), Ok(vec![(0, stated.clone())]));
+        // A's win at 20 showing B's reserve: the statement alone is a token object.
+        let r = kpf_protocol::reserve::Reserve { sid, ..kpf_protocol::either::reserve_opened(t, xk(&b), 30 * KAS, 1_000) };
+        let rl = OLive { s: r, value: 31 * KAS as u64, id: Some(oid), op: coin(xk(&b), 22).outpoint, daa: 6_000 };
+        let (bw, sw, tkw, ew) = tkb::token_end_shown(&lib, &tp, &rl, &script("KpfBiStateTokenBehind"), kpf_protocol::thin::KIND_POSITION_CLOSE, SIDE_A, &[2_000_000_000], 50_000_000, 6_500, pay(4)).expect("a win shown");
+        let sw2 = bw.sign(&keys).expect("signed");
+        let won = TokenObj::Statement { on: d.position.bound_by(sw.kind, SIDE_A, 6_500, &sw.stater_key), st: sw, said: tkw.said(), u: ew.u };
+        assert_eq!(made_of(&sw2.tx, &entry(&tp, &lib, TokenObj::Position(d.position.clone()))), Ok(vec![(0, won)]));
+        // The reserve shown, as the bilateral objects are followed: written again as it was, the statement beside it not
+        // one of them.
+        let lr = Loaded { f: file_of(&rl, &lib, &r.hash()), lib, obj: BilateralObj::Either(EitherObj::Reserve { r, seed: [7; 32] }), v: Value::Null };
+        assert_eq!(crate::bwatch::made_of(&sw2.tx, &lr, &[], &[]), Ok(vec![(2, BilateralObj::Either(EitherObj::Reserve { r, seed: [7; 32] }))]));
+        // The apply: the vault note a token object; B's note beside it.
+        let sl = nth(&sc, 0, st, 6_510);
+        let sp = tb::bilateral_apply(&lib, &sl, &script("KpfStmtApply"), pay(5)).expect("an apply").sign(&keys).expect("signed");
+        let made = made_of(&sp.tx, &entry(&sl, &lib, stated.clone())).expect("the apply read");
+        assert_eq!(made.iter().map(|(_, o)| o.clone()).collect::<Vec<_>>(), vec![TokenObj::Note(on.vault_note(en.u))]);
+        let (n, _) = en.note.unwrap();
+        assert_eq!(made_beside(&sp.tx, &entry(&sl, &lib, stated)), vec![(0, BilateralObj::Either(EitherObj::Note { n, legs: on.x.legs.clone(), fees: vec![] }))]);
+        // An addition to A's margin by KpfBiDepositBehind.
+        let (ba, next) = tkb::token_add(&lib, &tp, &script("KpfBiDepositBehind"), SIDE_A, 5 * KAS, pay(6)).expect("an addition");
+        let sa = ba.sign(&keys).expect("signed");
+        assert_eq!(next.x.a_margin, 15 * KAS);
+        assert_eq!(made_of(&sa.tx, &entry(&tp, &lib, TokenObj::Position(d.position.clone()))), Ok(vec![(0, TokenObj::Position(next))]));
+    }
 }

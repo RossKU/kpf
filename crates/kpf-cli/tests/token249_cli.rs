@@ -15,6 +15,7 @@
 //! - `the_loop_on_the_249_form`: A's loop disputes B's liquidation stating A's token at 0.1 where its log reads 0.5; A's
 //!   loop applies A's own close, writing the vault note and B's note; B's loop liquidates A whole at 5 KAS with its
 //!   tokens at 0.1.
+//! - `a_late_statement_voided_249`: B's close landed beyond its max delay, voided by A's loop and by `statement void`.
 
 #![allow(dead_code)]
 
@@ -211,6 +212,38 @@ fn the_loop_on_the_249_form() {
     let d2 = folder(&w.h, "wl2", &[&tp]);
     let (ok, out, _) = looped_as(&mut w, &a, &d2, "31030", &["--jobs", "liquidate", "--key", &a, "--bond-max", "100", "--feed-log", &fm5, "--feed-log", &ft1]);
     assert!(ok && !out.contains("== position liquidate"), "{out}");
+}
+
+/// B's close at 11 landed 150 DAA after its time (the max delay 100): A's loop voids it, and so does `statement void`
+/// (`KpfStmtVoid` shown the 282 bytes of the token position): the token position again, its token leg and B's reserve
+/// kept, A's margin raised by a quarter of the rest of the stake the script reads of those bytes (the position's own
+/// bond: the fifth of TK at the cap goes back to the stater).
+#[test]
+fn a_late_statement_voided_249() {
+    let mut w = world("t2-void");
+    let (tp, _, _, _) = deposited(&mut w);
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateTokenBehind", 30_050);
+    let (d, _) = w.h.build(&w.funder, &["position", "close", "--position", &tp, "--side", "b", "--price", "11", "--token-price", "0.5", "--t0", "31000", "--key", &w.b, "--script", &st]);
+    let late = w.h.obj(&d, "token-statement", 31_150);
+    let TokenObj::Statement { on, st: s, .. } = token_of(&late) else { panic!("a statement") };
+    let credit = (s.bond - 10_000_000) / 4;
+    let dir = folder(&w.h, "wv", &[&late]);
+    let a = w.a.clone();
+    let (ok, out, err) = looped_as(&mut w, &a, &dir, "31200", &["--jobs", "keep"]);
+    assert!(ok, "{err}\n{out}");
+    assert!(out.contains("void: ") && out.contains("the token position again") && out.contains("== statement void") && !out.contains("== statement apply"), "{out}");
+    let again = written(&dir, "token-position");
+    assert_eq!(again.len(), 1, "{again:?}");
+    let TokenObj::Position(p) = token_of(&again[0]) else { panic!("a token position") };
+    assert_eq!((p.tl, p.sids), (on.tl, on.sids));
+    // (KpfStmtVoid reads the stake of a statement on the 249 form from the 282 bytes shown: the position's own bond, not the
+    // fifth of what the token counts at its cap, which goes back to the stater with the rest of its bond.)
+    assert_eq!(p, on.voided(&s, 31_150), "the model's void");
+    assert!(p.x.a_margin > on.x.a_margin && p.x.a_margin - on.x.a_margin < credit && p.x.b_margin == 0, "A's margin raised by a quarter of the rest of the position's own stake");
+    let vs = w.h.obj(&w.lib.dir, "script-KpfStmtVoid", 30_050);
+    let (dv, out) = w.h.build(&w.funder, &["statement", "void", "--statement", &late, "--script", &vs]);
+    assert!(out.contains("ended as void: the token position again"), "{out}");
+    assert_eq!(token_of(&w.h.obj(&dv, "token-position", 31_250)), TokenObj::Position(p));
 }
 
 fn now_ms() -> u64 {
