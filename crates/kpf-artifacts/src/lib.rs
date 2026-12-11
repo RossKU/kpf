@@ -278,7 +278,9 @@ pub fn generate() -> Vec<(String, String)> {
     ];
     files.extend(generate_oracle(&r));
     files.extend(generate_committee(&r));
-    files.extend(generate_committee_day(&r));
+    let day = generate_committee_day(&r);
+    let note = day_note_parts(&day);
+    files.extend(day);
     // (The families compiled after the default library's scripts hold the address of its `KpfPriceCite`, and the
     // 171-byte family's `KpfResWriteExpiry` the fee pool's script, as this compile writes them, not as they are pinned:
     // one `write` after a change of either leaves nothing stale. Review IR10-9.)
@@ -289,7 +291,7 @@ pub fn generate() -> Vec<(String, String)> {
     files.extend(generate_bilateral(&r, &cite));
     files.extend(generate_either(&r, &cite));
     files.extend(generate_token(&r, &cite));
-    files.extend(generate_option(&r));
+    files.extend(generate_option(&r, &cite, &note));
     files.extend(generate_backed(&r, &cite, &pool));
     files
 }
@@ -344,13 +346,39 @@ fn generate_token(r: &Path, cite: &[u8]) -> Vec<(String, String)> {
     files
 }
 
-/// The scripts of options on the live forms built so far (docs/DESIGN-OPTIONS.md, step O1: `option_artifacts::OPTION`),
+/// The day note's script before and after its state's hash (`NOTE_PRE`, `NOTE_SUF` of the option price answer), read
+/// from the committee-day manifest this compile writes.
+fn day_note_parts(files: &[(String, String)]) -> (Vec<u8>, Vec<u8>) {
+    let (_, text) = files.iter().find(|(p, _)| p == "artifacts/committee-day/manifest.json").expect("the committee-day manifest");
+    let m: serde_json::Value = serde_json::from_str(text).expect("manifest");
+    let unhex = |s: &str| (0..s.len()).step_by(2).map(|i| u8::from_str_radix(&s[i..i + 2], 16).expect("hex")).collect::<Vec<u8>>();
+    (unhex(m["note"]["pre"].as_str().expect("note pre")), unhex(m["note"]["suf"].as_str().expect("note suf")))
+}
+
+/// The seven scripts of options on the live forms, step O1 (docs/DESIGN-OPTIONS.md 3.1: `option_artifacts::OPTION`),
 /// pinned under `contracts/artifacts/option/` with a manifest and `SHA256SUMS` of their own, so that no built script's
-/// pinned bytes move. Each is compiled as a library holds it (version 1). No library's genesis writes them yet.
-fn generate_option(r: &Path) -> Vec<(String, String)> {
+/// pinned bytes move. Each is compiled as a library holds it (version 1): `KpfBiAnswerPriceOption` with the address of
+/// the default library's `KpfPriceCite` and the day note's script around its state (`note`), the two ends with the
+/// address of `KpfBiRiskOption`, compiled before them.
+fn generate_option(r: &Path, cite: &[u8], note: &(Vec<u8>, Vec<u8>)) -> Vec<(String, String)> {
     let names = kpf_protocol::option_artifacts::OPTION;
     let srcs: Vec<String> = names.iter().map(|n| read_norm(&r.join("contracts").join(source_path(n)))).collect();
-    let arts: Vec<SilAbiArtifact> = names.iter().zip(&srcs).map(|(n, s)| compile(n, s, &[ArtifactValue::Int(1)])).collect();
+    let spk_of = |code: &[u8]| {
+        let spk = kpf_protocol::tx::p2sh_spk(code);
+        ArtifactValue::Bytes([&spk.version().to_le_bytes()[..], spk.script()].concat())
+    };
+    let mut arts: Vec<SilAbiArtifact> = vec![];
+    for (n, s) in names.iter().zip(&srcs) {
+        let ctor: Vec<ArtifactValue> = match *n {
+            "KpfBiAnswerPriceOption" => vec![spk_of(cite), ArtifactValue::Bytes(note.0.clone()), ArtifactValue::Bytes(note.1.clone()), ArtifactValue::Int(1)],
+            "KpfBiAnswerCloseOption" | "KpfBiAnswerWithdrawOption" => {
+                let i = names.iter().position(|m| *m == "KpfBiRiskOption").expect("the companion");
+                vec![spk_of(&arts.get(i).expect("KpfBiRiskOption is compiled before the ends").contracts.values().next().expect("one contract").compiled.bytecode), ArtifactValue::Int(1)]
+            }
+            _ => vec![ArtifactValue::Int(1)],
+        };
+        arts.push(compile(n, s, &ctor));
+    }
     let jsons: Vec<String> = arts.iter().map(|a| format!("{}\n", serde_json::to_string(a).expect("artifact json"))).collect();
     let code_len = |a: &SilAbiArtifact| a.contracts.values().next().expect("one contract").compiled.bytecode.len();
     let mut contracts = serde_json::Map::new();

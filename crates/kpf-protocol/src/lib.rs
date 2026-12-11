@@ -100,5 +100,6 @@ pub mod option_artifacts;
 pub mod option_build;
 pub mod token_build;
 pub mod options;
+pub mod option_stmt;
 
 pub use error::{Error, Result};

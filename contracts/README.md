@@ -62,9 +62,9 @@ The goal is `docs/GOAL.md`'s sentence: the services of a clearing house with no 
     the apply of a mark of several legs, `KpfBiApplyWithdrawLegsBehind`; 61 since step T1 with the five of token
     collateral, `docs/DESIGN-TOKEN-LIVE.md`, "As built, T1"; 64 since step T2 with the three of the 249 form, "As built,
     T2"; 66 since step T3.1 with the two of a withdrawal of a token position, 67 since step T3.3 with the hand-over of
-    a token position of the 249 form, "As built, T3"), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
+    a token position of the 249 form, "As built, T3"; 74 since step O1 with the seven of options, docs/DESIGN-OPTIONS.md, "As built, O1"), with a second copy each of `KpfPriceCite` and of the scripts a match of a side
     behind runs, `KpfOrderMatchBehind` and `KpfResTakeLeg`, and three more of each of `KpfStmtDisputePoint` and
-    `KpfBiState` (77 outputs, 7 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
+    `KpfBiState` (84 outputs, 8 KAS a copy; review IR10-1); `library copy` writes more. The 171-byte family's move changed none of it:
     a library is its genesis, and one without the 57 would be another library. No command spends them.
   - The default library (the 75 alone, with `KpfObject`, `KpfFeePool` and `KpfPriceNote` the objects' own scripts)
     was the 171-byte family's: `library create` with no form is refused.
@@ -249,6 +249,22 @@ position as built.
 | Script | Bytes | What it is |
 |---|---|---|
 | `KpfBiHandOverTokenBehind.sil` | 933 | KpfBiHandOverTokenBehind hands the side in the position of a token position of 249 bytes, the token's side, to a newcomer in the position, the leaver's key and the newcomer's signing: the key and the side's time written, the rest as it was; the side goes with its tokens. |
+
+### Options on the form of both margins (7)
+
+Step O1 of `docs/DESIGN-OPTIONS.md` ("As built, O1"): a series' book, an option position of 183 bytes (its fixed part
+marked with the tag 38 and the bond's base), its statement, answers and the companion that computes the risk number R,
+of one option leg. Pinned in `artifacts/option/`; the library of the live forms holds them after the token scripts (74).
+
+| Script | Bytes | What it is |
+|---|---|---|
+| `KpfOrderMatchOption.sil` | 3,620 | KpfOrderMatchOption matches two crossing orders of a series' book into a position of both margins with one option leg. |
+| `KpfBiStateOption.sil` | 4,161 | KpfBiStateOption states a change of a position of both margins with an option leg, with a bond: a withdrawal (kind 2), a liquidation (kind 3) or a close (kind 4). |
+| `KpfBiAnswerRowOption.sil` | 3,455 | KpfBiAnswerRowOption answers a point 2i - 1 of a statement on a position of both margins with an option leg, where row i is of an option leg of 138 bytes. |
+| `KpfBiAnswerPriceOption.sil` | 2,293 | KpfBiAnswerPriceOption answers a point 2i of a statement on a position of both margins with an option leg: the price of row i, of a futures leg of 111 bytes or an option leg of 138. |
+| `KpfBiRiskOption.sil` | 21,779 | KpfBiRiskOption computes the risk number R of each side of a position of both margins with an option leg, at the price of a statement's row, for the ends that answer it. |
+| `KpfBiAnswerCloseOption.sil` | 2,709 | KpfBiAnswerCloseOption answers the point 0 of a statement that ends a position of both margins with an option leg: a liquidation (kind 3) or a close (kind 4), as KpfBiAnswerClose answers it. |
+| `KpfBiAnswerWithdrawOption.sil` | 4,159 | KpfBiAnswerWithdrawOption answers the point 0 of a withdrawal (kind 2) or a step (kind 3 with a cut) on a position of both margins with an option leg, as KpfBiAnswerWithdraw answers it. |
 
 ### The 171-byte family, side B always behind a reserve: in `legacy/backed/` (57)
 

@@ -1,0 +1,431 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiRiskOption computes the risk number R of each side of a position of
+// both margins with an option leg, at the price of a statement's row, for the
+// ends that answer it. It writes nothing. The head of its signature script
+// holds the hash it is of and ten numbers, which an end reads as a price
+// answer reads a citation's head. It is shown the position whole, its leg
+// folded to the root, and the statement's kind, time and `said`. It takes a
+// position of one leg, as the match writes it.
+//
+// Entries:
+//   risk(h, lsq, lsn, loq, lon, ws, csu, csv, cou, found, fine, base, terms,
+//        legs, moving, kind, t0, said)
+//       Anyone sends it. `h` is the hash of the position, the kind, the time
+//       and `said`. The side said is s and the other o. `lsq` and `lsn` are
+//       s's line at the liquidation's rate and at the line's, `loq` and `lon`
+//       o's, `ws` what s wrote counted at the maintenance. Of a cut by u:
+//       `csu` and `csv` are s's line at the line's rate after u and u - 1,
+//       `cou` o's after u. Of a whole liquidation, `found` is 1 where some cut
+//       restores s. `fine` is 1 where the row's price is above nothing.
+//       `legs` is the leg, 111 or 138 bytes, or nothing with no row.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// Reads: a position of both margins with an option leg, 183 bytes.
+// Layouts: docs/spec/forms.md. Design: docs/DESIGN-OPTIONS.md, 2.6 and 2.7.
+contract KpfBiRiskOption(int init_version) {
+    int version = init_version;
+
+    int constant BPS = 10000;
+    // The mark of an option position's fixed part.
+    int constant OPTION_MARK = 38;
+    // Where the terms hold the maintenance, the tolerance and the
+    // liquidation rate.
+    int constant MMR_AT = 10;
+    int constant G_AT = 19;
+    int constant LIQFEE_AT = 28;
+    // The least fee of a step, as KpfBiAnswerWithdraw's.
+    int constant FEE_MIN = 1960000;
+    // How long a disputed price waits for its answer at the least.
+    int constant P_PRICE = 1800;
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    // Below this a corner is computed exactly: 2^32.
+    int constant WIDE = 4294967296;
+    // A cut beyond any leg's units.
+    int constant FAR = 4611686018427387904;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The notional of n units at the price r and the scale sc, rounded down.
+    function quoteAt(int n, int sc, int r) : int {
+        int m = n % sc;
+        int q = n / sc;
+        return q * r + m * (r / sc) + (m * (r % sc)) / sc;
+    }
+
+    // What m units of the leg gain A and B from the price a to p, and what
+    // the holder's line leaves out at a: its worth exercised less the line's
+    // worth. A futures leg gains by its direction. An option's holder gains
+    // along its line, nothing where worthless, and its writer by its worth
+    // exercised. `lf` holds the leg's code, direction, holder, counted line,
+    // scale and strike, 8 bytes each.
+    function legAt(byte[] lf, int m, int a, int p) : (int, int, int) {
+        int oc = int(byte[8](lf.slice(0, 8)));
+        int sc = int(byte[8](lf.slice(32, 40)));
+        int ln = int(byte[8](lf.slice(24, 32)));
+        int wa = 0;
+        { wa = quoteAt(m, sc, a); }
+        int wp = 0;
+        { wp = quoteAt(m, sc, p); }
+        int ga = wp - wa;
+        int gb = 0 - ga;
+        if (int(byte[8](lf.slice(8, 16))) != 1) {
+            gb = ga;
+            ga = 0 - ga;
+        }
+        int lo = 0;
+        if (oc != 0) {
+            int wk = 0;
+            { wk = quoteAt(m, sc, int(byte[8](lf.slice(40, 48)))); }
+            int vp = wp - wk;
+            int va = wa - wk;
+            if (oc >= 5) {
+                vp = 0 - vp;
+                va = 0 - va;
+            }
+            int hv = 0;
+            lo = va;
+            if (lo < 0) { lo = 0; }
+            if (ln == 1) {
+                hv = vp - va;
+                lo = lo - va;
+            }
+            if (vp < 0) { vp = 0; }
+            if (va < 0) { va = 0; }
+            ga = va - vp;
+            gb = hv;
+            if (int(byte[8](lf.slice(16, 24))) == 1) {
+                ga = hv;
+                gb = va - vp;
+            }
+        }
+        return (ga, gb, lo);
+    }
+
+    // The worse of nothing and the two losses, each a sompi against the side.
+    function worst(int gl, int gu) : int {
+        int x = 1 - gl;
+        if (1 - gu > x) { x = 1 - gu; }
+        if (x < 0) { x = 0; }
+        return x;
+    }
+
+    // The corner at m num / den, rounded down, for m below 2^31: exact where
+    // den is below 2^32, else within two units of it. Nothing where den is
+    // nothing or the ratio is below nothing.
+    function corner(int m, int num, int den) : int {
+        if (den < 0) {
+            num = 0 - num;
+            den = 0 - den;
+        }
+        int c = 0 - 10;
+        if (den > 0 && num >= 0) {
+            c = FAR;
+            if (num / den < WIDE) {
+                int k = den / WIDE + 1;
+                c = m * (num / den) + (m * ((num % den) / k)) / (den / k);
+            }
+        }
+        return c;
+    }
+
+    entry risk(byte[32] h, byte[8] lsq, byte[8] lsn, byte[8] loq, byte[8] lon, byte[8] ws, byte[8] csu, byte[8] csv, byte[8] cou, byte[8] found, byte[8] fine, int base, byte[90] terms, byte[] legs, byte[183] moving, int kind, int t0, byte[] said) {
+        require(version == 1);
+        byte[] tb = byte[](terms);
+        byte[] mv = byte[](moving);
+
+        // What is stated. The side said is s, 1 or 2. A cut is u units of
+        // the leg, where the statement names no leg. One row or none.
+        require(said.length == 116 || said.length == 228);
+        int s = int(byte[8](said.slice(0, 8)));
+        require(s == 1 || s == 2);
+        int u = 0;
+        if (int(byte[8](said.slice(16, 24))) == 0) { u = int(byte[8](said.slice(108, 116))); }
+
+        // The binding. The leg folds to the root, and `h` is the hash of the
+        // position, the kind, the time and what is said: an end that reads
+        // the head holds it to its own.
+        int len = legs.length;
+        {
+            byte[32] root = byte[32](byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]) + byte[](0 as byte[8]));
+            if (said.length == 228) {
+                require(len == 111 || len == 138);
+                root = blake2b(byte[](root) + legs);
+            } else {
+                require(len == 0);
+            }
+            byte[32] position = blake2b(p33(blake2b(i9(OPTION_MARK) + i9(base) + tb + p33(root))) + mv);
+            require(h == blake2b(p33(position) + i9(kind) + i9(t0) + p33(blake2b(said))));
+        }
+
+        // The rates. The liquidation's is the maintenance less the
+        // tolerance, the line's the two together. Near its day by T, the
+        // position's statement life, a held option counts as worthless.
+        int mmr = int(byte[8](tb.slice(MMR_AT, MMR_AT + 8)));
+        int rq = mmr - int(byte[8](tb.slice(G_AT, G_AT + 8)));
+        if (rq < 0) { rq = 0; }
+        int rn = mmr + int(byte[8](tb.slice(G_AT, G_AT + 8)));
+        int life = int(byte[8](mv.slice(103, 111)));
+        if (life < P_PRICE) { life = P_PRICE; }
+        life = life + int(byte[8](mv.slice(94, 102))) + int(byte[8](mv.slice(103, 111)));
+
+        // The margins. A's gain is the row's. What a side is due is its margin
+        // and gain, between nothing and the pot. What the pot cannot pay a
+        // side is taken off what its line leaves out, as built.
+        int pot = int(byte[8](mv.slice(67, 75))) + int(byte[8](mv.slice(76, 84)));
+        int raw = int(byte[8](mv.slice(67, 75)));
+        if (len > 0) { raw = raw + int(byte[8](said.slice(124, 132))); }
+        int dueS = raw;
+        if (dueS < 0) { dueS = 0; }
+        if (dueS > pot) { dueS = pot; }
+        int ups = raw - pot;
+        int upo = 0 - raw;
+        if (s == 2) {
+            dueS = pot - dueS;
+            ups = 0 - raw;
+            upo = raw - pot;
+        }
+        if (ups < 0) { ups = 0; }
+        if (upo < 0) { upo = 0; }
+
+        // The leg. Its price a, whether it has ended (an option at or after
+        // its day adds nothing), and what it is: `lf` as legAt reads it.
+        int fineV = 1;
+        int a = 1;
+        if (len > 0) { a = int(byte[8](said.slice(116, 124))); }
+        if (a <= 0) {
+            fineV = 0;
+            a = 1;
+        }
+        int ended = 1;
+        int size = 0;
+        byte[] lf = mv.slice(0, 0);
+        int hs = 0;
+        int oc = 0;
+        if (len > 0) {
+            int dir = int(byte[8](legs.slice(94, 102)));
+            int ln = 0;
+            ended = 0;
+            if (len == 138) {
+                oc = dir % 8;
+                if (t0 >= int(byte[8](legs.slice(112, 120)))) { ended = 1; }
+                if (t0 + life < int(byte[8](legs.slice(112, 120)))) { ln = int(byte[8](legs.slice(130, 138))); }
+            }
+            hs = 2;
+            if (oc % 2 == 1) { hs = 1; }
+            size = int(byte[8](legs.slice(85, 93)));
+            lf = byte[](oc as byte[8]) + byte[](dir as byte[8]) + byte[](hs as byte[8]) + byte[](ln as byte[8]) + legs.slice(67, 75) + byte[]((dir / 8) as byte[8]);
+        }
+
+        // R of s and o at both rates, what their lines leave out, what s
+        // wrote. The leg's gains of s and o at the four prices.
+        int rsq = 0;
+        int rsn = 0;
+        int roq = 0;
+        int ron = 0;
+        int esk = 0;
+        int eok = 0;
+        int wsv = 0;
+        byte[] ps = byte[]((a * (BPS - rq) / BPS) as byte[8]) + byte[](((a * (BPS + rq) + BPS - 1) / BPS) as byte[8]) + byte[]((a * (BPS - rn) / BPS) as byte[8]) + byte[](((a * (BPS + rn) + BPS - 1) / BPS) as byte[8]);
+        if (ended == 0) {
+            byte[] gs = mv.slice(0, 0);
+            for (p, 0, 4, 4) {
+                (int x, int y, int l) = legAt(lf, size, a, int(byte[8](ps.slice(8 * p, 8 * p + 8))));
+                if (s == 2) {
+                    int t = x;
+                    x = y;
+                    y = t;
+                }
+                gs = gs + byte[](x as byte[8]) + byte[](y as byte[8]) + byte[](l as byte[8]);
+            }
+            { rsq = worst(int(byte[8](gs.slice(0, 8))), int(byte[8](gs.slice(24, 32)))); }
+            { rsn = worst(int(byte[8](gs.slice(48, 56))), int(byte[8](gs.slice(72, 80)))); }
+            { roq = worst(int(byte[8](gs.slice(8, 16))), int(byte[8](gs.slice(32, 40)))); }
+            { ron = worst(int(byte[8](gs.slice(56, 64))), int(byte[8](gs.slice(80, 88)))); }
+            if (oc != 0) {
+                int lo = int(byte[8](gs.slice(16, 24)));
+                int ns = 0;
+                { ns = quoteAt(size, int(byte[8](lf.slice(32, 40))), int(byte[8](lf.slice(40, 48)))); }
+                if (oc <= 4) {
+                    { ns = quoteAt(size, int(byte[8](lf.slice(32, 40))), int(byte[8](lf.slice(40, 48))) + int(byte[8](legs.slice(121, 129)))); }
+                }
+                if (hs == s) {
+                    esk = lo;
+                } else {
+                    eok = lo;
+                    wsv = (ns / BPS) * mmr + ((ns % BPS) * mmr + BPS - 1) / BPS;
+                }
+            }
+        }
+        int es0 = esk - ups;
+        if (es0 < 0) { es0 = 0; }
+        int eo0 = eok - upo;
+        if (eo0 < 0) { eo0 = 0; }
+
+        // A cut. Of s, the line at the line's rate with the leg less u and
+        // less u - 1. Of o, the same less u. An ended leg cuts nothing of R.
+        int cU = 0;
+        int cV = 0;
+        int oU = 0;
+        if (u != 0) {
+            cU = rsn + es0;
+            cV = rsn + es0;
+            oU = ron + eo0;
+            if (ended == 0) {
+                for (z, 0, 2, 2) {
+                    int m = size - u + z;
+                    int x1 = 0;
+                    int y1 = 0;
+                    int l1 = 0;
+                    {
+                        (int x, int y, int l) = legAt(lf, m, a, int(byte[8](ps.slice(16, 24))));
+                        x1 = x;
+                        y1 = y;
+                        l1 = l;
+                    }
+                    int x2 = 0;
+                    int y2 = 0;
+                    {
+                        (int x, int y, int l) = legAt(lf, m, a, int(byte[8](ps.slice(24, 32))));
+                        x2 = x;
+                        y2 = y;
+                    }
+                    if (s == 2) {
+                        int t = x1;
+                        x1 = y1;
+                        y1 = t;
+                        t = x2;
+                        x2 = y2;
+                        y2 = t;
+                    }
+                    int e = 0;
+                    if (oc != 0 && hs == s) { e = l1; }
+                    e = e - ups;
+                    if (e < 0) { e = 0; }
+                    int r = 0;
+                    { r = worst(x1, x2); }
+                    if (z == 0) { cU = r + e; }
+                    if (z == 1) { cV = r + e; }
+                    if (z == 0) {
+                        e = 0;
+                        if (oc != 0 && hs != s) { e = l1; }
+                        e = e - upo;
+                        if (e < 0) { e = 0; }
+                        { r = worst(y1, y2); }
+                        oU = r + e;
+                    }
+                }
+            }
+        }
+
+        // The search, of a whole liquidation. Every cut that could restore
+        // s is tried: one unit, all but one, and around each corner of what a
+        // cut compares. Where the leg is the only leg, the losses at the two
+        // prices are a line in the units, so their corners fall at the ends.
+        // The others are where the line's part meets what the pot cannot pay
+        // and where the fee meets its least and the whole's.
+        int fnd = 0;
+        if (kind == 3 && u == 0 && ended == 0) {
+            int sc = int(byte[8](lf.slice(32, 40)));
+            int liq = int(byte[8](tb.slice(LIQFEE_AT, LIQFEE_AT + 8)));
+            int wmax = int(byte[8](said.slice(132, 140)));
+            if (int(byte[8](said.slice(140, 148))) > wmax) { wmax = int(byte[8](said.slice(140, 148))); }
+            int most = (wmax / BPS) * liq + ((wmax % BPS) * liq) / BPS;
+            int ek = 0;
+            if (oc != 0 && hs == s) { ek = esk; }
+            byte[] cs = byte[](1 as byte[8]) + byte[]((size - 1) as byte[8]);
+            for (q, 0, 3, 3) {
+                int cm = size;
+                int cn = esk - ups;
+                int cd = ek;
+                if (q == 1) {
+                    cm = sc;
+                    cn = FEE_MIN * BPS;
+                    cd = liq * a;
+                }
+                if (q == 2) {
+                    cm = sc;
+                    cn = wmax;
+                    cd = a;
+                }
+                int c = 0;
+                { c = corner(cm, cn, cd); }
+                cs = cs + byte[]((c - 1) as byte[8]) + byte[](c as byte[8]) + byte[]((c + 1) as byte[8]) + byte[]((c + 2) as byte[8]);
+            }
+            for (q, 0, 14, 14) {
+                int c = int(byte[8](cs.slice(8 * q, 8 * q + 8)));
+                if (c >= 1 && c < size) {
+                    int x1 = 0;
+                    int l1 = 0;
+                    {
+                        (int x, int y, int l) = legAt(lf, size - c, a, int(byte[8](ps.slice(16, 24))));
+                        x1 = x;
+                        if (s == 2) { x1 = y; }
+                        l1 = l;
+                    }
+                    int x2 = 0;
+                    {
+                        (int x, int y, int l) = legAt(lf, size - c, a, int(byte[8](ps.slice(24, 32))));
+                        x2 = x;
+                        if (s == 2) { x2 = y; }
+                    }
+                    int e = 0 - ups;
+                    if (oc != 0 && hs == s) { e = l1 - ups; }
+                    if (e < 0) { e = 0; }
+                    int r = 0;
+                    { r = worst(x1, x2); }
+                    int w = 0;
+                    { w = quoteAt(c, sc, a); }
+                    int fee = (w / BPS) * liq + ((w % BPS) * liq) / BPS;
+                    if (fee < FEE_MIN) { fee = FEE_MIN; }
+                    if (fee > most) { fee = most; }
+                    if (dueS - fee >= r + e) { fnd = 1; }
+                }
+            }
+        }
+
+        // The head. Each number is the one found here.
+        require(int(lsq) == rsq + es0);
+        require(int(lsn) == rsn + es0);
+        require(int(loq) == roq + eo0);
+        require(int(lon) == ron + eo0);
+        require(int(ws) == wsv);
+        require(int(csu) == cU);
+        require(int(csv) == cV);
+        require(int(cou) == oU);
+        require(int(found) == fnd);
+        require(int(fine) == fineV);
+
+        // The copy goes on. It keeps its script and the library's id, it
+        // gains the fee, and the library has as many outputs as inputs.
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // The copy lets go of what gathered in it, as every script of the library.
+    // Its signature script begins with a number, which tells it from `risk`.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

@@ -376,5 +376,5 @@ fn match_pinned_beside_the_library() {
         assert_eq!(h, sha(norm(&std::fs::read_to_string(root.join(path)).expect(path)).as_bytes()), "{path}");
     }
     assert_eq!(m["contracts"]["KpfOrderMatchOption"]["script_len"].as_u64(), Some(3_620));
-    assert!(!tb::bilateral_lib_names().iter().any(|n| kpf_protocol::option_artifacts::OPTION.contains(n)), "no library's genesis writes the match yet");
+    assert!(kpf_protocol::option_artifacts::OPTION.iter().all(|n| tb::bilateral_lib_names().contains(n)), "a library's genesis writes the seven of options, the match among them");
 }

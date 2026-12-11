@@ -205,7 +205,7 @@ impl World {
             std::fs::write(&market, serde_json::to_string_pretty(&v).unwrap()).unwrap();
         }
         let (lib, out) = h.build(&funder, &["library", "create", "--form", "bilateral", "--anchors", "6"]);
-        assert!(out.contains("67 scripts") && out.contains("7 KAS a copy"), "{out}");
+        assert!(out.contains("74 scripts") && out.contains("8 KAS a copy"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let registry = txs[1].clone();
         let anchors = h.objs(&lib, "bilateral-anchor", 30_050);

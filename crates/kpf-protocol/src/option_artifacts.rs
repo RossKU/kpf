@@ -1,19 +1,29 @@
 //! The pinned compiled scripts of options on the live forms (`contracts/artifacts/option/`, written and checked by
-//! `kpf-artifacts`), step O1 of docs/DESIGN-OPTIONS.md: so far the match of a series' book, `KpfOrderMatchOption` (3.1;
-//! "As built, O1"). A list of its own, so that the built lists' pinned bytes do not move. No library's genesis writes
-//! them yet: an option position is not written on chain until the statement and its answers are built beside the match
-//! (the tool refuses a series' order meanwhile).
+//! `kpf-artifacts`), step O1 of docs/DESIGN-OPTIONS.md (3.1; "As built, O1"): the match of a series' book
+//! (`KpfOrderMatchOption`), the statement on an option position (`KpfBiStateOption`), its row and price answers
+//! (`KpfBiAnswerRowOption`, `KpfBiAnswerPriceOption`), the companion that computes the risk number R
+//! (`KpfBiRiskOption`) and the two ends that read it (`KpfBiAnswerCloseOption`, `KpfBiAnswerWithdrawOption`). A list of
+//! its own, so that the built lists' pinned bytes do not move; a library of the live forms holds them after the token
+//! scripts (`bilateral_build::bilateral_lib_names`).
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use silverscript_abi::SilAbiArtifact;
 
-/// The scripts of options built so far, in the order a library's genesis is to write them.
-pub const OPTION: [&str; 1] = ["KpfOrderMatchOption"];
+/// The seven scripts of options, in the order a library's genesis writes them.
+pub const OPTION: [&str; 7] = ["KpfOrderMatchOption", "KpfBiStateOption", "KpfBiAnswerRowOption", "KpfBiAnswerPriceOption", "KpfBiRiskOption", "KpfBiAnswerCloseOption", "KpfBiAnswerWithdrawOption"];
 
 const MANIFEST_JSON: &str = include_str!("../../../contracts/artifacts/option/manifest.json");
-const TEXTS: [(&str, &str); 1] = [("KpfOrderMatchOption", include_str!("../../../contracts/artifacts/option/KpfOrderMatchOption.json"))];
+const TEXTS: [(&str, &str); 7] = [
+    ("KpfOrderMatchOption", include_str!("../../../contracts/artifacts/option/KpfOrderMatchOption.json")),
+    ("KpfBiStateOption", include_str!("../../../contracts/artifacts/option/KpfBiStateOption.json")),
+    ("KpfBiAnswerRowOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerRowOption.json")),
+    ("KpfBiAnswerPriceOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerPriceOption.json")),
+    ("KpfBiRiskOption", include_str!("../../../contracts/artifacts/option/KpfBiRiskOption.json")),
+    ("KpfBiAnswerCloseOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerCloseOption.json")),
+    ("KpfBiAnswerWithdrawOption", include_str!("../../../contracts/artifacts/option/KpfBiAnswerWithdrawOption.json")),
+];
 
 pub fn manifest_text() -> &'static str {
     MANIFEST_JSON

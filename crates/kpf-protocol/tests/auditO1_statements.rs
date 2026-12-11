@@ -1,0 +1,424 @@
+//! Options, step O1, the statement on an option position, its answers and its companion (`KpfBiStateOption`,
+//! `KpfBiAnswerRowOption`, `KpfBiAnswerPriceOption`, `KpfBiRiskOption`, `KpfBiAnswerCloseOption`,
+//! `KpfBiAnswerWithdrawOption`; docs/DESIGN-OPTIONS.md 2.6, 2.7, 3.1 to 3.3, 9), at the engine, in a library of the
+//! live forms that holds them (74 names). Every transaction is the builders'; a forgery is the model's arithmetic with
+//! one rule broken, stated, so that the answer's verdict is of that one thing.
+//!
+//! P183-O, the page's example: A holds a call of 10 units at K 10 and x 0.5 from B; A at 0.2 KAS, B at 15, the base 15.
+//!
+//! - `withdrawals_and_the_floor`: B at a price of 9 withdraws 9.75 (W 5.25 kept where R is a sompi), RIGHT; 9.76
+//!   forged, WRONG; A's withdrawal of nothing writing its line exercised, RIGHT, its row RIGHT; B writing A's line, the
+//!   row WRONG.
+//! - `steps_and_the_whole`: at 11.1 the least step of B cuts four units, RIGHT (three and five forged, WRONG); the whole
+//!   liquidation there WRONG (a step restores); at 11.45 no step restores and the whole is RIGHT.
+//! - `the_day`: A's close before D, forged, WRONG at its row; at D A's close at 11 is RIGHT, its price RIGHT by the day
+//!   note (a price beyond its band WRONG), and its application pays A 10.2 and B 5.
+//! - `the_bond_and_the_built`: either side's bond 3 KAS; the built statement of 183 bytes refuses an option position.
+//! - `the_companion_is_the_model`: R, W and the lines of random one-leg positions, as `options::Position` counts them.
+//! - `sizes_and_masses`: each script's bytes against the page's, the deepest stack each asked, the transactions' sizes.
+
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+
+use kaspa_consensus_core::tx::{TransactionId, TransactionOutpoint};
+use kaspa_consensus_core::Hash;
+use kpf_protocol::bilateral::{BilateralOrder, BilateralTerms};
+use kpf_protocol::bilateral_build::{self as tb};
+use kpf_protocol::cmarket::CMarket;
+use kpf_protocol::committee::DayNote;
+use kpf_protocol::cross::XTerms;
+use kpf_protocol::either_build as eb;
+use kpf_protocol::option_build::{self as ob, OptionPriceSource};
+use kpf_protocol::option_stmt::{self as os, close_end, close_outs, risk_head, withdraw_end, RiskHead, Stated, KIND_CLOSE, KIND_LIQUIDATE, KIND_WITHDRAW};
+use kpf_protocol::options::{next_day_of, option_match, OptionBilateral, Series, CALL, DAY_DAA};
+use kpf_protocol::oracle_build::{OBuilt, OLive, OSigned};
+use kpf_protocol::thin::{Pointed, PosWithdraw, Statement};
+use kpf_protocol::thin_build::{LibScript, Payer};
+use kpf_protocol::tx::{KeySet, KeyUtxo, MIN_FEE_RATE};
+use secp256k1::{Keypair, Secp256k1, SecretKey};
+
+mod stack;
+
+const KAS: i64 = 100_000_000;
+const SC: i64 = 100_000_000;
+const CID: [u8; 32] = [0x63; 32];
+const OID: [u8; 32] = [0x62; 32];
+const LANDED: u64 = 6_000;
+const BUDGET: usize = 230;
+
+fn kp(seed: u8) -> Keypair {
+    Keypair::from_secret_key(&Secp256k1::new(), &SecretKey::from_slice(&[seed; 32]).expect("a secret key"))
+}
+fn xk(k: &Keypair) -> [u8; 32] {
+    k.x_only_public_key().0.serialize()
+}
+fn op(n: u32) -> TransactionOutpoint {
+    let mut b = [0u8; 32];
+    b[..4].copy_from_slice(&n.to_le_bytes());
+    b[31] = 0x4f;
+    TransactionOutpoint { transaction_id: TransactionId::from_bytes(b), index: 0 }
+}
+
+struct W {
+    a: Keypair,
+    b: Keypair,
+    c: Keypair,
+    f: Keypair,
+    keys: KeySet,
+    lib: [u8; 32],
+    scripts: Vec<LibScript>,
+    market: CMarket,
+    most: RefCell<BTreeMap<String, usize>>,
+    sizes: RefCell<BTreeMap<String, usize>>,
+    n: RefCell<u32>,
+}
+
+impl W {
+    fn script(&self, name: &str) -> LibScript {
+        self.scripts.iter().find(|s| s.s == name).cloned().unwrap_or_else(|| panic!("{name} is not in the library"))
+    }
+    fn k(&self) -> u32 {
+        let mut n = self.n.borrow_mut();
+        *n += 7;
+        *n
+    }
+    fn coin(&self, daa: u64) -> Vec<KeyUtxo> {
+        vec![KeyUtxo { outpoint: op(10_000 + self.k()), amount: 1_000 * KAS as u64, daa, key: xk(&self.f) }]
+    }
+    fn payer<'a>(&self, funds: &'a [KeyUtxo]) -> Payer<'a> {
+        Payer { funds, change_to: xk(&self.f), rate: MIN_FEE_RATE }
+    }
+    fn terms(&self) -> BilateralTerms {
+        let t = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        BilateralTerms { t, market: self.market.id(), committee: self.market.committee_id, scale: SC, price_max: self.market.p.price_max, dispute_period: 600, bond_bps: 1_000 }
+    }
+    fn series(&self) -> Series {
+        Series { terms: self.terms(), code: CALL, strike: 10 * KAS, day: next_day_of(&self.market.id(), 10_000, DAY_DAA) }
+    }
+    /// Signed and run: taken by every input, or the test fails. The deepest stack of each script input is kept.
+    fn ok(&self, what: &str, b: &OBuilt) -> OSigned {
+        let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
+        let v = kpf_protocol::verify::verify(&sg.tx, &sg.entries);
+        assert!(v.is_ok(), "{what}: refused at {:?}: {:?}", (0..sg.tx.inputs.len()).filter(|i| !v.input_ok(*i)).collect::<Vec<_>>(), v.errors());
+        for (i, l) in sg.input_labels.iter().enumerate() {
+            if l.starts_with("Kpf") && l != "KpfObject" {
+                let (_, d) = stack::deepest_at(&sg, i);
+                assert!(d <= BUDGET, "{l}: the stack held {d} items, beyond the budget of {BUDGET}");
+                let mut m = self.most.borrow_mut();
+                let e = m.entry(l.clone()).or_insert(0);
+                *e = (*e).max(d);
+            }
+        }
+        self.sizes.borrow_mut().insert(what.to_string(), sg.mass.size as usize);
+        sg
+    }
+    fn refused(&self, what: &str, b: &OBuilt) {
+        let sg = b.sign(&self.keys).unwrap_or_else(|e| panic!("{what}: the builder: {e}"));
+        assert!(!kpf_protocol::verify::verify(&sg.tx, &sg.entries).is_ok(), "{what}: ACCEPTED");
+    }
+}
+
+impl Drop for W {
+    fn drop(&mut self) {
+        println!("the deepest stack each script asked here, of 244: {:?}", self.most.borrow());
+        println!("the transactions' sizes: {:?}", self.sizes.borrow());
+    }
+}
+
+fn world() -> W {
+    let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
+    let mut keys = KeySet::new();
+    for k in [&a, &b, &c, &f] {
+        keys.add_keypair(*k);
+    }
+    let market = CMarket::testnet(Hash::from_bytes(CID).as_bytes(), [0xc0; 32]);
+    let funds = vec![KeyUtxo { outpoint: op(1), amount: 2_000 * KAS as u64, daa: LANDED, key: xk(&f) }];
+    let (g, lib) = eb::either_lib_genesis(1, 11 * KAS as u64, None, Payer { funds: &funds, change_to: xk(&f), rate: MIN_FEE_RATE }).expect("genesis");
+    let gs = g.sign(&keys).expect("genesis signed");
+    let scripts = eb::either_lib_scripts(&gs.tx, LANDED);
+    assert!(tb::lib_has_option(&scripts), "the library holds the seven of options");
+    W { a, b, c, f, keys, lib, scripts, market, most: RefCell::new(BTreeMap::new()), sizes: RefCell::new(BTreeMap::new()), n: RefCell::new(100) }
+}
+
+fn order(tpl: [u8; 32], owner: &Keypair, way: i64, units: i64, limit: i64, margin: i64, cap: i64, n: u8) -> BilateralOrder {
+    BilateralOrder { tpl, owner: xk(owner), direction: way, left: units, price: limit, margin, tip: 0, counter_margin: 0, margin_cap: cap, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [n; 8] }
+}
+
+/// P183-O as the match writes it: A holds 10 calls at K 10, x 0.5; A at 0.2 KAS and B at 15; the base 15.
+fn p183o(w: &W) -> OLive<OptionBilateral> {
+    let s = w.series();
+    let (n, x) = (10 * SC, KAS / 2);
+    let l = order(s.hash(), &w.a, 1, n, x, 520_000_000, 1_500, 1);
+    let r = order(s.hash(), &w.b, 2, n, x, 10 * KAS, 0, 2);
+    let m = option_match(&s, &l, l.value(), &r, r.value(), n, x, [LANDED as i64; 2]).expect("the match");
+    assert_eq!((m.position.x.a_margin, m.position.x.b_margin, m.position.base), (20_000_000, 15 * KAS, 15 * KAS));
+    OLive { s: m.position.clone(), value: m.position.pot() as u64, id: Some(Hash::from_bytes(OID)), op: op(w.k()), daa: LANDED }
+}
+
+fn nth<T>(sg: &OSigned, i: usize, s: T, daa: u64) -> OLive<T> {
+    let o = &sg.tx.outputs[i];
+    OLive { s, value: o.value, id: o.covenant.map(|c| c.covenant_id), op: TransactionOutpoint { transaction_id: sg.tx.id(), index: i as u32 }, daa }
+}
+
+/// The statement `st` stated (landed at its time and 10), then point `point` disputed by `who`: the disputed object.
+fn stated_and_disputed(w: &W, pos: &OLive<OptionBilateral>, st: &Statement, said: &[u8], who: &Keypair, point: i64, what: &str) -> OLive<Pointed> {
+    let f = w.coin(st.t0 as u64);
+    let b = ob::option_state(&w.lib, pos, &w.script("KpfBiStateOption"), st, said, w.payer(&f)).expect("the statement");
+    let sg = w.ok(&format!("{what}: stated"), &b);
+    let obj = nth(&sg, 0, *st, st.t0 as u64 + 10);
+    let f = w.coin(st.t0 as u64);
+    let (bd, q) = tb::bilateral_point(&w.lib, &obj, &w.script("KpfStmtDisputePoint"), xk(who), point, w.payer(&f)).expect("the dispute");
+    let sgd = w.ok(&format!("{what}: disputed"), &bd);
+    nth(&sgd, 0, q, st.t0 as u64 + 20)
+}
+
+/// Point 0 answered with `right` by the end `name`, beside the companion: taken, and the other verdict refused.
+fn end_answered(w: &W, q: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, name: &str, right: bool, what: &str) {
+    let f = w.coin(q.s.st.t0 as u64);
+    let (b, v) = ob::option_answer_end(&w.lib, q, on, tk, &w.script(name), &w.script("KpfBiRiskOption"), xk(&w.c), w.payer(&f), None, None).expect("the answer");
+    assert_eq!(v, right, "{what}: the model's verdict");
+    w.ok(&format!("{what}: point 0 {}", if right { "RIGHT" } else { "WRONG" }), &b);
+    let f = w.coin(q.s.st.t0 as u64);
+    let (b, _) = ob::option_answer_end(&w.lib, q, on, tk, &w.script(name), &w.script("KpfBiRiskOption"), xk(&w.c), w.payer(&f), Some(!right), None).expect("the answer");
+    w.refused(&format!("{what}: point 0 answered the other way"), &b);
+}
+
+/// A statement of `kind` on `side` with `tk` said, its outputs as its end computes them where its rules but the forged
+/// one held (a head of nothing asked, the companion's fineness kept): what a forger states.
+fn forged(pos: &OptionBilateral, kind: i64, tk: &PosWithdraw, t0: i64, held: i64, stater: [u8; 32], line: Option<(i64, i64)>) -> Statement {
+    let bound = pos.bound_by(kind, tk.side, t0, &stater);
+    let real = risk_head(&bound, kind, t0, &tk.said()).expect("a head");
+    let lax = RiskHead { lsq: if kind == KIND_LIQUIDATE { i64::MAX } else { 0 }, lsn: 0, loq: 0, lon: 0, ws: 0, csu: 0, csv: i64::MAX, cou: 0, found: 0, fine: 1 };
+    let outs = if kind == KIND_WITHDRAW || os::is_step(kind, tk) {
+        let csv = if os::is_step(kind, tk) { i64::MAX } else { 0 };
+        let lax = RiskHead { csu: real.csu.min(0), csv, cou: real.cou, ..lax };
+        withdraw_end(&bound, kind, t0, tk, &stater, held, &lax, line).expect("the forged outputs").0
+    } else {
+        let e = close_end(&bound, kind, tk, &stater, held, &lax).expect("the forged end");
+        close_outs(&bound, tk.side, e, &stater, None).expect("its entries")
+    };
+    let who = if kind == KIND_LIQUIDATE { 3 - tk.side } else { tk.side };
+    Statement { position: bound.hash(), dispute_period: pos.x.dispute_period, max_delay: pos.x.t.late_daa, kind, t0, arg: tk.arg(), outs, bond: pos.bond_of(who), stater_key: stater, held }
+}
+
+/// The trace of `side`'s statement at the price `p` of `t0` (one leg).
+fn tk_of(pos: &OptionBilateral, kind: i64, side: i64, amount: i64, p: i64, t0: i64, cut: (i64, i64), line: Option<(i64, i64)>) -> PosWithdraw {
+    let rows = pos.trace(&[p], t0, if kind == KIND_WITHDRAW || cut.1 != 0 { 0 } else { 1 }, cut, line);
+    if cut.1 != 0 {
+        PosWithdraw::of_cut(side, amount, rows, cut.0, pos.legs[0].scale, cut.1)
+    } else if kind == KIND_WITHDRAW {
+        PosWithdraw { side, amount, rows, skip: 0, leave: None }
+    } else {
+        PosWithdraw { side, amount, rows, skip: 1, leave: Some(os::leave_of(&pos.legs[0])) }
+    }
+}
+
+const T0: i64 = 8_000;
+
+/// B at 9 (2.6, 4; review R2, N1): R is a sompi, W 5.25, so B withdraws 9.75 and not 9.76. A, the holder, writes its line
+/// by a withdrawal of nothing; B may not write it.
+#[test]
+fn withdrawals_and_the_floor() {
+    let w = world();
+    let pos = p183o(&w);
+    let p9 = 9 * KAS;
+    assert_eq!(pos.s.take_max(2, &[p9], T0), 975_000_000, "B keeps W 5.25 of its 15");
+    let s = pos.s.take(2, 975_000_000, &[p9], T0, pos.value as i64, (0, 0), None).unwrap_or_else(|e| panic!("B's 9.75: {e}"));
+    let bound = pos.s.bound_by(KIND_WITHDRAW, 2, T0, &xk(&w.b));
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.a, 0, "B's 9.75 at 9");
+    end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerWithdrawOption", true, "B's 9.75 at 9");
+    assert!(pos.s.take(2, 975_000_001, &[p9], T0, pos.value as i64, (0, 0), None).is_err(), "a sompi more is refused by the tool");
+    let tk = tk_of(&pos.s, KIND_WITHDRAW, 2, 976_000_000, p9, T0, (0, 0), None);
+    let st = forged(&pos.s, KIND_WITHDRAW, &tk, T0, pos.value as i64, xk(&w.b), None);
+    let q = stated_and_disputed(&w, &pos, &st, &tk.said(), &w.a, 0, "B's 9.76 at 9, forged");
+    end_answered(&w, &q, &bound, &tk, "KpfBiAnswerWithdrawOption", false, "B's 9.76 at 9");
+
+    // A's withdrawal of nothing writing its line exercised (2.6, 3; S8): its row and its end RIGHT.
+    let s = pos.s.take(1, 0, &[p9], T0, pos.value as i64, (0, 0), Some(1)).expect("A's line");
+    assert_eq!(s.after.as_ref().map(|a| a.legs[0].line), Some(1));
+    let bound = pos.s.bound_by(KIND_WITHDRAW, 1, T0, &xk(&w.a));
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.b, 1, "A's line");
+    let f = w.coin(T0 as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(v);
+    w.ok("A's line: row 1 RIGHT", &b);
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.b, 0, "A's line, its end");
+    end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerWithdrawOption", true, "A's line");
+
+    // B writing A's line in its own withdrawal: the row is WRONG.
+    let tk = tk_of(&pos.s, KIND_WITHDRAW, 2, 100_000_000, p9, T0, (0, 0), Some((1, 1)));
+    let st = forged(&pos.s, KIND_WITHDRAW, &tk, T0, pos.value as i64, xk(&w.b), Some((1, 1)));
+    let bound = pos.s.bound_by(KIND_WITHDRAW, 2, T0, &xk(&w.b));
+    let q = stated_and_disputed(&w, &pos, &st, &tk.said(), &w.a, 1, "B writes A's line");
+    let f = w.coin(T0 as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(!v, "the line is the holder's to write");
+    w.ok("B writes A's line: row 1 WRONG", &b);
+}
+
+/// 3.3: at 11.1 B's least step cuts four units (three do not restore, five are not the least); the whole there is
+/// WRONG, a step restoring; at 11.45 none restores and the whole is RIGHT.
+#[test]
+fn steps_and_the_whole() {
+    let w = world();
+    let pos = p183o(&w);
+    let p = 1_110_000_000;
+    let s = pos.s.step(2, 1, &[p], T0, pos.value as i64).expect("B's step");
+    let u = s.tk.cut();
+    assert!(u > 3 * SC && u <= 4 * SC, "the least step cuts between three units and four (of base units: {u})");
+    let bound = pos.s.bound_by(KIND_LIQUIDATE, 2, T0, &xk(&w.a));
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.b, 0, "B's step of four at 11.1");
+    end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerWithdrawOption", true, "B's step of four at 11.1");
+    for (u, what) in [(u - 1, "a base unit less"), (u + 1, "a base unit more"), (3 * SC, "three units")] {
+        let mut tk = tk_of(&pos.s, KIND_LIQUIDATE, 2, 0, p, T0, (1, u), None);
+        let liq = 50;
+        let nw = tk.rows[0].wa.max(tk.rows[0].wb);
+        tk.amount = (kpf_protocol::options::quote(u, SC, p) as i64 * liq / 10_000).max(os::FEE_MIN).min(nw * liq / 10_000);
+        let st = forged(&pos.s, KIND_LIQUIDATE, &tk, T0, pos.value as i64, xk(&w.a), None);
+        let q = stated_and_disputed(&w, &pos, &st, &tk.said(), &w.b, 0, what);
+        end_answered(&w, &q, &bound, &tk, "KpfBiAnswerWithdrawOption", false, &format!("a step of {what} at 11.1"));
+    }
+    // The whole at 11.1, forged: WRONG (a step restores, the companion finds it).
+    let mut tk = tk_of(&pos.s, KIND_LIQUIDATE, 2, 0, p, T0, (0, 0), None);
+    tk.amount = tk.rows[0].wa.max(tk.rows[0].wb) * 50 / 10_000;
+    let hd = risk_head(&bound, KIND_LIQUIDATE, T0, &tk.said()).expect("a head");
+    assert_eq!(hd.found, 1, "a cut restores B at 11.1");
+    let st = forged(&pos.s, KIND_LIQUIDATE, &tk, T0, pos.value as i64, xk(&w.a), None);
+    let q = stated_and_disputed(&w, &pos, &st, &tk.said(), &w.b, 0, "the whole at 11.1");
+    end_answered(&w, &q, &bound, &tk, "KpfBiAnswerCloseOption", false, "the whole at 11.1");
+    // At 11.45 no cut restores: the whole is the tool's and RIGHT.
+    let p = 1_145_000_000;
+    assert!(pos.s.step(2, 1, &[p], T0, pos.value as i64).is_err(), "no step restores B at 11.45");
+    let s = pos.s.liquidate(2, &[p], T0, pos.value as i64).expect("the whole at 11.45");
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.b, 0, "the whole at 11.45");
+    end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerCloseOption", true, "the whole at 11.45");
+}
+
+/// 2.7 and 2.8: a close before D is an exercise before the day, WRONG at its row; at D the close is RIGHT at the day
+/// note's price, a price beyond the note's band WRONG; applied, A has 10.2 and B 5 at 11.
+#[test]
+fn the_day() {
+    let w = world();
+    let pos = p183o(&w);
+    let d = pos.s.legs[0].day;
+    let p11 = 11 * KAS;
+    assert!(pos.s.close(1, &[p11], T0, pos.value as i64).is_err(), "the tool refuses a close before the day");
+    let tk = tk_of(&pos.s, KIND_CLOSE, 1, 0, p11, T0, (0, 0), None);
+    let st = forged(&pos.s, KIND_CLOSE, &tk, T0, pos.value as i64, xk(&w.a), None);
+    let bound = pos.s.bound_by(KIND_CLOSE, 1, T0, &xk(&w.a));
+    let q = stated_and_disputed(&w, &pos, &st, &tk.said(), &w.b, 1, "A's close before D");
+    let f = w.coin(T0 as u64);
+    let (b, v) = ob::option_answer_row(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerRowOption"), xk(&w.c), w.payer(&f), None).expect("the row");
+    assert!(!v, "a close before the day is wrong at the option's row");
+    w.ok("A's close before D: row 1 WRONG", &b);
+
+    // At D: the close, its end and its price by the day note.
+    let s = pos.s.close(1, &[p11], d, pos.value as i64).expect("A's close at D");
+    assert_eq!(s.st.outs.list().iter().map(|o| o.value).collect::<Vec<_>>(), vec![1_020_000_000, 500_000_000], "A 10.2, B 5");
+    let bound = pos.s.bound_by(KIND_CLOSE, 1, d, &xk(&w.a));
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.b, 0, "A's close at D");
+    end_answered(&w, &q, &bound, &s.tk, "KpfBiAnswerCloseOption", true, "A's close at D");
+    let note = OLive { s: DayNote { committee: CID, market: w.market.id(), day: d, price: p11, spread: 10, lo: p11, hi: p11 }, value: KAS as u64, id: Some(Hash::from_bytes(CID)), op: op(w.k()), daa: d as u64 };
+    let q = stated_and_disputed(&w, &pos, &s.st, &s.tk.said(), &w.b, 2, "A's close at D, its price");
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_price(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerPriceOption"), OptionPriceSource::Day(&note), xk(&w.c), w.payer(&f), None).expect("the price");
+    assert!(v);
+    w.ok("A's close at D: its price RIGHT by the day note", &b);
+    let f = w.coin(d as u64);
+    let (b, _) = ob::option_answer_price(&w.lib, &q, &bound, &s.tk, &w.script("KpfBiAnswerPriceOption"), OptionPriceSource::Day(&note), xk(&w.c), w.payer(&f), Some(false)).expect("the price");
+    w.refused("A's close at D: its price answered WRONG", &b);
+    // A price of 12 stated at D, beyond the note's band: WRONG.
+    let tk = tk_of(&pos.s, KIND_CLOSE, 1, 0, 12 * KAS, d, (0, 0), None);
+    let st = forged(&pos.s, KIND_CLOSE, &tk, d, pos.value as i64, xk(&w.a), None);
+    let q = stated_and_disputed(&w, &pos, &st, &tk.said(), &w.b, 2, "A's close at D at 12");
+    let f = w.coin(d as u64);
+    let (b, v) = ob::option_answer_price(&w.lib, &q, &bound, &tk, &w.script("KpfBiAnswerPriceOption"), OptionPriceSource::Day(&note), xk(&w.c), w.payer(&f), None).expect("the price");
+    assert!(!v);
+    w.ok("A's close at D at 12: its price WRONG by the day note", &b);
+
+    // Undisputed, the close is applied: A 10.2 and B 5.
+    let f = w.coin(d as u64);
+    let b = ob::option_state(&w.lib, &pos, &w.script("KpfBiStateOption"), &s.st, &s.tk.said(), w.payer(&f)).expect("the statement");
+    let sg = w.ok("A's close at D: stated", &b);
+    let obj = nth(&sg, 0, s.st, d as u64 + 10);
+    let obj = OLive { daa: d as u64 + 10, ..obj };
+    let f = w.coin(d as u64 + 1_000);
+    let b = tb::bilateral_apply(&w.lib, &OLive { daa: d as u64 + 10, ..obj }, &w.script("KpfStmtApply"), w.payer(&f)).expect("the apply");
+    let sg = w.ok("A's close at D: applied", &b);
+    let paid: Vec<u64> = sg.tx.outputs.iter().filter(|o| o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.a)) || o.script_public_key == kpf_protocol::tx::p2pk_spk(&xk(&w.b))).map(|o| o.value).collect();
+    assert!(paid.contains(&1_020_000_000) && paid.contains(&500_000_000), "A 10.2 and B 5: {paid:?}");
+}
+
+/// S1: either side's statement stakes 3 KAS on P183-O (twice the base of 15 at 10 %). The built `KpfBiState` opens no
+/// option position: its fixed part, marked, hashes from no form it is shown.
+#[test]
+fn the_bond_and_the_built() {
+    let w = world();
+    let pos = p183o(&w);
+    assert_eq!((pos.s.bond_of(1), pos.s.bond_of(2)), (300_000_000, 300_000_000));
+    let s = pos.s.take(2, KAS, &[9 * KAS], T0, pos.value as i64, (0, 0), None).expect("B's 1 KAS");
+    assert_eq!(s.st.bond, 300_000_000);
+    // The built statement, shown the option position's moving part and form: refused.
+    let shell = kpf_protocol::bilateral::Bilateral { legs: vec![os::as_xleg(&pos.s.legs[0])], ..pos.s.x.clone() };
+    let live = OLive { s: shell, value: pos.value, id: pos.id, op: pos.op, daa: pos.daa };
+    let f = w.coin(T0 as u64);
+    let b = tb::bilateral_state(&w.lib, &live, &w.script("KpfBiState"), &s.st, &s.tk.said(), w.payer(&f)).expect("the built statement");
+    w.refused("the built KpfBiState on an option position", &b);
+}
+
+/// The companion's numbers are the model's (`options::Position`, 2.6) on random positions of one option leg, at the
+/// line's and the liquidation's rates, a sompi a leg against each side; W and the lines with them.
+#[test]
+fn the_companion_is_the_model() {
+    let w = world();
+    let pos = p183o(&w);
+    let mut seed = 7u64;
+    let mut next = |m: i64| {
+        seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        ((seed >> 33) as i64) % m
+    };
+    let mut checked = 0;
+    for _ in 0..400 {
+        let mut x = pos.s.clone();
+        let code = [3, 4, 5, 6][next(4) as usize];
+        let k = KAS * (5 + next(10));
+        let l = &mut x.legs[0];
+        l.dir = code + 8 * k;
+        l.entry = k;
+        l.size = SC * (1 + next(20));
+        l.line = next(2);
+        x.x.a_margin = next(30) * KAS;
+        x.x.b_margin = next(30) * KAS + 20_000_000;
+        let p = KAS * (3 + next(20)) + next(KAS);
+        let t0 = T0 + 100 * next(10);
+        let m = x.position();
+        for side in [1, 2] {
+            let rows = x.trace(&[p], t0, 0, (0, 0), None);
+            let tk = PosWithdraw { side, amount: 0, rows, skip: 0, leave: None };
+            let hd = risk_head(&x, KIND_WITHDRAW, t0, &tk.said()).expect("a head");
+            assert_eq!(hd.lsn, m.line(side, &[p], t0, m.t.line_rate()).expect("R"), "line of {side} at the line's rate");
+            assert_eq!(hd.lsq, m.line(side, &[p], t0, m.t.liq_rate()).expect("R"), "line of {side} at the liquidation's rate");
+            assert_eq!(hd.lon, m.line(3 - side, &[p], t0, m.t.line_rate()).expect("R"));
+            assert_eq!(hd.ws, m.written(side, t0));
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 800);
+}
+
+/// Each script's bytes against the page's estimates (3.1), and the library's copy.
+#[test]
+fn sizes_and_the_library() {
+    let names = tb::bilateral_lib_names();
+    assert_eq!(names.len(), 74, "the library of the live forms holds 74 scripts");
+    assert_eq!(&names[67..], &kpf_protocol::option_artifacts::OPTION, "the seven last");
+    let least = tb::bilateral_lib_copy_least(1);
+    println!("a copy of the library holds {} KAS a script", least as f64 / 1e8);
+    for n in kpf_protocol::option_artifacts::OPTION {
+        println!("{n}: {} bytes", kpf_protocol::option_artifacts::script(n).map(|c| c.len()).unwrap_or(0));
+    }
+    let w = world();
+    let _ = w;
+}

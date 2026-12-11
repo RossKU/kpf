@@ -61,10 +61,17 @@ pub const LEFT_SHARED: [&str; 8] = ["KpfPriceWriteExpiry", "KpfStmtState", "KpfS
 /// (`token_artifacts::TOKEN`, docs/DESIGN-TOKEN-LIVE.md, "As built, T1") and the three of the 249 form
 /// (`token_artifacts::TOKEN_BEHIND`, "As built, T2"), and the two of a withdrawal of a token position of both margins
 /// (`token_artifacts::TOKEN_WITHDRAW`, "As built, T3") and the hand-over of a token position of the 249 form
-/// (`token_artifacts::TOKEN_HAND`): 67 (66 before the hand-over, 64 before T3, 61 before T2). Nothing of the 171-byte family
-/// (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
+/// (`token_artifacts::TOKEN_HAND`), then the seven of options on the form of both margins (`option_artifacts::OPTION`,
+/// docs/DESIGN-OPTIONS.md, "As built, O1"): 74 (67 before O1, 66 before the hand-over, 64 before T3, 61 before T2).
+/// Nothing of the 171-byte family (docs/DESIGN-RESERVE-SOUND.md, "As built, the live library without the 171 family").
 pub fn bilateral_lib_names() -> Vec<&'static str> {
-    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).copied().collect()
+    pinned::SHARED.iter().filter(|n| !LEFT_SHARED.contains(n)).chain(BILATERAL.iter()).chain(crate::either_artifacts::EITHER.iter()).chain(crate::token_artifacts::TOKEN.iter()).chain(crate::token_artifacts::TOKEN_BEHIND.iter()).chain(crate::token_artifacts::TOKEN_WITHDRAW.iter()).chain(crate::token_artifacts::TOKEN_HAND.iter()).chain(crate::option_artifacts::OPTION.iter()).copied().collect()
+}
+
+/// Whether a library (by the scripts its genesis wrote) has the seven of options (docs/DESIGN-OPTIONS.md, "As built,
+/// O1"): one written before them (of 67 or fewer) holds no option position.
+pub fn lib_has_option(scripts: &[LibScript]) -> bool {
+    crate::option_artifacts::OPTION.iter().all(|n| scripts.iter().any(|s| s.s == *n))
 }
 
 /// The scripts a library of the live forms written before 8 December 2026 holds, in the order its genesis wrote them:
@@ -354,19 +361,26 @@ pub fn bilateral_lib_check(tx: &Transaction) -> Result<[u8; 32]> {
     if !none_of_token_hand && (none_of_token || none_of_token_behind || none_of_token_withdraw) {
         return invalid("the library has the hand-over of a token position and not the ten of T1, T2 and T3.1: such a library holds the ten and the hand-over");
     }
+    // (A library written before the seven of options (of 67 or fewer) has none of them: docs/DESIGN-OPTIONS.md, "As built,
+    // O1". Of the seven, all or none, and only beside the eleven of token collateral.)
+    let option = |n: &&str| crate::option_artifacts::OPTION.contains(n);
+    let none_of_option = !seen.iter().any(option);
+    if !none_of_option && (none_of_token || none_of_token_behind || none_of_token_withdraw || none_of_token_hand) {
+        return invalid("the library has the scripts of options and not the eleven of token collateral: such a library holds the eleven and the seven");
+    }
     // (A library written before 8 December 2026 holds the 171-byte family's fifty-seven and the eight shared scripts no
     // live object reaches; a new one holds none of them. Of the 65, all or none: docs/DESIGN-RESERVE-SOUND.md, "As built,
     // the live library without the 171 family".)
     let left = lib_left_names();
     if left.iter().any(|n| seen.contains(n)) {
-        if !none_of_token || !none_of_token_behind || !none_of_token_withdraw || !none_of_token_hand {
-            return invalid("the library has the scripts of a library of the live forms written before 8 December 2026 and those of token collateral: such a library holds none of the ten");
+        if !none_of_token || !none_of_token_behind || !none_of_token_withdraw || !none_of_token_hand || !none_of_option {
+            return invalid("the library has the scripts of a library of the live forms written before 8 December 2026 and those of token collateral or of options: such a library holds none of them");
         }
         if let Some(m) = left.iter().find(|n| !seen.contains(*n)) {
             return invalid(format!("the library has some of the scripts a library of the live forms written before 8 December 2026 holds and no copy of {m}: such a library holds all 65 of them, and a new one none"));
         }
     }
-    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n)) && !(none_of_token_hand && token_hand(n))) {
+    if let Some(missing) = bilateral_lib_names().into_iter().find(|n| !seen.contains(n) && !(none_of_fee && fee(n)) && !(no_merge && *n == MERGE_TWIN) && !(no_net && *n == NET_TWIN) && !(none_of_either && either(n)) && !(none_of_either_fee && either_fee(n)) && !(none_of_either_hand && either_hand(n)) && !(none_of_either_call && either_call(n)) && !(none_of_either_mark && either_mark(n)) && !(none_of_either_settle && either_settle(n)) && !(none_of_either_legs && either_legs(n)) && !(none_of_token && token(n)) && !(none_of_token_behind && token_behind(n)) && !(none_of_token_withdraw && token_withdraw(n)) && !(none_of_token_hand && token_hand(n)) && !(none_of_option && option(n))) {
         return invalid(format!("the library has no copy of {missing}: an object in it could not use that operation"));
     }
     if !none_of_either && takes < 2 {

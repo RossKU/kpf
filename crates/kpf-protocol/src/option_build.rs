@@ -5,7 +5,12 @@
 use kaspa_consensus_core::tx::ScriptPublicKey;
 
 use crate::bilateral::{BilateralOrder, BilateralRest};
-use crate::bilateral_build::{copy_in, keep_out, slot_in};
+use crate::bilateral_build::{copy_in, head, keep_out, keep_with, point_args, point_ends, slot_in};
+use crate::committee::blake2b;
+use crate::error::{invalid, Error};
+use crate::options::OptionBilateral;
+use crate::thin::{Pointed, PosWithdraw, Statement};
+use kaspa_consensus_core::Hash;
 use crate::error::Result;
 use crate::oracle_build::{OBuilt, ODraft, OLive};
 use crate::options::{option_match, OptionMatched, Series};
@@ -71,4 +76,246 @@ pub fn option_match_as(lib: &[u8; 32], series: &[u8], long: &OLive<BilateralOrde
         d.fund(p.funds, &p.change_to);
     }
     d.finish()
+}
+
+// ---------------------------------------------------------------- statements on an option position (O1)
+
+/// The payload of a statement on an option position: its legs (`post::Legs`), where the members read the market of a
+/// disputed price.
+pub fn option_legs_payload(a: &OptionBilateral) -> Vec<u8> {
+    crate::post::Legs { fixed: a.fixed_hash(), legs: a.legs.iter().map(|l| l.bytes()).collect() }.payload()
+}
+
+/// `KpfBiStateOption.state`: the statement `st` on the option position (input 0), as it is given; its stater signs.
+/// Output 0 the statement, holding the position's coins and the bond; output 1 the copy. Locked to `t0`; its payload the
+/// legs. Nothing is checked here: what the script refuses is refused when it is run.
+pub fn option_state(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, st: &Statement, said: &[u8], p: Payer) -> Result<OBuilt> {
+    if blake2b(said) != st.arg {
+        return invalid("what is shown as stated is not what the statement's argument is the hash of");
+    }
+    let a = &position.s;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "option position", 0)?;
+    let mut args = head(0);
+    args.extend([bv(a.moving()), iv(st.kind), iv(st.t0), bv(said.to_vec()), bv(st.outs.bytes()), bv(st.stater_key.to_vec()), iv(a.base), bv(a.form()), bv(vec![]), Arg::Sig(st.stater_key)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiStateOption", "state", args)?;
+    d.lock(st.t0 as u64);
+    d.payload = option_legs_payload(a);
+    d.out(position.value + st.bond as u64, hash_spk(lib, &st.hash()), Some((0, id)), "option statement", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// A statement the tool made (`OptionBilateral::take`, `end`, `step`), stated.
+pub fn option_stated(lib: &[u8; 32], position: &OLive<OptionBilateral>, script: &LibScript, s: &crate::option_stmt::Stated, p: Payer) -> Result<OBuilt> {
+    option_state(lib, position, script, &s.st, &s.tk.said(), p)
+}
+
+fn point_of_option(obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw) -> Result<()> {
+    let c = &obj.s.st;
+    if c.arg != tk.arg() || !(2..=4).contains(&c.kind) {
+        return invalid("the statement is not the one given, or not of kind 2 to 4");
+    }
+    if on.hash() != c.position {
+        return invalid("the position is not the one the statement binds (its stater's time written)");
+    }
+    Ok(())
+}
+
+fn position_args(on: &OptionBilateral, kind: i64) -> Vec<Arg> {
+    vec![iv(on.base), bv(on.terms()), bv(on.legs_root().to_vec()), bv(on.moving()), iv(kind)]
+}
+
+/// The answer of a row (an odd point `at`) of a disputed statement on `on` (as it binds it): an option row by
+/// `KpfBiAnswerRowOption` (`script` a copy of it), a futures row by `KpfStmtAnswerRow` (`script` a copy of that). The
+/// verdict is the model's (`option_stmt::row_right`), or `force`'s. A point beyond the trace is right.
+#[allow(clippy::too_many_arguments)]
+pub fn option_answer_row(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    point_of_option(obj, on, tk)?;
+    let q = &obj.s;
+    let c = &q.st;
+    let at = q.point;
+    if at < 1 || at % 2 != 1 {
+        return invalid("a row is an odd point, 2i - 1");
+    }
+    let i = ((at + 1) / 2) as usize;
+    let Some(l) = on.legs.get(i - 1) else { return invalid("the point is beyond the legs: the built row answer takes it, right") };
+    let prev = on.chain_before(i - 1);
+    if !l.is_option() {
+        let x = crate::option_stmt::as_xleg(l);
+        return crate::thin_build::answer_row_at(lib, obj, tk, at, &prev, &x, script, rkey, p, force);
+    }
+    let right = force.unwrap_or_else(|| crate::option_stmt::row_right(on, c.kind, c.t0, tk, &c.stater_key, i - 1));
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed option statement", 0)?;
+    let mut args = head(0);
+    args.extend(position_args(on, c.kind));
+    args.extend(point_args(q, tk.said(), at, rkey, right));
+    args.extend([bv(prev.to_vec()), bv(l.bytes())]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerRowOption", "answer", args)?;
+    point_ends(&mut d, lib, obj, script, id, lid, right, rkey, None, p)?;
+    Ok((d.finish()?, right))
+}
+
+/// Where a disputed price of an option position is read: a citation of the statement's time (a futures leg's, an
+/// unended option's), or the committee's day note of an option's day (an ended option's).
+pub enum OptionPriceSource<'a> {
+    Cite(&'a LibScript, &'a crate::thin_build::Cited),
+    Day(&'a OLive<crate::committee::DayNote>),
+}
+
+/// `KpfBiAnswerPriceOption.answer`: the point 2i of a disputed statement on `on` (as it binds it), answered by a citation
+/// (input 2, a copy of `KpfPriceCite` citing the note of the leg's market at `t0`) or by the day note of the leg's day
+/// (input 2, spent by `read` and written again at output 2). The verdict is the band's (`option_stmt::price_verdict`):
+/// refused where it proves neither, unless `force` asks one.
+#[allow(clippy::too_many_arguments)]
+pub fn option_answer_price(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, source: OptionPriceSource, rkey: [u8; 32], p: Payer, force: Option<bool>) -> Result<(OBuilt, bool)> {
+    point_of_option(obj, on, tk)?;
+    let q = &obj.s;
+    let c = &q.st;
+    let at = q.point;
+    if at < 2 || at % 2 != 0 {
+        return invalid("a price is the point 2i");
+    }
+    let i = (at / 2) as usize;
+    let Some(l) = on.legs.get(i - 1) else { return invalid("the point is beyond the legs or the trace") };
+    if i > tk.rows.len() {
+        return invalid("the point is beyond the trace");
+    }
+    let by_day = crate::option_stmt::priced_by_day(on, i - 1, c.t0);
+    let (lo, hi, spread, band) = match &source {
+        OptionPriceSource::Cite(_, n) => {
+            if by_day {
+                return invalid("an option's price at or after its day is read from its day note, not a citation");
+            }
+            let n = &n.note;
+            if n.committee != l.committee || n.market != l.market || n.t0 != c.t0 || n.spread_bps * 4 > on.x.t.g_bps {
+                return invalid("the citation is not of the leg's committee and market and the statement's time, or its spread leaves the tolerance no margin");
+            }
+            (n.lo, n.hi, n.spread_bps, crate::option_stmt::DayBand { price: n.price, spread: n.spread_bps, lo: n.lo, hi: n.hi })
+        }
+        OptionPriceSource::Day(note) => {
+            if !by_day {
+                return invalid("a day note answers the price of an option at or after its day alone");
+            }
+            let n = &note.s;
+            if n.committee != l.committee || n.market != l.market || n.day != l.day || n.spread * 4 > on.x.t.g_bps || note.id.map(|h| h.as_bytes()) != Some(l.committee) {
+                return invalid("the day note is not of the leg's committee (under its id), market and day, or its spread leaves the tolerance no margin");
+            }
+            (n.lo, n.hi, n.spread, crate::option_stmt::DayBand { price: n.price, spread: n.spread, lo: n.lo, hi: n.hi })
+        }
+    };
+    let right = match force {
+        Some(v) => v,
+        None => crate::option_stmt::price_verdict(on, tk, &c.stater_key, i - 1, lo, hi, spread).ok_or_else(|| Error::Invalid(crate::thin::NEITHER.into()))?,
+    };
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed option statement", 0)?;
+    let mut args = head(0);
+    args[0] = bv([0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect());
+    args.extend(position_args(on, c.kind));
+    args.extend(point_args(q, tk.said(), at, rkey, right));
+    args.extend([bv(on.chain_before(i - 1).to_vec()), bv(l.bytes()), iv(band.price), iv(band.spread), iv(band.lo), iv(band.hi)]);
+    let (_, lid) = copy_in(&mut d, lib, script, "KpfBiAnswerPriceOption", "answer", args)?;
+    match source {
+        OptionPriceSource::Cite(cs, cited) => {
+            let (cat, _) = crate::thin_build::cite_in(&mut d, lib, cs, cited)?;
+            point_ends(&mut d, lib, obj, script, id, lid, right, rkey, Some((cs, cat)), p)?;
+        }
+        OptionPriceSource::Day(note) => {
+            let at = crate::committee_build::day_note_read(&mut d, note, "the day note");
+            let rid = note.id.ok_or_else(|| Error::Invalid("the day note carries no covenant id".into()))?;
+            point_ends_with(&mut d, lib, obj, script, id, lid, right, rkey, |d| {
+                let o = d.obj(crate::oracle_build::OObj::C(crate::committee_build::CObj::DayNote(note.s)), note.value, Some((at as u16, rid)), "the day note, again");
+                if o != at {
+                    return invalid("the day note is not written again at its input's index");
+                }
+                Ok(())
+            }, p)?;
+        }
+    }
+    Ok((d.finish()?, right))
+}
+
+/// `point_ends` with `extra` writing the outputs after the copy's (at the index of the input it reads).
+#[allow(clippy::too_many_arguments)]
+fn point_ends_with(d: &mut ODraft, lib: &[u8; 32], obj: &OLive<Pointed>, script: &LibScript, id: Hash, lid: Hash, right: bool, rkey: [u8; 32], extra: impl FnOnce(&mut ODraft) -> Result<()>, p: Payer) -> Result<()> {
+    let q = &obj.s;
+    let c = &q.st;
+    let (half, quarter) = (c.bond / 2, c.bond / 4);
+    let split = right && quarter >= crate::thin_build::ANSWER_PAY_MIN;
+    if right {
+        d.out(obj.value - c.bond as u64, hash_spk(lib, &c.again().hash()), Some((0, id)), "option statement", None);
+    } else {
+        d.out(obj.value - 2 * c.bond as u64, hash_spk(lib, &c.position), Some((0, id)), "option position", None);
+    }
+    keep_with(d, script, lid, if split { c.bond - 2 * quarter } else { c.bond - half })?;
+    extra(d)?;
+    d.fund(p.funds, &p.change_to);
+    if right {
+        if split {
+            d.last(quarter, &rkey, "a quarter of the bond lost, to who answered", &p.change_to);
+            d.payout(quarter, &c.stater_key, "a quarter of the bond lost, to the stater");
+        } else {
+            d.last(half, &c.stater_key, "half of the bond lost, to the stater", &p.change_to);
+        }
+    } else {
+        d.last(c.bond, &q.disputer, "the disputer's bond", &p.change_to);
+        d.payout(half, &rkey, "half of the bond lost, to who answered");
+    }
+    Ok(())
+}
+
+/// The companion's arguments of a statement of `kind` at `t0` saying `said` on `on` (as it binds it): its head (the
+/// hash and the ten numbers), then the position and the statement.
+pub fn risk_args(on: &OptionBilateral, kind: i64, t0: i64, said: &[u8], hd: &crate::option_stmt::RiskHead) -> Vec<Arg> {
+    let mut v = vec![bv(crate::option_stmt::head_hash(&on.hash(), kind, t0, said).to_vec())];
+    v.extend(hd.nums().iter().map(|x| bv(sm8(*x).to_vec())));
+    v.extend([iv(on.base), bv(on.terms()), bv(on.legs_bytes()), bv(on.moving()), iv(kind), iv(t0), bv(said.to_vec())]);
+    v
+}
+
+/// The answer of point 0 of a disputed statement on `on` (as it binds it), beside a copy of `KpfBiRiskOption` (`risk`,
+/// input 2, its head the model's `risk_head`, or `hd` as given): a withdrawal or a step by `KpfBiAnswerWithdrawOption`,
+/// a whole liquidation or a close by `KpfBiAnswerCloseOption` (`script` a copy of the one it is). The verdict is the
+/// model's (`option_stmt::end_right`), or `force`'s.
+#[allow(clippy::too_many_arguments)]
+pub fn option_answer_end(lib: &[u8; 32], obj: &OLive<Pointed>, on: &OptionBilateral, tk: &PosWithdraw, script: &LibScript, risk: &LibScript, rkey: [u8; 32], p: Payer, force: Option<bool>, hd: Option<crate::option_stmt::RiskHead>) -> Result<(OBuilt, bool)> {
+    point_of_option(obj, on, tk)?;
+    let q = &obj.s;
+    let c = &q.st;
+    let said = tk.said();
+    let line = crate::option_stmt::line_written(on, c.kind, tk, &c.stater_key, c.t0);
+    let right = force.unwrap_or_else(|| crate::option_stmt::end_right(on, c.kind, c.t0, tk, &c.stater_key, &c.outs, c.held, line));
+    if force.is_none() && q.point != 0 && right {
+        return invalid("a point other than the one disputed is answered only where it is wrong");
+    }
+    let hd = match hd {
+        Some(h) => h,
+        None => crate::option_stmt::risk_head(on, c.kind, c.t0, &said).ok_or_else(|| Error::Invalid("the companion takes a position of one leg (O1)".into()))?,
+    };
+    let close = !(c.kind == crate::option_stmt::KIND_WITHDRAW || crate::option_stmt::is_step(c.kind, tk));
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, obj, &q.hash(), 1, 0, "disputed option statement", 0)?;
+    let mut args = head(0);
+    args[0] = bv([0i64, 2, 2].iter().flat_map(|w| sm8(*w)).collect());
+    args.extend(position_args(on, c.kind));
+    args.extend(point_args(q, said.clone(), 0, rkey, right));
+    if close {
+        args.push(bv(c.outs.bytes()));
+    }
+    let (_, lid) = copy_in(&mut d, lib, script, if close { "KpfBiAnswerCloseOption" } else { "KpfBiAnswerWithdrawOption" }, "answer", args)?;
+    let (rat, _) = copy_in(&mut d, lib, risk, "KpfBiRiskOption", "risk", risk_args(on, c.kind, c.t0, &said, &hd))?;
+    point_ends_with(&mut d, lib, obj, script, id, lid, right, rkey, |d| keep_out(d, risk, rat, lid), p)?;
+    Ok((d.finish()?, right))
+}
+
+/// `KpfStmtVoid` of a statement on an option position out of its time, `on` the position as the statement binds it,
+/// which is shown (`thin_build::stated_void_shown`).
+pub fn option_void(lib: &[u8; 32], obj: &OLive<Statement>, on: &OptionBilateral, script: &LibScript, ender: [u8; 32], p: Payer) -> Result<OBuilt> {
+    if on.hash() != obj.s.position {
+        return invalid("the position shown is not the one the statement binds (its stater's time written)");
+    }
+    crate::thin_build::stated_void_shown(lib, obj, &on.shown(), script, ender, p)
 }
