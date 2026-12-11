@@ -300,8 +300,11 @@ hash, or a key) and the value. An end pays, in this order, A's due, B's due and 
 withdrawal whose `said` has units u at 108..116, not nothing, of a position of one to six legs. The cut is written in
 row k's second chain: the row's answer (`KpfStmtAnswerRow`, `KpfBiAnswerRowHoldingFee`) holds `0 < u < size` and the
 scale at 91..99 to leg k's, and chains leg k as `leg[0..85] + (size - u) + leg[93..103] + price` (a fee leg's tail
-after); every other row chains as a statement's. No statement shows a leg: `KpfBiState` is shown the terms and the
-root (`form`, 122 bytes), and the position after takes its root from the last row's second chain. The part is held to
+after); every other row chains as a statement's. The state scripts hold the scale said to 1 to `SCALE_MAX` and the
+cut to above nothing wherever a piece is read (review IR24-1: so that the end's piece at `u - 1` and row k's
+`size - u` stay within 64 bits; a scale not the leg's, or a cut past its size, stays row k's to answer). No statement
+shows a leg: `KpfBiState` is shown the terms and the root (`form`, 122 bytes), and the position after takes its root
+from the last row's second chain. The part is held to
 the notional: N the last row's notional (the legs' worth at their prices) and w the piece's (u at row k's price, rounded
 down), `w x 10,000 >= N g` (g the tolerance) and w at least 0.2 KAS (review IR19-3). A's ask (121) and B's (130) are
 each scaled to `(N - w) / N` rounded up (exact below 2^31; above, both first divided by `N / 2^31 + 1`, N down and

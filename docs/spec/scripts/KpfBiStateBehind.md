@@ -67,6 +67,14 @@ bytes; its deepest stack 118 to 120 of 244 (`auditIR19_part_behind.rs`).
 names no leg and cuts it is written as a part of that side (flag 3), its fee any amount out of the side's margin (paid
 with the bond at the apply), no piece least, the stater's time in the position after t0 + 701.
 
+**The scale said and the cut (review IR24-1).** Both scripts, where a piece is read (a part, a step, and of several
+legs a leg out), hold the scale said at 91..99 to 1 to `SCALE_MAX`, 10^9 (`require(SCALE_MAX / sc > 0)`), and the cut
+to above nothing (`require(u > 0)`; a leg out's units are their size already), as `KpfBiState` does
+(`docs/spec/scripts/KpfBiState.md`, "The scale said and the cut"): the piece at `u - 1` that
+`KpfBiAnswerWithdrawBehind` computes beside the one at `u` then stays within 64 bits, and so does row k's `size - u`.
+Before, a step of a scale and a cut of 10^18 was taken, and its end answered by neither verdict. `KpfBiStateBehind`
+4,531 to 4,546 bytes, `KpfBiStateLegsBehind` 4,773 to 4,789; the deepest stacks unchanged, 123 and 129.
+
 ## What the script is, and its entries
 
 The scripts' headers say this in short and point here.
@@ -148,5 +156,6 @@ position where it won, nothing otherwise.
 **Reads and writes.** It reads a position of 249 bytes of several legs. `form` is its terms and the root of its legs,
 122 bytes (layouts: `docs/spec/forms.md`). It writes the hash of the change, as `changeHash` builds it. Design:
 `docs/DESIGN-RESERVE-EITHER-SIDE.md`, 3.5, 3.6, 9 and "Several legs"; of a mark, `docs/DESIGN-LAYOUT-W3.md`, 3.3 and "As
-built, build LEGS"; of a leg out, `docs/DESIGN-LEG-OUT.md`, 2 to 4. Sizes: 4,773 bytes (4,577 before the leg out, 4,767
-before review IR23-4), the deepest stack by the compiler's count 129 (126 before the leg out) of 244.
+built, build LEGS"; of a leg out, `docs/DESIGN-LEG-OUT.md`, 2 to 4. Sizes: 4,789 bytes (4,577 before the leg out, 4,767
+before review IR23-4, 4,773 before review IR24-1), the deepest stack by the compiler's count 129 (126 before the leg
+out) of 244.

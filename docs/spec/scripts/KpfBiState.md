@@ -118,10 +118,13 @@ delay, a dispute period and one, made odd.
 
 ## A leg out (docs/DESIGN-LEG-OUT.md)
 
-A withdrawal whose `said` names leg k at 16..24 (`lo`, read as nothing of another kind) takes it out whole: `lo` is one
-of the count's legs (`require(lo <= count % 1000)`, review IR23-1: a leg beyond them named no row, and `k` and the drop
-of the count were the stater's to pick), and the count's legs are two or more (`require(count % 1000 > (lo + 5) / 6)`,
-`(lo + 5) / 6` 0 or 1 as a position has six legs at the most); the units at 108..116 are B's in the leg (below nothing
+A withdrawal whose `said` names leg k at 16..24 (`lo`, read as nothing of another kind, and not below nothing) takes it
+out whole: one check, `require(count % 1000 >= lo + 3 / (lo + 2))`, holds the count's legs to `lo` at the least, and to
+two at the least where `lo` is 1 (`3 / (lo + 2)` is 1 where `lo` is 0 or 1 and nothing above), so that `lo` is one of
+the count's legs (review IR23-1: a leg beyond them named no row, and `k` and the drop of the count were the stater's to
+pick) of a position of two legs or more (review IR24-3: this page named two checks, which the script never had; the two
+measured 4,073 bytes and 141 deep, and say the same of every count a position holds, six legs at the most, where
+`(lo + 5) / 6` is 0 or 1); the units at 108..116 are B's in the leg (below nothing
 where A is long) and `u` their size, not nothing; `k` is `100..108 x (1 - o) + lo`, `o` 1 where `lo` names a leg. Its
 outputs are a part's of the whole leg (the piece w its notional at row k's price, both asks and the other side's margin
 scaled to `(N - w) / N` rounded up, `f` to the other side), with no piece least, and the count of the position after one
@@ -132,6 +135,19 @@ where `kp` is nothing, of a close of one leg or of a leg out.
 
 **Sizes.** 4,052 bytes compiled (3,858 before the leg out; 4,049 before review IR23-1's bound). The deepest stack by
 the compiler's count: 138 (131 before the leg out) of 244.
+
+## The scale said and the cut (review IR24-1)
+
+Where a piece is read (a part, a leg out or a step), the scale said at 91..99 is held to 1 to `SCALE_MAX`, 10^9, the
+most a leg's scale is (`KpfOrderMatch`): `require(SCALE_MAX / sc > 0)`, the least exact check (nothing at a scale
+of nothing or below, or above the most); and the cut `u` to above nothing, `require(u > 0)` (a leg out's units are
+their size already). So the piece at `u - 1` that the end computes beside the one at `u` stays within 64 bits:
+each of its products is no larger than the same product at `u`, than `x`, or than 10^18 (`(u - 1) % sc` times
+`x % sc`), and each of its sums no larger than the piece at `u`, which this script computes; and row k's `size - u`
+is within 64 bits too. Before, a scale of 10^18 and a cut of 10^18 were taken: the end then failed
+for both verdicts (`KpfBiAnswerWithdraw`'s piece at `u - 1`), and the counterparty's loop panicked judging it. A scale
+said that is not the leg's, or a cut past its size, stays row k's to answer WRONG. 16 bytes; the deepest stack is
+unchanged: **4,068 bytes**, 138 deep.
 
 ## What the script is, and its entries
 

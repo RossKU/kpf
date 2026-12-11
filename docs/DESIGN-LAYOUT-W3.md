@@ -2059,6 +2059,14 @@ Found in the build, each closed in the paper first and then in the scripts:
   coarse leg): the same stuck position. The refusal tests n - 1 units of the shown leg.
 - **A step's entry below a payment** (a small book's fee and W's small margin on the cut) could not be written. The fee
   goes into W's margin there.
+- **A scale or a cut said past 64 bits** (review IR24-1, 11 December 2026, found after the build): the state scripts
+  read the scale said and the cut of a step, held to the leg only by row k's answer, and the end computes the piece at
+  `u - 1` beside the one at `u`. A scale of 10^18 and a cut of 10^18 were taken; the piece at `u - 1` passed 64 bits, so
+  that the end was answered by neither verdict and its dispute lapsed, and the model's judge panicked on it. Now
+  `KpfBiState`, `KpfBiStateBehind` and `KpfBiStateLegsBehind` hold the scale said to 1 to `SCALE_MAX` and the cut to
+  above nothing wherever a piece is read (`KpfBiState` 4,068 bytes, `KpfBiStateBehind` 4,546, `KpfBiStateLegsBehind`
+  4,789; the deepest stacks as before); a statement whose forged row passes 64 bits in an end is answered WRONG at that
+  row, which the model names and the loop answers (`docs/DESIGN-LEG-OUT.md`, "The corrections of review IR24").
 
 Open, low:
 

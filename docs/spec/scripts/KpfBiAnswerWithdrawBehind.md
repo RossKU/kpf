@@ -28,6 +28,13 @@ takes it out whole: answered as a part whose piece is all of the leg's units (th
 the position after one less, and its fixed part's mark of several legs (`i9(34)`) only where two legs or more are left.
 4,512 bytes compiled (4,322 before); the deepest stack by the compiler's count 121 (120 before) of 244.
 
+**Where no verdict answers the end** (review IR24-1), as `KpfBiAnswerWithdraw`'s: the piece at `u - 1` of a scale or a
+cut said past 64 bits failed the end for both verdicts; `KpfBiStateBehind` and `KpfBiStateLegsBehind` now refuse such a
+scale and cut, and a statement whose forged row passes 64 bits is answered WRONG at that row (`Either::end_judged`,
+`wrong_point_band`). This script is unchanged; unlike the 183 end it still reads a piece of a trace found wrong (its
+`ko` set to nothing and `n` to 1 there, review IR24-2), which no statement its state scripts take reaches: to align
+with the 183 end (`u` times `ok`) at its next change.
+
 **A step** (`docs/DESIGN-LAYOUT-W3.md`, 2) is a liquidation (kind 3) that names no leg and cuts it, of the side in the
 position by the key of the side behind, one side behind (cells a and b). It is right where that side is below its line
 on the whole, u is the least that leaves it at its floor on what stays after the fee (u - 1 not), the fee (its amount)

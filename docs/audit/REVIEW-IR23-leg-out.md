@@ -129,7 +129,9 @@ row), and a trace found wrong before the piece reads no piece (`u` is 108..116 t
 a skip so bounded; 3,948 to 3,964 bytes, 125 deep as before. This departs from the recommendation in one point: setting
 the skip to nothing where it is WRONG, as the 249 end sets `ko`, would read `kc` from 100..108, which a forged statement
 makes any number, and the slice of a row not said would fail the answer (the point would lapse); with the piece unread
-the end is always answered. The model holds the same: `change_refusal_with` refuses a leg beyond the count's,
+the end of a trace found wrong before the piece is always answered (review IR24-1 narrowed it: a scale or a cut said
+past 64 bits failed the end's piece at `u - 1`, now refused by the state scripts, and a forged row past 64 bits fails
+the end, which is answered at that row; `docs/audit/REVIEW-IR24-legout-fixes.md`). The model holds the same: `change_refusal_with` refuses a leg beyond the count's,
 `take_outs_of` writes no outputs of it, `take_end_right` answers a leg beyond the rows WRONG before its piece. Test:
 `auditIR23_legout::ir23_1_a_leg_beyond_the_legs_183` (legs 7 to 13 on three and four legs, the outputs as `KpfBiState`
 computed them before the fix: refused by `KpfBiState` and by the model, the end forged and answered WRONG at the engine,

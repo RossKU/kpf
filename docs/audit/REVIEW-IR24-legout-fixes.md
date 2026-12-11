@@ -123,6 +123,49 @@ answering whether an answer path can now fail.
   row k; row k WRONG taken on a dispute of point 0. Run as
   `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR23_legout`.
 
+**Fixed** (11 December 2026, `docs/DESIGN-LEG-OUT.md`, "As built", the corrections of review IR24; at every level).
+
+- **The scripts.** `KpfBiState`, `KpfBiStateBehind` and `KpfBiStateLegsBehind`, where a piece is read (a part, a step,
+  a leg out), hold the scale said to 1 to `SCALE_MAX`, `require(SCALE_MAX / sc > 0)` (nothing at a scale of nothing or
+  below, or above 10^9: the cheapest exact check, 10 bytes; `sc > 0` beside `sc <= SCALE_MAX` measured 2 more), and the
+  cut to above nothing, `require(u > 0)` (6 bytes; a leg out's units are their size already). The cut is held too,
+  beyond the recommendation: a step that cuts -(2^63 - 1) at a scale of 10^9 and a price of 1 has a piece of about
+  -9.2 x 10^9, which the state script took, while the end's `u - 1` and row k's `size - u` both pass 64 bits, so that
+  neither point 0 nor row k could be answered (c); with both held, each
+  product of the piece at `u - 1` is no larger than the same product at `u`, than the price, or than 10^18, and each
+  sum no larger than the piece at `u`, which the state script computes. An honest piece is never refused: a leg's scale
+  is 1 to `SCALE_MAX` (`KpfOrderMatch`, `KpfOrderMatchBehind`), a part or a step cuts 1 to n - 1 units. No other state
+  script reads a scale a stater writes (`KpfBiStateToken` holds 108..116 to nothing). 4,052 to 4,068, 4,531 to 4,546 and
+  4,773 to 4,789 bytes; the deepest stacks 138, 123 and 129 as before. The ends and the row answers are unchanged.
+- **The model, no panic.** `bilateral::engine` is the engine's arithmetic (each result within 64 bits, sign apart, no
+  division by nothing), `worth_checked` the scripts' `worth` by it. Each end has a twin of its arithmetic on what the
+  stater wrote: `Bilateral::withdraw_end_fails` (`KpfBiAnswerWithdraw`), `Bilateral::close_end_fails`
+  (`KpfBiAnswerClose`), `Either::mark_end_fails` (`KpfBiAnswerWithdrawBehind`) and `Either::close_end_fails`
+  (`KpfBiAnswerCloseBehind`, `KpfBiAnswerCloseLegsBehind`). `end_judged` has no verdict where it fails, `end_right` is
+  WRONG there, and `wrong_point_band` names the first row of the trace wrong at its own prices (`wrong_row`), point 0
+  where none is. The step ends compute the pieces at `u` and `u - 1` by `worth_checked`; `take_end_right` reads its
+  floor only once the trace is the position's; `cut_scaled` never panics (`cut_scaled_checked`); the 249 floor and
+  whole refusal count a piece past 64 bits as no part. The state scripts' twins refuse the scale and the cut
+  (`change_refusal_with`, `take_outs_of`, `step_outs_of`, and `either::piece_said_refusal` in the 249 refusals).
+- **The loop.** `judged` (`bwatch.rs`, `bwatch_either.rs`) runs under `unpanicked` (`catch_unwind`): a panic in judging a
+  statement is an alarm, the statement is judged again later, and the round goes on. A dispute of point 0 whose end no
+  verdict answers is answered WRONG at the statement's wrong row (the row answers take a point other than the one
+  disputed where they answer it WRONG), and left to lapse where no row is wrong; the loop's own dispute of such an end
+  chains no answer of point 0.
+- **The paper.** `docs/DESIGN-LEG-OUT.md` (the corrections of review IR23, and "As built", review IR24) and
+  `docs/DESIGN-LAYOUT-W3.md` (the step's "As built"): the end is answered wherever its trace is found wrong before the
+  piece; a scale or a cut said past 64 bits is refused at the statement; a forged row past 64 bits is answered at that
+  row.
+- **Tests.** `crates/kpf-protocol/tests/auditIR24_scale.rs`, 4 tests: the review's step and leg out refused by
+  `KpfBiState` and the model, judged without a panic at row k, point 0's answer refused both ways and row k WRONG taken
+  on the dispute of point 0; the edges on the 183 form and behind a reserve (`SCALE_MAX` taken, `SCALE_MAX` + 1, nothing,
+  below nothing and a cut below nothing refused, by the scripts and the model); the model on 1,152 statements with a
+  number at an edge of 64 bits in each place a stater writes, no panic. Against the scripts before the fix the three
+  engine tests fail at the state scripts (each statement was taken). `kpf-cli`'s
+  `bwatch::tests::ir24_1_a_step_past_64_bits_is_judged_at_its_row`: the loop judges the review's step WRONG at its row
+  1 (it panicked before), and a panic in judging is caught. Run as
+  `CARGO_BUILD_JOBS=2 cargo test --jobs 2 -p kpf-protocol --test auditIR24_scale`.
+
 ## IR24-2 (note): the 249 end's WRONG skip
 
 **Path (r).** `KpfBiAnswerWithdrawBehind` sets `n` to 1 where the trace is not the count's (225) and `ko` to nothing
@@ -140,6 +183,9 @@ it again).
 **Correction (recommended).** None now. At the script's next change, read no piece of a trace found wrong
 (`u` times `ok`), as the 183 end does, so that the end does not rest on its state scripts.
 
+**Fixed:** not changed, as recommended: the corrections of review IR24 do not change `KpfBiAnswerWithdrawBehind`. The
+note stands in `docs/spec/scripts/KpfBiAnswerWithdrawBehind.md`, for the script's next change.
+
 ## IR24-3 (note): the spec page of `KpfBiState`
 
 `docs/spec/scripts/KpfBiState.md` 121-124 says the leg out is held by `require(lo <= count % 1000)` and
@@ -147,6 +193,9 @@ it again).
 (206); the paper records the two-check form as measured and not taken (4,073 bytes, 141 deep). The two say the same
 of every count a position holds (six legs at the most), so it is the page alone. **Correction:** the page names the one
 check.
+
+**Fixed.** `docs/spec/scripts/KpfBiState.md`, "A leg out", names the one check, `count % 1000 >= lo + 3 / (lo + 2)`, and
+records the two-check form as measured and not taken.
 
 ## The questions, checked
 
