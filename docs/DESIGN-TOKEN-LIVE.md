@@ -1058,7 +1058,7 @@ The library grows by each step's names, read as T2's was: a library without a st
 ## As built, T3 (12 December 2026)
 
 Built from `main` at `1e9f0a8`, after T2 ran on testnet-10 (`docs/LIVE-40.md`), as "T3 design" orders: T3.1 on the 183
-form. Not run on testnet-10 (no node was used).
+form, then T3.3 (T3.2 is larger than one build: below). Not run on testnet-10 (no node was used).
 
 ### What was built: T3.1, kind 2 of a token position of both margins
 
@@ -1090,6 +1090,31 @@ form. Not run on testnet-10 (no node was used).
   position, or its vault note with the plain position beside, `made_beside`). The two scripts are walked where the
   folder holds a token object of the 183 form (`WALKED_TOKEN_WITHDRAW`; the statement among the first), two calls of
   `getUtxosByAddresses` a round there. The loop states no withdrawal of its own of a token position.
+
+### What was built: T3.3, a hand-over of a token position
+
+- **One script**, `KpfBiHandOverTokenBehind`, pinned beside the ten (`token_artifacts::TOKEN_HAND`): the side in the
+  position of a token position of 249 bytes (the token's side) handed to a newcomer in the position, the leaver's key and
+  the newcomer's signing; the side behind is not handed over by it, and does not sign (its backing does not change). On
+  the form of both margins the built `KpfBiHandOver` takes a token position as any (2.5), either side. The side goes
+  with its tokens: the vault note of the end pays the key at the side's place.
+- **The library of the live forms is 67**, 77 outputs, 7 KAS a copy ((67 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 6.84), the
+  genesis at the least copy 434,265 storage grams; one of 66 is read (`lib_has_token_hand` false), the hand-over without
+  the two of T3.1 refused.
+- **The model**: `TokenPosition::handed` (`Bilateral::passed` on the 183 form, `Either::handed` of the side in the
+  position on the 249 form; the position holding its pot and the vault note's coins). **The builders**:
+  `token_hand_over`, `token_hand_over_as` (a test's forgeries), `hand_over_of`.
+- **The command line**: `position hand-over --side a|b --to KEY [--price KAS]` of a token position, the leaver's key and
+  the newcomer's given (`--key`; no `--partial`), the newcomer paying the leaver in the same transaction; on the 249 form
+  the side behind refused, said. **The loop** reads a hand-over of a token position back from the side and the newcomer
+  its copy was shown (`made_of`), and walks the twin with the 249 form's scripts (`WALKED_249_TOKEN`, four).
+- **Tests**: `auditTK3_token.rs`, `a_hand_over_of_a_token_position` (183: A's side to C, C's close at 8.5 paying B 15
+  units and C the 85 left; B's side to C, A's close paying C the units); `auditTK2_token.rs`,
+  `a_hand_over_on_the_249_form` (A's side to C, 2 KAS paid to A in the same transaction, C's close at 8.5: 15 units to
+  B's key and the 85 left to C; refused: B's side, B as the newcomer, without C's signature, another time written; the
+  model refuses B's side); `token_cli.rs`, `a_side_handed_over_with_its_tokens`; `token249_cli.rs`,
+  `a_hand_over_249`; the loop's reading in `token_withdrawals_are_rebuilt_from_their_spenders`. Its size 933 bytes (the
+  paper's 1,900 / 2,300), its deepest stack 66 of 244; a hand-over of the 249 form 2,478 bytes, storage 11,738 grams.
 
 ### Decisions where the design left a detail open
 
@@ -1152,9 +1177,14 @@ token leaves: the vault note's output among it).
   passes the token leg through) and its token leg leaving (`KpfBiStateTokenOutBehind` and its answer). `position
   withdraw` of such a token position is refused, said.
 - **A step of a token position** (kind 3 with a cut): a token position is liquidated whole, as T1 built it.
-- **T3.2, two token legs; T3.3, the 249 hand-over; T3.4, an order that brings tokens at its match; T3.5, the fee
-  flag**: designed in "T3 design", not built. The tool refuses each (a second token leg, a hand-over of a token position
-  of the 249 form, a fee leg in a token position), as T1 and T2 did.
+- **T3.2, two token legs**: designed in "T3 design", not built. Larger than one build: `TokenPosition` holds one token
+  leg, and its files, the statements' words, the end's units, the vault note and every reader of them (the tool, the
+  loop, the members' reading of a disputed token price) would carry a second; beside its four scripts. The tool refuses a
+  second token leg, as T1 and T2 did.
+- **T3.4, an order that brings tokens at its match; T3.5, the fee flag**: designed in "T3 design", not built. The tool
+  refuses a fee leg in a token position, and no order carries tokens.
+- **An offer of a token position's side** (`offer place`, the offered side taken): refused, as before; a hand-over is the
+  way a side changes hands with its tokens.
 - The loop states no withdrawal of a token position of its own (no `--withdraw-surplus` of one).
 - Not run on testnet-10.
 

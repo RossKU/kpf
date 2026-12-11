@@ -43,6 +43,13 @@
       "source": "contracts/KpfBiDepositTokenBehind.sil",
       "source_sha256": "fe8c781dca0f5de73fb882ee1f27db72b934dea4bc75a35146f695ac04a2eb83"
     },
+    "KpfBiHandOverTokenBehind": {
+      "artifact": "KpfBiHandOverTokenBehind.json",
+      "artifact_sha256": "a7aa1b41e6caf2dc97f95c63275441c0b8b9b5e7e3c5bd6372f5fd649caa509b",
+      "script_len": 933,
+      "source": "contracts/KpfBiHandOverTokenBehind.sil",
+      "source_sha256": "75da670190700bb458418bc06d99bf7af08efbce50734ecd1879b3aae297748f"
+    },
     "KpfBiPayVaultNote": {
       "artifact": "KpfBiPayVaultNote.json",
       "artifact_sha256": "ad99023c378319bc4f7a4fbcbe4dfa6c128b6c4db19f66a16bbf3584d83153bf",

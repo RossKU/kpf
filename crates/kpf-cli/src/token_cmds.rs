@@ -10,8 +10,9 @@
 //!
 //! The file of a token object is an object's file with its state under `token` (`TokenObj::encode`), its kind and its
 //! library; a token holding's file is a token UTXO's (`kob` writes such files). Every other command given a token
-//! position's file refuses it, said: a token position is not merged, netted, handed over, exited or closed by both. On
-//! the form of both margins it is withdrawn from (`position withdraw`, step T3.1: a mark, a part, its token leg leaving).
+//! position's file refuses it, said: a token position is not merged, netted, offered, exited or closed by both. On
+//! the form of both margins it is withdrawn from (`position withdraw`, step T3.1: a mark, a part, its token leg leaving);
+//! on both forms a side is handed over with its tokens (`position hand-over`, step T3.3).
 //! An end of the 249 form writes, beside the vault note, the note of the side behind as a file of
 //! that form (`reserve apply-note` applies it to its reserve).
 //!
@@ -83,7 +84,9 @@ its reserve (the 249 form, step T2):
    and `statement void` (one that landed beyond its max delay: the token position again). Its end pays the token side's
    coins first, then what it owes beyond them in its tokens at the same price and haircut, to the other side's key; a
    token price of 0 in a close by either side's key is right with no citation. A
-   token position is liquidated whole, and is not merged, netted, handed over, exited or closed by both. On the form of
+   token position is liquidated whole, and is not merged, netted, offered, exited or closed by both. `position hand-over
+   --side a|b --to KEY [--price KAS]` (step T3.3; the leaver's key and the newcomer's): the side goes with its tokens;
+   on the 249 form the side in the position alone (the token's), to a newcomer in the position. On the form of
    both margins `position withdraw --side a|b [--amount KAS | --leave KAS] [--cut UNITS [--leg K]] [--token-out]` with
    the prices of a close (step T3.1): the side's own withdrawal, every leg entered again at its price (a mark), its
    floor in coins, no token counted; a part (--cut) of a futures leg; --token-out, the token side's alone: its token leg
@@ -126,8 +129,9 @@ pub fn route(cmd: &str, a: &Args) -> Option<R<()>> {
             "position liquidate" => state_cmd(a, KIND_POSITION_LIQUIDATE),
             "position deposit" => add_cmd(a),
             "position withdraw" => withdraw_cmd(a),
+            "position hand-over" => hand_over_cmd(a),
             "position mark" => Err("REFUSED: on the form of both margins in the position a mark is `position withdraw` (every leg entered again at its price, the gain moved to the winner's margin, at least 0.1 KAS out); on the 249 form a token position is not marked (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\", T3.1)".into()),
-            _ => Err(format!("REFUSED: `{cmd}` of a token position is not built (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\": its merges, nets, hand-overs and exits wait for the later steps of T3)")),
+            _ => Err(format!("REFUSED: `{cmd}` of a token position is not built (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\": its merges, nets, offers and exits wait for the later steps of T3)")),
         });
     }
     if ON_STATEMENT.contains(&cmd) && is_token_file(a, "statement") {
@@ -488,6 +492,41 @@ pub(crate) fn withdraw_cmd(a: &Args) -> R<()> {
     let on = t.bound_by(KIND_POSITION_WITHDRAW, side, t0, &key);
     let sg = sign_bound(a, &mut node, b, &keys, Bound::Land(t0 + t.x.t.late_daa))?;
     sent(a, "position withdraw", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Statement { on, st, said: tk.said(), u: 0 }), Made::Script(1, "KpfBiStateTokenWithdraw")]).map(|_| ())
+}
+
+/// `position hand-over` of a token position (step T3.3, docs/DESIGN-TOKEN-LIVE.md, "T3 design"): `--side` handed to `--to`,
+/// the leaver's key and the newcomer's both given (`--key`), the newcomer paying the leaver `--price` KAS in the same
+/// transaction. The side goes with its tokens. On the form of both margins either side (`KpfBiHandOver`); on the 249 form
+/// the side in the position alone, the token's, to a newcomer in the position (`KpfBiHandOverTokenBehind`).
+pub(crate) fn hand_over_cmd(a: &Args) -> R<()> {
+    let net = opts(a, &["position", "side", "to", "price", "script"])?;
+    let mut node = connect(a)?;
+    let (l, t) = token_position_at(a, &mut node, net)?;
+    let side = side_of(a.need("side")?)?;
+    let to = crate::keys::party(a.need("to")?, net)?;
+    let paid = if a.has("price") { price(a, "price")? } else { 0 };
+    if t.on_249() && side != t.tl.side {
+        return Err(format!("REFUSED: on the 249 form the side in the position (side {}, the token's) is handed over, not the side behind: its leaver closes, and a newcomer enters by a match (docs/DESIGN-TOKEN-LIVE.md, \"T3 design\", T3.3)", word(t.tl.side)));
+    }
+    let name = tkb::hand_over_of(&t);
+    let script = script_in(a, &l.lib, name, &mut node, net)?;
+    let (fk, keys, fu) = funding(a, net, &mut node)?;
+    let leaver = t.x.key_of(side).ok_or("a side is a or b")?;
+    for (who, k) in [("the leaver", leaver), ("the newcomer", to)] {
+        if !keys.has(&k) {
+            return Err(format!("REFUSED: {who}'s key signs a hand-over ({}): it is not given (--key FILE)", p2pk_address(&k, net)));
+        }
+    }
+    let pos = OLive { daa: l.f.known_daa()?, ..tlive(&l, t.clone()) };
+    let (b, next) = tkb::token_hand_over(&l.lib, &pos, &script, side, to, paid, Payer { funds: &fu, change_to: fk, rate: rate(a)? }).map_err(|x| format!("REFUSED: {x}"))?;
+    println!("side {} of the token position to {}: the key at its place changes, its time is DAA {} after it; the margins, the legs and the token leg are as they were", word(side), p2pk_address(&to, net), next.x.time_of(side).unwrap_or(0));
+    if side == t.tl.side {
+        println!("the side goes with its {} tokens: the vault note of the end pays the key at its place, the newcomer's; the newcomer pays the leaver {} KAS in the same transaction", t.tl.amount, fmt_kas(paid as i128));
+    } else {
+        println!("the newcomer faces the token side's {} tokens as the leaver did; it pays the leaver {} KAS in the same transaction", t.tl.amount, fmt_kas(paid as i128));
+    }
+    let sg = b.sign(&keys).map_err(e)?;
+    sent(a, "position hand-over", &sg, net, &mut node, &l.lib, &[Made::Obj(0, TokenObj::Position(next)), Made::Script(1, name)]).map(|_| ())
 }
 
 /// What an end of the 249 form is told before it is signed.

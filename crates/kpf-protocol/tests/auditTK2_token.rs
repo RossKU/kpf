@@ -24,6 +24,9 @@
 //! - `nothing_else_249`: no mark, no step, no exit, no liquidation of the side behind; a late statement voided.
 //! - `random_books_249`: random token positions of the 249 form, every coin and unit accounted.
 //! - `sizes_and_masses_249`: the three scripts' bytes, the deepest stack each asked; the masses.
+//! - `a_hand_over_on_the_249_form` (step T3.3, docs/DESIGN-TOKEN-LIVE.md, "As built, T3"): A's side, the token's, handed
+//!   to C by `KpfBiHandOverTokenBehind`, its tokens with it: C's close pays C what is left of them; refused: B's side (behind),
+//!   a newcomer that is B, without C's signature, a position written with another time; the model refuses B's side.
 
 #![allow(dead_code)]
 
@@ -934,3 +937,46 @@ fn sizes_and_masses_249() {
         assert!(most.get(n).is_some_and(|d| *d <= BUDGET), "{n} measured within the budget");
     }
 }
+
+/// Step T3.3: A's side of P249-T handed to C (`KpfBiHandOverTokenBehind`, A's key and C's signing), the side going with
+/// its tokens: C's own close at 8.5 pays B's key 15 units and C the 85 left. The forgeries refused, each of one thing.
+#[test]
+fn a_hand_over_on_the_249_form() {
+    let w = world();
+    let d = deposit(&w, 10 * KAS, 100);
+    let pos = &d.pos;
+    let script = w.script("KpfBiHandOverTokenBehind");
+    let fc = w.coin(&w.c);
+    let (b, next) = tkb::token_hand_over(&w.lib, pos, &script, SIDE_A, xk(&w.c), 2 * KAS, w.payer(&w.c, &fc)).expect("A's side to C");
+    let sg = w.ok("A's side handed to C", &b);
+    assert_eq!((next.x.a_key, next.x.b_key, next.tl, next.sids, next.x.a_margin), (xk(&w.c), xk(&w.b), pos.s.tl, pos.s.sids, pos.s.x.a_margin), "C at A's place, the token leg, the reserves and the margin kept");
+    assert_eq!(sg.tx.outputs[0].script_public_key, hash_spk(&w.lib, &next.hash()));
+    assert_eq!(paid_to(&sg, &xk(&w.a)), 2 * KAS, "C pays A in the same transaction");
+    println!("a hand-over of the 249 form: {} bytes, storage {}", sg.mass.size, sg.mass.storage);
+    // C's own close at 8.5: 5 KAS owed beyond its coins, 15 units to B's key, the 85 left to C.
+    let after = nth(&sg, 0, next.clone(), 6_300);
+    let (st, tk, e) = after.s.close(SIDE_A, &[850_000_000], CAP, T0, after.value as i64).expect("C's close");
+    assert_eq!((e.u, st.stater_key), (15, xk(&w.c)));
+    let sc = w.ok("C's close", &state(&w, &after, &st, &tk, e.u));
+    let on = after.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key);
+    assert_eq!((on.vault_note(e.u).owner, on.vault_note(e.u).to), (xk(&w.c), xk(&w.b)), "the vault note pays the rest to the key at A's place, C's");
+    let _ = sc;
+    // The forgeries: B's side (behind), B as the newcomer, C's signature missing, another time written.
+    let x = &pos.s;
+    let forge = |side: i64, to: [u8; 32], h: [u8; 32], signers: [[u8; 32]; 2]| -> bool {
+        let f = w.coin(&w.c);
+        w.takes_it(&tkb::token_hand_over_as(&w.lib, pos, &script, side, to, h, signers, w.payer(&w.c, &f)).expect("built"))
+    };
+    assert!(forge(SIDE_A, xk(&w.c), next.hash(), [xk(&w.a), xk(&w.c)]), "the forger's honest hand-over is taken");
+    let b_to_c = TokenPosition { x: Bilateral { b_key: xk(&w.c), ..x.x.clone() }, ..x.clone() };
+    assert!(!forge(SIDE_B, xk(&w.c), b_to_c.hash(), [xk(&w.b), xk(&w.c)]), "the side behind is not handed over");
+    let a_to_b = TokenPosition { x: Bilateral { a_key: xk(&w.b), ..next.x.clone() }, ..next.clone() };
+    assert!(!forge(SIDE_A, xk(&w.b), a_to_b.hash(), [xk(&w.a), xk(&w.b)]), "a newcomer that is B refused");
+    assert!(!forge(SIDE_A, xk(&w.c), next.hash(), [xk(&w.a), xk(&w.a)]), "without C's signature refused");
+    let other_time = TokenPosition { x: Bilateral { a_cooldown: next.x.a_cooldown + 2, ..next.x.clone() }, ..next.clone() };
+    assert!(!forge(SIDE_A, xk(&w.c), other_time.hash(), [xk(&w.a), xk(&w.c)]), "another time written refused");
+    assert!(x.handed(SIDE_B, xk(&w.c), 6_100, 6_100, pos.value as i64).is_err(), "the model refuses B's side");
+    // The built hand-over of the 249 form refuses a token position (its fixed part opens unmarked), as T2 showed.
+    assert_eq!(kpf_protocol::token_artifacts::script("KpfBiHandOverTokenBehind").map(|s| s.len()), Some(933));
+}
+

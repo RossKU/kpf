@@ -536,7 +536,7 @@ pub(crate) fn fee_lines(x: &Bilateral, now: Option<i64>) -> Vec<String> {
 }
 
 /// The library `--lib` names: the file of its genesis (`library create --form bilateral` writes it: `<txid>-tx.json`), read and held to the
-/// 66 scripts (64 before T3, 61 before T2, 56 before token collateral, 55 before build LEGS; one book a market, docs/DESIGN-ONE-BOOK.md; of a library written before it, 60 or 59; of one written before 8 December 2026, the 124 with the
+/// 67 scripts (66 before the hand-over of T3, 64 before T3, 61 before T2, 56 before token collateral, 55 before build LEGS; one book a market, docs/DESIGN-ONE-BOOK.md; of a library written before it, 60 or 59; of one written before 8 December 2026, the 124 with the
 /// 171-byte family's fifty-seven, or the 89, 92, 93, 94, 113, 119, 121 or 122 of one written before the twins of a holding fee
 /// or the scripts of a reserve on either side) and nothing else
 /// (`bilateral_lib_check`), or a bare id with `--lib-unchecked` alone.
@@ -838,7 +838,7 @@ pub(crate) fn sent_files(a: &Args, title: &str, sg: &OSigned, net: Network, node
     r.map(|_| paths)
 }
 
-/// `library create --form bilateral`: a library of the live forms' 66 scripts, then a registry of `--anchors` under it,
+/// `library create --form bilateral`: a library of the live forms' 67 scripts, then a registry of `--anchors` under it,
 /// paid by the genesis' change. With `--lib GENESIS-tx.json`: a registry of that library alone.
 pub fn lib_cmd(a: &Args) -> R<()> {
     let net = opts(a, &["anchors", "carrier", "lib", "lib-unchecked", "no-copies"])?;

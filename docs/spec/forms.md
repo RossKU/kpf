@@ -675,8 +675,10 @@ Design: `docs/DESIGN-TOKEN-LIVE.md` (2, 4 and "As built, T2"); the scripts' page
 `docs/spec/scripts/KpfBiDepositToken.md`. `KpfBiDepositTokenBehind` writes it from a position of 249 bytes of one side
 behind its reserve, with no token leg and no holding fee, the token the margin of the side in the position (its
 reserve's id 32 zero bytes); `KpfBiStateTokenBehind` states its end, `KpfBiAnswerCloseTokenBehind` answers the end and
-`KpfBiAnswerPriceToken` every price and the token row; `KpfBiPayVaultNote` pays its vault note. The moving part is the
-249 bytes, its count one leg more. No reserve is spent by the deposit.
+`KpfBiAnswerPriceToken` every price and the token row; `KpfBiPayVaultNote` pays its vault note;
+`KpfBiHandOverTokenBehind` (step T3.3) hands its side in the position to a newcomer in the position, shown the `form` of
+266 bytes, the key and that side's time written. The moving part is the 249 bytes, its count one leg more. No reserve
+is spent by the deposit.
 
 **The fixed part** is the token's mark as on the 183 form, `blake2b(push8(35) + terms(90) + push(root))`, `root` the
 chain of the other legs with the token leg last; the deposit opens the position's fixed part of one leg

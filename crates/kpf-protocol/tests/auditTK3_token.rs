@@ -21,6 +21,8 @@
 //! - `no_coin_leaves_on_the_token`: over random books the most a side takes out is the same at any token price, and each
 //!   statement the tool makes is right and accounts every coin.
 //! - `sizes_and_masses`: the two scripts' bytes and the deepest stack each asked; the masses.
+//! - `a_hand_over_of_a_token_position` (step T3.3): `KpfBiHandOver` hands A's side to C, its tokens with it; C's close
+//!   at 8.5 pays B 15 units and C the 85 left. B's side handed to C: C faces A's tokens.
 
 #![allow(dead_code)]
 
@@ -590,3 +592,31 @@ fn sizes_and_masses() {
     assert!(take_answered(&w, &d.pos, &sg, &st, &tk));
     println!("a withdrawal: {} bytes, compute {}, storage {}", sg.mass.size, sg.mass.compute, sg.mass.storage);
 }
+
+/// Step T3.3 on the form of both margins: `KpfBiHandOver` takes a token position as any (2.5): A's side to C, its tokens
+/// with it (C's close at 8.5 owes 5 KAS beyond its coins: 15 units to B, the 85 left to C); B's side to C, C then facing
+/// A's tokens (A's close at 8.5 pays C the 15 units).
+#[test]
+fn a_hand_over_of_a_token_position() {
+    let w = world();
+    for side in [SIDE_A, SIDE_B] {
+        let d = deposit(&w, 10 * KAS, 10 * KAS, 100);
+        let fc = w.coin(&w.c);
+        let (b, next) = tkb::token_hand_over(&w.lib, &d.pos, &w.script("KpfBiHandOver"), side, xk(&w.c), 0, w.payer(&w.c, &fc)).expect("a hand-over");
+        let sg = w.ok("a side handed to C", &b);
+        assert_eq!(next.x.key_of(side), Some(xk(&w.c)));
+        assert_eq!(next.tl, d.pos.s.tl, "the token leg kept");
+        let after = nth(&sg, 0, next.clone(), 6_300);
+        let (st, tk, e) = after.s.close(SIDE_A, &[850_000_000], CAP, T0, after.value as i64).expect("A's side closes");
+        assert_eq!(e.u, 15);
+        w.ok("A's side's close after the hand-over", &state(&w, &after, &st, &tk, e.u));
+        let on = after.s.bound_by(st.kind, SIDE_A, T0, &st.stater_key);
+        let n = on.vault_note(e.u);
+        if side == SIDE_A {
+            assert_eq!((n.owner, n.to), (xk(&w.c), xk(&w.b)), "C owns what is left of the tokens; B is paid its units");
+        } else {
+            assert_eq!((n.owner, n.to), (xk(&w.a), xk(&w.c)), "A owns its tokens; C is paid the units");
+        }
+    }
+}
+

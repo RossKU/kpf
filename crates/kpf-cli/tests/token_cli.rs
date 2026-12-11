@@ -7,8 +7,10 @@
 //! - `a_liquidation_answered_right`: B liquidates A at 4.6, A paying 34.23 KAS in 98 units; its end disputed and
 //!   answered RIGHT by `KpfBiAnswerCloseToken`.
 //! - `the_refusals`: a program that is not the reference's, a leg worth more than the depth at its cap, a haircut
-//!   below the floor, a deposit without B's key, a second token leg; a close by both, a merge and a hand-over of a
-//!   token position.
+//!   below the floor, a deposit without B's key, a second token leg; a close by both, a merge and a net of a token
+//!   position.
+//! - `a_side_handed_over_with_its_tokens` (step T3.3): A's side handed to C (A's key and C's), its tokens with it; C's
+//!   close then states A's side; refused without the newcomer's key.
 //! - `a_token_position_withdrawn_from` (step T3.1): B takes out its 35 KAS at 8, A standing on its tokens; disputed at
 //!   point 0 and answered RIGHT by `KpfBiAnswerWithdrawToken`, applied, the token position going on; A's tokens leave at
 //!   10.5 with 19.225 KAS, applied (the plain position and the vault note), the vault paying all 100 back to A; the
@@ -190,7 +192,7 @@ fn the_refusals() {
     assert!(err.contains("holds a token leg already"), "{err}");
     let err = w.h.refused(&funder, &["position", "close", "--both", "--position", &tp, "--to-a", "20", "--to-b", "21", "--key", &a, "--key", &b]);
     assert!(err.contains("a close by both of a token position"), "{err}");
-    for cmd in [vec!["position", "hand-over", "--position", &tp, "--side", "a"], vec!["position", "merge", "--position", &tp], vec!["leg", "net", "--position", &tp]] {
+    for cmd in [vec!["position", "merge", "--position", &tp], vec!["leg", "net", "--position", &tp]] {
         let err = w.h.refused(&funder, &cmd);
         assert!(err.contains("of a token position is not built"), "{cmd:?}: {err}");
     }
@@ -242,6 +244,27 @@ fn a_token_position_withdrawn_from() {
     // At 8.2 A keeps 2 KAS and its tokens at 0.01 count 0.7 KAS, below its line of 3.69 KAS: B liquidates it instead.
     let err = w.h.refused(&funder, &["position", "withdraw", "--position", &tp, "--side", "b", "--price", "8.2", "--token-price", "0.01", "--t0", "31000", "--key", &w.b, "--script", &st]);
     assert!(err.contains("neither side is left below its line"), "{err}");
+}
+
+/// Step T3.3 at the command line, the form of both margins: A's side to C with its tokens.
+#[test]
+fn a_side_handed_over_with_its_tokens() {
+    let mut w = world("token-hand");
+    let (tp, _, _, _) = deposited(&mut w);
+    let c = w.h.key("c");
+    let funder = w.funder.clone();
+    let ho = w.h.obj(&w.lib.dir, "script-KpfBiHandOver", 30_050);
+    let err = w.h.refused(&funder, &["position", "hand-over", "--position", &tp, "--side", "a", "--to", &c, "--key", &w.a, "--script", &ho]);
+    assert!(err.contains("the newcomer's key signs a hand-over"), "{err}");
+    let (d, out) = w.h.build(&funder, &["position", "hand-over", "--position", &tp, "--side", "a", "--to", &c, "--price", "2", "--key", &w.a, "--key", &c, "--script", &ho]);
+    assert!(out.contains("the side goes with its 100 tokens") && out.contains("the newcomer pays the leaver 2 KAS"), "{out}");
+    let after = w.h.obj(&d, "token-position", 30_900);
+    let TokenObj::Position(t) = token_of(&after) else { panic!("a token position") };
+    assert_eq!((t.x.a_key, t.tl.amount), (public(&c), 100), "C at A's place, the token leg kept");
+    // C states A's side's close at 8.5 (nothing owed beyond its coins).
+    let st = w.h.obj(&w.lib.dir, "script-KpfBiStateToken", 30_050);
+    let (_, out) = w.h.build(&funder, &["position", "close", "--position", &after, "--side", "a", "--price", "8.5", "--token-price", "0.5", "--t0", "31000", "--key", &c, "--script", &st]);
+    assert!(out.contains("A is paid 5 KAS, B 35 KAS in coins"), "{out}");
 }
 
 fn tokens_state(f: &str) -> TokenState {
@@ -402,7 +425,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("66 scripts"), "{out}");
+        assert!(out.contains("67 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

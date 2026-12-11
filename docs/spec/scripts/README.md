@@ -18,8 +18,9 @@ payers); `KpfResWithdrawBilateral.md`; `KpfBiHandOverBehind.md` (and the taking 
 `KpfResCallPayBilateral.md` (the call by a fact, the pay, the sweep and the reserve brought back).
 
 **Token collateral** (steps T1, T2 and T3.1, `docs/DESIGN-TOKEN-LIVE.md`, "As built, T1", "As built, T2" and "As
-built, T3"): one page for the ten, `KpfBiDepositToken.md` (the deposit, the end's statement and its two answers, the
-vault note's payment, the three twins of the 249 form, and the withdrawal's statement and its answer).
+built, T3"): one page for the eleven, `KpfBiDepositToken.md` (the deposit, the end's statement and its two answers, the
+vault note's payment, the three twins of the 249 form, the withdrawal's statement and its answer, and the hand-over of
+the 249 form).
 
 **The 171-byte family** (side A always in the position, side B always behind a reserve: `KpfBacked*` but
 `KpfBackedDeposit`, `KpfRes*` but those of a switch a side (`KpfRes*Bilateral`, `KpfResTakeLeg`), `KpfBid*`, `KpfOfferPlace`, `KpfOfferTake`, `KpfOfferTakePart`,

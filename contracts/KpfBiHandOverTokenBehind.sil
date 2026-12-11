@@ -1,0 +1,173 @@
+pragma silverscript ^0.1.0;
+
+// KpfBiHandOverTokenBehind hands the side in the position of a position of
+// 249 bytes with a token leg, the token's side, to a newcomer in the
+// position. It is KpfBiHandOverBehind of such a position, whose fixed part is
+// marked. The key at the side's place becomes `to` and the side's time is
+// written again. The margins, the legs, the token leg, the counter margins,
+// the count, the reserves and the position cooldown are as they were. The
+// side goes with its tokens: the vault note of the end pays the key at the
+// side's place. The side behind is not handed over by it.
+//
+// Entries:
+//   handOver(who, ageb, slotLen, form, moving, side, to, f, s, t)
+//       The leaver's key signs (s), and so does the newcomer (t). `form` is
+//       the terms, the chain of the other legs and the token leg, 266 bytes.
+//       Input f landed at or after the side's time.
+//   release(l, k)
+//       The copy lets go of what gathered in it, beside KpfFeeSweep.
+//
+// What the two agree beside the transaction no script sees: the tokens and
+// the margin go with the side, and the side behind faces whom it faced, the
+// same legs and margins. Its backing does not change, so it does not sign.
+// Reads: a position of 249 bytes with a token leg. Layouts: docs/spec/forms.md.
+// Design: docs/DESIGN-TOKEN-LIVE.md, "T3 design", T3.3.
+// Rationale: docs/spec/scripts/KpfBiDepositToken.md.
+contract KpfBiHandOverTokenBehind(int init_version) {
+    int version = init_version;
+
+    // What every operation leaves in the copy it used. KpfFeeSweep and
+    // KpfFeePay collect it for whoever the prices are from.
+    int constant ORACLE_FEE = 200000;
+    int constant STATE_AT = 2;
+    byte constant SIGHASH_ALL = 0x01;
+    // The mark of the fixed part of a position with a token leg.
+    int constant TOKEN_TAG = 35;
+    // What the position holds for its side behind, and for its vault note.
+    int constant BEHIND_LEAST = 100000000;
+    int constant VAULT_VALUE = 100000000;
+    // Where the moving part has the max delay.
+    int constant LATE_AT = 94;
+
+    // A push of 32 bytes.
+    function p33(byte[32] h) : byte[] {
+        return byte[](0x20) + byte[](h);
+    }
+
+    // A push of a number of 8 bytes.
+    function i9(int c) : byte[] {
+        return byte[](0x08) + byte[](c as byte[8]);
+    }
+
+    // The number of 8 bytes at `at`.
+    function iAt(byte[] b, int at) : int {
+        return int(byte[8](b.slice(at, at + 8)));
+    }
+
+    // The object at input j. Its redeem script is the last slotLen bytes of the
+    // input's signature script, and the input pays to its hash.
+    function slotOf(int j, int slotLen) : byte[] {
+        require(j >= 0);
+        require(j < tx.inputs.length);
+        require(j != this.activeInputIndex);
+        int len = OpTxInputScriptSigLen(j);
+        require(slotLen > STATE_AT + 32);
+        require(slotLen <= len);
+        byte[] rs = OpTxInputScriptSigSubstr(j, len - slotLen, len);
+        require(tx.inputs[j].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs)));
+        return rs;
+    }
+
+    // The copy goes on. It keeps its script and the library's id, it gains the
+    // fee, and the library has as many outputs as inputs.
+    function goesOn() {
+        int self = this.activeInputIndex;
+        byte[32] lib = OpInputCovenantId(self);
+        require(tx.outputs[self].scriptPubKey == tx.inputs[self].scriptPubKey);
+        require(OpOutputCovenantId(self) == lib);
+        require(tx.outputs[self].value >= tx.inputs[self].value + ORACLE_FEE);
+        require(OpCovOutputCount(lib) == OpCovInputCount(lib));
+    }
+
+    // A signature of the whole transaction by `key`.
+    function signedBy(sig s, byte[] key) {
+        byte[] sb = byte[](s);
+        require(sb.length == 65);
+        require(sb[64] == SIGHASH_ALL);
+        require(checkSig(s, pubkey(byte[32](key))));
+    }
+
+    entry handOver(byte[24] who, byte[8] ageb, int slotLen, byte[] form, byte[249] moving, int side, byte[32] to, int f, sig s, sig t) {
+        require(version == 1);
+        require(int(ageb) >= 0);
+
+        // One object. The three places of `who` name the position.
+        int j = int(byte[8](who.slice(0, 8)));
+        require(who.slice(8, 16) == who.slice(0, 8));
+        require(who.slice(16, 24) == who.slice(0, 8));
+
+        // The position. The terms, the chain of the other legs and the token
+        // leg close its marked fixed part. Its state is the one the object
+        // carries.
+        byte[] rs = slotOf(j, slotLen);
+        byte[] mv = byte[](moving);
+        require(form.length == 266);
+        byte[] fixed = p33(blake2b(i9(TOKEN_TAG) + form.slice(0, 90) + p33(blake2b(form.slice(90, 266)))));
+        require(blake2b(fixed + mv) == byte[32](rs.slice(STATE_AT, STATE_AT + 32)));
+
+        // The side. It is the token's side, in the position: its reserve is
+        // nothing, and the other side's is not. Its key, margin and time are
+        // at these places.
+        require(side == 1 || side == 2);
+        require(iAt(form, 216) - 70 == side);
+        int at = 33 * side - 32;
+        int tAt = 157 + 9 * side;
+        int sAt = 151 + 33 * side;
+        int oAt = 250 - 33 * side;
+        byte[] z8 = byte[](0 as byte[8]);
+        byte[] z32 = z8 + z8 + z8 + z8;
+        require(mv.slice(sAt, sAt + 32) == z32);
+        require(mv.slice(oAt, oAt + 32) != z32);
+
+        // The newcomer. It is neither key of the position.
+        require(byte[](to) != mv.slice(1, 33));
+        require(byte[](to) != mv.slice(34, 66));
+
+        // What it holds. The position holds its margins, the side behind's
+        // least and the vault note's coins.
+        require(tx.inputs[j].value >= iAt(mv, 67) + iAt(mv, 76) + BEHIND_LEAST + VAULT_VALUE);
+
+        // The time. It is the side's own. Input f landed at or after it. The
+        // time written there is the later of it and the landing of the
+        // position's input and the max delay, with the parity of the side's
+        // time, odd where the side has stated.
+        require(f >= 0);
+        require(f < tx.inputs.length);
+        int wt = iAt(mv, tAt);
+        require(OpTxInputDaaScore(f) >= wt);
+        int w = OpTxInputDaaScore(j) + iAt(mv, LATE_AT);
+        if (w > wt) { wt = w; }
+        if ((wt - iAt(mv, tAt)) % 2 != 0) { wt = wt + 1; }
+
+        // Who signs. The leaver's key signs, and so does the newcomer.
+        signedBy(s, mv.slice(at, at + 32));
+        signedBy(t, byte[](to));
+
+        // The position goes on, one object of its id, with `to` at the side's
+        // place and its time written, holding what it held.
+        byte[32] id = OpInputCovenantId(j);
+        require(OpCovInputCount(id) == 1);
+        require(OpCovOutputCount(id) == 1);
+        int c = OpCovOutputIdx(id, 0);
+        require(tx.outputs[c].scriptPubKey == byte[](new ScriptPubKeyP2SHFromRedeemScript(rs.slice(0, STATE_AT) + byte[](blake2b(fixed + mv.slice(0, at) + byte[](to) + mv.slice(at + 32, tAt) + byte[](wt as byte[8]) + mv.slice(tAt + 8, 249))) + rs.slice(STATE_AT + 32, slotLen))));
+        require(tx.outputs[c].value >= tx.inputs[j].value);
+
+        // The copy goes on.
+        goesOn();
+    }
+
+    // The copy lets go of what gathered in it. A script of the library names
+    // the copy at one of its places, as an object is named, and answers for the
+    // rest. Only KpfFeeSweep and KpfLibCopy pass with a copy at a place they
+    // name: every other entry holds what it names to the hash of an object's
+    // state. Both ask that the copy goes on with its script.
+    entry release(int l, int k) {
+        int self = this.activeInputIndex;
+        require(k >= 0);
+        require(k <= 2);
+        // An input that is not there has no id. The engine refuses the index.
+        require(OpInputCovenantId(l) == OpInputCovenantId(self));
+        require(OpTxInputScriptSigSubstr(l, 0, 1) == byte[](0x18));
+        require(OpTxInputScriptSigSubstr(l, 1 + 8 * k, 9 + 8 * k) == byte[](self as byte[8]));
+    }
+}

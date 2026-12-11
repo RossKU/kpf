@@ -16,6 +16,8 @@
 //!   loop applies A's own close, writing the vault note and B's note; B's loop liquidates A whole at 5 KAS with its
 //!   tokens at 0.1.
 //! - `a_late_statement_voided_249`: B's close landed beyond its max delay, voided by A's loop and by `statement void`.
+//! - `a_hand_over_249` (step T3.3): A's side handed to C with its tokens (`KpfBiHandOverTokenBehind`, A's key and C's);
+//!   B's side refused (behind), and a withdrawal of a token position of the 249 form refused, said.
 
 #![allow(dead_code)]
 
@@ -165,6 +167,24 @@ fn the_refusals_249() {
     assert!(err.contains("called where a stranger closes"), "{err}");
     let err = w.h.refused(&funder, &["position", "liquidate", "--position", &tp, "--side", "a", "--price", "4.6", "--token-price", "0.5", "--t0", "31000", "--reserve", &rb, "--script", &st]);
     assert!(err.contains("never a liquidation"), "{err}");
+}
+
+/// Step T3.3 on the 249 form: A's side to C with its tokens; the side behind is not handed over; no withdrawal.
+#[test]
+fn a_hand_over_249() {
+    let mut w = world("t3-hand-249");
+    let (tp, _, _, _) = deposited(&mut w);
+    let c = w.h.key("c");
+    let funder = w.funder.clone();
+    let ho = w.h.obj(&w.lib.dir, "script-KpfBiHandOverTokenBehind", 30_050);
+    let (d, out) = w.h.build(&funder, &["position", "hand-over", "--position", &tp, "--side", "a", "--to", &c, "--key", &w.a, "--key", &c, "--script", &ho]);
+    assert!(out.contains("the side goes with its 100 tokens"), "{out}");
+    let TokenObj::Position(t) = token_of(&w.h.obj(&d, "token-position", 30_900)) else { panic!("a token position") };
+    assert_eq!((t.x.a_key, t.tl.amount, t.on_249()), (public(&c), 100, true), "C at A's place, the token leg and B's reserve kept");
+    let err = w.h.refused(&funder, &["position", "hand-over", "--position", &tp, "--side", "b", "--to", &c, "--key", &w.b, "--key", &c, "--script", &ho]);
+    assert!(err.contains("not the side behind"), "{err}");
+    let err = w.h.refused(&funder, &["position", "withdraw", "--position", &tp, "--side", "a", "--price", "10", "--token-price", "0.5", "--t0", "31000", "--key", &w.a]);
+    assert!(err.contains("a withdrawal of a token position of the 249 form is not built"), "{err}");
 }
 
 /// The loop's token duties on the 249 form: a lie on the token's price disputed, an end applied with its two notes, a
@@ -369,7 +389,7 @@ impl H {
         let mut args = vec!["library", "create", "--form", "bilateral", "--anchors", &n];
         args.extend_from_slice(more);
         let (dir, out) = self.build(funder, &args);
-        assert!(out.contains("66 scripts"), "{out}");
+        assert!(out.contains("67 scripts"), "{out}");
         let txs: Vec<String> = out.lines().filter_map(|l| l.strip_prefix("written: ")).filter(|f| f.ends_with("-tx.json")).map(String::from).collect();
         let anchors_files = self.objs(&dir, "bilateral-anchor", 30_050);
         Lib { dir, genesis: txs[0].clone(), registry: txs[1].clone(), anchors: anchors_files }

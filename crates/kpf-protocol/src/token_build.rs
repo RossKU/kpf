@@ -385,6 +385,67 @@ pub fn token_answer_take(lib: &[u8; 32], obj: &OLive<Pointed>, on: &TokenPositio
     Ok((d.finish()?, right))
 }
 
+/// The hand-over of `side` of the token position (input 0) to `to` (step T3.3), the leaver's key and the newcomer's
+/// signing, the newcomer paying the leaver `price` in the same transaction: on the form of both margins `KpfBiHandOver`
+/// (its fixed part unopened, 2.5), on the 249 form `KpfBiHandOverTokenBehind` (the side in the position, the token's).
+/// Input 1 the copy, inputs 2 on the funding (one landed at or after the side's time, else the position); output 0 the
+/// token position, its key and time written; output 1 the copy. Returns the position after (`TokenPosition::handed`).
+#[allow(clippy::too_many_arguments)]
+pub fn token_hand_over(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, side: i64, to: [u8; 32], price: i64, p: Payer) -> Result<(OBuilt, TokenPosition)> {
+    let a = &position.s;
+    let leaver = a.x.key_of(side).ok_or_else(|| Error::Invalid("a side is a (1) or b (2)".into()))?;
+    let f = crate::bilateral_build::landed_at_or_after(a.x.time_of(side).unwrap_or(0), position.daa, p.funds, 2)?;
+    let f_landed = if f == 0 { position.daa } else { p.funds[f as usize - 2].daa };
+    let next = a.handed(side, to, position.daa as i64, f_landed as i64, position.value as i64)?;
+    if price < 0 {
+        return invalid("what the newcomer pays is not below zero (a leaver that pays to be taken out adds its own coins)");
+    }
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
+    let mut args = head(0);
+    let name = hand_over_of(a);
+    if a.on_249() {
+        args.extend([bv(a.form()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
+    } else {
+        args.extend([bv(a.fixed_hash().to_vec()), bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(leaver), Arg::Sig(to)]);
+    }
+    let (_, lid) = copy_in(&mut d, lib, script, name, "handOver", args)?;
+    d.out(position.value, hash_spk(lib, &next.hash()), Some((0, id)), "token position", None);
+    keep_out(&mut d, script, 1, lid)?;
+    if price > 0 {
+        d.payout(price, &leaver, "what the newcomer pays the leaver");
+    }
+    d.fund(p.funds, &p.change_to);
+    Ok((d.finish()?, next))
+}
+
+/// The hand-over of `token_hand_over` with what it writes given (a test's forgeries): the side, the newcomer, the
+/// position written `next_hash`, and the two keys that sign (the leaver's place, the newcomer's).
+#[allow(clippy::too_many_arguments)]
+pub fn token_hand_over_as(lib: &[u8; 32], position: &OLive<TokenPosition>, script: &LibScript, side: i64, to: [u8; 32], next_hash: [u8; 32], signers: [[u8; 32]; 2], p: Payer) -> Result<OBuilt> {
+    let a = &position.s;
+    let f = crate::bilateral_build::landed_at_or_after(a.x.time_of(side).unwrap_or(0), position.daa, p.funds, 2)?;
+    let mut d = ODraft::new(p.rate, FeeMode::Relay);
+    let id = slot_in(&mut d, lib, position, &a.hash(), 1, 0, "token position", 0)?;
+    let mut args = head(0);
+    let first = if a.on_249() { bv(a.form()) } else { bv(a.fixed_hash().to_vec()) };
+    args.extend([first, bv(a.moving()), iv(side), bv(to.to_vec()), iv(f), Arg::Sig(signers[0]), Arg::Sig(signers[1])]);
+    let (_, lid) = copy_in(&mut d, lib, script, hand_over_of(a), "handOver", args)?;
+    d.out(position.value, hash_spk(lib, &next_hash), Some((0, id)), "token position", None);
+    keep_out(&mut d, script, 1, lid)?;
+    d.fund(p.funds, &p.change_to);
+    d.finish()
+}
+
+/// The script that hands over a side of `on`: `KpfBiHandOver`, or `KpfBiHandOverTokenBehind` on the 249 form.
+pub fn hand_over_of(on: &TokenPosition) -> &'static str {
+    if on.on_249() {
+        "KpfBiHandOverTokenBehind"
+    } else {
+        "KpfBiHandOver"
+    }
+}
+
 /// The script that answers the point 0 of a statement of `kind` on `on`: a withdrawal's (`KpfBiAnswerWithdrawToken`), or
 /// an end's (`close_answer_of`).
 pub fn end_answer_of(on: &TokenPosition, kind: i64) -> &'static str {

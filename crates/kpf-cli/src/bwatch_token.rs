@@ -1083,6 +1083,17 @@ pub(super) fn made_of(tx: &Transaction, en: &TEntry) -> Result<Vec<(usize, Token
                     }
                 }
             }
+            // (A hand-over, step T3.3: the side and the newcomer the copy was shown.)
+            "KpfBiHandOver" | "KpfBiHandOverTokenBehind" => {
+                let p = args_of(name).ok_or("its arguments are not read")?;
+                if p.len() == 10 {
+                    if let (Some(side), Ok(to)) = (num(&p[5]), <[u8; 32]>::try_from(&p[6][..])) {
+                        if let Ok(y) = t.handed(side, to, en.l.f.daa.unwrap_or(0) as i64, i64::MAX, en.l.f.amount as i64) {
+                            cands.push(TokenObj::Position(y));
+                        }
+                    }
+                }
+            }
             "KpfBiDeposit" => {
                 let delta = tx.outputs[under[0]].value as i64 - en.l.f.amount as i64;
                 for side in [SIDE_A, SIDE_B] {
@@ -1187,14 +1198,15 @@ mod tests {
         TEntry { path: "a file".into(), l: TLoaded { f: file_of(o, lib, &obj.hash()), lib: *lib, obj, v: Value::Null } }
     }
 
-    /// Step T3.1: what the loop reads of a withdrawal of a token position on the chain: its statement (`KpfBiStateTokenWithdraw`
-    /// shown no units), its apply (the token position as it goes on), and where the token leg leaves the apply's plain
-    /// position beside (`made_beside`) and its vault note of no unit.
+    /// Steps T3.1 and T3.3: what the loop reads of a withdrawal of a token position on the chain: its statement
+    /// (`KpfBiStateTokenWithdraw` shown no units), its apply (the token position as it goes on), and where the token leg
+    /// leaves the apply's plain position beside (`made_beside`) and its vault note of no unit; and of a hand-over, the
+    /// token position with the newcomer at the side's place.
     #[test]
     fn token_withdrawals_are_rebuilt_from_their_spenders() {
-        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let (a, b, c, f) = (kp(1), kp(2), kp(3), kp(9));
         let mut keys = KeySet::new();
-        for k in [&a, &b, &f] {
+        for k in [&a, &b, &c, &f] {
             keys.add_keypair(*k);
         }
         let funds: Vec<Vec<KeyUtxo>> = (0..10).map(|n| vec![coin(xk(&f), 40 + n)]).collect();
@@ -1240,6 +1252,11 @@ mod tests {
                 }
             }
         }
+        // A hand-over (step T3.3): A's side to C, read back from the side and the newcomer its copy was shown.
+        let (bh, next) = tkb::token_hand_over(&lib, &tp, &script("KpfBiHandOver"), SIDE_A, xk(&c), 0, pay(0)).expect("a hand-over");
+        let sh = bh.sign(&keys).expect("signed");
+        assert!(kpf_protocol::verify::verify(&sh.tx, &sh.entries).is_ok(), "the hand-over runs");
+        assert_eq!(made_of(&sh.tx, &entry(&tp, &lib, TokenObj::Position(d.position.clone()))), Ok(vec![(0, TokenObj::Position(next))]));
     }
 
     /// What the loop reads of token objects on the chain (`made_of`, `deposited_of`), from the transactions the builders

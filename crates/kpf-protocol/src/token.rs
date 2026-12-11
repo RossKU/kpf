@@ -1291,6 +1291,29 @@ impl TokenPosition {
         Ok((Statement { position: b.hash(), dispute_period: self.x.dispute_period, max_delay: self.x.t.late_daa, kind: KIND_POSITION_WITHDRAW, t0, arg: tk.arg(), outs, bond: self.bond_of(side), stater_key: key, held }, tk))
     }
 
+    // ------------------------------------------------------------ a hand-over (step T3.3, "T3 design")
+
+    /// `side` of this token position handed to `to`, the leaver's key and the newcomer's signing (`landed` the position's
+    /// input's landing, `f_landed` the input shown's, `held` what the position holds): the key at the side's place `to`,
+    /// its time written as a hand-over writes it, the rest as it was; the side goes with its tokens (the vault note of the
+    /// end pays the key at the side's place). On the form of both margins `KpfBiHandOver` takes it as any position of
+    /// that form (2.5), either side; on the 249 form `KpfBiHandOverTokenBehind`, of the side in the position alone, the
+    /// token's, to a newcomer in the position.
+    pub fn handed(&self, side: i64, to: [u8; 32], landed: i64, f_landed: i64, held: i64) -> Result<TokenPosition> {
+        let coins = held.checked_sub(VAULT_VALUE).ok_or_else(|| Error::Invalid("what the position holds overflows".into()))?;
+        if coins < self.pot() {
+            return no("the position holds less than its margins, a least for its side behind and its vault note's coins: it is handed to nobody");
+        }
+        if self.on_249() {
+            if side != self.tl.side {
+                return no("on the 249 form a token position's side in the position (the token's) is handed over, to a newcomer in the position: the side behind is not (its leaver closes, and a newcomer enters by a match)");
+            }
+            let h = self.either().handed(side, to, NONE, self.x.margin_of(side), 0, landed, f_landed, coins)?;
+            return Ok(TokenPosition { x: h.position.x, ..self.clone() });
+        }
+        Ok(TokenPosition { x: self.x.passed(side, to, landed, f_landed, coins)?, ..self.clone() })
+    }
+
     /// `KpfBiAnswerPriceToken`'s verdict of the token row's point 2n - 1 (`before` the row before, `row` the token row):
     /// right where its chain opens with the chain before and the token leg, the price is 0 to the cap, the sums are the
     /// row before's, and the second chain appends the leg as it is.

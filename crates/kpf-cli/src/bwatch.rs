@@ -105,11 +105,11 @@ const WALKED: [&str; 49] = [
     "KpfResTakeLeg", "KpfOrderMatchBehind", "KpfOrderCancel", "KpfResApplyLeftBilateral", "KpfResApplyLeftManyBilateral", "KpfResApplyLeftFeeBilateral", "KpfResWithdrawBilateral", "KpfResCallPayBilateral", "KpfBackedDeposit",
     "KpfBiStateToken", "KpfBiAnswerCloseToken", "KpfBiAnswerPriceToken", "KpfBiPayVaultNote", "KpfBiDepositToken",
 ];
-/// The three of token collateral on the 249 form (step T2: its statement, its end's answer, its deposit), listed with
-/// `WALKED` only where the folder holds a watched object of the 249 form or a token object of it: the list is then
-/// fifty-two, two calls of `getUtxosByAddresses` a round, and one where it holds none (docs/DESIGN-TOKEN-LIVE.md, "As
+/// The four of token collateral on the 249 form (step T2: its statement, its end's answer, its deposit; step T3.3: its
+/// hand-over), listed with `WALKED` only where the folder holds a watched object of the 249 form or a token object of it:
+/// the list is then fifty-three, two calls of `getUtxosByAddresses` a round, and one where it holds none (docs/DESIGN-TOKEN-LIVE.md, "As
 /// built, T2"). A copy of them a walked transaction spent is followed whatever the list.
-const WALKED_249_TOKEN: [&str; 3] = ["KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind"];
+const WALKED_249_TOKEN: [&str; 4] = ["KpfBiStateTokenBehind", "KpfBiAnswerCloseTokenBehind", "KpfBiDepositTokenBehind", "KpfBiHandOverTokenBehind"];
 /// The two of a withdrawal of a token position of both margins (step T3.1: its statement and its end's answer), listed
 /// with `WALKED` only where the folder holds a token object of that form: the list is then fifty-one or more, two calls of
 /// `getUtxosByAddresses` a round (docs/DESIGN-TOKEN-LIVE.md, "As built, T3"). A copy of them a walked transaction spent is

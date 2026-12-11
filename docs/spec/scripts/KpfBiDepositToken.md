@@ -1,4 +1,4 @@
-# Token collateral on the live forms (steps T1, T2 and T3.1)
+# Token collateral on the live forms (steps T1, T2, T3.1 and T3.3)
 
 The five scripts of `docs/DESIGN-TOKEN-LIVE.md`, step T1, as built (its section "As built, T1"): `KpfBiDepositToken`,
 `KpfBiStateToken`, `KpfBiAnswerCloseToken`, `KpfBiAnswerPriceToken` and `KpfBiPayVaultNote`. Their layouts are in
@@ -131,3 +131,15 @@ takes kinds 2 to 4), and `KpfStmtApply` applies it (a flag-0 position, the payme
   takes kinds 3 and 4 alone, and no built statement opens the marked fixed part. So the answer judges the rule, and its
   stack stays within the budget (179 of 244 at the engine, against 230 when it rebuilt them).
 - **No ticket.** A withdrawal of a token position spends no exit note; the bond is `KpfBiStateToken`'s.
+
+## A hand-over (step T3.3)
+
+`KpfBiHandOverTokenBehind` hands the side in the position of a token position of 249 bytes, the token's, to a newcomer
+in the position: `KpfBiHandOverBehind`'s rule for a leaver in the position (the key and the side's time written, the
+margin as it was, the leaver's key and the newcomer's signing), of the marked fixed part (`form`, 266 bytes), the
+position holding the vault note's coins beside its pot. The side behind is not handed over by it: a leaver behind is
+paid into its reserve by a note of the futures legs, and a newcomer at its place would leave a position of the 249 form
+with no side behind and a token, which no token script reads. The side that stays does not sign: its backing, legs and
+margins do not change. On the form of both margins `KpfBiHandOver` takes a token position unopened, either side. The
+side goes with its tokens: the end's vault note pays the key at the side's place, so what the leaver is paid for them
+is the price the newcomer pays it in the same transaction.
