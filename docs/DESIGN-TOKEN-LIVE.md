@@ -1181,8 +1181,13 @@ token leaves: the vault note's output among it).
   leg, and its files, the statements' words, the end's units, the vault note and every reader of them (the tool, the
   loop, the members' reading of a disputed token price) would carry a second; beside its four scripts. The tool refuses a
   second token leg, as T1 and T2 did.
-- **T3.4, an order that brings tokens at its match; T3.5, the fee flag**: designed in "T3 design", not built. The tool
-  refuses a fee leg in a token position, and no order carries tokens.
+- **T3.4, an order that brings tokens at its match**: designed in "T3 design", not built. It reads KOB's ask's outputs
+  in the match's transaction, which no script here reads yet, and it is a new order form beside the one book's. No order
+  carries tokens.
+- **T3.5, the fee flag**: designed in "T3 design", not built. Beside its two scripts, a token object's file keeps its
+  other legs of 111 bytes, and the loop judges a token statement's rows and prices as of legs with no fee
+  (`row_judged_cut` with no fee, the members' reading of a disputed price): each would read a leg of 129 bytes. The tool
+  refuses a fee leg in a token position (`position deposit-token` of a position with a holding fee).
 - **An offer of a token position's side** (`offer place`, the offered side taken): refused, as before; a hand-over is the
   way a side changes hands with its tokens.
 - The loop states no withdrawal of a token position of its own (no `--withdraw-surplus` of one).
