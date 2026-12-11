@@ -904,7 +904,8 @@ the 249 form. Not run on testnet-10 (no node was used): its run is the next step
   apply and the note beside it, an addition.
 - The library's pins moved with the three (`either_engine.rs`: all 64, the genesis, the registry, 7 KAS a copy, a
   library of 61 read and of 63 or of the three without the five refused; the counts of `bilateral_*`,
-  `auditT39_either` and the command line's tests).
+  `auditT39_either` and the command line's tests). `cargo test --release -p kpf-protocol --no-fail-fast`: 99 test
+  binaries, 905 passed, 0 failed; `-p kpf-cli`: 55, 320 passed, 0 failed. Not run on a node.
 - Not shown on the 249 form at the command line: a price answered by the loop from the members' posts, and a shield
   countered (their code is T1's, which reads the form: `disputed_prices`, `price_answer`, `shield`); a stranger's close
   of a called reserve's side sent by the command line (shown at the engine: the tool makes no called reserve from
