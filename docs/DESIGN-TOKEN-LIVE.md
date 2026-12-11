@@ -1119,6 +1119,17 @@ form, then T3.3 (T3.2 is larger than one build: below). Not run on testnet-10 (n
   `a_hand_over_249`; the loop's reading in `token_withdrawals_are_rebuilt_from_their_spenders`. Its size 933 bytes (the
   paper's 1,900 / 2,300), its deepest stack 66 of 244; a hand-over of the 249 form 2,478 bytes, storage 11,738 grams.
 
+### The whole run
+
+`cargo test --release -p kpf-protocol --no-fail-fast`: 100 test binaries, 913 tests, 910 passed and 3 failed, each a
+pin of the library of 67 (`fee_library_of_94` and `offer_library`: 6 KAS a copy no longer fits a block;
+`two_forms_apart`: the two of T3.1 take 183 bytes by type), corrected and their binaries run again, passing.
+`-p kpf-cli --no-fail-fast`: 55 binaries, 325 tests, 323 passed and 2 failed: the loop's apply of B's withdrawal by A's
+loop (a counterparty's statement is applied at a time of the loop's own drawing: the test now applies it by B's own
+loop) and `bilateral5_cli`'s two statements of one shell, whose feed readings aged past their bound while the machine
+ran the protocol's binaries beside it (21.8 s; alone, 7.0 s and passing). Both binaries run again, passing. Not run on
+a node.
+
 ### Decisions where the design left a detail open
 
 1. **A paper line corrected.** "T3 design" first said A takes 13.95 KAS out at 11. Its end is WRONG: B, its coins gone, is

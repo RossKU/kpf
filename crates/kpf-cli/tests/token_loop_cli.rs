@@ -35,7 +35,7 @@
 //! - `the_loop_judges_answers_and_applies_a_token_withdrawal` (step T3.1): B's withdrawal at 8.2 stating A's tokens at
 //!   0.5 where their log says 0.01 (A then below its line: B liquidates it instead): A's loop disputes the token's price
 //!   (point 4); the same withdrawal stating 0.01 (forged: the tool refuses it): its end disputed and answered WRONG at once
-//!   by `KpfBiAnswerWithdrawToken`; B's right withdrawal at 8 applied by the loop after its period (the token position as
+//!   by `KpfBiAnswerWithdrawToken`; B's right withdrawal at 8 applied by B's loop after its period (the token position as
 //!   it goes on), and A's tokens leaving at 10.5 applied (the plain position and the vault note of every unit back).
 
 #![allow(dead_code)]
@@ -515,9 +515,11 @@ fn the_loop_judges_answers_and_applies_a_token_withdrawal() {
     let (d, _) = w.h.build(&funder, &["position", "withdraw", "--position", &tp, "--side", "b", "--price", "8", "--token-price", "0.5", "--t0", "31000", "--key", &w.b, "--script", &st]);
     let right = w.h.obj(&d, "token-statement", 31_050);
     let dir = folder(&w.h, "wk", &[&right]);
-    let (ok, out, err) = looped(&mut w, &dir, "31700", &["--jobs", "keep"]);
+    // (B's own loop: a counterparty's statement is applied at a time of the loop's own drawing.)
+    let b = w.b.clone();
+    let (ok, out, err) = looped_as(&mut w, &b, &dir, "31700", &["--jobs", "keep"]);
     assert!(ok, "{err}\n{out}");
-    assert!(out.contains("stood its dispute period") && out.contains("the token position goes on") && out.contains("== statement apply"), "{out}");
+    assert!(out.contains("stood its dispute period (your own)") && out.contains("the token position goes on") && out.contains("== statement apply"), "{out}");
     let TokenObj::Position(after) = token_of(&w.h.obj(&format!("{dir}/dry-run"), "token-position", 31_720)) else { panic!("a token position") };
     assert_eq!((after.x.a_margin, after.x.b_margin), (0, 5 * KAS as i64));
     // A's tokens leaving at 10.5: applied by A's loop, the plain position and the vault note written.
