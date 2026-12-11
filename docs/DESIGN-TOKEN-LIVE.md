@@ -3,7 +3,7 @@
 Status: a design on paper by one protocol designer, at branch `par/token` from `55d45a1`. Nothing compiled, run or sent
 to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. Step T1 (section 3) is built since:
 "As built, T1" holds over the sections above it where they differ, and so does each "As built" section after it over
-those before it. It answers the founder's decision of
+those before it. Step T2 (section 4) is built since: "As built, T2", the last section. It answers the founder's decision of
 7 December 2026 (three kinds of position; the 171-byte family's features ported to the live forms, marks first, then
 token collateral).
 
@@ -777,3 +777,161 @@ The three duties "As built, the loop's token duties" left out, built as the loop
   `bwatch::token::tests::token_objects_are_rebuilt_from_their_spenders` runs a void in the engine and reads it back; a
   void of a statement in time is refused. `cargo test --release -p kpf-cli --no-fail-fast`: 54 test binaries, 314
   passed, 0 failed; `-p kpf-protocol`: 98, 894 passed, 0 failed. Not run on a node.
+
+## As built, T2 (11 December 2026)
+
+Built from `main` at `ca2abee`, after T1 ran on testnet-10 (`docs/LIVE-39.md`), as section 9's order asks: section 4,
+the 249 form. Not run on testnet-10 (no node was used): its run is the next step.
+
+### What was built
+
+- **Three scripts**, pinned in `contracts/artifacts/token/` beside T1's five (`token_artifacts::TOKEN_BEHIND`), so that
+  no built script's bytes move (`kpf-artifacts check` passes): `KpfBiDepositTokenBehind`, `KpfBiStateTokenBehind` and
+  `KpfBiAnswerCloseTokenBehind`. T1's `KpfBiAnswerPriceToken` (a moving part of 183 or 249 bytes, as T1's decision 7
+  prepared) and `KpfBiPayVaultNote` serve both forms unchanged. Their page is `docs/spec/scripts/KpfBiDepositToken.md`,
+  "The 249 form"; their layout `docs/spec/forms.md`, "A position of one side behind its reserve with a token leg".
+- **The library of the live forms is 64** (`bilateral_lib_names`: the 61 and the three), 74 outputs at its genesis; the
+  least copy 7 KAS ((64 + 2 + 2 + 6) x 4 x 10^12 / 450,000 = 6.58). A library of the 61 written before T2 is read
+  (`lib_has_token_behind` false: no position of 249 bytes in it takes a token leg); one with some of the three and not
+  all, or the three without T1's five, is refused (`bilateral_lib_check`).
+- **The model** (`kpf_protocol::token`): `TokenPosition` carries the reserve behind each side (`sids`: none on the 183
+  form, `NO_SIDS`); `TokenPosition::of_behind`, `deposited_behind`, the end's arithmetic (`core_behind`, its note in
+  `TokenEnd::note`), `end_outs` and `end_right` of the form, `KpfBiStateTokenBehind`'s refusal (`state_refusal_behind`),
+  the statements (`statement_behind`, `end_by_shown`, `closed_by_anyone`, `end_shows`, `note_of`), the bond
+  (`bond_of_end`), the void (`voided`, as `Either::voided`), and a file's bytes (the count of the other legs with its
+  high bit set marks the 249 form; T1's files read as before).
+- **The builders** (`kpf_protocol::token_build`): `token_deposit_behind`, `token_state_behind` (a reserve shown at
+  places 1 and 2, written again as it was), `token_end_shown`, `token_close_by_anyone`; `token_state`, `token_close`,
+  `token_liquidate`, `token_answer_close` (`close_answer_of`), `token_add` (`KpfBiDepositBehind`, `add_of`) and
+  `token_void` take either form. The apply is `bilateral_build::bilateral_apply`, unchanged: `KpfStmtApply` writes the
+  note of the side behind at the statement's place (flag 0) and the vault note under the registry's id (flag 2).
+- **The command line**: `position deposit-token` takes a position of one side behind its reserve (the token the margin
+  of the side in the position; `--side`, where given, that side; both keys; told that units owed to the side behind go
+  to its owner's key); `position close` and `position liquidate` of such a token position, with `--reserve FILE` for
+  anyone's close of the side behind its called reserve (the funder the stater) or for a side's own end that must show
+  the reserve (looked for beside the position's file where not given: IR5-3); `statement answer` of its end by
+  `KpfBiAnswerCloseTokenBehind`; `statement apply` writes beside the vault note the note of the side behind as a file of
+  that form, which `reserve apply-note` applies; `position deposit` by `KpfBiDepositBehind`; `statement void` and
+  `statement dispute` as T1's. The help says so.
+- **The loop** (`bwatch_token.rs`): a token position of the 249 form is judged, disputed (its hint and legs for the
+  members), answered (the end by its twin, a price from the members' posts or a note), lapsed, applied (the vault note
+  and the note of the side behind written; the reserve's owner's loop applies the latter as any note of its reserve),
+  voided, shielded and liquidated (by the side behind's loop: the side in the position, whole, its token counted at its
+  log's reading of the grid time) as on the 183 form. What the chain shows is rebuilt (`made_of`: its deposit, its
+  statement with a reserve shown, its addition, its apply with `made_beside` the note), and the either loop follows a
+  reserve a token statement showed, written again as it was. The walked scripts are 52 (the three more), the statement
+  among the first; `--next-grid` reads the copies of `KpfBiStateTokenBehind` ahead. The default `--bond-max` counts a
+  token position of the 249 form as `bonds_of` counts that form (an end asking all its reserve behind holds) and a fifth
+  of TK at the cap. The members read a disputed price of such a statement from its own transaction
+  (`post::STATE_SCRIPTS` holds `KpfBiStateTokenBehind`).
+
+### Decisions where the paper left a detail open
+
+1. **The deposit opens the fixed part of one leg or of several**: `blake2b(terms + push(root))`, or with `push8(34)`
+   after it where the count says two legs or more. The token position's fixed part is T1's prefix mark either way, one
+   mark for both forms (T1's decision 1 said so). The fee flag is refused; the mark of several markets is taken, as T1's.
+2. **One side behind, and the token's side is the side in the position**, held by the deposit (the token side's
+   reserve id 32 zero bytes, the other's not), by the statement (`ns` is the other side, behind) and by the end's answer
+   (a position otherwise is answered wrong). Both behind is refused by the deposit, the model and the tool (2.1).
+3. **The end (4.2) is `KpfBiAnswerCloseLegsBehind`'s with TK**: `p`'s standing is `m_p + gain_p + TK`, its whole gain
+   (RE-2), not held to a pot as on the 183 form, since `q`'s reserve pays a gain. `p` is liquidated by `q`'s key below
+   its maintenance less the tolerance; it closes by its own key at any time, for the fee below its maintenance and the
+   tolerance more (the 249 form's rule, not T1's close test: no other side in the position to liquidate it instead);
+   `q` closes whoever states it (its key, or anyone's where its reserve is called), for nothing, and is never
+   liquidated. The fee is the liquidation rate of the greater notional, `p`'s coins and TK at the most; its coins pay
+   `fc = min(fee, avail)`, `avail` `p`'s margin less its loss, not below nothing (T1's decision 4 on this form). `q`'s
+   note holds `L + c`, `c = min(loss, m_p) + fc`, and asks `max(gain_p, 0)`; `p`'s due `m_p - c` goes to its key, into
+   the note where below 0.1 KAS. R = `max(loss - m_p, 0) + fee - fc` is paid in units to `q`'s key as on the 183 form;
+   a token price of 0 in a close by `q`'s key asks none, by `p`'s key gives every unit owed (TK counted at 0). No
+   whole's refusal: a token position is liquidated whole (T1's decision 2).
+4. **The note's root is the chain of the futures legs alone** (`form[90..122]`), so the built payers apply it as they
+   are: `KpfResApplyLeftBilateral` of one futures leg, `KpfResApplyLeftManyBilateral` of several. Its payee is 32 zero
+   bytes (`p` is in the position), its key `p`'s.
+5. **The outputs** are two or three: `q`'s note first (flag 0, which `KpfStmtApply` writes at the statement's place),
+   `p`'s due (flag 1) where it is 0.1 KAS or more, the vault note last (flag 2). The note being first, an end with no
+   payment needs no coins added first (T1's decision 10 is the 183 form's).
+6. **No exit of a token position on the 249 form.** `KpfBiStateTokenBehind` takes no exit note (`who` names the
+   position, or the position and a reserve shown); the model and the tool refuse an exit. A ticket of a side of a
+   position that then took a token leg does not fire: it binds the fixed part before. (T3, with marks and parts.)
+7. **Anyone's close of the side behind a called reserve** (4.3): the reserve shown at places 1 and 2, under the
+   position's id, its id the side's, of a bilateral registry, called, written again as it was; the close writes no
+   time. A stranger's close of the side in the position, or a stranger's liquidation, is refused. Its token row is
+   judged for a stater of neither side, the citation's spread both ways, as any price.
+8. **IR5-3 on this form**: a side's own end whose note asks the other side's reserve more than the position holds and
+   more than its bond counts without it shows that reserve, its bond counting the ask no further than the reserve
+   holds; the script refuses it unshown (`rh >= 0 || st == 1 || ak <= held`, as `KpfBiStateLegsBehind`).
+9. **The bond** is `KpfBiStateLegsBehind`'s (twice the greatest of the lesser margin, the counter margin asked of the
+   stater and what the note asks of a reserve not the stater's, at the bond rate) and a fifth of TK at the cap (S9).
+10. **The payee rule's departure** (4.3, question 5's recommendation): units owed to `q` go to `q`'s key, its reserve's
+    owner, as the vault note's `to`; coins go into the reserve by the note. The tool says so at the deposit.
+11. **A late statement's void**: `KpfStmtVoid` reads the stake of a statement on the 249 form from the 282 bytes shown,
+    the position's own bond, as of any statement of that form; the fifth of TK at the cap is not in it and goes back to
+    the stater with the rest of the bond. Said, not changed: no built script changes (found by the command line's test).
+
+### What the tests show
+
+- `crates/kpf-protocol/tests/auditTK2_token.rs` (11 tests, at the engine, the reference KCC-20 running, positions entered
+  by a reserve opened, two orders placed and matched with the take): the deposit (V born, the tokens owned by it, the
+  leg last, the mark, VL, no reserve spent; refused without either key, with the token of the side behind, on a
+  position of both sides behind, with a reserve spent beside (the deposit's input refused), with a second token leg; the
+  honest forgery taken); the built scripts on a token position of the 249 form (`KpfBiStateBehind` and
+  `KpfBiStateLegsBehind` shown five forms, `KpfBiAnswerCloseLegsBehind` either verdict, `KpfBiCloseBothBehind` and
+  `KpfBiHandOverBehind` refused; `KpfBiDepositBehind` takes it, a side behind's addition refused); the rows of 4.2 on
+  P249-T (A's close at 8.5, 6.0 and 9.5, B's liquidation at 5.7, at 7.1 with the token at 0.3 and the gap at 5.0, B's
+  close at 8.5, A's and B's closes where A wins at 11): each stated, answered RIGHT (the other verdict refused),
+  applied, its note applied by the built payer (the row empty, A's coins in, A's gain to its key), the vault note paid,
+  to the sompi and the unit (15/85, 86/14, 96/4, 93/7, 100/0, 0/100); the thresholds 5.76/5.75, 7.23/7.22 and without
+  the token 9.43/9.42; B never liquidated; the units one more or less, the note's coins, A's due and the note's ask a
+  sompi off answered WRONG; the futures row by `KpfStmtAnswerRow`, the futures and token prices and the token row by
+  `KpfBiAnswerPriceToken` of 249 bytes, a pump clamped, a member's reading of the statement; price 0 by A's key (every
+  unit), by B's (none), with nothing owed (all back), a liquidation's 0 WRONG against a citation; under a call, a
+  stranger's close of B's side (refused with the reserve uncalled), RIGHT, applied, the note applied to the called
+  reserve (A's win: its leg's floor of 5 KAS at once, the rest a claim paid its share and the call ended; A's loss: A's
+  coins in, 15 units to B's key); A's win at 14 shown B's reserve (refused unshown, the bond counting 30 KAS of its 40);
+  no mark, step, liquidation of B or stranger's close of A, no exit; a late close voided; 4,000 random books of the
+  model (every coin and unit accounted, some ends beyond all the units); sizes, stacks and masses.
+- `crates/kpf-cli/tests/token249_cli.rs` (5 tests, from files): the deposit on a position entered at the command line,
+  A's close at 7.5 (21 KAS into B's note, 15 units), its apply writing both notes, B's note applied by `reserve
+  apply-note`, the vault paid 15 to B and 85 to A; B's liquidation at 4.6 (98 units) answered RIGHT; A's win at 13
+  refused without B's reserve and shown with it, the reserve written again; the refusals (the side behind's token, a
+  close by both, a liquidation of the side behind, a stranger's close of an uncalled reserve, a stranger's
+  liquidation); the loop (a lie of the token's price disputed at point 4, A's own close applied with its two notes, B's
+  loop liquidating A whole and A's loop not liquidating B); a late close voided by the loop and by `statement void`.
+- `bwatch::token::tests::token_objects_of_the_249_form_are_rebuilt_from_their_spenders` (no node): the deposit, a close,
+  a win showing the reserve (the statement alone a token object; the reserve followed by the bilateral reading), the
+  apply and the note beside it, an addition.
+- The library's pins moved with the three (`either_engine.rs`: all 64, the genesis, the registry, 7 KAS a copy, a
+  library of 61 read and of 63 or of the three without the five refused; the counts of `bilateral_*`,
+  `auditT39_either` and the command line's tests).
+- Not shown on the 249 form at the command line: a price answered by the loop from the members' posts, and a shield
+  countered (their code is T1's, which reads the form: `disputed_prices`, `price_answer`, `shield`); a stranger's close
+  of a called reserve's side sent by the command line (shown at the engine: the tool makes no called reserve from
+  files).
+
+### Sizes, against 4.1
+
+| Script | Paper (mine / four times) | Built | Deepest stack (of 244) |
+|---|---|---|---|
+| `KpfBiDepositTokenBehind` | 1,950 / 3,402 | 1,753 | 122 |
+| `KpfBiStateTokenBehind` | 2,680 / 4,171 | 2,519 | 166 |
+| `KpfBiAnswerCloseTokenBehind` | 3,560 / 5,357 | 5,351 | 200 |
+| **T2** | **8,190 / 12,930** | **9,623** | |
+
+Above the paper's reading by 1,433 bytes, within its four times by 3,307: the end's answer carries T1's units and its
+own end of 9.5 whole. Its stack is the deepest at 200 of 244, within the project's budget of 230. Masses at the engine
+(P249-T, B's liquidation at 5.7): the deposit 6,844 bytes, compute 14,054, storage 126,502 grams; the statement 4,918
+bytes, storage 5,405; the apply 2,726 bytes, storage 48,291 (the note and the vault note among it); the note applied to
+B's reserve 6,773 bytes, storage 3,407; the payment 5,864 bytes, storage 82,852.
+
+### Not built
+
+- An exit of a token position of the 249 form (decision 6); its marks, parts, steps, merges, nets and hand-overs (T3),
+  as on the 183 form. A second token leg.
+- The loop's closes of a called reserve's positions (`bwatch_either::close_side`) read no token file: a token position
+  facing a called reserve is closed at the command line (`position close --reserve FILE`, anyone's close of the side
+  behind, or a side's own close), not by a loop on its own.
+- The registry's folder (`registry sync`) and the Indexer keep no token object (as T1).
+- A token position of several markets is not stated at the command line or liquidated by the loop (one `--price`), as
+  T1's.
+- Not run on testnet-10: the run of section 9's order (a deposit on a position of a side behind, a close paid partly in
+  tokens with the note applied to the reserve, a liquidation by the side behind's loop, a vault paid by a stranger).

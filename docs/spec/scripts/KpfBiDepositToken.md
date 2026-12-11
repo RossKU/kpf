@@ -1,8 +1,11 @@
-# Token collateral on the form of both margins in the position (step T1)
+# Token collateral on the live forms (steps T1 and T2)
 
 The five scripts of `docs/DESIGN-TOKEN-LIVE.md`, step T1, as built (its section "As built, T1"): `KpfBiDepositToken`,
 `KpfBiStateToken`, `KpfBiAnswerCloseToken`, `KpfBiAnswerPriceToken` and `KpfBiPayVaultNote`. Their layouts are in
-`docs/spec/forms.md`, "A position of both margins with a token leg".
+`docs/spec/forms.md`, "A position of both margins with a token leg". The three of the 249 form, step T2
+(`KpfBiDepositTokenBehind`, `KpfBiStateTokenBehind`, `KpfBiAnswerCloseTokenBehind`), are at the end of this page
+("The 249 form"); their layouts are in `docs/spec/forms.md`, "A position of one side behind its reserve with a token
+leg".
 
 ## The rule
 
@@ -69,3 +72,35 @@ rest to `owner`, one output where either is nothing; the vault and the note end.
 unopened; the shared `KpfStmtDisputePoint`, `KpfStmtApply` and `KpfStmtVoid` take its statements by their hash. A close
 by both would end it with its vault unpaid for good: the tool refuses it, and it refuses the hand-over and the taking
 of an offered side of a token position in T1.
+
+## The 249 form (step T2)
+
+The token is the margin of the side in the position, `p`; the other side, `q`, keeps its margin behind its reserve,
+which holds no token (`docs/DESIGN-TOKEN-LIVE.md` 2.1, 4.3). A position of both sides behind takes none.
+
+- `KpfBiDepositTokenBehind` is `KpfBiDepositToken` of 249 bytes: it opens the position's fixed part of one leg
+  (`blake2b(terms + push(root))`) or of several (the same and `push8(34)`), holds the token's side to the side in the
+  position (its reserve's id 32 zero bytes, the other's not), spends no reserve (one object of the id), and writes the
+  token's mark and the position cooldown as `KpfBiDepositBehind` writes it. Both keys sign; the side behind's is its
+  reserve owner's, which the position names.
+- `KpfBiStateTokenBehind` is `KpfBiStateLegsBehind`'s end of such a position, kinds 3 and 4: the token's `form` (266
+  bytes, the token's mark); `ns` the side behind and the note its first output (flag 0), its root the chain of the
+  other legs alone, so that `KpfResApplyLeftBilateral` (one leg) or `KpfResApplyLeftManyBilateral` (several) applies it
+  as built; a payment to the side in the position; the vault note last. A liquidation is of the side in the position
+  by the other's key; a close is the side's own, or anyone's of the side behind whose reserve is shown called (written
+  again as it was, no time written). A side's own statement whose note asks the reserve behind more than the position
+  holds and more than its bond counts without it shows that reserve. Its bond is `KpfBiStateLegsBehind`'s and a fifth of
+  what the token counts at its cap. No exit note is taken.
+- `KpfBiAnswerCloseTokenBehind` is `KpfBiAnswerCloseLegsBehind`'s end with TK: `p`'s standing is its margin, its whole
+  gain and TK; liquidated below its maintenance less the tolerance; its own close at any time, for the fee below its
+  maintenance and the tolerance more; `q`'s close for nothing, never liquidated. The fee is the liquidation rate of the
+  greater notional, `p`'s coins and TK at the most, its coins paying `fc = min(fee, avail)`. `q`'s note holds its least
+  and `c = min(loss, m_p) + fc`, and asks `p`'s gain where it won; `p`'s due is the rest of its margin at its key (in the
+  note below 0.1 KAS); `R = max(loss - m_p, 0) + fee - fc` is paid in units to `q`'s key as on the 183 form, a token
+  price of 0 in a close by `q`'s key asking none. No whole's refusal: a token position is liquidated whole.
+- `KpfBiAnswerPriceToken` and `KpfBiPayVaultNote` serve both forms unchanged; `KpfStmtAnswerRow` answers the futures
+  rows by the position's hash; `KpfStmtVoid` voids a late statement shown the 282 bytes, the stake it reads of them the
+  position's own bond (the fifth of TK at the cap goes back to the stater).
+- `KpfBiDepositBehind` adds coins to `p`'s margin, its fixed part unopened. `KpfBiStateBehind`, `KpfBiStateLegsBehind`,
+  the end's answers of the 249 form, `KpfBiCloseBothBehind`, `KpfBiCloseBothLegsBehind` and `KpfBiHandOverBehind` open
+  the fixed part from the terms and a root, which the token's mark keeps from opening: they refuse it.

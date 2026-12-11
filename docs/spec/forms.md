@@ -669,6 +669,26 @@ push8(prefix length) + push8(suffix length) + push(extension) + push8(amount))`.
 `blake2b(push8(12) + push8(36) + push(blake2b(32 zero bytes + the token leg)) + push(to) + push8(u) + push(owner))`,
 `to` the other side's key, `owner` the token side's, `u` at most the amount.
 
+## A position of one side behind its reserve with a token leg (step T2)
+
+Design: `docs/DESIGN-TOKEN-LIVE.md` (2, 4 and "As built, T2"); the scripts' page is
+`docs/spec/scripts/KpfBiDepositToken.md`. `KpfBiDepositTokenBehind` writes it from a position of 249 bytes of one side
+behind its reserve, with no token leg and no holding fee, the token the margin of the side in the position (its
+reserve's id 32 zero bytes); `KpfBiStateTokenBehind` states its end, `KpfBiAnswerCloseTokenBehind` answers the end and
+`KpfBiAnswerPriceToken` every price and the token row; `KpfBiPayVaultNote` pays its vault note. The moving part is the
+249 bytes, its count one leg more. No reserve is spent by the deposit.
+
+**The fixed part** is the token's mark as on the 183 form, `blake2b(push8(35) + terms(90) + push(root))`, `root` the
+chain of the other legs with the token leg last; the deposit opens the position's fixed part of one leg
+(`blake2b(terms + push(root))`) or of several (the same and `push8(34)`). The token leg is the 183 form's.
+
+**A statement on it** (`KpfBiStateTokenBehind`, kinds 3 and 4) is shown the `form` of 266 bytes, `ns` (the side
+behind) and `asked`, a reserve (its fixed hash and 171 bytes) where it shows one, and `u`. `outs` is two or three
+entries: the note of the side behind first (flag 0, kind 33: its reserve's id, the root of the other legs alone, side
+`ns`, payee 32 zero bytes, key the side in the position's, `asked`), the due of the side in the position (flag 1)
+where there is one, and the vault note (flag 2, holding 1 KAS) last, `to` the key of the side behind (its reserve's
+owner). The bond is `KpfBiStateLegsBehind`'s and a fifth of what the token counts at its cap.
+
 ## What a script of positions does not open
 
 The scripts of a position are typed for a moving part of 138 bytes. A reserve-backed position is
