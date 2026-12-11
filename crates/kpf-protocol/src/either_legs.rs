@@ -258,6 +258,9 @@ impl Either {
         if tk.rows.len() != n || tk.skip < 0 || tk.skip > n as i64 || (tk.skip == 0 && tk.leave.is_some() && tk.cut() == 0) || (tk.skip > 0 && tk.out_units() == 0) {
             return Some("a mark of several legs shows a row a leg, and names a leg only to take it out, its units said (docs/DESIGN-LEG-OUT.md, 3)");
         }
+        if let Some(why) = crate::either::piece_said_refusal(tk) {
+            return Some(why);
+        }
         if (ns != SIDE_A && ns != SIDE_B) || !self.behind(ns) || asked < 0 {
             return Some("the side behind is the one whose reserve a mark moves, asking nothing or more");
         }
@@ -327,7 +330,7 @@ impl Either {
         if tk.amount == 0 && u == 0 && mine < rate_up(last.wa.max(last.wb), t.g_bps).max(SETTLE_LEAST) {
             return false;
         }
-        let w = if u != 0 { worth(u, tk.rows[k as usize - 1].a, sc) } else { 0 };
+        let Some(w) = (if u != 0 { crate::bilateral::worth_checked(u, tk.rows[k as usize - 1].a, sc) } else { Some(0) }) else { return false };
         if side == p {
             // (Review IR16-1: a stater in the position below its own line on the whole is the other side's to
             // liquidate: its mark, a part above all, is wrong.)
@@ -620,6 +623,9 @@ impl Either {
         if k < 1 || k > n as i64 {
             return Some("a step cuts leg k, one of the position's legs (said's 100..108, 1 to n)");
         }
+        if let Some(why) = crate::either::piece_said_refusal(tk) {
+            return Some(why);
+        }
         if ns != q {
             return Some("the side behind is the one whose reserve a step moves");
         }
@@ -662,7 +668,7 @@ impl Either {
         if sc <= 0 {
             return false;
         }
-        let (wu, wv) = (worth(u, x, sc), worth(u - 1, x, sc));
+        let (Some(wu), Some(wv)) = (crate::bilateral::worth_checked(u, x, sc), u.checked_sub(1).and_then(|v| crate::bilateral::worth_checked(v, x, sc))) else { return false };
         if tk.amount != step_fee(wu, last.wa.max(last.wb), self.x.t.liq_fee_bps, STEP_FEE_MIN_BEHIND) || !self.legs_restores(p, due, &last, wu) || self.legs_restores(p, due, &last, wv) {
             return false;
         }

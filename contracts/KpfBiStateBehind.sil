@@ -54,6 +54,8 @@ contract KpfBiStateBehind(int init_version) {
     // The least a mark that takes nothing out settles, and the least a part's
     // piece is worth (KpfBiAnswerWithdrawBehind.SETTLE_LEAST).
     int constant SETTLE_LEAST = 20000000;
+    // The most a leg's scale is (KpfOrderMatch.SCALE_MAX).
+    int constant SCALE_MAX = 1000000000;
     // The price grid. Members sign the price of every time that is a multiple
     // of it, so a price stated at such a time can be cited.
     int constant GRID = 100;
@@ -383,6 +385,12 @@ contract KpfBiStateBehind(int init_version) {
             if (u != 0) {
                 require(iAt(said, 100) == 1);
                 int sc = iAt(said, 91);
+                // The scale said is a leg's, 1 to SCALE_MAX, and the cut
+                // is above nothing, so that no product of the end passes
+                // 64 bits on them: the piece at u - 1 is no more than the
+                // piece at u, which is computed here.
+                require(SCALE_MAX / sc > 0);
+                require(u > 0);
                 int x = iAt(said, 116);
                 int w = (u / sc) * x + (u % sc) * (x / sc) + ((u % sc) * (x % sc)) / sc;
                 int n = iAt(said, 132);

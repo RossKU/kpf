@@ -55,8 +55,9 @@ const DAY: i64 = 1_000 * FEE_TICK;
 const BUDGET: usize = 230;
 /// The four scripts' bytes after the corrections of review IR19, and the deepest stack each asked over this file's runs
 /// (P2's: 3,994, 3,139, 6,115 and 2,672 bytes; 118, 113, 185 and 153 items). Build OUT (docs/DESIGN-LEG-OUT.md): the end
-/// 4,322 to 4,512 bytes, 120 to 121 items.
-const STATE_LEN: usize = 4_531;
+/// 4,322 to 4,512 bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale
+/// said and the cut held), 123 items as before.
+const STATE_LEN: usize = 4_546;
 const ANSWER_LEN: usize = 4_512;
 const APPLY_LEN: usize = 6_678;
 const SETTLE_LEN: usize = 2_747;

@@ -66,11 +66,13 @@ const BUDGET: usize = 230;
 
 // The six scripts' bytes and deepest stacks as built (docs/DESIGN-LAYOUT-W3.md, "As built, build STEP"; build OUT,
 // docs/DESIGN-LEG-OUT.md: KpfBiState 3,858 to 4,049, KpfBiAnswerWithdraw 3,858 to 3,948, KpfBiAnswerWithdrawBehind 4,322
-// to 4,512; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964).
-const STATE_LEN: usize = 4_052;
+// to 4,512; the corrections of review IR23: KpfBiState 4,049 to 4,052, KpfBiAnswerWithdraw 3,948 to 3,964; the
+// corrections of review IR24, the scale said and the cut held: KpfBiState 4,052 to 4,068, KpfBiStateBehind 4,531 to
+// 4,546).
+const STATE_LEN: usize = 4_068;
 const ANSWER_LEN: usize = 3_964;
 const CLOSE_LEN: usize = 4_077;
-const STATE_B_LEN: usize = 4_531;
+const STATE_B_LEN: usize = 4_546;
 const ANSWER_B_LEN: usize = 4_512;
 const CLOSE_B_LEN: usize = 3_819;
 

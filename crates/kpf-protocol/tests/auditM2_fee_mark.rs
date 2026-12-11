@@ -902,7 +902,8 @@ fn the_floor_is_never_touched_at_random_with_fees() {
 /// stacks are asked of each test's world (`stack_of`, never beyond 230; the apply's pinned in `auditIR15_fee_mark.rs`).
 #[test]
 fn sizes_and_stacks() {
-    for (name, len) in [("KpfBiStateBehind", 4_531), ("KpfBiAnswerWithdrawBehind", 4_512), ("KpfBiApplyWithdrawBehind", 6_678)] {
+    // (The corrections of review IR24: KpfBiStateBehind 4,531 to 4,546, the scale said and the cut held.)
+    for (name, len) in [("KpfBiStateBehind", 4_546), ("KpfBiAnswerWithdrawBehind", 4_512), ("KpfBiApplyWithdrawBehind", 6_678)] {
         let got = kpf_protocol::bilateral_build::code_of(name).expect("pinned").len();
         println!("{name}: {got} bytes");
         assert_eq!(got, len, "{name}'s size as pinned");

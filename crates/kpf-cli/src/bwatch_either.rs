@@ -699,9 +699,15 @@ pub(super) fn named_reserve(o: &BilateralObj, sids: &HashSet<[u8; 32]>) -> bool 
 /// The first point of `st` on `on` that the loop judges wrong (3.3): an end or a row judged exactly; a price only where
 /// it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
 fn judged(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
+    super::unpanicked(|| judged_at(w, on, st, tk)).and_then(|v| v)
+}
+
+fn judged_at(w: &Watch, on: &Either, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
     let own: Vec<i64> = tk.rows.iter().map(|r| r.a).collect();
     if let Some(pt) = on.wrong_point_at(st.kind, tk, &st.stater_key, &st.outs, st.held, &own, st.t0).filter(|p| *p == 0 || p % 2 == 1) {
-        return Ok(Some((pt, if pt == 0 { "its end is not the rule's at its own price: undisputed, it takes from a reserve behind a side".into() } else { format!("its row {} is not the rule's", (pt + 1) / 2) })));
+        // (Review IR24-1: an end answered by neither verdict, its numbers past 64 bits, is named at its wrong row.)
+        let dead = on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none();
+        return Ok(Some((pt, super::wrong_said(pt, dead, ": undisputed, it takes from a reserve behind a side"))));
     }
     // (Every leg whose market has a reading is judged, whatever order the legs stand in; a market with none holds back
     // only its own leg's price, said where nothing judged is wrong: review T42-1's lesson for a position's legs.)
@@ -762,6 +768,12 @@ fn dispute(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<KeyUtxo>, 
     if pt % 2 == 1 {
         // (A row is judged exactly: its answer WRONG chained on the dispute, as an end's.)
         return Ok(answer_row(w, node, &mut change, &lib, obj, on, note, tk, pt, true).err());
+    }
+    // (Review IR24-1: an end answered by neither verdict, no row of it wrong at its own prices, is not answered: its
+    // dispute lapses, both bonds back, the position again.)
+    if pt == 0 && on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none() {
+        println!("its end is answered by neither verdict (its numbers pass 64 bits): not answered; the dispute lapses a dispute period after it lands, both bonds back, and the position comes back");
+        return Ok(None);
     }
     if pt != 0 {
         println!("its price is answered with the committee's price note of DAA {} (E1: the loop writes the note from the members' signed prices of `--signed-prices DIR`, once it is in a block cites it); unanswered by DAA {} (a price point waits P_PRICE where that is longer than the period) it lapses, both bonds back", st.t0, obj.daa as i64 + obj.s.lapse_age());
@@ -1176,6 +1188,22 @@ pub(super) fn duties(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec<
                 // ---- 2, 3, 4: the end answered: the other side's wrong end (half its bond), the loop's own right one
                 // (review IR1-2 a: its funder's statements too), and (item 9) the other side's right end, its statement
                 // right whole, that a key not the loop's disputes (its own key holding the position off).
+                // (Review IR24-1: a dispute of an end answered by neither verdict, its numbers past 64 bits, is answered
+                // WRONG at the statement's wrong row, which the row answers take on a dispute of any point; where no row is
+                // wrong it is not answered, and lapses.)
+                if !mine && super::unpanicked(|| on.end_judged(st.kind, &tk, &st.stater_key, &st.outs, st.held).is_none()).unwrap_or(false) {
+                    match &verdict {
+                        Ok(Some((pt, _))) if pt % 2 == 1 => {
+                            println!("the end of {} is disputed and is answered by neither verdict (its numbers pass 64 bits): answered WRONG at its row {} (point {pt})", en.path, (pt + 1) / 2);
+                            if let Err(x) = answer_row(w, node, pool, &en.l.lib, live(&en.l, *q), on, note, &tk, *pt, false) {
+                                alarms.push(format!("the answer of {} at its row {} was not sent: {x}", en.path, (pt + 1) / 2));
+                                unfinished.push(format!("the answer of {}", en.path));
+                            }
+                        }
+                        _ => println!("the end of {} is disputed and is answered by neither verdict, and no row of it is wrong at its own prices: not answered; it lapses at DAA {}, both bonds back, the position again", en.path, landed as i64 + q.lapse_age()),
+                    }
+                    continue;
+                }
                 let right = on.end_right(st.kind, &tk, &st.stater_key, &st.outs, st.held);
                 if allow(right) {
                     if right && !mine {

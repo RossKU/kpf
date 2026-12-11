@@ -1213,9 +1213,35 @@ fn readings_at(w: &Watch, legs: &[kpf_protocol::cross::XLeg], k: usize) -> R<Opt
 /// where it is beyond the tolerance and the margin from every line of the loop's feed of its market at its time.
 /// `Err`: why it cannot judge a price (no log, no reading), where nothing exact is wrong.
 fn judged(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
+    unpanicked(|| judged_at(w, on, st, tk)).and_then(|v| v)
+}
+
+/// Review IR24-1: `f`, the model's judging of a statement another key wrote, with any panic of it caught (a number of the
+/// stater's the model does not count): the round goes on, the statement is said in an alarm and judged again a retry
+/// later, never a round stopped on a peer's statement.
+pub(crate) fn unpanicked<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).map_err(|p| {
+        let why = p.downcast_ref::<&str>().map(|x| x.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "no message".into());
+        format!("its judging failed ({why}): it is not disputed this round, and is judged again later")
+    })
+}
+
+/// What `judged` says of a wrong point `pt` of `st` (0 the end, 2i - 1 row i), its end answered by neither verdict where
+/// `dead` (review IR24-1: its numbers pass 64 bits, so its dispute is answered at the row).
+pub(crate) fn wrong_said(pt: i64, dead: bool, form: &str) -> String {
+    match (pt, dead) {
+        (0, true) => format!("its end is answered by neither verdict (its numbers pass 64 bits) and no row of it is wrong at its own prices{form}: a dispute of it lapses and gives the position back"),
+        (0, false) => format!("its end is not the rule's at its own prices{form}"),
+        (p, true) => format!("its end is answered by neither verdict (its numbers pass 64 bits): its row {} is not the rule's", (p + 1) / 2),
+        (p, false) => format!("its row {} is not the rule's", (p + 1) / 2),
+    }
+}
+
+fn judged_at(w: &Watch, on: &Bilateral, st: &Statement, tk: &PosWithdraw) -> Result<Option<(i64, String)>, String> {
     let own: Vec<i64> = (0..on.legs.len()).map(|i| tk.rows.get(i).map(|r| r.a).unwrap_or(0)).collect();
     if let Some(pt) = on.wrong_point_at(st.kind, tk, &st.stater_key, &st.outs, st.held, &own, st.t0).filter(|p| *p == 0 || p % 2 == 1) {
-        return Ok(Some((pt, if pt == 0 { "its end is not the rule's at its own prices".into() } else { format!("its row {} is not the rule's", (pt + 1) / 2) })));
+        let dead = on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none();
+        return Ok(Some((pt, wrong_said(pt, dead, ""))));
     }
     for (i, r) in tk.rows.iter().enumerate() {
         let Some(leg) = on.legs.get(i) else { break };
@@ -2456,6 +2482,23 @@ fn round(w: &Watch, node: &mut N, wake: Option<&crate::listen::Wake>) -> R<Vec<u
                 // The statement is wrong: the dispute it carries is answered wrong where it names a wrong point the
                 // script answers (3: the loop's own, or anyone's); a right point disputed (a shield, 2) is answered
                 // right and the wrong one disputed after it.
+                // (Review IR24-1: a dispute of an end answered by neither verdict, its numbers past 64 bits, is answered
+                // WRONG at the statement's wrong row, which `KpfStmtAnswerRow` takes on a dispute of any point; where no row
+                // is wrong it is not answered, and lapses.)
+                Some(pt) if q.point == 0 && !ours_stated && unpanicked(|| on.end_judged(st.kind, &tk, &st.stater_key, &st.outs, st.held).is_none()).unwrap_or(false) => {
+                    if !watch {
+                        continue;
+                    }
+                    if pt % 2 == 1 {
+                        println!("the end of {} is disputed and is answered by neither verdict (its numbers pass 64 bits): answered WRONG at its row {} (point {pt})", en.path, (pt + 1) / 2);
+                        if let Err(x) = answer(w, node, &mut pool, &en.l, live(&en.l, *q), on, &tk, pt, None) {
+                            alarms.push(format!("the answer of {} at its row {} was not sent: {x}", en.path, (pt + 1) / 2));
+                            unfinished.push(format!("the answer of {}", en.path));
+                        }
+                    } else {
+                        println!("the end of {} is disputed and is answered by neither verdict, and no row of it is wrong at its own prices: not answered; it lapses at DAA {}, both bonds back, the position again", en.path, landed as i64 + q.lapse_age());
+                    }
+                }
                 Some(pt) if answerable(q.point) && !ours_stated => {
                     let point_wrong = q.point == pt || (on.wrong_point_at(st.kind, &tk, &st.stater_key, &st.outs, st.held, &(0..on.legs.len()).map(|i| tk.rows.get(i).map(|r| r.a).unwrap_or(0)).collect::<Vec<_>>(), st.t0) == Some(q.point));
                     if point_wrong {
@@ -3002,6 +3045,12 @@ fn dispute_and_answer(w: &Watch, node: &mut N, state: &mut State, pool: &mut Vec
     let answerable = pt == 0 || pt % 2 == 1;
     if !answerable {
         println!("its price is answered with the committee's citation: by the price note of DAA {} (`price write`, `statement answer --price-note`)", st.t0);
+        return Ok(None);
+    }
+    // (Review IR24-1: an end answered by neither verdict, no row of it wrong at its own prices, is not answered: its
+    // dispute lapses a dispute period after it lands, both bonds back, the position again.)
+    if pt == 0 && on.end_judged(st.kind, tk, &st.stater_key, &st.outs, st.held).is_none() {
+        println!("its end is answered by neither verdict (its numbers pass 64 bits): not answered; the dispute lapses a dispute period after it lands, both bonds back, and the position comes back");
         return Ok(None);
     }
     let o = &sg.tx.outputs[0];
@@ -5401,6 +5450,42 @@ mod tests {
         let (db, _) = tb::bilateral_point(&lib, &stmt, &script("KpfStmtDisputePoint"), xk(&f), pt, Payer { funds: &[coin(xk(&f), 4)], change_to: xk(&f), rate: MIN_FEE_RATE }).expect("a dispute");
         let ds = db.sign(&keys).expect("signed");
         assert!(kpf_protocol::verify::verify(&ds.tx, &ds.entries).is_ok(), "the dispute of the lie read is taken");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Review IR24-1: the loop judging the review's step, a statement a library written before took (the scripts now
+    /// refuse it). P: A long 10 of M0 at 10 and short 5 of M1 at 20, A 6 KAS and B 30 KAS, watched for A; B's step of
+    /// A's leg 1 at 9.5 and 20 with a scale and a cut of 10^18. Before, `judged` panicked on it ("attempt to multiply with
+    /// overflow"), every round, and nothing was disputed. Now it is judged WRONG at its row 1 (point 1), its end answered
+    /// by neither verdict; and a panic in judging is caught (`unpanicked`), so that no peer's statement stops a round.
+    #[test]
+    fn ir24_1_a_step_past_64_bits_is_judged_at_its_row() {
+        let (a, b, f) = (kp(1), kp(2), kp(9));
+        let m0 = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc0; 32]);
+        let m1 = CMarket::testnet(Hash::from_bytes([0x53; 32]).as_bytes(), [0xc1; 32]);
+        let terms = XTerms { term: 6_048_000, mmr_bps: 500, g_bps: 50, liq_fee_bps: 50, keeper_fee_min: 10_000_000, carrier: 20_000_000, idle_daa: 864_000, grace_daa: 100, late_daa: 100, quiet_daa: 20 };
+        let tpl = BilateralTerms { t: terms, market: m0.id(), committee: m0.committee_id, scale: 100_000_000, price_max: m0.p.price_max, dispute_period: 600, bond_bps: 1_000 };
+        let l = BilateralOrder { tpl: tpl.hash(), owner: xk(&a), direction: LONG, left: 10 * 100_000_000, price: P10, margin: 6 * KAS, tip: 0, counter_margin: 0, margin_cap: 0, min_fill: 0, expiry: 0, fee: 0, first: 0, seed: [0; 8] };
+        let sh = BilateralOrder { owner: xk(&b), direction: SHORT, margin: 30 * KAS, ..l };
+        let mut x = bilateral_match(&tpl, &l, l.value(), &sh, sh.value(), 10 * 100_000_000, P10).expect("a match").position;
+        let l0 = x.legs[0];
+        x.legs = vec![l0, kpf_protocol::cross::XLeg { size: 5 * 100_000_000, dir: SHORT, entry: 2 * P10, market: m1.id(), ..l0 }];
+        x.count = 2 + kpf_protocol::bilateral::MARK;
+        (x.a_margin, x.b_margin) = (6 * KAS, 30 * KAS);
+        x.check().expect("P");
+        let held = x.pot();
+        let prices = [950_000_000, 2 * P10];
+        let tk = PosWithdraw::of_cut(kpf_protocol::cross::SIDE_A, kpf_protocol::bilateral::STEP_FEE_MIN, x.trace_at(&prices, T0), 1, 1_000_000_000_000_000_000, 1_000_000_000_000_000_000);
+        let outs = kpf_protocol::thin::Outs::of(&[kpf_protocol::thin::Out { key: false, to: [7; 32], value: held }]).expect("an entry");
+        let on = x.bound_by(KIND_POSITION_LIQUIDATE, kpf_protocol::cross::SIDE_A, T0, &xk(&b));
+        let st = Statement { position: on.hash(), dispute_period: x.dispute_period, max_delay: x.t.late_daa, kind: KIND_POSITION_LIQUIDATE, t0: T0, arg: tk.arg(), outs, bond: x.bond_of(2), stater_key: xk(&b), held };
+        let dir = tmp("ir24-1");
+        let w = Watch { me: vec![xk(&a)], jobs: vec!["keep", "watch"], funder: xk(&f), ..Watch::bare(&Args::parse(&["executor".to_string()]).expect("args"), Network::Testnet10, &dir, true) };
+        let (pt, why) = judged(&w, &on, &st, &tk).expect("judged, no panic").expect("WRONG");
+        assert_eq!(pt, 1, "named at its row 1: {why}");
+        assert!(why.contains("neither verdict"), "{why}");
+        let caught: Result<(), String> = unpanicked(|| panic!("a number past 64 bits"));
+        assert!(caught.is_err_and(|x| x.contains("a number past 64 bits") && x.contains("judged again")), "a panic in judging is said, and the round goes on");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

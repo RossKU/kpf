@@ -71,8 +71,9 @@ const BUDGET: usize = 230;
 /// first three 3,994, 3,139 and 6,115 before them), and the deepest stack each asked over this file's runs (the
 /// statement's 118 and the end's 113 before them; the apply's and the companion's unchanged). Build STEP: the statement
 /// 116 to 123, the end 118 to 120 (docs/DESIGN-LAYOUT-W3.md, 2). Build OUT (docs/DESIGN-LEG-OUT.md): the end 4,322 to 4,512
-/// bytes, 120 to 121 items.
-const STATE_LEN: usize = 4_531;
+/// bytes, 120 to 121 items. The corrections of review IR24: the statement 4,531 to 4,546 bytes (the scale said and the
+/// cut held).
+const STATE_LEN: usize = 4_546;
 const ANSWER_LEN: usize = 4_512;
 const APPLY_LEN: usize = 6_678;
 const SETTLE_LEN: usize = 2_747;

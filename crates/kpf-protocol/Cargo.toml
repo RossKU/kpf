@@ -644,6 +644,10 @@ name = "auditIR23_legout"
 path = "tests/auditIR23_legout.rs"
 
 [[test]]
+name = "auditIR24_scale"
+path = "tests/auditIR24_scale.rs"
+
+[[test]]
 name = "auditIR1311_price_band"
 path = "tests/auditIR1311_price_band.rs"
 
