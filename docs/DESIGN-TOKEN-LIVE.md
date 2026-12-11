@@ -2,8 +2,8 @@
 
 Status: a design on paper by one protocol designer, at branch `par/token` from `55d45a1`. Nothing compiled, run or sent
 to a node; no script or source changed. `docs/PRINCIPLES.md` holds over this page. Step T1 (section 3) is built since:
-"As built, T1" holds over the sections above it where they differ, and so do "As built, T0" and "As built, the loop's
-token duties" after it. It answers the founder's decision of
+"As built, T1" holds over the sections above it where they differ, and so does each "As built" section after it over
+those before it. It answers the founder's decision of
 7 December 2026 (three kinds of position; the 171-byte family's features ported to the live forms, marks first, then
 token collateral).
 
@@ -635,14 +635,12 @@ token holdings beside the bilateral ones, and does on them what it does on any s
   a dismiss; a payment makes nothing under the registry's id. A deposit of tokens on a watched bilateral position makes
   the token position (`deposited_of`). Every token file of the folder is followed, a vault and its note among them.
 - **Decisions.** The default `--bond-max` counts a token position's bond (a fifth of what the token counts at its cap
-  among it). A right point of a wrong token statement disputed (a shield) is not answered: it lapses and the position
-  comes back (the bilateral loop answers it and disputes the wrong point, Z7: not built here). A token statement that
-  landed late is an alarm: its void is not built (T1).
-- **Not built**: the loop's liquidation of a token position (its job liquidate reads bilateral positions alone; a
-  liquidation is stated by hand, `position liquidate --token-feed`); a coin added before the token side's own close (7:
-  the loop states no close of its own); an exit of a token position (as T1); the registry's folder (`registry sync`,
-  the loop's `--sync-dir`) and the Indexer keep no token object: a token position is learnt from the folder's own files
-  or from a deposit on a bilateral position the loop watches; the shield's answer and the void above.
+  among it). A shield, a late statement and the loop's liquidation: "As built, the shield, the void and the liquidation
+  of a token position".
+- **Not built**: a coin added before the token side's own close (7: the loop states no close of its own); an exit of a
+  token position (as T1); the registry's folder (`registry sync`, the loop's `--sync-dir`) and the Indexer keep no token
+  object: a token position is learnt from the folder's own files or from a deposit on a bilateral position the loop
+  watches.
 - **Tests**: `crates/kpf-cli/tests/token_loop_cli.rs`, `the_loop_disputes_a_token_price` (B states A's token at 0.1
   while its log says 0.5: the point 4 disputed, the hint naming the token's market; without its log, nothing disputed
   and why said; an unlabelled log refused), `the_loop_disputes_and_answers_a_wrong_end` (an end a KAS off: disputed and
@@ -720,3 +718,62 @@ was not finished, the pause doubling.
   (the two blocks set aside at 31,060, after the dispute was read: both acts undone, both read again in one round) and
   `a_reorganization_that_drops_the_loops_dispute_alone_sends_it_again`. The first three failed before the correction,
   the first with the run's alarm. Not run on a node.
+
+## As built, the shield, the void and the liquidation of a token position (11 December 2026)
+
+The three duties "As built, the loop's token duties" left out, built as the loop does them on a position of the 183 form
+(`crates/kpf-cli/src/bwatch_token.rs`). No script changes; nothing was sent to a node.
+
+- **A shield countered** (Z7, `bwatch_token::shield`, as `bwatch::shield`). A point judged exactly (the end, a futures
+  row, the token row, a token price of 0 in a close by a side's key) that is right, of the other side's token statement
+  wrong at another point, disputed by its stater or by any other key: the loop answers it RIGHT at once and disputes the
+  first wrong point after it, chained on the statement that stands again (the hint and the legs in the dispute's
+  payload where that point is a price), kept as any dispute of its own. Unanswered, its stater could answer it RIGHT
+  at the period's end, after the last time to dispute, and the lie would stand.
+- **A late token statement voided.** `KpfStmtVoid` takes a token statement as any statement of kinds 3 and 4: it is
+  shown the token position the statement binds, the push of its marked fixed part and its 183 bytes (216, the length it
+  reads a position of both margins by), whose hash is the statement's position (`TokenPosition::shown`). Late before its
+  stater may state again: 0.1 KAS to whoever ends it, a quarter of the rest of the stake into the other side's margin,
+  the rest of the bond back to the stater; later, half the stake to whoever ends it and half burned. The token position
+  again, its token leg kept (`TokenPosition::voided`, `token_build::token_void`, which refuses a void whose output is
+  not that position). The loop (job keep) voids a token statement on a watched position that landed beyond its max
+  delay, at the node's estimate where another key stated it, sent again each round and said after three; `statement
+  void --statement FILE` does it at the command line. What the chain shows of a void is rebuilt (`made_of`). A statement
+  standing again after an answer is not voided (as on the 183 form).
+- **The loop's liquidation** (job liquidate, `bwatch_token::liquidations`). The participant's own loop liquidates the
+  other side of a watched token position of one market, whole (T1's decision 2: no step of a token position), at the
+  newest grid reading of the market's log, the token counted at its log's reading (`--feed-log TOKEN-MARKET=FILE`) of
+  that same grid time, held to the cap: worth x (1 - h) in the side's standing. It is sent through `position liquidate`
+  (`--price` and `--token-price` of those readings, `--t0` their time), not waited for, as the bilateral loop sends its
+  own; where the loop watches a token position, the grid's next time wakes it; a dispute nobody answered on the position
+  lapses at once where the liquidation is due (items 6 and 14).
+- **Decisions.**
+  1. *The token's reading is moved against the liquidator* by the most spread a citation carries, as the market's is
+     (E5, `shade_up` in the stater's favour as `token_price_verdict` judges it): 12 basis points at a tolerance of 50,
+     raised where the token is the liquidated side's, held to the cap, so that the statement stays right against a
+     committee's price a little away from the loop's log.
+  2. *The token's log is asked only where the side is below its line with its token counted at 0* (standing so, it
+     stands at any price of the token). With no reading of the grid time nothing is sent: where the log has not passed
+     that time, it is said and looked at again 20 DAA later, within the max delay; where it has passed it, or where the
+     token's market has no log, an alarm.
+  3. *A shield past the last time to dispute*: the right point is not answered (an alarm): the wrong point could no
+     longer be disputed, and unanswered it lapses unless its stater answers it. The bilateral loop answers it all the
+     same.
+  4. *The void of the loop's own late statement* is sent at the relay floor (a late statement takes no dispute), and of
+     another's at the node's estimate, its stater neither the loop's key nor its funder (the 249 form's rule).
+- **Not built**: a right price of a wrong token statement disputed (Z7's price half) is not answered, and lapses, as on
+  the 183 form; a token position of several markets is not liquidated by the loop (its command takes one price); a
+  coin added before the token side's own close; an exit of a token position; the 249 form.
+- **Tests**: `crates/kpf-cli/tests/token_loop_cli.rs`,
+  `the_loop_counters_a_shield_of_a_wrong_token_statement` (B states A's tokens at 0.1 KAS where their log reads 0.5 and
+  disputes its own end: A's loop answers the end RIGHT, the statement standing again, and disputes the point 4 on it,
+  the dispute spending the answer's output), `a_late_token_statement_is_voided` (B's close landed 150 DAA after its
+  time: the loop's void and `statement void` write the token position again, its token leg kept and A's margin raised by
+  a quarter of the stake less 0.1 KAS; one in time is voided by neither) and `the_loop_liquidates_a_token_position` (B's
+  loop at the market's 5 KAS: A stands with its 100 tokens at 0.5 KAS, is liquidated whole with them at 0.1, stated at
+  5.006 and 0.10012 KAS, every unit to B; nothing sent with no log of the token's market, an alarm, or with no reading
+  of that grid time, said; at 9 KAS, where A stands with its tokens counting nothing, no alarm). The three failed before the change: the shield said and left to lapse, the late statement
+  an alarm and its void refused at the command line, no liquidation.
+  `bwatch::token::tests::token_objects_are_rebuilt_from_their_spenders` runs a void in the engine and reads it back; a
+  void of a statement in time is refused. `cargo test --release -p kpf-cli --no-fail-fast`: 54 test binaries, 314
+  passed, 0 failed; `-p kpf-protocol`: 98, 894 passed, 0 failed. Not run on a node.
