@@ -840,9 +840,18 @@ impl Member<'_> {
     /// Signs, verifies, writes and (with `--submit`) sends a transaction of the member's own key.
     fn send(&self, node: &mut crate::tcmds::N, title: &str, b: &kpf_protocol::oracle_build::OBuilt) -> R<kpf_protocol::oracle_build::OSigned> {
         let sg = b.sign(&self.keys).map_err(crate::cmds::e)?;
-        crate::ocmds::finish_signed(self.a, title, &sg, self.net, node, self.submit())?;
+        crate::ocmds::finish_signed(self.a, title, &sg, self.net, node, self.submit()).map_err(|x| self.orphaned(x))?;
         self.kept_change(&sg.tx);
         Ok(sg)
+    }
+
+    /// A send refused as an orphan spent a kept change the node no longer has (its transaction dropped from the node's
+    /// waiting ones, live run 42): the kept change is let go, and the next round spends a coin the node lists.
+    fn orphaned(&self, x: String) -> String {
+        if x.contains("orphan") {
+            self.change.borrow_mut().clear();
+        }
+        x
     }
 
     /// The outputs of `tx` that pay the member's key alone, kept as its change; what `tx` spent of it, gone.
@@ -1064,7 +1073,7 @@ pub(crate) fn answer_round(mb: &Member, node: &mut crate::tcmds::N, now: u64) ->
             if mb.submit() {
                 journal_failed(mb.key_path, &id);
             }
-            return Err(x);
+            return Err(mb.orphaned(x));
         }
         mb.kept_change(&sg.tx);
         let _ = coin;
